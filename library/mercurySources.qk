@@ -1,0 +1,48 @@
+function compiler(): string[] uses files fails NotFound | Denied {
+  return listed("compiler", "")
+}
+
+function application(): string[] uses files fails NotFound | Denied {
+  let found: string[] = []
+  walk("mercury", found)
+  walk("secure", found)
+  found.sort()
+  for (const path of listed("library", "download")) {
+    if (path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk" && path != "library/modelCatalogue.qk" && path != "library/reference.qk") {
+      found.push(path)
+    }
+  }
+  return found.concat(tools())
+}
+
+const INSTALLER = ["library/paths.qk", "library/regex.qk", "library/regexback.qk", "library/regexparse.qk", "library/regexprog.qk", "library/regexscan.qk", "library/regexunicode.qk", "mercury/platform/environment/hostEnv.qk", "mercury/platform/host-os/programs.qk", "mercury/platform/host-os/vendors.qk", "mercury/platform/processes/spawnPlan.qk", "mercury/platform/processes/which.qk", "mercury/platform/shell/bash/shellQuote.qk", "mercury/platform/shell/windowsBatchLine.qk", "mercury/transport/wirecrc.qk"]
+
+function server(): string[] uses files fails NotFound | Denied {
+  return listed("editor/langserver", "").concat(INSTALLER, tools())
+}
+
+function tools(): string[] uses files fails NotFound | Denied {
+  return compiler().filter(path => path != "compiler/main.qk")
+}
+
+function listed(folder: string, left: string): string[] uses files fails NotFound | Denied {
+  let found: string[] = []
+  for (const entry of files.list(folder)) {
+    if (entry.kind == "file" && entry.name.endsWith(".qk") && !entry.name.startsWith(".") && (left == "" || !entry.name.startsWith(left))) {
+      found.push(`${folder}/${entry.name}`)
+    }
+  }
+  found.sort()
+  return found
+}
+
+function walk(folder: string, mut found: string[]) uses files fails NotFound | Denied {
+  for (const entry of files.list(folder)) {
+    const path = `${folder}/${entry.name}`
+    if (entry.kind == "folder") {
+      walk(path, found)
+    } else if (entry.kind == "file" && entry.name.endsWith(".qk")) {
+      found.push(path)
+    }
+  }
+}

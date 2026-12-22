@@ -1,0 +1,68 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "test", describe: prompts.RESOURCE_TEST_DESCRIBE, resolve }
+
+const NO_RUN = "no recorded test run yet \u{2014} Test op:\"run\" first"
+
+function valueOf(text: string): json.Value {
+  return wirecore.parse(text)
+}
+
+function countsWords(c: pythonTests.TestCounts): string {
+  return `${c.passed}\u{2713} ${c.failed}\u{2717} ${c.errored}${glyphs.GLYPH.warn}`
+}
+
+function recordResource(record: pythonTests.TestRunRecord, ref: string, selectors: resourceContracts.Selectors): resourceContracts.ResourceResult {
+  const c = record.counts
+  const verdict = record.verdict
+  const verdictWords = verdict == "no-match" ? "no test matched \u{b7} " : verdict == "zero-run" ? "test files found, 0 ran \u{b7} " : verdict == "uncollected" ? "test files not collected \u{b7} " : ""
+  const summary = `${record.framework} ${record.selection} \u{2014} ${verdictWords}${c.passed}\u{2713} ${c.failed}\u{2717} ${c.errored}${glyphs.GLYPH.warn} ${c.skipped}\u{2192} (${record.durationMs}ms)`
+  const view = resourceContracts.boundedTextView(jsonPretty.pretty(valueOf(json.stringify(record))), selectors, 200, false)
+  return resourceContracts.found({ ref, kind: "test", title: `test run ${record.id}`, summary, version: record.id, mutable: false, structured: valueOf(json.stringify(record)), text: view.text, page: view.page })
+}
+
+function caseLine(x: pythonTests.TestCaseResult): string {
+  const file = x.file ?? ""
+  const line = x.line ?? 0
+  return `${x.id}${file != "" ? ` (${file}${line != 0 ? `:${line}` : ""})` : ""}\n  ${utf8.slice(x.message ?? "", 0, 300)}`
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  if (!pythonTests.pythonTestsEnabled()) {
+    return resourceContracts.missing("unavailable", "test transactions are disabled (MERCURY_TESTS=0)")
+  }
+  try {
+    if (ref.id == "") {
+      const runs = pythonTests.listRuns(ctx.cwd)
+      return resourceContracts.found({ ref: "mercury://test", kind: "test", title: "test runs", summary: `${runs.length} recorded run(s)`, mutable: false, children: runs.slice(0, 25).map(r => ({ ref: `mercury://test/run/${r.id}`, title: r.id, summary: countsWords(r.counts) })) })
+    }
+    if (ref.id == "latest") {
+      const record = pythonTests.latestRun(ctx.cwd)
+      if (record == null) {
+        return resourceContracts.missing("absent", NO_RUN)
+      }
+      return recordResource(record, "mercury://test/latest", ref.selectors)
+    }
+    if (ref.id == "failures") {
+      const record = pythonTests.latestRun(ctx.cwd)
+      if (record == null) {
+        return resourceContracts.missing("absent", NO_RUN)
+      }
+      const failing = record.cases.filter(x => x.outcome == "failed" || x.outcome == "errored")
+      let structured: Map<string, json.Value> = new Map()
+      structured.set("runId", record.id)
+      structured.set("failures", valueOf(json.stringify(record.failures)))
+      structured.set("cases", valueOf(json.stringify(failing)))
+      return resourceContracts.found({ ref: "mercury://test/failures", kind: "test", title: `failures of ${record.id}`, summary: `${record.failures.length} failing node(s)`, version: record.id, mutable: false, structured: { kind: "map", map: structured }, text: failing.map(caseLine).join("\n") })
+    }
+    if (ref.id.startsWith("run/")) {
+      const record = pythonTests.getRun(ref.id.slice(4), ctx.cwd)
+      if (record == null) {
+        const known = pythonTests.listRuns(ctx.cwd).map(r => r.id).slice(0, 6).join(", ")
+        return resourceContracts.missing("absent", `no run record '${ref.id}' \u{2014} known: ${known != "" ? known : "(none)"}`)
+      }
+      return recordResource(record, `mercury://test/${ref.id}`, ref.selectors)
+    }
+  } catch (e: pythonTests.TestRecordFault) {
+    return resourceContracts.missing("unavailable", prompts.resourceAdapterFailed("test", e.message))
+  }
+  return resourceContracts.missing("absent", `unknown test ref '${ref.id}' \u{2014} the grammar is run/<id> \u{b7} latest \u{b7} failures`)
+}

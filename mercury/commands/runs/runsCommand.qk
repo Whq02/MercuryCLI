@@ -1,0 +1,19 @@
+const SUMMARY = "summary"
+
+function call(args: string): processSlashCommand.Answer uses files, shell, random, clock, screen {
+  BackgroundTasksDialog.open(args.trim())
+  if (!chat.popup({ ...settingsPopup.request(BackgroundTasksDialog.VIEW, "", "", CrewViewSlot.CREW_POPUP_WIDTH, 999), bodyOwnsEscape: true, bodyOwnsFrame: true, door: "crew" })) {
+    chat.note("/runs opens in the chat screen.")
+  }
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (order == SUMMARY) {
+    const opened = call("")
+    BackgroundTasksDialog.summarize()
+    return opened
+  }
+  BackgroundTasksDialog.obey(order)
+  return "done"
+}

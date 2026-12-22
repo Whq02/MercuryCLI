@@ -1,0 +1,290 @@
+function at(h: block, text: text, index: number): text {
+  return character(h, code(text, index))
+}
+
+function code(text: text, index: number): int {
+  if (index < 0 || index >= load(text + layout.LENGTH)) {
+    return rt_fail.bounds(index, load(text + layout.LENGTH))
+  }
+  return load8(text + layout.TEXT + index)
+}
+
+function matchEnd(text: text, left: int, right: int, start: number, end: number): int {
+  if (end <= start) { return start }
+  const size = load(text + layout.LENGTH)
+  if (start < 0 || left < 0 || right < 0 || end > size - left || end > size - right) { return -1 }
+  const a = text + layout.TEXT + left
+  const b = text + layout.TEXT + right
+  let i = start
+  while (end - i >= 8 && load(a + i) == load(b + i)) { i += 8 }
+  while (i < end && load8(a + i) == load8(b + i)) { i += 1 }
+  return i
+}
+
+function character(h: block, value: int): text {
+  const out = rt_text.make(h, 1)
+  store8(out + layout.TEXT, value)
+  return out
+}
+
+function starts(text: text, prefix: text): int {
+  const size = load(prefix + layout.LENGTH)
+  if (size <= load(text + layout.LENGTH) && rt_bytes.compare(text + layout.TEXT, prefix + layout.TEXT, size) == 0) {
+    return 1
+  }
+  return 0
+}
+
+function find(text: text, part: text): int {
+  return findFrom(text, part, 0)
+}
+
+function startsAt(text: text, prefix: text, index: number): int {
+  const size = load(prefix + layout.LENGTH)
+  const start = index > 0 ? index : 0
+  if (size == 0 || size <= load(text + layout.LENGTH) - start && rt_bytes.compare(text + layout.TEXT + start, prefix + layout.TEXT, size) == 0) {
+    return 1
+  }
+  return 0
+}
+
+function findFrom(text: text, part: text, index: number): int {
+  return findIn(text + layout.TEXT, load(text + layout.LENGTH), part, index)
+}
+
+function findIn(base: block, length: number, part: text, index: number): int {
+  const size = load(part + layout.LENGTH)
+  const last = length - size
+  let i = index > 0 ? index : 0
+  if (size == 0) {
+    return i < length ? i : length
+  }
+  const needle = part + layout.TEXT
+  const tail = size - 1
+  const first = load8(needle)
+  const final = load8(needle + tail)
+  const ones = 0x0101010101010101
+  const highs = ones << 7
+  const heads = first * ones
+  if (size == 1) {
+    while (i + 16 <= length) {
+      const x = load(base + i) ^ heads
+      const y = load(base + i + 8) ^ heads
+      if (((((x - ones) & (x ^ -1)) | ((y - ones) & (y ^ -1))) & highs) != 0) {
+        break
+      }
+      i += 16
+    }
+    while (i < length) {
+      if (load8(base + i) == first) {
+        return i
+      }
+      i += 1
+    }
+    return -1
+  }
+  const ends = final * ones
+  const begin = i
+  let spent = 0
+  while (i <= last) {
+    while (i + tail + 8 <= length) {
+      const x = (load(base + i) ^ heads) | (load(base + i + tail) ^ ends)
+      if (((x - ones) & (x ^ -1) & highs) != 0) {
+        break
+      }
+      i += 8
+    }
+    const stop = i + 8
+    while (i < stop && i <= last) {
+      if (load8(base + i) == first && load8(base + i + tail) == final) {
+        let k = 0
+        while (k + 8 <= size && load(base + i + k) == load(needle + k)) {
+          k += 8
+        }
+        while (k < size && load8(base + i + k) == load8(needle + k)) {
+          k += 1
+        }
+        if (k == size) {
+          return i
+        }
+        spent += k
+        if (spent > ((i - begin) << 3) + 65536) {
+          return twoWay(base, length, needle, size, i + 1, 1)
+        }
+      }
+      i += 1
+    }
+  }
+  return -1
+}
+
+function findLast(text: text, part: text, index: number): int {
+  const size = load(part + layout.LENGTH)
+  const length = load(text + layout.LENGTH)
+  let i = index > 0 ? index : 0
+  if (i > length - size) {
+    i = length - size
+  }
+  if (i < 0) {
+    return -1
+  }
+  if (size == 0) {
+    return i
+  }
+  const back = twoWay(text + layout.TEXT + i + size - 1, i + size, part + layout.TEXT + size - 1, size, 0, -1)
+  return back < 0 ? -1 : i - back
+}
+
+function twoWay(base: block, length: number, needle: block, size: number, from: int, step: number): int {
+  const up = suffix(needle, size, 1, step)
+  const down = suffix(needle, size, -1, step)
+  const pick = up >> 32 > down >> 32 ? up : down
+  const ell = (pick >> 32) - 1
+  const period = pick & 0xffffffff
+  const last = length - size
+  const low = step > 0 ? needle : needle - ell
+  const periodic = rt_bytes.compare(low, low + period * step, ell + 1) == 0
+  const shift = periodic ? period : (ell + 1 > size - ell - 1 ? ell + 1 : size - ell - 1) + 1
+  let j = from
+  let memory = -1
+  while (j <= last) {
+    let i = (ell > memory ? ell : memory) + 1
+    while (i < size && load8(needle + i * step) == load8(base + (i + j) * step)) {
+      i += 1
+    }
+    if (i < size) {
+      j += i - ell
+      memory = -1
+    } else {
+      i = ell
+      while (i > memory && load8(needle + i * step) == load8(base + (i + j) * step)) {
+        i -= 1
+      }
+      if (i <= memory) {
+        return j
+      }
+      j += shift
+      memory = periodic ? size - period - 1 : -1
+    }
+  }
+  return -1
+}
+
+function suffix(needle: block, size: number, order: number, step: number): int {
+  let ms = -1
+  let j = 0
+  let k = 1
+  let p = 1
+  while (j + k < size) {
+    const a = load8(needle + (j + k) * step) * order
+    const b = load8(needle + (ms + k) * step) * order
+    if (a < b) {
+      j += k
+      k = 1
+      p = j - ms
+    } else if (a == b) {
+      if (k != p) {
+        k += 1
+      } else {
+        j += p
+        k = 1
+      }
+    } else {
+      ms = j
+      j = ms + 1
+      k = 1
+      p = 1
+    }
+  }
+  return (ms + 1) << 32 | p
+}
+
+const WORD = 0
+const LEAST = 8
+const START = 16
+const MASKS = 24
+const JUMPS = MASKS + 2048
+const SIEVE = JUMPS + 256
+
+function sieve(h: block, needs: text): block {
+  const at = needs + layout.TEXT
+  const size = load(needs + layout.LENGTH)
+  const sieve = rt_heap.alloc(h, SIEVE + layout.TEXT + size)
+  for (let i = 0; i < SIEVE; i += 8) {
+    store(sieve + i, 0)
+  }
+  if (load8(at) == 101) {
+    const word = sieve + SIEVE
+    store(word + layout.LENGTH, size - 1)
+    rt_bytes.copy(word + layout.TEXT, at + 1, size - 1)
+    store(sieve + WORD, word)
+    return sieve
+  }
+  const least = load8(at + 1)
+  store(sieve + LEAST, least)
+  for (let i = 0; i < 256; i += 1) {
+    store8(sieve + JUMPS + i, least)
+  }
+  let place = 0
+  let i = 2
+  while (i < size) {
+    const bit = 1 << place
+    if (place % least == 0) {
+      store(sieve + START, load(sieve + START) | bit)
+    }
+    const jump = least - 1 - place % least
+    const end = i + load8(at + i)
+    i += 1
+    while (i <= end && i < size) {
+      const byte = load8(at + i)
+      store(sieve + MASKS + byte * 8, load(sieve + MASKS + byte * 8) | bit)
+      if (jump < load8(sieve + JUMPS + byte)) {
+        store8(sieve + JUMPS + byte, jump)
+      }
+      i += 1
+    }
+    place += 1
+  }
+  return sieve
+}
+
+function holds(sieve: block, from: block, size: number): bool {
+  if (size > 1 && (load8(from) == 0xff && load8(from + 1) == 0xfe || load8(from) == 0xfe && load8(from + 1) == 0xff)) {
+    return true
+  }
+  return opening(sieve, from, size, 0) >= 0
+}
+
+function window(h: block, text: text, needs: text, index: number): int {
+  const sieve = sieve(h, needs)
+  const at = opening(sieve, text + layout.TEXT, load(text + layout.LENGTH), index > 0 ? index : 0)
+  rt_heap.free(h, sieve)
+  return at
+}
+
+function opening(sieve: block, from: block, size: number, start: number): int {
+  const word = load(sieve + WORD)
+  if (word != 0) {
+    return findIn(from, size, word, start)
+  }
+  const reach = load(sieve + LEAST) - 1
+  const jumps = sieve + JUMPS
+  const end = from + size
+  let at = from + start + reach
+  while (at < end) {
+    const jump = load8(jumps + load8(at))
+    if (jump == 0 && opens(sieve, at - reach, reach)) {
+      return at - reach - from
+    }
+    at += jump == 0 ? 1 : jump
+  }
+  return -1
+}
+
+function opens(sieve: block, at: block, reach: number): bool {
+  let state = load(sieve + START)
+  for (let i = 0; i < reach; i += 1) {
+    state = (state & load(sieve + MASKS + load8(at + i) * 8)) << 1
+  }
+  return (state & load(sieve + MASKS + load8(at + reach) * 8)) != 0
+}

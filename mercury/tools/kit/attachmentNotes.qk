@@ -1,0 +1,103 @@
+function workingSetDeltaLine(delta: string): string {
+  return resultText.fill(attachmentWords.DELTA.text, [["delta", delta]])
+}
+
+function editedTextFile(filename: string, snippet: string): string {
+  return resultText.fill(mentionWords.EDITED.text, [["filename", filename], ["snippet", snippet]])
+}
+
+function unsizedRequestImage(width: int, height: int, media: string, side: int): string {
+  return resultText.fill(attachmentWords.UNSIZED.text, [["width", `${width}`], ["height", `${height}`], ["media", media == "" ? "" : ` (${media})`], ["side", `${side}`]])
+}
+
+function unreadableRequestImage(media: string, side: int, images: int): string {
+  return resultText.fill(attachmentWords.UNREADABLE.text, [["media", media == "" ? "" : ` (${media})`], ["side", `${side}`], ["images", `${images}`]])
+}
+
+function inputImageDimensions(id: int | null, width: int, height: int): string {
+  return resultText.fill(attachmentWords.DIMENSIONS.text, [["number", id == null ? "" : ` #${id}`], ["width", `${width}`], ["height", `${height}`]])
+}
+
+function inputImageSource(id: int, path: string): string {
+  return resultText.fill(attachmentWords.SOURCE.text, [["number", ` #${id}`], ["path", path]])
+}
+
+function imageSourceOnly(path: string): string {
+  return resultText.fill(attachmentWords.SOURCE.text, [["number", ""], ["path", path]])
+}
+
+function imageSourcePart(path: string): string {
+  return resultText.fill(attachmentWords.SOURCE_PART.text, [["path", path]])
+}
+
+function imageOriginalDimensions(width: int, height: int): string {
+  return resultText.fill(attachmentWords.ORIGINAL.text, [["width", `${width}`], ["height", `${height}`]])
+}
+
+function imageDisplayedAt(width: int, height: int): string {
+  return resultText.fill(attachmentWords.DISPLAYED.text, [["width", `${width}`], ["height", `${height}`]])
+}
+
+function imageMultiplyBoth(x: string): string {
+  return resultText.fill(attachmentWords.SCALE.text, [["x", x]])
+}
+
+function imageMultiplyEach(x: string, y: string): string {
+  return resultText.fill(attachmentWords.SCALES.text, [["x", x], ["y", y]])
+}
+
+function imageHeadOf(index: int, count: int): string {
+  return resultText.fill(attachmentWords.ORDINAL.text, [["index", `${index}`], ["count", `${count}`]])
+}
+
+function mercuryRan(tool: string, input: string): string {
+  return resultText.fill(mentionWords.RAN.text, [["tool", tool], ["input", input]])
+}
+
+function toolReturned(tool: string, payload: string): string {
+  return resultText.fill(mentionWords.RESULT.text, [["tool", tool], ["payload", payload]])
+}
+
+function compactFileReference(filename: string, read: string): string {
+  return resultText.fill(mentionWords.COMPACT.text, [["filename", filename], ["read", read]])
+}
+
+function fileTooLargeShown(filename: string, shown: string, read: string): string {
+  return resultText.fill(mentionWords.CLIPPED.text, [["filename", filename], ["shown", shown], ["read", read]])
+}
+
+function droppedImageMention(filename: string, reason: string): string {
+  return resultText.fill(mentionWords.DROP_IMAGE.text, [["filename", filename], ["reason", reason]])
+}
+
+function droppedUnreadMention(filename: string, reason: string, retry: bool, read: string): string {
+  return resultText.fill(mentionWords.DROP_FILE.text, [["filename", filename], ["reason", reason], ["retry", retry ? mentionWords.RETRY.text.replace("{read}", read) : ""]])
+}
+
+function mentionedPdf(path: string, pages: int, size: string, tool: string): string {
+  return resultText.fill(mentionWords.PDF.text, [["path", path], ["pages", `${pages}`], ["size", size], ["tool", tool]])
+}
+
+function mentionTooLarge(kind: string, size: string, limit: string): resultText.Pair {
+  return resultText.format(mentionWords.TOO_LARGE, [["kind", kind], ["size", size], ["limit", limit]])
+}
+
+function mentionReadFailed(line: string): resultText.Pair {
+  return resultText.format(mentionWords.FAILED, [["line", line]])
+}
+
+function mentionPastCeiling(seconds: int): resultText.Pair {
+  return resultText.format(mentionWords.TIMEOUT, [["seconds", `${seconds}`]])
+}
+
+function directoryMore(count: int): string {
+  return resultText.fill(mentionWords.MORE_ENTRIES.text, [["count", `${count}`]])
+}
+
+function listsFilesIn(path: string): string {
+  return resultText.fill(mentionWords.LIST.text, [["path", path]])
+}
+
+function capsuleContinuationLine(digest: string, shown: string, more: int): string {
+  return resultText.fill(attachmentWords.CONTINUATION.text, [["digest", digest], ["references", shown], ["more", more > 0 ? ` \u{2026}+${more}` : ""]])
+}

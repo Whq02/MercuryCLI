@@ -1,0 +1,38 @@
+type Encoded = { buffer: string, mediaType: string }
+
+function photographic(frame: png.Pixels32): bool {
+  let palette: Map<int, bool> = new Map()
+  const dx = max(1, frame.width / 64)
+  const dy = max(1, frame.height / 64)
+  for (let y = 0; y < frame.height; y += dy) {
+    for (let x = 0; x < frame.width; x += dx) {
+      const at = y * frame.stride + x * 4
+      const color = (frame.bytes.charCodeAt(at + frame.red) << 16) | (frame.bytes.charCodeAt(at + frame.green) << 8) | frame.bytes.charCodeAt(at + frame.blue)
+      palette.set(color, true)
+      if (palette.size > 256) return true
+    }
+  }
+  return false
+}
+
+function encode(original: string, width: int, height: int, photo: bool): Encoded uses shell fails imageProcessor.ProcessorFault {
+  const keep = sized(original, "png", width, height)
+  if (keep && !photo) return { buffer: original, mediaType: "png" }
+  const mediaType = photo ? "jpeg" : "png"
+  const native = nativeImage.resize(original, width, height, mediaType, "png", keep)
+  let buffer = ""
+  if (native != null && sized(native, mediaType, width, height)) {
+    buffer = native
+  } else {
+    const source = imageProcessor.decodeImage(original)
+    const frame = keep ? source : imageProcessor.resizeExact(source, width, height)
+    buffer = photo ? imageProcessor.encodeJpeg(frame, 80) : imageProcessor.encodePng(frame, false)
+  }
+  if (keep && original.length <= buffer.length) return { buffer: original, mediaType: "png" }
+  return { buffer, mediaType }
+}
+
+function sized(data: string, format: string, width: int, height: int): bool {
+  const head = imageProcessorJs.imageDimensionsFromHeader(data)
+  return head != null && head.format == format && head.width == width && head.height == height
+}

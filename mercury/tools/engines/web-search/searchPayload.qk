@@ -1,0 +1,32 @@
+const SEARCH_PAYLOAD_TOKEN_CEILING = 2000
+const SEARCH_PAYLOAD_NOTES_TOKEN_CAP = 200
+
+function searchTokenEstimate(text: string): int {
+  const units = searchContract.unitsOf(text)
+  return (units + 3) / 4
+}
+
+function render(kept: searchContract.SearchHit[], count: int, notes: resultText.Pair[], model?: bool): string {
+  let selected = webResultText.lines(notes, model)
+  if (count < kept.length) {
+    selected.push(resultText.render(webSearchResultWords.WITHHELD, [["hidden", `${kept.length - count}`], ["total", `${kept.length}`]], model))
+  }
+  return json.stringify({ hits: kept.slice(0, count), notes: selected })
+}
+
+function searchPayload(hits: searchContract.SearchHit[], notes: resultText.Pair[], reserved: resultText.Pair[]): resultText.Pair {
+  const kept = searchContract.normaliseHits(hits, searchContract.DEFAULT_MAX_RESULTS)
+  let others: resultText.Pair[] = []
+  for (const note of notes) {
+    others.push(note)
+    if (searchTokenEstimate(json.stringify(webResultText.lines(others))) > SEARCH_PAYLOAD_NOTES_TOKEN_CAP) {
+      others.pop()
+    }
+  }
+  const selected = [...reserved, ...others]
+  let count = kept.length
+  while (count > 0 && searchTokenEstimate(render(kept, count, selected)) >= SEARCH_PAYLOAD_TOKEN_CEILING) {
+    count -= 1
+  }
+  return { today: render(kept, count, selected), text: render(kept, count, selected, true) }
+}

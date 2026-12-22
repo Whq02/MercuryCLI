@@ -1,0 +1,78 @@
+const ORDER = "sessions "
+const FLIP = "flip"
+const FLIP_TO = "flip-to "
+
+door function flip(here: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn flipping(here))
+}
+
+function flipping(here: string): int uses files, shell, screen, clock {
+  const first = sessionListings.listSessionsAcrossProjectsProgressive(clock.now())
+  let all = first.logs
+  let next = first.nextIndex
+  while (chat.alive() && next < first.allStatLogs.length) {
+    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, clock.now())
+    next = batch.nextIndex
+    all = [...all, ...batch.logs]
+  }
+  const root = processState.getProjectRoot()
+  const now = clock.now()
+  const ring = transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here)).filter(log => sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isSessionCleared(sessionListings.sessionIdOfListing(log) ?? ""))
+  if (ring.length > 0) {
+    chat.orderDue(`${ORDER}${FLIP_TO}${ring[0].fullPath}`)
+    return 0
+  }
+  chat.toast({ key: "session-flip", text: "No other session to flip to \u{2014} this is the only one.", priority: "medium", timeoutMs: 5000, fold: true }, now)
+  chat.repaint(now)
+  return 0
+}
+
+function byArgument(argument: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const logs = sessionListings.listRepoSessionsProgressive(worktreePaths.getWorktreePaths(processState.getOriginalCwd()), now).logs
+  const active = transcriptsPaths.activeProjectDir()
+  const uuid = sessionStoragePortable.validateUuid(argument) ?? sessionIdentifier.resolveSessionIdPrefix(argument, active == null ? [] : [active])
+  if (uuid != null) {
+    const matches = transcriptEntries.sortSessionListings(logs.filter(log => sessionListings.sessionIdOfListing(log) == uuid))
+    const record = matches.length > 0 ? matches[0].fullPath : sessionListings.findSessionRecord(uuid)
+    if (record != null) {
+      SurfaceRouter.hopInto(record)
+      return "done"
+    }
+  }
+  const same = sessionListings.searchSessionsByTitle(argument, true, now)
+  const titled = same.length > 0 ? same : sessionListings.searchSessionsByTitle(argument, false, now)
+  if (titled.length > 1) {
+    chat.note(`${titled.length} sessions match "${argument}" \u{2014} run /sessions to pick a specific one.`)
+    return "done"
+  }
+  if (titled.length == 1 && (sessionListings.sessionIdOfListing(titled[0]) ?? "") != "") {
+    SurfaceRouter.hopInto(titled[0].fullPath)
+    return "done"
+  }
+  chat.note(logs.length == 0 ? "No conversations found to resume." : `No session found matching "${argument}".`)
+  return "done"
+}
+
+function call(args: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const trimmed = args.trim()
+  if (trimmed != "") {
+    return byArgument(trimmed)
+  }
+  const refusal = routeAliases.performUiRouteAlias("concourse")
+  if (refusal != "") {
+    chat.note(refusal)
+  }
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (order == FLIP) {
+    flip(focusedConnector.conversationIdHere())
+    return "done"
+  }
+  if (order.startsWith(FLIP_TO)) {
+    SurfaceRouter.hopInto(order.slice(FLIP_TO.length))
+  }
+  return "done"
+}

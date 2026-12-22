@@ -1,0 +1,901 @@
+const ANTHROPIC_MODEL_GROUP = "Mercury \u{2014} Anthropic models"
+const OPENAI_MODEL_GROUP = "Mercury \u{2014} OpenAI models"
+const ZAI_MODEL_GROUP = "Mercury \u{2014} Z.AI models"
+const MOONSHOT_MODEL_GROUP = "Mercury \u{2014} Moonshot models"
+const DEEPSEEK_MODEL_GROUP = "Mercury \u{2014} DeepSeek models"
+const XAI_MODEL_GROUP = "Mercury \u{2014} xAI models"
+const META_MODEL_GROUP = "Mercury \u{2014} Meta models"
+const MISTRAL_MODEL_GROUP = "Mercury \u{2014} Mistral models"
+const COMPAT_MODEL_GROUP = "Mercury \u{2014} custom endpoint"
+const ZEN_MODEL_GROUP = "Mercury \u{2014} OpenCode Zen models"
+const MINIMAX_MODEL_GROUP = "Mercury \u{2014} MiniMax models"
+const TOGETHER_MODEL_GROUP = "Mercury \u{2014} Together AI models"
+const COHERE_MODEL_GROUP = "Mercury \u{2014} Cohere models"
+const GROQ_MODEL_GROUP = "Mercury \u{2014} Groq models"
+const MELIOUS_MODEL_GROUP = "Mercury \u{2014} Melious AI models"
+const ORCAROUTER_MODEL_GROUP = "Mercury \u{2014} OrcaRouter models"
+const CEREBRAS_MODEL_GROUP = "Mercury \u{2014} Cerebras models"
+const FIREWORKS_MODEL_GROUP = "Mercury \u{2014} Fireworks models"
+const QWEN_MODEL_GROUP = "Mercury \u{2014} Qwen models"
+const DEVIN_MODEL_GROUP = "Mercury \u{2014} Devin models"
+const BEDROCK_MODEL_GROUP = "Mercury \u{2014} Amazon Bedrock models"
+
+const LIVE_UNKNOWN_ROW_WORDS = `live${itemGap.GAP}unknown to mercury`
+const GPT_CONNECT_OPTION_VALUE = "__hermes_gpt_connect__"
+const ANTHROPIC_CONNECT_OPTION_VALUE = "__mercury_anthropic_connect__"
+const KEY_CONNECT_PREFIX = "__mercury_connect__:"
+const KEY_LANES = ["zai", "moonshot", "deepseek", "xai", "meta", "compat", "mistral", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+
+const SECTION_ORDER = [
+  "Mercury \u{2014} OpenAI models",
+  "Mercury \u{2014} Anthropic models",
+  "Mercury \u{2014} OpenRouter models",
+  "Mercury \u{2014} Gemini models",
+  "Mercury \u{2014} Hugging Face models",
+  "Mercury \u{2014} Z.AI models",
+  "Mercury \u{2014} Moonshot models",
+  "Mercury \u{2014} DeepSeek models",
+  "Mercury \u{2014} xAI models",
+  "Mercury \u{2014} Meta models",
+  "Mercury \u{2014} Mistral models",
+  "Mercury \u{2014} custom endpoint",
+  "Mercury \u{2014} local models",
+  "Mercury \u{2014} Nous Portal models",
+  "Mercury \u{2014} OpenCode Zen models",
+  "Mercury \u{2014} MiniMax models",
+  "Mercury \u{2014} Together AI models",
+  "Mercury \u{2014} Cohere models",
+  "Mercury \u{2014} Groq models",
+  "Mercury \u{2014} Melious AI models",
+  "Mercury \u{2014} OrcaRouter models",
+  "Mercury \u{2014} Cerebras models",
+  "Mercury \u{2014} Fireworks models",
+  "Mercury \u{2014} Qwen models",
+  "Mercury \u{2014} Devin models",
+  "Mercury \u{2014} Amazon Bedrock models"
+]
+
+type CatalogueDoor = { family: string, total: int }
+
+type ModelOption = {
+  value: string,
+  label: string,
+  description: string,
+  descriptionForModel?: string,
+  group?: string,
+  unavailable?: string,
+  statedContextWindow?: int,
+  catalogueDoor?: CatalogueDoor,
+  liveUnknown?: bool
+}
+
+type Served = { id: string, displayName: string }
+
+type KeyLanePin = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive?: bool, servedAs?: Served, liveUnknown?: bool }
+
+type KeyLaneEmpty = { label: string, description: string, descriptionForModel?: string }
+
+type KeyLane = { group: string, providerName: string, provider: string, connectHint: string, connectLabel?: string, engineWords?: string, empty?: KeyLaneEmpty }
+
+type KeyLaneListState = { kind: "live" | "pin" | "unread", count: int, reading: bool, error?: string }
+
+type KeyLaneRead = { pins: KeyLanePin[], state?: KeyLaneListState }
+
+type Custom = { value: string, name: string, description: string, disabled: string[], roster: string[] | null, pins: string[][], refused: string[][], gateway: bool }
+
+let custom: Custom = { value: "", name: "", description: "", disabled: [], roster: null, pins: [], refused: [], gateway: false }
+
+door function noted(next: Custom) {
+  custom = next
+}
+
+door function stated(): Custom {
+  return custom
+}
+
+function standingRefusals(): string[][] uses files, shell, secrets {
+  const door = modelRefusal.activeModelRefusalDoor()
+  let rows: string[][] = []
+  if (door == null) {
+    return rows
+  }
+  for (const row of modelRefusal.standingModelRefusals()) {
+    if (row.door == door && !rows.some(kept => kept[0] == row.id)) {
+      rows.push([row.id, row.words])
+    }
+  }
+  return rows
+}
+
+function withRefusalWords(options: ModelOption[]): ModelOption[] {
+  const refused = stated().refused
+  if (refused.length == 0) {
+    return options
+  }
+  return options.map(option => {
+    if (option.group != null || isSentinelValue(option.value) || option.unavailable != null) {
+      return option
+    }
+    const wanted = modelRefusal.modelRefusalId(stripContext1m(resolveWithSuffix(stripContext1m(option.value), false)))
+    const words = refused.find(row => row[0] == wanted)
+    return words == null ? option : { ...option, unavailable: words[1] }
+  })
+}
+
+function read() uses files, shell, secrets {
+  openrouterCatalogue.readOfflineAvailability()
+  let disabled: string[] = []
+  for (const item of wirecore.list(wirecore.at(settings.getInitialSettings(), "engine"), "disabledProviders")) {
+    if (item == null || item.kind != "string" || item.string.trim() == "") {
+      continue
+    }
+    disabled.push(item.string.trim().toLowerCase())
+  }
+  noted({ value: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled , roster: modelAllowlist.rosterEntries(), pins: pinnedModelIds.readOverrides(), refused: standingRefusals(), gateway: !providers.isFirstPartyAnthropicBaseUrl() })
+}
+
+function anthropicNotSignedInReason(): string {
+  return "not signed in \u{2014} /logins anthropic"
+}
+
+function aliasRow(alias: string): ModelOption {
+  const id = engineModel.parseUserSpecifiedModelRaw(alias)
+  return { value: id, label: engineModel.renderModelName(id), description: "" }
+}
+
+function literalRow(id: string): ModelOption {
+  return { value: id, label: engineModel.renderModelName(id), description: "" }
+}
+
+function previousGenerationRows(family: builtInModelTable.ModelFamily): ModelOption[] {
+  const current = engineModel.normalizeModelStringForAPI(engineModel.parseUserSpecifiedModelRaw(family))
+  let rows: ModelOption[] = []
+  for (const key of builtInModelTable.previousGenerationKeys(family)) {
+    const id = builtInModelTable.firstPartyOf(key)
+    if (family == "fable" || engineModel.normalizeModelStringForAPI(id) != current) {
+      rows.push(literalRow(id))
+    }
+  }
+  return rows
+}
+
+function tierRows(order: builtInModelTable.ModelFamily[]): ModelOption[] {
+  let rows: ModelOption[] = []
+  for (const family of order) {
+    for (const key of builtInModelTable.newerGenerationKeys(family)) {
+      rows.push(literalRow(builtInModelTable.firstPartyOf(key)))
+    }
+    rows.push(aliasRow(family))
+    for (const row of previousGenerationRows(family)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function premiumSubscriberTierRows(): ModelOption[] {
+  return tierRows(["fable", "opus", "sonnet", "haiku"])
+}
+
+function standardShapeTierRows(): ModelOption[] {
+  return tierRows(["fable", "sonnet", "opus", "haiku"])
+}
+
+function baseTierRows(): ModelOption[] {
+  const active = accountSlots.activeSlot("anthropic")
+  return active != null && active.kind == "oauth" && accountSlots.claudePlan() == "max" ? premiumSubscriberTierRows() : standardShapeTierRows()
+}
+
+function resolveWithSuffix(value: string, folded: bool): string {
+  const suffix = value.toLowerCase().endsWith("[1m]") ? "[1m]" : ""
+  const bare = stripContext1m(value)
+  const resolved = folded ? engineModel.parseUserSpecifiedModel(bare) : engineModel.parseUserSpecifiedModelRaw(bare)
+  return resolved.toLowerCase().endsWith("[1m]") ? resolved : `${resolved}${suffix}`
+}
+
+function resolvesToExistingOption(options: ModelOption[], candidate: string): bool {
+  if (isSentinelValue(candidate)) {
+    return false
+  }
+  const candidateResolved = resolveWithSuffix(candidate, true)
+  for (const option of options) {
+    if (isSentinelValue(option.value) || option.value == candidate) {
+      continue
+    }
+    if (resolveWithSuffix(option.value, false) == candidateResolved) {
+      return true
+    }
+  }
+  return false
+}
+
+function dedupOneModelOneRow(options: ModelOption[]): ModelOption[] {
+  const collected = options.map(option => option.value)
+  return options.filter(option => {
+    if (isSentinelValue(option.value)) {
+      return true
+    }
+    const bare = stripContext1m(option.value)
+    const resolved = engineModel.parseUserSpecifiedModelRaw(bare)
+    return resolved == bare || !collected.includes(resolved)
+  })
+}
+
+function pushIfAbsent(mut options: ModelOption[], row: ModelOption) {
+  if (!options.some(existing => existing.value == row.value)) {
+    options.push(row)
+  }
+}
+
+function anthropicFamilyOf(value: string): builtInModelTable.ModelFamily | null {
+  return builtInModelTable.parseFirstPartyGeneration(resolveWithSuffix(stripContext1m(value), false))?.family
+}
+
+function vendorWords(row: anthropicCatalogue.AnthropicLiveRow): string {
+  const name = row.displayName
+  return name == null ? "" : ` (the vendor names it "${name}")`
+}
+
+function liveRowDescription(row: anthropicCatalogue.AnthropicLiveRow, family: builtInModelTable.ModelFamily | null): string {
+  const defaults = family != null ? `served under its raw id with the ${family} family's defaults` : "served under its raw id; no built-in family declares it, so the generic first-party defaults apply"
+  return `${row.id} \u{2014} listed live by the ${row.doors.join(" and ")}${vendorWords(row)}; not in the built-in table, so it is ${defaults}.`
+}
+
+function knownRowDescription(row: anthropicCatalogue.AnthropicLiveRow): string {
+  return `${row.id} \u{2014} listed live by the ${row.doors.join(" and ")}${vendorWords(row)}; served with the facts the built-in table holds for it.`
+}
+
+function listedFamilyOf(row: anthropicCatalogue.AnthropicLiveRow, key: string): builtInModelTable.ModelFamily | null {
+  const line = row.line ?? ""
+  return builtInModelTable.mirrorFamilyOf(line) ?? (builtInModelTable.isFamily(line) ? line : builtInModelTable.parseFirstPartyGeneration(key)?.family)
+}
+
+function releasedAt(row: anthropicCatalogue.AnthropicLiveRow): int | null {
+  const stamp = row.createdAt
+  if (stamp == null) {
+    return null
+  }
+  const ms = dates.parse(stamp) catch {
+    return null
+  }
+  return ms
+}
+
+function releasedLast(row: anthropicCatalogue.AnthropicLiveRow, family: builtInModelTable.ModelFamily | null, live: anthropicCatalogue.AnthropicLiveRow[]): bool {
+  const released = releasedAt(row)
+  if (released == null) {
+    return false
+  }
+  let known = 0
+  for (const other of live) {
+    const key = other.id.trim().toLowerCase()
+    if (!builtInModelTable.declares(key) || (family != null && listedFamilyOf(other, key) != family)) {
+      continue
+    }
+    const at = releasedAt(other)
+    if (at == null || at >= released) {
+      return false
+    }
+    known += 1
+  }
+  return known > 0
+}
+
+function mirrorRowDescription(row: anthropicCatalogue.AnthropicLiveRow, twin: string): string {
+  return `${row.id} \u{2014} listed live by the ${row.doors.join(" and ")}${vendorWords(row)}; the built-in table declares it as the counterpart of ${twin}, with that model's window, effort levels and prices.`
+}
+
+function undated(key: string): string {
+  if (key.length < 9 || key[key.length - 9] != "-") {
+    return key
+  }
+  for (let i = key.length - 8; i < key.length; i += 1) {
+    if (key.charCodeAt(i) < 48 || key.charCodeAt(i) > 57) {
+      return key
+    }
+  }
+  return key.slice(0, key.length - 9)
+}
+
+function listedMirrorOf(key: string): string | null {
+  if (builtInModelTable.mirrorTwinOf(key) != null) {
+    return key
+  }
+  const bare = undated(key)
+  return bare != key && builtInModelTable.mirrorTwinOf(bare) != null ? bare : null
+}
+
+function isAnthropicModelRow(option: ModelOption): bool {
+  return option.group == null && !isSentinelValue(option.value)
+}
+
+function resolvedOf(option: ModelOption): string {
+  return resolveWithSuffix(stripContext1m(option.value), false).toLowerCase()
+}
+
+function mergeAnthropicLiveRows(options: ModelOption[], live: anthropicCatalogue.AnthropicLiveRow[]): ModelOption[] {
+  if (live.length == 0) {
+    return options
+  }
+  let merged = options
+  let listed = merged.filter(isAnthropicModelRow).map(resolvedOf)
+  const bareMirrors = live.map(row => row.id.trim().toLowerCase()).filter(key => builtInModelTable.mirrorTwinOf(key) != null)
+  for (const row of live) {
+    const id = row.id.trim()
+    const key = id.toLowerCase()
+    if (route.pick(id)?.family != "anthropic" || listed.includes(key)) {
+      continue
+    }
+    const mirror = listedMirrorOf(key)
+    if (mirror != null && mirror != key && (bareMirrors.includes(mirror) || listed.includes(mirror))) {
+      continue
+    }
+    let twin: string | null = null
+    if (mirror != null) {
+      twin = builtInModelTable.mirrorTwinOf(mirror)
+    }
+    const known = twin == null && builtInModelTable.declares(key)
+    listed.push(key)
+    if (mirror != null) {
+      listed.push(mirror)
+    }
+    const family = listedFamilyOf(row, key)
+    const first = twin == null && !known && releasedLast(row, family, live)
+    let at = -1
+    for (let index = 0; index < merged.length; index += 1) {
+      if (!isAnthropicModelRow(merged[index])) {
+        continue
+      }
+      if (twin == null) {
+        continue
+      }
+      if (resolvedOf(merged[index]) == twin) {
+        at = index
+        break
+      }
+    }
+    if (at < 0) {
+      for (let index = 0; index < merged.length; index += 1) {
+        if (isAnthropicModelRow(merged[index]) && (family == null || anthropicFamilyOf(merged[index].value) == family)) {
+          at = index
+          if (first) {
+            break
+          }
+        }
+      }
+    }
+    const raw: ModelOption = twin != null
+      ? { value: key, label: engineModel.renderModelName(mirror ?? key), description: "", descriptionForModel: mirrorRowDescription(row, twin) }
+      : known
+        ? { value: id, label: engineModel.renderModelName(id), description: "", descriptionForModel: knownRowDescription(row) }
+        : { value: id, label: id, description: "", descriptionForModel: liveRowDescription(row, family) }
+    const before = first && at >= 0 ? at : at + 1
+    merged = [...merged.slice(0, before), raw, ...merged.slice(before)]
+  }
+  return merged
+}
+
+function gptDisqualificationCopy(why: openaiCatalogue.GptDisqualification, sourceLabel: string, note: string | null): string {
+  switch (why.reason) {
+    case "not-in-live-catalogue":
+      return note != null && note != "" ? `not served by the connected ${sourceLabel} \u{2014} ${note}` : `not served by the connected ${sourceLabel}`
+    case "hidden-or-retired":
+      return `hidden by the account source (${why.detail ?? ""})`
+    case "other-endpoint":
+      return `an OpenAI ${why.detail ?? ""} model, not a session's model`
+    case "effort-catalogue-undecodable":
+      return "effort catalogue undecodable"
+    case "catalogue-unavailable":
+      const detail = why.detail
+      return `live catalogue unavailable${detail != null && detail != "" ? ` (${detail})` : ""}`
+    case "account-source-unavailable", "not-gpt-family", "unparseable-id":
+      return "not offered here"
+  }
+}
+
+function unavailableGptRow(pin: gptPins.GptDisplayPin, reason: string): ModelOption {
+  return {
+    value: pin.id,
+    label: pin.displayName,
+    description: "",
+    descriptionForModel: `${pin.displayName} (${pin.id}) \u{2014} in the current OpenAI lineup but NOT selectable here: ${reason}.`,
+    group: OPENAI_MODEL_GROUP,
+    unavailable: reason,
+    statedContextWindow: pin.contextWindow
+  }
+}
+
+function getQualifiedGptOptions(): ModelOption[] {
+  const availability = openaiCatalogue.getGptSeatAvailability()
+  const kind = availability.sourceKind
+  if (availability.state != "ready" || kind == null) {
+    const reason = availability.reason
+    const why = availability.why
+    const signIn = why == "no-account" || why == "auth-expired"
+    const connectRow: ModelOption = {
+      value: GPT_CONNECT_OPTION_VALUE,
+      label: signIn ? "GPT \u{2014} sign in" : why == "traffic-off" ? "GPT \u{2014} catalogue off" : why == "catalogue-error" ? "GPT \u{2014} catalogue unreachable" : "GPT \u{2014} connecting\u{2026}",
+      description: signIn ? `${catalogueGate.connectToBrowseReason("openai")} \u{2014} \u{21b5} runs /logins` : why == "traffic-off" ? reason : `rows appear when the live catalogue lands (${reason}) \u{2014} \u{21b5} retries now`,
+      descriptionForModel: signIn
+        ? "The GPT group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins and the live catalogue then qualifies candidates."
+        : why == "traffic-off"
+          ? `Catalogue traffic is switched off (${reason}); no model-list request is made and no GPT model can qualify until it is re-enabled.`
+          : "The GPT group is armed but not connected \u{2014} the operator signs in with /logins; no GPT model is selectable until the live catalogue qualifies candidates.",
+      group: OPENAI_MODEL_GROUP
+    }
+    return [connectRow]
+  }
+  const source = kind == "chatgpt-subscription" ? "ChatGPT subscription" : "OpenAI API key"
+  let out: ModelOption[] = []
+  let listed: string[] = []
+  for (const candidate of openaiCatalogue.qualifiedGptCandidates(kind)) {
+    const id = candidate.canonicalId
+    listed.push(id)
+    const label = gptPins.gptDisplayName(id) ?? candidate.displayName
+    out.push({
+      value: id,
+      label,
+      description: candidate.unparsed ? LIVE_UNKNOWN_ROW_WORDS : "",
+      descriptionForModel: candidate.unparsed
+        ? `${label} (${id}) \u{2014} listed live by the connected ${source} but unknown to Mercury's catalogue (no GPT grammar or pin names it); offered under its raw id on the native OpenAI Responses engine, where the provider's own answer decides.`
+        : `${label} (${id}) \u{2014} a GPT primary agent from the live catalogue on the native OpenAI Responses engine, billed to the connected ${source}.`,
+      group: OPENAI_MODEL_GROUP,
+      liveUnknown: candidate.unparsed ? true : null
+    })
+  }
+  for (const pin of gptPins.GPT_DISPLAY_PINS) {
+    if (listed.includes(pin.id)) {
+      continue
+    }
+    const why = openaiCatalogue.evaluateGptCandidate(pin.id, kind).why
+    if (why == null) {
+      continue
+    }
+    out.push(unavailableGptRow(pin, gptDisqualificationCopy(why, source, pin.availabilityNote)))
+  }
+  return out
+}
+
+function keyLanePinLabel(pin: KeyLanePin): string {
+  const served = pin.servedAs
+  return served == null ? pin.displayName : `${pin.displayName}${itemGap.GAP}${served.displayName}`
+}
+
+function keyConnectValue(provider: string): string {
+  return `${KEY_CONNECT_PREFIX}${provider}`
+}
+
+function keyLaneGroupRows(lane: KeyLane, keyPresent: bool, pins: KeyLanePin[], listState: KeyLaneListState | null): ModelOption[] {
+  const engineWords = lane.engineWords ?? "the native chat-completions engine"
+  const name = lane.providerName
+  if (keyPresent && pins.length == 0 && listState != null && listState.kind == "unread") {
+    const error = listState.error ?? "the last read failed"
+    return [{
+      value: keyConnectValue(lane.provider),
+      label: listState.reading ? `${name} \u{2014} reading model list\u{2026}` : `${name} \u{2014} list unavailable`,
+      description: listState.reading ? "rows appear when the account's model list lands \u{2014} \u{21b5} reads it again" : `model list unavailable: ${error} \u{2014} \u{21b5} retries now`,
+      descriptionForModel: listState.reading
+        ? `The ${name} account is signed in and its live model list is being read; no ${name} model is selectable until the list lands.`
+        : `The ${name} account is signed in but its live model list could not be read (${error}); no ${name} model is selectable until a read lands.`,
+      group: lane.group,
+      unavailable: listState.reading ? null : `model list unavailable \u{2014} ${error}`
+    }]
+  }
+  if (keyPresent) {
+    return [...pins.filter(pin => !(pin.liveUnknown ?? false)), ...pins.filter(pin => pin.liveUnknown ?? false)].map(pin => {
+      const unknown = pin.liveUnknown ?? false
+      const served = pin.servedAs
+      return {
+        value: pin.id,
+        label: keyLanePinLabel(pin),
+        description: unknown ? LIVE_UNKNOWN_ROW_WORDS : "",
+        descriptionForModel: unknown
+          ? `${pin.displayName} (${pin.id}) \u{2014} listed live by the ${name} account but unknown to Mercury's catalogue (no pin or grammar names it); offered under its raw id on ${engineWords}, where the provider's own answer decides.`
+          : `${pin.displayName} (${pin.id}) \u{2014} ${name} model on ${engineWords}, billed to the attached API key. ${(pin.listedLive ?? false) ? `Listed by the provider's live model list; display facts observed ${pin.observedAt}.` : `Catalogue facts observed ${pin.observedAt}; the provider's live answer governs.`}${served != null ? ` Replies on this account name ${served.id} as the served model.` : ""}`,
+        group: lane.group,
+        statedContextWindow: pin.contextWindow,
+        liveUnknown: unknown ? true : null
+      }
+    })
+  }
+  let rows: ModelOption[] = [{
+    value: keyConnectValue(lane.provider),
+    label: `${name} \u{2014} ${lane.connectLabel ?? "attach a key"}`,
+    description: lane.connectHint,
+    descriptionForModel: `The ${name} group is visible but not credentialed \u{2014} the operator attaches an API key (${lane.connectHint}); no ${name} model is selectable until then.`,
+    group: lane.group
+  }]
+  for (const pin of pins) {
+    rows.push({
+      value: pin.id,
+      label: pin.displayName,
+      description: "",
+      descriptionForModel: `${pin.displayName} (${pin.id}) \u{2014} in the ${name} lineup (observed ${pin.observedAt}) but NOT selectable: no API key attached.`,
+      group: lane.group,
+      unavailable: "no API key attached",
+      statedContextWindow: pin.contextWindow
+    })
+  }
+  return rows
+}
+
+function keyLanes(): KeyLane[] {
+  return [
+    { group: ZAI_MODEL_GROUP, providerName: "Z.AI", provider: "zai", connectHint: "\u{21b5} opens /logins zai (Z.AI API key: general or GLM Coding Plan; or set ZAI_API_KEY)" },
+    { group: MOONSHOT_MODEL_GROUP, providerName: "Moonshot", provider: "moonshot", connectHint: "\u{21b5} opens /logins moonshot (Kimi device-code sign-in, or a Moonshot API key) \u{2014} MOONSHOT_API_KEY works too", connectLabel: "sign in with Kimi or attach a key" },
+    { group: DEEPSEEK_MODEL_GROUP, providerName: "DeepSeek", provider: "deepseek", connectHint: "\u{21b5} opens /logins deepseek (a DeepSeek API key) \u{2014} DEEPSEEK_API_KEY works too" },
+    { group: XAI_MODEL_GROUP, providerName: "xAI", provider: "xai", connectHint: "opens /logins xai (an xAI API key) \u{2014} XAI_API_KEY works too", empty: { label: "xAI \u{2014} no chat models listed", description: "the account's live list serves no supported chat model \u{2014} /logins xai checks the key", descriptionForModel: "The xAI account returned a successful empty chat-model list; no model is selectable." } },
+    { group: META_MODEL_GROUP, providerName: "Meta", provider: "meta", connectHint: "opens /logins meta (Muse Code sign-in or API key) \u{2014} MODEL_API_KEY works too", empty: { label: "Meta \u{2014} no Muse Spark models listed", description: "the account's live list serves no supported chat model \u{2014} /logins meta checks the key", descriptionForModel: "The Meta account returned an empty Muse Spark list; no model is selectable." } },
+    { group: MISTRAL_MODEL_GROUP, providerName: "Mistral", provider: "mistral", connectHint: "opens /logins mistral (a Mistral API key) \u{2014} MISTRAL_API_KEY works too", empty: { label: "Mistral \u{2014} no chat models listed", description: "the account's live list serves no supported chat model \u{2014} /logins mistral checks the key", descriptionForModel: "The Mistral account returned an empty chat-model list; no model is selectable." } },
+    { group: ZEN_MODEL_GROUP, providerName: "OpenCode Zen", provider: "zen", connectHint: `opens /logins zen (an OpenCode Zen API key from ${providerPages.OPENCODE_CONSOLE}) \u{2014} OPENCODE_API_KEY works too`, engineWords: "the OpenCode Zen gateway", empty: { label: "OpenCode Zen \u{2014} no models listed", description: "the gateway's live list serves no model this road lists \u{2014} /logins zen checks the key", descriptionForModel: "The OpenCode Zen gateway returned an empty list for this road; no Zen model is selectable." } },
+    { group: MINIMAX_MODEL_GROUP, providerName: "MiniMax", provider: "minimax", connectHint: "opens /logins minimax (a MiniMax API key or M Plan API key) \u{2014} MINIMAX_API_KEY works too", empty: { label: "MiniMax \u{2014} no models listed", description: "the account's live list serves no text model \u{2014} /logins minimax checks the key", descriptionForModel: "The MiniMax account returned an empty model list; no MiniMax model is selectable." } },
+    { group: TOGETHER_MODEL_GROUP, providerName: "Together AI", provider: "together", connectHint: "opens /logins together (a Together AI API key) \u{2014} TOGETHER_API_KEY works too", engineWords: "the Together AI gateway", empty: { label: "Together AI \u{2014} no models listed", description: "the gateway's live list serves no chat model \u{2014} /logins together checks the key", descriptionForModel: "The Together AI account returned an empty model list; no Together AI model is selectable." } },
+    { group: COHERE_MODEL_GROUP, providerName: "Cohere", provider: "cohere", connectHint: "opens /logins cohere (a Cohere API key) \u{2014} COHERE_API_KEY works too", empty: { label: "Cohere \u{2014} no models listed", description: "the account's live list serves no chat model \u{2014} /logins cohere checks the key", descriptionForModel: "The Cohere account returned an empty model list; no Cohere model is selectable." } },
+    { group: GROQ_MODEL_GROUP, providerName: "Groq", provider: "groq", connectHint: "opens /logins groq (GROQ_API_KEY works too)", engineWords: "the Groq text models", empty: { label: "Groq \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins groq checks the key", descriptionForModel: "The Groq account returned an empty text model list; no Groq model is selectable." } },
+    { group: MELIOUS_MODEL_GROUP, providerName: "Melious AI", provider: "melious", connectHint: "opens /logins melious (MELIOUS_API_KEY works too)", engineWords: "the Melious AI chat models", empty: { label: "Melious AI \u{2014} no models listed", description: "/logins melious checks the key" } },
+    { group: ORCAROUTER_MODEL_GROUP, providerName: "OrcaRouter", provider: "orcarouter", connectHint: "opens /logins orcarouter (ORCAROUTER_API_KEY works too)", engineWords: "the OrcaRouter gateway", empty: { label: "OrcaRouter \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins orcarouter checks the key", descriptionForModel: "The OrcaRouter account returned an empty text model list; no OrcaRouter model is selectable." } },
+    { group: CEREBRAS_MODEL_GROUP, providerName: "Cerebras", provider: "cerebras", connectHint: "opens /logins cerebras (CEREBRAS_API_KEY works too)", engineWords: "the Cerebras text models", empty: { label: "Cerebras \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins cerebras checks the key", descriptionForModel: "The Cerebras account returned an empty text model list; no Cerebras model is selectable." } },
+    { group: FIREWORKS_MODEL_GROUP, providerName: "Fireworks", provider: "fireworks", connectHint: "opens /logins fireworks (FIREWORKS_API_KEY works too)", engineWords: "the Fireworks text models", empty: { label: "Fireworks \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins fireworks checks the key", descriptionForModel: "The Fireworks account returned an empty text model list; no Fireworks model is selectable." } },
+    { group: QWEN_MODEL_GROUP, providerName: "Qwen", provider: "qwen", connectHint: "opens /logins qwen (a QwenCloud or Model Studio API key) \u{2014} DASHSCOPE_API_KEY works too" },
+    { group: DEVIN_MODEL_GROUP, providerName: "Devin", provider: "devin", connectHint: "opens /logins devin (WINDSURF_API_KEY works too)", connectLabel: "sign in", engineWords: "Devin's own model server", empty: { label: "Devin \u{2014} no models listed", description: "the live list serves no model \u{2014} /logins devin signs in again", descriptionForModel: "The Devin account returned an empty model list; no Devin model is selectable." } },
+    { group: BEDROCK_MODEL_GROUP, providerName: "Amazon Bedrock", provider: "bedrock", connectHint: "opens /logins bedrock (AWS_BEARER_TOKEN_BEDROCK works too)", engineWords: "Amazon Bedrock's chat completions endpoint" }
+  ]
+}
+
+function pinOf(row: compatRoadCatalogue.Row, unknown: bool): KeyLanePin {
+  return { id: row.id, displayName: row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: unknown ? true : null }
+}
+
+function listStateOf(source: compatRoadCatalogue.Source, failed: string | null): KeyLaneListState {
+  if (source.kind == "live") {
+    return { kind: "live", count: source.count, reading: false }
+  }
+  return { kind: "unread", count: 0, reading: failed == null, error: failed }
+}
+
+function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead {
+  if (compatChatCallModel.road(provider) != null && provider != "together") {
+    const lane = compatRoadCatalogue.rows(provider)
+    const pinned = compatChatCallModel.road(provider)?.pin != null
+    return { pins: lane.rows.map(row => pinOf(row, pinned && compatRoadCatalogue.pinOf(provider, row.id) == null)), state: listStateOf(lane.source, compatRoadCatalogue.getCached(provider)?.lastError) }
+  }
+  switch (provider) {
+    case "together":
+      const together = compatRoadCatalogue.rows("together")
+      const togetherRead = compatRoadCatalogue.getCached("together")
+      return { pins: together.rows.map(row => ({ id: row.id, displayName: (row.free ?? false) && !row.displayName.endsWith("(free)") ? `${row.displayName} (free)` : row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: togetherPins.togetherDisplayPin(row.id) == null ? true : null })), state: listStateOf(together.source, togetherRead?.lastError) }
+    case "qwen":
+      const qwen = qwenCatalogue.held()
+      const qwenError = qwen?.lastError
+      return { pins: qwenCatalogue.qwenCatalogueRows(credentialed), state: qwen != null && qwen.fetchedAtMs > 0 && !(qwen.needsBinding ?? false) ? { kind: "live", count: qwen.models.length, reading: false } : { kind: "unread", count: 0, reading: qwenError == null, error: qwenError } }
+    case "devin":
+      const devin = devinCatalogue.devinCatalogueRows()
+      const devinError = devinCatalogue.getCachedDevinCatalogue()?.lastError
+      return { pins: devin.rows, state: devin.source.kind == "live" ? { kind: "live", count: devin.source.count ?? 0, reading: false } : { kind: "unread", count: 0, reading: devinError == null, error: devinError } }
+    case "bedrock": return { pins: bedrockCatalogue.bedrockCatalogueRows(), state: { kind: "pin", count: 0, reading: false } }
+  }
+  return { pins: [] }
+}
+
+type CompatHeld = { named: ModelOption[], slot: compatAccounts.CompatSlotConfig | null, keyPresent: bool }
+
+let compatHeld: CompatHeld = { named: [], slot: null, keyPresent: false }
+
+door function holdCompat(named: ModelOption[], slot: compatAccounts.CompatSlotConfig | null, keyPresent: bool): bool {
+  const changed = json.stringify(compatHeld.named) != json.stringify(named) || json.stringify(compatHeld.slot) != json.stringify(slot) || compatHeld.keyPresent != keyPresent
+  compatHeld = { named, slot, keyPresent }
+  return changed
+}
+
+door function heldCompat(): CompatHeld {
+  return compatHeld
+}
+
+function readCompatChoices(): bool uses files, shell, screen, network, clock, secrets, random {
+  const slot = catch compatAccounts.resolveCompatSlotConfig("default")
+  const slotKey = catch compatAccounts.resolveCompatApiKey("default")
+  return holdCompat(compatCatalogue.namedCompatModelOptions(clock.now()), slot.ok ? slot.value : null, slotKey.ok && slotKey.value != null)
+}
+
+function compatRows(): ModelOption[] {
+  const held = heldCompat()
+  if (held.named.length > 0) {
+    return held.named
+  }
+  const slot = held.slot
+  if (slot == null) {
+    return [{
+      value: keyConnectValue("compat"),
+      label: "Custom endpoint \u{2014} configure",
+      description: `OpenAI-compatible slot (vLLM${itemGap.GAP}LM Studio${itemGap.GAP}Ollama${itemGap.GAP}proxies) \u{2014} MERCURY_COMPAT_BASE_URL configures it`,
+      descriptionForModel: "The OpenAI-compatible endpoint slot is unconfigured \u{2014} the operator sets MERCURY_COMPAT_BASE_URL (plus MERCURY_COMPAT_MODELS / an optional key) to light it.",
+      group: COMPAT_MODEL_GROUP
+    }]
+  }
+  if (slot.models.length == 0) {
+    return [{
+      value: keyConnectValue("compat"),
+      label: `${slot.label} \u{2014} name models`,
+      description: "endpoint configured, no models named \u{2014} MERCURY_COMPAT_MODELS lists them (dispatch also accepts exact compat/<id>)",
+      descriptionForModel: `The ${slot.label} endpoint is configured but names no models \u{2014} the operator lists vendor ids via MERCURY_COMPAT_MODELS; exact compat/<id> spellings dispatch directly.`,
+      group: COMPAT_MODEL_GROUP
+    }]
+  }
+  return slot.models.map(id => ({
+    value: `compat/${id}`,
+    label: id,
+    description: "",
+    descriptionForModel: `${id} \u{2014} an operator-named model on the ${slot.label} OpenAI-compatible endpoint (${held.keyPresent ? "billed to the attached key" : "auth-free endpoint"}).`,
+    group: COMPAT_MODEL_GROUP
+  }))
+}
+
+function keyLaneProviderRows(): ModelOption[] {
+  let out: ModelOption[] = []
+  for (const lane of keyLanes()) {
+    const credentialed = accountSlots.credentialed(lane.provider)
+    try {
+      const read = keyLaneRead(lane.provider, credentialed)
+      const state = read.state
+      const empty = lane.empty
+      if (empty != null && credentialed && read.pins.length == 0 && state != null && state.kind == "live") {
+        out.push({ value: keyConnectValue(lane.provider), label: empty.label, description: empty.description, descriptionForModel: empty.descriptionForModel, group: lane.group })
+        continue
+      }
+      for (const row of keyLaneGroupRows(lane, credentialed, read.pins, state)) {
+        out.push(row)
+      }
+    } catch {
+    }
+  }
+  for (const row of compatRows()) {
+    out.push(row)
+  }
+  return out
+}
+
+function providerOfModelOption(opt: ModelOption): string | null {
+  const action = signInFamilyOfRow(opt.value)
+  if (action != null) {
+    return action.startsWith("compat/") ? "openai-compat" : action
+  }
+  if (opt.value == `${KEY_CONNECT_PREFIX}compat`) {
+    return "openai-compat"
+  }
+  const expand = wrapped(opt.value, "_expand__")
+  if (expand != null) {
+    return expand
+  }
+  const group = opt.group
+  if (group == ANTHROPIC_MODEL_GROUP || (group == null && !isSentinelValue(opt.value))) {
+    return "anthropic"
+  }
+  if (group != null) {
+    for (const lane of keyLanes()) {
+      if (lane.group == group) {
+        return lane.provider
+      }
+    }
+    switch (group) {
+      case "Mercury \u{2014} OpenAI models": return "openai"
+      case "Mercury \u{2014} custom endpoint": return "openai-compat"
+      case "Mercury \u{2014} OpenRouter models": return "openrouter"
+      case "Mercury \u{2014} Gemini models": return "gemini"
+      case "Mercury \u{2014} Hugging Face models": return "huggingface"
+      case "Mercury \u{2014} local models": return "local"
+      case "Mercury \u{2014} Nous Portal models": return "nous"
+    }
+  }
+  if (opt.value.startsWith("compat/")) {
+    return "openai-compat"
+  }
+  return routeLaw.declaredRouteOf(stripContext1m(opt.value))
+}
+
+function normalizeDisabledProviderId(raw: string): string | null {
+  const lowered = raw.trim().toLowerCase()
+  switch (lowered) {
+    case "": return null
+    case "claude", "claudeai": return "anthropic"
+    case "gpt": return "openai"
+    case "kimi": return "moonshot"
+    case "glm": return "zai"
+    case "grok": return "xai"
+    case "muse": return "meta"
+    case "compat": return "openai-compat"
+  }
+  return lowered == "anthropic" || catalogueGate.FAMILY_NAMES.get(lowered) != null || lowered == "local" || lowered == "bedrock" ? lowered : null
+}
+
+function isProviderDisabled(provider: string | null): bool {
+  if (provider == null) {
+    return false
+  }
+  const normalized = normalizeDisabledProviderId(provider)
+  return normalized != null && stated().disabled.some(item => normalizeDisabledProviderId(item) == normalized)
+}
+
+function applyModelAllowlist(options: ModelOption[]): ModelOption[] {
+  const held = stated()
+  const offered = options.filter(opt => !isProviderDisabled(providerOfModelOption(opt)))
+  if (held.roster == null) {
+    return offered
+  }
+  return offered.filter(opt => isProviderActionRow(opt.value) || modelAllowlist.allowedIn(opt.value, held.roster, held.pins))
+}
+
+function sectionRank(opt: ModelOption): int {
+  return SECTION_ORDER.indexOf(opt.group ?? ANTHROPIC_MODEL_GROUP) + 1
+}
+
+function liveServes(keys: string[], key: string): bool {
+  return keys.includes(key) || keys.includes(undated(key)) || keys.some(id => undated(id) == key)
+}
+
+function anthropicRows(): ModelOption[] {
+  if (!accountSlots.credentialed("anthropic")) {
+    return []
+  }
+  if (stated().gateway) {
+    return dedupOneModelOneRow(baseTierRows())
+  }
+  const live = anthropicCatalogue.anthropicLiveUnion()
+  if (live.length > 0) {
+    const keys = live.map(row => row.id.trim().toLowerCase())
+    return dedupOneModelOneRow(baseTierRows()).filter(row => liveServes(keys, resolvedOf(row)))
+  }
+  const error = anthropicCatalogue.anthropicListError()
+  return [{
+    value: ANTHROPIC_CONNECT_OPTION_VALUE,
+    label: error == null ? "Claude \u{2014} reading model list\u{2026}" : "Claude \u{2014} list unavailable",
+    description: error == null ? "rows appear when the account's model list lands \u{2014} \u{21b5} reads it again" : `model list unavailable: ${error} \u{2014} \u{21b5} retries now`,
+    descriptionForModel: error == null
+      ? "The Anthropic account is signed in and its live model list is being read; no Claude model is selectable until the list lands."
+      : `The Anthropic account is signed in but its live model list could not be read (${error}); no Claude model is selectable until a read lands.`
+  }]
+}
+
+function getModelOptions(): ModelOption[] {
+  let options = anthropicRows()
+  const own = stated()
+  if (own.value != "") {
+    pushIfAbsent(options, { value: own.value, label: own.name != "" ? own.name : own.value, description: own.description })
+  }
+  options = withRefusalWords(mergeAnthropicLiveRows(options, anthropicCatalogue.anthropicLiveUnion()))
+  for (const gpt of getQualifiedGptOptions()) {
+    pushIfAbsent(options, gpt)
+  }
+  for (const row of openrouterCatalogue.getOpenrouterModelOptions()) {
+    pushIfAbsent(options, row)
+  }
+  for (const row of geminiCatalogue.getGeminiModelOptions(accountSlots.credentialed("gemini"))) {
+    pushIfAbsent(options, row)
+  }
+  for (const row of huggingfaceCatalogue.getHuggingfaceModelOptions(accountSlots.credentialed("huggingface"))) {
+    pushIfAbsent(options, row)
+  }
+  for (const row of keyLaneProviderRows()) {
+    pushIfAbsent(options, row)
+  }
+  for (const row of localCatalogue.getLocalModelOptions()) {
+    pushIfAbsent(options, row)
+  }
+  for (const row of nousCatalogue.getNousModelOptions(accountSlots.credentialed("nous"))) {
+    pushIfAbsent(options, row)
+  }
+  for (const row of agyModel.cachedAgyModelOptions()) {
+    pushIfAbsent(options, row)
+  }
+  options = applyModelAllowlist(options)
+  if (!isProviderDisabled("anthropic") && !accountSlots.credentialed("anthropic")) {
+    const reason = anthropicNotSignedInReason()
+    options = options.map(opt => opt.group == null && !isSentinelValue(opt.value) ? { ...opt, unavailable: reason } : opt)
+    options = [{
+      value: ANTHROPIC_CONNECT_OPTION_VALUE,
+      label: "Claude \u{2014} sign in",
+      description: "Claude subscription or Console API key \u{2014} \u{21b5} runs /logins anthropic",
+      descriptionForModel: "The Anthropic group is visible but not credentialed \u{2014} the operator signs in with /logins anthropic (or exports ANTHROPIC_API_KEY); no Anthropic model is selectable until then."
+    }, ...options]
+  }
+  let ordered = options.filter(o => sectionRank(o) == 0)
+  for (let rank = 1; rank <= SECTION_ORDER.length; rank += 1) {
+    for (const option of options) {
+      if (sectionRank(option) == rank) {
+        ordered.push(option)
+      }
+    }
+  }
+  return ordered
+}
+
+function slug(text: string, longest: int): bool {
+  if (text.length == 0 || text.length > longest) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function wrapped(value: string, tail: string): string | null {
+  if (!value.startsWith("__mercury_") || !value.endsWith(tail)) {
+    return null
+  }
+  const name = value.slice(10, value.length - tail.length)
+  return slug(name, name.length) ? name : null
+}
+
+function isSentinelValue(v: string): bool {
+  return v.startsWith("__") || v.includes(":")
+}
+
+function parseKeyConnectValue(value: string): string | null {
+  if (!value.startsWith(KEY_CONNECT_PREFIX)) {
+    return null
+  }
+  const provider = value.slice(KEY_CONNECT_PREFIX.length)
+  if (provider.startsWith("compat/") && slug(provider.slice(7), 32)) {
+    return provider
+  }
+  return KEY_LANES.includes(provider) ? provider : null
+}
+
+function signInFamilyOfRow(value: string): string | null {
+  if (value == GPT_CONNECT_OPTION_VALUE) {
+    return "openai"
+  }
+  const keyLane = parseKeyConnectValue(value)
+  if (keyLane != null) {
+    return keyLane == "compat" ? null : keyLane
+  }
+  return wrapped(value, "_connect__")
+}
+
+function isCatalogueDoorRow(value: string): bool {
+  return wrapped(value, "_expand__") != null
+}
+
+function isProviderActionRow(value: string): bool {
+  return value == GPT_CONNECT_OPTION_VALUE || value.startsWith(KEY_CONNECT_PREFIX) || wrapped(value, "_connect__") != null || isCatalogueDoorRow(value)
+}
+
+function namedByTheUser(id: string): bool {
+  return localCatalogue.isLocalModelId(id) || id.trim().toLowerCase().startsWith("compat/")
+}
+
+function optionNameOf(opt: ModelOption): string {
+  return namedByTheUser(opt.value) ? opt.label : liveModelName.deriveLiveModelName(opt.value, liveModelName.providerDisplayNameFromOption({ value: opt.value, label: opt.label, descriptionForModel: opt.descriptionForModel }))
+}
+
+function withContext1m(value: string): string {
+  if (value.toLowerCase().endsWith("[1m]")) {
+    return value
+  }
+  return `${value}[1m]`
+}
+
+function stripContext1m(value: string): string {
+  let out = ""
+  let from = 0
+  const lower = value.toLowerCase()
+  let at = lower.indexOf("[1m]")
+  while (at >= 0) {
+    out += value.slice(from, at)
+    from = at + 4
+    at = lower.indexOf("[1m]", from)
+  }
+  return out + value.slice(from)
+}
+
+function focusedOptionSupports1m(value: string): bool {
+  if (idSpaces.isCarrierShapedId(value)) {
+    return false
+  }
+  const resolved = engineModel.parseUserSpecifiedModelRaw(stripContext1m(value))
+  const generation = builtInModelTable.parseFirstPartyGeneration(builtInModelTable.familyDefaultsModel(resolved))?.stem
+  return generation == firstPartyIds.CLAUDE_OPUS_4_6.value || generation == firstPartyIds.CLAUDE_SONNET_4_6.value
+}

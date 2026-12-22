@@ -1,0 +1,56 @@
+function ctxChip(usageOwnedElsewhere: bool, used: int | null, fillSource: contextUsageLive.ContextFillSource | null, tok: mercuryTokens.Tokens): string {
+  if (usageOwnedElsewhere) {
+    return ""
+  }
+  const tone = used != null && used >= 90 ? tok.failure : used != null && used >= 75 ? tok.warning : tok.textSecondary
+  return widgetsComponents.Sep(tok) + color.paint("ctx ", tok.textMuted) + color.paint(contextWindowContextFill.contextPercentLabel(used, fillSource), tone)
+}
+
+function usageChip(tier: useLayoutTier.LayoutTier, usageNow: int, tok: mercuryTokens.Tokens): string uses files, shell, secrets, screen, clock, random {
+  if (!tier.showFrameQuota) {
+    return ""
+  }
+  const usage = providerUsage.activeSourceUsage(focusedConnector.modelFacts().main)
+  const first = usage.windows[0] ?? null
+  const bound = usage.binding
+  const second = bound != null && first != null && bound.window.key != first.key ? bound.window : usage.windows[1] ?? null
+  const limited = usage.limited
+  if (first == null && limited == null) {
+    return ""
+  }
+  const dot = color.paint(itemGap.GAP, tok.textMuted)
+  let out = widgetsComponents.Sep(tok)
+  if (first != null) {
+    out += widgetsComponents.UsageMeter(tok, first.label, first.usedPct ?? null, 100, "", first.state, "", 4, true, tier.numberOnlyGauges)
+  }
+  if (second != null && tier.show7dGauge) {
+    out += dot + widgetsComponents.UsageMeter(tok, second.label, second.usedPct ?? null, 100, "", second.state, "", 4, true, false)
+  }
+  const ageTail = first != null ? usageFreshness.usageAgeTail({ source: first.source, observedAtMs: first.observedAtMs, freshForMs: first.freshForMs }, usageNow) : null
+  if (ageTail != null && first != null) {
+    out += dot + color.paint(ageTail, providerUsage.usageViewIsStale(first, usageNow) ? tok.warning : tok.textMuted)
+  }
+  if (limited != null) {
+    out += (first != null ? dot : "") + color.paint(`limit${itemGap.GAP}resets ${quota.formatCountdown(limited.resetsAtMs - usageNow)}`, tok.warning)
+  }
+  return out
+}
+
+function healthChipNode(helmActive: bool, now: int, tok: mercuryTokens.Tokens): string {
+  if (helmActive) {
+    return ""
+  }
+  const snap = healthCertSnapshot.healthCertSnapshot(now)
+  if (snap.state != "live") {
+    return ""
+  }
+  const chip = snap.data
+  const alarm = chip.verdict == "fault"
+  const warn = !alarm && (chip.verdict == "caution" || chip.stale)
+  if (!alarm && !warn) {
+    return ""
+  }
+  const age = chip.ageLabel != "" && chip.ageLabel != "never" ? chip.ageLabel.endsWith(" ago") ? chip.ageLabel.slice(0, chip.ageLabel.length - 4) : chip.ageLabel : ""
+  const verdict = alarm ? color.bold(`${glyphs.GLYPH.failed} fault`, tok.failure) : color.paint(`${glyphs.GLYPH.warn} ${chip.stale ? "stale" : "caution"}`, tok.warning)
+  return widgetsComponents.Sep(tok) + color.paint("health ", tok.textMuted) + verdict + (age != "" ? color.paint(`${itemGap.GAP}${age}`, tok.textMuted) : "")
+}

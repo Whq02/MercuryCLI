@@ -1,0 +1,238 @@
+type AuthPresentation = { label: string, signIn: string }
+
+const PROVIDER_AUTH_PRESENTATION: Map<string, AuthPresentation> = {
+  anthropic: { label: "Anthropic", signIn: "Run /logins (or export ANTHROPIC_API_KEY)" },
+  openai: { label: "OpenAI", signIn: "Connect via /logins (browser or device code)" },
+  zai: { label: "Z.AI", signIn: "Add a Z.AI API key via /logins zai, or export ZAI_API_KEY" },
+  moonshot: { label: "Moonshot", signIn: "Sign in via /logins moonshot (Kimi, or an API key), or export MOONSHOT_API_KEY" },
+  meta: { label: "Meta", signIn: "Add a Meta Model API key via /logins meta, or export MODEL_API_KEY" },
+  mistral: { label: "Mistral", signIn: "Add a Mistral API key via /logins mistral, or export MISTRAL_API_KEY" },
+  deepseek: { label: "DeepSeek", signIn: "Add a DeepSeek API key via /logins deepseek, or export DEEPSEEK_API_KEY" },
+  xai: { label: "xAI", signIn: "Add an xAI API key via /logins xai, or export XAI_API_KEY" },
+  nous: { label: "Nous Portal", signIn: "Add a Nous Portal API key via /logins nous, or export NOUS_API_KEY" },
+  minimax: { label: "MiniMax", signIn: "Add a MiniMax API key via /logins minimax, or export MINIMAX_API_KEY" },
+  together: { label: "Together AI", signIn: "Add a Together AI API key via /logins together, or export TOGETHER_API_KEY" },
+  cohere: { label: "Cohere", signIn: "Add a Cohere API key via /logins cohere, or export COHERE_API_KEY" },
+  groq: { label: "Groq", signIn: "Add a Groq API key via /logins groq, or export GROQ_API_KEY" },
+  melious: { label: "Melious AI", signIn: "Add a Melious AI API key via /logins melious, or export MELIOUS_API_KEY" },
+  orcarouter: { label: "OrcaRouter", signIn: "Add an OrcaRouter API key via /logins orcarouter, or export ORCAROUTER_API_KEY" },
+  cerebras: { label: "Cerebras", signIn: "Add a Cerebras API key via /logins cerebras, or export CEREBRAS_API_KEY" },
+  fireworks: { label: "Fireworks", signIn: "Add a Fireworks API key via /logins fireworks, or export FIREWORKS_API_KEY" },
+  qwen: { label: "Qwen", signIn: "Add a QwenCloud or Model Studio API key via /logins qwen, or export DASHSCOPE_API_KEY" },
+  devin: { label: "Devin", signIn: "Sign in via /logins devin, or export WINDSURF_API_KEY" },
+  bedrock: { label: "Amazon Bedrock", signIn: "Add an Amazon Bedrock API key via /logins bedrock, or export AWS_BEARER_TOKEN_BEDROCK" },
+  "openai-compat": { label: "Custom endpoint", signIn: "Set MERCURY_COMPAT_BASE_URL (key optional \u{2014} MERCURY_COMPAT_API_KEY)" },
+  local: { label: "local", signIn: localAccounts.LOCAL_SETUP_WORDS },
+}
+
+function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random, screen, secrets, network {
+  const served = servingLocalEngines()
+  let routed: string | null = null
+  try {
+    routed = routedAuthFamily(served.length > 0)
+  } catch (e: files.Denied) {
+    routed = null
+  }
+  let checks: healthReport.CheckSpec[] = []
+  if (routed == null) {
+    checks.push({ id: "auth-sign-in", label: "Sign-in", run: () => ({ status: "warn", evidence: "no provider is signed in \u{2014} no turn can run until you sign in or start a local model", fix: "Run /logins to connect a provider, or /localsetup for a local model." }) })
+  }
+  for (const provider of modelRegistry.buildProviderSnapshot()) {
+    const meta = PROVIDER_AUTH_PRESENTATION.get(provider.id) ?? { label: provider.id, signIn: "Connect an account for this provider (see /capabilities)" }
+    checks.push({ id: `auth-${provider.id}`, label: meta.label, run: () => provider.id == "anthropic" ? anthropicAuth(meta, routed) : providerAuth(provider, meta, routed, served) })
+  }
+  let presences: providerUsage.FamilyPresence[] = []
+  try {
+    presences = providerUsage.familyPresences()
+  } catch (e: files.Denied) {
+  }
+  for (const presence of presences.filter(p => p.credentialed)) {
+    checks.push({ id: `usage-${presence.id}`, label: `${routeLaw.providerDisplayName(presence.id)} usage`, run: () => providerUsageRow(presence.id) })
+  }
+  checks.push({ id: "local-engine", label: helperModel.ENGINE_HEALTH_LABEL, run: () => localEngineRow() })
+  try {
+    const helper = helperModel.readHelperHealth()
+    if (helper != null) {
+      checks.push({ id: "helper-model", label: helperModel.HELPER_HEALTH_LABEL, run: () => ({ status: helper.status, evidence: helper.evidence, fix: helper.fix }) })
+    }
+  } catch (e: files.Denied) {
+    checks.push({ id: "helper-model", label: helperModel.HELPER_HEALTH_LABEL, run: () => {
+      fail e
+    } })
+  }
+  return checks.concat([
+    { id: "provider-slots", label: "Provider slots", run: () => providerSlots() },
+    { id: "model-lists", label: "Model lists", run: () => modelLists() },
+    { id: "web-search-door", label: "Web search", run: () => webSearchDoor() },
+    { id: "extra-ca-certs", label: "Extra CA bundle", run: () => extraCaCerts() },
+  ])
+}
+
+function servingLocalEngines(): localEngineContracts.EngineServed[] uses files, shell, clock, random, screen {
+  const served = engineServe.servedByEngine("session").concat(engineServe.servedByEngine("helper")) catch {
+    return []
+  }
+  return served
+}
+
+function routedAuthFamily(hasServingEngine: bool): string | null uses files, shell, secrets, clock {
+  if (engineModel.getUserSpecifiedModelSetting() == null) {
+    const decision = computedDefault.computedDefault()
+    if (decision.provider != null) {
+      return decision.provider
+    }
+    const signedIn = computedDefault.mostRecentSignInFamily()
+    if (signedIn != null) {
+      return signedIn
+    }
+    return hasServingEngine ? "local" : null
+  }
+  return routeLaw.declaredRouteOf(engineModel.getEngineModel()) ?? "anthropic"
+}
+
+function anthropicAuth(meta: AuthPresentation, routed: string | null): healthReport.CheckResult uses files, shell, clock, random, screen, network, secrets {
+  const now = clock.now()
+  const fresh = signInFreshness.checkAnthropicSignInFresh(now)
+  const subscriber = credentialsAuth.isClaudeAISubscriber()
+  const plan = oauthLifecycle.subscriptionType()
+  const bearer = credentialsAuth.getAuthTokenSource()
+  const envBearer = bearer != "none" && bearer != "claude.ai" && bearer != "credentials.keyCommand"
+  const credentialLabel = subscriber ? `Claude subscription${plan != null && plan != "" ? ` (${plan})` : ""}` : billing.hasResolvableApiKey() ? "Anthropic API key" : envBearer ? `Anthropic bearer token (${bearer})` : null
+  if (credentialLabel == null) {
+    if (routed != "anthropic") {
+      return { status: "info", evidence: routed == null ? "absent \u{2014} no bearer token or API key" : `absent \u{2014} no bearer token or API key (session routes to ${routed})`, fix: `${meta.signIn}.` }
+    }
+    return { status: "warn", evidence: "not signed in \u{2014} no bearer token or API key (owning resolvers: getAuthTokenSource + getAnthropicApiKeyWithSource)", fix: `${meta.signIn} \u{2014} no turn can run until you sign in.` }
+  }
+  if (oauthLifecycle.signInExpired(now) || fresh.state == "expired") {
+    return { status: "warn", evidence: `${credentialLabel} \u{2014} sign-in expired`, fix: anthropicRefusal.anthropicSignInWords(processState.getIsNonInteractiveSession()) }
+  }
+  if (bearer != "none") {
+    return { status: "ok", evidence: fresh.probed && fresh.state == "valid" ? `bearer token via ${bearer} (renewed on this check)` : `bearer token via ${bearer} (present \u{2014} validity untested: no network probe by design)` }
+  }
+  const key = credentialsAuth.getAnthropicApiKeyWithSource(false)
+  return { status: "ok", evidence: `${key.source != "" && key.source != "none" ? `API key via ${key.source}` : credentialLabel} (present \u{2014} validity untested: no network probe by design)` }
+}
+
+function providerAuth(provider: modelRegistry.ProviderRow, meta: AuthPresentation, routed: string | null, served: localEngineContracts.EngineServed[]): healthReport.CheckResult uses files, shell, clock, network, secrets {
+  if (provider.id == "openai" && signInFreshness.checkOpenaiSignInFresh(clock.now()).state == "expired") {
+    return { status: "warn", evidence: "ChatGPT subscription \u{2014} sign-in expired", fix: credentialWall.credentialWallLine("openai", "sign-in", processState.getIsNonInteractiveSession(), null, null) }
+  }
+  const account = provider.account
+  if (account.kind != "none") {
+    return { status: "ok", evidence: `${account.kind} \u{2014} ${account.label} (present \u{2014} validity untested: no network probe by design)` }
+  }
+  if (provider.id == "local" && served.length > 0) {
+    return { status: "ok", evidence: `keyless \u{2014} ${served.map(row => row.name).join(itemGap.GAP)} (Mercury's engine serving)` }
+  }
+  if (provider.id == routed) {
+    if (provider.id == "local") {
+      return { status: "warn", evidence: `${localAccounts.LOCAL_NO_SERVER_ANSWERING} \u{2014} ${account.label} (the session routes to ${routed})`, fix: `${meta.signIn}.` }
+    }
+    return { status: "warn", evidence: `not signed in \u{2014} ${account.label} (the session routes to ${routed}; no turn can run until you sign in)`, fix: `${meta.signIn} \u{2014} no turn can run until you sign in.` }
+  }
+  const reason = provider.reason
+  return { status: "info", evidence: `absent \u{2014} ${account.label}${reason != null && reason != "" ? ` (${reason})` : ""}`, fix: `${meta.signIn}.` }
+}
+
+const ENGINE_UNAVAILABLE_CODES = ["discovery-pending:", "no-executable:", "no-auth:", "no-api-key:", "no-account:", "not-configured:", "no-server:", "no-credential:", "disabled:"]
+
+function providerSlots(): healthReport.CheckResult uses files, shell, network, clock, secrets, random, screen {
+  for (const id of ["openai", "zai", "local"]) {
+    providerDiscovery.refreshProviderDiscovery(id, false)
+  }
+  const providers = modelRegistry.buildProviderSnapshot()
+  const anthropic = providers.find(p => p.id == "anthropic")
+  const classes = ["opus", "sonnet", "fable"].map(c => modelRegistry.resolveProviderModel(providers, c))
+  const engines = providers.filter(p => p.id != "anthropic")
+  const enginesHonest = engines.every(p => p.available || ENGINE_UNAVAILABLE_CODES.some(code => (p.reason ?? "").startsWith(code)))
+  const gptRef = modelRegistry.resolveProviderModel(providers, "gpt")
+  const glmRef = modelRegistry.resolveProviderModel(providers, "glm")
+  const seatLawHolds = (gptRef == null || (gptRef.provider == "openai" && gptRef.modelClass == "gpt")) && (glmRef == null || (glmRef.provider == "zai" && glmRef.modelClass == "glm"))
+  const ok = anthropic != null && anthropic.available && classes.every(c => c != null) && enginesHonest && seatLawHolds
+  let words: string[] = []
+  let idsOf: Map<string, string[]> = new Map()
+  for (const p of engines) {
+    const word = p.available ? "configured" : p.reason ?? "unavailable"
+    const colon = word.indexOf(":")
+    const key = colon >= 0 && word.slice(colon + 1) == p.id ? word.slice(0, colon + 1) : word
+    const held = idsOf.get(key)
+    if (held == null) {
+      words.push(key)
+      idsOf.set(key, [p.id])
+    } else {
+      idsOf.set(key, [...held, p.id])
+    }
+  }
+  const engineLine = words.map(word => `${word} ${(idsOf.get(word) ?? []).join(", ")}`).join(itemGap.GAP)
+  const seats: string[] = []
+  if (gptRef != null) {
+    seats.push(`gpt\u{2192}${gptRef.model}`)
+  }
+  if (glmRef != null) {
+    seats.push(`glm\u{2192}${glmRef.model}`)
+  }
+  const seatLine = seats.length > 0 ? `engine seats: ${seats.join(itemGap.GAP)} (explicit slots only)` : "engine seats unresolved (no qualified candidate) \u{2014} defaults stay Anthropic"
+  if (ok) {
+    return { status: "ok", evidence: `anthropic configured (${classes.map(c => c?.model ?? "").join(itemGap.GAP)})${itemGap.GAP}engines: ${engineLine}${itemGap.GAP}${seatLine}` }
+  }
+  return { status: "fail", evidence: `provider honesty broke: anthropic=${anthropic == null ? "undefined" : `${anthropic.available}`} classes=[${classes.map(c => c?.model ?? "null").join(",")}] engines-honest=${enginesHonest} seat-law=${seatLawHolds} (${engineLine})`, fix: "Provider resolution broke an invariant \u{2014} report this." }
+}
+
+function modelLists(): healthReport.CheckResult uses files, shell, clock, secrets {
+  const row = typedModelIds.composeModelListsRow(typedModelIds.readModelListFacts(), clock.now())
+  return { status: row.status, evidence: row.evidence, detail: row.detail, fix: row.fix }
+}
+
+function extraCaCerts(): healthReport.CheckResult uses files, shell {
+  const outcome = caCerts.getExtraCaCertsOutcome()
+  if (outcome == null) {
+    return { status: "ok", evidence: "NODE_EXTRA_CA_CERTS unset \u{2014} the runtime trust store alone" }
+  }
+  if (outcome.loaded) {
+    return { status: "ok", evidence: `${outcome.path} read and appended to the bundled roots` }
+  }
+  return {
+    status: "fail",
+    evidence: `${outcome.path} could not be read (${outcome.error ?? "unreadable"}) \u{2014} the bundled roots alone are in use; behind TLS interception every request will fail verification`,
+    fix: "Put the bundle back at that path (or point NODE_EXTRA_CA_CERTS at the file that exists) and restart; the variable itself is already set."
+  }
+}
+
+function unresolvedDefaultRow(): string | null uses files, shell, secrets {
+  if (engineModel.getUserSpecifiedModelSetting() != null) {
+    return null
+  }
+  const decision = computedDefault.computedDefault()
+  return decision.source == "keyless" && decision.considered.length > 0 ? decision.row : null
+}
+
+function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, secrets {
+  const model = unresolvedDefaultRow() ?? engineModel.getEngineModel()
+  const reads = searchDoor.liveSearchDoorReads()
+  const plan = searchDoor.resolveSearchDoorPlan(reads)
+  let sources: string[] = []
+  if (!reads.chromium) {
+    sources.push("Chromium (unavailable)")
+  }
+  for (const source of plan.doors) {
+    sources.push(searchDoor.searchDoorLabel(source))
+  }
+  if (!reads.keylessAllowed) {
+    sources.push("DuckDuckGo (keyless, off)")
+  }
+  const evidence = `${model}: WebSearch: ${sources.join(" → ")}${searchDoor.notInWalk(plan)}`
+  return plan.doors.length > 0 ? { status: "ok", evidence } : { status: "info", evidence, fix: "/browser install sets up Chromium; /config turns DuckDuckGo page scraping back on." }
+}
+
+function localEngineRow(): healthReport.CheckResult uses files, shell, clock, random, screen, network fails Error {
+  const row = helperModel.readEngineHealth()
+  return { status: row.status, evidence: row.evidence, fix: row.fix }
+}
+
+function providerUsageRow(family: string): healthReport.CheckResult uses files, shell, clock, random, screen, secrets {
+  const now = clock.now()
+  const words = providerUsage.usageSummaryWords(providerUsage.usageForProvider(family, engineModel.getEngineModel()), now)
+  const standing = family == "anthropic" ? anthropicRefusal.standingAnthropicRefusal(now) : null
+  return { status: "info", evidence: `${words}${standing != null && standing.kind == "window" ? `${itemGap.GAP}${standing.words}` : ""}` }
+}

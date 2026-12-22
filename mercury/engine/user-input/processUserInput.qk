@@ -1,0 +1,72 @@
+type TurnStart = { block: string | null, stopped: bool, rows: dialog.Part[], shown: string[] }
+
+const UNHOOKED: TurnStart = { block: null, stopped: false, rows: [], shown: [] }
+
+function turnStartHooks(prompt: string, mut turn: end.Turn, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) return UNHOOKED
+  const settings = hooksConfigSnapshot.hooksSnapshotForCall()
+  turn.watched = hookMatching.hooksFor("turn.end", hookFire.scopeOf(seat), settings).length > 0
+  return promptAsked(prompt, turn.id, seat, settings)
+}
+
+function lineHooks(prompt: string, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
+  const settings = hooksConfigSnapshot.hooksSnapshotForCall()
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE")) || hookMatching.hooksFor("turn.start", hookFire.scopeOf(seat), settings).length == 0) return UNHOOKED
+  return promptAsked(prompt, runnerPorts.currentTurnId(), seat, settings)
+}
+
+function promptAsked(prompt: string, turnId: string, seat: string, settings: hooksConfigSnapshot.HooksSnapshot): TurnStart uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("turn_id", turnId)
+  fields.set("prompt", prompt)
+  const scope = hookFire.scopeOf(seat)
+  const result = hookFire.runPrepared(hookFire.prepareHooks("turn.start", fields, { scope, budgetMs: 0, permissionMode: hookFire.modeOf(seat) }, settings))
+  return { block: result.answer.block, stopped: result.answer.stop != null, rows: toolHooks.hookRowParts(result), shown: toolHooks.hookLines(result) }
+}
+
+function fitInputImages(parts: dialog.Part[], model: string): dialog.Part[] uses files, shell {
+  if (!parts.some(part => part.kind == "image")) {
+    return parts
+  }
+  let fitted: dialog.Part[] = []
+  let notes: string[] = []
+  for (const original of parts) {
+    const part = imageStore.readPart(original)
+    if (part.kind != "image") {
+      fitted.push(part)
+      continue
+    }
+    const raw = wirebase64.decode(part.data)
+    if (raw == null) {
+      fitted.push(part)
+      continue
+    }
+    const bytes = String.fromCharCode(...raw)
+    let dimensions: imageResizer.ImageDimensions | null = null
+    let image = part
+    try {
+      const resized = nativeImage.fitted(bytes, part.media.split("/").at(1) ?? "png", { model, imagesInRequest: 0, role: "input" })
+      dimensions = resized.dimensions
+      if (resized.buffer != bytes) {
+        image = { kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encodeText(resized.buffer) }
+      }
+    } catch (e: imageResizer.ImageResizeError) {
+      const header = imageResizer.readDimensions(bytes)
+      if (header != null) {
+        dimensions = { originalWidth: header.width, originalHeight: header.height }
+      }
+    }
+    fitted.push(image)
+    const width = dimensions?.displayWidth ?? dimensions?.originalWidth
+    const height = dimensions?.displayHeight ?? dimensions?.originalHeight
+    if (width != null && height != null) {
+      notes.push(attachmentNotes.inputImageDimensions(part.pasteId, width, height))
+    } else if (part.pasteId != null && part.sourcePath != null) {
+      notes.push(attachmentNotes.inputImageSource(part.pasteId, part.sourcePath))
+    }
+  }
+  if (notes.length > 0) {
+    fitted.push({ kind: "text", text: notes.join("\n"), id: "", meta: true })
+  }
+  return fitted
+}

@@ -1,0 +1,427 @@
+type SeatHandshakeResult = { protocol: string, revision: string, externalSessionId?: string, declared: Map<string, crewCapabilities.Declared>, raw?: json.Value }
+
+type SeatAttachment = { attachmentId: string, kind: string, ref: string, label: string }
+
+type SeatDeliveryRequest = { clientMessageId: string, disposition: "steer-current" | "hold-next" | "start-turn", instruction: string, attachments: SeatAttachment[] }
+
+type SeatAttachmentOutcome = { attachmentId: string, outcome: "accepted" | "rejected", reason?: string }
+
+type SeatDeliveryOutcome =
+  | { result: "accepted", disposition: "steered-current" | "queued-next" | "started-turn" | "delivered-next-moment", attachments: SeatAttachmentOutcome[], adapterOutcome?: string }
+  | { result: "rejected", reason: string }
+  | { result: "unknown", reason: string }
+
+type SeatEvent = { sourceEventId: string, kind: string, payload: json.Value, atMs: int }
+
+type SeatTurnSettlement = {
+  seatId: string,
+  sessionId?: string,
+  clientMessageId: string,
+  status: "completed" | "cancelled" | "failed" | "exited",
+  stopReason?: string,
+  reason?: string,
+  reply?: string,
+  replyChars?: int,
+  replySavedChars?: int,
+  replyOmittedChars?: int,
+  replyTruncated?: bool,
+  replyOverflowPath?: string,
+  replySaveError?: string,
+  atMs: int
+}
+
+type SeatLifecycle = "connected" | "disconnected" | "exited"
+
+error TransportFailed { message: string }
+
+type ExternalSeatTransport = {
+  adapterKind: string,
+  displayName: string,
+  mercuryOwnsProcess: bool,
+  declaresIdempotentDelivery?: bool,
+  handshake: (() => SeatHandshakeResult uses files, shell, screen, network, clock, random, secrets fails TransportFailed),
+  bindSeat?: ((seatId: string, agentId: string) => void uses files, shell, screen, network, clock, random, secrets),
+  deliver?: ((req: SeatDeliveryRequest) => SeatDeliveryOutcome uses files, shell, screen, network, clock, random, secrets fails TransportFailed),
+  cancelTurn?: (() => SeatDeliveryOutcome uses files, shell, screen, network, clock, random, secrets fails TransportFailed),
+  detach: (() => void uses files, shell, screen, network, clock, random, secrets fails TransportFailed)
+}
+
+type AttachedSeat = {
+  seatId: string,
+  agentId: string,
+  adapterKind: string,
+  displayName: string,
+  protocol: string,
+  revision: string,
+  externalSessionId?: string,
+  capabilities: crewCapabilities.CapabilitySetV1,
+  attachedAt: int,
+  lifecycle: SeatLifecycle,
+  declaresIdempotentDelivery: bool
+}
+
+type LiveSeat = { seat: AttachedSeat, transport: ExternalSeatTransport }
+
+error AttachRefused { message: string }
+
+let live: Map<string, LiveSeat> = new Map()
+let externalAsks: externalSeatAsk.ExternalSeatPermissionAsk[] = []
+let askConsumers = 0
+let asksVersion = 0
+let lastTurns: Map<string, SeatTurnSettlement> = new Map()
+let answers: Map<string, string> = new Map()
+
+door function liveSeat(seatId: string): LiveSeat | null {
+  return live.get(seatId)
+}
+
+door function liveSeats(): LiveSeat[] {
+  return live.values()
+}
+
+door function keptSeat(seat: AttachedSeat, transport: ExternalSeatTransport) {
+  live.set(seat.seatId, { seat, transport })
+}
+
+door function seatLifecycleChanged(seatId: string, lifecycle: SeatLifecycle) {
+  const held = live.get(seatId)
+  if (held == null) {
+    return
+  }
+  live.set(seatId, { seat: { ...held.seat, lifecycle }, transport: held.transport })
+}
+
+door function seatIdentified(seatId: string, agentId: string, externalSessionId: string) {
+  const held = live.get(seatId)
+  if (held == null) {
+    return
+  }
+  live.set(seatId, { seat: { ...held.seat, agentId, externalSessionId }, transport: held.transport })
+}
+
+door function seatRenegotiated(seatId: string, protocol: string, revision: string, capabilities: crewCapabilities.CapabilitySetV1) {
+  const held = live.get(seatId)
+  if (held == null) {
+    return
+  }
+  live.set(seatId, { seat: { ...held.seat, protocol, revision, capabilities, lifecycle: "connected" }, transport: held.transport })
+}
+
+door function droppedSeat(seatId: string) {
+  live.delete(seatId)
+  lastTurns.delete(seatId)
+}
+
+door function listExternalSeatAsks(): externalSeatAsk.ExternalSeatPermissionAsk[] {
+  return externalAsks
+}
+
+door function externalSeatAsksVersion(): int {
+  return asksVersion
+}
+
+door function askConsumerJoined() {
+  askConsumers += 1
+}
+
+door function askConsumerLeft() {
+  askConsumers = max(0, askConsumers - 1)
+}
+
+door function hasAskConsumer(): bool {
+  return askConsumers > 0
+}
+
+door function postAsk(ask: externalSeatAsk.ExternalSeatPermissionAsk) {
+  if (!externalAsks.some(existing => existing.askId == ask.askId)) {
+    externalAsks.push(ask)
+    asksVersion += 1
+  }
+}
+
+door function settleExternalSeatAsk(askId: string): bool {
+  const before = externalAsks.length
+  externalAsks = externalAsks.filter(existing => existing.askId != askId)
+  if (externalAsks.length == before) {
+    return false
+  }
+  asksVersion += 1
+  return true
+}
+
+door function answerExternalSeatAsk(askId: string, optionId: string) {
+  if (settleExternalSeatAsk(askId)) {
+    answers.set(askId, optionId)
+  }
+}
+
+door function takeExternalSeatAnswer(askId: string): string | null {
+  const answered = answers.get(askId)
+  if (answered != null) {
+    answers.delete(askId)
+  }
+  return answered
+}
+
+door function withdrawSeatAsks(seatId: string) {
+  const before = externalAsks.length
+  externalAsks = externalAsks.filter(existing => existing.seatId != seatId)
+  if (externalAsks.length != before) {
+    asksVersion += 1
+  }
+}
+
+door function turnSettled(settlement: SeatTurnSettlement) {
+  lastTurns.set(settlement.seatId, settlement)
+}
+
+door function lastSeatTurn(seatId: string): SeatTurnSettlement | null {
+  return lastTurns.get(seatId)
+}
+
+function hex(bytes: int[]): string {
+  let out = ""
+  for (const byte of bytes) {
+    out += "0123456789abcdef"[byte >> 4] + "0123456789abcdef"[byte & 15]
+  }
+  return out
+}
+
+function note(words: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`[crew/seatBridge] ${words}`, "debug")
+}
+
+function sessionOf(seat: AttachedSeat): string {
+  return seat.externalSessionId ?? seat.seatId
+}
+
+function seatEvent(seatId: string, evt: SeatEvent) {
+  const held = liveSeat(seatId)
+  if (held == null) {
+    return
+  }
+  const named = wirecore.at(evt.payload, "sessionId")
+  activity.ingestActivity({ event: evt, agentId: held.seat.agentId, sessionId: named != null && named.kind == "string" && named.string != "" ? named.string : sessionOf(held.seat), adapterKind: held.seat.adapterKind })
+}
+
+function seatLifecycle(seatId: string, state: SeatLifecycle) uses files, shell, clock, random, screen {
+  const held = liveSeat(seatId)
+  if (held == null) {
+    return
+  }
+  seatLifecycleChanged(seatId, state)
+  if (state == "connected") {
+    return
+  }
+  withdrawSeatAsks(seatId)
+  crewCapabilities.invalidateCapabilities(seatId, `lifecycle:${state}`)
+  try {
+    crewIdentity.endAgentSession(sessionOf(held.seat))
+  } catch (e: storeLock.LockBusy) {
+    note("session close on lifecycle loss failed (ignored): the crew directory is busy")
+  }
+  try {
+    descriptor.retireSessionDescriptor(sessionOf(held.seat))
+  } catch (e: storeLock.LockBusy) {
+    note("descriptor retire on lifecycle loss failed, the seat stays listed as live: the crew directory is busy")
+  }
+}
+
+function seatSessionIdentity(seatId: string, externalSessionId: string) uses files, shell, clock, random, screen {
+  const held = liveSeat(seatId)
+  if (held == null || held.seat.externalSessionId == externalSessionId) {
+    return
+  }
+  let seat = held.seat
+  const provenId = `${seat.adapterKind}:${externalSessionId}`
+  try {
+    const existing = crewIdentity.resolveAgentBinding("adapter", provenId)
+    if (existing != null) {
+      seat = { ...seat, agentId: existing }
+    } else {
+      const receipt = crewIdentity.bindAgent(seat.agentId, { bindingKind: "adapter", bindingId: provenId, adapterKind: seat.adapterKind, observedRevision: seat.revision })
+      if (!receipt.ok) {
+        note(`session identity '${provenId}' refused (${receipt.reason ?? "unknown-agent"}) \u{2014} seat keeps its attach binding`)
+        return
+      }
+    }
+    crewIdentity.registerAgentSession({ sessionId: externalSessionId, agentId: seat.agentId })
+    const placeholder = sessionOf(seat)
+    seat = { ...seat, externalSessionId }
+    seatIdentified(seatId, seat.agentId, externalSessionId)
+    descriptor.publishSessionDescriptor({ agentId: seat.agentId, sessionId: externalSessionId })
+    if (placeholder != externalSessionId) {
+      descriptor.retireSessionDescriptor(placeholder)
+    }
+  } catch (e: storeLock.LockBusy) {
+    note("session identity bind failed (ignored): the crew directory is busy")
+  } catch (e: crewIdentity.Unbindable) {
+    note(`session identity bind failed (ignored): ${e.message}`)
+  }
+}
+
+function seatTurnSettled(settlement: SeatTurnSettlement) {
+  turnSettled(settlement)
+}
+
+function attachExternalSeat(transport: ExternalSeatTransport, displayNameGiven: string | null): AttachedSeat uses files, shell, screen, network, clock, random, secrets fails AttachRefused {
+  const handshake = transport.handshake() catch (e: TransportFailed) {
+    fail AttachRefused { message: e.message }
+  }
+  const seatId = `seat-${hex(random.bytes(6))}`
+  const external = handshake.externalSessionId
+  const stableId = external != null && external != "" ? `${transport.adapterKind}:${external}` : `${transport.adapterKind}:${seatId}`
+  const displayName = displayNameGiven ?? transport.displayName
+  const sessionId = external != null && external != "" ? external : seatId
+  let agentId = ""
+  let refusal = ""
+  try {
+    const identity = crewIdentity.ensureAgentIdentity({ displayName, binding: { bindingKind: "adapter", bindingId: stableId, adapterKind: transport.adapterKind, observedRevision: handshake.revision } })
+    agentId = identity.agentId
+    crewIdentity.bindAgent(agentId, { bindingKind: "adapter", bindingId: stableId, adapterKind: transport.adapterKind, observedRevision: handshake.revision })
+    crewIdentity.registerAgentSession({ sessionId, agentId })
+  } catch (e: storeLock.LockBusy) {
+    refusal = "the crew directory is busy"
+  } catch (e: crewIdentity.Unbindable) {
+    refusal = e.message
+  }
+  if (refusal != "") {
+    crewCapabilities.forgetCapabilities(seatId)
+    transport.detach() catch (e: TransportFailed) {
+      note(`rollback detach threw (ignored): ${e.message}`)
+    }
+    fail AttachRefused { message: refusal }
+  }
+  try {
+    descriptor.publishSessionDescriptor({ agentId, sessionId })
+  } catch (e: storeLock.LockBusy) {
+    note("descriptor publish failed (ignored): the crew directory is busy")
+  }
+  const capabilities = crewCapabilities.recordCapabilities(seatId, transport.adapterKind, handshake.revision, handshake.declared)
+  let seat: AttachedSeat = { seatId, agentId, adapterKind: transport.adapterKind, displayName, protocol: handshake.protocol, revision: handshake.revision, capabilities, attachedAt: clock.now(), lifecycle: "connected", declaresIdempotentDelivery: transport.declaresIdempotentDelivery == true }
+  if (external != null) {
+    seat.externalSessionId = external
+  }
+  keptSeat(seat, transport)
+  const bind = transport.bindSeat
+  if (bind != null) {
+    bind(seatId, agentId)
+  }
+  return toView(seat)
+}
+
+function renegotiateSeat(seatId: string): AttachedSeat | null uses files, shell, screen, network, clock, random, secrets fails TransportFailed {
+  const held = liveSeat(seatId)
+  if (held == null) {
+    return null
+  }
+  withdrawSeatAsks(seatId)
+  crewCapabilities.invalidateCapabilities(seatId, "renegotiation")
+  const handshake = held.transport.handshake()
+  const capabilities = crewCapabilities.recordCapabilities(seatId, held.seat.adapterKind, handshake.revision, handshake.declared)
+  seatRenegotiated(seatId, handshake.protocol, handshake.revision, capabilities)
+  const seat: AttachedSeat = { ...held.seat, revision: handshake.revision, protocol: handshake.protocol, capabilities, lifecycle: "connected" }
+  const sessionId = seat.externalSessionId
+  if (sessionId != null) {
+    try {
+      crewIdentity.registerAgentSession({ sessionId, agentId: seat.agentId })
+      descriptor.publishSessionDescriptor({ agentId: seat.agentId, sessionId })
+    } catch (e: storeLock.LockBusy) {
+      note("renegotiate record restore failed (ignored): the crew directory is busy")
+    }
+  }
+  return toView(seat)
+}
+
+function deliverToSeat(seatId: string, req: SeatDeliveryRequest): SeatDeliveryOutcome uses files, shell, screen, network, clock, random, secrets {
+  const held = liveSeat(seatId)
+  if (held == null) {
+    return { result: "rejected", reason: `no attached seat '${seatId}'` }
+  }
+  const deliver = held.transport.deliver
+  if (deliver == null) {
+    return { result: "rejected", reason: `${held.seat.adapterKind} declares no delivery operation` }
+  }
+  return deliver(req) catch (e: TransportFailed) {
+    return { result: "unknown", reason: `delivery outcome unobservable (${e.message.slice(0, 120)}) \u{2014} not confirmed, not refuted` }
+  }
+}
+
+function cancelSeatTurn(seatId: string): SeatDeliveryOutcome uses files, shell, screen, network, clock, random, secrets {
+  const held = liveSeat(seatId)
+  if (held == null) {
+    return { result: "rejected", reason: `no attached seat '${seatId}'` }
+  }
+  const cancel = held.transport.cancelTurn
+  if (cancel == null) {
+    return { result: "rejected", reason: `${held.seat.adapterKind} advertises no cancel operation` }
+  }
+  const auth = crewCapabilities.authorizeCapability(seatId, "cancel-turn")
+  if (!auth.ok) {
+    return { result: "rejected", reason: auth.reason }
+  }
+  return cancel() catch (e: TransportFailed) {
+    return { result: "unknown", reason: `cancel outcome unobservable (${e.message.slice(0, 120)})` }
+  }
+}
+
+function detachExternalSeat(seatId: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const held = liveSeat(seatId)
+  if (held == null) {
+    return false
+  }
+  withdrawSeatAsks(seatId)
+  crewCapabilities.invalidateCapabilities(seatId, "detached")
+  held.transport.detach() catch (e: TransportFailed) {
+    note(`transport detach threw (seat still removed): ${e.message}`)
+  }
+  crewCapabilities.forgetCapabilities(seatId)
+  droppedSeat(seatId)
+  const sessionId = sessionOf(held.seat)
+  try {
+    crewIdentity.endAgentSession(sessionId)
+  } catch (e: storeLock.LockBusy) {
+    note("session close on detach failed (ignored): the crew directory is busy")
+  }
+  try {
+    descriptor.retireSessionDescriptor(sessionId)
+  } catch (e: storeLock.LockBusy) {
+    note("descriptor retire on detach failed, the seat stays listed as live: the crew directory is busy")
+  }
+  return true
+}
+
+function toView(seat: AttachedSeat): AttachedSeat {
+  return { ...seat, capabilities: crewCapabilities.capabilitiesOf(seat.seatId) ?? seat.capabilities }
+}
+
+function listAttachedSeats(): AttachedSeat[] {
+  return liveSeats().map(held => toView(held.seat))
+}
+
+function attachedSeatOf(seatId: string): AttachedSeat | null {
+  const held = liveSeat(seatId)
+  return held == null ? null : toView(held.seat)
+}
+
+function rank(seat: AttachedSeat): int {
+  if (seat.lifecycle != "connected") {
+    return 0
+  }
+  const set = crewCapabilities.capabilitiesOf(seat.seatId)
+  return set != null && set.invalidatedAt == null ? 2 : 1
+}
+
+function seatOfAgent(agentId: string, seatId: string | null): AttachedSeat | null {
+  let best: AttachedSeat | null = null
+  for (const held of liveSeats()) {
+    const seat = held.seat
+    if (seat.agentId != agentId || (seatId != null && seat.seatId != seatId)) {
+      continue
+    }
+    if (best == null || rank(seat) > rank(best) || (rank(seat) == rank(best) && seat.attachedAt > best.attachedAt)) {
+      best = seat
+    }
+  }
+  return best == null ? null : toView(best)
+}

@@ -1,0 +1,101 @@
+const WINDOW = 10
+const MISSION_IN_PROGRESS_CAP = 4
+const MISSION_PENDING_CAP = 6
+
+type BoardItem = { id: string, kind: "shell" | "monitor" | "agent" | "lead", shell: ShellDetailDialog.ShellCardFacts | null, crew: crewFacts.CrewmateFacts | null, work: connectorTypes.WorkRowV1 | null }
+
+function elapsedOf(item: BoardItem, now: int): int | null {
+  const shell = item.shell
+  const crew = item.crew
+  const started = shell != null ? shell.startTime : crew != null ? crew.startedAt : 0
+  if (started <= 0) {
+    return null
+  }
+  const ended = shell != null ? shell.endTime : crew != null ? crew.endedAt ?? 0 : 0
+  return max(0, (ended > 0 ? ended : now) - started - (crew?.restedMs ?? 0))
+}
+
+function AgeCell(item: BoardItem, now: int): string {
+  const elapsed = elapsedOf(item, now)
+  return elapsed == null ? glyphs.padTo("", 9) : ThemedText.dimColor(glyphs.padStartTo(textFormat.formatDuration(elapsed, false), 9))
+}
+
+function WorkRowLine(tok: mercuryTokens.Tokens, crew: crewFacts.CrewmateFacts, g: LiveGlyphs.Glyphs): string {
+  const failed = crew.status == "failed" || crew.status == "killed"
+  const pending = crew.status == "pending"
+  const lead = crew.running ? color.paint(HelmLanesRail.workGlyphForTime(g.now), tok.success) : color.paint(failed ? glyphs.GLYPH.failed : pending ? glyphs.GLYPH.pending : glyphs.GLYPH.done, failed ? tok.failure : pending ? tok.warning : tok.textMuted)
+  const tokens = crewFacts.crewTokensLabel(crew)
+  return `${lead} ${wrap.plain(crew.name)}${color.paint(`${itemGap.GAP}${crewFacts.crewStatusWords(crew)}`, tok.textMuted)}${color.paint(`${itemGap.GAP}${crewFacts.crewModelLabel(crew)}${tokens != null ? `${itemGap.GAP}${tokens}` : ""}`, tok.textMuted)}`
+}
+
+function shellWorkLine(tok: mercuryTokens.Tokens, work: connectorTypes.WorkRowV1, g: LiveGlyphs.Glyphs): string {
+  const mark = HelmLanesRail.runMark(tok, g, workCounts.workRowRuns(work))
+  return `${mark} ${wrap.plain(work.name)}${color.paint(`${itemGap.GAP}${work.status}`, tok.textMuted)}`
+}
+
+function LeadRowLine(tok: mercuryTokens.Tokens): string {
+  return style.paint(`${glyphs.GLYPH.spark} ${crewmateWords.LEAD_ROW_NAME}`, { ...color.ink(tok.accent), bold: true }) + color.paint(`${itemGap.GAP}the lead's own chat`, tok.textMuted)
+}
+
+function detailRow(k: string, v: string, tone: int): widgetsComponents.KVRow {
+  return { k, v, tone, note: "", fit: "" }
+}
+
+function RosterWorkDetail(tok: mercuryTokens.Tokens, work: connectorTypes.WorkRowV1, now: int, width: int, consoleBilling: bool): settingsPopup.Body {
+  const crew = crewFacts.crewmateFactsOf(crewFacts.hostedSeatOf(work))
+  let grid = [
+    detailRow("state", crewFacts.crewStateLabel(crew), work.status == "running" ? tok.success : tok.textPrimary),
+    detailRow("started", `${textFormat.formatDuration(max(0, now - work.startTime), false)} ago`, tok.textMuted)
+  ]
+  if (work.endTime != null) {
+    grid.push(detailRow("ran", textFormat.formatDuration(crewFacts.crewRanMs(crew, now), false), tok.textMuted))
+  }
+  grid.push(detailRow("model", crewFacts.crewModelLabel(crew), tok.textPrimary))
+  const toolUses = work.toolUses
+  if (toolUses != null) {
+    grid.push(detailRow("tools", `${toolUses} tool use${toolUses == 1 ? "" : "s"}`, tok.textPrimary))
+  }
+  const activity = work.activity ?? ""
+  if (activity != "") {
+    grid.push(detailRow("doing", activity, tok.textSecondary))
+  }
+  const why = crew.stopReason
+  if (why != null) {
+    grid.push(detailRow("why", why, tok.warning))
+  }
+  const phase = crewFacts.crewPhaseWords(crew, now)
+  if (phase != null) {
+    grid.push(detailRow("phase", phase, tok.textSecondary))
+  }
+  const team = work.crew
+  if (team != null) {
+    grid.push(detailRow("crew", team, tok.textPrimary))
+  }
+  const tokens = crewFacts.crewTokensLabel(crew)
+  if (tokens != null) {
+    grid.push(detailRow("tokens", `${glyphs.GLYPH.tokens} ${tokens}`, tok.textPrimary))
+  }
+  const spent = crewFacts.crewSpendLabel(crew)
+  if (spent != null) {
+    const breakdown = crewFacts.crewTokensBreakdown(crew)
+    grid.push(detailRow("spent", `${glyphs.GLYPH.tokens} ${spent}${breakdown != null ? ` (${breakdown})` : ""}`, tok.textPrimary))
+  }
+  const cost = work.costUSD ?? 0.0
+  const unpriced = work.unpricedTurns ?? 0
+  if (consoleBilling && (cost > 0.0 || unpriced > 0)) {
+    grid.push(detailRow("spend", spendSpelling.formatSessionCost(cost, unpriced), tok.textPrimary))
+  }
+  let out: string[] = []
+  const description = work.description
+  if (description != null) {
+    out.push(color.paint(glyphs.truncateToWidth(wrap.plain(description), width), tok.textMuted))
+  }
+  const error = work.error
+  if (error != null) {
+    out = out.concat(wrap.lines(color.paint(wrap.plain(error), tok.failure), max(1, width)))
+  }
+  out = out.concat(widgetsComponents.KeyValueGrid(grid, 8, width, tok))
+  out.push("")
+  out.push(ThemedText.dimColor(KeyboardShortcutHint.KeyboardShortcutHint("Esc", "back", false)))
+  return { rows: out, view: `${work.kind} \u{203a} ${work.name}` }
+}

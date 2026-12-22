@@ -1,0 +1,418 @@
+type SeatLaunch = { agentId: string, callId: string, name?: string, description: string, team?: string, captain: bool, background: bool, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, cwd: string, cloud: json.Value }
+
+type SeatRun = { agentId: string, callId: string, name: string, team: string | null, description: string, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, background: bool, resumed: bool, machine: string, group: string, target: string, repo: string, commit: string, room: sharedMachine.Room, modelUsd: float | null, maxCalls: int | null }
+
+type CloudSeatRecord = { agentId: string, name: string, team?: string, target: string, model: string, description: string, repo: string, room: sharedMachine.Room, machine: string, lastRef?: string, lastHead?: string, commits: int, lost?: bool }
+
+type Live = { lease: runnerLease.RunnerLease, door: cloudDoor.CloudDoor, relay: relayServer.ModelRelay, place: runnerSession.RunnerPlace, base: string, branch: string }
+
+type Progress = { tokens: int, toolUses: int, costUSD: float, unpriced: int, reported: bool, context: int, lastText: string, failure: string, offset: int, head: string, ref: string, commits: int, log: pullBack.PulledCommit[], steers: string[], links: pullBack.PulledLink[], collides: string[][], controlChars: string[], uninspected: string }
+
+const CLOUD_SEAT_CALLS_IN_FLIGHT = 4
+
+const MAX_ADVISORY_PATHS = 4
+
+const MAX_ADVISORY_PATH_CHARS = 60
+
+const MAX_COMMIT_LINES = 10
+
+const MAX_COMMIT_SUBJECT_CHARS = 80
+
+const WAIT_MS = 200
+
+const BLANK: Progress = { tokens: 0, toolUses: 0, costUSD: 0.0, unpriced: 0, reported: false, context: 0, lastText: "", failure: "", offset: 0, head: "", ref: "", commits: 0, log: [], steers: [], links: [], collides: [], controlChars: [], uninspected: "" }
+
+growing with cloudAgents let seatRecords: Map<string, CloudSeatRecord> = new Map()
+
+let activeSeats: Map<string, bool> = new Map()
+
+let liveLeases: Map<string, bool> = new Map()
+
+cache(256) let progress: Map<string, Progress> = new Map()
+
+door function cloudSeatRecordOf(agentId: string): CloudSeatRecord | null {
+  return seatRecords.get(agentId)
+}
+
+door function keepRecord(record: CloudSeatRecord) {
+  seatRecords.set(record.agentId, record)
+}
+
+door function isCloudSeatRunning(agentId: string): bool {
+  return activeSeats.has(agentId)
+}
+
+door function active(agentId: string, on: bool) {
+  if (on) {
+    activeSeats.set(agentId, true)
+  } else {
+    activeSeats.delete(agentId)
+  }
+}
+
+door function up(lease: string, on: bool) {
+  if (on) {
+    liveLeases.set(lease, true)
+  } else {
+    liveLeases.delete(lease)
+  }
+}
+
+door function isUp(lease: string): bool {
+  return liveLeases.has(lease)
+}
+
+door function progressOf(agentId: string): Progress {
+  return progress.get(agentId) ?? BLANK
+}
+
+door function keepProgress(agentId: string, next: Progress) {
+  progress.set(agentId, next)
+}
+
+function refusal(why: string): tools.Refused {
+  return { why }
+}
+
+function cloudRunnersMode(): cloudRunnerModes.CloudRunnerMode uses files, shell {
+  const mode = wirecore.text(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "mode")
+  return mode == "ask" || mode == "auto" || mode == "off" ? mode : cloudRunnerModes.CLOUD_RUNNER_MODE_DEFAULT
+}
+
+function inputSchema(): string uses files, shell {
+  return cloudRunnersMode() == "off" ? deferredPrompts.CREWMATE_SCHEMA : deferredPrompts.crewmateCloudSchema()
+}
+
+function leaseRuns(id: string): bool uses files, shell {
+  return isUp(id) && cloudAgent.leaseRuns(id, false)
+}
+
+function capAdvisoryList(items: string[], limit: int): string {
+  const shown = items.slice(0, limit).join(", ")
+  return items.length > limit ? `${shown} (+${items.length - limit} more)` : shown
+}
+
+function clip(text: string): string {
+  return seatAsk.clipOneLine(text, MAX_ADVISORY_PATH_CHARS)
+}
+
+function advisoryLines(p: Progress): string[] {
+  let out: string[] = []
+  if (p.steers.length > 0) {
+    out.push(`Steers (settings/hooks/instructions): ${capAdvisoryList(p.steers.map(path => clip(path)), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.links.length > 0) {
+    out.push(`Symlinks/gitlinks: ${capAdvisoryList(p.links.map(link => `${clip(link.path)} -> ${clip(link.target)} (${link.kind})`), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.collides.length > 0) {
+    out.push(`Case-colliding paths: ${capAdvisoryList(p.collides.map(pair => `${clip(pair.at(0) ?? "")} / ${clip(pair.at(1) ?? "")}`), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.controlChars.length > 0) {
+    out.push(`Control chars in names: ${capAdvisoryList(p.controlChars.map(path => clip(path)), MAX_ADVISORY_PATHS)}`)
+  }
+  if (p.uninspected != "") {
+    out.push(`Uninspected: ${clip(p.uninspected)}`)
+  }
+  return out
+}
+
+function formatCommitSummary(log: pullBack.PulledCommit[]): string {
+  let shown = log.slice(0, MAX_COMMIT_LINES).map(commit => `- ${commit.id.slice(0, 10)} ${seatAsk.clipOneLine(crewFrames.proseForCaller(commit.subject), MAX_COMMIT_SUBJECT_CHARS)}`)
+  if (log.length > MAX_COMMIT_LINES) {
+    shown.push(`\u{2026} and ${log.length - MAX_COMMIT_LINES} more commit(s)`)
+  }
+  return shown.join("\n")
+}
+
+function note(row: cloudAgent.AgentRow) uses files, clock, random {
+  runnerEvents.append(row.runner, json.stringify(row)) catch {
+  }
+}
+
+function used(agentId: string, name: string, report: relayServer.RelayUsage) {
+  const told = report.usage
+  const input = told.input_tokens + (told.cache_read_input_tokens ?? 0) + (told.cache_creation_input_tokens ?? 0)
+  const was = progressOf(agentId)
+  const sentOn = spendCredential.recordedCredential(report.sentOn ?? null) ?? ""
+  const source: crewBilling.Source = { provider: routeLaw.declaredRouteOf(report.model) ?? "", sentOn, totalTokens: told.input_tokens + told.output_tokens, costUSD: report.costUSD, unpricedTurns: report.costUSD <= 0.0 ? 1 : 0 }
+  keepProgress(agentId, { ...was, tokens: was.tokens + source.totalTokens, costUSD: was.costUSD + source.costUSD, unpriced: was.unpriced + source.unpricedTurns, reported: true, context: input + told.output_tokens })
+  chat.crewed(crew.spent(name, { tokens: input }, told.input_tokens, told.output_tokens, source))
+}
+
+function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report: string, error: string, notice: string, began: clock.Mark) uses files, shell, screen, network, clock, random, secrets {
+  const name = run.name
+  const now = clock.now()
+  const durationMs = clock.mark() - began
+  const p = progressOf(run.agentId)
+  const outcome: crew.Outcome = { status, report, error, billingSources: crew.seatFacts(name)?.billingSources, tokens: p.tokens, costUSD: p.costUSD, unpriced: p.unpriced, context: p.context, toolUses: p.toolUses, durationMs, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: status == "stopped" ? "stopped" : "" }
+  chat.crewed(crew.change(name, status == "completed" ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now, wait: "" } : status == "stopped" ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: "stopped", wait: "" } : { state: "failed", doing: "", last: crew.brief(error), ended: now, wait: "" }))
+  crew.ended(name, status)
+  crew.writeSeatMeta(name, false, status)
+  boardSeam.saved()
+  crew.settled(run.agentId, outcome)
+  const label = `${name} on ${run.target}`
+  if (!run.background) {
+    runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, durationMs, label, status, crew.outputFile(name), now)
+    return
+  }
+  const told: crewmateTask.Notification = { taskId: run.agentId, description: label, status, error, finalMessage: notice, usage: { totalTokens: p.tokens, toolUses: p.toolUses, durationMs }, toolUseId: run.callId, outputFile: crew.outputFile(name), worktreePath: "", worktreeBranch: "", envelopeBlock: "", structuredBlock: "", stopReason: status == "stopped" ? "stopped" : "", statusWord: "", lastCalls: [] }
+  crew.landOutput(run.agentId)
+  runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, durationMs, crewmateTask.summaryOf(told), status, crew.outputFile(name), now)
+  restartCarry.rememberCompletion(systemNotice.task(crewmateTask.crewmateNotification(told)), now)
+}
+
+function following(run: SeatRun, live: Live, began: clock.Mark): int uses files, shell, screen, network, clock, random, secrets {
+  const id = live.lease.id
+  const agentId = run.agentId
+  const name = run.name
+  const stopped = () => crew.halting(name) || !isUp(id) || runnerLease.stopped(id) || sharedMachine.isOver(run.machine)
+  const source: pullBack.PullBackSource = { target: live.place.target, worktree: live.place.worktree, base: live.base, branch: live.branch, sent: () => sharedMachine.sentHeads(run.machine) }
+  let committing: Set<string> = new Set()
+  let exitCode = 1
+  let lost: string | null = null
+  let broken = ""
+  function pullOnce() uses files, shell, clock, random {
+    try {
+      const got = pullBack.pullBack(source, run.repo, id, progressOf(agentId).head, stopped)
+      if (got != null) {
+        keepProgress(agentId, { ...progressOf(agentId), head: got.head, ref: got.ref, commits: got.commits, log: got.log, steers: got.steers ?? [], links: got.links ?? [], collides: got.collides ?? [], controlChars: got.controlChars ?? [], uninspected: got.uninspected ?? "" })
+        note({ runner: id, type: "commits", ref: got.ref, head: got.head, commits: got.commits })
+      }
+    } catch (e: computeTransport.ComputeFailed) {
+    } catch (e: computeTransport.ComputeStopped) {
+    }
+  }
+  try {
+    exitCode = runnerLease.active(id, () => {
+      const code = runnerSession.followRunner(live.place, live.relay, {
+        offset: () => progressOf(agentId).offset,
+        active: () => !crew.halting(name) && !sharedMachine.isOver(run.machine) && leaseRuns(id),
+        waiting: (words, waitMs) => {
+          note({ runner: id, type: "reconnecting", words, waitMs })
+          sharedMachine.noAnswer(run.machine)
+          chat.crewed(crew.change(name, { wait: `no answer from ${run.target}${itemGap.GAP}trying again` }))
+        },
+        rows: (lines, bytes) => {
+          keepProgress(agentId, { ...progressOf(agentId), offset: progressOf(agentId).offset + bytes })
+          for (const line of lines) {
+            const row: json.Value = json.parse(line) catch {
+              continue
+            }
+            note({ runner: id, type: "agent", row })
+            const call = wirecore.text(row, "call_id")
+            const type = wirecore.text(row, "type")
+            const tool = wirecore.text(row, "tool")
+            if (type == "tool_call") {
+              keepProgress(agentId, { ...progressOf(agentId), toolUses: progressOf(agentId).toolUses + 1 })
+              chat.crewed(crew.worked(name, tool, true, clock.now(), null))
+              if (tool == "Bash" || tool == "Git") {
+                committing.add(call)
+              }
+            }
+            if ((type == "tool_result" && committing.delete(call)) || type == "outcome") {
+              pullOnce()
+            }
+            if (type == "outcome") {
+              keepProgress(agentId, { ...progressOf(agentId), failure: wirecore.text(wirecore.at(row, "error"), "message") })
+            }
+            const said = type == "outcome" ? wirecore.text(row, "result") : type == "text" ? wirecore.text(row, "text") : ""
+            if (said.trim() != "") {
+              let progress = progressOf(agentId)
+              progress.lastText = said
+              keepProgress(agentId, progress)
+            }
+          }
+        }
+      }, stopped)
+      pullOnce()
+      return code
+    })
+  } catch (e: runnerFollow.RunnerLost) {
+    lost = e.message
+  } catch (e: runnerFollow.FollowBroken) {
+    broken = e.message
+  } catch (e: computeTransport.ComputeFailed) {
+    broken = e.message
+  } catch (e: computeTransport.ComputeStopped) {
+  }
+  const aborted = crew.halting(name)
+  const ended = exitCode == 0 ? "" : sharedMachine.endedBy(run.machine)
+  const overLimit = relayServer.overLimit(live.relay.id)
+  cloudDoor.close(live.door)
+  const calls = relayServer.relayCalls(live.relay.id)
+  relayServer.closeModelRelay(live.relay)
+  runnerLease.release(id, aborted ? "operator" : exitCode == 0 ? "completed" : "failed") catch {
+  }
+  runnerEvents.close(id)
+  up(id, false)
+  const machineWords = sharedMachine.leave(run.machine, agentId)
+  const p = progressOf(agentId)
+  const lastText = p.lastText != "" || aborted || lost != null ? p.lastText : broken
+  const price = p.reported ? spendSpelling.formatSessionCost(p.costUSD, p.unpriced) : "spend not reported"
+  const costLine = `${run.target}${itemGap.GAP}${textFormat.formatDuration(clock.mark() - began, false)}${itemGap.GAP}${calls} model calls, ${price}${machineWords}`
+  keepRecord({ agentId, name, team: run.team, target: run.target, model: run.on.selector, description: run.description, repo: run.repo, room: run.room, machine: run.machine, lastRef: p.ref == "" ? null : p.ref, lastHead: p.head == "" ? null : p.head, commits: p.commits, lost: lost != null && !aborted ? true : null })
+  const refLine = p.ref != "" ? `${p.commits} commit(s) at ${p.ref}${p.head != "" ? ` (${p.head.slice(0, 10)})` : ""} \u{2014} read before merging.` : "No commits were produced on the runner."
+  const gone = lost ?? (ended != "" && !aborted ? ended : null)
+  if (aborted) {
+    const report = [`Cloud seat ${name} on ${run.target} was stopped.`, costLine, refLine].join("\n")
+    settle(run, "stopped", report, "stopped", report, began)
+  } else if (gone != null) {
+    const lostMsg = [`The machine of ${name} (${run.target}) ended: ${gone}.`, p.ref != "" ? `Last fetched commit is at ${p.ref}. Uncommitted work on the machine is lost.` : "No commits were fetched before the loss. Uncommitted work on the machine is lost.", costLine].join("\n")
+    settle(run, "failed", lostMsg, gone, lostMsg, began)
+  } else {
+    const safeBody = lastText == "" ? "" : crewFrames.proseForCaller(cloudDoor.stripCloudControls(lastText))
+    const report = [safeBody, costLine, refLine, formatCommitSummary(p.log), ...advisoryLines(p)].filter(line => line != "").join("\n")
+    if (exitCode == 0) {
+      settle(run, "completed", report, "", report, began)
+    } else {
+      const why = overLimit != "" ? overLimit : p.failure != "" ? cloudDoor.stripCloudControls(p.failure) : `Cloud seat ${name} exited with code ${exitCode}.`
+      const lost = `${why}\n${report}\nOnly its commits are kept. Work that was not committed is lost.`
+      settle(run, "failed", lost, why, lost, began)
+    }
+  }
+  active(agentId, false)
+  crew.nextOrEnd(name)
+  return exitCode
+}
+
+function placed(run: SeatRun, on: sharedMachine.Up, scratch: string): Live uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError | cloudDoor.CloudDoorRefused | relayServer.RelayStartFailed | NotFound | Denied | files.Exists {
+  const name = run.name
+  const agentId = run.agentId
+  const halted = () => crew.halting(name) || sharedMachine.isOver(run.machine)
+  const capability = hash.hexOf(random.bytes(32))
+  const style = filesPath.style()
+  const leftMs = Math.max(60000, sharedMachine.leftMs(on.lease))
+  let lease: runnerLease.RunnerLease | null = null
+  let door: cloudDoor.CloudDoor | null = null
+  let relay: relayServer.ModelRelay | null = null
+  let live: Live | null = null
+  try {
+    const opened = runnerLease.openRunnerLease({ vendor: "box", maxMs: leftMs, idleMs: leftMs, name: "" }, halted, { targetLabel: run.target, kind: "agent", on: { target: on.lease.target, machine: on.lease.id } })
+    lease = opened
+    const id = opened.id
+    const stopped = () => halted() || runnerLease.stopped(id)
+    up(id, true)
+    runnerEvents.runnerEventWriter(id)
+    note({ runner: id, type: "lease", vendor: opened.vendor, expiresAt: opened.expiresAt, seat: name })
+    const seated = cloudDoor.openCloudDoor({ agent: agentId, name, team: run.team, lease: id, target: run.target, live: () => isUp(id) })
+    door = seated
+    const team = run.team
+    const captain = team == null ? "" : boardStore.captain(team)
+    const budget = run.modelUsd
+    const started = relayServer.startModelRelay({ lease: id, capability, models: [run.on.selector], maxUsd: budget, maxCalls: run.maxCalls, maxInFlight: CLOUD_SEAT_CALLS_IN_FLIGHT, seatAgentId: agentId, purse: budget == null ? null : run.group }, { calls: 0, spentUsd: 0.0 }, seated, {
+      running: () => leaseRuns(id) && !sharedMachine.isOver(run.machine),
+      usage: report => used(agentId, name, report),
+      waiting: state => chat.crewed(crew.change(name, { wait: state.calls > 0 && budget != null ? `a model call waits for room in the ${budget.toFixed(2)} USD of the group (${state.calls} waiting)` : "" }))
+    })
+    relay = started
+    const checkout = runnerSync.checkoutOf(opened.target, opened.workdir, on.hub, run.commit, stopped)
+    keepProgress(agentId, { ...BLANK, head: checkout.commit })
+    sharedMachine.housed(run.machine, agentId, opened.workdir)
+    note({ runner: id, type: "staged", commit: checkout.commit, uploaded: [], uploadedBytes: 0 })
+    const brief = relayBoard.remoteCloudSeatBrief({ name, team, captain: captain == "" ? null : captain, branch: on.hub.branch })
+    const capabilityFile = paths.join(style, scratch, "capability")
+    const promptFile = paths.join(style, scratch, "prompt")
+    folders.make(scratch)
+    files.chmod(scratch, 0o700)
+    files.writeNew(capabilityFile, `${capability}\n`, 0o600)
+    files.writeNew(promptFile, `${brief}\n\n${run.prompt}`, 0o600)
+    const place: runnerSession.RunnerPlace = { id, target: { ...opened.target, strictHostKey: true }, workdir: opened.workdir, worktree: checkout.worktree, program: on.program }
+    runnerSession.launchRunner(place, { program: on.program, author: runnerSync.authorOf(run.repo, id), model: run.on.selector, capabilityFile, promptFile, seat: { name, team, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null }, stopped)
+    note({ runner: id, type: "started", models: [run.on.selector], modelBudgetUsd: budget, maxCalls: run.maxCalls, ref: pullBack.pullBackRef(id), seat: name })
+    live = { lease: opened, door: seated, relay: started, place, base: checkout.commit, branch: on.hub.branch }
+    return live
+  } finally {
+    folders.remove(scratch) catch {
+    }
+    if (live == null) {
+      if (door != null) {
+        cloudDoor.close(door)
+      }
+      if (relay != null) {
+        relayServer.closeModelRelay(relay)
+      }
+      if (lease != null) {
+        runnerLease.release(lease.id, "failed") catch {
+        }
+        runnerEvents.close(lease.id)
+        up(lease.id, false)
+      }
+    }
+  }
+}
+
+function working(run: SeatRun): int uses files, shell, screen, network, clock, random, secrets {
+  const name = run.name
+  const began = clock.mark()
+  const scratch = paths.join(filesPath.style(), filesPath.tmpdir(), `cloud-seat-launch-${hash.hexOf(random.bytes(6))}`)
+  let why = ""
+  let live: Live | null = null
+  try {
+    const on = sharedMachine.waitUp(run.machine, () => crew.halting(name), words => {
+      chat.crewed(crew.change(name, { wait: words }))
+    })
+    try {
+      sharedMachine.carried(run.machine, on, run.repo, run.commit, run.agentId)
+      live = placed(run, on, scratch)
+    } finally {
+      sharedMachine.startTaken()
+    }
+  } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError | cloudDoor.CloudDoorRefused | relayServer.RelayStartFailed) {
+    why = e.message
+  } catch (e: computeTransport.ComputeStopped) {
+    why = crewResultWords.CLOUD_STOP.today
+  } catch (e: NotFound | Denied | files.Exists) {
+    why = resultText.format(crewResultWords.CLOUD_FILES, [["scratch", scratch]]).today
+  }
+  if (live != null) {
+    chat.crewed(crew.change(name, { wait: "" }))
+    return following(run, live, began)
+  }
+  const stopped = crew.halting(name)
+  const said = `${why}${sharedMachine.leave(run.machine, run.agentId)}`
+  keepRecord({ agentId: run.agentId, name, team: run.team, target: run.target, model: run.on.selector, description: run.description, repo: run.repo, room: run.room, machine: "", commits: 0 })
+  settle(run, stopped ? "stopped" : "failed", said, said, said, began)
+  active(run.agentId, false)
+  crew.nextOrEnd(name)
+  return 1
+}
+
+door function worked(run: SeatRun): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn working(run))
+}
+
+function start(run: SeatRun): crew.Launch uses files, shell, screen, network, clock, random, secrets {
+  const began = clock.now()
+  const { agentId, name } = run
+  const label = `${name} on ${run.target}: ${run.description}`
+  if (run.resumed) {
+    crew.revive(name)
+    crew.resumedBy(name, run.callId)
+  } else {
+    crew.admit({ id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "", background: run.background, toolUseId: run.callId, began, turnBegan: 0, team: run.team ?? "", captain: false, foreground: !run.background, status: "running", stopReason: "" })
+    runnerRows.taskStarted(agentId, run.callId, label, run.prompt, began)
+    crew.keep(name, run.on, run.wanted, run.allowed, [])
+    crew.blank(name)
+    crew.linkOutput(name)
+    chat.talked(name, [])
+  }
+  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(run.on.selector)), run.on.label, run.on.selector, crew.brief(run.description), crew.brief(run.prompt), began))
+  keepProgress(agentId, BLANK)
+  active(agentId, true)
+  crew.hold(name, worked(run))
+  if (!run.background) {
+    return { text: "", failed: false, agentId, wait: true, prompt: run.prompt, output: null }
+  }
+  const launched: crewmateResultBlock.Launched = { agentId, agentName: name, modelNote: "", outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
+  return crewmateResultBlock.launched(launched, label, run.prompt)
+}
+
+function stopAndWait(agentId: string) uses clock {
+  if (!isCloudSeatRunning(agentId)) {
+    return
+  }
+  crew.halt(crew.seatOf(agentId))
+  while (isCloudSeatRunning(agentId)) {
+    clock.sleep(WAIT_MS)
+  }
+}

@@ -1,0 +1,174 @@
+type GeminiPlanQuotaUnreported = { model: string, active: bool }
+
+type GeminiPlanQuotaView = { active?: providerUsage.UsageFigureView, activeRow?: string, used: providerUsage.UsageFigureView[], others: providerUsage.UsageFigureView[], unreported: GeminiPlanQuotaUnreported[] }
+
+type GeminiPlanQuotaSession = { model?: string, effort?: string, usedModels: string[] }
+
+type GeminiPlanQuotaMeter = { title: string, window: providerUsage.UsageWindowView }
+
+const GEMINI_PLAN_QUOTA_UNREPORTED = "no quota reported"
+const PLAN_QUOTA_PREFIX = "plan-quota:"
+
+function geminiPlanQuotaUnreportedWords(model: string): string {
+  return `${model}: ${GEMINI_PLAN_QUOTA_UNREPORTED} for this model`
+}
+
+function bareOf(model: string): string {
+  return promptTier.stripBrackets(model.trim())
+}
+
+function quotaRowOf(figure: providerUsage.UsageFigureView): string {
+  return figure.key.slice(PLAN_QUOTA_PREFIX.length).toLowerCase()
+}
+
+function geminiPlanQuotaView(figures: providerUsage.UsageFigureView[], session: GeminiPlanQuotaSession): GeminiPlanQuotaView {
+  const quotas = figures.filter(figure => figure.key.startsWith(PLAN_QUOTA_PREFIX))
+  const rows = quotas.map(quotaRowOf)
+  const rowOf = (model: string | null): string | null => {
+    if (model == null || model.trim() == "") {
+      return null
+    }
+    const bare = bareOf(model).toLowerCase()
+    if (rows.includes(bare)) {
+      return bare
+    }
+    for (const suffix of geminiCatalogue.geminiPlanEffortOrder(geminiCatalogue.geminiPlanEffortSuffix(session.effort ?? null))) {
+      if (rows.includes(`${bare}-${suffix}`)) {
+        return `${bare}-${suffix}`
+      }
+    }
+    return null
+  }
+  const figureOf = (row: string | null): providerUsage.UsageFigureView | null => row == null ? null : quotas.find(figure => quotaRowOf(figure) == row)
+  const sessionModel = session.model ?? ""
+  const activeRow = rowOf(sessionModel)
+  const active = figureOf(activeRow)
+  let taken: string[] = active == null ? [] : [active.key]
+  let used: providerUsage.UsageFigureView[] = []
+  let unreported: GeminiPlanQuotaUnreported[] = []
+  if (sessionModel.trim() != "" && active == null && quotas.length > 0 && routeLaw.declaredRouteOf(sessionModel) == "gemini") {
+    unreported.push({ model: bareOf(sessionModel), active: true })
+  }
+  for (const model of session.usedModels) {
+    const figure = figureOf(rowOf(model))
+    if (figure == null) {
+      if (quotas.length > 0 && !unreported.some(entry => entry.model == bareOf(model))) {
+        unreported.push({ model: bareOf(model), active: false })
+      }
+      continue
+    }
+    if (taken.includes(figure.key)) {
+      continue
+    }
+    taken.push(figure.key)
+    used.push(figure)
+  }
+  const others = quotas.filter(figure => !taken.includes(figure.key))
+  if (active == null || activeRow == null) {
+    return { used, others, unreported }
+  }
+  return { active, activeRow, used, others, unreported }
+}
+
+function geminiPlanSessionWindows(figures: providerUsage.UsageFigureView[], session: GeminiPlanQuotaSession): providerUsage.UsageWindowView[] {
+  const view = geminiPlanQuotaView(figures, session)
+  let windows: providerUsage.UsageWindowView[] = []
+  for (const entry of view.unreported) {
+    if (entry.active) {
+      windows.push({ key: `plan-quota-unreported:${entry.model}`, label: entry.model, state: "unavailable" })
+    }
+  }
+  const active = view.active
+  const shown = active == null ? view.used : [active, ...view.used]
+  for (const figure of shown) {
+    const meter = geminiPlanQuotaMeter(figure)
+    if (meter == null) {
+      continue
+    }
+    windows.push(meter.window)
+  }
+  return windows
+}
+
+function geminiLaneModelsByLastUse(): string[] {
+  let last: Map<string, int> = new Map()
+  let order: string[] = []
+  for (const row of providerUsageSpend.sessionRows()) {
+    if (row.workload != null) {
+      continue
+    }
+    const at = row.lastUsedAtMs ?? 0
+    const prior = last.get(row.model)
+    if (prior == null) {
+      order.push(row.model)
+      last.set(row.model, at)
+    } else if (prior < at) {
+      last.set(row.model, at)
+    }
+  }
+  const lane = order.filter(model => routeLaw.declaredRouteOf(model) == "gemini")
+  let ranked: string[] = []
+  for (const model of lane) {
+    const at = last.get(model) ?? 0
+    let place = ranked.length
+    for (let i = 0; i < ranked.length; i += 1) {
+      if ((last.get(ranked[i]) ?? 0) < at) {
+        place = i
+        break
+      }
+    }
+    ranked = [...ranked.slice(0, place), model, ...ranked.slice(place)]
+  }
+  return ranked
+}
+
+function geminiPlanQuotaFoldWords(count: int, expanded: bool): string {
+  return `${count} other roster model${count == 1 ? "" : "s"} \u{2014} \u{21b5} ${expanded ? "folds them" : "lists them"}`
+}
+
+function refreshGeminiPlanQuota(reason: string, force: bool, now: int): bool uses files, shell, network, clock, secrets, random, screen {
+  if (geminiAccounts.resolveGeminiAccount()?.kind != "plan") {
+    return false
+  }
+  if (reason == "open" && !force) {
+    const cached = geminiCatalogue.getCachedGeminiPlanCatalogue()
+    const attemptedAtMs = cached == null ? 0 : cached.lastAttemptAtMs ?? cached.fetchedAtMs
+    if (cached != null && now - attemptedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
+      return false
+    }
+  }
+  geminiCatalogue.refreshGeminiPlanCatalogue(true, now)
+  return true
+}
+
+function geminiPlanQuotaReadNote(snapshot: geminiCatalogue.GeminiCatalogueSnapshot | null): string | null {
+  const error = snapshot?.lastError
+  if (error == null) {
+    return null
+  }
+  return `no quota read (${error == "account-source-unavailable" ? "the Google sign-in could not be used" : error})`
+}
+
+function geminiPlanQuotaMeter(figure: providerUsage.UsageFigureView): GeminiPlanQuotaMeter | null {
+  const text = figure.value.trim()
+  const cut = text.indexOf("%")
+  if (cut <= 0) {
+    return null
+  }
+  const number = text.slice(0, cut).trim()
+  if (number == "" || !number.split("").every(c => (c >= "0" && c <= "9") || c == ".") || number.startsWith(".") || number.endsWith(".")) {
+    return null
+  }
+  const left = parseFloat(number)
+  if (left < 0 || left > 100) {
+    return null
+  }
+  const usedPct: float = Math.max(0, Math.min(100, Math.round(100 - left)))
+  const title = figure.label.toLowerCase().endsWith(" quota left") ? figure.label.slice(0, figure.label.length - 11).trimEnd() : figure.label
+  let window: providerUsage.UsageWindowView = { key: figure.key, label: title, usedPct, state: "live" }
+  window.resetsAtMs = figure.resetsAtMs
+  window.observedAtMs = figure.observedAtMs
+  window.source = figure.source
+  window.freshForMs = figure.freshForMs
+  return { title, window }
+}

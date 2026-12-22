@@ -1,0 +1,22 @@
+const TOOL_USE_LINE_MAX_CHARS = 160
+
+const TOOL_USE_SUMMARY_LIMIT = 100
+
+function truncateForSummary(command: string): string {
+  return command.length > TOOL_USE_SUMMARY_LIMIT ? command.slice(0, utf8.start(command, TOOL_USE_SUMMARY_LIMIT)) : command
+}
+
+function oneLineCommandDisplay(command: string): string {
+  let kept: string[] = []
+  for (const line of command.split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed != "") {
+      kept.push(trimmed)
+    }
+  }
+  const folded = kept.join(" \u{21b5} ")
+  if (folded.length > TOOL_USE_LINE_MAX_CHARS) {
+    return `${folded.slice(0, utf8.start(folded, TOOL_USE_LINE_MAX_CHARS)).trimEnd()}\u{2026}`
+  }
+  return folded
+}

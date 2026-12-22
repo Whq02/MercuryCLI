@@ -1,0 +1,981 @@
+const BUSY = -11
+const WIDE_CHAR_TO_MULTI_BYTE = 8
+const GET_LAST_ERROR = 9
+const MULTI_BYTE_TO_WIDE_CHAR = 35
+const CREATE_FILE = 54
+const GET_FILE_INFORMATION = 57
+const QUERY = 85
+const CREATE = 99
+const SET = 100
+const ASK = 101
+const READ_ACL = 102
+const WRITE_ACL = 103
+const QUERY_VOLUME = 115
+const STATUS = 8
+const NAME = 24
+const ATTRIBUTES = 40
+const INFO = 88
+const WIDE = 144
+const TAG = 656
+const SEEN = 664
+const BLOCK = 704
+const LONGEST = 255
+const PAGE = 0x10000
+const LINKS = 1024
+const SPELLING = 8
+const SERIAL = 24
+const INDEX = 32
+const MARKS = 40
+const VAULT = 48
+const VAULT_SERIAL = 56
+const VAULT_INDEX = 64
+const HOME = 72
+const GIVEN = 96
+const HOME_NAME = 120
+const HELD = 128
+const FOLDER = 0x100080
+const LISTING = 0x100081
+const KEEPING = 0x120081
+const READING = 0x80100000
+const WRITING = 0x40150080
+const WRITABLE = 0x120082
+const JOURNAL = 0xc0100000
+const FILE = 8
+const MISSING = -2
+const REFUSED = -13
+const EXPOSED_RECORD = -4097
+const NOT_FOLDER = -20
+
+function enroll(h: block, root: text): int {
+  if (rt_bytes.strlen(root + layout.TEXT) != load(root + layout.LENGTH)) {
+    return MISSING
+  }
+  const fd = held(h, rt_heap.scratch(h, BLOCK), root, FOLDER)
+  return fd < 0 ? fd : shut(fd, 0)
+}
+
+function record(h: block, path: text): int {
+  return opened(h, path, false)
+}
+
+function reader(h: block, path: text): int {
+  return opened(h, path, true)
+}
+
+function opened(h: block, path: text, reading: bool): int {
+  const block = rt_heap.scratch(h, BLOCK)
+  const cut = base(path)
+  const dir = parent(h, block, path, cut)
+  if (dir < 0) {
+    return dir
+  }
+  const kept = guard(h)
+  const name = path + layout.TEXT + cut
+  const length = load(path + layout.LENGTH) - cut
+  store(block + SEEN + 16, -1)
+  const found = look(block, dir, name, length)
+  if (found != MISSING) {
+    if (found < 0) return shut(dir, found)
+    if (load(block + SEEN) != FILE || load(block + SEEN + 8) != 1) return shut(dir, REFUSED)
+  }
+  const owner = rt_winstore.user(h)
+  if (owner == 0) {
+    return shut(dir, REFUSED)
+  }
+  store(block + ATTRIBUTES + 32, rt_winstore.descriptor(h, owner, 0))
+  if (reading && load(block + SEEN + 16) == -1) {
+    return shut(dir, MISSING)
+  }
+  const fd = reading ? openAt(block, dir, name, length, READING, 0x60, 1) : journal(block, dir, name, length)
+  if (fd < 0) {
+    return shut(dir, fd)
+  }
+  const made = load(block + STATUS + 8) == 2
+  const fits = matches(block, fd, made)
+  if (!fits || !listless(h, fd) && rt_winstore.private(h, fd) < 0) {
+    rt_os.close(fd)
+    if (made && fits) {
+      discard(h, dir, name, length, serial(block), index(block))
+    }
+    return shut(dir, fits ? EXPOSED_RECORD : REFUSED)
+  }
+  rt_os.close(dir)
+  if (!reading) {
+    rt_list.push(h, load(kept + MARKS), serial(block))
+    rt_list.push(h, load(kept + MARKS), index(block))
+  }
+  return fd
+}
+
+function released(h: block, fd: handle): int {
+  const block = rt_heap.scratch(h, BLOCK)
+  return describe(block, fd) ? rt_safeopen.unmark(load(guard(h) + MARKS), serial(block), index(block)) : 0
+}
+
+function listless(h: block, fd: handle): bool {
+  const facts = rt_heap.scratch(h, 80)
+  return (syscall(QUERY_VOLUME, fd, facts + 64, facts, 64, 5, 0) & 0xffffffff) < 0x80000000 && (load(facts) & 8) == 0
+}
+
+function discard(h: block, dir: handle, name: block, length: number, volume: number, file: number) {
+  const block = rt_heap.scratch(h, BLOCK)
+  const fd = openAt(block, dir, name, length, 0x110080, 0x200060, 1)
+  if (fd < 0) {
+    return
+  }
+  if (describe(block, fd) && serial(block) == volume && index(block) == file) {
+    store(block + TAG, 1)
+    syscall(SET, fd, block + STATUS, block + TAG, 1, 13, 0)
+  }
+  rt_os.close(fd)
+}
+
+function journal(block: block, dir: handle, name: block, length: number): int {
+  const units = widen(block, name, length)
+  if (units == 0) {
+    return MISSING
+  }
+  aim(block, dir, units, 0x1040)
+  const status = syscall(CREATE, block, JOURNAL, block + ATTRIBUTES, block + STATUS, 0, 0x80, 1, load(block + SEEN + 16) == -1 ? 2 : 1, 0x60, 0, 0) & 0xffffffff
+  if (status >= 0x80000000) {
+    return word(status)
+  }
+  return load(block)
+}
+
+function matches(block: block, fd: handle, made: bool): bool {
+  return describe(block, fd) && (load(block + INFO) & 0x410) == 0 && (load(block + INFO + 40) & 0xffffffff) == 1 && (made || serial(block) == load(block + SEEN + 16) && index(block) == load(block + SEEN + 24))
+}
+
+function readIn(h: block, root: text, relative: text): int {
+  const count = parts(relative)
+  if (count <= 0) {
+    return count == 0 ? REFUSED : count
+  }
+  const block = rt_heap.scratch(h, BLOCK)
+  const parent = walk(h, block, root, relative, count - 1, FOLDER)
+  if (parent < 0) {
+    return parent
+  }
+  if (!outside(h, block, parent)) {
+    return shut(parent, REFUSED)
+  }
+  const at = tail(relative)
+  const name = relative + layout.TEXT + at
+  const length = load(relative + layout.LENGTH) - at
+  const found = look(block, parent, name, length)
+  if (found < 0 || !sole(h, block)) {
+    return shut(parent, found < 0 ? found : REFUSED)
+  }
+  const fd = beneath(block, parent, name, length, READING, 0x60)
+  const folder = describe(block, parent) ? index(block) : -1
+  rt_os.close(parent)
+  if (fd < 0) {
+    return fd
+  }
+  return shut(fd, same(block, fd) && only(h, block, fd, folder) ? rt_files.unrecorded(h, fd) : REFUSED)
+}
+
+function only(h: block, block: block, fd: handle, folder: int): bool {
+  const links = rt_heap.scratch(h, LINKS)
+  const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
+  return status < 0x80000000 && (load(links + 4) & 0xffffffff) == 1 && load(links + 16) == folder
+}
+
+function writeIn(h: block, root: text, relative: text, text: text, exclusive: bool): int {
+  const count = parts(relative)
+  if (count <= 0) {
+    return count == 0 ? REFUSED : count
+  }
+  const block = rt_heap.scratch(h, BLOCK)
+  const parent = walk(h, block, root, relative, count - 1, FOLDER)
+  if (parent < 0) {
+    return parent
+  }
+  if (!outside(h, block, parent)) {
+    return shut(parent, REFUSED)
+  }
+  const at = tail(relative)
+  const name = relative + layout.TEXT + at
+  const length = load(relative + layout.LENGTH) - at
+  const old = writable(h, block, parent, name, length, exclusive)
+  const units = widen(block, name, length)
+  const done = old < 0 && (old != MISSING || units == 0) ? old : replace(h, block, parent, units, text, old < 0 ? 0 : old, exclusive)
+  rt_os.close(parent)
+  return done
+}
+
+function listIn(h: block, root: text, relative: text): int {
+  const count = parts(relative)
+  if (count < 0) {
+    return count
+  }
+  const block = rt_heap.scratch(h, BLOCK)
+  const fd = walk(h, block, root, relative, count, LISTING)
+  if (fd < 0) {
+    return fd
+  }
+  if (!outside(h, block, fd)) {
+    return shut(fd, REFUSED)
+  }
+  const page = rt_heap.scratch(h, PAGE + 16)
+  const items = rt_list.make(h, 1, 8)
+  let size = 0
+  let kind = 15
+  let error = 0
+  while (error == 0) {
+    if ((syscall(QUERY, fd, kind, page, PAGE, 0, 0) & 0xffffffff) == 0) {
+      error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+    } else {
+      let at = page
+      let step = 1
+      while (step != 0) {
+        size += item(h, items, at)
+        step = load(at) & 0xffffffff
+        at += step
+      }
+    }
+    kind = 14
+  }
+  rt_os.close(fd)
+  return error == 18 ? rt_fileops.pack(h, items, size) : REFUSED
+}
+
+function mkdirIn(h: block, root: text, relative: text): int {
+  const count = parts(relative)
+  if (count <= 0) {
+    return count == 0 ? REFUSED : count
+  }
+  const block = rt_heap.scratch(h, BLOCK)
+  const parent = walk(h, block, root, relative, count - 1, FOLDER)
+  if (parent < 0) {
+    return parent
+  }
+  if (!outside(h, block, parent)) {
+    return shut(parent, REFUSED)
+  }
+  const at = tail(relative)
+  const child = openAt(block, parent, relative + layout.TEXT + at, load(relative + layout.LENGTH) - at, FOLDER, 0x21, 3)
+  rt_os.close(parent)
+  return child < 0 ? child : shut(child, outside(h, block, child) ? 0 : REFUSED)
+}
+
+function parts(relative: text): int {
+  const size = load(relative + layout.LENGTH)
+  const text = relative + layout.TEXT
+  let count = 0
+  let start = 0
+  for (let i = 0; size > 0 && i <= size; i += 1) {
+    const byte = i == size ? 47 : load8(text + i)
+    if (byte == 47) {
+      const length = i - start
+      if (length == 0 || load8(text + i - 1) == 46 || load8(text + i - 1) == 32 || reserved(text + start, length)) {
+        return REFUSED
+      }
+      count += 1
+      start = i + 1
+    } else if (byte < 32 || byte == 34 || byte == 42 || byte == 58 || byte == 60 || byte == 62 || byte == 63 || byte == 92 || byte == 124) {
+      return REFUSED
+    }
+  }
+  return count
+}
+
+function reserved(name: block, length: number): bool {
+  let end = 0
+  while (end < length && load8(name + end) != 46) {
+    end += 1
+  }
+  while (end > 0 && load8(name + end - 1) == 32) {
+    end -= 1
+  }
+  if (end == 3) {
+    return spells(name, 0x636f6e) || spells(name, 0x70726e) || spells(name, 0x617578) || spells(name, 0x6e756c)
+  }
+  if (end == 6 || end == 7) {
+    return spells(name, 0x636f6e) && (end == 6 ? spells(name + 3, 0x696e24) : spells(name + 3, 0x6f7574) && load8(name + 6) == 36)
+  }
+  if (end < 4 || end > 5 || !spells(name, 0x636f6d) && !spells(name, 0x6c7074)) {
+    return false
+  }
+  const c = load8(name + 3)
+  if (end == 4) {
+    return c >= 48 && c <= 57
+  }
+  const d = load8(name + 4)
+  return c == 0xc2 && (d == 0xb9 || d == 0xb2 || d == 0xb3)
+}
+
+function spells(at: block, code: number): bool {
+  return (load8(at) | 32) == code >> 16 && (load8(at + 1) | 32) == (code >> 8 & 0xff) && (load8(at + 2) | 32) == (code & 0xff)
+}
+
+function walk(h: block, block: block, root: text, relative: text, through: int, access: number): int {
+  if (rt_bytes.strlen(root + layout.TEXT) != load(root + layout.LENGTH)) {
+    return MISSING
+  }
+  const size = load(relative + layout.LENGTH)
+  const text = relative + layout.TEXT
+  let fd = held(h, block, root, through == 0 ? access : FOLDER)
+  let start = 0
+  for (let i = 0; fd >= 0 && i < through; i += 1) {
+    let end = start
+    while (end < size && load8(text + end) != 47) {
+      end += 1
+    }
+    const child = beneath(block, fd, text + start, end - start, i + 1 == through ? access : FOLDER, 0x21)
+    rt_os.close(fd)
+    fd = child
+    start = end + 1
+  }
+  return fd
+}
+
+function held(h: block, block: block, root: text, access: number): int {
+  const kept = guard(h)
+  const admitted = load(kept) == 0 ? admit(h, block, kept, root) : 0
+  if (admitted < 0) {
+    return admitted
+  }
+  if (!spelt(load(kept + SPELLING), root)) {
+    return REFUSED
+  }
+  return again(block, load(kept) - 1, access)
+}
+
+function guard(h: block): int {
+  if (load(h + layout.WORKSPACE) == 0) {
+    const kept = rt_heap.alloc(h, HELD)
+    store(kept + MARKS, rt_list.make(h, 0, 4))
+    store(h + layout.WORKSPACE, kept)
+    rt_winstore.settle(h)
+  }
+  return load(h + layout.WORKSPACE)
+}
+
+function admit(h: block, block: block, kept: block, root: text): int {
+  const fd = rooted(h, block, root + layout.TEXT)
+  if (fd < 0) {
+    return fd
+  }
+  if (!outside(h, block, fd)) {
+    return shut(fd, REFUSED)
+  }
+  store(kept, fd + 1)
+  store(kept + SPELLING, rt_share.gain(root))
+  store(kept + SERIAL, serial(block))
+  store(kept + INDEX, index(block))
+  shelter(h, block, kept)
+  return 0
+}
+
+function shelter(h: block, block: block, kept: block) {
+  const dir = vault(h)
+  const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
+  if (dir > 0) {
+    rt_share.lose(h, dir)
+  }
+  if (store >= 0) {
+    rt_list.push(h, load(kept + MARKS), serial(block))
+    rt_list.push(h, load(kept + MARKS), index(block))
+    rt_os.close(store)
+  }
+}
+
+function spelt(a: text, b: text): bool {
+  const size = load(a + layout.LENGTH)
+  return size == load(b + layout.LENGTH) && rt_bytes.compare(a + layout.TEXT, b + layout.TEXT, size) == 0
+}
+
+function vault(h: block): int {
+  rt_winstore.settle(h)
+  return rt_share.gain(load(h + rt_secrets.STORE))
+}
+
+function outside(h: block, block: block, fd: handle): bool {
+  const kept = guard(h)
+  if (!describe(block, fd) || marked(h, serial(block), index(block)) || load(kept + VAULT) != 0 && serial(block) == load(kept + VAULT_SERIAL) && index(block) == load(kept + VAULT_INDEX)) {
+    return false
+  }
+  const dir = vault(h)
+  const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
+  if (dir > 0) {
+    rt_share.lose(h, dir)
+  }
+  if (store == MISSING || store == NOT_FOLDER) {
+    return true
+  }
+  if (store < 0) {
+    return false
+  }
+  const volume = serial(block)
+  const file = index(block)
+  rt_os.close(store)
+  return describe(block, fd) && (serial(block) != volume || index(block) != file)
+}
+
+function pin(h: block, folder: handle): int {
+  const kept = guard(h)
+  const block = rt_heap.scratch(h, BLOCK)
+  const pinned = load(kept + VAULT) != 0
+  const fd = syscall(CREATE_FILE, folder, pinned ? FOLDER : KEEPING, pinned ? 7 : 3, 0, 3, 0x2200000, 0)
+  if (fd == -1) {
+    return pinned ? rt_secrets.EXPOSED : missing() == MISSING ? 0 : rt_secrets.DENIED
+  }
+  if (!describe(block, fd)) {
+    return shut(fd, rt_secrets.DENIED)
+  }
+  if ((load(block + INFO) & 0x410) != 0x10) {
+    return shut(fd, rt_secrets.EXPOSED)
+  }
+  if (pinned) {
+    return shut(fd, serial(block) == load(kept + VAULT_SERIAL) && index(block) == load(kept + VAULT_INDEX) ? load(kept + VAULT) - 1 : rt_secrets.EXPOSED)
+  }
+  store(kept + VAULT, fd + 1)
+  store(kept + VAULT_SERIAL, serial(block))
+  store(kept + VAULT_INDEX, index(block))
+  return fd
+}
+
+function marked(h: block, volume: number, file: number): bool {
+  const marks = load(guard(h) + MARKS)
+  for (let i = 0; i < load(marks + layout.LENGTH); i += 2) {
+    const at = load(marks + layout.DATA) + i * 8
+    if (load(at) == volume && load(at + 8) == file) {
+      return true
+    }
+  }
+  return false
+}
+
+function slash(byte: number): bool {
+  return byte == 47 || byte == 92
+}
+
+function base(path: text): int {
+  const text = path + layout.TEXT
+  const size = load(path + layout.LENGTH)
+  let cut = size
+  while (cut > 0 && !slash(load8(text + cut - 1))) {
+    cut -= 1
+  }
+  return cut == 0 && size > 2 && load8(text + 1) == 58 ? 2 : cut
+}
+
+function parent(h: block, block: block, path: text, cut: number): int {
+  const folder = rt_heap.scratch(h, cut + 2)
+  store8(folder, 46)
+  rt_bytes.copy(folder, path + layout.TEXT, cut)
+  return rooted(h, block, folder)
+}
+
+function again(block: block, dir: handle, access: number): int {
+  aim(block, dir, 0, 0x40)
+  const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, 0, 7, 1, 0x21, 0, 0) & 0xffffffff
+  return status >= 0x80000000 ? word(status) : load(block)
+}
+
+function rooted(h: block, block: block, raw: block): int {
+  const wide = rt_os.pathName(h, raw)
+  if (wide == 0) return MISSING
+  const fd = syscall(CREATE_FILE, wide, FOLDER, 7, 0, 3, 0x2000000, 0)
+  if (fd == -1) {
+    return missing()
+  }
+  return describe(block, fd) && (load(block + INFO) & 0x10) != 0 ? fd : shut(fd, NOT_FOLDER)
+}
+
+function writable(h: block, block: block, parent: handle, name: block, length: number, exclusive: bool): int {
+  const found = look(block, parent, name, length)
+  if (found < 0 || exclusive || !sole(h, block)) {
+    return found < 0 ? found : REFUSED
+  }
+  const fd = beneath(block, parent, name, length, WRITABLE, 0x60)
+  if (fd < 0) {
+    return fd
+  }
+  return shut(fd, same(block, fd) ? acl(h, block, fd) : REFUSED)
+}
+
+function acl(h: block, block: block, fd: handle): int {
+  let size = 512
+  let kept = rt_heap.scratch(h, size)
+  let status = syscall(READ_ACL, fd, 4, kept, size, block + STATUS, 0) & 0xffffffff
+  if (status == 0xc0000023) {
+    size = load(block + STATUS) & 0xffffffff
+    kept = rt_heap.scratch(h, size)
+    status = syscall(READ_ACL, fd, 4, kept, size, block + STATUS, 0) & 0xffffffff
+  }
+  if (status >= 0x80000000) {
+    return word(status)
+  }
+  if ((load(kept) & 0x4000000) != 0) {
+    store(kept, load(kept) | 0x1000000)
+  }
+  return kept
+}
+
+function sole(h: block, block: block): bool {
+  return load(block + SEEN) == FILE && load(block + SEEN + 8) == 1 && !marked(h, load(block + SEEN + 16), load(block + SEEN + 24))
+}
+
+function same(block: block, fd: handle): bool {
+  return describe(block, fd) && (load(block + INFO) & 0x10) == 0 && serial(block) == load(block + SEEN + 16) && index(block) == load(block + SEEN + 24)
+}
+
+function look(block: block, dir: handle, name: block, length: number): int {
+  const fd = beneath(block, dir, name, length, FOLDER, 0x200020)
+  if (fd < 0) {
+    return fd
+  }
+  const known = tagged(block, fd, block + TAG) && describe(block, fd)
+  rt_os.close(fd)
+  if (!known) {
+    return REFUSED
+  }
+  store(block + SEEN, mark(load(block + TAG) & 0xffffffff, load(block + TAG + 4) & 0xffffffff))
+  store(block + SEEN + 8, load(block + INFO + 40) & 0xffffffff)
+  store(block + SEEN + 16, serial(block))
+  store(block + SEEN + 24, index(block))
+  return 0
+}
+
+function tagged(block: block, fd: handle, at: slot): bool {
+  if ((syscall(QUERY, fd, 9, at, 8, 0, 0) & 0xffffffff) != 0) {
+    return true
+  }
+  if (!describe(block, fd) || (load(block + INFO) & 0x400) != 0) {
+    return false
+  }
+  store(at, load(block + INFO) & 0xffffffff)
+  return true
+}
+
+function describe(block: block, fd: handle): bool {
+  return (syscall(GET_FILE_INFORMATION, fd, block + INFO, 0, 0, 0, 0) & 0xffffffff) != 0
+}
+
+function serial(block: block): number {
+  return load(block + INFO + 28) & 0xffffffff
+}
+
+function index(block: block): int {
+  return (load(block + INFO + 44) & 0xffffffff) << 32 | load(block + INFO + 48) & 0xffffffff
+}
+
+function beneath(block: block, parent: handle, name: block, length: number, access: number, options: int): int {
+  return openAt(block, parent, name, length, access, options, 1)
+}
+
+function openAt(block: block, parent: handle, name: block, length: number, access: number, options: int, disposition: int): int {
+  const units = widen(block, name, length)
+  if (units == 0) {
+    return MISSING
+  }
+  aim(block, parent, units, 0x1040)
+  const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, 0, 7, disposition, options, 0, 0) & 0xffffffff
+  if (status >= 0x80000000) {
+    return word(status)
+  }
+  const fd = load(block)
+  if ((options & 0x200000) != 0) {
+    return fd
+  }
+  if (!tagged(block, fd, block + INFO) || (load(block + INFO) & 0x400) != 0 && (load(block + INFO + 4) & 0x20000000) != 0) {
+    return shut(fd, REFUSED)
+  }
+  return fd
+}
+
+function replace(h: block, block: block, parent: handle, units: number, text: text, kept: int, exclusive: bool): int {
+  const target = rt_heap.scratch(h, 24 + units * 2)
+  store(target, exclusive ? 0 : 1)
+  store(target + 8, parent)
+  store(target + 16, units * 2)
+  rt_bytes.copy(target + 20, block + WIDE, units * 2)
+  const noise = rt_heap.scratch(h, 8)
+  if (rt_os.randomFill(noise, 8) != 0) {
+    return -5
+  }
+  store(block + WIDE, 46)
+  for (let i = 0; i < 16; i += 1) {
+    const nibble = load8(noise + (i >> 1)) >> 4 - 4 * (i & 1) & 15
+    store(block + WIDE + 2 + 2 * i, nibble < 10 ? 48 + nibble : 87 + nibble)
+  }
+  aim(block, parent, 17, 0x1040)
+  const status = syscall(CREATE, block, WRITING, block + ATTRIBUTES, block + STATUS, 0, 0x80, 0, 2, 0x60, 0, 0) & 0xffffffff
+  if (status >= 0x80000000) {
+    return word(status)
+  }
+  const fd = load(block)
+  store(noise, 1)
+  syscall(SET, fd, block + STATUS, noise, 1, 13, 0)
+  const guarded = kept == 0 ? 0 : syscall(WRITE_ACL, fd, 4, kept, 0, 0, 0) & 0xffffffff
+  let done = guarded >= 0x80000000 ? word(guarded) : rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH)) == 0 ? rt_os.jobSync(fd) : -5
+  if (done == 0) {
+    store(noise, 0)
+    const kept = syscall(SET, fd, block + STATUS, noise, 1, 13, 0) & 0xffffffff
+    const moved = kept >= 0x80000000 ? kept : syscall(SET, fd, block + STATUS, target, 24 + units * 2, 10, 0) & 0xffffffff
+    done = moved >= 0x80000000 ? word(moved) : 0
+  }
+  if (done != 0) {
+    store(noise, 1)
+    syscall(SET, fd, block + STATUS, noise, 1, 13, 0)
+  }
+  rt_os.close(fd)
+  return done
+}
+
+function aim(block: block, parent: handle, units: number, flags: number) {
+  store(block + NAME, units * 2 | units * 2 << 16)
+  store(block + NAME + 8, block + WIDE)
+  store(block + ATTRIBUTES, 48)
+  store(block + ATTRIBUTES + 8, parent)
+  store(block + ATTRIBUTES + 16, block + NAME)
+  store(block + ATTRIBUTES + 24, flags)
+}
+
+function widen(block: block, name: block, length: number): int {
+  return syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, name, length, block + WIDE, LONGEST) & 0xffffffff
+}
+
+function tail(relative: text): int {
+  let at = load(relative + layout.LENGTH)
+  while (at > 0 && load8(relative + layout.TEXT + at - 1) != 47) {
+    at -= 1
+  }
+  return at
+}
+
+function item(h: block, items: list, at: block): int {
+  const units = (load(at + 60) & 0xffffffff) >> 1
+  const head = load(at + 68)
+  if (units == 1 && (head & 0xffff) == 46 || units == 2 && (head & 0xffffffff) == 0x2e002e) {
+    return 0
+  }
+  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, at + 68, units, 0, 0, 0, 0) & 0xffffffff
+  if (size == 0) {
+    return 0
+  }
+  const entry = rt_text.make(h, size + 1)
+  store8(entry + layout.TEXT, mark(load(at + 56) & 0xffffffff, load(at + 64) & 0xffffffff))
+  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, at + 68, units, entry + layout.TEXT + 1, size, 0, 0)
+  rt_list.push(h, items, entry)
+  return size + 2
+}
+
+function mark(attributes: int, tag: number): int {
+  if ((attributes & 0x400) != 0 && (tag & 0x20000000) != 0) {
+    return 10
+  }
+  if ((attributes & 0x400) != 0 && tag >= 0x80000023 && tag <= 0x80000026) {
+    return 1
+  }
+  return (attributes & 0x10) != 0 ? 4 : FILE
+}
+
+function missing(): int {
+  const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+  return error == 2 || error == 3 || error == 123 || error == 161 || error == 206 || error == 267 ? MISSING : REFUSED
+}
+
+function word(status: number): int {
+  if (status == 0xc0000033 || status == 0xc0000034 || status == 0xc0000039 || status == 0xc000003a || status == 0xc000003b || status == 0xc0000056 || status == 0xc0000106) {
+    return MISSING
+  }
+  return status == 0xc0000035 ? -17 : status == 0xc0000043 || status == 0xc0000054 || status == 0xc0000055 ? BUSY : REFUSED
+}
+
+function shut(fd: handle, result: int): int {
+  rt_os.close(fd)
+  return result
+}
+
+function releaseIdle(h: block) {
+  const kept = load(h + layout.WORKSPACE)
+  if (kept != 0) {
+    thaw(kept + HOME)
+    thaw(kept + GIVEN)
+  }
+}
+
+function thaw(slot: slot) {
+  if (load(slot) != 0) {
+    rt_os.close(load(slot) - 1)
+    store(slot, 0)
+  }
+}
+
+function reading(h: block, path: text, size: slot): int {
+  return readUntil(h, path, size, 0)
+}
+
+function readUntil(h: block, path: text, size: slot, stop: block): int {
+  if (stop != 0 && load(stop) != 0) { return -4 }
+  const fd = rt_os.openRead(h, path + layout.TEXT)
+  return fd < 0 || measured(h, fd, size) ? fd : shut(fd, REFUSED)
+}
+
+function shelf(h: block, at: block, cut: number): int {
+  return 0
+}
+
+function unshelve(token: block): int {
+  return 0
+}
+
+function guarded(h: block): block {
+  const kept = guard(h)
+  const marks = load(kept + MARKS)
+  const pairs = load(marks + layout.LENGTH) / 2
+  const out = rt_heap.alloc(h, 8 + (pairs + 3) * 16)
+  let n = 0
+  for (let i = 0; i < pairs; i += 1) {
+    const at = load(marks + layout.DATA) + i * 16
+    store(out + 8 + n * 16, load(at))
+    store(out + 16 + n * 16, load(at + 8))
+    n += 1
+  }
+  if (load(kept + VAULT) != 0) {
+    store(out + 8 + n * 16, load(kept + VAULT_SERIAL))
+    store(out + 16 + n * 16, load(kept + VAULT_INDEX))
+    n += 1
+  }
+  n = remembered(h, out, n, load(h + rt_secrets.STORE))
+  const home = rt_winstore.root(h)
+  n = remembered(h, out, n, home)
+  if (home > 0) {
+    rt_share.lose(h, home)
+  }
+  store(out, n)
+  return out
+}
+
+function remembered(h: block, out: block, n: number, dir: text): int {
+  if (dir <= 0) {
+    return n
+  }
+  const block = rt_heap.alloc(h, BLOCK)
+  const fd = rooted(h, block, dir + layout.TEXT)
+  if (fd < 0) {
+    return rt_heap.freed(h, block, n)
+  }
+  rt_os.close(fd)
+  store(out + 8 + n * 16, serial(block))
+  store(out + 16 + n * 16, index(block))
+  return rt_heap.freed(h, block, n + 1)
+}
+
+function fetch(h: block, dir: handle, path: block, cut: number, most: number, guard: block, data: block): int {
+  const fd = rt_os.openRead(h, path)
+  if (fd < 0) {
+    return rt_files.AGAIN
+  }
+  const size = rt_heap.scratch(h, 8)
+  store(size, -1)
+  if (!kept(h, fd, size, guard)) {
+    return shut(fd, rt_files.AGAIN)
+  }
+  const text = rt_files.sought(h, fd, most, load(size), data)
+  rt_os.close(fd)
+  return text < 0 && text != rt_files.ABSENT ? rt_files.AGAIN : text
+}
+
+function kept(h: block, fd: handle, size: slot, guard: block): bool {
+  const block = rt_heap.scratch(h, BLOCK)
+  if (!describe(block, fd) || (load(block + INFO) & 0x10) != 0) {
+    return false
+  }
+  const bytes = (load(block + INFO + 32) & 0xffffffff) << 32 | load(block + INFO + 36) & 0xffffffff
+  store(size, bytes > 0 ? bytes : -1)
+  const volume = serial(block)
+  const links = rt_heap.scratch(h, LINKS)
+  const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
+  if (status >= 0x80000000) {
+    return !listed(guard, volume, -1)
+  }
+  let entry = links + 8
+  let left = load(links + 4) & 0xffffffff
+  while (left > 0) {
+    if (listed(guard, volume, load(entry + 8))) {
+      return false
+    }
+    const next = load(entry) & 0xffffffff
+    left = next == 0 ? 0 : left - 1
+    entry += next
+  }
+  return true
+}
+
+function listed(guard: block, volume: number, file: number): bool {
+  for (let i = 0; i < load(guard); i += 1) {
+    const at = guard + 8 + i * 16
+    if (load(at) == volume && (file < 0 || load(at + 8) == file)) {
+      return true
+    }
+  }
+  return false
+}
+
+function stopRead(h: block, handle: handle, stop: slot): int {
+  store(stop, 1)
+  return handle < 0 ? 0 : rt_os.cancelSync(handle)
+}
+
+function away(h: block, fd: handle, path: text): bool {
+  return measured(h, fd, 0)
+}
+
+function measured(h: block, fd: handle, size: slot): bool {
+  const block = rt_heap.scratch(h, BLOCK)
+  if (!describe(block, fd)) {
+    return false
+  }
+  if ((load(block + INFO) & 0x10) != 0) {
+    return true
+  }
+  if (size != 0) {
+    const bytes = (load(block + INFO + 32) & 0xffffffff) << 32 | load(block + INFO + 36) & 0xffffffff
+    store(size, bytes > 0 ? bytes : -1)
+  }
+  const volume = serial(block)
+  const links = rt_heap.scratch(h, LINKS)
+  const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
+  if (status >= 0x80000000) {
+    return !stored(h, volume, -1)
+  }
+  let entry = links + 8
+  let left = load(links + 4) & 0xffffffff
+  while (left > 0) {
+    if (stored(h, volume, load(entry + 8))) {
+      return false
+    }
+    const next = load(entry) & 0xffffffff
+    left = next == 0 ? 0 : left - 1
+    entry += next
+  }
+  return true
+}
+
+function special(h: block, path: text): int {
+  return 0
+}
+
+function stands(h: block, path: text): bool {
+  return false
+}
+
+function known(h: block) {
+  rt_heap.drained(h, house(h, guard(h)))
+}
+
+function lend(from: block, to: block) {
+  store(to + rt_secrets.STORE, load(from + rt_secrets.STORE))
+  const kept = load(from + layout.WORKSPACE)
+  if (kept == 0) {
+    return
+  }
+  const held = guard(to)
+  store(held + HOME_NAME, load(kept + HOME_NAME))
+  store(held + VAULT, load(kept + VAULT))
+  store(held + VAULT_SERIAL, load(kept + VAULT_SERIAL))
+  store(held + VAULT_INDEX, load(kept + VAULT_INDEX))
+  const marks = load(kept + MARKS)
+  for (let i = 0; i < load(marks + layout.LENGTH); i += 1) {
+    rt_list.push(to, load(held + MARKS), load(load(marks + layout.DATA) + i * 8))
+  }
+}
+
+function through(h: block, path: text): int {
+  return rt_files.ORDINARY
+}
+
+function abroad(h: block, path: text, whole: bool): bool {
+  const block = rt_heap.scratch(h, BLOCK)
+  const dir = parent(h, block, path, whole ? load(path + layout.LENGTH) : base(path))
+  if (dir < 0) {
+    return dir == MISSING || dir == NOT_FOLDER
+  }
+  rt_os.close(dir)
+  return !stored(h, serial(block), index(block))
+}
+
+function stored(h: block, volume: number, file: number): bool {
+  const kept = guard(h)
+  const marks = load(kept + MARKS)
+  for (let i = 0; i < load(marks + layout.LENGTH); i += 2) {
+    const at = load(marks + layout.DATA) + i * 8
+    if (load(at) == volume && (file < 0 || load(at + 8) == file)) {
+      return true
+    }
+  }
+  if (load(kept + VAULT) != 0 && load(kept + VAULT_SERIAL) == volume && (file < 0 || load(kept + VAULT_INDEX) == file)) {
+    return true
+  }
+  const home = house(h, kept)
+  if (named(h, kept + HOME, home, volume, file)) {
+    return true
+  }
+  const given = load(h + rt_secrets.STORE)
+  return !(given > 0 && home > 0 && spelt(given, home)) && named(h, kept + GIVEN, given, volume, file)
+}
+
+function house(h: block, kept: block): int {
+  if (load(kept + HOME_NAME) == 0) {
+    const home = rt_winstore.root(h)
+    if (home <= 0) {
+      return home
+    }
+    store(kept + HOME_NAME, home)
+  }
+  return load(kept + HOME_NAME)
+}
+
+function named(h: block, slot: block, dir: text, volume: number, file: number): bool {
+  if (load(slot) != 0) {
+    return load(slot + 8) == volume && (file < 0 || load(slot + 16) == file)
+  }
+  if (dir <= 0) {
+    return false
+  }
+  const block = rt_heap.scratch(h, BLOCK)
+  const held = load(h + rt_job.STATE) == 0 ? REFUSED : frozen(h, block, dir + layout.TEXT)
+  if (held >= 0) {
+    store(slot, held + 1)
+    store(slot + 8, serial(block))
+    store(slot + 16, index(block))
+  }
+  const fd = held >= 0 || held == MISSING ? held : rooted(h, block, dir + layout.TEXT)
+  if (fd < 0) {
+    return false
+  }
+  if (held < 0) {
+    rt_os.close(fd)
+  }
+  return serial(block) == volume && (file < 0 || index(block) == file)
+}
+
+function frozen(h: block, block: block, raw: block): int {
+  const wide = rt_os.pathName(h, raw)
+  if (wide == 0) return MISSING
+  const fd = syscall(CREATE_FILE, wide, FOLDER, 3, 0, 3, 0x2200000, 0)
+  if (fd == -1) {
+    return missing()
+  }
+  return describe(block, fd) && (load(block + INFO) & 0x410) == 0x10 ? fd : shut(fd, NOT_FOLDER)
+}
+
+function appendIn(h: block, root: text, relative: text, text: text): int {
+  const old = readIn(h, root, relative)
+  if (old < 0 && old != MISSING) {
+    return old
+  }
+  if (old < 0) {
+    return writeIn(h, root, relative, text, false)
+  }
+  const whole = rt_text.join(h, old, text)
+  rt_share.lose(h, old)
+  const written = writeIn(h, root, relative, whole, false)
+  rt_share.lose(h, whole)
+  return written
+}

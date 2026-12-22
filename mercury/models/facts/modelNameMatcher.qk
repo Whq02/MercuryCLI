@@ -1,0 +1,143 @@
+const VENDOR_WORDS = ["anthropic", "claude", "openai", "zai", "z.ai", "moonshot", "deepseek", "google", "gemini", "meta", "mistral", "xai"]
+const NEAREST = 3
+const FAR = 1000000
+
+type ModelNameEntry = { id: string, name: string }
+
+type ModelNameMatch =
+  | { kind: "exact", typed: string, id: string }
+  | { kind: "match", typed: string, id: string, said: string }
+  | { kind: "ambiguous", typed: string, candidates: string[] }
+  | { kind: "none", typed: string, nearest: string[] }
+
+type Scored = { id: string, score: int, at: int }
+
+function withoutDateTail(word: string): string {
+  const cut = word.length - 9
+  if (cut < 0 || !"-_ ".includes(word[cut]) || word.slice(cut + 1, cut + 3) != "20") {
+    return word
+  }
+  for (let i = cut + 1; i < word.length; i += 1) {
+    const c = word.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return word
+    }
+  }
+  return word.slice(0, cut)
+}
+
+function modelNameKey(text: string): string {
+  let word = text.trim().toLowerCase()
+  if (word == "") {
+    return ""
+  }
+  if (!word.includes("/")) {
+    for (const vendor of VENDOR_WORDS) {
+      if (word == vendor) {
+        break
+      }
+      if (word.startsWith(vendor) && word.length > vendor.length && "-_ :.".includes(word[vendor.length])) {
+        word = word.slice(vendor.length + 1)
+        break
+      }
+    }
+    word = withoutDateTail(word)
+  }
+  let key = ""
+  for (let i = 0; i < word.length; i += 1) {
+    const c = word.charCodeAt(i)
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      key += word[i]
+    }
+  }
+  return key
+}
+
+function distance(a: string, b: string): int {
+  let above: int[] = []
+  for (let j = 0; j <= b.length; j += 1) {
+    above.push(j)
+  }
+  for (let i = 1; i <= a.length; i += 1) {
+    let row = [i]
+    for (let j = 1; j <= b.length; j += 1) {
+      row.push(min(above[j] + 1, min(row[j - 1] + 1, above[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))))
+    }
+    above = row
+  }
+  return above[b.length]
+}
+
+function keysOf(entry: ModelNameEntry): string[] {
+  let own = [modelNameKey(entry.id)]
+  if (entry.name != "" && !entry.id.includes("/")) {
+    own.push(modelNameKey(entry.name))
+  }
+  return own.filter(k => k != "")
+}
+
+function nearestOf(key: string, entries: ModelNameEntry[]): string[] {
+  let scored: Scored[] = []
+  for (const entry of entries) {
+    let score = FAR
+    for (const k of keysOf(entry)) {
+      score = min(score, k.includes(key) || key.includes(k) ? max(k.length - key.length, key.length - k.length) : distance(key, k))
+    }
+    scored.push({ id: entry.id, score, at: scored.length })
+  }
+  let nearest: string[] = []
+  for (const entry of scored.sorted((a, b) => a.score != b.score ? a.score - b.score : a.at - b.at).slice(0, NEAREST)) {
+    nearest.push(entry.id)
+  }
+  return nearest
+}
+
+function ids(entries: ModelNameEntry[]): string[] {
+  let all: string[] = []
+  for (const entry of entries) {
+    all.push(entry.id)
+  }
+  return all
+}
+
+function matchModelName(typed: string, entries: ModelNameEntry[], declared: string[]): ModelNameMatch {
+  const word = typed.trim()
+  let unique: ModelNameEntry[] = []
+  for (const entry of entries) {
+    if (!ids(unique).includes(entry.id)) {
+      unique.push(entry)
+    }
+  }
+  for (const entry of unique) {
+    if (entry.id == word) {
+      return { kind: "exact", typed: word, id: entry.id }
+    }
+  }
+  for (const entry of unique) {
+    if (entry.id.toLowerCase() == word.toLowerCase()) {
+      return { kind: "exact", typed: word, id: entry.id }
+    }
+  }
+  const key = modelNameKey(word)
+  if (key == "") {
+    return { kind: "none", typed: word, nearest: [] }
+  }
+  const whole = unique.filter(entry => keysOf(entry).includes(key))
+  if (whole.length == 1) {
+    return { kind: "match", typed: word, id: whole[0].id, said: `${word} \u{2192} ${whole[0].id}` }
+  }
+  if (whole.length > 1) {
+    return { kind: "ambiguous", typed: word, candidates: ids(whole) }
+  }
+  if (declared.includes(word.toLowerCase())) {
+    return { kind: "exact", typed: word, id: word.toLowerCase() }
+  }
+  const leading = unique.filter(entry => keysOf(entry).filter(k => k.startsWith(key)).length > 0)
+  if (leading.length == 1) {
+    return { kind: "match", typed: word, id: leading[0].id, said: `${word} \u{2192} ${leading[0].id}` }
+  }
+  if (leading.length > 1) {
+    return { kind: "ambiguous", typed: word, candidates: ids(leading) }
+  }
+  return { kind: "none", typed: word, nearest: nearestOf(key, unique) }
+}

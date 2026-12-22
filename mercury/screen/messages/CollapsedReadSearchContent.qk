@@ -1,0 +1,157 @@
+const HINT_MIN_DISPLAY_MS = 700
+
+type Fragment = { verb: string, rest: string }
+
+function emphasis(text: string, ink: int | null): string {
+  return ink == null ? style.paint(text, { ...style.plain(), bold: true }) : color.bold(text, ink)
+}
+
+function counted(verb: string, n: int, noun: string, many: string, ink: int | null): Fragment {
+  return { verb, rest: ` ${emphasis(`${n}`, ink)} ${n == 1 ? noun : many}` }
+}
+
+function commitVerb(kind: string, active: bool): string {
+  if (kind == "amended") {
+    return active ? "amending" : "amended"
+  }
+  if (kind == "cherry-picked") {
+    return active ? "cherry-picking" : "cherry-picked"
+  }
+  return active ? "committing" : "committed"
+}
+
+function branchVerb(action: string, active: bool): string {
+  if (action == "rebased") {
+    return active ? "rebasing" : "rebased"
+  }
+  return active ? "merging" : "merged"
+}
+
+function prActionVerb(action: string, active: bool): string {
+  if (action == "created") {
+    return active ? "opening" : "opened"
+  }
+  if (!active) {
+    return action
+  }
+  const stem = action.endsWith("ed") ? action.slice(0, action.length - 2) : action.endsWith("d") ? action.slice(0, action.length - 1) : action
+  return `${stem}ing`
+}
+
+function buildFragments(group: collapseReadSearch.CollapsedReadSearchGroup, active: bool, bashRan: int, bashBlocked: int, bashInterrupted: int, bashCut: int, ink: int | null): Fragment[] {
+  let fragments: Fragment[] = []
+  for (const commit of group.commits) {
+    fragments.push({ verb: commitVerb(commit.kind, active), rest: ` ${emphasis(commit.sha.slice(0, 7), ink)}` })
+  }
+  for (const push of group.pushes) {
+    fragments.push({ verb: active ? "pushing" : "pushed", rest: ` ${emphasis(push.branch, ink)}` })
+  }
+  for (const branch of group.branches) {
+    fragments.push({ verb: branchVerb(branch.action, active), rest: ` ${emphasis(branch.ref, ink)}` })
+  }
+  for (const pr of group.prs) {
+    fragments.push({ verb: prActionVerb(pr.action, active), rest: ` PR ${emphasis(`#${pr.number}`, ink)}` })
+  }
+  if (group.searchCount > 0) {
+    fragments.push(counted(active ? "searching for" : "searched for", group.searchCount, "pattern", "patterns", ink))
+  }
+  if (group.readCount > 0) {
+    fragments.push(counted(active ? "reading" : "read", group.readCount, "file", "files", ink))
+  }
+  if (group.listCount > 0) {
+    fragments.push(counted(active ? "listing" : "listed", group.listCount, "directory", "directories", ink))
+  }
+  if (bashRan > 0) {
+    fragments.push(counted(active ? "running" : "ran", bashRan, "bash command", "bash commands", ink))
+  }
+  if (bashBlocked > 0) {
+    fragments.push(counted("blocked", bashBlocked, "bash command", "bash commands", ink))
+  }
+  if (bashInterrupted > 0) {
+    fragments.push(counted("interrupted", bashInterrupted, "bash command", "bash commands", ink))
+  }
+  if (bashCut > 0) {
+    fragments.push(counted("cut off", bashCut, "bash command", "bash commands", ink))
+  }
+  if (group.memoryReadCount > 0) {
+    fragments.push(counted(active ? "recalling" : "recalled", group.memoryReadCount, "memory", "memories", ink))
+  }
+  if (group.memorySearchCount > 0) {
+    fragments.push({ verb: active ? "searching memory" : "searched memory", rest: "" })
+  }
+  if (group.memoryWriteCount > 0) {
+    fragments.push(counted(active ? "noting" : "noted", group.memoryWriteCount, "memory update", "memory updates", ink))
+  }
+  return fragments
+}
+
+function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, isActiveGroup: bool, backgroundChord: string | null, now: int, width: int, inVirtualList: bool): string[] {
+  const shell = group.members.find(member => member.running && member.call.kind == "call" && dialog.nameOf(member.call) == "Bash")
+  const shellId = shell == null ? null : dialog.idOf(shell.call)
+  const shellHint = shell == null ? null : AssistantToolUseMessage.RunningShellBackgroundHint(backgroundChord, shell.started, now)
+  if (verbose) {
+    return collapsedReadSearchViews.verboseGroupView(tok, theme, group, plate, verbose, shellId, shellHint, width)
+  }
+  const anyInProgress = group.members.some(member => member.running)
+  const active = anyInProgress || group.members.some(member => member.result == null)
+  const gitOps = group.commits.length + group.pushes.length + group.branches.length + group.prs.length
+  const totalOps = group.readCount + group.searchCount + group.listCount + group.bashCount + group.memoryReadCount + group.memorySearchCount + group.memoryWriteCount
+  if (totalOps == 0 && gitOps == 0) {
+    return []
+  }
+  let bashDenied = 0
+  let bashInterrupted = 0
+  let bashCut = 0
+  for (const member of group.members) {
+    if (member.call.kind == "call" && dialog.nameOf(member.call) == "Bash" && collapsedReadSearchViews.isDenied(member)) {
+      bashDenied += 1
+      const said = collapsedReadSearchViews.memberResultText(member)
+      if (rejectionText.isUserInterruptResultText(said)) {
+        bashInterrupted += 1
+      } else if (rejectionText.isCutOffResultText(said)) {
+        bashCut += 1
+      }
+    }
+  }
+  const ink: int | null = active ? null : theme.subtle
+  const fragments = buildFragments(group, active, max(0, group.bashCount - group.gitOpBashCount - bashDenied), bashDenied - bashInterrupted - bashCut, bashInterrupted, bashCut, ink)
+  let sentence = ""
+  for (let i = 0; i < fragments.length; i += 1) {
+    const verb = i == 0 ? `${fragments[i].verb.slice(0, 1).toUpperCase()}${fragments[i].verb.slice(1)}` : fragments[i].verb
+    sentence += `${i > 0 ? ", " : ""}${verb}${fragments[i].rest}`
+  }
+  let tail = ""
+  if (active) {
+    let parts: string[] = [`${totalOps} ${totalOps == 1 ? "operation" : "operations"}`]
+    let slowest = 0
+    let lines = 0
+    for (const member of group.members) {
+      if (member.running && member.started > 0 && member.call.kind == "call" && (dialog.nameOf(member.call) == "Bash" || dialog.nameOf(member.call) == "PowerShell") && now - member.started > slowest) {
+        slowest = now - member.started
+        lines = ShellProgressMessage.runningLines(dialog.idOf(member.call))
+      }
+    }
+    if (slowest / 1000 > 2) {
+      parts.push(`${slowest / 1000}s`)
+      if (lines > 0) {
+        parts.push(`${lines} ${lines == 1 ? "line" : "lines"}`)
+      }
+    }
+    const waiting = hookWait.activeLine(group.members.map(member => member.hook), now)
+    if (waiting != null) {
+      parts.push(waiting)
+    }
+    tail = ThemedText.dimColor(`${itemGap.GAP}${parts.join(itemGap.GAP)}`)
+  }
+  let hint: string | null = null
+  if (isActiveGroup && anyInProgress) {
+    hint = group.latestDisplayHint
+    if (hint == null && group.readFilePaths.length > 0) {
+      hint = group.readFilePaths[group.readFilePaths.length - 1]
+    } else if (hint == null && group.searchArgs.length > 0) {
+      hint = `"${group.searchArgs[group.searchArgs.length - 1]}"`
+    }
+  }
+  const key = group.members.length > 0 ? dialog.idOf(group.members[0].call) : ""
+  return collapsedReadSearchViews.collapsedGroupView(tok, group, plate, active, active ? sentence : color.paint(sentence, theme.subtle), tail, key == "" ? hint : useMinDisplayTime.useMinDisplayTime(key, hint, HINT_MIN_DISPLAY_MS, now), shellHint, width, inVirtualList)
+}

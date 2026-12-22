@@ -1,0 +1,48 @@
+function capabilities(mut a: schema.Code) {
+  const ready = assembly.fresh(a, 1)
+  x64.move(a, 0x18b, x64.RAX, x64.HEAP, layout.VECTOR_LEVEL)
+  x64.rel(a, 0x1850fc085, ready)
+  for (const step of [
+    0x100000001b853, 0x11000e181a20f, 0x11000f9811800, 0x1c93121751800, 0x106e083d0010f,
+    0x1b8147506f883, 0x1c93100000007, 0x18305ebc1a20f, 0x1eb02438d01e3, 0x100000001b805,
+    0x15b
+  ]) { x64.out(a, step) }
+  x64.move(a, 0x189, x64.RAX, x64.HEAP, layout.VECTOR_LEVEL)
+  assembly.place(a, ready)
+}
+
+function rows(mut a: schema.Code, count: int) {
+  const adjust = (count & 1) == 0
+  if (adjust) { x64.stack(a, -8) }
+  for (let k = 0; k < count; k += 1) {
+    x64.out(a, 0x1ff)
+    x64.memory(a, 6, 7, k * 8)
+  }
+  x64.out(a, 0x1e8)
+  x64.imm(a, adjust ? 5 : 1, 4)
+  if (adjust) { x64.stack(a, 8) }
+  x64.out(a, 0x1c3)
+}
+
+function relay(mut a: schema.Code, program: schema.Program) {
+  assembly.enter(a, "rt_os.matrixRelay", 0)
+  const selected = assembly.fresh(a, 1)
+  x64.out(a, 0x10010247c8348)
+  x64.rel(a, 0x1850f, selected)
+  for (const f of program.functions) {
+    if (f.name.startsWith("rt_vector.")) {
+      x64.rel(a, 0x1058d48, assembly.named(a, f.name))
+      x64.out(a, 0x11824443948)
+      x64.rel(a, 0x1840f, selected)
+    }
+  }
+  x64.out(a, 0x10018c2d231c031)
+  assembly.place(a, selected)
+  for (const word of [
+    0x14810247c8b48, 0x18b486174ff85, 0x1f68548082474, 0x124448b482674, 0x1480847894818, 0x10001b8107789, 0x1f88307870000, 0x10055e8057502,
+    0x131f889480000, 0x100b90018c2d2, 0x1013f83000002, 0x1c9ff90f32075, 0x1000001b8f575, 0x100000003ba00, 0x10a7517b10ff0, 0x18300000018e8,
+    0x1c031f674033f, 0x1480018c2d231, 0x100000027058d, 0x1be0018c2d231, 0x1cab800000080, 0x1d23145000000, 0x10081bec3050f, 0x10000cab80000,
+    0x100000001ba00, 0x1495441c3050f, 0x1001000b9fc89, 0x1012404f64100, 0x1c9ff90f32475, 0x102bac031f375, 0x10f41f0000000, 0x14c0f752414b1,
+    0x1ffffb0e8e789, 0x102243c8341ff, 0x1247c8b49f174, 0x1082454ff4110, 0x124048741c031, 0x14cbb7503f883, 0x1ffff9ce8e789, 0x1b1ebff
+  ]) { x64.out(a, word) }
+}

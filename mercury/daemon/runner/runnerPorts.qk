@@ -1,0 +1,387 @@
+type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], priority: string, at: int, ids?: string[], schema?: json.Value, literal?: bool }
+
+type NotificationItem = { kind: "notification", notices: systemNotice.Notice[], id: string, parts: dialog.Part[], priority: string, at: int }
+
+type SummaryItem = { kind: "summarize", instructions: string, fromMessageId?: string, id: string, parts: dialog.Part[], priority: string, at: int }
+
+type Queued = InputItem | NotificationItem | SummaryItem
+
+type Live = {
+  peer: int,
+  sessionId: string,
+  awaitingClaim: bool,
+  record: string,
+  target: route.Target | null,
+  selector: string,
+  effort: string,
+  mode: string,
+  allowed: bool,
+  capabilities: wireMethods.Capabilities,
+  schema: json.Value,
+  queue: Queued[],
+  received: string[],
+  recoveredCommandIds: string[],
+  inFlight: bool,
+  turnId: string,
+  inputClosed: bool,
+  interrupted: bool,
+  cutWords: string | null,
+  terminalError: json.Value,
+  refusal: string | null,
+  idleCut: bool,
+  heldModel: string,
+  heldModelRequest: int,
+  heldWords: string,
+  heldReplaced: string,
+  heldEffort: string,
+  heldEffortRequest: int,
+  title: string,
+  settling: bool,
+  modelPinned: bool,
+  bypassAvailable: bool,
+  resumeOf: string,
+  sessionRowFor: string,
+  joinedFor: string,
+  exitCode: int,
+  wire: bool,
+}
+
+const RECEIVED_ID_CAP = 10000
+
+let live: Live = {
+  peer: 0,
+  sessionId: "",
+  awaitingClaim: true,
+  record: "",
+  target: null,
+  selector: "",
+  effort: "",
+  mode: "default",
+  allowed: true,
+  capabilities: { holds_asks: false, elicitation: false, partial_rows: false },
+  schema: null,
+  queue: [],
+  received: [],
+  recoveredCommandIds: [],
+  inFlight: false,
+  turnId: "",
+  inputClosed: false,
+  interrupted: false,
+  cutWords: null,
+  terminalError: null,
+  refusal: null,
+  idleCut: false,
+  heldModel: "",
+  heldModelRequest: 0,
+  heldWords: "",
+  heldReplaced: "",
+  heldEffort: "",
+  heldEffortRequest: 0,
+  title: "",
+  settling: false,
+  modelPinned: false,
+  bypassAvailable: false,
+  resumeOf: "",
+  sessionRowFor: "",
+  joinedFor: "",
+  exitCode: -1,
+  wire: false,
+}
+
+let endedAt = ""
+
+door function state(): Live {
+  return live
+}
+
+door function opened(peer: int) {
+  live.peer = peer
+}
+
+door function onWire() {
+  live.wire = true
+}
+
+door function chose(target: route.Target | null, selector: string, effort: string, mode: string, allowed: bool) {
+  live.target = target
+  live.selector = selector
+  live.effort = effort
+  live.mode = mode
+  live.allowed = allowed
+}
+
+door function moded(mode: string) {
+  live.mode = mode
+  live.allowed = mode == "sovereign" || mode == "dontAsk"
+}
+
+door function seated(sessionId: string, record: string, title: string) uses files, shell, clock, random, screen {
+  if (live.wire) {
+    try {
+      sessionReceipts.settleClearBirth(record, sessionId, live.selector)
+    } catch (e: FileError) {
+      debugLog.logForDebugging(`[runner] ${sessionId}: the clear receipts could not be saved: ${e}`, "debug")
+    }
+  }
+  if (live.sessionId != sessionId) live.recoveredCommandIds = []
+  live.sessionId = sessionId
+  live.record = record
+  live.awaitingClaim = false
+  live.title = title
+}
+
+door function booted(modelPinned: bool, bypassAvailable: bool) {
+  live.modelPinned = modelPinned
+  live.bypassAvailable = bypassAvailable
+}
+
+let resting = 0
+
+door function restTicket(): int {
+  resting = jobs.signal()
+  return resting
+}
+
+door function rouse() {
+  if (resting != 0) {
+    jobs.wake(resting)
+    resting = 0
+  }
+}
+
+door function settlingAs(on: bool) {
+  live.settling = on
+  rouse()
+}
+
+door function resumed(resumeOf: string) {
+  live.resumeOf = resumeOf
+}
+
+door function sessionRowSent(sessionId: string) {
+  live.sessionRowFor = sessionId
+}
+
+door function joinedSession(key: string) {
+  live.joinedFor = key
+}
+
+door function endWith(code: int, at: string) {
+  live.exitCode = code
+  live.inputClosed = true
+  endedAt = at
+  rouse()
+}
+
+door function endAsked(): string {
+  return endedAt
+}
+
+door function capable(capabilities: wireMethods.Capabilities) {
+  live.capabilities = capabilities
+}
+
+door function answersWith(schema: json.Value) {
+  live.schema = schema
+}
+
+door function recovered(ids: string[]) from resumeHydration {
+  live.recoveredCommandIds = ids
+}
+
+door function seen(id: string): bool {
+  return id != "" && live.received.includes(id)
+}
+
+door function fresh(id: string): bool {
+  return id == "" || admitted(live.received, id)
+}
+
+function admitted(mut received: string[], id: string): bool {
+  if (received.includes(id)) {
+    return false
+  }
+  received.push(id)
+  while (received.length > RECEIVED_ID_CAP) {
+    received.shift()
+  }
+  return true
+}
+
+function enqueue(item: InputItem): bool {
+  return place(item)
+}
+
+function enqueueNotice(item: NotificationItem): bool {
+  return place(item)
+}
+
+function enqueueSummary(item: SummaryItem): bool {
+  return place(item)
+}
+
+door function place(item: Queued): bool {
+  if (item.id != "" && !admitted(live.received, item.id)) {
+    return false
+  }
+  if (item.priority == "now") {
+    live.queue = [item, ...live.queue]
+  } else {
+    live.queue.push(item)
+  }
+  runnerRows.factsMoved()
+  rouse()
+  return true
+}
+
+door function withdraw(id: string): InputItem | null {
+  for (let i = 0; i < live.queue.length; i += 1) {
+    const found = live.queue[i]
+    if (found.kind == "input" && found.id == id) {
+      live.queue = live.queue.slice(0, i).concat(live.queue.slice(i + 1))
+      runnerRows.factsMoved()
+      return found
+    }
+  }
+  return null
+}
+
+door function dropNotificationsCarrying(words: string[]) {
+  const kept = live.queue.filter(item => item.kind != "notification" || !item.notices.some(notice => words.some(said => notice.text.includes(said))))
+  if (kept.length != live.queue.length) {
+    live.queue = kept
+    runnerRows.factsMoved()
+  }
+}
+
+door function dequeue(): Queued | null {
+  if (live.inFlight || live.queue.length == 0) {
+    return null
+  }
+  const next = live.queue[0]
+  live.queue = live.queue.slice(1)
+  runnerRows.factsMoved()
+  return next
+}
+
+door function currentTurnId(): string {
+  return live.turnId
+}
+
+door function flying(turnId: string) {
+  live.inFlight = true
+  live.turnId = turnId
+  live.interrupted = false
+  live.cutWords = null
+  live.terminalError = null
+  live.refusal = null
+  live.idleCut = false
+}
+
+door function landed() {
+  live.inFlight = false
+  live.turnId = ""
+  live.interrupted = false
+  live.cutWords = null
+  live.terminalError = null
+  live.refusal = null
+  live.idleCut = false
+}
+
+door function interrupt(words: string | null): bool {
+  if (!live.inFlight) {
+    return false
+  }
+  if (!live.interrupted) {
+    live.interrupted = true
+    governor.interrupt("")
+    live.cutWords = words
+  }
+  return true
+}
+
+function timeUp() uses shell, clock {
+  const late = budgetGuard.overdue(clock.awake())
+  const turn = state()
+  if (late == null || !turn.inFlight || turn.interrupted) return
+  budgetGuard.reach(late.status, late.sentence)
+  interrupt(late.sentence)
+  shellTaskState.interruptLead()
+  kernelManager.interruptLead()
+}
+
+door function expire(words: string) {
+  if (!live.inFlight || live.interrupted) return
+  live.interrupted = true
+  governor.interrupt("")
+  live.cutWords = words
+  live.idleCut = true
+}
+
+door function interrupted(): bool {
+  return live.interrupted
+}
+
+door function recordFailure(error: json.Value): bool {
+  if (!live.inFlight) return false
+  live.terminalError = error
+  return true
+}
+
+door function terminalError(): json.Value {
+  return live.terminalError
+}
+
+door function refusePrompt(words: string): bool {
+  if (!live.inFlight) return false
+  live.refusal = words
+  return true
+}
+
+door function promptRefusal(): string | null {
+  return live.refusal
+}
+
+door function cutError(): json.Value | null {
+  const words = live.interrupted ? live.cutWords : null
+  if (words == null) return null
+  return live.idleCut ? project.outcomeError(words, "internal") : project.outcomeError(`The turn was cut: ${words}`, "cut")
+}
+
+door function cutOf(): turnCut.TurnCut | null {
+  const words = live.interrupted ? live.cutWords : null
+  if (words == null) return null
+  return live.idleCut ? { kind: "idle-timeout", detail: words } : turnCut.turnCutOf(words)
+}
+
+door function cutWords(): string | null {
+  return live.interrupted ? live.cutWords : null
+}
+
+door function closeInput() {
+  live.inputClosed = true
+  rouse()
+}
+
+door function holdModel(selector: string, words: string, replacedDefault: string, requestId: int) {
+  live.heldModel = selector
+  live.heldModelRequest = requestId
+  live.heldWords = words
+  live.heldReplaced = replacedDefault
+}
+
+door function holdEffort(effort: string, requestId: int) {
+  live.heldEffort = effort
+  live.heldEffortRequest = requestId
+}
+
+door function takeHeld(): Live {
+  const was = live
+  live.heldModel = ""
+  live.heldModelRequest = 0
+  live.heldWords = ""
+  live.heldReplaced = ""
+  live.heldEffort = ""
+  live.heldEffortRequest = 0
+  return was
+}

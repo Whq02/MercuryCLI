@@ -1,0 +1,79 @@
+type PermissionMode = "default" | "sovereign" | "dontAsk" | "flow"
+
+type ModeColorKey = "text" | "error" | "warning" | "success"
+
+function modeBypassesPermissions(mode: PermissionMode): bool {
+  return mode == "sovereign"
+}
+
+const REMOVED_MODES = ["implement", "apollo"]
+
+function isRemovedMode(str: string): bool {
+  return REMOVED_MODES.includes(str)
+}
+
+function removedModeNote(str: string): string {
+  return `The ${str} mode no longer exists \u{2014} this session starts in Flow.`
+}
+
+function permissionModeFromString(str: string): PermissionMode {
+  if (isRemovedMode(str)) {
+    return "flow"
+  }
+  return str is PermissionMode ? str : "default"
+}
+
+function isDefaultMode(mode: PermissionMode | null): bool {
+  return mode == null || mode == "default"
+}
+
+function permissionModeTitle(mode: PermissionMode): string {
+  switch (mode) {
+    case "default":
+      return "Default"
+    case "sovereign":
+      return "Sovereign Mode"
+    case "dontAsk":
+      return "Don't Ask"
+    case "flow":
+      return "Flow"
+  }
+}
+
+function permissionModeSymbol(mode: PermissionMode): string {
+  switch (mode) {
+    case "default":
+      return glyphs.GLYPH.modeDefault
+    case "sovereign":
+      return glyphs.GLYPH.modeSovereign
+    case "dontAsk":
+      return glyphs.GLYPH.modeDontAsk
+    case "flow":
+      return glyphs.GLYPH.modeFlow
+  }
+}
+
+function getModeColor(mode: PermissionMode): ModeColorKey {
+  switch (mode) {
+    case "default":
+      return "text"
+    case "sovereign":
+    case "dontAsk":
+      return "error"
+    case "flow":
+      return "success"
+  }
+}
+
+function modeColorOf(mode: PermissionMode, theme: themeTheme.Theme): int {
+  switch (getModeColor(mode)) {
+    case "text":
+      return theme.text
+    case "error":
+      return theme.error
+    case "warning":
+      return theme.warning
+    case "success":
+      return theme.success
+  }
+}

@@ -1,0 +1,143 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "workbench", describe: prompts.RESOURCE_WORKBENCH_DESCRIBE, resolve }
+
+const DISABLED = "the workbench is disabled (MERCURY_WORKBENCH=0)"
+
+function valueOf(text: string): json.Value {
+  return wirecore.parse(text)
+}
+
+function snapshotSummaryLines(snap: workbenchContracts.WorkbenchSnapshot): string[] {
+  let lines: string[] = []
+  const g = snap.generation
+  const head = (g.headSha ?? "").slice(0, 8)
+  const clean = g.clean
+  const tree = g.treeDigest ?? ""
+  lines.push(`project ${snap.projectRoot} \u{b7} ${g.branch ?? "?"}@${head != "" ? head : "?"}${clean == null ? "" : clean ? " clean" : " dirty"}${tree != "" ? ` \u{b7} tree ${tree.slice(0, 12)}` : ""}`)
+  const rootBlocker = snap.root.blocker ?? ""
+  lines.push(`root: ${snap.root.title} \u{2014} phase ${snap.root.phase}${rootBlocker != "" ? ` \u{b7} BLOCKED: ${rootBlocker}` : ""}`)
+  if (snap.threads.length == 0) {
+    lines.push("threads: none")
+  } else {
+    lines.push(`threads (${snap.threads.length}):`)
+    for (const t of snap.threads) {
+      const model = t.model ?? ""
+      const worktree = t.worktreePath ?? ""
+      const blocker = t.blocker ?? ""
+      lines.push(`  [${t.kind}] ${t.title} \u{2014} ${t.phase}${model != "" ? ` \u{b7} ${model}` : ""}${worktree != "" ? ` \u{b7} wt ${worktree}` : ""}${t.changedPaths.length > 0 ? ` \u{b7} ${t.changedPaths.length} paths` : ""}${blocker != "" ? ` \u{b7} BLOCKED: ${blocker}` : ""}`)
+    }
+  }
+  if (snap.lanes.length > 0) {
+    lines.push(`lanes (${snap.lanes.length}):`)
+    for (const l of snap.lanes) {
+      lines.push(`  [${l.source}] ${l.laneId} \u{2014} ${l.status}`)
+    }
+  }
+  for (const m of snap.missions) {
+    lines.push(`mission ${m.title} \u{2014} ${m.state} (${m.slices.length} slices)`)
+  }
+  const next = snap.nextAction ?? ""
+  if (next != "") {
+    lines.push(`next: ${next}`)
+  }
+  return lines
+}
+
+function currentResource(snap: workbenchContracts.WorkbenchSnapshot, ref: resourceContracts.ParsedRef): resourceContracts.Resource {
+  const view = resourceContracts.boundedTextView(snapshotSummaryLines(snap).join("\n"), ref.selectors, 200, false)
+  let children: resourceContracts.ResourceChild[] = []
+  for (const t of snap.threads) {
+    children.push({ ref: `mercury://workbench/thread/${t.id}`, title: t.title, summary: `${t.kind} \u{b7} ${t.phase}` })
+  }
+  for (const l of snap.lanes) {
+    children.push({ ref: `mercury://workbench/lane/${webUrl.encodeURIComponent(l.laneId)}`, title: l.laneId, summary: `${l.source} \u{b7} ${l.status}` })
+  }
+  return { ref: "mercury://workbench/current", kind: "workbench", title: "workbench", summary: `${snap.threads.length} threads \u{b7} ${snap.lanes.length} lanes \u{b7} ${snap.missions.length} missions`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(snap)), children }
+}
+
+function workResource(ref: resourceContracts.ParsedRef) : resourceContracts.ResourceResult uses files, shell, clock, random, screen, secrets {
+  const work = currentWork.gatherCurrentWork(modelEffort.sessionEffort(modelEffort.getInitialEffortSetting(), modelEffort.describeEffortEnvOverride()), clock.now())
+  const active = work.activeItem
+  const blocker = work.blocker
+  const verification = work.verification
+  const review = work.review
+  let lines = [
+    `outcome: ${work.outcome ?? "(none)"} \u{b7} scale ${work.scale}${(work.phase ?? "") != "" ? ` \u{b7} ${work.phase ?? ""}` : ""}`,
+    `items: ${work.completedCount}/${work.planItems.length} done${active != null ? ` \u{b7} active: ${active.title}` : ""}${work.blockedItems.length > 0 ? ` \u{b7} blocked: ${work.blockedItems.map(b => b.title).join(", ")}` : ""}`,
+    blocker != null ? `blocker (${blocker.ownedBy}): ${blocker.description}` : (work.nextAction ?? "") != "" ? `next: ${work.nextAction ?? ""}` : "next: (nothing derived)",
+    `changed: ${work.totalChangedPaths} path(s)${verification != null ? ` \u{b7} checks ${verification.state}` : ""}`,
+    review != null ? `review: ${review.awaitingReview} awaiting \u{b7} ${review.openComments} comments${review.anyStale ? " \u{b7} STALE artifact(s)" : ""}` : "review: unavailable",
+    `recovery: ${work.recovery.state}`,
+  ]
+  const view = resourceContracts.boundedTextView(lines.join("\n"), ref.selectors, 200, false)
+  return resourceContracts.found({ ref: "mercury://workbench/work", kind: "workbench", title: "current work", summary: `${work.scale} \u{b7} ${work.completedCount}/${work.planItems.length}`, version: `${work.generatedAt}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(work)), children: [] })
+}
+
+function threadResource(snap: workbenchContracts.WorkbenchSnapshot, id: string, ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult {
+  const row = id == "root" ? snap.root : snap.threads.find(t => t.id == id)
+  if (row == null) {
+    return resourceContracts.missing("absent", `no workbench thread '${id}' in the current projection`)
+  }
+  let lines = [`${row.title} \u{2014} [${row.kind}] phase ${row.phase} \u{b7} state ${row.state}`]
+  const model = row.model ?? ""
+  if (model != "") {
+    const effort = row.effortOverride ?? ""
+    lines.push(`model ${model}${effort != "" ? ` @${effort}` : ""}`)
+  }
+  const worktree = row.worktreePath ?? ""
+  if (worktree != "") {
+    lines.push(`worktree ${worktree}`)
+  }
+  if (row.changedPaths.length > 0) {
+    lines.push(`changed (${row.totalChangedPaths ?? row.changedPaths.length}): ${row.changedPaths.slice(0, 20).join(", ")}`)
+  }
+  const verification = row.verification ?? ""
+  if (verification != "") {
+    lines.push(`verification: ${verification}`)
+  }
+  const blocker = row.blocker ?? ""
+  if (blocker != "") {
+    lines.push(`BLOCKED: ${blocker}`)
+  }
+  const view = resourceContracts.boundedTextView(lines.join("\n"), ref.selectors, 200, false)
+  return resourceContracts.found({ ref: `mercury://workbench/thread/${id}`, kind: "workbench", title: row.title, summary: `${row.kind} \u{b7} ${row.phase}`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(row)), sourceRefs: row.refs })
+}
+
+function laneResource(snap: workbenchContracts.WorkbenchSnapshot, id: string, ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult {
+  const lane = snap.lanes.find(l => l.laneId == id)
+  if (lane == null) {
+    return resourceContracts.missing("absent", `no workbench lane '${id}' in the current projection`)
+  }
+  let lines = [`${lane.laneId} \u{2014} [${lane.source}] ${lane.status}`]
+  const worktree = lane.worktreePath ?? ""
+  if (worktree != "") {
+    lines.push(`worktree ${worktree}`)
+  }
+  const view = resourceContracts.boundedTextView(lines.join("\n"), ref.selectors, 200, false)
+  return resourceContracts.found({ ref: `mercury://workbench/lane/${webUrl.encodeURIComponent(id)}`, kind: "workbench", title: lane.laneId, summary: `${lane.source} \u{b7} ${lane.status}`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(lane)), sourceRefs: lane.refs })
+}
+
+function resolve(ref: resourceContracts.ParsedRef, _ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen, secrets {
+  if (!workbenchContracts.workbenchEnabled()) {
+    return resourceContracts.missing("unavailable", DISABLED)
+  }
+  const parts = ref.id.split("/")
+  const head = parts[0]
+  const rest = parts.slice(1).join("/")
+  if (head == "work") {
+    return workResource(ref)
+  }
+  if (head != "" && head != "current" && head != "thread" && head != "lane") {
+    return resourceContracts.missing("absent", `unknown workbench form '${head}' \u{2014} forms: current \u{b7} thread/<id> \u{b7} lane/<id>`)
+  }
+  const snap = workbenchProjection.resolveWorkbenchSnapshot(clock.now(), true)
+  if (snap == null) {
+    return resourceContracts.missing("unavailable", DISABLED)
+  }
+  if (head == "thread") {
+    return threadResource(snap, webUrl.decodeURIComponent(rest) ?? rest, ref)
+  }
+  if (head == "lane") {
+    return laneResource(snap, webUrl.decodeURIComponent(rest) ?? rest, ref)
+  }
+  return resourceContracts.found(currentResource(snap, ref))
+}

@@ -1,0 +1,41 @@
+const WORKING_SET = { today: "These are evidence-ranked STARTING POINTS (exact task names > active work > import adjacency > current changes), not a complete file list — dereference to read, verify before relying, and explore beyond them when the task needs it.", text: "Start with these files, in order: exact task names, active work, import adjacency, current changes. The list is not complete. Follow each reference to read it. Verify before use. If necessary, search outside the list." }
+
+const DELTA = { today: "Working-set delta vs the previous capsule: {delta}", text: "Working set changes since the last capsule: {delta}" }
+
+const CONTINUATION = { today: "Working set (context capsule {digest}): {references}{more}", text: "Working set (context capsule {digest}): {references}{more}" }
+
+const UNSIZED = { today: "[An image of {width}x{height} px{media} could not be sized to this request's {side} px limit and was left out of the request; the transcript keeps it.]", text: "[Image {width}x{height} px{media}: Mercury cannot resize it for the {side} px limit. This request excludes it. The transcript keeps it.]" }
+
+const UNREADABLE = { today: "[An image{media} whose size could not be read was left out of this request of {images} images, which the API holds to {side} px a side; the transcript keeps it.]", text: "[Image{media}: unknown size. For {images} images, the API limit is {side} px per side. This request excludes the image. The transcript keeps it.]" }
+
+const ELIDED = { today: "image elided from this request; Read it again if needed", text: "Image not in this request. If necessary, Read it again." }
+
+const REFUSED = { today: "The provider cannot read this image, so it is not in this request. The file is not complete, or it is not an image.", text: "The provider cannot read this image, so it is not in this request. The file is not complete, or it is not an image." }
+
+const DIMENSIONS = { today: "[Image{number} dimensions: {width}x{height}]", text: "[Image{number} dimensions: {width}x{height}]" }
+
+const SOURCE = { today: "[Image{number} source: {path}]", text: "[Image{number} source: {path}]" }
+
+const SOURCE_PART = { today: "source: {path}", text: "source: {path}" }
+
+const ORIGINAL = { today: "original dimensions: {width}x{height}", text: "original dimensions: {width}x{height}" }
+
+const DISPLAYED = { today: "displayed at: {width}x{height}", text: "display size: {width}x{height}" }
+
+const SCALE = { today: "multiply any coordinates you read off this image by {x} to map them onto the original", text: "multiply both coordinates by {x} for the original image" }
+
+const SCALES = { today: "multiply x coordinates by {x} and y coordinates by {y} to map them onto the original", text: "multiply x by {x} and y by {y} for the original image" }
+
+const ORDINAL = { today: "Image {index} of {count}", text: "Image {index} of {count}" }
+
+const ATTACHED = { today: "(see attached image)", text: "(see attached image)" }
+
+const OMITTED = { today: "[image omitted]", text: "[image omitted]" }
+
+const HISTORY = { today: "(image omitted from history)", text: "(image omitted from history)" }
+
+const MISSING = { today: "[Image #{id}] file missing: {path} — paste the image again", text: "[Image #{id}] file missing: {path} — paste the image again" }
+
+const OUTSIDE = { today: "[Image #{id}] refused: {path} is not in the image store", text: "[Image #{id}] refused: {path} is not in the image store" }
+
+const CHANGED = { today: "[Image #{id}] file changed since it was pasted: {path} — paste the image again", text: "[Image #{id}] file changed since it was pasted: {path} — paste the image again" }

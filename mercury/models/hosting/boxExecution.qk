@@ -1,0 +1,49 @@
+function shQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+function psQuote(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+function psFileHash(file: string): string {
+  return "(& { $sha = [System.Security.Cryptography.SHA256]::Create(); try { $stream = [System.IO.File]::OpenRead(" + file + "); try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() } finally { $stream.Dispose() } } finally { $sha.Dispose() } })"
+}
+
+function boxStyle(os: string): paths.Style {
+  return os == "windows" ? "windows" : "posix"
+}
+
+function boxJoin(os: string, base: string, tail: string): string {
+  return paths.join(boxStyle(os), base, tail)
+}
+
+function boxAbsolutePath(box: hostBoxes.HostBox, path: string): string fails hostStore.HostFailed {
+  if (path.includes("\u{0}") || path.includes("\r") || path.includes("\n") || !paths.isAbsolute(boxStyle(box.os), path)) {
+    fail hostStore.HostFailed { message: "Give an absolute folder path on the selected computer." }
+  }
+  return path
+}
+
+function boxTarget(box: hostBoxes.HostBox): hostSsh.SshTarget | null {
+  const target = box.target
+  return target == null ? null : { host: target.host, user: target.user, key: target.key, port: target.port }
+}
+
+function runBoxScript(box: hostBoxes.HostBox, given: string, timeoutMs: int, env: Map<string, string> | null): string uses files, shell fails hostStore.HostFailed {
+  const windows = box.os == "windows"
+  const executable = windows ? "powershell.exe" : "/bin/sh"
+  const script = windows ? given : `export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin\n${given}`
+  const args = windows ? ["-NoProfile", "-NonInteractive", "-EncodedCommand", installPath.encodedPowerShell(`$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n${script}`)] : ["-c", `set -eu\n${script}`]
+  const target = boxTarget(box)
+  if (target != null) {
+    return hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), windows ? `${executable} ${args.join(" ")}` : `${executable} -c ${shQuote(`set -eu\n${script}`)}`], timeoutMs, null)
+  }
+  return hostSsh.hostRun(executable, args, timeoutMs, env)
+}
+
+function writeBoxFile(box: hostBoxes.HostBox, path: string, content: string) uses files, shell fails hostStore.HostFailed {
+  const base64 = wirebase64.encodeText(content)
+  const script = box.os == "windows" ? `$p=${psQuote(path)}; [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)) | Out-Null; [IO.File]::WriteAllBytes($p,[Convert]::FromBase64String(${psQuote(base64)}))` : `umask 077; mkdir -p ${shQuote(paths.dirname("posix", path))}; printf %s ${shQuote(base64)}${box.os == "darwin" ? " | base64 -D" : " | base64 -d"} > ${shQuote(path)}`
+  runBoxScript(box, script, 30000, null)
+}

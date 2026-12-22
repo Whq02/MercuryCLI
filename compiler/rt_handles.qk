@@ -1,0 +1,255 @@
+const CLOSED = -9
+const RETIRED = -2147483647
+
+function issue(h: block, native: handle): int {
+  return add(h, rt_job.handles(h), native)
+}
+
+function add(h: block, place: slot, native: handle): int {
+  let table = load(place)
+  if (table == 0) {
+    table = rt_list.make(h, 0, 8)
+    store(place, table)
+  }
+  rt_list.push(h, table, native)
+  return load(table + layout.LENGTH)
+}
+
+function open(h: block, native: handle): int {
+  return issue(h, native) + rt_job.inside(h)
+}
+
+function retire(h: block, id: number): int {
+  const next = issue(h, RETIRED)
+  return next == id ? 0 : CLOSED
+}
+
+function find(h: block, id: number): int {
+  return at(rt_job.handles(h), id)
+}
+
+function at(place: block, id: number): int {
+  const table = load(place)
+  if (table == 0 || id < 1 || id > load(table + layout.LENGTH)) {
+    return CLOSED
+  }
+  return load(load(table + layout.DATA) + id * 8 - 8)
+}
+
+function held(h: block, id: handle): int {
+  return find(h, id - rt_job.inside(h))
+}
+
+function release(h: block, id: handle): int {
+  const index = id - rt_job.inside(h)
+  const native = find(h, index)
+  if (native >= 0) {
+    replace(h, id, CLOSED)
+  }
+  return native
+}
+
+function replace(h: block, id: handle, native: handle) {
+  const index = id - rt_job.inside(h)
+  store(load(load(rt_job.handles(h)) + layout.DATA) + index * 8 - 8, native)
+}
+
+function count(h: block): int {
+  const table = load(rt_job.handles(h))
+  return table == 0 ? 0 : load(table + layout.LENGTH)
+}
+
+function closeFrom(h: block, first: number): int {
+  const table = load(rt_job.handles(h))
+  if (table != 0) {
+    const data = load(table + layout.DATA)
+    for (let i = first; i < load(table + layout.LENGTH); i += 1) {
+      const native = load(data + i * 8)
+      if (rt_heldprocess.ended(native)) {
+        store(data + i * 8, CLOSED)
+      } else if (native >= 0 || (native & 7) == 0) {
+        store(data + i * 8, CLOSED)
+        if (native >= rt_fileops.WATCHER && native < rt_network.LISTENER) {
+          rt_os.watchClose(h, native - rt_fileops.WATCHER)
+        } else if (native >= 0) {
+          rt_network.shut(native)
+        } else {
+          rt_heldprocess.end(h, 0 - native)
+        }
+      }
+    }
+  }
+  return 0
+}
+
+function park(h: block, id: handle): int {
+  const native = held(h, id)
+  if (!rt_heldprocess.ended(native) && rt_heldprocess.held(h, id) < 0) {
+    return CLOSED
+  }
+  const saved = rt_heap.alloc(h, 16)
+  if (rt_os.randomFill(saved, 8) != 0) {
+    return rt_heap.freed(h, saved, CLOSED)
+  }
+  const token = (load(saved) & 0x3fffffffffffffff) | 0x4000000000000000
+  store(saved, token)
+  store(saved + 8, native)
+  replace(h, id, CLOSED)
+  add(h, h + layout.KEPT, -saved)
+  return token
+}
+
+function resume(h: block, token: block): int {
+  const table = load(h + layout.KEPT)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 1; i >= 0; i -= 1) {
+      const native = load(data + i * 8)
+      if (native < 0 && (native & 7) == 0 && load(-native) == token) {
+        if (i + 1 == load(table + layout.LENGTH)) {
+          rt_list.pop(h, table, 0)
+        } else {
+          store(data + i * 8, CLOSED)
+        }
+        return open(h, rt_heap.freed(h, -native, load(8 - native)))
+      }
+    }
+  }
+  return CLOSED
+}
+
+function keep(h: block, id: handle): int {
+  const native = held(h, id)
+  if (native < 0 || native >= rt_network.LISTENER) {
+    return CLOSED
+  }
+  release(h, id)
+  return add(h, h + layout.KEPT, native)
+}
+
+function take(h: block, token: number): int {
+  const native = at(h + layout.KEPT, token)
+  if (native < 0) {
+    return CLOSED
+  }
+  store(load(load(h + layout.KEPT) + layout.DATA) + token * 8 - 8, CLOSED)
+  return open(h, native)
+}
+
+function keepJob(h: block, job: int, tag: number): int {
+  const place = rt_job.tokens(h)
+  if (place == 0) {
+    return CLOSED
+  }
+  if (load(place) == 0) {
+    store(place, rt_list.make(h, 0, 12))
+  }
+  const table = load(place)
+  let at = vacant(table)
+  if (at == 0) {
+    rt_list.push(h, table, 0)
+    rt_list.push(h, table, 0)
+    rt_list.push(h, table, 0)
+    at = load(table + layout.DATA) + load(table + layout.LENGTH) * 8 - 24
+  }
+  if (rt_os.randomFill(at, 8) != 0 || rt_job.detach(h, job) == 0) {
+    store(at, 0)
+    return CLOSED
+  }
+  const token = (load(at) & 0x3fffffffffffffff) | 0x4000000000000000
+  store(at, token)
+  store(at + 8, tag)
+  store(at + 16, rt_share.gain(job))
+  return token
+}
+
+function vacant(table: block): number {
+  const data = load(table + layout.DATA)
+  for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+    if (load(data + i * 8) == 0) {
+      return data + i * 8
+    }
+  }
+  return 0
+}
+
+function leaveJob(h: block, token: block): int {
+  const place = rt_job.tokens(h)
+  const table = place == 0 ? 0 : load(place)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+      const at = data + i * 8
+      if (load(at) == token) {
+        const job = load(at + 16)
+        store(at, 0)
+        store(at + 16, 0)
+        rt_job.unpin(h, job, load(job + rt_job.GROUP))
+        return rt_share.lose(h, job)
+      }
+    }
+  }
+  return 0
+}
+
+function endedJob(h: block, token: block, tag: number): int {
+  const place = rt_job.tokens(h)
+  const table = place == 0 ? 0 : load(place)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+      if (load(data + i * 8) == token) {
+        return load(load(data + i * 8 + 16) + rt_job.FRAME) == 0 ? 1 : 0
+      }
+    }
+  }
+  return 1
+}
+
+function cancelJob(h: block, token: block, tag: number): int {
+  const place = rt_job.tokens(h)
+  const table = place == 0 ? 0 : load(place)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+      if (load(data + i * 8) == token) {
+        return rt_job.cancel(h, load(data + i * 8 + 16))
+      }
+    }
+  }
+  return 0
+}
+
+function shut(place: block, native: handle): int {
+  const table = load(place)
+  if (table != 0) {
+    const data = load(table + layout.DATA)
+    for (let i = 0; i < load(table + layout.LENGTH); i += 1) {
+      if (load(data + i * 8) == native) {
+        store(data + i * 8, CLOSED)
+      }
+    }
+  }
+  return rt_network.shut(native)
+}
+
+function takeJob(h: block, token: block, tag: number): int {
+  const place = rt_job.tokens(h)
+  const table = place == 0 ? 0 : load(place)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+      const at = data + i * 8
+      if (load(at) == token) {
+        if (load(at + 8) != tag) {
+          return 0
+        }
+        const job = load(at + 16)
+        store(at, 0)
+        store(at + 16, 0)
+        return rt_job.attach(h, job)
+      }
+    }
+  }
+  return 0
+}

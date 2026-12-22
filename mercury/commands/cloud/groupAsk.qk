@@ -1,0 +1,75 @@
+type AgentKind = { model: string, count: int, account: string }
+
+type MachineWords = { count: int, cores: int, memoryGb: int, perHourUsd: float }
+
+type GroupAsk = { agents: AgentKind[], vendor?: string, box?: string, machine?: MachineWords, joins: bool, mostUsd?: float }
+
+function cents(value: float): int {
+  return Math.ceil(value * 100.0 - 0.000001)
+}
+
+function usd(value: float): string {
+  const whole = cents(value)
+  const rest = whole % 100
+  return rest == 0 ? `${whole / 100} USD` : `${whole / 100}.${rest < 10 ? "0" : ""}${rest} USD`
+}
+
+function counted(kind: AgentKind, alone: bool): string {
+  return alone ? kind.model : `${kind.count} ${kind.model}`
+}
+
+function agentWords(agents: AgentKind[]): string {
+  let total = 0
+  let accounts: string[] = []
+  for (const kind of agents) {
+    total += kind.count
+    if (!accounts.includes(kind.account)) {
+      accounts.push(kind.account)
+    }
+  }
+  const head = `${total} agent${total == 1 ? "" : "s"}`
+  if (accounts.length == 1) {
+    return `${head} (${agents.map(kind => counted(kind, total == 1)).join(", ")}, on ${accounts[0]})`
+  }
+  return `${head} (${accounts.map(account => `${agents.filter(kind => kind.account == account).map(kind => counted(kind, false)).join(" and ")} on ${account}`).join(", ")})`
+}
+
+function machineWords(machine: MachineWords): string {
+  return `${machine.count == 1 ? "one machine" : `${machine.count} machines`}: ${machine.cores} cores, ${machine.memoryGb} GB${machine.count == 1 ? "" : " in all"}, ${usd(machine.perHourUsd)} an hour`
+}
+
+function keyWords(vendor: string): string {
+  const info = hostVendor.vendorInfo(vendor)
+  return `your ${info.label} ${info.keyWord == "API key" ? "key" : info.keyWord}`
+}
+
+const SEEN = " The files of your project go to that machine, and its owner can read them."
+
+const SEEN_THERE = " The files of your project go to those machines, and their owners can read them."
+
+function question(ask: GroupAsk): string {
+  const agents = agentWords(ask.agents)
+  const most = ask.mostUsd == null ? "" : `, at most ${usd(ask.mostUsd)}`
+  const machine = ask.machine
+  if (ask.vendor == null || machine == null) {
+    return `May Mercury launch ${agents} on your machine ${ask.box ?? ""}${most}?`
+  }
+  if (ask.joins) {
+    return `May Mercury launch ${agents} on the ${hostVendor.vendorInfo(ask.vendor).label} machine it rents now: ${usd(machine.perHourUsd)} an hour as before${most}?`
+  }
+  return `May Mercury use ${keyWords(ask.vendor)} to launch ${agents} on ${machineWords(machine)}${most}?${machine.count == 1 ? SEEN : SEEN_THERE}`
+}
+
+function card(ask: GroupAsk): seatAsk.CloudSeatCardPlan {
+  return { title: question(ask), yesLabel: "Yes", cancelLabel: "No" }
+}
+
+function busyCard(agents: AgentKind[], busy: string): seatAsk.CloudSeatCardPlan {
+  return { title: `Mercury looks for a machine for ${agentWords(agents)}.`, yesLabel: "Yes", cancelLabel: "No", busy }
+}
+
+function keyCard(agents: AgentKind[], vendors: string[]): seatAsk.CloudSeatCardPlan {
+  const words = agentWords(agents)
+  const title = vendors.length == 1 ? `To launch ${words} on a rented machine, Mercury needs ${keyWords(vendors[0])}.` : `To launch ${words} on a rented machine, Mercury needs a key of yours.`
+  return { title, yesLabel: "Yes", cancelLabel: "No", vendors }
+}

@@ -1,0 +1,73 @@
+type DeferredToolsDelta = { addedNames: string[], addedLines: string[], removedNames: string[] }
+
+function modelSupportsToolReference(model: string): bool uses files, shell {
+  return !model.toLowerCase().includes("haiku") || haikuTakesToolReferences(model)
+}
+
+function haikuTakesToolReferences(model: string): bool uses files, shell {
+  const canonical = modelNames.getCanonicalName(model)
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes(firstPartyIds.CLAUDE_HAIKU_4_5.value)
+}
+
+function isToolSearchToolAvailable(names: string[]): bool {
+  return names.includes(namesToolSearch.TOOL_SEARCH_TOOL_NAME)
+}
+
+function isToolSearchEnabled(model: string, pool: tool.Tool[], form: string): bool uses files, shell {
+  if (form == "block" && !modelSupportsToolReference(model)) {
+    return false
+  }
+  return isToolSearchToolAvailable(pool.map(t => t.name))
+}
+
+function extractDiscoveredToolNames(history: dialog.Turn[]): string[] {
+  let discovered: string[] = []
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        for (const name of part.references ?? []) {
+          if (!discovered.includes(name)) {
+            discovered.push(name)
+          }
+        }
+      }
+    }
+  }
+  return discovered
+}
+
+function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], model: string, announced: string[], unattended: bool, seat: string): DeferredToolsDelta | null uses shell {
+  let loaded = extractDiscoveredToolNames(history)
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && !loaded.includes(part.name)) {
+        loaded.push(part.name)
+      }
+    }
+  }
+  let pool: Set<string> = new Set()
+  let known: Set<string> = new Set()
+  for (const name of announced) known.add(name)
+  for (const name of loaded) known.add(name)
+  let selected: string[] = []
+  for (const t of offered) {
+    pool.add(t.name)
+    if (t.deferred == true && !known.has(t.name)) selected.push(t.name)
+  }
+  let addedNames: string[] = []
+  let addedLines: string[] = []
+  if (selected.length > 0) {
+    for (const t of tools.records(selected, seat)) {
+      addedNames.push(t.name)
+      addedLines.push(toolSearchPrompt.formatDeferredToolLine(t, unattended, model))
+    }
+  }
+  const removedNames = announced.filter(name => !pool.has(name))
+  if (addedNames.length == 0 && removedNames.length == 0) {
+    return null
+  }
+  return { addedNames: addedNames.sorted(), addedLines: addedLines.sorted(), removedNames: removedNames.sorted() }
+}

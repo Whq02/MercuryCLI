@@ -1,0 +1,180 @@
+const SCRATCHPAD_WALK_ENTRIES = 20000
+
+const OWNER_READ_BATCH = 64
+
+type OwnerCensus = { owners: scratchpad.ScratchpadOwner[], stale: string[] }
+
+type ScratchpadCensus = { idle: string[], staleOwnerRecords: string[] }
+
+type ScratchpadFootprint = { bytes: int, entries: int, newestMs: int, whole: bool }
+
+type ScratchpadSweepReceipt = { swept: string[], kept: string[] }
+
+function ownerText(path: string): string | null uses files {
+  const text: string | null = files.read(path) catch {
+    null
+  }
+  return text
+}
+
+function writtenBefore(path: string, before: int | null): bool uses files {
+  if (before == null) {
+    return true
+  }
+  const facts = files.stat(path) catch {
+    return false
+  }
+  return facts.modified / 1000000 <= before
+}
+
+function recordedOwners(includeStale: bool, before: int | null): OwnerCensus uses files, shell {
+  const home = settings.home() ?? ""
+  const ownersDir = scratchpad.scratchpadOwnersDir()
+  let owners: scratchpad.ScratchpadOwner[] = []
+  let stale: string[] = []
+  const listed = files.list(ownersDir) catch {
+    return { owners, stale }
+  }
+  const names = listed.filter(entry => writtenBefore(filesystem.joinWithSep(ownersDir, entry.name), before))
+  let texts: (string | null)[] = []
+  for (let at = 0; at < names.length; at += OWNER_READ_BATCH) {
+    let batch: Job<string | null>[] = []
+    for (let i = at; i < min(at + OWNER_READ_BATCH, names.length); i += 1) {
+      batch.push(spawn ownerText(filesystem.joinWithSep(ownersDir, names[i].name)))
+    }
+    for (const job of batch) {
+      const text: string | null = await job catch (e: Fault) {
+        null
+      }
+      texts.push(text)
+    }
+  }
+  for (let i = 0; i < names.length; i += 1) {
+    const path = filesystem.joinWithSep(ownersDir, names[i].name)
+    const text = texts[i]
+    if (text == null) {
+      continue
+    }
+    const record = json.parse<scratchpad.ScratchpadOwner>(text) catch {
+      continue
+    }
+    if (!includeStale && record.home != home) {
+      continue
+    }
+    if (!scratchpad.hasSessionScratchpadPath(record.dir) || scratchpad.scratchpadOwnerRecord(record.dir) != path) {
+      continue
+    }
+    files.lstat(record.dir) catch {
+      if (includeStale) {
+        stale.push(path)
+      }
+      continue
+    }
+    if (record.home == home && scratchpad.isSessionScratchpad(record.dir)) {
+      owners.push(record.procStart == null ? { home, dir: record.dir, pid: record.pid } : { home, dir: record.dir, pid: record.pid, procStart: record.procStart ?? "" })
+    }
+  }
+  return { owners, stale }
+}
+
+function workerOwners(): scratchpad.ScratchpadOwner[] uses files, shell {
+  const snapshot = concourseStore.readSessionWorkersSnapshot()
+  if (snapshot.state != "known") {
+    return []
+  }
+  const home = settings.home() ?? ""
+  let owners: scratchpad.ScratchpadOwner[] = []
+  for (const worker of snapshot.workers.values()) {
+    const dir = filesystem.scratchpadDirFor(worker.worktreePath ?? worker.workspaceId, worker.sessionId)
+    if (!scratchpad.isSessionScratchpad(dir)) {
+      continue
+    }
+    const procStart = worker.procStart
+    owners.push(procStart == null ? { home, dir, pid: worker.pid ?? 0 } : { home, dir, pid: worker.pid ?? 0, procStart })
+  }
+  return owners
+}
+
+function readScratchpadCensus(includeStale: bool, before: int | null = null): ScratchpadCensus uses files, shell {
+  const recorded = recordedOwners(includeStale, before)
+  const owners = [...recorded.owners, ...workerOwners()]
+  if (owners.length == 0) {
+    return { idle: [], staleOwnerRecords: recorded.stale }
+  }
+  let held: string[] = []
+  for (const owner of owners) {
+    if (!held.includes(owner.dir) && !scratchpad.ownerGone(owner)) {
+      held.push(owner.dir)
+    }
+  }
+  let idle: string[] = []
+  for (const owner of owners) {
+    if (!held.includes(owner.dir) && !idle.includes(owner.dir)) {
+      idle.push(owner.dir)
+    }
+  }
+  return { idle, staleOwnerRecords: recorded.stale }
+}
+
+function idleScratchpads(): string[] uses files, shell {
+  return readScratchpadCensus(false).idle
+}
+
+function forgetStaleOwnerRecords(records: string[]) uses files, shell {
+  for (const path of records) {
+    files.remove(path) catch { }
+  }
+  files.remove(scratchpad.scratchpadOwnersDir()) catch { }
+}
+
+function scratchpadFootprint(dir: string, entryBudget: int, stopAt: (seen: ScratchpadFootprint) => bool uses clock): ScratchpadFootprint uses files, clock {
+  let seen: ScratchpadFootprint = { bytes: 0, entries: 0, newestMs: 0, whole: false }
+  const top = files.lstat(dir) catch {
+    return seen
+  }
+  if (top.kind != "folder") {
+    return seen
+  }
+  seen.newestMs = top.modified / 1000000
+  let pending = [dir]
+  while (pending.length > 0) {
+    const folder = pending[pending.length - 1]
+    pending = pending.slice(0, pending.length - 1)
+    const entries = files.list(folder) catch {
+      return seen
+    }
+    for (const entry of entries) {
+      if (seen.entries >= entryBudget || stopAt(seen)) {
+        return seen
+      }
+      const path = `${folder}/${entry.name}`
+      const info = files.lstat(path) catch {
+        return seen
+      }
+      seen.entries += 1
+      seen.newestMs = max(seen.newestMs, info.modified / 1000000)
+      if (info.kind == "folder") {
+        pending.push(path)
+      } else {
+        seen.bytes += info.size
+      }
+    }
+  }
+  seen.whole = !stopAt(seen)
+  return seen
+}
+
+function sweepIdleScratchpads(): ScratchpadSweepReceipt uses files, shell {
+  const census = readScratchpadCensus(true)
+  let swept: string[] = []
+  let kept: string[] = []
+  for (const dir of census.idle) {
+    if (scratchpad.sweepScratchpadDir(dir, 0)) {
+      swept.push(dir)
+    } else {
+      kept.push(dir)
+    }
+  }
+  forgetStaleOwnerRecords(census.staleOwnerRecords)
+  return { swept, kept }
+}

@@ -1,0 +1,16 @@
+function permissionModeChanged(oldMode: permissionMode.PermissionMode, newMode: permissionMode.PermissionMode) uses files, shell, clock, random, screen {
+  if (newMode == oldMode) {
+    return
+  }
+  modeTransitions.auditModeChange(oldMode, newMode)
+  const asRoot = rootNotice.rootSovereignWords(newMode)
+  if (asRoot != "") {
+    chat.noticed("warning", asRoot)
+  }
+}
+
+function settingsChanged() uses files, shell {
+  if (!settingsEnv.configEnvironmentIsApplied()) {
+    settingsEnv.applyConfigEnvironmentVariables()
+  }
+}

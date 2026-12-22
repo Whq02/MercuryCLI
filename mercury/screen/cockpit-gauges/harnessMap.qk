@@ -1,0 +1,75 @@
+let memo: string | null = null
+let memoed = false
+
+function harnessMapEnabled(): bool {
+  return !runtimePosture.isSessionMarkedNonInteractive() || (runtimePosture.canAnswerAsks() && runtimePosture.sessionKindOf() == "oculus")
+}
+
+function computeHarnessMapLines(): string[] uses files, shell {
+  let lines = [prompts.harnessDiscoveryLine(flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")), prompts.HARNESS_BANG_LINE]
+  if (!dapAdapters.isDapToolCatalogEnabled(filesCwd.getOriginalCwd())) {
+    lines.push(prompts.debugWithheldLine(prompts.DAP_CODELLDB_HINT))
+  }
+  return lines
+}
+
+door function getHarnessMapSection(): string | null uses shell, files {
+  if (memoed) {
+    return memo
+  }
+  if (harnessMapEnabled()) {
+    const lines = computeHarnessMapLines()
+    memo = [prompts.HARNESS_MAP_HEADING, ...lines].join("\n")
+    if (announcedLines == null) {
+      announcedLines = lines
+    }
+  } else {
+    memo = null
+  }
+  memoed = true
+  return memo
+}
+
+let announcedLines: string[] | null = null
+
+door function firstAnnounced(live: string[]): string[] | null {
+  const known = announcedLines
+  if (known == null) {
+    announcedLines = live
+  }
+  return known
+}
+
+function getHarnessMapDelta(history: dialog.Turn[]): string[][] | null uses shell, files {
+  if (!harnessMapEnabled()) {
+    return null
+  }
+  const live = computeHarnessMapLines()
+  const first = firstAnnounced(live)
+  if (first == null) {
+    return null
+  }
+  let announced = first.slice()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind != "text" || part.attachment != "harness_map_delta" || part.fields == null) {
+        continue
+      }
+      for (const line of wirecore.list(part.fields, "added")) {
+        if (line == null || line.kind != "string" || announced.includes(line.string)) {
+          continue
+        }
+        announced.push(line.string)
+      }
+      for (const line of wirecore.list(part.fields, "removed")) {
+        if (line == null || line.kind != "string") {
+          continue
+        }
+        announced = announced.filter(each => each != line.string)
+      }
+    }
+  }
+  const added = live.filter(line => !announced.includes(line))
+  const removed = announced.filter(line => !live.includes(line))
+  return added.length == 0 && removed.length == 0 ? null : [added, removed]
+}

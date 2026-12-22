@@ -1,0 +1,206 @@
+const GEMINI_AI_PLAN_LABEL = "Google AI Ultra plan"
+const GEMINI_AI_PLAN_ADDRESSES: Map<string, string[]> = {
+  authorize: ["https://accounts.google.com/o/oauth2/v2/auth", "MERCURY_GEMINI_OAUTH_AUTH_BASE"],
+  token: ["https://oauth2.googleapis.com/token", "MERCURY_GEMINI_OAUTH_TOKEN_BASE"],
+  revoke: ["https://oauth2.googleapis.com/revoke", "MERCURY_GEMINI_OAUTH_REVOKE_BASE"],
+  api: ["https://generativelanguage.googleapis.com/v1beta", "MERCURY_GEMINI_API_BASE"]
+}
+const TOKEN_DEADLINE_MS = 30000
+const GEMINI_AI_PLAN_REFRESH_DEADLINE_MS = 90000
+const ENDING_CODES = ["invalid_grant", "unauthorized_client"]
+const GEMINI_AI_PLAN_SCOPE = "https://www.googleapis.com/auth/generative-language.peruserquota"
+const GEMINI_AI_PLAN_CALLBACK_PATH = "/oauth2callback"
+const GEMINI_AI_PLAN_CONNECTIONS_PAGE = "https://myaccount.google.com/connections"
+const GEMINI_AI_PLAN_TERMS_PAGE = "https://aistudio.google.com/docs/terms#unpaid-services"
+const ID_TOKEN_ISSUERS = ["https://accounts.google.com", "accounts.google.com"]
+const ID_TOKEN_SKEW_MS = 60000
+const GEMINI_AI_PLAN_NO_REFRESH_WORDS = "Google gave no lasting access to the Google AI Ultra plan, so it is not connected \u{2014} sign in again and Google's consent screen asks once more."
+const GEMINI_AI_PLAN_NO_SCOPE_WORDS = "The Gemini permission was not granted, so the Google AI Ultra plan is not connected \u{2014} sign in again and allow it on Google's consent screen."
+
+type GeminiAiPlanClient = { clientId: string, clientSecret?: string, source: "mercury" | "env" }
+
+type GeminiAiPlanTokens = { accessToken: string, expiresAtMs: int, refreshToken?: string, scope?: string, idToken?: string }
+
+type TokenRoad = { tokenUrl: string, client: GeminiAiPlanClient, key: geminiAiPlanDpop.GeminiAiPlanDpopKey }
+
+type TokenAnswer = { status: int, tokens: GeminiAiPlanTokens | null, code: string, description: string, nonce: string, serverTimeS: int }
+
+type TokenProof = { jti: string, nonce: string, iatS: int }
+
+type Refreshed = { tokens: GeminiAiPlanTokens, nonce: string }
+
+type IdClaims = { subject: string, email?: string }
+
+type Revoked = { revoked: bool, said: string }
+
+failure GeminiAiPlanTokenError { message: string, code: string, ends: bool }
+
+failure GeminiAiPlanUnreached { message: string }
+
+failure GeminiAiPlanIdRefused { message: string }
+
+function geminiAiPlanAddress(kind: string, configured: string): string | null {
+  const official = (GEMINI_AI_PLAN_ADDRESSES.get(kind) ?? [""])[0]
+  return configured == official ? official : null
+}
+
+function geminiAiPlanAddressRefusedWords(kind: string): string {
+  return `The ${GEMINI_AI_PLAN_LABEL} talks only to Google's own addresses, and ${(GEMINI_AI_PLAN_ADDRESSES.get(kind) ?? ["", ""])[1]} names another, so nothing was sent.`
+}
+
+function geminiAiPlanClient(): GeminiAiPlanClient | null uses shell {
+  const clientId = (flagRegistry.flagEnv("MERCURY_GEMINI_AI_PLAN_CLIENT_ID") ?? "").trim()
+  if (clientId == "") {
+    return null
+  }
+  const clientSecret = (flagRegistry.flagEnv("MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET") ?? "").trim()
+  return clientSecret == "" ? { clientId, source: "env" } : { clientId, clientSecret, source: "env" }
+}
+
+function tokensOf(body: json.Value, now: int): GeminiAiPlanTokens | null {
+  const accessToken = wirecore.text(body, "access_token")
+  const expiresIn = wirecore.number(body, "expires_in")
+  if (accessToken == "" || expiresIn <= 0) {
+    return null
+  }
+  let tokens: GeminiAiPlanTokens = { accessToken, expiresAtMs: now + expiresIn * 1000 }
+  const refreshToken = wirecore.text(body, "refresh_token")
+  if (refreshToken != "") {
+    tokens.refreshToken = refreshToken
+  }
+  const scope = wirecore.text(body, "scope")
+  if (scope != "") {
+    tokens.scope = scope
+  }
+  const idToken = wirecore.text(body, "id_token")
+  if (idToken != "") {
+    tokens.idToken = idToken
+  }
+  return tokens
+}
+
+function servedAtS(date: string): int {
+  const at = dates.parse(date) catch {
+    return -1
+  }
+  return at / 1000
+}
+
+function postGeminiAiPlanToken(road: TokenRoad, form: string[][], proof: TokenProof): TokenAnswer uses network, clock, random, shell fails GeminiAiPlanUnreached {
+  const iat = proof.iatS > 0 ? proof.iatS : clock.now() / 1000
+  const dpop = geminiAiPlanDpop.signGeminiAiPlanDpopProof(road.key, { url: road.tokenUrl, jti: proof.jti, iat, nonce: proof.nonce == "" ? null : proof.nonce }) ?? ""
+  let pairs = [...form, ["client_id", road.client.clientId]]
+  const secret = road.client.clientSecret ?? ""
+  if (secret != "") {
+    pairs.push(["client_secret", secret])
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline("gemini", TOKEN_DEADLINE_MS, "POST", road.tokenUrl, { dpop, "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, percent.query(pairs))
+  if (answer.status == 0) {
+    fail GeminiAiPlanUnreached { message: `Google's token endpoint could not be reached (${road.tokenUrl}): ${answer.error}` }
+  }
+  const parsed = wirecore.parse(answer.body)
+  return { status: answer.status, tokens: answer.status >= 200 && answer.status < 300 ? tokensOf(parsed, clock.now()) : null, code: wirecore.text(parsed, "error"), description: wirecore.text(parsed, "error_description"), nonce: answer.headers.get("dpop-nonce") ?? "", serverTimeS: servedAtS(answer.headers.get("date") ?? "") }
+}
+
+function geminiAiPlanGoogleSaid(answer: TokenAnswer): string {
+  return answer.description != "" ? answer.description : answer.code != "" ? answer.code : `HTTP ${answer.status}`
+}
+
+function refreshGeminiAiPlanTokens(road: TokenRoad, refreshToken: string, heldNonce: string): Refreshed uses network, clock, random, shell fails GeminiAiPlanTokenError, GeminiAiPlanUnreached {
+  const form = [["grant_type", "refresh_token"], ["refresh_token", refreshToken]]
+  let nonce = heldNonce
+  let iatS = -1
+  let answer = postGeminiAiPlanToken(road, form, { jti: geminiAiPlanDpop.geminiAiPlanRandomJti(), nonce, iatS })
+  for (let retry = 0; retry < 2 && answer.tokens == null; retry += 1) {
+    if (answer.code == "use_dpop_nonce" && answer.nonce != "" && answer.nonce != nonce) {
+      nonce = answer.nonce
+    } else if (answer.code == "invalid_dpop_proof" && iatS < 0 && answer.serverTimeS >= 0) {
+      iatS = answer.serverTimeS
+    } else {
+      break
+    }
+    answer = postGeminiAiPlanToken(road, form, { jti: geminiAiPlanDpop.geminiAiPlanRandomJti(), nonce, iatS })
+  }
+  const tokens = answer.tokens
+  if (tokens != null) {
+    return { tokens, nonce: answer.nonce != "" ? answer.nonce : nonce }
+  }
+  const ends = ENDING_CODES.includes(answer.code)
+  fail GeminiAiPlanTokenError { message: ends ? `The ${GEMINI_AI_PLAN_LABEL} sign-in has ended (Google said: ${geminiAiPlanGoogleSaid(answer)}); sign in again from /logins.` : `Google did not refresh the ${GEMINI_AI_PLAN_LABEL} sign-in (Google said: ${geminiAiPlanGoogleSaid(answer)}).`, code: answer.code, ends }
+}
+
+function geminiAiPlanAuthorizeUrl(authUrl: string, clientId: string, redirectUri: string, challenge: string, state: string, nonce: string, consent: bool, email: string): string {
+  let pairs = [["client_id", clientId], ["redirect_uri", redirectUri], ["response_type", "code"], ["scope", `openid email profile ${GEMINI_AI_PLAN_SCOPE}`], ["access_type", "offline"], ["code_challenge", challenge], ["code_challenge_method", "S256"], ["state", state], ["nonce", nonce]]
+  if (consent) {
+    pairs.push(["prompt", "consent"])
+    if (email != "") {
+      pairs.push(["login_hint", email])
+    }
+  }
+  return `${authUrl}?${percent.query(pairs)}`
+}
+
+function exchangeGeminiAiPlanCode(road: TokenRoad, code: string, verifier: string, redirectUri: string): GeminiAiPlanTokens uses network, clock, random, shell fails GeminiAiPlanTokenError, GeminiAiPlanUnreached {
+  const answer = postGeminiAiPlanToken(road, [["grant_type", "authorization_code"], ["code", code], ["code_verifier", verifier], ["redirect_uri", redirectUri]], { jti: geminiAiPlanDpop.geminiAiPlanCodeJti(code), nonce: "", iatS: -1 })
+  const tokens = answer.tokens
+  if (tokens != null) {
+    return tokens
+  }
+  if (answer.code == "unauthorized_client" || answer.code == "invalid_client") {
+    fail GeminiAiPlanTokenError { message: geminiAiPlanClientRefusedWords(geminiAiPlanGoogleSaid(answer)), code: answer.code, ends: false }
+  }
+  fail GeminiAiPlanTokenError { message: `Google did not complete the ${GEMINI_AI_PLAN_LABEL} sign-in (Google said: ${geminiAiPlanGoogleSaid(answer)}).`, code: answer.code, ends: false }
+}
+
+function geminiAiPlanClientRefusedWords(said: string): string {
+  return `Google refused this OAuth client for the ${GEMINI_AI_PLAN_LABEL} (Google said: ${said}).`
+}
+
+function idRefusedWords(reason: string): string {
+  return `Google's sign-in answer did not check out (${reason}), so nothing was stored \u{2014} sign in again.`
+}
+
+function verifyGeminiAiPlanIdToken(idToken: string, clientId: string, nonce: string, nowMs: int): IdClaims fails GeminiAiPlanIdRefused {
+  if (idToken == "") {
+    fail GeminiAiPlanIdRefused { message: idRefusedWords("no ID token") }
+  }
+  const segments = idToken.split(".")
+  const bytes = wirebase64.fromUrl(segments.length > 1 ? segments[1] : "")
+  const claims = bytes == null ? null : wirecore.parse(String.fromCharCode(...bytes))
+  if (claims == null || claims.kind != "map") {
+    fail GeminiAiPlanIdRefused { message: idRefusedWords("the ID token is unreadable") }
+  }
+  if (!ID_TOKEN_ISSUERS.includes(wirecore.text(claims, "iss"))) {
+    fail GeminiAiPlanIdRefused { message: idRefusedWords("issuer") }
+  }
+  if (wirecore.text(claims, "aud") != clientId) {
+    fail GeminiAiPlanIdRefused { message: idRefusedWords("audience") }
+  }
+  const exp = wirecore.number(claims, "exp")
+  if (exp < 0 || exp * 1000 + ID_TOKEN_SKEW_MS < nowMs) {
+    fail GeminiAiPlanIdRefused { message: idRefusedWords("expired") }
+  }
+  if (wirecore.text(claims, "nonce") != nonce) {
+    fail GeminiAiPlanIdRefused { message: idRefusedWords("nonce") }
+  }
+  const subject = wirecore.text(claims, "sub")
+  if (subject == "") {
+    fail GeminiAiPlanIdRefused { message: idRefusedWords("subject") }
+  }
+  const email = wirecore.text(claims, "email")
+  return email == "" ? { subject } : { subject, email }
+}
+
+function revokeGeminiAiPlanGrant(revokeUrl: string, refreshToken: string): Revoked uses network, shell {
+  const answer = fetchDeadline.fetchWithProviderDeadline("gemini", TOKEN_DEADLINE_MS, "POST", revokeUrl, { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, percent.query([["token", refreshToken]]))
+  if (answer.status == 0) {
+    return { revoked: false, said: answer.error }
+  }
+  if (answer.status >= 200 && answer.status < 300) {
+    return { revoked: true, said: "" }
+  }
+  const parsed = wirecore.parse(answer.body)
+  const description = wirecore.text(parsed, "error_description")
+  const code = wirecore.text(parsed, "error")
+  return { revoked: false, said: description != "" ? description : code != "" ? code : `HTTP ${answer.status}` }
+}

@@ -1,0 +1,57 @@
+type StoredKeyRoute = "openai-stored-key" | "zai-stored-key" | "openrouter-stored-key" | "gemini-stored-key" | "moonshot-stored-key" | "deepseek-stored-key" | "xai-stored-key" | "meta-stored-key" | "zen-stored-key" | "minimax-stored-key" | "together-stored-key" | "cohere-stored-key" | "groq-stored-key" | "melious-stored-key" | "orcarouter-stored-key" | "cerebras-stored-key" | "fireworks-stored-key" | "qwen-stored-key" | "devin-stored-key" | "bedrock-stored-key" | "huggingface-stored-key" | "local-stored-key" | "mistral-stored-key" | "nous-stored-key" | "xai-management-key" | "mistral-admin-key"
+
+type SignInRoute = "anthropic-managed-key" | "openai-subscription" | "openrouter-oauth-key" | "gemini-oauth" | "gemini-plan" | "gemini-ai-plan" | "moonshot-oauth" | "xai-oauth" | "meta-muse-code" | "devin-signin" | "huggingface-oauth" | "nous-signin"
+
+type NotedRoute = "settings" | "owner" | "excluded"
+
+type SlotRemoval = { kind: "anthropic-oauth", dir: string } | { kind: "stored", route: StoredKeyRoute, store: string } | { kind: "signed", route: SignInRoute } | { kind: "compat-stored-key", store: string, endpoint?: string } | { kind: "sign-in", id: string } | { kind: "env", envVar: string } | { kind: "noted", route: NotedRoute, note: string }
+
+const STORED_KEY_FAMILIES = ["openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock", "huggingface", "local", "mistral", "nous"]
+
+function storedKeyRemoval(family: string, store: string): SlotRemoval {
+  switch (family) {
+    case "anthropic": return { kind: "signed", route: "anthropic-managed-key" }
+    case "openai": return { kind: "stored", route: "openai-stored-key", store }
+    case "zai": return { kind: "stored", route: "zai-stored-key", store }
+    case "openrouter": return { kind: "stored", route: "openrouter-stored-key", store }
+    case "gemini": return { kind: "stored", route: "gemini-stored-key", store }
+    case "moonshot": return { kind: "stored", route: "moonshot-stored-key", store }
+    case "deepseek": return { kind: "stored", route: "deepseek-stored-key", store }
+    case "xai": return { kind: "stored", route: "xai-stored-key", store }
+    case "meta": return { kind: "stored", route: "meta-stored-key", store }
+    case "zen": return { kind: "stored", route: "zen-stored-key", store }
+    case "minimax": return { kind: "stored", route: "minimax-stored-key", store }
+    case "together": return { kind: "stored", route: "together-stored-key", store }
+    case "cohere": return { kind: "stored", route: "cohere-stored-key", store }
+    case "groq": return { kind: "stored", route: "groq-stored-key", store }
+    case "melious": return { kind: "stored", route: "melious-stored-key", store }
+    case "orcarouter": return { kind: "stored", route: "orcarouter-stored-key", store }
+    case "cerebras": return { kind: "stored", route: "cerebras-stored-key", store }
+    case "fireworks": return { kind: "stored", route: "fireworks-stored-key", store }
+    case "qwen": return { kind: "stored", route: "qwen-stored-key", store }
+    case "devin": return { kind: "stored", route: "devin-stored-key", store }
+    case "bedrock": return { kind: "stored", route: "bedrock-stored-key", store }
+    case "huggingface": return { kind: "stored", route: "huggingface-stored-key", store }
+    case "local": return { kind: "stored", route: "local-stored-key", store }
+    case "mistral": return { kind: "stored", route: "mistral-stored-key", store }
+    case "nous": return { kind: "stored", route: "nous-stored-key", store }
+    case "openai-compat": return { kind: "compat-stored-key", store, endpoint: store.startsWith("compat-") ? store.slice(7) : null }
+  }
+  return { kind: "noted", route: "owner", note: `the ${family} credential lives with its owning store \u{2014} see /capabilities for the route` }
+}
+
+function routeOf(removal: SlotRemoval): string {
+  switch (removal.kind) {
+    case "anthropic-oauth": return "anthropic-oauth"
+    case "stored": return removal.route
+    case "signed": return removal.route
+    case "compat-stored-key": return "compat-stored-key"
+    case "sign-in": return "sign-in"
+    case "env": return "env"
+    case "noted": return removal.route
+  }
+}
+
+function removable(removal: SlotRemoval): bool {
+  return removal.kind != "noted" && removal.kind != "env"
+}

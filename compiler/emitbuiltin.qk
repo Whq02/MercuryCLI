@@ -1,0 +1,591 @@
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const target = t.nodes[id].target
+  const row = doortable.called(t.doors, target)
+  if (target == precision.HALF || target == precision.SINGLE || target == precision.HALF_BITS || target == precision.SINGLE_BITS || target == precision.HALF_VALUE || target == precision.SINGLE_VALUE) {
+    precision.cast(t, b, p, id)
+    return
+  }
+  if (target == "#clock.steady" || target == "#clock.marked" || target == "#clock.waking") {
+    ilist.heap(p)
+    ilist.call(p, target == "#clock.steady" ? "rt_os.steady" : target == "#clock.marked" ? "rt_clock.mark" : "rt_clock.awake", 1)
+    return
+  }
+  if (row.name == "system.callback") {
+    ilist.func(p, callbackAbi.PREFIX + t.nodes[t.nodes[t.nodes[id].kids[1]].ref].target)
+    return
+  }
+  if (row.operation != 0 || row.call != "") {
+    door(t, b, p, id, row)
+    return
+  }
+  const mark = p.given.length
+  switch (target) {
+    case builtin.PUSH:
+      lists.append(t, b, p, id)
+    case builtin.SLICE:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      lists.bounds(t, b, p, id)
+      runtime(p, held(t, id) == typekey.STRING ? "rt_text" : "rt_sequence", "slice", 4)
+    case builtin.GET:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      ilist.number(p, typekey.scalar(typekey.value(t, held(t, id))) ? 1 : 0)
+      runtime(p, "rt_lookup", "get", 4)
+    case builtin.SET:
+      written(t, b, p, id, "set")
+    case builtin.CODE:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_search", "code", 2)
+    case builtin.HAS:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_lookup", "has", 2)
+    case builtin.STARTS:
+      search(t, b, p, id, "starts", "startsAt")
+    case builtin.JOIN:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      if (ast.tail(t, id, 1).length == 0) {
+        ilist.data(p, ",")
+      }
+      runtime(p, "rt_sequence", "join", 3)
+    case builtin.INDEX:
+      search(t, b, p, id, "find", "findFrom")
+    case builtin.NEEDS:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_search", "window", 4)
+    case builtin.POP:
+      pop(t, b, p, id, typekey.scalar(typekey.element(t, held(t, id))))
+    case builtin.STRING:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      const shown = t.nodes[ast.tail(t, id, 1)[0]].ty
+      runtime(p, typekey.real(shown) ? "rt_real" : "rt_num", shown == typekey.BOOL ? "boolean" : "text", 2)
+    case builtin.TYPEOF:
+    case builtin.ARRAY_TEST:
+      emitop.identify(t, b, p, t.nodes[id].kids[1], t.nodes[id].target == builtin.ARRAY_TEST)
+    case builtin.OBJECT_KEYS:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      runtime(p, "rt_lookup", "objectKeys", 2)
+    case builtin.KEYS:
+    case builtin.VALUES:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      runtime(p, "rt_lookup", target == builtin.KEYS ? "keys" : "values", 2)
+    case builtin.MAYBE_REAL:
+    case builtin.DECIMAL:
+    case builtin.REAL:
+    case builtin.TO_REAL:
+      ilist.heap(p)
+      if (target == builtin.TO_REAL) { subject(t, b, p, id) } else { operands(t, b, p, id) }
+      runtime(p, "rt_real", target == builtin.MAYBE_REAL ? "maybe" : target == builtin.DECIMAL ? "whole" : "parse", 2)
+    case builtin.BITS:
+    case builtin.OF:
+      operands(t, b, p, id)
+    case builtin.FLOOR:
+    case builtin.ROUND:
+    case builtin.TRUNC:
+    case builtin.CEIL:
+      operands(t, b, p, id)
+      ilist.number(p, target == builtin.ROUND ? 2 : target == builtin.FLOOR ? 1 : target == builtin.CEIL ? 3 : 0)
+      runtime(p, "rt_num", "whole", 2)
+    case builtin.NAN:
+      operands(t, b, p, id)
+      if (typekey.real(t.nodes[ast.tail(t, id, 1)[0]].ty)) {
+        runtime(p, "rt_num", "unordered", 1)
+      } else if (typekey.absent(t, t.nodes[ast.tail(t, id, 1)[0]].ty)) {
+        ilist.number(p, typekey.real(typekey.base(t, t.nodes[ast.tail(t, id, 1)[0]].ty)) ? 1 : 0)
+        runtime(p, "rt_num", "absent", 2)
+      } else {
+        ilist.drop(p)
+        ilist.number(p, 0)
+      }
+    case builtin.JSON_TOKEN:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      runtime(p, "rt_text", "jsonToken", 2)
+    case builtin.CIPHER:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gcmWin" : "rt_vector.gcm")
+      runtime(p, "rt_native", "cipher", 9)
+    case builtin.CIPHERS:
+      if (t.target.name == "linux-arm64") {
+        ilist.heap(p)
+        runtime(p, "rt_os", "armCiphers", 1)
+      } else if (t.target.name.endsWith("-arm64")) {
+        ilist.number(p, t.target.name == "macos-arm64" ? 1 : 0)
+      } else {
+        ilist.heap(p)
+        ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gcmWin" : "rt_vector.gcm")
+        runtime(p, "rt_native", "ciphers", 2)
+      }
+    case builtin.CHAR:
+    case builtin.FROM_POINT:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      runtime(p, "rt_utf8", target == builtin.CHAR ? "byte" : "encode", 2)
+    case builtin.CODES:
+    case builtin.BYTES:
+      ilist.heap(p)
+      span(t, b, p, target == builtin.BYTES ? receiver(t, id) : t.nodes[ast.tail(t, id, 1)[0]].kids[0])
+      runtime(p, "rt_text", target == builtin.BYTES ? "bytes" : "codes", 4)
+    case builtin.NUMBER:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      runtime(p, "rt_num", "number", 2)
+    case builtin.TO_NUMBER:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      runtime(p, "rt_num", "checked", 2)
+      ilist.check(p, p.handler)
+    case builtin.PARSE:
+    case builtin.SURE:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      if (t.nodes[id].ty == typekey.FLOAT) {
+        runtime(p, "rt_real", "sure", 2)
+      } else {
+        if (t.nodes[id].kids.length == 2) {
+          ilist.number(p, 0)
+        }
+        runtime(p, "rt_num", target == builtin.SURE ? "sure" : "parse", 3)
+      }
+    case builtin.ENDS:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_strings", "ends", 2)
+    case builtin.SPLIT:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      if (ast.tail(t, id, 1).length == 1) {
+        ilist.number(p, 0xffffffff)
+      }
+      runtime(p, "rt_strings", "split", 4)
+    case builtin.CHAR_AT:
+    case builtin.STRING_AT:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_utf8", target == builtin.CHAR_AT ? "charAt" : "at", 3)
+    case builtin.POINT:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_utf8", "point", 2)
+    case builtin.LOWER:
+      edit(t, b, p, id, "cased", 65)
+    case builtin.UPPER:
+      edit(t, b, p, id, "cased", 97)
+    case builtin.TRIM:
+      edit(t, b, p, id, "trim", 3)
+    case builtin.TRIM_START:
+      edit(t, b, p, id, "trim", 1)
+    case builtin.TRIM_END:
+      edit(t, b, p, id, "trim", 2)
+    case builtin.LAST:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      if (ast.tail(t, id, 1).length == 1) {
+        ilist.number(p, 0x7fffffffffffffff)
+      }
+      runtime(p, "rt_search", "findLast", 3)
+    case builtin.INCLUDES:
+      search(t, b, p, id, "find", "findFrom")
+      copies.apply(p, ">=", 0)
+    case builtin.CONCAT:
+      lists.joined(t, b, p, id)
+    case builtin.SORT:
+      sort(t, b, p, id)
+    case builtin.POSITION:
+      seek(t, b, p, id)
+    case builtin.MAP:
+    case builtin.FLATMAP:
+    case builtin.FILTER:
+    case builtin.FIND:
+    case builtin.FIND_INDEX:
+    case builtin.FIND_LAST:
+    case builtin.FIND_LAST_INDEX:
+    case builtin.FOR_EACH:
+    case builtin.SOME:
+    case builtin.EVERY:
+      emitloop.each(t, b, p, id)
+    case builtin.REDUCE:
+      fold.emit(t, b, p, id)
+    case builtin.CONTAINS:
+      seek(t, b, p, id)
+      copies.apply(p, ">=", 0)
+    case builtin.AT:
+      traverse.at(t, b, p, id)
+    case builtin.REVERSE:
+      traverse.reverse(t, b, p, id)
+    case builtin.RANGE:
+      traverse.range(t, b, p, id)
+    case builtin.REPEAT:
+      traverse.repeat(t, b, p, id)
+    case builtin.DELETE:
+      written(t, b, p, id, "erase")
+    case builtin.ENTRIES:
+      subject(t, b, p, id)
+    case builtin.SYSTEM:
+    case builtin.BUILT:
+      ilist.data(p, t.target.system)
+    case "#files.runtime":
+      ilist.data(p, shelf.runtime(t))
+    case builtin.CATALOG:
+      ilist.data(p, t.catalog)
+    case builtin.CARRIED:
+      const kids = t.nodes[id].kids
+      const bytes = t.carried.get(inputs.placed(t, t.nodes[kids[1]].text))
+      if (bytes == null || kids.length == 3 && !inputs.built(t, t.nodes[kids[2]].text)) {
+        ilist.number(p, 0)
+      } else {
+        ilist.data(p, bytes)
+      }
+    case builtin.TARGET:
+      ilist.heap(p)
+      ilist.data(p, t.target.name)
+      runtime(p, "rt_os", "machine", 2)
+    case builtin.BUILD:
+      ilist.data(p, `${t.stamp}`)
+      p.ops[p.ops.length - 1] = p.ops[p.ops.length - 1] | (-1 << 32)
+  }
+  emitexpr.forget(p, mark)
+}
+
+function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, verb: string) {
+  const args = ast.tail(t, id, 1)
+  const taken = emitwrite.ahead(t, b, p, receiver(t, id), args)
+  const held = p.slots
+  if (taken >= 0) {
+    p.slots += args.length
+    for (let i = 0; i < args.length; i += 1) {
+      emitexpr.value(t, b, p, args[i])
+      if (verb == "set") {
+        holds.keep(t, p, args[i])
+      }
+      ilist.save(p, held + i)
+    }
+  }
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, receiver(t, id), taken)
+  for (let i = 0; i < args.length; i += 1) {
+    if (taken >= 0) {
+      ilist.load(p, held + i)
+    } else {
+      emitexpr.value(t, b, p, args[i])
+      if (verb == "set") {
+        holds.keep(t, p, args[i])
+      }
+    }
+  }
+  const limit = verb == "set" ? retention.bound(t, receiver(t, id)) : 0
+  if (limit > 0) {
+    ilist.number(p, limit)
+    runtime(p, "rt_map", "cached", args.length + 3)
+  } else {
+    runtime(p, "rt_map", verb, args.length + 2)
+  }
+}
+
+function receiver(t: schema.Tree, id: int): int {
+  return t.nodes[t.nodes[id].kids[0]].kids[0]
+}
+
+function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxed: bool) {
+  const taken = emitwrite.ahead(t, b, p, receiver(t, id), [])
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, receiver(t, id), taken)
+  ilist.number(p, boxed ? 1 : 0)
+  runtime(p, "rt_list", "pop", 3)
+}
+
+function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const r = receiver(t, id)
+  const root = emitcall.root(t, b, r)
+  if (root >= 0 && emitcall.writes(t, b, id, root)) {
+    const taken = emitwrite.first(t, b, p, r)
+    let saved: int[] = []
+    for (const arg of ast.tail(t, id, 1)) {
+      if (t.nodes[arg].tag != tag.ARROW) {
+        const slot = ilist.temp(p)
+        emitexpr.value(t, b, p, arg)
+        emitexpr.hold(t, p, arg)
+        ilist.save(p, slot)
+        saved.push(arg)
+        saved.push(slot)
+      }
+    }
+    for (const n of saved) {
+      p.given.push(n)
+    }
+    emitwrite.follow(p, t, r, taken)
+  }
+  emitexpr.value(t, b, p, r)
+  emitexpr.some(t, p, t.nodes[r].ty)
+}
+
+function span(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (t.nodes[id].target == builtin.SLICE) {
+    subject(t, b, p, id)
+    lists.bounds(t, b, p, id)
+  } else {
+    emitexpr.value(t, b, p, id)
+    emitexpr.some(t, p, t.nodes[id].ty)
+    ilist.number(p, 0)
+    ilist.number(p, 0x7fffffffffffffff)
+  }
+}
+
+function edit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: string, how: int) {
+  ilist.heap(p)
+  subject(t, b, p, id)
+  ilist.number(p, how)
+  runtime(p, "rt_text", name, 3)
+}
+
+function held(t: schema.Tree, id: int): int {
+  return typekey.base(t, t.nodes[receiver(t, id)].ty)
+}
+
+function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  for (const arg of ast.tail(t, id, 1)) {
+    emitexpr.argument(t, b, p, arg)
+  }
+}
+
+function search(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, whole: string, offset: string) {
+  const count = ast.tail(t, id, 1).length
+  subject(t, b, p, id)
+  operands(t, b, p, id)
+  runtime(p, "rt_search", count == 1 ? whole : offset, count + 1)
+}
+
+function seek(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  subject(t, b, p, id)
+  operands(t, b, p, id)
+  if (ast.tail(t, id, 1).length == 1) {
+    ilist.number(p, 0)
+  }
+  const element = typekey.element(t, held(t, id))
+  if (typekey.real(element)) {
+    ilist.number(p, t.nodes[id].target == builtin.CONTAINS ? 1 : 0)
+    runtime(p, "rt_num", "find", 4)
+  } else {
+    ilist.number(p, typekey.scalar(element) ? 0 : 1)
+    runtime(p, "rt_list", "find", 4)
+  }
+}
+
+function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const list = receiver(t, id)
+  const owned = emitcall.root(t, b, list) >= 0 ? 1 : 0
+  const args = ast.tail(t, id, 1)
+  const taken = owned == 1 ? emitwrite.ahead(t, b, p, list, args) : -1
+  ilist.heap(p)
+  if (owned == 0) {
+    subject(t, b, p, id)
+  }
+  if (args.length == 0) {
+    ilist.number(p, 0)
+  }
+  operands(t, b, p, id)
+  if (owned == 1) {
+    emitwrite.mutable(t, b, p, list, taken)
+    ilist.swap(p)
+  }
+  ilist.number(p, owned)
+  runtime(p, "rt_sequence", "sort", 4)
+}
+
+function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row: layout.Door) {
+  const args = ast.tail(t, id, 1)
+  const paired = (row.word & (layout.PAIR | layout.TEXTS)) != 0
+  const folded = paired || row.ask != ""
+  const subject = row.raiser == "" || args.length == 0 ? -1 : ilist.temp(p)
+  const last = row.last && args.length > 1 ? ilist.temp(p) : -1
+  const value = paired && args.length > 1 ? methods.entry(t, args[1], methods.LIMITS) : -1
+  const vars = row.env && args.length > 1 ? methods.entry(t, args[1], " env ") : -1
+  const head = args.length > 1 ? args[0] : -1
+  const sooner = vars < value ? ahead(t, b, p, vars, head) : -1
+  const held = ahead(t, b, p, value, head)
+  let kept = sooner >= 0 ? sooner : ahead(t, b, p, vars, head)
+  ilist.heap(p)
+  if (row.call == "") {
+    ilist.number(p, row.word)
+  }
+  for (let i = 0; i < args.length && (i == 0 || !folded); i += 1) {
+    if (row.takes[i] == layout.SHOWN) {
+      emitexpr.shown(t, b, p, args[i])
+    } else {
+      emitexpr.value(t, b, p, args[i])
+    }
+    if (i == row.subject) {
+      hold(p, subject)
+    }
+    if (i == args.length - 1) {
+      hold(p, last)
+    }
+  }
+  if (paired) {
+    if (kept < 0) {
+      kept = ahead(t, b, p, vars, value)
+    }
+    ilist.heap(p)
+    if (value >= 0) {
+      if (held >= 0) {
+        ilist.load(p, held)
+      } else {
+        emitexpr.value(t, b, p, value)
+      }
+      if (row.subject == 1) {
+        hold(p, subject)
+      }
+    } else {
+      ilist.number(p, 0x7fffffffffffffff)
+    }
+    if (args.length > 2) {
+      emitexpr.value(t, b, p, args[2])
+    }
+    hold(p, last)
+    const boxed = row.env && args.length > 1 ? methods.entry(t, args[1], " confine ") : -1
+    const childOnly = row.env && args.length > 1 ? methods.entry(t, args[1], " childOnly ") : -1
+    if (boxed >= 0) {
+      emitexpr.value(t, b, p, boxed)
+    } else if (args.length < 3) {
+      ilist.number(p, 0)
+    }
+    if (childOnly >= 0) {
+      emitexpr.value(t, b, p, childOnly)
+      ilist.call(p, "rt_heldprocess.childOnly", 2)
+    }
+    const ours = row.env && args.length > 1 ? methods.entry(t, args[1], " inherit ") : -1
+    if (ours >= 0) {
+      emitexpr.value(t, b, p, ours)
+      ilist.call(p, "rt_heldprocess.ours", 2)
+    }
+    const wired = row.env && args.length > 1 ? methods.entry(t, args[1], " pty ") : -1
+    if (wired >= 0) {
+      emitexpr.value(t, b, p, methods.entry(t, wired, " cols "))
+      emitexpr.value(t, b, p, methods.entry(t, wired, " rows "))
+      ilist.call(p, "rt_heldprocess.terminal", 3)
+    }
+    if (row.env) {
+      if (kept >= 0) {
+        ilist.load(p, kept)
+      } else if (vars >= 0) {
+        emitexpr.value(t, b, p, vars)
+      } else {
+        ilist.number(p, 0)
+      }
+      runtime(p, "rt_door", "trio", 4)
+    } else {
+      runtime(p, "rt_door", "pair", 3)
+    }
+  }
+  if (row.ask != "") {
+    ilist.heap(p)
+    emitexpr.value(t, b, p, args[1])
+    if (args.length > 2) {
+      emitexpr.value(t, b, p, args[2])
+      hold(p, last)
+    } else {
+      ilist.number(p, 0x7fffffffffffffff)
+    }
+    ilist.call(p, row.ask, 3)
+  }
+  const handler = p.handler
+  if (row.call == "") {
+    for (let i = folded ? 2 : args.length; i < 2; i += 1) {
+      ilist.number(p, 0)
+    }
+    if ((t.spawning || t.remembering) && !doortable.pauses(row)) {
+      runtime(p, "rt_job", "door", 4)
+    } else {
+      runtime(p, "rt_door", "call", 4)
+    }
+    ilist.check(p, handler)
+  } else if (t.target.name == "linux-x86-64" && (row.call == "rt_vector.norm" || row.call == "rt_vector.gelu" || row.call == "rt_vector.softmax")) {
+    ilist.func(p, row.call)
+    ilist.call(p, row.call == "rt_vector.norm" ? "rt_native.normalize" : row.call == "rt_vector.gelu" ? "rt_native.activate" : "rt_native.probabilities", args.length + 2)
+  } else if (row.call == "rt_vector.expandQ8") {
+    ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.expandQ8Win" : row.call)
+    ilist.call(p, "rt_native.expandQ8", args.length + 2)
+  } else if (row.call == "rt_vector.gemvQ5") {
+    ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gemvQ5Win" : row.call)
+    ilist.call(p, "rt_native.gemvQ5", args.length + 2)
+  } else if (row.call == "rt_vector.gemmQ8") {
+    ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gemmQ8Win" : row.call)
+    ilist.call(p, "rt_native.gemmQ8", args.length + 2)
+  } else if (row.name == "system.gemvBatch") {
+    ilist.func(p, row.call)
+    ilist.call(p, "rt_native.gemvBatch", args.length + 2)
+  } else if (row.call == "rt_vector.gemm" || row.call == "rt_vector.gemm64") {
+    ilist.number(p, row.call == "rt_vector.gemm64" ? 8 : 4)
+    ilist.func(p, row.call)
+    ilist.call(p, "rt_native.matrix", args.length + 3)
+  } else if (row.name.startsWith("jobs.") && row.call.startsWith("rt_handles.")) {
+    ilist.number(p, jobemit.mix(0, jobtypes.result(t.types[typekey.base(t, t.plains[row.gives == "job" ? t.nodes[id].ty : t.nodes[args[0]].ty])])))
+    ilist.call(p, row.call, 3)
+  } else {
+    ilist.call(p, row.call, folded ? 3 : args.length + 1)
+  }
+  if (row.raiser != "") {
+    fault(p, row.raiser, subject, last, handler)
+  }
+  if (row.then != "") {
+    holds.made(p)
+    ilist.call(p, row.then, 1)
+    if (row.name == "shell.run.partial") {
+      hold(p, ast.home(t, t.nodes[id].kids[0]))
+      ilist.load(p, last)
+      ilist.call(p, "rt_heldprocess.completed", 2)
+      ilist.check(p, handler)
+    }
+  }
+}
+
+function ahead(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, bound: int): int {
+  if (id < 0 || id > bound) {
+    return -1
+  }
+  const slot = ilist.temp(p)
+  emitexpr.value(t, b, p, id)
+  ilist.save(p, slot)
+  return slot
+}
+
+function hold(mut p: schema.Piece, slot: int) {
+  if (slot >= 0) {
+    ilist.dup(p)
+    ilist.save(p, slot)
+  }
+}
+
+function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, handler: int) {
+  const done = ilist.label(p)
+  ilist.dup(p)
+  copies.apply(p, "<", 0)
+  ilist.zero(p, done)
+  jobemit.origin(p)
+  if (subject >= 0) {
+    ilist.load(p, subject)
+  }
+  if (last >= 0) {
+    ilist.load(p, last)
+  }
+  ilist.call(p, raiser, 1 + (subject >= 0 ? 1 : 0) + (last >= 0 ? 1 : 0))
+  ilist.check(p, handler)
+  ilist.here(p, done)
+}
+
+function runtime(mut p: schema.Piece, module: string, name: string, argc: int) {
+  ilist.call(p, syntax.named(module, name), argc)
+}

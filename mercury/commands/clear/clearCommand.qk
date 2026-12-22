@@ -1,0 +1,33 @@
+function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, screen, secrets, clock, random {
+  const record = chatting.kept.record
+  const title = transcriptReader.past(record).title
+  if (!transcriptsWriter.cleared(chatting.kept, now)) {
+    return false
+  }
+  if (codeMode.codeModeOfSession() && !codeMode.codeModeRunsIn(permissionDoor.toolPermissionContext().mode)) {
+    codeMode.saveCodeModeSwitch(record, false)
+  }
+  lineage.close(chatting.kept.status, title, now)
+  lineage.join(record, chatting.selector, false, now)
+  chatting.pending = null
+  chat.entitled("")
+  chat.renewed(transcriptReader.past(record), providerUsage.activeSourceUsage(chatting.selector), now)
+  return true
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  if (focusedConnector.hasFocusedSession()) {
+    const outcome = hopIntoSession.clearFocusedSession()
+    if (outcome.cleared) {
+      const record = daemonConnector.recordPathOf(focusedConnector.focusedSessionId())
+      chatting.kept = { ...chatting.kept, record, status: 0, last: "" }
+      crew.attach(record)
+      chat.entitled("")
+    }
+    return outcome.ok ? "done" : processSlashCommand.said("clear", "", outcome.reason, false, chatting)
+  }
+  if (!fresh(chatting, clock.now())) {
+    chatting.status = 1
+  }
+  return "done"
+}

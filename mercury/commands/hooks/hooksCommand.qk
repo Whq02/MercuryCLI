@@ -1,0 +1,39 @@
+function sessionToolNames(): string[] uses files, shell, clock, secrets {
+  const context = permissionDoor.toolPermissionContext()
+  const selected = context.baseTools
+  let names: string[] = []
+  if (selected == null && envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))) {
+    for (const name of tools.BARE_TOOLS) {
+      const t = toolList.all().find(one => one.name == name)
+      if (t == null || tools.wholeToolDenyRuleFor(t, context) != null) {
+        continue
+      }
+      names.push(t.name)
+    }
+  } else {
+    const model = engineModel.getEngineModel()
+    for (const t of toolList.all()) {
+      if (tools.SPECIAL_TOOL_NAMES.includes(t.name) || (selected != null && !selected.includes(t.name)) || tools.wholeToolDenyRuleFor(t, context) != null) {
+        continue
+      }
+      const enabled = tool.on(t, model) catch {
+        continue
+      }
+      if (enabled) {
+        names.push(t.name)
+      }
+    }
+  }
+  names.sort((a, b) => toolOrder.rank(a) - toolOrder.rank(b))
+  for (const t of MCPTool.tools()) {
+    names.push(t.name)
+  }
+  return names
+}
+
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets {
+  if (!chat.modal({ kind: "hooks", hooks: HooksConfigMenu.open(sessionToolNames()) })) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}

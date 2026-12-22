@@ -1,0 +1,113 @@
+type CapabilityCategory = "read" | "edit" | "exec" | "net" | "coord" | "mcp" | "other"
+
+type CapabilityDescriptor = { name: string, category: CapabilityCategory, risk: toolPolicy.McpRisk, provenance: string }
+
+type CapabilityTool = { name: string, isMcp: bool, mcpServerName: string | null, readOnly: bool | null, destructive: bool | null, openWorld: bool | null, enabled: bool, capability: capabilityContract.ToolCapability | null }
+
+const SKILL_TOOL_NAME = "Skill"
+
+const EXEC_NAME_HINTS = ["bash", "powershell", "shell", "repl"]
+
+const NET_NAME_HINTS = ["webfetch", "websearch", "fetch"]
+
+const COORD_NAME_HINTS = ["agent", "task", "crew", "crew", "livecomms", "cron", "schedule", "wakeup", "fleet", "sendmessage", "remotetrigger", "monitor", "worktree"]
+
+const READ_NAME_HINTS = ["read", "grep", "glob", "search", "list", "get"]
+
+const EDIT_NAME_HINTS = ["edit", "write", "notebook"]
+
+function nameMatchesAny(name: string, hints: string[]): bool {
+  const n = name.toLowerCase()
+  return hints.some(h => n.includes(h))
+}
+
+function annotationsFromTool(tool: CapabilityTool): toolCard.Annotations {
+  return { title: null, readOnlyHint: tool.readOnly, destructiveHint: tool.destructive, openWorldHint: tool.openWorld }
+}
+
+function mcpServerName(tool: CapabilityTool): string | null {
+  const server = tool.mcpServerName
+  if (server != null && server.trim() != "") {
+    return server.trim()
+  }
+  if (tool.name.startsWith("mcp__")) {
+    const first = tool.name.slice(5).split("__")[0]
+    if (first != "") {
+      return first
+    }
+  }
+  return null
+}
+
+function isMcpTool(tool: CapabilityTool): bool {
+  return tool.isMcp || tool.name.startsWith("mcp__")
+}
+
+function deriveProvenance(tool: CapabilityTool): string {
+  if (isMcpTool(tool)) {
+    return `mcp:${mcpServerName(tool) ?? "unknown"}`
+  }
+  return tool.name == SKILL_TOOL_NAME ? "skill" : "builtin"
+}
+
+function deriveCategory(tool: CapabilityTool): CapabilityCategory {
+  if (isMcpTool(tool)) {
+    return "mcp"
+  }
+  if (nameMatchesAny(tool.name, EXEC_NAME_HINTS)) {
+    return "exec"
+  }
+  if (nameMatchesAny(tool.name, NET_NAME_HINTS)) {
+    return "net"
+  }
+  if (nameMatchesAny(tool.name, COORD_NAME_HINTS)) {
+    return "coord"
+  }
+  if (tool.readOnly == true) {
+    return "read"
+  }
+  if (nameMatchesAny(tool.name, EDIT_NAME_HINTS)) {
+    return "edit"
+  }
+  if (nameMatchesAny(tool.name, READ_NAME_HINTS)) {
+    return "read"
+  }
+  return "other"
+}
+
+function deriveRisk(tool: CapabilityTool): toolPolicy.McpRisk {
+  if (isMcpTool(tool)) {
+    return toolPolicy.classifyMcpToolRisk(annotationsFromTool(tool))
+  }
+  if (tool.readOnly == true) {
+    return "low"
+  }
+  if (tool.destructive == true || tool.openWorld == true || nameMatchesAny(tool.name, EXEC_NAME_HINTS) || nameMatchesAny(tool.name, NET_NAME_HINTS)) {
+    return "high"
+  }
+  return "medium"
+}
+
+function deriveCapabilityDescriptor(tool: CapabilityTool): CapabilityDescriptor {
+  return { name: tool.name, category: deriveCategory(tool), risk: deriveRisk(tool), provenance: deriveProvenance(tool) }
+}
+
+function compileCapabilityCard(d: CapabilityDescriptor): string {
+  return `[risk:${d.risk} \u{b7} ${d.category} \u{b7} ${d.provenance == "" ? "builtin" : d.provenance}]`
+}
+
+function compileToolCapabilityCard(tool: CapabilityTool): string {
+  const cap = capabilityContract.declaredCapability(tool.name, tool.capability)
+  if (cap != null) {
+    const unit = cap.units.at(0) ?? cap.class
+    let availability = "available"
+    const conditions = cap.conditions ?? []
+    if (!tool.enabled) {
+      availability = "unavailable"
+    } else if (conditions.length > 0) {
+      availability = `conditional: ${conditions[0]}`
+    }
+    return `[${cap.class} \u{b7} ${unit} \u{b7} ${cap.latency} \u{b7} ${availability}] for: ${cap.intents.slice(0, 3).join("; ")}`
+  }
+  return compileCapabilityCard(deriveCapabilityDescriptor(tool))
+}

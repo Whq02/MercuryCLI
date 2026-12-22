@@ -1,0 +1,287 @@
+function call(h: block, operation: number, a: int, b: int): int fails Interrupted {
+  if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h, false) }
+  const value = spent(h, operation, b, perform(h, operation, a, b))
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h, false) }
+  return value
+}
+
+function here(h: block, operation: number, a: int, b: int): int fails Interrupted {
+  return spent(h, operation, b, rt_heap.drained(h, looked(h, operation & layout.OPERATION, a, b)))
+}
+
+function looked(h: block, call: number, a: int, b: int): int {
+  switch (call) {
+    case 11:
+      return rt_os.now(h)
+    case 46:
+      return rt_os.steady(h)
+    case 59:
+      return rt_fileops.stat(h, a)
+    case 60:
+      return rt_files.part(h, a, load(b), load(b + 8))
+    case 110:
+      return rt_files.parts(h, a, rt_heap.unbox(rt_list.get(b, 1)), rt_list.get(b, 0))
+    case 112:
+      return rt_clock.mark(h)
+    case 113:
+      return rt_clock.awake(h)
+    case 115:
+      return rt_files.lists(h, a)
+  }
+  return rt_fail.stop(1)
+}
+
+function spent(h: block, operation: number, b: int, value: int): int {
+  if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
+    rt_heap.free(h, b)
+  } else if (b != 0 && ((operation & layout.OPERATION) == 8 || (operation & layout.OPERATION) == 89 || (operation & layout.OPERATION) == 101 || (operation & layout.OPERATION) == 110)) {
+    rt_heap.free(h, rt_list.get(b, 1))
+    rt_heap.free(h, b)
+  }
+  return value
+}
+
+function pair(h: block, first: number, second: number): block {
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, first)
+  store(cell + 8, second)
+  return cell
+}
+
+function sending(h: block, bytes: number, limit: int): list {
+  const ask = rt_list.make(h, 1, 2)
+  rt_list.push(h, ask, bytes)
+  rt_list.push(h, ask, rt_heap.box(h, limit))
+  return ask
+}
+
+function placing(h: block, at: int, bytes: number): list {
+  return sending(h, bytes, at)
+}
+
+function trio(h: block, first: number, second: number, third: number): block {
+  const cell = rt_heap.alloc(h, 24)
+  store(cell, first)
+  store(cell + 8, second)
+  store(cell + 16, third)
+  return cell
+}
+
+function perform(h: block, operation: number, a: int, b: int): int {
+  if (load(h + layout.CENSUS) != rt_segment.OFF) rt_segment.tally(h)
+  return rt_heap.drained(h, done(h, operation, a, b))
+}
+
+function done(h: block, operation: number, a: int, b: int): int {
+  switch (operation & layout.OPERATION) {
+    case 1:
+      return rt_files.read(h, a)
+    case 2:
+      return rt_files.write(h, a, b)
+    case 3:
+      return rt_files.program(h, a, b) < 0 ? rt_fail.stop(5) : 0
+    case 4:
+      return rt_stream.line(h, 1, a)
+    case 5:
+      return rt_stream.line(h, 2, a)
+    case 6:
+      return rt_random.bytes(h, a)
+    case 105:
+      return rt_network.addresses(h, a)
+    case 7:
+      return rt_network.open(h, a, load(b), load(b + 8))
+    case 8:
+      return rt_network.send(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
+    case 9:
+      return rt_network.receive(h, a, load(b), load(b + 8), false)
+    case 107:
+      return rt_network.receive(h, a, load(b), load(b + 8), true)
+    case 10:
+      return rt_network.close(h, a)
+    case 11:
+      return rt_os.now(h)
+    case 12:
+      return rt_clock.sleep(h, a)
+    case 112:
+      return rt_clock.mark(h)
+    case 113:
+      return rt_clock.awake(h)
+    case 13:
+      return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8), false)
+    case 14:
+      return rt_fileops.list(h, a)
+    case 15:
+      return rt_stream.written(1, rt_screen.send(h, a + layout.TEXT, load(a + layout.LENGTH)))
+    case 111:
+      rt_os.controls(2)
+      return rt_stream.written(2, rt_stream.send(2, a + layout.TEXT, load(a + layout.LENGTH)))
+    case 16:
+      return rt_fileops.append(h, a, b)
+    case 17:
+      return rt_fileops.remove(h, a)
+    case 18:
+      return rt_fileops.rename(h, a, b)
+    case 19:
+      return rt_fileops.mkdir(h, a)
+    case 114:
+      return rt_files.privateDir(h, a)
+    case 20:
+      return rt_screen.terminal(h)
+    case 21:
+      return rt_screen.asking(h)
+    case 24:
+      return rt_screen.line(h)
+    case 25:
+      return rt_journal.named(h, rt_journal.TYPED, 0, rt_codec.issue(h, rt_screen.secret(h)))
+    case 27:
+      return rt_args.variable(h, a)
+    case 34:
+      return rt_os.roots(h, a)
+    case 35:
+      return rt_heldprocess.start(h, a, load(b + 16), load(b + 8))
+    case 36:
+      return rt_heldprocess.write(h, a, b)
+    case 37:
+      return rt_heldprocess.read(h, a, load(b))
+    case 38:
+      return rt_heldprocess.wait(h, a, load(b))
+    case 39:
+      return rt_heldprocess.stop(h, a)
+    case 40:
+      return rt_ospath.readIn(h, a, b)
+    case 41:
+    case 52:
+      return rt_ospath.writeIn(h, a, load(b), load(b + 8), (operation & layout.OPERATION) == 52)
+    case 53:
+      return rt_ospath.mkdirIn(h, a, b)
+    case 23:
+      return rt_ospath.appendIn(h, a, load(b), load(b + 8))
+    case 42:
+      return rt_ospath.listIn(h, a, b)
+    case 44:
+      return load(b) == rt_network.NEVER ? rt_network.serve(h, a) : rt_network.listen(h, a, load(b))
+    case 22:
+      return rt_network.reach(h, a, load(b))
+    case 45:
+      return rt_network.accept(h, a, load(b))
+    case 46:
+      return rt_os.steady(h)
+    case 47:
+      return rt_heap.allocated(h)
+    case 48:
+      return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8), true)
+    case 49:
+      return rt_screen.ready(h)
+    case 50:
+      return rt_files.note(h, a, b)
+    case 108:
+      return rt_files.appendLine(h, a, b, false)
+    case 109:
+      return rt_files.publishText(h, a, b, false)
+    case 110:
+      return rt_files.parts(h, a, rt_heap.unbox(rt_list.get(b, 1)), rt_list.get(b, 0))
+    case 115:
+      return rt_files.lists(h, a)
+    case 51:
+      return rt_files.notes(h, a)
+    case 54:
+      return rt_screen.raw(h, a)
+    case 55:
+      return rt_screen.given(h)
+    case 56:
+      return rt_screen.keys(h, a)
+    case 57:
+      return rt_screen.columns(h)
+    case 58:
+      return rt_screen.rows(h)
+    case 59:
+      return rt_fileops.stat(h, a)
+    case 60:
+      return rt_files.part(h, a, load(b), load(b + 8))
+    case 64:
+      return rt_os.self(h)
+    case 65:
+      return rt_os.user(h)
+    case 66:
+      return rt_os.program(h)
+    case 67:
+      return rt_os.alive(h, a)
+    case 68:
+      return rt_heldprocess.pid(h, a)
+    case 69:
+      return rt_heldprocess.signal(h, a, b)
+    case 70:
+      return rt_heldprocess.died(h, a)
+    case 71:
+      return rt_heldprocess.detach(h, a, b)
+    case 72:
+      return rt_os.environ(h)
+    case 73:
+      return rt_fileops.lstat(h, a)
+    case 74:
+      return rt_fileops.realpath(h, a)
+    case 75:
+      return rt_fileops.readlink(h, a)
+    case 76:
+      return rt_fileops.digest(h, a)
+    case 77:
+      return rt_fileops.chmod(h, a, load(b))
+    case 78:
+      return rt_fileops.setTimes(h, a, load(b), load(b + 8))
+    case 79:
+      return rt_fileops.copy(h, a, b)
+    case 80:
+      return rt_fileops.sync(h, a)
+    case 81:
+      return rt_heap.used(h)
+    case 82:
+      return rt_heap.limit(h)
+    case 83:
+      return rt_os.installed(h)
+    case 84:
+      return rt_network.peer(h, a)
+    case 85:
+      return rt_screen.stream(h, a)
+    case 86:
+      return rt_fileops.symlink(h, a, b)
+    case 87:
+      return rt_heldprocess.resize(h, a, load(b), load(b + 8))
+    case 88:
+      return rt_fileops.link(h, a, b)
+    case 90:
+      return rt_fileops.spare(h, a)
+    case 91:
+      return rt_network.port(h, a)
+    case 92:
+      return rt_os.usage(h, a)
+    case 93:
+      return rt_os.available(h)
+    case 94:
+      return rt_os.kernel(h)
+    case 95:
+      return rt_fileops.watch(h, a, load(b))
+    case 106:
+      return rt_fileops.watch(h, a, rt_fileops.ENTRY_WATCH)
+    case 96:
+      return rt_fileops.changes(h, a, load(b))
+    case 97:
+      return rt_fileops.unwatch(h, a)
+    case 98:
+      return rt_os.adopt(h)
+    case 99:
+      return rt_os.reap(h, a)
+    case 100:
+      return rt_fileops.truncate(h, a, load(b))
+    case 101:
+      return rt_fileops.writeAt(h, a, rt_heap.unbox(rt_list.get(b, 1)), rt_list.get(b, 0))
+    case 102:
+      return rt_fileops.listUnsorted(h, a)
+    case 103:
+      return rt_files.notesFrom(h, a, load(b))
+    case 104:
+      return rt_clock.consume(h, a)
+    case 89:
+      return rt_fileops.fresh(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
+  }
+  return rt_fail.stop(1)
+}

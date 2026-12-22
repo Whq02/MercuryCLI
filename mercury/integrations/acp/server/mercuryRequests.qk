@@ -1,0 +1,135 @@
+type WireThread = { id: string, kind: string, title: string, phase: string, state: string, model?: string, worktreePath?: string, blocker?: string }
+
+type Workbench = {
+  generation: workbenchContracts.WorkbenchGeneration,
+  nextAction: string | null,
+  attention: attention.AttentionWire,
+  threads: WireThread[],
+  lanes: workbenchContracts.WorkbenchLaneRow[],
+  missions: workbenchContracts.WorkbenchMissionRow[],
+  artifactHeads: workbenchContracts.WorkbenchArtifactHead[],
+  sources: workbenchContracts.WorkbenchSources,
+}
+
+type NoWorkbench = { threads: string[], lanes: string[], missions: string[], artifactHeads: string[], unavailable: string }
+
+type WireHead = { id: string, kind: string, title: string, latestVersion: int, status: string, openComments: int }
+
+type Artifacts = { heads: WireHead[], source: sourceState.SourceHealth }
+
+type WireBlocker = { description: string, ownedBy: string }
+
+type WireRun = { runId: string, objective: string, lifecycle: string, phase: string, nextAction: string, totalChangedPaths: int, verification: string, blocker?: WireBlocker, model?: runModel }
+
+type runModel = { current: string | null, pendingNext: string | null }
+
+type Rendered = { id: string, kind: string, status: string, latestVersion: int, comments: reviewContracts.ReviewComment[], rendered: string }
+
+function valueOf(text: string): json.Value {
+  return wirecore.parse(text)
+}
+
+function failed(details: string): acpConnection.RequestError {
+  let data: Map<string, json.Value> = new Map()
+  data.set("details", { kind: "string", string: details })
+  return { code: -32603, message: "Internal error", data: { kind: "map", map: data } }
+}
+
+function workbench(): json.Value uses files, shell, clock, random, screen {
+  const snap = workbenchProjection.resolveWorkbenchSnapshot(clock.now(), true)
+  if (snap == null) {
+    const disabled: NoWorkbench = { threads: [], lanes: [], missions: [], artifactHeads: [], unavailable: "the workbench projection is disabled" }
+    return valueOf(json.stringify(disabled))
+  }
+  const threads = [snap.root, ...snap.threads].map(t => {
+    let row: WireThread = { id: t.id, kind: t.kind, title: t.title, phase: t.phase, state: t.state }
+    if (t.model != null) {
+      row.model = t.model
+    }
+    if (t.worktreePath != null) {
+      row.worktreePath = t.worktreePath
+    }
+    if (t.blocker != null) {
+      row.blocker = t.blocker
+    }
+    return row
+  })
+  const answer: Workbench = { generation: snap.generation, nextAction: snap.nextAction, attention: attention.attentionWireFromSnapshot(snap), threads, lanes: snap.lanes, missions: snap.missions, artifactHeads: snap.artifactHeads, sources: snap.sources }
+  return valueOf(json.stringify(answer))
+}
+
+function artifacts(): json.Value uses files, shell, clock {
+  const src = reviewStore.listReviewArtifactHeadsSource({ root: filesCwd.getCwd("") })
+  const heads = sourceState.valueOr(src, []).map(h => ({ id: h.id, kind: h.kind, title: h.title, latestVersion: h.latestVersion, status: h.status, openComments: h.openComments }))
+  const answer: Artifacts = { heads, source: sourceState.healthOf(src) }
+  return valueOf(json.stringify(answer))
+}
+
+function run(params: json.Value): json.Value uses files, shell, random {
+  const asked = wirecore.at(params, "owner")
+  let owner = ""
+  if (asked == null) {
+    owner = resolveOwner.processMainOwner()
+  } else if (asked.kind == "string" && ownerKey.isOwnerKey(asked.string)) {
+    owner = asked.string
+  } else {
+    return valueOf(`{"error":"malformed owner key"}`)
+  }
+  let snap = runCoordinator.getRunSnapshot(owner)
+  if (snap == null) {
+    const load = runSidecar.loadRunSidecar(owner)
+    if (load.state == "loaded") {
+      snap = load.snapshot
+    } else if (load.state == "unavailable") {
+      return valueOf(json.stringify({ unavailable: load.reason, retryable: load.retryable }))
+    }
+  }
+  const revision = runSidecar.runRevision(owner)
+  const shown = snap
+  if (shown == null) {
+    return valueOf(json.stringify({ run: null, revision }))
+  }
+  let wire: WireRun = { runId: shown.runId, objective: shown.objective, lifecycle: shown.lifecycle, phase: shown.phase, nextAction: shown.nextAction, totalChangedPaths: shown.totalChangedPaths, verification: shown.verification.state }
+  const blocker = shown.blocker
+  if (blocker != null) {
+    wire.blocker = { description: blocker.description, ownedBy: blocker.ownedBy }
+  }
+  const model = shown.modelState
+  if (model != null) {
+    wire.model = { current: model.current, pendingNext: model.pendingNext }
+  }
+  return valueOf(json.stringify({ revision, run: wire }))
+}
+
+function artifact(params: json.Value): json.Value uses files, shell fails acpConnection.RequestError {
+  const id = wirecore.at(params, "id")
+  if (id == null || id.kind != "string") {
+    fail failed("params.id (ra-\u{2026}) required")
+  }
+  const state = reviewStore.readReviewArtifactState(id.string)
+  if (state == null) {
+    fail failed(`no review artifact '${id.string}'`)
+  }
+  const latest = state.versions[state.versions.length - 1]
+  const status = state.statuses.get(state.latestVersion) ?? "draft"
+  let lines = [`# ${state.title}`, "", `${state.kind} v${state.latestVersion}${itemGap.GAP}${status}`, ""]
+  const body = latest.body
+  switch (body.kind) {
+    case "plan", "walkthrough", "report":
+      lines.push(body.markdown, "")
+    case "diff": {
+      for (const f of body.files) {
+        lines.push(`- ${f.path} (${f.hunks.length} hunks)`)
+      }
+      lines.push("")
+    }
+  }
+  if (state.comments.length > 0) {
+    lines.push("## Comments", "")
+    for (const c of state.comments) {
+      lines.push(`- [${c.state}] ${c.author}: ${c.body}`)
+    }
+  }
+  const answer: Rendered = { id: state.id, kind: state.kind, status, latestVersion: state.latestVersion, comments: state.comments, rendered: lines.join("\n") }
+  return valueOf(json.stringify(answer))
+}

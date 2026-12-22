@@ -1,0 +1,203 @@
+const WORD = "arena"
+const RUNTIME = "rt_arena"
+const READS = "rt_arena.reads"
+const HERE = "$here"
+const LOOKS: string[] = ["files.part", "files.parts", "files.lists", "files.stat"]
+const SHAPE = "put arena before a call of a named function, as in arena build(x)"
+
+function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const call = t.nodes[id].kids[0]
+  if (t.nodes[call].tag != tag.CALL) {
+    diag.reject(t, b, id, SHAPE)
+    return 0
+  }
+  const ty = expressions.infer(t, b, s, call, 0)
+  const fn = t.nodes[call].ref
+  if (fn < 0 || t.nodes[fn].tag != tag.FN) {
+    diag.reject(t, b, call, SHAPE)
+    return ty
+  }
+  const name = t.nodes[call].target
+  for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+    if (t.nodes[param].tag == tag.MUT_PARAM) {
+      diag.reject(t, b, call, "pass every argument by value to an arena call: " + name + " takes " + t.nodes[param].text + " as mut")
+    }
+  }
+  if (ast.tail(t, fn, 4).length > 0) {
+    diag.reject(t, b, call, "call a function that cannot fail in arena: " + name + " fails")
+  }
+  if (ty == typekey.VOID) {
+    diag.reject(t, b, call, "keep what an arena call gives: " + name + " gives nothing")
+  }
+  for (const door of t.nodes[t.nodes[fn].kids[2]].kids) {
+    if (t.nodes[door].text != "clock" && t.nodes[door].text != "files") {
+      diag.reject(t, b, call, "use no door but clock and the reads of files in an arena call: " + name + " uses " + t.nodes[door].text)
+    }
+  }
+  return ty
+}
+
+function verify(mut t: schema.Tree, mut b: schema.Table) {
+  let doors = false
+  if (t.arenas.length > 0) {
+    for (const root of t.roots) {
+      doors = doors || ast.isDoor(t, root)
+    }
+  }
+  for (const id of t.arenas) {
+    const call = t.nodes[id].kids[0]
+    const uses = t.nodes[t.nodes[t.nodes[call].ref].kids[2]].kids
+    const reads = looking(t, uses)
+    if (doors || reads) {
+      reach(t, b, call, t.nodes[call].ref)
+    }
+    if (t.sharing) {
+      plain(t, b, call, t.nodes[call].ref)
+    }
+    t.nodes[id].target = reads ? READS : t.spawning && uses.length > 0 ? "" : RUNTIME
+  }
+}
+
+function looking(t: schema.Tree, uses: int[]): bool {
+  for (const door of uses) {
+    if (t.nodes[door].text == "files") { return true }
+  }
+  return false
+}
+
+function plain(mut t: schema.Tree, mut b: schema.Table, call: int, fn: int) {
+  let seen: Map<int, bool> = new Map()
+  let held = memory.callable(t, b, t.nodes[fn].ty, seen)
+  for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+    held = held || memory.callable(t, b, t.nodes[param].ty, seen)
+  }
+  if (held) {
+    diag.reject(t, b, call, `call ${t.nodes[call].target} without arena: it takes or gives a function, and a function may share a local an arena would free`)
+  }
+}
+
+function reach(mut t: schema.Tree, mut b: schema.Table, call: int, root: int) {
+  let seen: Map<int, bool> = new Map()
+  let queue = [root]
+  seen.set(root, true)
+  for (let i = 0; i < queue.length && b.error == ""; i += 1) {
+    const fn = queue[i]
+    if (ast.isDoor(t, fn)) {
+      diag.reject(t, b, call, "keep door functions out of an arena call: " + t.nodes[call].target + " reaches " + t.nodes[fn].text)
+      return
+    }
+    let nodes = [t.nodes[fn].kids[3]]
+    for (let k = 0; k < nodes.length; k += 1) {
+      const node = nodes[k]
+      const kind = t.nodes[node].tag
+      if (kind == tag.CALL || kind == tag.FOR_OF) {
+        enter(t, seen, queue, t.nodes[node].ref)
+      }
+      const door = kind == tag.CALL ? doortable.called(t.doors, t.nodes[node].target) : t.doors.none
+      if (door.name.startsWith("files.") && door.operation != 0 && LOOKS.indexOf(door.name) < 0) {
+        diag.reject(t, b, node, "only read files in an arena call, with " + LOOKS.join(", ") + ": " + t.nodes[call].target + " reaches " + door.name)
+        return
+      }
+      if (kind == tag.FOR_OF) {
+        enter(t, seen, queue, bindings.found(b, t.nodes[node].target))
+      }
+      for (const kid of t.nodes[node].kids) {
+        if (kid >= 0) {
+          nodes.push(kid)
+        }
+      }
+    }
+  }
+}
+
+function enter(t: schema.Tree, mut seen: Map<int, bool>, mut queue: int[], fn: int) {
+  if (fn >= 0 && t.nodes[fn].tag == tag.FN && !seen.has(fn)) {
+    seen.set(fn, true)
+    queue.push(fn)
+  }
+}
+
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const call = t.nodes[id].kids[0]
+  if (t.nodes[id].target != RUNTIME) {
+    emitexpr.value(t, b, p, call)
+    holds.keep(t, p, call)
+    return
+  }
+  ilist.heap(p)
+  ilist.call(p, "rt_arena.open", 1)
+  ilist.drop(p)
+  ilist.heap(p)
+  emitexpr.value(t, b, p, call)
+  holds.keep(t, p, call)
+  ilist.number(p, typekey.heap(t.nodes[call].ty) ? 1 : 0)
+  ilist.call(p, "rt_arena.close", 3)
+}
+
+function here(t: schema.Tree, mut functions: schema.Piece[]) {
+  let index: Map<string, int> = new Map()
+  let order: int[] = []
+  let reads: Map<int, bool> = new Map()
+  for (const id of t.arenas) {
+    if (t.nodes[id].target != READS) { continue }
+    if (index.size == 0) {
+      for (let i = 0; i < functions.length; i += 1) { index.set(functions[i].name, i) }
+    }
+    const root = index.get(t.nodes[t.nodes[id].kids[0]].target)
+    if (root == null || reads.has(root)) { continue }
+    reads.set(root, true)
+    order.push(root)
+  }
+  for (let k = 0; k < order.length; k += 1) {
+    for (const word of functions[order[k]].ops) {
+      const to = (word & 127) == opcode.CALL ? index.get(ilist.text(functions[order[k]], word)) : null
+      if (to == null || reads.has(to)) { continue }
+      reads.set(to, false)
+      order.push(to)
+    }
+  }
+  let grew = order.length > 0
+  while (grew) {
+    grew = false
+    for (const i of order) {
+      if (reads.get(i) == false && looks(functions[i], index, reads)) {
+        reads.set(i, true)
+        grew = true
+      }
+    }
+  }
+  for (const i of order) {
+    if (reads.get(i) == true) { functions.push(apart(functions[i], index, reads)) }
+  }
+}
+
+function looks(p: schema.Piece, index: Map<string, int>, reads: Map<int, bool>): bool {
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.CALL && (door(ilist.text(p, word)) || kept(ilist.text(p, word), index, reads))) { return true }
+  }
+  return false
+}
+
+function door(name: string): bool {
+  return name == "rt_door.call" || name == "rt_job.door"
+}
+
+function kept(name: string, index: Map<string, int>, reads: Map<int, bool>): bool {
+  const to = index.get(name)
+  return to != null && reads.get(to) == true
+}
+
+function apart(p: schema.Piece, index: Map<string, int>, reads: Map<int, bool>): schema.Piece {
+  let q = p
+  q.name = p.name + HERE
+  for (const word of p.ops) {
+    if ((word & 127) != opcode.CALL) { continue }
+    const name = ilist.text(p, word)
+    if (door(name)) {
+      q.texts[word >> 8 & 0xffffff] = "rt_door.here"
+    } else if (kept(name, index, reads)) {
+      q.texts[word >> 8 & 0xffffff] = name + HERE
+    }
+  }
+  return q
+}

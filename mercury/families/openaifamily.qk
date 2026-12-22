@@ -1,0 +1,9 @@
+function choose(model: string): route.Target | null {
+  const id = model.toLowerCase()
+  const pin = gptPins.gptDisplayPin(id)
+  const variant = pin == null ? "" : pin.supportedReasoningEfforts?.join("+") ?? "noeffort"
+  if (id.trim() == "") {
+    return null
+  }
+  return { family: "openai", wire: "responses", host: "api.openai.com", port: 443, path: "/v1/responses", model: id, auth: "bearer", variant: variant }
+}

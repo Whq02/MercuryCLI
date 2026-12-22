@@ -1,0 +1,31 @@
+type CapsuleState = { generation: string, sentSkillNames: string[], skillPrint?: string, suppressNextSkills: bool, lastDate: string }
+
+growing with conversationOwners let states: Map<string, CapsuleState> = new Map()
+
+function capsuleGeneration(history: dialog.Turn[]): string {
+  const generation = systemMessages.foldGeneration(history)
+  return generation == "" ? "initial" : generation
+}
+
+door function capsuleStateFor(owner: string, generation: string): CapsuleState {
+  const known = states.get(owner)
+  if (known != null && known.generation == generation) {
+    return known
+  }
+  const fresh: CapsuleState = { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "" }
+  states.set(owner, fresh)
+  return fresh
+}
+
+door function skillsListed(owner: string, generation: string, sentNames: string[], print: string) {
+  const known = states.get(owner)
+  const held: CapsuleState = known != null && known.generation == generation ? known : { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "" }
+  states.set(owner, { ...held, sentSkillNames: sentNames, skillPrint: print, suppressNextSkills: false })
+}
+
+door function dateSeen(owner: string, generation: string, today: string): string {
+  const known = states.get(owner)
+  const held: CapsuleState = known != null && known.generation == generation ? known : { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "" }
+  states.set(owner, { ...held, lastDate: today })
+  return held.lastDate
+}

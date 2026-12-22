@@ -1,0 +1,350 @@
+type Engine = { model: string, at: string }
+
+type Handoff = { text: string, at: string, workedAfter?: bool }
+
+type Entry = {
+  ordinal: int,
+  sessionId: string,
+  startedAt: string,
+  endedAt: string | null,
+  askedAt?: string | null,
+  engines: Engine[],
+  rulings: string[],
+  retained: string[],
+  corrected: string[],
+  files: string[],
+  outcome: string | null,
+  handoff: Handoff | null,
+  pid?: int,
+  pidAt?: string
+}
+
+const LEDGER_FILES_CAP = 300
+const LEDGER_SCAN_BYTES = 2097152
+const HANDOFF_TEXT_CAP = 8000
+const INTERRUPTED_OUTCOME = "interrupted"
+
+function strings(v: json.Value): string[] {
+  let out: string[] = []
+  if (v == null || v.kind != "list") {
+    return out
+  }
+  for (const item of v.list) {
+    if (item == null || item.kind != "string") {
+      return []
+    }
+    out.push(item)
+  }
+  return out
+}
+
+function asEntry(raw: json.Value): Entry | null {
+  const row = entryCodec.object(raw)
+  if (row == null) {
+    return null
+  }
+  const ordinal = row.get("ordinal")
+  const sessionId = entryCodec.str(row.get("sessionId"))
+  const startedAt = row.get("startedAt")
+  const engineRows = row.get("engines")
+  if (ordinal == null || ordinal.kind != "int" || ordinal < 1 || sessionId == "" || startedAt == null || startedAt.kind != "string" || engineRows == null || engineRows.kind != "list") {
+    return null
+  }
+  let engines: Engine[] = []
+  for (const each of engineRows.list) {
+    const model = wirecore.at(each, "model")
+    const at = wirecore.at(each, "at")
+    if (model == null || model.kind != "string" || at == null || at.kind != "string") {
+      return null
+    }
+    engines.push({ model, at })
+  }
+  let handoff: Handoff | null = null
+  const given = row.get("handoff")
+  if (given != null) {
+    const text = wirecore.at(given, "text")
+    const at = wirecore.at(given, "at")
+    if (text == null || text.kind != "string" || at == null || at.kind != "string") {
+      return null
+    }
+    handoff = entryCodec.yes(wirecore.at(given, "workedAfter")) ? { text, at, workedAfter: true } : { text, at }
+  }
+  const ended = row.get("endedAt")
+  const outcome = row.get("outcome")
+  let entry: Entry = { ordinal, sessionId, startedAt, endedAt: ended != null && ended.kind == "string" ? ended : null, engines, rulings: strings(row.get("rulings")), retained: strings(row.get("retained")), corrected: strings(row.get("corrected")), files: strings(row.get("files")), outcome: outcome != null && outcome.kind == "string" ? outcome : null, handoff }
+  if (row.has("askedAt")) {
+    const asked = row.get("askedAt")
+    if (asked == null) {
+      entry.askedAt = null
+    } else if (asked.kind == "string") {
+      entry.askedAt = asked
+    }
+  }
+  const pid = row.get("pid")
+  if (pid != null && pid.kind == "int" && pid > 0) {
+    entry.pid = pid
+  }
+  const pidAt = row.get("pidAt")
+  if (pidAt != null && pidAt.kind == "string") {
+    entry.pidAt = pidAt
+  }
+  return entry
+}
+
+function readLedger(path: string): Entry[] uses files {
+  const text = files.read(path) catch {
+    return []
+  }
+  let order: string[] = []
+  let found: Map<string, Entry> = new Map()
+  for (const line of text.split("\n")) {
+    if (line.trim() == "") {
+      continue
+    }
+    const parsed = json.parse(line) catch {
+      continue
+    }
+    const entry = asEntry(parsed)
+    if (entry == null) {
+      continue
+    }
+    if (found.has(entry.sessionId)) {
+      order = order.filter(id => id != entry.sessionId)
+    }
+    order.push(entry.sessionId)
+    found.set(entry.sessionId, entry)
+  }
+  let entries: Entry[] = []
+  for (const id of order) {
+    const entry = found.get(id)
+    if (entry == null) {
+      continue
+    }
+    entries.push(entry)
+  }
+  entries.sort((a, b) => a.ordinal - b.ordinal)
+  return entries
+}
+
+function heldAfter(root: string, sessionId: string, usedAt: int, now: int): string[] uses files, shell, clock {
+  const key = mnemePaths.mnemeProjectKeyFor(root)
+  const path = key == null ? null : mnemePaths.lineagePath(key)
+  if (path == null) {
+    return []
+  }
+  let own: Entry | null = null
+  let after: Entry[] = []
+  transcriptReader.scanTranscriptLinesBackward(path, (line: string): bool => {
+    const parsed = json.parse(line) catch {
+      return false
+    }
+    const entry = asEntry(parsed)
+    if (entry == null) {
+      return false
+    }
+    if (entry.sessionId == sessionId) {
+      own = entry
+      return true
+    }
+    if (!after.some(later => later.sessionId == entry.sessionId)) {
+      after.push(entry)
+    }
+    return false
+  }, LEDGER_SCAN_BYTES)
+  if (own == null) {
+    return []
+  }
+  const closed = own.endedAt != null
+  return after.filter(later => usedAt >= now || (closed && endedBefore(later, usedAt))).map(later => later.sessionId)
+}
+
+function endedBefore(entry: Entry, at: int): bool {
+  const ended = entry.endedAt == null ? null : entryPage.msOf(entry.endedAt)
+  return ended != null && ended < at
+}
+
+function ledgerEntryOf(entries: Entry[], sessionId: string): Entry | null {
+  for (const entry of entries) {
+    if (entry.sessionId == sessionId) {
+      return entry
+    }
+  }
+  return null
+}
+
+function ensured(folder: string) uses files {
+  const style = gitRoot.style()
+  const parent = paths.dirname(style, folder)
+  if (parent != folder && parent != "" && gitRoot.kindOf(parent, paths.basename(style, folder)) == "") {
+    ensured(parent)
+  }
+  try {
+    files.mkdir(folder)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function appendLine(path: string, entry: Entry): bool uses files {
+  ensured(paths.dirname(gitRoot.style(), path))
+  const size = files.stat(path) catch {
+    return writeLine(path, "", entry)
+  }
+  if (size.size == 0) {
+    return writeLine(path, "", entry)
+  }
+  const last = files.part(path, size.size - 1, 1) catch {
+    return writeLine(path, "", entry)
+  }
+  return writeLine(path, last != "" && last != "\n" ? "\n" : "", entry)
+}
+
+function writeLine(path: string, separator: string, entry: Entry): bool uses files {
+  try {
+    files.append(path, `${separator}${json.stringify(entry)}\n`)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function openEntry(path: string, sessionId: string, model: string, now: string): Entry | null uses files {
+  const entries = readLedger(path)
+  const existing = ledgerEntryOf(entries, sessionId)
+  let entry: Entry = { ordinal: entries.length + 1, sessionId, startedAt: now, endedAt: null, askedAt: null, engines: [{ model, at: now }], rulings: [], retained: [], corrected: [], files: [], outcome: null, handoff: null }
+  if (existing != null) {
+    const same = existing.engines.length > 0 && existing.engines[existing.engines.length - 1].model == model
+    entry = { ...existing, endedAt: null, outcome: null, engines: same ? existing.engines : existing.engines.concat([{ model, at: now }]) }
+  }
+  return appendLine(path, entry) ? entry : null
+}
+
+function updated(path: string, sessionId: string, next: Entry | null): Entry | null uses files {
+  if (next == null) {
+    return ledgerEntryOf(readLedger(path), sessionId)
+  }
+  return appendLine(path, next) ? next : ledgerEntryOf(readLedger(path), sessionId)
+}
+
+function recordEngine(path: string, sessionId: string, model: string, now: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null || (entry.engines.length > 0 && entry.engines[entry.engines.length - 1].model == model)) {
+    return entry
+  }
+  return updated(path, sessionId, { ...entry, engines: entry.engines.concat([{ model, at: now }]) })
+}
+
+function recordRuling(path: string, sessionId: string, rulingId: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null || entry.rulings.includes(rulingId)) {
+    return entry
+  }
+  return updated(path, sessionId, { ...entry, rulings: entry.rulings.concat([rulingId]) })
+}
+
+function recordFact(path: string, sessionId: string, factId: string, kind: "retained" | "corrected"): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null) {
+    return null
+  }
+  if (kind == "retained") {
+    return entry.retained.includes(factId) ? entry : updated(path, sessionId, { ...entry, retained: entry.retained.concat([factId]) })
+  }
+  return entry.corrected.includes(factId) ? entry : updated(path, sessionId, { ...entry, corrected: entry.corrected.concat([factId]) })
+}
+
+function recordFile(path: string, sessionId: string, file: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null || entry.files.includes(file) || entry.files.length >= LEDGER_FILES_CAP) {
+    return entry
+  }
+  return updated(path, sessionId, { ...entry, files: entry.files.concat([file]) })
+}
+
+function recordAsked(path: string, sessionId: string, now: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null) {
+    return null
+  }
+  const first = entry.askedAt == null
+  const handoff = entry.handoff
+  const afterItsNote = handoff != null && !(handoff.workedAfter ?? false)
+  if (!first && !afterItsNote) {
+    return entry
+  }
+  let next = entry
+  if (first) {
+    next = { ...next, askedAt: now }
+  }
+  if (handoff != null && afterItsNote) {
+    next = { ...next, handoff: { text: handoff.text, at: handoff.at, workedAfter: true } }
+  }
+  return updated(path, sessionId, next)
+}
+
+function clipHandoff(text: string): string {
+  return text.length > HANDOFF_TEXT_CAP ? text.slice(0, utf8.start(text, HANDOFF_TEXT_CAP)) : text
+}
+
+function recordHandoff(path: string, sessionId: string, text: string, now: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null || text.trim() == "") {
+    return entry
+  }
+  return updated(path, sessionId, { ...entry, handoff: { text: clipHandoff(text), at: now } })
+}
+
+function closeEntry(path: string, sessionId: string, outcome: string, handoff: string, now: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null) {
+    return null
+  }
+  return updated(path, sessionId, { ...entry, endedAt: now, outcome, handoff: handoff.trim() != "" ? { text: clipHandoff(handoff), at: now } : entry.handoff })
+}
+
+function lastThatAsked(entries: Entry[], sessionId: string): Entry | null {
+  const own = ledgerEntryOf(entries, sessionId)
+  let last: Entry | null = null
+  for (const entry of entries) {
+    if (entry.sessionId == sessionId || !(own == null || entry.ordinal < own.ordinal) || entry.askedAt == null) {
+      continue
+    }
+    last = entry
+  }
+  return last
+}
+
+function noteGivenBy(last: Entry | null): Handoff | null {
+  if (last == null) {
+    return null
+  }
+  const handoff = last.handoff
+  return handoff != null && !(handoff.workedAfter ?? false) ? handoff : null
+}
+
+function previousNote(entries: Entry[], sessionId: string): string | null {
+  let text: string | null = null
+  for (const entry of entries) {
+    const handoff = entry.handoff
+    if (entry.sessionId == sessionId || handoff == null) {
+      continue
+    }
+    text = handoff.text
+  }
+  return text
+}
+
+type LiveSession = { sessionId: string, startedAt: string }
+
+function liveSessions(projectKey: string): LiveSession[] uses files, shell {
+  let sessions: LiveSession[] = []
+  for (const worker of concourseStore.readSessionWorkers().values()) {
+    if (worker.endedAt != null || worker.attachedAt != null || worker.pid == null || !workerIdentity.workerPidAlive(worker)) {
+      continue
+    }
+    if (mnemePaths.mnemeProjectKeyFor(worker.workspaceId) == projectKey) {
+      sessions.push({ sessionId: worker.sessionId, startedAt: dates.iso(worker.spawnedAt) })
+    }
+  }
+  return sessions.sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+}

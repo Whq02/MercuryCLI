@@ -1,0 +1,145 @@
+const OPEN = "Job<"
+const FAILS = " fails "
+const OR = " | "
+
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  let operand = t.nodes[id].kids[0]
+  const thunk = t.nodes[operand].tag == tag.ARROW && t.nodes[id].text == "spawn"
+  if (thunk && t.nodes[t.nodes[operand].kids[0]].kids.length == 0 && t.nodes[t.nodes[operand].kids[1]].tag == tag.CALL) {
+    operand = t.nodes[operand].kids[1]
+    t.nodes[id].kids[0] = operand
+  }
+  const callee = t.nodes[operand].tag == tag.CALL && t.nodes[id].text == "spawn" ? t.nodes[operand].kids[0] : -1
+  const given = callee < 0 ? 0 : t.nodes[operand].kids.length - 1
+  if (callee >= 0 && given <= 3 && t.nodes[callee].tag == tag.NAME && scopes.local(t, s, ast.key(t, callee)) >= 0) {
+    const tok = t.nodes[operand].tok
+    let kids = [ast.add(t, tag.MEMBER, given == 0 ? "ran" : "ran" + String(given), tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)])]
+    for (const kid of t.nodes[operand].kids) {
+      kids.push(kid)
+    }
+    t.nodes[operand].kids = kids
+    bindings.note(t, b)
+  }
+  const found = thunk && t.nodes[operand].tag == tag.ARROW ? 0 : expressions.infer(t, b, s, operand, 0)
+  if (t.nodes[id].text == "await") {
+    if (t.forms[found] == typekey.JOB) {
+      return typekey.id(t, b, result(t.types[found]))
+    }
+    if (t.forms[found] == typekey.LIST && t.forms[typekey.element(t, found)] == typekey.JOB) {
+      const tok = t.nodes[id].tok
+      const hidden = `[${tok}]`
+      const params = ast.add(t, tag.PARAMS, "", tok, [ast.add(t, tag.PARAM, hidden, tok, [-1])])
+      const each = ast.add(t, tag.UNARY, "await", tok, [ast.add(t, tag.NAME, hidden, tok, [])])
+      t.nodes[id].tag = tag.CALL
+      t.nodes[id].text = ""
+      t.nodes[id].kids = [ast.add(t, tag.MEMBER, "map", tok, [operand]), ast.add(t, tag.ARROW, "", tok, [params, each])]
+      bindings.note(t, b)
+      const resultType = expressions.infer(t, b, s, id, 0)
+      t.nodes[id].text = "await"
+      return resultType
+    }
+    t.nodes[id].target = builtin.SURE
+    return found
+  }
+  if (t.nodes[id].kids.length == 2) {
+    expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)
+  }
+  const decl = spawned(t, b, operand)
+  if (decl < 0 || t.nodes[decl].tag != tag.FN || s.module.startsWith("rt_")) {
+    diag.reject(t, b, operand, "spawn a call to a function the tree declares")
+    return 0
+  }
+  for (const param of t.nodes[t.nodes[decl].kids[0]].kids) {
+    if (t.nodes[param].tag == tag.MUT_PARAM) {
+      diag.reject(t, b, operand, `spawn a function with no mut parameter; ${t.nodes[param].text} is mut`)
+    }
+  }
+  return typekey.id(t, b, OPEN + t.types[found] + listed(t, decl) + ">")
+}
+
+function result(ty: string): string {
+  const at = mark(ty)
+  return ty.slice(OPEN.length, at < 0 ? ty.length - 1 : at)
+}
+
+function failures(ty: string): string[] {
+  const at = mark(ty)
+  return at < 0 ? [] : ty.slice(at + FAILS.length, ty.length - 1).split(OR)
+}
+
+function mark(ty: string): int {
+  let depth = 0
+  for (let i = OPEN.length; i < ty.length - 1; i += 1) {
+    const c = ty.charCodeAt(i)
+    if (c == 34) {
+      i = syntax.closing(ty, i)
+    } else if (c == 40 || c == 60 || c == 123) {
+      depth += 1
+    } else if (c == 41 || c == 125 || (c == 62 && ty.charCodeAt(i - 1) != 61)) {
+      depth -= 1
+    } else if (depth == 0 && c == 32 && ty.slice(i, i + FAILS.length) == FAILS) {
+      return i
+    }
+  }
+  return -1
+}
+
+function listed(t: schema.Tree, decl: int): string {
+  let keys: string[] = []
+  for (const failed of needs.failures(t, decl)) {
+    for (const key of syntax.members(failed)) {
+      if (key != needs.FAULT) {
+        keys.push(key)
+      }
+    }
+  }
+  keys = syntax.sorted(keys)
+  return keys.length == 0 ? "" : FAILS + keys.join(OR)
+}
+
+function spawned(mut t: schema.Tree, mut b: schema.Table, call: int): int {
+  const target = t.nodes[call].target
+  const kids = t.nodes[call].kids
+  const timed = target == "#shell.run.timed" && kids.length == 3 && (t.nodes[kids[2]].tag != tag.RECORD_LIT || t.nodes[kids[2]].kids.length == 1)
+  if (!timed && (target != "#shell.run" || kids.length != 2)) {
+    return t.nodes[call].ref
+  }
+  const limit = timed ? methods.entry(t, kids[2], methods.LIMITS) : -1
+  const earlier = timed && limit < kids[1]
+  const name = !timed ? "spawned" : earlier ? "spawnedFor" : "spawnedWithin"
+  const fn = bindings.found(b, "shell." + name)
+  if (fn < 0) {
+    return -1
+  }
+  const tok = t.nodes[call].tok
+  const callee = ast.add(t, tag.MEMBER, name, tok, [ast.add(t, tag.NAME, "shell", tok, t.emptyKids)])
+  t.nodes[call].kids = !timed ? [callee, kids[1]] : earlier ? [callee, limit, kids[1]] : [callee, kids[1], limit]
+  bindings.note(t, b)
+  t.nodes[call].target = t.nodes[fn].target
+  t.nodes[call].ref = fn
+  return fn
+}
+
+function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door, expected: int): int {
+  const args = ast.tail(t, id, 1)
+  t.nodes[id].target = "#" + row.name
+  if (args.length != 1 || t.nodes[id].text != "") {
+    const takes = typekey.ids(t, b, row.takes)
+    overloads.refuse(t, b, id, row.name, [takes])
+    return 0
+  }
+  if (row.gives != "job") {
+    const ty = expressions.infer(t, b, s, args[0], 0)
+    if (b.error == "" && t.forms[t.plains[ty]] != typekey.JOB) {
+      diag.reject(t, b, args[0], `keep a job, not ${t.types[ty]}`)
+    }
+    return typekey.id(t, b, row.gives)
+  }
+  expressions.infer(t, b, s, args[0], typekey.INT)
+  const want = t.plains[expected]
+  if (!typekey.absent(t, want) || t.forms[typekey.base(t, want)] != typekey.JOB) {
+    diag.reject(t, b, id, `give ${row.name} the type it takes back: const job: Job<T> | null = ${row.name}(token)`)
+    return 0
+  }
+  return want
+}

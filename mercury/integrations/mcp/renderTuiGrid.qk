@@ -1,0 +1,473 @@
+type Cell = { c: string, fg: string, bg: string, bold: bool, rev: bool }
+
+type Pen = { fg: string, bg: string, bold: bool, rev: bool }
+
+type Saved = { row: int, col: int, pen: Pen }
+
+type Grid = { cols: int, rows: int, cells: Cell[][], row: int, col: int, pen: Pen, wrap: bool, top: int, bottom: int, saved: Saved | null, carry: string }
+
+const PLAIN: Pen = { fg: "default", bg: "default", bold: false, rev: false }
+
+const NAMES = ["black", "red", "green", "brown", "blue", "magenta", "cyan", "white"]
+
+const LOW16 = ["000000", "cd0000", "00cd00", "cdcd00", "0000ee", "cd00cd", "00cdcd", "e5e5e5", "7f7f7f", "ff0000", "00ff00", "ffff00", "5c5cff", "ff00ff", "00ffff", "ffffff"]
+
+const CUBE = [0, 95, 135, 175, 215, 255]
+
+const ESC = 27
+
+function blank(pen: Pen): Cell {
+  return { c: " ", fg: pen.fg, bg: pen.bg, bold: pen.bold, rev: pen.rev }
+}
+
+function blankRow(cols: int, pen: Pen): Cell[] {
+  let row: Cell[] = []
+  for (let i = 0; i < cols; i += 1) {
+    row.push(blank(pen))
+  }
+  return row
+}
+
+function open(cols: int, rows: int): Grid {
+  let cells: Cell[][] = []
+  for (let r = 0; r < rows; r += 1) {
+    cells.push(blankRow(cols, PLAIN))
+  }
+  return { cols, rows, cells, row: 0, col: 0, pen: PLAIN, wrap: false, top: 0, bottom: rows - 1, saved: null, carry: "" }
+}
+
+function hex2(n: int): string {
+  const digits = "0123456789abcdef"
+  return `${digits[(n >> 4) & 15]}${digits[n & 15]}`
+}
+
+function palette(n: int): string {
+  if (n < 16) {
+    return LOW16[n]
+  }
+  if (n < 232) {
+    const k = n - 16
+    return `${hex2(CUBE[(k / 36) % 6])}${hex2(CUBE[(k / 6) % 6])}${hex2(CUBE[k % 6])}`
+  }
+  const level = 8 + (n - 232) * 10
+  return `${hex2(level)}${hex2(level)}${hex2(level)}`
+}
+
+function numbers(params: string): int[] {
+  if (params == "") {
+    return []
+  }
+  return params.split(";").map(part => int(part.split(":")[0]) ?? 0)
+}
+
+function arg(values: int[], at: int, fallback: int): int {
+  return at < values.length && values[at] > 0 ? values[at] : fallback
+}
+
+function extended(values: int[], at: int): [string, int] {
+  const mode = at + 1 < values.length ? values[at + 1] : -1
+  if (mode == 5 && at + 2 < values.length) {
+    return [palette(min(255, max(0, values[at + 2]))), at + 2]
+  }
+  if (mode == 2 && at + 4 < values.length) {
+    return [`${hex2(values[at + 2] & 255)}${hex2(values[at + 3] & 255)}${hex2(values[at + 4] & 255)}`, at + 4]
+  }
+  return ["", values.length]
+}
+
+function sgr(mut g: Grid, params: string) {
+  const values = numbers(params)
+  if (values.length == 0) {
+    g.pen = PLAIN
+    return
+  }
+  let i = 0
+  while (i < values.length) {
+    const v = values[i]
+    if (v == 0) {
+      g.pen = PLAIN
+    } else if (v == 1) {
+      g.pen = { ...g.pen, bold: true }
+    } else if (v == 22) {
+      g.pen = { ...g.pen, bold: false }
+    } else if (v == 7) {
+      g.pen = { ...g.pen, rev: true }
+    } else if (v == 27) {
+      g.pen = { ...g.pen, rev: false }
+    } else if (v >= 30 && v <= 37) {
+      g.pen = { ...g.pen, fg: NAMES[v - 30] }
+    } else if (v == 39) {
+      g.pen = { ...g.pen, fg: "default" }
+    } else if (v >= 40 && v <= 47) {
+      g.pen = { ...g.pen, bg: NAMES[v - 40] }
+    } else if (v == 49) {
+      g.pen = { ...g.pen, bg: "default" }
+    } else if (v >= 90 && v <= 97) {
+      g.pen = { ...g.pen, fg: `bright${NAMES[v - 90]}` }
+    } else if (v >= 100 && v <= 107) {
+      g.pen = { ...g.pen, bg: `bright${NAMES[v - 100]}` }
+    } else if (v == 38 || v == 48) {
+      const [colour, last] = extended(values, i)
+      if (colour != "") {
+        g.pen = v == 38 ? { ...g.pen, fg: colour } : { ...g.pen, bg: colour }
+      }
+      i = last
+    }
+    i += 1
+  }
+}
+
+function moveTo(mut g: Grid, row: int, col: int) {
+  g.row = min(g.rows - 1, max(0, row))
+  g.col = min(g.cols - 1, max(0, col))
+  g.wrap = false
+}
+
+function scrollUp(mut g: Grid, count: int) {
+  for (let n = 0; n < count; n += 1) {
+    g.cells.splice(g.top, 1)
+    g.cells.splice(g.bottom, 0, blankRow(g.cols, PLAIN))
+  }
+}
+
+function scrollDown(mut g: Grid, count: int) {
+  for (let n = 0; n < count; n += 1) {
+    g.cells.splice(g.bottom, 1)
+    g.cells.splice(g.top, 0, blankRow(g.cols, PLAIN))
+  }
+}
+
+function lineFeed(mut g: Grid) {
+  g.wrap = false
+  if (g.row == g.bottom) {
+    scrollUp(g, 1)
+  } else if (g.row < g.rows - 1) {
+    g.row += 1
+  }
+}
+
+function reverseIndex(mut g: Grid) {
+  g.wrap = false
+  if (g.row == g.top) {
+    scrollDown(g, 1)
+  } else if (g.row > 0) {
+    g.row -= 1
+  }
+}
+
+function eraseRow(mut g: Grid, row: int, from: int, to: int) {
+  for (let c = max(0, from); c < min(g.cols, to); c += 1) {
+    g.cells[row][c] = blank(g.pen)
+  }
+}
+
+function eraseDisplay(mut g: Grid, mode: int) {
+  if (mode == 0) {
+    eraseRow(g, g.row, g.col, g.cols)
+    for (let r = g.row + 1; r < g.rows; r += 1) {
+      eraseRow(g, r, 0, g.cols)
+    }
+  } else if (mode == 1) {
+    for (let r = 0; r < g.row; r += 1) {
+      eraseRow(g, r, 0, g.cols)
+    }
+    eraseRow(g, g.row, 0, g.col + 1)
+  } else {
+    for (let r = 0; r < g.rows; r += 1) {
+      eraseRow(g, r, 0, g.cols)
+    }
+  }
+}
+
+function eraseLine(mut g: Grid, mode: int) {
+  if (mode == 0) {
+    eraseRow(g, g.row, g.col, g.cols)
+  } else if (mode == 1) {
+    eraseRow(g, g.row, 0, g.col + 1)
+  } else {
+    eraseRow(g, g.row, 0, g.cols)
+  }
+}
+
+function insertLines(mut g: Grid, count: int) {
+  if (g.row < g.top || g.row > g.bottom) {
+    return
+  }
+  for (let n = 0; n < min(count, g.bottom - g.row + 1); n += 1) {
+    g.cells.splice(g.bottom, 1)
+    g.cells.splice(g.row, 0, blankRow(g.cols, PLAIN))
+  }
+  g.col = 0
+  g.wrap = false
+}
+
+function deleteLines(mut g: Grid, count: int) {
+  if (g.row < g.top || g.row > g.bottom) {
+    return
+  }
+  for (let n = 0; n < min(count, g.bottom - g.row + 1); n += 1) {
+    g.cells.splice(g.row, 1)
+    g.cells.splice(g.bottom, 0, blankRow(g.cols, PLAIN))
+  }
+  g.col = 0
+  g.wrap = false
+}
+
+function deleteChars(mut g: Grid, count: int) {
+  let line = g.cells[g.row]
+  const n = min(count, g.cols - g.col)
+  line.splice(g.col, n)
+  for (let i = 0; i < n; i += 1) {
+    line.push(blank(g.pen))
+  }
+  g.cells[g.row] = line
+}
+
+function insertChars(mut g: Grid, count: int) {
+  let line = g.cells[g.row]
+  const n = min(count, g.cols - g.col)
+  for (let i = 0; i < n; i += 1) {
+    line.splice(g.col, 0, blank(g.pen))
+  }
+  line.length = g.cols
+  g.cells[g.row] = line
+}
+
+function csi(mut g: Grid, body: string, final: string) {
+  const lead = body.length > 0 ? body[0] : ""
+  const private = lead == "?" || lead == ">" || lead == "<" || lead == "="
+  const params = private ? body.slice(1) : body
+  if (params.length > 0 && regex.test(INTERMEDIATE, params)) {
+    return
+  }
+  const values = numbers(params)
+  if (lead == "?") {
+    if ((final == "h" || final == "l") && values.includes(7)) {
+      g.wrap = false
+    }
+    return
+  }
+  if (private) {
+    return
+  }
+  switch (final) {
+    case "A":
+      moveTo(g, g.row - arg(values, 0, 1), g.col)
+    case "B", "e":
+      moveTo(g, g.row + arg(values, 0, 1), g.col)
+    case "C", "a":
+      moveTo(g, g.row, g.col + arg(values, 0, 1))
+    case "D":
+      moveTo(g, g.row, g.col - arg(values, 0, 1))
+    case "E":
+      moveTo(g, g.row + arg(values, 0, 1), 0)
+    case "F":
+      moveTo(g, g.row - arg(values, 0, 1), 0)
+    case "G", "`":
+      moveTo(g, g.row, arg(values, 0, 1) - 1)
+    case "d":
+      moveTo(g, arg(values, 0, 1) - 1, g.col)
+    case "H", "f":
+      moveTo(g, arg(values, 0, 1) - 1, arg(values, 1, 1) - 1)
+    case "J":
+      eraseDisplay(g, values.length > 0 ? values[0] : 0)
+    case "K":
+      eraseLine(g, values.length > 0 ? values[0] : 0)
+    case "X":
+      eraseRow(g, g.row, g.col, g.col + arg(values, 0, 1))
+    case "P":
+      deleteChars(g, arg(values, 0, 1))
+    case "@":
+      insertChars(g, arg(values, 0, 1))
+    case "L":
+      insertLines(g, arg(values, 0, 1))
+    case "M":
+      deleteLines(g, arg(values, 0, 1))
+    case "S":
+      scrollUp(g, arg(values, 0, 1))
+    case "T":
+      scrollDown(g, arg(values, 0, 1))
+    case "r": {
+      const top = arg(values, 0, 1) - 1
+      const bottom = arg(values, 1, g.rows) - 1
+      if (top < bottom && bottom < g.rows) {
+        g.top = top
+        g.bottom = bottom
+      }
+      moveTo(g, 0, 0)
+    }
+    case "m":
+      sgr(g, params)
+    case "s":
+      g.saved = { row: g.row, col: g.col, pen: g.pen }
+    case "u": {
+      const saved = g.saved
+      if (saved != null) {
+        moveTo(g, saved.row, saved.col)
+        g.pen = saved.pen
+      }
+    }
+  }
+}
+
+const INTERMEDIATE = regex.compile("[ -/]", "")
+
+function put(mut g: Grid, cluster: string, width: int) {
+  if (width == 0) {
+    const at = g.wrap ? g.col : g.col - 1
+    if (at >= 0) {
+      const cell = g.cells[g.row][at]
+      g.cells[g.row][at] = { ...cell, c: cell.c + cluster }
+    }
+    return
+  }
+  if (g.wrap || g.col + width > g.cols) {
+    g.col = 0
+    lineFeed(g)
+  }
+  g.cells[g.row][g.col] = { c: cluster, fg: g.pen.fg, bg: g.pen.bg, bold: g.pen.bold, rev: g.pen.rev }
+  if (width == 2 && g.col + 1 < g.cols) {
+    g.cells[g.row][g.col + 1] = { c: "", fg: g.pen.fg, bg: g.pen.bg, bold: g.pen.bold, rev: g.pen.rev }
+  }
+  if (g.col + width >= g.cols) {
+    g.col = g.cols - 1
+    g.wrap = true
+  } else {
+    g.col += width
+  }
+}
+
+function control(mut g: Grid, code: int) {
+  if (code == 13) {
+    g.col = 0
+    g.wrap = false
+  } else if (code == 10 || code == 11 || code == 12) {
+    lineFeed(g)
+  } else if (code == 8) {
+    moveTo(g, g.row, g.col - 1)
+  } else if (code == 9) {
+    moveTo(g, g.row, min(g.cols - 1, (g.col / 8 + 1) * 8))
+  }
+}
+
+function utf8Tail(text: string): int {
+  let at = text.length - 1
+  let back = 0
+  while (at >= 0 && back < 4) {
+    const b = text.charCodeAt(at)
+    if ((b & 0xc0) != 0x80) {
+      const need = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1
+      return back + 1 < need ? at : text.length
+    }
+    at -= 1
+    back += 1
+  }
+  return text.length
+}
+
+function printable(mut g: Grid, text: string) {
+  let at = 0
+  while (at < text.length) {
+    const end = grapheme.next(text, at)
+    const cluster = text.slice(at, end)
+    put(g, cluster, min(2, cells.width(cluster)))
+    at = end
+  }
+}
+
+function sequenceEnd(text: string, at: int): int {
+  if (at + 1 >= text.length) {
+    return -1
+  }
+  const kind = text[at + 1]
+  if (kind == "[") {
+    for (let i = at + 2; i < text.length; i += 1) {
+      const b = text.charCodeAt(i)
+      if (b >= 0x40 && b <= 0x7e) {
+        return i + 1
+      }
+    }
+    return -1
+  }
+  if (kind == "]" || kind == "P" || kind == "X" || kind == "^" || kind == "_") {
+    for (let i = at + 2; i < text.length; i += 1) {
+      const b = text.charCodeAt(i)
+      if (b == 7 && kind == "]") {
+        return i + 1
+      }
+      if (b == ESC) {
+        return i + 1 < text.length ? i + 2 : -1
+      }
+    }
+    return -1
+  }
+  if (kind == "(" || kind == ")" || kind == "*" || kind == "+" || kind == "#" || kind == "%") {
+    return at + 2 < text.length ? at + 3 : -1
+  }
+  return at + 2
+}
+
+function escape(mut g: Grid, text: string, at: int, end: int) {
+  const kind = text[at + 1]
+  if (kind == "[") {
+    csi(g, text.slice(at + 2, end - 1), text[end - 1])
+  } else if (kind == "7") {
+    g.saved = { row: g.row, col: g.col, pen: g.pen }
+  } else if (kind == "8") {
+    const saved = g.saved
+    if (saved != null) {
+      moveTo(g, saved.row, saved.col)
+      g.pen = saved.pen
+    }
+  } else if (kind == "D") {
+    lineFeed(g)
+  } else if (kind == "E") {
+    g.col = 0
+    lineFeed(g)
+  } else if (kind == "M") {
+    reverseIndex(g)
+  } else if (kind == "c") {
+    g.cells = open(g.cols, g.rows).cells
+    g.pen = PLAIN
+    g.top = 0
+    g.bottom = g.rows - 1
+    moveTo(g, 0, 0)
+  }
+}
+
+function feed(mut g: Grid, chunk: string) {
+  const text = g.carry + chunk
+  g.carry = ""
+  let at = 0
+  while (at < text.length) {
+    const b = text.charCodeAt(at)
+    if (b == ESC) {
+      const end = sequenceEnd(text, at)
+      if (end < 0) {
+        g.carry = text.slice(at)
+        return
+      }
+      escape(g, text, at, end)
+      at = end
+    } else if (b < 32 || b == 127) {
+      control(g, b)
+      at += 1
+    } else {
+      let stop = at
+      while (stop < text.length && text.charCodeAt(stop) >= 32 && text.charCodeAt(stop) != 127) {
+        stop += 1
+      }
+      const whole = stop == text.length ? utf8Tail(text) : stop
+      printable(g, text.slice(at, whole))
+      if (whole < stop) {
+        g.carry = text.slice(whole)
+        return
+      }
+      at = stop
+    }
+  }
+}
+
+function text(g: Grid): string {
+  return g.cells.map(line => line.map(cell => cell.c).join("")).join("\n")
+}

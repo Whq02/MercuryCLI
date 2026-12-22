@@ -1,0 +1,191 @@
+type Edit = { start: int, end: int, text: string }
+
+function insert(at: int, text: string): Edit {
+  return { start: at, end: at, text }
+}
+
+function replace(t: tsNative.Source, i: int, text: string): Edit {
+  return { start: t.nodes[i].start, end: t.nodes[i].end, text }
+}
+
+function placed(a: Edit, b: Edit): int {
+  return a.start != b.start ? a.start - b.start : a.end - b.end
+}
+
+function file(t: tsNative.Source, changes: Edit[], create: bool): workspaceEditApply.FileEdits uses files, shell {
+  const returns = t.text != "" ? t.text.includes("\r\n") : changes.some(change => change.text.includes("\r\n"))
+  let edits: workspaceEditApply.TextEdit[] = []
+  for (const change of changes.sorted(placed)) {
+    const newText = returns ? change.text.split("\r\n").join("\n").split("\n").join("\r\n") : change.text
+    edits.push({ range: { start: tsNative.position(t, change.start), end: tsNative.position(t, change.end) }, newText })
+  }
+  return { uri: hostPaths.pathToFileURL(t.path), edits, create }
+}
+
+function applied(t: tsNative.Source, i: int, changes: Edit[]): string {
+  let out = ""
+  let at = t.nodes[i].start
+  for (const change of changes.sorted((a, b) => a.start - b.start)) {
+    out += t.text.slice(at, change.start)
+    out += change.text
+    at = change.end
+  }
+  return out + t.text.slice(at, t.nodes[i].end)
+}
+
+function lineStart(t: tsNative.Source, offset: int): int {
+  return t.lines[tsNative.position(t, offset).line]
+}
+
+function lineEnd(text: string, at: int): int {
+  const end = text.indexOf("\n", at)
+  return end < 0 ? text.length : end + 1
+}
+
+function indent(t: tsNative.Source, offset: int): string {
+  const start = lineStart(t, offset)
+  let at = start
+  while (at < offset && (t.text[at] == " " || t.text[at] == "\t")) at += 1
+  return t.text.slice(start, at)
+}
+
+function before(t: tsNative.Source, at: int): int {
+  const start = lineStart(t, at)
+  return t.text.slice(start, at).trim() == "" ? start : at
+}
+
+function blank(text: string, at: int): int {
+  return text.startsWith("\r\n", at) ? 2 : text.startsWith("\n", at) ? 1 : 0
+}
+
+function blankBefore(text: string, at: int): int {
+  const head = text.slice(0, at)
+  return head.endsWith("\r\n\r\n") ? 2 : head.endsWith("\n\n") ? 1 : 0
+}
+
+function gap(t: tsNative.Source, item: int): string {
+  const start = t.nodes[item].start
+  return before(t, start) == start ? ", " : `,\n${indent(t, start)}`
+}
+
+function closed(t: tsNative.Source, changes: Edit[]): Edit[] {
+  let out: Edit[] = []
+  for (const change of changes.sorted(placed)) {
+    const last = out.length - 1
+    if (last >= 0 && change.text == "" && out[last].text == "" && out[last].end == change.start) out[last].end = change.end
+    else out.push(change)
+  }
+  return out.map(cut => {
+    const kept = cut.text != "" || cut.start > 0 && blankBefore(t.text, cut.start) == 0 || out.some(other => other.text != "" && other.start >= cut.start && other.end <= cut.end)
+    return kept ? cut : { ...cut, end: cut.end + blank(t.text, cut.end) }
+  })
+}
+
+function deletion(t: tsNative.Source, i: int): Edit {
+  const node = t.nodes[i]
+  const start = before(t, node.start)
+  let end = node.end
+  while (end < t.text.length && (t.text[end] == " " || t.text[end] == "\t")) end += 1
+  if (t.text.startsWith("\r\n", end)) end += 2
+  else if (t.text.startsWith("\n", end) || t.text.startsWith("\r", end)) end += 1
+  return { start, end, text: "" }
+}
+
+function removeItem(t: tsNative.Source, items: int[], start: int, last: int): Edit {
+  const n = t.nodes[items[start]]
+  if (last + 1 < items.length) return { start: n.start, end: t.nodes[items[last + 1]].start, text: "" }
+  return { start: start > 0 ? t.nodes[items[start - 1]].end : n.start, end: t.nodes[items[last]].end, text: "" }
+}
+
+function semi(t: tsNative.Source): string {
+  let yes = 0
+  let no = 0
+  for (const n of t.nodes) {
+    const prop = ["PropertySignature", "MethodSignature", "ConstructSignature", "CallSignature", "IndexSignature"].includes(n.kind)
+    if (!prop && !["VariableStatement", "ExpressionStatement", "DoStatement", "ContinueStatement", "BreakStatement", "ReturnStatement", "ThrowStatement", "DebuggerStatement", "TypeAliasDeclaration", "ImportDeclaration", "ImportEqualsDeclaration", "ExportDeclaration", "ExportAssignment", "PropertyDeclaration"].includes(n.kind)) continue
+    const last = t.text.slice(n.end - 1, n.end)
+    if (last == ";") yes += 1
+    else if (!prop || last != "," && lineEnd(t.text, n.end) <= tsNative.skip(t.text, n.end, t.text.length)) no += 1
+    if (yes + no == 5) break
+  }
+  return yes == 0 && no > 1 ? "" : ";"
+}
+
+function modified(t: tsNative.Source, i: int, modifier: string): bool {
+  for (const c of t.nodes[i].children) {
+    if (t.nodes[c].kind == modifier && t.nodes[c].field == "modifiers") return true
+  }
+  return false
+}
+
+function js(path: string): bool {
+  return [".js", ".jsx", ".cjs", ".mjs"].includes(tsFacility.extname(path))
+}
+
+function unique(t: tsNative.Source, name: string): string {
+  let used: Set<string> = new Set()
+  for (let i = 1; i < t.nodes.length; i += 1) {
+    if (t.nodes[i].kind == "Identifier") used.add(tsNative.code(t, i))
+  }
+  if (!used.has(name)) return name
+  let n = 1
+  while (used.has(`${name}_${n}`)) n += 1
+  return `${name}_${n}`
+}
+
+function message(mut w: lspServerManager.World, t: tsNative.Source, node: int, method: string): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  const pos = tsNative.position(t, t.nodes[node].start)
+  const context = method == "references" ? `,"context":{"includeDeclaration":true}` : ""
+  const params = `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(t.path))}},"position":{"line":${pos.line},"character":${pos.character}}${context}}`
+  return lspServerManager.sendRequest(w, t.path, `textDocument/${method}`, params).value
+}
+
+function locations(mut w: lspServerManager.World, t: tsNative.Source, node: int, method: string): json.Value[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const value = message(w, t, node, method)
+  if (value == null) return []
+  if (value.kind == "list") return value
+  return [value]
+}
+
+function pathOf(link: json.Value): string uses files {
+  const uri = wirecore.text(link, "uri")
+  return opsShared.uriToFilePath(uri != "" ? uri : wirecore.text(link, "targetUri"))
+}
+
+function linkedNode(t: tsNative.Source, location: json.Value): int {
+  const r = wirecore.at(location, "targetSelectionRange") ?? wirecore.at(location, "range")
+  const at = workspaceEditApply.offsetIn(t.text, t.lines, workspaceEditApply.position(wirecore.at(r, "start")))
+  return tsNative.covering(t, at, at)
+}
+
+function declared(mut w: lspServerManager.World, t: tsNative.Source, i: int): int uses files, shell, network, clock fails lspServerManager.LspError {
+  if (t.nodes[i].field == "name" && t.nodes[t.nodes[i].parent].kind == "VariableDeclaration") return i
+  const links = locations(w, t, i, "definition")
+  if (links.length != 1 || pathOf(links[0]) != t.path) return 0
+  return linkedNode(t, links[0])
+}
+
+function rendered(t: tsNative.Source, first: int, last: int): string {
+  const start = t.nodes[first].start
+  let text = t.text.slice(start, t.nodes[last].end)
+  for (let j = t.nodes[last].after - 1; j >= first; j -= 1) {
+    const node = t.nodes[j]
+    if (t.nodes[node.parent].kind == "TypeLiteral" && ["PropertySignature", "MethodSignature", "IndexSignature", "CallSignature", "ConstructSignature"].includes(node.kind)) {
+      const end = node.end - start
+      const tail = text.slice(end - 1, end)
+      const members = t.nodes[node.parent].children
+      if (tail != ";" && tail != "," && members[members.length - 1] == j && lineStart(t, node.end) == lineStart(t, t.nodes[node.parent].end)) {
+        text = text.slice(0, end) + ";" + text.slice(end)
+      }
+    }
+    const at = node.start - start
+    if (node.kind == "NumericLiteral") {
+      const number = tsNative.code(t, j)
+      if (number.includes("_")) text = text.slice(0, at) + number.split("_").join("") + text.slice(node.end - start)
+    }
+    if (at > 0 && node.kind != "OmittedExpression" && t.nodes[node.parent].kind == "ArrayLiteralExpression" && text[at - 1] == ",") {
+      text = text.slice(0, at) + " " + text.slice(at)
+    }
+  }
+  return text
+}

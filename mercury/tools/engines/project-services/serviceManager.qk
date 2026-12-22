@@ -1,0 +1,1111 @@
+const RESTART_BACKOFF_BASE_MS = 500
+const RESTART_BACKOFF_MAX_MS = 15000
+const MAX_AUTO_RESTARTS = 5
+const WAIT_REGISTRATION_GRACE_MS = 2000
+const OUTPUT_POLL_MS = 25
+const OUTPUT_QUIET_MS = 100
+const GLANCE = 1
+const PTY_COLS = 120
+const PTY_ROWS = 40
+
+type Strict = { ok: bool, record: serviceContracts.ServiceRecord | null, error: string, modelError?: string }
+
+type Started = { record: serviceContracts.ServiceRecord | null, error: string, modelError?: string }
+
+type Stopped = { record: serviceContracts.ServiceRecord | null, note: string, error: string, modelError?: string }
+
+type Sent = { ok: bool, pty: bool, error: string, modelError?: string }
+
+type Ready = { ready: bool, statuses: serviceContracts.ReadinessStatus[], record: serviceContracts.ServiceRecord | null, error: string, modelError?: string }
+
+type Output = { record: serviceContracts.ServiceRecord | null, grew: bool }
+
+type Logs = { lines: string[], nextCursor: int, eof: bool, totalBytes: int, error: string, modelError?: string }
+
+type LogOptions = { cursor?: int, limitLines?: int, filterRegex?: string, tail?: bool }
+
+type All = { ok: bool, records: serviceContracts.ServiceRecord[], unreadable: { name: string, error: string, modelError?: string }[], error: string, modelError?: string }
+
+type Input = { mode: serviceContracts.ServiceInputMode, text: string }
+
+type Child = { pid: int, failed: bool, exited: bool, code: int, startedAt: int, stop: bool, inputs: Input[], session: string, owner: string, project: bool }
+
+type Owned = { cwd: string, name: string, owner: string }
+
+let children: Map<string, Child> = new Map()
+let startedBy: Map<string, Owned> = new Map()
+let restarting: Map<string, bool> = new Map()
+
+door function child(key: string): Child | null {
+  return children.get(key)
+}
+
+door function enrol(key: string, session: string, owner: string, project: bool) {
+  children.set(key, { pid: 0, failed: false, exited: false, code: -1, startedAt: 0, stop: false, inputs: [], session, owner, project })
+}
+
+door function forget(key: string) {
+  children.delete(key)
+  startedBy.delete(key)
+}
+
+door function spawned(key: string, pid: int) {
+  const c = children.get(key)
+  if (c == null) {
+    return
+  }
+  children.set(key, { ...c, pid })
+}
+
+door function unstarted(key: string) {
+  const c = children.get(key)
+  if (c == null) {
+    return
+  }
+  children.set(key, { ...c, failed: true })
+}
+
+door function stamped(key: string, startedAt: int) {
+  const c = children.get(key)
+  if (c == null) {
+    return
+  }
+  children.set(key, { ...c, startedAt })
+}
+
+door function exitedWith(key: string, code: int) {
+  const c = children.get(key)
+  if (c == null) {
+    return
+  }
+  children.set(key, { ...c, exited: true, code })
+}
+
+door function orderStop(key: string) {
+  const c = children.get(key)
+  if (c == null) {
+    return
+  }
+  children.set(key, { ...c, stop: true })
+}
+
+door function queue(key: string, input: Input): bool {
+  const c = children.get(key)
+  if (c == null || c.exited) {
+    return false
+  }
+  children.set(key, { ...c, inputs: [...c.inputs, input] })
+  return true
+}
+
+door function orders(key: string): Child | null {
+  const c = children.get(key)
+  if (c != null && c.inputs.length > 0) {
+    children.set(key, { ...c, inputs: [] })
+  }
+  return c
+}
+
+door function own(key: string, row: Owned) {
+  startedBy.set(key, row)
+}
+
+door function keeper(key: string): string | null {
+  return startedBy.get(key)?.owner
+}
+
+door function ownedBy(owner: string): Owned[] {
+  let mine: Owned[] = []
+  for (const [_, row] of startedBy) {
+    if (row.owner == owner) {
+      mine.push(row)
+    }
+  }
+  return mine
+}
+
+door function disown(key: string) {
+  startedBy.delete(key)
+}
+
+door function pendingRestart(key: string, on: bool): bool {
+  const was = restarting.has(key)
+  if (on) {
+    restarting.set(key, true)
+  } else {
+    restarting.delete(key)
+  }
+  return was
+}
+
+door function liveServiceChildren(): { key: string, pid: int, session: string }[] {
+  let rows: { key: string, pid: int, session: string }[] = []
+  for (const [key, c] of children) {
+    if (!c.exited && c.pid > 0) {
+      rows.push({ key, pid: c.pid, session: c.session })
+    }
+  }
+  return rows
+}
+
+function projectSlug(cwd: string): string uses files {
+  const resolved = paths.normalize(filesPath.style(), cwd)
+  let slug = ""
+  for (let i = 0; i < resolved.length; i += 1) {
+    const c = resolved[i]
+    slug += (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") ? c : "-"
+  }
+  return slug.length > 80 ? slug.slice(slug.length - 80) : slug
+}
+
+function servicesDir(cwd: string): string uses files, shell {
+  return `${settings.home() ?? "."}/services/${projectSlug(cwd)}`
+}
+
+function recordPath(cwd: string, name: string): string uses files, shell {
+  return `${servicesDir(cwd)}/${name}.json`
+}
+
+function logPath(cwd: string, name: string): string uses files, shell {
+  return `${servicesDir(cwd)}/${name}.log`
+}
+
+function childKey(cwd: string, name: string): string {
+  return `${paths.normalize("posix", cwd)}::${name}`
+}
+
+function writeRecord(cwd: string, record: serviceContracts.ServiceRecord) uses files, shell, clock, random {
+  try {
+    tools.parents(servicesDir(cwd))
+    files.write(recordPath(cwd, record.spec.name), json.stringify(record))
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  executionProjection.projectServiceExecution(cwd, record)
+}
+
+function readRecordStrict(cwd: string, name: string): Strict uses files, shell {
+  const file = recordPath(cwd, name)
+  let text = ""
+  try {
+    text = files.read(file)
+  } catch (e: files.NotFound) {
+    return { ok: true, record: null, error: "" }
+  } catch (e: files.Denied) {
+    return { ok: false, record: null, error: `EACCES: permission denied, open '${file}'` }
+  }
+  try {
+    const raw = json.parse<serviceContracts.ServiceRecord>(text)
+    if (raw.schema != 1 || raw.spec.name == "") {
+      const issue = resultText.format(serviceResultWords.BAD_RECORD, [["file", file]])
+      return { ok: false, record: null, error: issue.today, modelError: issue.text }
+    }
+    return { ok: true, record: raw, error: "" }
+  } catch (e: json.BadJson) {
+    return { ok: false, record: null, error: `Unexpected token in JSON at position ${e.at}` }
+  } catch (e: json.Mismatch) {
+    const issue = resultText.format(serviceResultWords.BAD_RECORD, [["file", file]])
+    return { ok: false, record: null, error: issue.today, modelError: issue.text }
+  }
+}
+
+function readRecord(cwd: string, name: string): serviceContracts.ServiceRecord | null uses files, shell {
+  return readRecordStrict(cwd, name).record
+}
+
+function recordNames(cwd: string): string[] uses files, shell fails files.NotFound | files.Denied {
+  let names: string[] = []
+  for (const entry of files.list(servicesDir(cwd))) {
+    if (entry.name.endsWith(".json")) {
+      names.push(entry.name.slice(0, entry.name.length - 5))
+    }
+  }
+  return names
+}
+
+function listRecords(cwd: string): serviceContracts.ServiceRecord[] uses files, shell {
+  let records: serviceContracts.ServiceRecord[] = []
+  try {
+    for (const name of recordNames(cwd)) {
+      const record = readRecord(cwd, name)
+      if (record == null) {
+        continue
+      }
+      records.push(record)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return []
+  }
+  return records.sorted((a, b) => a.spec.name < b.spec.name ? -1 : a.spec.name > b.spec.name ? 1 : 0)
+}
+
+function getProcessStartToken(pid: int, previous: string | null): string | null uses shell {
+  if (previous != null && previous != "" && !previous.startsWith("started:")) {
+    const ran = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { timeout: 2000, env: shell.environ() }) catch {
+      return null
+    }
+    return ran.code == 0 ? ran.stdout.trim() : null
+  }
+  const usage = shell.usage(pid)
+  return usage != null && usage.started > 0 ? `started:${usage.started}` : null
+}
+
+function processAlive(pid: int | null, startToken: string | null): bool uses shell {
+  if (pid == null || pid <= 0 || !shell.alive(pid)) {
+    return false
+  }
+  if (startToken != null) {
+    const current = getProcessStartToken(pid, startToken)
+    if (current != null && current != startToken) {
+      return false
+    }
+  }
+  return true
+}
+
+function ownedLiveChild(cwd: string, name: string, pid: int): bool {
+  const c = child(childKey(cwd, name))
+  return c != null && c.pid == pid && !c.exited
+}
+
+function reconcileLoadedRecord(cwd: string, record: serviceContracts.ServiceRecord): serviceContracts.ServiceRecord uses files, shell, clock, random {
+  const live = record.state == "starting" || record.state == "ready" || record.state == "running" || record.state == "stopping"
+  if (live && !processAlive(record.pid, record.startToken)) {
+    const code = hostedExit(cwd, record)
+    const reconciled: serviceContracts.ServiceRecord = { ...record, state: record.explicitStop || code == 0 ? "stopped" : "failed", pid: null, startToken: null, stoppedAt: record.stoppedAt ?? clock.now(), lastExitCode: code ?? record.lastExitCode, updatedAt: clock.now() }
+    writeRecord(cwd, reconciled)
+    return reconciled
+  }
+  return record
+}
+
+function reconcileRecordStrict(cwd: string, name: string): Strict uses files, shell, clock, random {
+  const loaded = readRecordStrict(cwd, name)
+  const record = loaded.record
+  if (!loaded.ok || record == null) {
+    return loaded
+  }
+  return { ok: true, record: reconcileLoadedRecord(cwd, record), error: "" }
+}
+
+function reconcileAllStrict(cwd: string): All uses files, shell, clock, random {
+  let names: string[] = []
+  try {
+    names = recordNames(cwd)
+  } catch (e: files.NotFound) {
+    return { ok: true, records: [], unreadable: [], error: "" }
+  } catch (e: files.Denied) {
+    return { ok: false, records: [], unreadable: [], error: `EACCES: permission denied, scandir '${servicesDir(cwd)}'` }
+  }
+  let records: serviceContracts.ServiceRecord[] = []
+  let unreadable: { name: string, error: string, modelError?: string }[] = []
+  for (const name of names) {
+    const loaded = reconcileRecordStrict(cwd, name)
+    const record = loaded.record
+    if (!loaded.ok) {
+      unreadable.push({ name, error: loaded.error, modelError: loaded.modelError })
+    } else if (record != null) {
+      records.push(record)
+    }
+  }
+  return { ok: true, records: records.sorted((a, b) => a.spec.name < b.spec.name ? -1 : a.spec.name > b.spec.name ? 1 : 0), unreadable: unreadable.sorted((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0), error: "" }
+}
+
+function reconcileRecord(cwd: string, name: string): serviceContracts.ServiceRecord | null uses files, shell, clock, random {
+  const record = readRecord(cwd, name)
+  if (record == null) {
+    return null
+  }
+  return reconcileLoadedRecord(cwd, record)
+}
+
+function reconcileAll(cwd: string): serviceContracts.ServiceRecord[] uses files, shell, clock, random {
+  let records: serviceContracts.ServiceRecord[] = []
+  for (const r of listRecords(cwd)) {
+    const record = reconcileRecord(cwd, r.spec.name)
+    if (record == null) {
+      continue
+    }
+    records.push(record)
+  }
+  return records
+}
+
+function matches(pattern: string, text: string): bool fails regexparse.BadPattern | regexprog.TooBig {
+  return regex.test(regex.compile(pattern, "m"), text)
+}
+
+function cut(text: string, most: int): string {
+  return text.length > most ? text.slice(0, most) : text
+}
+
+function checkCondition(record: serviceContracts.ServiceRecord, condition: serviceContracts.ReadinessCondition, startedAt: int): serviceContracts.ReadinessStatus uses files, shell, network, clock {
+  const detail = serviceContracts.describeCondition(condition)
+  try {
+    switch (condition.kind) {
+      case "log": {
+        let text = ""
+        try {
+          const size = files.stat(record.logFile).size
+          const from = record.logStartByte ?? 0
+          text = files.part(record.logFile, from, max(0, size - from))
+        } catch (e: files.NotFound | files.Denied) {
+          return { condition, met: false, detail: `${detail} — no log yet` }
+        }
+        return matches(condition.regex, text) ? { condition, met: true, detail: `${detail} — matched` } : { condition, met: false, detail: `${detail} — not yet` }
+      }
+      case "tcp": {
+        try {
+          const fd = network.open(condition.host ?? "127.0.0.1", condition.port, 1000)
+          network.close(fd)
+          return { condition, met: true, detail: `${detail} — accepting` }
+        } catch (e: network.Unreachable | network.TimedOut | network.Untrusted) {
+          return { condition, met: false, detail: `${detail} — refused` }
+        }
+      }
+      case "http": {
+        try {
+          const res = network.request({ method: condition.method ?? "GET", url: condition.url, timeoutMs: 2000 })
+          const wantStatus = condition.status ?? 200
+          if (res.status != wantStatus) {
+            return { condition, met: false, detail: `${detail} — got ${res.status}` }
+          }
+          const bodyRegex = condition.bodyRegex ?? ""
+          if (bodyRegex != "" && !matches(bodyRegex, res.body)) {
+            return { condition, met: false, detail: `${detail} — status ok, body mismatch` }
+          }
+          return { condition, met: true, detail: `${detail} — ok` }
+        } catch (e) {
+          return { condition, met: false, detail: `${detail} — fetch failed` }
+        }
+      }
+      case "file": {
+        const contentRegex = condition.contentRegex ?? ""
+        try {
+          if (contentRegex != "") {
+            return matches(contentRegex, files.read(condition.path)) ? { condition, met: true, detail: `${detail} — matched` } : { condition, met: false, detail: `${detail} — content not yet` }
+          }
+          files.stat(condition.path)
+          return { condition, met: true, detail: `${detail} — exists` }
+        } catch (e: files.NotFound | files.Denied) {
+          return { condition, met: false, detail: `${detail} — absent` }
+        }
+      }
+      case "stable": {
+        const aliveFor = clock.now() - startedAt
+        const alive = processAlive(record.pid, record.startToken)
+        if (alive && aliveFor >= condition.ms) {
+          return { condition, met: true, detail: `${detail} — stable (${aliveFor}ms)` }
+        }
+        return { condition, met: false, detail: alive ? `${detail} — ${aliveFor}ms so far` : `${detail} — process not alive` }
+      }
+    }
+  } catch (e: regexparse.BadPattern) {
+    return { condition, met: false, detail: `${detail} — check failed: ${cut(`Invalid regular expression: ${e.reason}`, 60)}` }
+  } catch (e: regexprog.TooBig) {
+    return { condition, met: false, detail: `${detail} — check failed: regular expression too large` }
+  }
+}
+
+function hostPort(condition: serviceContracts.ReadinessCondition): { host: string, port: int } | null {
+  if (condition.kind == "tcp") {
+    return { host: condition.host ?? "127.0.0.1", port: condition.port }
+  }
+  if (condition.kind != "http") {
+    return null
+  }
+  const scheme = condition.url.indexOf("://")
+  if (scheme < 0) {
+    return null
+  }
+  const rest = condition.url.slice(scheme + 3)
+  let end = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at >= 0 && at < end) {
+      end = at
+    }
+  }
+  const authority = rest.slice(rest.lastIndexOf("@", end) + 1, end)
+  const colon = authority.lastIndexOf(":")
+  const bracket = authority.lastIndexOf("]")
+  const hasPort = colon > bracket
+  const port = hasPort ? int(authority.slice(colon + 1)) : condition.url.startsWith("https:") ? 443 : 80
+  if (port == null) {
+    return null
+  }
+  return { host: hasPort ? authority.slice(0, colon) : authority, port }
+}
+
+function withPortHolder(cwd: string, status: serviceContracts.ReadinessStatus): serviceContracts.ReadinessStatus uses files, shell {
+  if (files.system() == "windows") {
+    return status
+  }
+  const target = hostPort(status.condition)
+  if (target == null) {
+    return status
+  }
+  let host = target.host
+  if (host.startsWith("[")) {
+    host = host.slice(1)
+  }
+  if (host.endsWith("]")) {
+    host = host.slice(0, host.length - 1)
+  }
+  if (!["127.0.0.1", "localhost", "::1", "0.0.0.0", "::"].includes(host)) {
+    return status
+  }
+  let out = ""
+  try {
+    const done = shell.run(["lsof", "-nP", `-iTCP:${target.port}`, "-sTCP:LISTEN", "-Fpcn"], { cwd, timeout: 1000, env: shell.environ() })
+    if (done.code != 0) {
+      return status
+    }
+    out = done.stdout
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return status
+  }
+  let pid = ""
+  let command = ""
+  for (const line of out.split("\n")) {
+    if (line.startsWith("p") && line.length > 1 && int(line.slice(1)) != null) {
+      pid = line.slice(1)
+      command = ""
+    } else if (line.startsWith("c")) {
+      let clean = ""
+      for (const ch of line.slice(1)) {
+        if (ch >= " " && ch != "\x7f") {
+          clean += ch
+        }
+      }
+      command = clean.slice(0, 200)
+    } else if (line.startsWith("n") && pid != "") {
+      let address = line.slice(1, line.lastIndexOf(":"))
+      if (address.startsWith("[")) {
+        address = address.slice(1)
+      }
+      if (address.endsWith("]")) {
+        address = address.slice(0, address.length - 1)
+      }
+      if (address == "*" || address == host || host == "localhost" || host == "0.0.0.0" || host == "::") {
+        return { condition: status.condition, met: false, detail: `${serviceContracts.describeCondition(status.condition)} — held by PID ${pid}${command != "" ? ` (${command})` : ""}` }
+      }
+    }
+  }
+  return status
+}
+
+function evaluateReadiness(cwd: string, record: serviceContracts.ServiceRecord): { ready: bool, statuses: serviceContracts.ReadinessStatus[] } uses files, shell, network, clock {
+  const startedAt = record.startedAt ?? clock.now()
+  let statuses: serviceContracts.ReadinessStatus[] = []
+  for (const c of record.spec.readiness) {
+    const status = checkCondition(record, c, startedAt)
+    statuses.push(record.state == "failed" ? withPortHolder(cwd, status) : status)
+  }
+  if (statuses.length == 0) {
+    return { ready: processAlive(record.pid, record.startToken), statuses }
+  }
+  let any = false
+  let every = true
+  for (const s of statuses) {
+    any = any || s.met
+    every = every && s.met
+  }
+  return { ready: record.spec.readinessMode == "any" ? any : every, statuses }
+}
+
+function waitForReady(cwd: string, name: string, timeoutMs: int): Ready uses files, shell, network, clock, random {
+  const deadline = clock.awake() + timeoutMs
+  const graceEnds = clock.awake() + min(timeoutMs, WAIT_REGISTRATION_GRACE_MS)
+  let loaded = reconcileRecordStrict(cwd, name)
+  while (loaded.ok && loaded.record == null && clock.awake() < graceEnds) {
+    clock.sleep(min(100, max(1, graceEnds - clock.awake())))
+    loaded = reconcileRecordStrict(cwd, name)
+  }
+  const found = loaded.record
+  if (!loaded.ok || found == null) {
+    return { ready: false, statuses: [], record: null, error: loaded.error, modelError: loaded.modelError }
+  }
+  let record: serviceContracts.ServiceRecord = found
+  let lastRecord: serviceContracts.ServiceRecord = found
+  let lastStatuses: serviceContracts.ReadinessStatus[] = []
+  let first = true
+  while (true) {
+    if (!first) {
+      const loaded = reconcileRecordStrict(cwd, name)
+      const latest = loaded.record
+      if (!loaded.ok) {
+        return { ready: false, statuses: [], record: null, error: loaded.error, modelError: loaded.modelError }
+      }
+      if (latest == null) {
+        return { ready: false, statuses: [], record: null, error: "" }
+      }
+      record = latest
+    }
+    first = false
+    const verdict = evaluateReadiness(cwd, record)
+    if (record.state == "failed" || record.state == "stopped") {
+      return { ready: false, statuses: verdict.statuses, record, error: "" }
+    }
+    lastRecord = record
+    lastStatuses = verdict.statuses
+    if (verdict.ready) {
+      if (record.state == "starting") {
+        const updated: serviceContracts.ServiceRecord = { ...record, state: "ready", readiness: verdict.statuses, updatedAt: clock.now() }
+        writeRecord(cwd, updated)
+        return { ready: true, statuses: verdict.statuses, record: updated, error: "" }
+      }
+      return { ready: true, statuses: verdict.statuses, record, error: "" }
+    }
+    const left = deadline - clock.awake()
+    if (left <= 0) {
+      lastRecord.readiness = lastStatuses
+      lastRecord.updatedAt = clock.now()
+      writeRecord(cwd, lastRecord)
+      return { ready: false, statuses: lastStatuses, record: lastRecord, error: "" }
+    }
+    clock.sleep(min(250, left))
+  }
+  return { ready: false, statuses: lastStatuses, record: lastRecord, error: "" }
+}
+
+function validateSpec(spec: serviceContracts.ServiceSpec): string {
+  if (!serviceContracts.serviceNameValid(spec.name)) {
+    return `invalid service name '${spec.name}' (want ${serviceContracts.SERVICE_NAME_RE})`
+  }
+  if (spec.command == "") {
+    return "command is required"
+  }
+  return ""
+}
+
+function inputPath(cwd: string, name: string): string uses files, shell {
+  return `${servicesDir(cwd)}/${name}.input`
+}
+
+function exitPath(cwd: string, name: string): string uses files, shell {
+  return `${servicesDir(cwd)}/${name}.exit`
+}
+
+function hostedExit(cwd: string, record: serviceContracts.ServiceRecord): int | null uses files, shell {
+  if (record.spec.pty != true || record.spec.lifecycle != "project") {
+    return null
+  }
+  try {
+    return parseInt(files.read(exitPath(cwd, record.spec.name)).trim())
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function serviceEnv(spec: serviceContracts.ServiceSpec): Map<string, string> uses files, shell {
+  let env = subprocessEnv.subprocessEnv("window", false)
+  const extra = spec.env
+  if (extra != null) {
+    for (const [name, value] of extra) {
+      if (files.system() == "windows") {
+        const old = env.keys().find(k => k.toUpperCase() == name.toUpperCase())
+        if (old != null) {
+          env.delete(old)
+        }
+      }
+      env.set(name, value)
+    }
+  }
+  return env
+}
+
+door function launch(key: string, spec: serviceContracts.ServiceSpec, logFile: string): int uses files, shell, clock {
+  return jobs.kept(spawn watched(key, spec, logFile))
+}
+
+function watched(key: string, spec: serviceContracts.ServiceSpec, logFile: string): int uses files, shell, clock {
+  const pty = spec.pty == true
+  const env = serviceEnv(spec)
+  const command = [programs.programPath(spec.command, env), ...spec.args]
+  let handle = -1
+  try {
+    handle = pty ? shell.start(command, { cwd: spec.cwd, env, pty: { cols: PTY_COLS, rows: PTY_ROWS } }) : shell.start(command, { cwd: spec.cwd, env })
+  } catch (e: shell.NotStarted) {
+    unstarted(key)
+    return 0
+  }
+  const pid = shell.pid(handle)
+  if (pid == 0) {
+    unstarted(key)
+    return 0
+  }
+  let code = -1
+  let ended = false
+  spawned(key, pid)
+  let open = true
+  while (!ended) {
+    const now = orders(key)
+    if (now == null || now.stop) {
+      shell.stop(handle)
+      code = -1
+      break
+    }
+    for (const input of now.inputs) {
+      try {
+        if (pty) {
+          if (open) {
+            shell.write(handle, input.mode == "eof" ? "\u{4}" : input.mode == "submit" ? `${input.text}\r` : input.text)
+          }
+        } else if (input.mode == "eof") {
+          if (open) {
+            const done = shell.wait(handle, GLANCE)
+            if (done != null) {
+              code = done.code
+              ended = true
+            }
+            open = false
+          }
+        } else if (open) {
+          shell.write(handle, input.mode == "write" || input.text.endsWith("\n") ? input.text : `${input.text}\n`)
+        }
+      } catch (e: shell.Closed) {
+        open = false
+      }
+    }
+    if (ended) {
+      break
+    }
+    try {
+      const seen = shell.read(handle, GLANCE)
+      if (seen.stdout != "" || seen.stderr != "") {
+        try {
+          files.append(logFile, seen.stdout + seen.stderr)
+        } catch (e: files.NotFound | files.Denied) {
+        }
+      }
+      code = seen.code
+      ended = code != -1
+    } catch (e: shell.TimedOut) {
+      clock.sleep(OUTPUT_POLL_MS)
+    } catch (e: shell.Closed) {
+      code = 1
+      ended = true
+    }
+  }
+  if (ended && shell.signal(handle) != null) {
+    code = -1
+  }
+  exitedWith(key, code)
+  return 0
+}
+
+function startService(spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null): Started uses files, shell, clock, random {
+  const invalid = validateSpec(spec)
+  if (invalid != "") {
+    return { record: null, error: invalid }
+  }
+  const program = programs.programPath(spec.command, serviceEnv(spec))
+  const refused = windowsBatchLine.refusal([program, ...spec.args])
+  if (refused != null) {
+    return { record: null, error: refused }
+  }
+  const project = serviceContracts.projectOfService(spec)
+  const loaded = reconcileRecordStrict(project, spec.name)
+  if (!loaded.ok) {
+    return { record: null, error: loaded.error, modelError: loaded.modelError }
+  }
+  const existing = loaded.record
+  if (existing != null && (existing.state == "starting" || existing.state == "ready" || existing.state == "running" || existing.state == "stopping")) {
+    const issue = resultText.format(serviceResultWords.BUSY, [["name", spec.name], ["state", existing.state], ["pid", existing.pid == null ? "undefined" : `${existing.pid}`]])
+    return { record: null, error: issue.today, modelError: issue.text }
+  }
+  const dir = servicesDir(project)
+  tools.parents(dir)
+  const logFile = logPath(project, spec.name)
+  let logStartByte = 0
+  try {
+    logStartByte = files.stat(logFile).size
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  try {
+    files.append(logFile, "")
+  } catch (e: files.NotFound | files.Denied) {
+    const issue = resultText.format(serviceResultWords.OPEN, [["file", logFile]])
+    return { record: null, error: issue.today, modelError: issue.text }
+  }
+  const key = childKey(project, spec.name)
+  let pid = 0
+  if (spec.lifecycle == "project") {
+    try {
+      let inputFile = ""
+      if (spec.pty == true) {
+        inputFile = inputPath(project, spec.name)
+        files.write(inputFile, "")
+        try {
+          files.remove(exitPath(project, spec.name))
+        } catch (e: files.NotFound | files.Denied) {
+        }
+      }
+      const argv = inputFile == "" ? [program, ...spec.args] : ptyHost.hostArgv({ ...spec, command: program }, logFile, inputFile, exitPath(project, spec.name))
+      pid = shell.detach(argv, { cwd: spec.cwd, append: logFile, env: serviceEnv(spec) })
+    } catch (e: shell.NotStarted | files.NotFound | files.Denied) {
+      const issue = serviceResultWords.NO_PID
+      return { record: null, error: issue.today, modelError: issue.text }
+    }
+  } else {
+    enrol(key, sessionId, owner ?? "", false)
+    launch(key, spec, logFile)
+    while (pid == 0) {
+      const c = child(key)
+      if (c == null || c.failed) {
+        forget(key)
+        const issue = serviceResultWords.NO_PID
+      return { record: null, error: issue.today, modelError: issue.text }
+      }
+      pid = c.pid
+      if (pid == 0) {
+        clock.sleep(2)
+      }
+    }
+  }
+  const startedAt = clock.now()
+  const record: serviceContracts.ServiceRecord = {
+    schema: 1,
+    spec,
+    state: "starting",
+    pid,
+    startToken: getProcessStartToken(pid, null),
+    startedAt,
+    stoppedAt: null,
+    lastExitCode: null,
+    explicitStop: false,
+    restartCount: existing?.restartCount ?? 0,
+    readiness: [],
+    logFile,
+    ownerSessionId: sessionId,
+    logStartByte,
+    updatedAt: clock.now()
+  }
+  writeRecord(project, record)
+  if (owner != null && spec.lifecycle == "session") {
+    own(key, { cwd: project, name: spec.name, owner })
+  }
+  if (spec.lifecycle != "project") {
+    stamped(key, startedAt)
+    settleExit(project, spec, sessionId, owner, key, startedAt)
+  }
+  return { record, error: "" }
+}
+
+door function settleExit(project: string, spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null, key: string, startedAt: int): int uses files, shell, clock, random {
+  return jobs.kept(spawn exitWatch(project, spec, sessionId, owner, key, startedAt))
+}
+
+function exitWatch(project: string, spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null, key: string, startedAt: int): int uses files, shell, clock, random {
+  let code = -1
+  let exited = false
+  while (!exited) {
+    const c = child(key)
+    if (c == null || c.startedAt != startedAt) {
+      return 0
+    }
+    if (c.exited) {
+      code = c.code
+      exited = true
+    } else {
+      clock.sleep(OUTPUT_POLL_MS)
+    }
+  }
+  forget(key)
+  const current = readRecord(project, spec.name)
+  if (current == null || current.startedAt != startedAt) {
+    return 0
+  }
+  const explicit = current.explicitStop
+  const exited: serviceContracts.ServiceRecord = { ...current, state: explicit ? "stopped" : code == 0 ? "stopped" : "failed", pid: null, startToken: null, stoppedAt: clock.now(), lastExitCode: code, updatedAt: clock.now() }
+  writeRecord(project, exited)
+  if (!explicit && exited.state == "failed" && spec.restart == "on-failure" && exited.restartCount < MAX_AUTO_RESTARTS) {
+    pendingRestart(key, true)
+    let backoff = RESTART_BACKOFF_BASE_MS
+    for (let i = 0; i < exited.restartCount; i += 1) {
+      backoff *= 2
+    }
+    clock.sleep(min(backoff, RESTART_BACKOFF_MAX_MS))
+    if (!pendingRestart(key, false)) {
+      return 0
+    }
+    const latest = readRecord(project, spec.name)
+    if (latest == null || latest.explicitStop) {
+      return 0
+    }
+    const restarted = startService(spec, sessionId, owner).record
+    if (restarted != null) {
+      writeRecord(project, { ...restarted, restartCount: exited.restartCount + 1, updatedAt: clock.now() })
+    }
+  }
+  return 0
+}
+
+function strikeRefusalNote(name: string, pid: int, verdict: string): string {
+  return verdict == "refuse-reused" ? `service '${name}' was not force-stopped: pid ${pid} now belongs to a DIFFERENT process (the pid was reused) — the record is cleared and nothing was killed` : `service '${name}' was not force-stopped: pid ${pid} could not be confirmed as this service (no start-time identity to check it against) — the record is cleared and nothing was killed; check the process yourself if it is still running`
+}
+
+function decideServiceStrike(pid: int | null, startToken: string | null, currentToken: string | null, ownedHandle: bool): string {
+  if (pid == null || pid <= 0) {
+    return "no-process"
+  }
+  if (ownedHandle) {
+    return "strike"
+  }
+  if (currentToken == "") {
+    return "no-process"
+  }
+  if (startToken == null || currentToken == null) {
+    return "refuse-unverified"
+  }
+  return currentToken == startToken ? "strike" : "refuse-reused"
+}
+
+function signalPid(pid: int, signal: string) uses shell {
+  shell.signal(pid, signal)
+}
+
+function endProcessTree(cwd: string, name: string, pid: int) uses shell {
+  const key = childKey(cwd, name)
+  if (ownedLiveChild(cwd, name, pid)) {
+    orderStop(key)
+    return
+  }
+  signalPid(pid, "KILL")
+}
+
+function cleared(cwd: string, marked: serviceContracts.ServiceRecord, note: string): Stopped uses files, shell, clock, random {
+  const stopped: serviceContracts.ServiceRecord = { ...marked, state: "stopped", pid: null, startToken: null, stoppedAt: marked.stoppedAt ?? clock.now(), updatedAt: clock.now(), stopNote: note == "" ? marked.stopNote : note }
+  writeRecord(cwd, stopped)
+  return { record: stopped, note, error: "" }
+}
+
+function pollDead(pid: int, startToken: string | null, limitMs: int) uses shell, clock {
+  const until = clock.awake() + limitMs
+  while (processAlive(pid, startToken) && clock.awake() < until) {
+    clock.sleep(100)
+  }
+}
+
+function stopService(cwd: string, name: string): Stopped uses files, shell, clock, random {
+  const loaded = reconcileRecordStrict(cwd, name)
+  if (!loaded.ok) {
+    return { record: null, note: "", error: loaded.error, modelError: loaded.modelError }
+  }
+  const record = loaded.record
+  if (record == null) {
+    const issue = resultText.format(serviceResultWords.MISSING, [["name", name]])
+    return { record: null, note: "", error: issue.today, modelError: issue.text }
+  }
+  pendingRestart(childKey(cwd, name), false)
+  const marked: serviceContracts.ServiceRecord = { ...record, explicitStop: true, state: record.pid != null ? "stopping" : "stopped", updatedAt: clock.now() }
+  writeRecord(cwd, marked)
+  const pid = record.pid ?? 0
+  if (pid <= 0 || !processAlive(pid, record.startToken)) {
+    return cleared(cwd, marked, "")
+  }
+  const owned = ownedLiveChild(cwd, name, pid)
+  let live: string | null = null
+  if (!owned) {
+    live = getProcessStartToken(pid, record.startToken)
+  }
+  const verdict = decideServiceStrike(pid, record.startToken, live, owned)
+  if (verdict == "no-process") {
+    return cleared(cwd, marked, "")
+  }
+  if (verdict != "strike") {
+    return cleared(cwd, marked, strikeRefusalNote(name, pid, verdict))
+  }
+  if (files.system() == "windows") {
+    endProcessTree(cwd, name, pid)
+  } else {
+    signalPid(pid, "TERM")
+  }
+  pollDead(pid, record.startToken, 5000)
+  if (processAlive(pid, record.startToken)) {
+    const stillOwned = ownedLiveChild(cwd, name, pid)
+    let current: string | null = null
+    if (!stillOwned) {
+      current = getProcessStartToken(pid, record.startToken)
+    }
+    const stillOurs = decideServiceStrike(pid, record.startToken, current, stillOwned)
+    if (stillOurs == "strike") {
+      endProcessTree(cwd, name, pid)
+      pollDead(pid, record.startToken, 2000)
+    } else if (stillOurs != "no-process") {
+      return cleared(cwd, marked, strikeRefusalNote(name, pid, stillOurs))
+    }
+  }
+  const final = reconcileRecord(cwd, name) ?? marked
+  if (final.state != "stopped") {
+    const stopped: serviceContracts.ServiceRecord = { ...final, state: "stopped", pid: null, startToken: null, stoppedAt: clock.now(), updatedAt: clock.now() }
+    writeRecord(cwd, stopped)
+    return { record: stopped, note: "", error: "" }
+  }
+  return { record: final, note: "", error: "" }
+}
+
+function restartService(cwd: string, name: string, sessionId: string, owner: string | null): Started uses files, shell, clock, random {
+  const loaded = readRecordStrict(cwd, name)
+  if (!loaded.ok) {
+    return { record: null, error: loaded.error, modelError: loaded.modelError }
+  }
+  const record = loaded.record
+  if (record == null) {
+    const issue = resultText.format(serviceResultWords.START_FIRST, [["name", name]])
+    return { record: null, error: issue.today, modelError: issue.text }
+  }
+  let held = owner
+  const kept = keeper(childKey(cwd, name))
+  if (kept != null) {
+    held = kept
+  }
+  const stopped = stopService(cwd, name)
+  if (stopped.error != "") {
+    return { record: null, error: stopped.error, modelError: stopped.modelError }
+  }
+  if (stopped.note != "") {
+    const issue = resultText.format(serviceResultWords.RESTART_FAIL, [["note", stopped.note]])
+    return { record: null, error: issue.today, modelError: issue.text }
+  }
+  const started = startService(record.spec, sessionId, held)
+  const fresh = started.record
+  if (fresh == null) {
+    return started
+  }
+  const bumped: serviceContracts.ServiceRecord = { ...fresh, restartCount: record.restartCount + 1, updatedAt: clock.now() }
+  writeRecord(cwd, bumped)
+  return { record: bumped, error: "" }
+}
+
+function stopServicesOf(owner: string) uses files, shell, clock, random {
+  for (const row of ownedBy(owner)) {
+    stopService(row.cwd, row.name)
+    disown(childKey(row.cwd, row.name))
+  }
+}
+
+function sendInput(cwd: string, name: string, text: string, sessionId: string, mode: serviceContracts.ServiceInputMode): Sent uses files, shell, clock, random {
+  const loaded = reconcileRecordStrict(cwd, name)
+  if (!loaded.ok) {
+    return { ok: false, pty: false, error: loaded.error, modelError: loaded.modelError }
+  }
+  const record = loaded.record
+  if (record == null) {
+    const issue = resultText.format(serviceResultWords.MISSING, [["name", name]])
+    return { ok: false, pty: false, error: issue.today, modelError: issue.text }
+  }
+  if (record.pid == null) {
+    const issue = resultText.format(serviceResultWords.NO_DEST, [["name", name], ["state", record.state]])
+    return { ok: false, pty: false, error: issue.today, modelError: issue.text }
+  }
+  const pty = record.spec.pty == true
+  const ownerSession = record.ownerSessionId
+  const elsewhere = ownerSession != null && ownerSession != "" && ownerSession != sessionId
+  if (pty && record.spec.lifecycle == "project" && !elsewhere) {
+    try {
+      files.append(inputPath(cwd, name), ptyHost.encodePtyFrame(mode == "eof" ? { t: "eof" } : { t: mode, text }))
+    } catch (e: files.NotFound | files.Denied) {
+      const issue = resultText.format(serviceResultWords.NO_STDIN, [["name", name]])
+      return { ok: false, pty: false, error: issue.today, modelError: issue.text }
+    }
+    return { ok: true, pty, error: "" }
+  }
+  if (!queue(childKey(cwd, name), { mode, text })) {
+    const issue = resultText.format(serviceResultWords.NO_STDIN, [["name", name]])
+    return { ok: false, pty: false, error: issue.today, modelError: issue.text }
+  }
+  return { ok: true, pty, error: "" }
+}
+
+function logEnd(cwd: string, name: string): int uses files, shell {
+  const record = readRecord(cwd, name)
+  if (record == null) {
+    return 0
+  }
+  try {
+    return files.stat(record.logFile).size
+  } catch (e: files.NotFound | files.Denied) {
+    return 0
+  }
+}
+
+function awaitOutput(cwd: string, name: string, cursor: int, timeoutMs: int): Output uses files, shell, clock, random {
+  const deadline = clock.awake() + timeoutMs
+  let grown: clock.Awake | null = null
+  let seen = cursor
+  let lastRecord: serviceContracts.ServiceRecord | null = null
+  while (true) {
+    const record = reconcileRecord(cwd, name)
+    lastRecord = record
+    const size = logEnd(cwd, name)
+    if (size > seen) {
+      seen = size
+      grown = clock.awake()
+    }
+    if (record == null || record.pid == null) {
+      return { record, grew: seen > cursor }
+    }
+    if (grown != null && clock.awake() - grown >= OUTPUT_QUIET_MS) {
+      return { record, grew: true }
+    }
+    const left = deadline - clock.awake()
+    if (left <= 0) {
+      return { record: lastRecord, grew: seen > cursor }
+    }
+    clock.sleep(min(OUTPUT_POLL_MS, left))
+  }
+  return { record: lastRecord, grew: seen > cursor }
+}
+
+function readLogs(cwd: string, name: string, opts: LogOptions): Logs uses files, shell {
+  const loaded = readRecordStrict(cwd, name)
+  if (!loaded.ok) {
+    return { lines: [], nextCursor: 0, eof: false, totalBytes: 0, error: loaded.error, modelError: loaded.modelError }
+  }
+  const record = loaded.record
+  if (record == null) {
+    const issue = resultText.format(serviceResultWords.MISSING, [["name", name]])
+    return { lines: [], nextCursor: 0, eof: false, totalBytes: 0, error: issue.today, modelError: issue.text }
+  }
+  let size = 0
+  try {
+    size = files.stat(record.logFile).size
+  } catch (e: files.NotFound) {
+    return { lines: [], nextCursor: 0, eof: true, totalBytes: 0, error: "" }
+  } catch (e: files.Denied) {
+    return { lines: [], nextCursor: 0, eof: false, totalBytes: 0, error: `EACCES: permission denied, stat '${record.logFile}'` }
+  }
+  const limit = min(opts.limitLines ?? 100, 1000)
+  let start = opts.cursor ?? 0
+  if (opts.tail == true && opts.cursor == null) {
+    start = max(0, size - 64 * 1024)
+  }
+  if (start >= size) {
+    return { lines: [], nextCursor: size, eof: true, totalBytes: size, error: "" }
+  }
+  let text = ""
+  try {
+    text = files.part(record.logFile, start, min(size - 1, start + 512 * 1024) - start + 1)
+  } catch (e: files.NotFound | files.Denied) {
+    const issue = resultText.format(serviceResultWords.READ, [["file", record.logFile]])
+    return { lines: [], nextCursor: 0, eof: false, totalBytes: 0, error: issue.today, modelError: issue.text }
+  }
+  let lines = text.split("\n")
+  const atEof = start + text.length >= size
+  if (!atEof && lines.length > 1) {
+    lines.pop()
+  }
+  const filter = opts.filterRegex ?? ""
+  if (filter != "") {
+    try {
+      const re = regex.compile(filter, "")
+      lines = lines.filter(l => regex.test(re, l))
+    } catch (e: regexparse.BadPattern | regexprog.TooBig) {
+      const issue = resultText.format(serviceResultWords.FILTER, [["filter", filter]])
+      return { lines: [], nextCursor: 0, eof: false, totalBytes: 0, error: issue.today, modelError: issue.text }
+    }
+  }
+  const shown = opts.tail == true ? lines.slice(max(0, lines.length - limit)) : lines.slice(0, limit)
+  return { lines: shown.filter(l => l.length > 0), nextCursor: start + text.length, eof: atEof, totalBytes: size, error: "" }
+}

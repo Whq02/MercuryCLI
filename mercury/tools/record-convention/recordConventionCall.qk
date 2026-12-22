@@ -1,0 +1,51 @@
+function pathOf(result: projectInstructionWriter.CaptureResult): string {
+  match (result) {
+    { action: "recorded", path } => return path
+    { action: "updated", path } => return path
+    { action: "already-recorded", path } => return path
+    { action: "replace-miss", path } => return path
+    { action: "invalid" } => return ""
+  }
+}
+
+function planOf(given: json.Value, seat: string): projectInstructionWriter.CapturePlan uses files, shell {
+  const replaces = wirecore.at(given, "replaces")
+  return projectInstructionWriter.planProjectInstruction(filesCwd.getCwd(seat), wirecore.text(given, "rule"), replaces != null && replaces.kind == "string" ? replaces.string : null)
+}
+
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell {
+  const plan = planOf(given, seat)
+  return plan.write ? [writtenFiles.file(plan.path)] : []
+}
+
+function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const rule = tools.field(given.map, "rule")
+  const startedAt = clock.now()
+  const unanswered = given.map.get(RecordConventionTool.UNANSWERED_ASK)
+  if (unanswered != null && unanswered.kind == "string") {
+    const intended = projectInstructionWriter.resolveCaptureTargetPath(filesCwd.getCwd(use.seat))
+    const note = prompts.conventionNotRecorded(rule, intended)
+    let said: Map<string, json.Value> = new Map()
+    said.set("action", "not-recorded")
+    said.set("detail", note)
+    return { kind: "result", id: use.id, text: note, failed: false, toolUseResult: { kind: "map", map: said }, effect: { outcome: "no-change", operation: "file.convention", changedPaths: [], evidence: note, startedAt, completedAt: clock.now() } }
+  }
+  const plan = planOf(given, use.seat)
+  const cleared = toolHooks.clearance(use, plan.write ? [writtenFiles.file(plan.path)] : [])
+  const result = projectInstructionWriter.captureProjectInstruction(plan, cleared) catch (e: NotFound | Denied) {
+    fail tools.Refused { why: prompts.cannotWrite(e.path) }
+  }
+  const detail = projectInstructionWriter.describeCaptureResult(result)
+  let out: Map<string, json.Value> = new Map()
+  out.set("action", jsonvalue.text(result.action))
+  const path = pathOf(result)
+  if (path != "") {
+    out.set("path", jsonvalue.text(path))
+  }
+  out.set("detail", jsonvalue.text(detail))
+  const wrote = result.action == "recorded" || result.action == "updated"
+  return { kind: "result", id: use.id, text: detail, failed: false, toolUseResult: { kind: "map", map: out }, effect: { outcome: wrote ? "succeeded" : "no-change", operation: "file.convention", changedPaths: wrote && path != "" ? [path] : [], evidence: detail, startedAt, completedAt: clock.now() } }
+}

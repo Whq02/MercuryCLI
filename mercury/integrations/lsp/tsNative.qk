@@ -1,0 +1,308 @@
+const ANSWER_DEADLINE_MS = 30000
+
+type Session = { channel: rpcChild.Channel, id: int, confined: bool, retained: bool, recent: Source | null }
+type Node = { index: int, kind: string, field: string, pos: int, start: int, end: int, parent: int, children: int[], flags: int, after: int }
+type Source = { path: string, text: string, lines: int[], nodes: Node[] }
+type Slot = { node: int, list: bool, field: string, remaining: int }
+
+function open(cwd: string): Session uses files, shell, network, clock fails lspServerManager.LspError {
+  const command = optionalAdapters.ensureCarried("typescript") catch (e: optionalAdapters.AdapterInstall) {
+    fail lspServerManager.failure(e.message)
+  }
+  const confined = toolExecution.confined()
+  let s: Session = { channel: rpcChild.closed("length"), id: 0, confined, retained: false, recent: null }
+  try {
+    s.channel.child = shell.start([command, "--api", "-async"], { cwd, env: subprocessEnv.languageServerEnv("window"), confine: confined })
+    s.channel.ended = false
+    request(s, "initialize", "null")
+  } catch (e: shell.NotStarted) {
+    fail lspServerManager.failure(prompts.lspSpawnFailed(command, `failed (${e.code})`))
+  } catch (e: lspServerManager.LspError) {
+    rpcChild.close(s.channel)
+    fail e
+  }
+  return s
+}
+
+function stop(mut w: lspServerManager.World) uses shell, network {
+  let s = w.compiler
+  w.compiler = null
+  if (s == null) {
+    return
+  }
+  rpcChild.close(s.channel)
+}
+
+function take(mut w: lspServerManager.World): Session uses files, shell, network, clock fails lspServerManager.LspError {
+  const held = w.compiler
+  if (held != null) {
+    let live = held
+    if (rpcChild.alive(live.channel) && live.confined == toolExecution.confined()) {
+      w.compiler = null
+      return live
+    }
+  }
+  stop(w)
+  let s = open(w.cwd)
+  s.retained = true
+  return s
+}
+
+function forFile(mut w: lspServerManager.World, path: string, text: string): Source uses files, shell, network, clock fails lspServerManager.LspError {
+  let s = take(w)
+  const source = parse(s, path, text) catch (e: lspServerManager.LspError) {
+    rpcChild.close(s.channel)
+    fail e
+  }
+  s.recent = source
+  w.compiler = s
+  return source
+}
+
+function request(mut s: Session, method: string, params: string): json.Value uses shell, network, clock fails lspServerManager.LspError {
+  s.id += 1
+  const body = `{"jsonrpc":"2.0","id":${s.id},"method":${json.stringify(method)},"params":${params}}`
+  if (rpcChild.send(s.channel, body)) {
+    const deadline = clock.awake() + ANSWER_DEADLINE_MS
+    while (!s.channel.ended) {
+      const read = rpcChild.pump(s.channel, 1000, deadline) catch (e: rpcChild.Overdue) {
+        rpcChild.close(s.channel)
+        fail lspServerInstance.timedOut(method, builtinServers.MERCURY_TS_SERVER_NAME, ANSWER_DEADLINE_MS)
+      }
+      for (const frame of read.frames) {
+        const reply = json.parse(frame) catch {
+          fail lspServerManager.failure("invalid TypeScript API response")
+        }
+        if (wirecore.number(reply, "id") != s.id) continue
+        const error = wirecore.at(reply, "error")
+        if (error != null) fail lspServerManager.failure(wirecore.text(error, "message"))
+        return wirecore.at(reply, "result")
+      }
+    }
+  }
+  fail lspServerManager.failure(s.channel.errors != "" ? s.channel.errors : `TypeScript API stopped during ${method}`)
+}
+
+function parse(mut s: Session, path: string, text: string): Source uses shell, network, clock fails lspServerManager.LspError {
+  const prior = s.recent
+  if (prior != null && prior.path == path && prior.text == text) return prior
+  const reply = request(s, "createSourceFile", `{"fileName":${json.stringify(path)},"sourceText":${json.stringify(text)},"options":{}}`)
+  const bytes = sourceData(reply)
+  if (s.retained) release(s, bytes)
+  return decode(path, text, bytes)
+}
+
+function release(mut s: Session, bytes: int[]) uses shell, network, clock fails lspServerManager.LspError {
+  const lease = word(bytes, 52) | word(bytes, 56) << 32
+  if (lease > 0) request(s, "releaseSourceFile", `{"lease":${lease}}`)
+}
+
+function sourceData(reply: json.Value): int[] fails lspServerManager.LspError {
+  const bytes = wirebase64.decode(wirecore.text(reply, "data"))
+  if (bytes == null || bytes.length < 64 || bytes[3] != tsProtocol.VERSION) {
+    fail lspServerManager.failure("unexpected TypeScript source file encoding")
+  }
+  return bytes
+}
+
+function read(path: string, text: string): Source uses files, shell, network, clock fails lspServerManager.LspError {
+  let session = open(paths.dirname(filesPath.style(), path))
+  const source = parse(session, path, text) catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    fail e
+  }
+  rpcChild.close(session.channel)
+  return source
+}
+
+function word(data: int[], at: int): int {
+  return data[at] | data[at + 1] << 8 | data[at + 2] << 16 | data[at + 3] << 24
+}
+
+function skip(text: string, from: int, to: int): int {
+  let at = from
+  while (at < to) {
+    const c = text.charCodeAt(at)
+    if (c == 32 || c >= 9 && c <= 13) {
+      at += 1
+    } else if (text.startsWith("//", at) || at == 0 && text.startsWith("#!")) {
+      while (at < to && text[at] != "\n" && text[at] != "\r") at += 1
+    } else if (text.startsWith("/*", at)) {
+      const end = text.indexOf("*/", at + 2)
+      if (end < 0 || end + 2 > to) return to
+      at = end + 2
+    } else if (text.startsWith("\u{feff}", at) || text.startsWith("\u{2028}", at) || text.startsWith("\u{2029}", at)) {
+      at += 3
+    } else if (text.startsWith("\u{a0}", at)) {
+      at += 2
+    } else {
+      break
+    }
+  }
+  return at
+}
+
+function offsets(text: string): int[] {
+  let out: int[] = []
+  let i = 0
+  while (i < text.length && text.charCodeAt(i) < 128) i += 1
+  if (i == text.length) return out
+  for (let j = 0; j < i; j += 1) out.push(j)
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    out.push(i)
+    if (c >= 240) out.push(i)
+    i += c < 128 ? 1 : c >= 240 ? 4 : c >= 224 ? 3 : 2
+  }
+  out.push(text.length)
+  return out
+}
+
+function decode(path: string, text: string, data: int[]): Source fails lspServerManager.LspError {
+  const base = word(data, 40)
+  const count = (data.length - base) / tsProtocol.STRIDE
+  if (count < 2 || base < 64 || (data.length - base) % tsProtocol.STRIDE != 0) {
+    fail lspServerManager.failure("incomplete TypeScript source file")
+  }
+  const bytes = offsets(text)
+  const units = bytes.length > 0 ? bytes.length - 1 : text.length
+  let slots: Slot[] = [{ node: 0, list: false, field: "", remaining: 0 }]
+  let nodes: Node[] = [{ index: 0, kind: "", field: "", pos: 0, start: 0, end: 0, parent: 0, children: [], flags: 0, after: 0 }]
+  for (let i = 1; i < count; i += 1) {
+    const at = base + tsProtocol.STRIDE * i
+    const raw = word(data, at)
+    const up = word(data, at + 16)
+    if (up >= i || raw != tsProtocol.LIST && raw >= tsProtocol.KINDS.length) {
+      fail lspServerManager.failure("invalid TypeScript syntax node")
+    }
+    const parent = slots[up].node
+    let field = slots[up].field
+    if (!slots[up].list && parent != 0) {
+      const mask = slots[up].remaining
+      const fields = tsProtocol.FIELDS.get(nodes[parent].kind)
+      if (fields != null) {
+        for (let k = 0; k < fields.length; k += 1) {
+          if ((mask & (1 << k)) != 0) {
+            field = fields[k]
+            break
+          }
+        }
+      }
+      slots[up].remaining = mask & (mask - 1)
+    }
+    if (raw == tsProtocol.LIST) {
+      slots.push({ node: parent, field, list: true, remaining: 0 })
+      continue
+    }
+    const value = word(data, at + 20)
+    const index = nodes.length
+    slots.push({ node: index, list: false, field: "", remaining: value >= 0x40000000 ? 255 : value & 255 })
+    const first = math.min(units, word(data, at + 4))
+    const last = math.max(first, math.min(units, word(data, at + 8)))
+    const pos = bytes.length == 0 ? first : bytes[first]
+    const end = bytes.length == 0 ? last : bytes[last]
+    const kind = tsProtocol.KINDS[raw]
+    const start = kind == "JsxText" ? pos : skip(text, pos, end)
+    nodes.push({ index: i, kind, field, pos, start, end, parent, children: [], flags: word(data, at + 24), after: index + 1 })
+    nodes[parent].children.push(index)
+  }
+  for (let i = nodes.length - 1; i > 0; i -= 1) {
+    const parent = nodes[i].parent
+    if (nodes[parent].after < nodes[i].after) nodes[parent].after = nodes[i].after
+  }
+  return { path, text, lines: workspaceEditApply.lineStartsOf(text), nodes }
+}
+
+function child(t: Source, i: int, field: string): int {
+  if (i != 0) {
+    for (const c of t.nodes[i].children) {
+      if (t.nodes[c].field == field) return c
+    }
+  }
+  return 0
+}
+
+function code(t: Source, i: int): string {
+  return t.text.slice(t.nodes[i].start, t.nodes[i].end)
+}
+
+function name(t: Source, i: int): string {
+  return code(t, child(t, i, "name"))
+}
+
+function ancestor(t: Source, i: int, kind: string): int {
+  let from = i
+  while (from != 0 && t.nodes[from].kind != kind) from = t.nodes[from].parent
+  return from
+}
+
+function covering(t: Source, from: int, to: int): int {
+  let i = 1
+  while (true) {
+    let next = 0
+    for (const c of t.nodes[i].children) {
+      if (t.nodes[c].start <= from && t.nodes[c].end >= to && (from < t.nodes[c].end || to > from)) {
+        next = c
+        break
+      }
+    }
+    if (next == 0) return i
+    i = next
+  }
+  return 0
+}
+
+function position(t: Source, at: int): workspaceEditApply.Position {
+  let low = 0
+  let high = t.lines.length
+  while (high - low > 1) {
+    const mid = (low + high) / 2
+    if (t.lines[mid] <= at) low = mid
+    else high = mid
+  }
+  return { line: low, character: workspaceEditApply.bytesToUnits(t.text, t.lines[low], at) }
+}
+
+function displayKind(kind: string): string {
+  return match (kind) {
+    "VariableStatement" => "FirstStatement",
+    "NoSubstitutionTemplateLiteral" => "FirstTemplateToken",
+    "TypePredicate" => "FirstTypeNode",
+    "ImportType" => "LastTypeNode",
+    "NumericLiteral" => "FirstLiteralToken",
+    "EndOfFile" => "EndOfFileToken",
+    "QualifiedName" => "FirstNode",
+    "DebuggerStatement" => "LastStatement",
+    _ => kind
+  }
+}
+
+function contextualType(mut w: lspServerManager.World, t: Source, i: int): string uses files, shell, network, clock fails lspServerManager.LspError {
+  let session = take(w)
+  const text = contextIn(session, t, i) catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    fail e
+  }
+  w.compiler = session
+  return text
+}
+
+function contextIn(mut s: Session, t: Source, i: int): string uses shell, network, clock fails lspServerManager.LspError {
+  const path = json.stringify(t.path)
+  const snapshot = wirecore.number(request(s, "createSnapshot", `{"openFiles":[${path}]}`), "snapshot")
+  const info = request(s, "getDefaultProjectForFile", `{"snapshot":${snapshot},"file":${path}}`)
+  const project = wirecore.number(info, "handle")
+  const key = `"snapshot":${snapshot},"project":${project}`
+  const binary = sourceData(request(s, "getSourceFile", `{${key},"file":${path}}`))
+  const start = word(binary, 28)
+  const end = start + word(binary, word(binary, 24) + 4)
+  if (end > binary.length || start > end || String.fromCharCode(...binary.slice(start, end)) != t.text) {
+    fail lspServerManager.failure(prompts.lspChangedWhilePlanning(t.path, "TypeScript"))
+  }
+  const id = word(binary, 44) | word(binary, 48) << 32
+  const location = `"location":"${t.nodes[i].index}.#${id}"`
+  const context = request(s, "getContextualType", `{${key},${location}}`)
+  const display: json.Value = context == null ? null : request(s, "typeToString", `{${key},${location},"type":${wirecore.number(context, "id")},"flags":1}`)
+  request(s, "release", `{"snapshot":${snapshot}}`)
+  return display != null && display.kind == "string" ? display : ""
+}

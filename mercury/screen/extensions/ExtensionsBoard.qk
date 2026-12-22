@@ -1,0 +1,452 @@
+const ORDER = "extensions:"
+
+type Route = { kind: "board", section: "installed" | "sources" } | { kind: "open", name: string } | { kind: "add", raw: string } | { kind: "install", target: string }
+
+type Facts = { entries: extensionRoster.RosterEntry[], health: Map<string, extensionHealth.Health>, problems: string[], sources: extensionSources.SourceRow[], pending: bool, blocked: Map<string, string>, subtitle: string, now: int, chatOff: string[], chatOn: string[] }
+
+type State = {
+  facts: Facts,
+  kb: extensionBindings.ExtensionsBindings,
+  view: extensionBoardShapes.View,
+  activeSection: "installed" | "sources",
+  slot: extensionBoardShapes.Slot | null,
+  note: string | null,
+  filterText: string,
+  busy: bool,
+  panes: NavigablePanes.State,
+  seed: extensionBoardShapes.BoardSeed | null,
+  sourcePanes: NavigablePanes.State,
+  sourceSeeded: bool,
+  ext: ExtensionView.Facts | null,
+  card: ApprovalCardView.Built | null,
+  scroll: int
+}
+
+type Pressed = { state: State | null, act: "none" | "order", text: string }
+
+function blankPanes(): NavigablePanes.State {
+  return { nav: useNavigablePanes.useNavigablePanes(0, 0), selKey: null, top: 0, landedAt: 0 }
+}
+
+function opened(section: "installed" | "sources", facts: Facts, kb: extensionBindings.ExtensionsBindings, busy: bool): State {
+  const seed: extensionBoardShapes.BoardSeed = { section, row: null }
+  let note: string | null = null
+  if (kb.declined.length == 1) {
+    note = kb.declined[0]
+  } else if (kb.declined.length > 1) {
+    note = `${kb.declined[0]} (+${kb.declined.length - 1} more \u{2014} /keys lists the table)`
+  }
+  return { facts, kb, view: { kind: "board", seed }, activeSection: section, slot: null, note, filterText: "", busy, panes: blankPanes(), seed, sourcePanes: blankPanes(), sourceSeeded: false, ext: null, card: null, scroll: 0 }
+}
+
+function entryOf(s: State, id: string): extensionRoster.RosterEntry | null {
+  for (const e of s.facts.entries) {
+    if (e.id == id) {
+      return e
+    }
+  }
+  return null
+}
+
+function healthOf(s: State, id: string): extensionHealth.Health | null {
+  return s.facts.health.get(id)
+}
+
+function toBoard(s: State, seed: extensionBoardShapes.BoardSeed): State {
+  return { ...s, activeSection: seed.section ?? "installed", view: { kind: "board", seed }, seed, ext: null, card: null, scroll: 0 }
+}
+
+function noted(s: State, note: string | null): State {
+  return { ...s, note }
+}
+
+function reloadArmed(s: State): bool {
+  return s.facts.pending || s.facts.entries.some(e => e.pending != null)
+}
+
+function extRowsOf(s: State): extensionBoardShapes.BoardRow[] {
+  const filter = s.filterText.trim().toLowerCase()
+  let rows: extensionBoardShapes.BoardRow[] = []
+  for (const entry of s.facts.entries) {
+    const health = healthOf(s, entry.id)
+    if (filter == "" || `${entry.name} ${entry.label} ${extensionRowWords.noteWords(entry, health)}`.toLowerCase().includes(filter)) {
+      rows.push({ kind: "ext", entry, health })
+    }
+  }
+  return rows
+}
+
+function srcRowsOf(s: State): extensionBoardShapes.BoardRow[] {
+  const filter = s.filterText.trim().toLowerCase()
+  let rows: extensionBoardShapes.BoardRow[] = []
+  for (const row of s.facts.sources) {
+    if (filter == "" || `${row.label} ${extensionRecords.textOr(row.record, "kind")} ${extensionRecords.textOr(row.record, "where")}`.toLowerCase().includes(filter)) {
+      rows.push({ kind: "src", row })
+    }
+  }
+  return rows
+}
+
+function slotOf(s: State, cols: int, spareRows: int, t: mercuryTokens.Tokens): navigablePanesViews.ComposerSlot | null {
+  return extensionBoardSlot.composerSlotOf(extensionBoardSlot.slotFace(s.slot, s.note, cols, spareRows, t), s.slot != null)
+}
+
+function problemWords(s: State): string {
+  const problems = s.facts.problems
+  return problems.length > 0 ? `${problems[0]}${itemGap.GAP}` : ""
+}
+
+function rollupOf(s: State, cols: int): string {
+  if (s.activeSection == "sources") {
+    return extensionRowWords.sourcesRollup(s.facts.sources)
+  }
+  let outcomes: Map<string, string> = new Map()
+  for (const [id, health] of s.facts.health) {
+    outcomes.set(id, health.outcome)
+  }
+  const summary = extensionRoster.rosterSummary(s.facts.entries, outcomes, s.facts.sources.length)
+  const whole = extensionRowWords.installedRollup(summary, true)
+  const taken = wrap.width(widgetsComponents.ProductLockup("extensions", s.facts.subtitle, " \u{2014} ", true, useMercuryTokens.tokens())) + wrap.width(problemWords(s))
+  return cols >= 110 || taken + wrap.width(whole) + 2 <= cols - 4 ? whole : extensionRowWords.installedRollup(summary, false)
+}
+
+function footerHintsOf(s: State, anyRows: bool): string {
+  let parts: string[] = []
+  const addChar = s.kb.chars.get("extensions:add-source")
+  const reloadChar = s.kb.chars.get("extensions:reload")
+  const filterChar = s.kb.chars.get("extensions:filter")
+  if (addChar != null) {
+    parts.push(`${extensionBindings.charWord(addChar)} ${s.activeSection == "installed" ? "source" : "add"}`)
+  }
+  if (reloadArmed(s) && reloadChar != null) {
+    parts.push(`${extensionBindings.charWord(reloadChar)} reload`)
+  }
+  if (anyRows && filterChar != null) {
+    parts.push(s.filterText != "" ? `${extensionBindings.charWord(filterChar)} filter (${s.filterText})` : `${extensionBindings.charWord(filterChar)} filter`)
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function boardActionsOf(s: State): extensionRowActions.BoardAction[] {
+  return extensionRowActions.boardRowActions(s.kb.chars, s.facts.blocked)
+}
+
+function sideLines(s: State, r: extensionBoardShapes.BoardRow, width: int, t: mercuryTokens.Tokens): string[] {
+  return r.kind == "ext" ? extensionSidePanes.ExtensionSidePane(r.entry, r.health, width, t) : extensionSidePanes.SourceSidePane(r.row, width, t, s.facts.now)
+}
+
+function boardProps(s: State, cols: int, t: mercuryTokens.Tokens): navigablePanesViews.NavigablePanesProps<extensionBoardShapes.BoardRow> {
+  const extRows = extRowsOf(s)
+  const srcRows = srcRowsOf(s)
+  const filtered = s.filterText.trim() != ""
+  const sections: NavigablePanes.SectionDef<extensionBoardShapes.BoardRow>[] = [
+    { id: "installed", label: "installed", count: extRows.length, rows: extRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no extensions yet\nsources \u{203a} a adds a git URL, a folder or an archive\nin a chat, ask Mercury how to make one" },
+    { id: "sources", label: "sources", count: srcRows.length, rows: srcRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no sources\na adds a git URL, a folder or an archive" }
+  ]
+  const columns = extensionBoardColumns.boardColumns(cols, t, s.facts.blocked, s.facts.now)
+  const headerRight = color.paint(problemWords(s), t.warning) + color.paint(rollupOf(s, cols), t.textMuted)
+  return {
+    view: "extensions",
+    subtitle: s.facts.subtitle,
+    headerLine: [],
+    headerRight,
+    sections,
+    columns: s.activeSection == "installed" ? columns.installedColumns : columns.sourceColumns,
+    rowKey: r => extensionBoardShapes.rowKeyOf(r),
+    renderDetail: (r, width) => sideLines(s, r, width, t),
+    detailTitle: null,
+    sideInfo: (r, width) => sideLines(s, r, width, t),
+    sideInfoLack: (r, width, rows) => r.kind == "ext" ? extensionSidePanes.extensionSidePaneLack(r.entry, r.health, t, width, rows) : extensionSidePanes.sourceSidePaneLack(r.row, t, s.facts.now, width, rows),
+    activates: true,
+    detailActs: false,
+    rowActions: boardActionsOf(s).map(a => a.action),
+    footerHints: footerHintsOf(s, extRows.length > 0 || srcRows.length > 0),
+    detailFooterHints: "",
+    closeHint: "",
+    maxContentWidth: null,
+    composerSlot: slotOf(s, cols, 2, t),
+    borderColor: null
+  }
+}
+
+function sourceLabel(s: State): string {
+  return s.view.kind == "source" ? s.view.label : ""
+}
+
+function sourcePropsOf(s: State, cols: int, t: mercuryTokens.Tokens): navigablePanesViews.NavigablePanesProps<SourceView.EntryRow> {
+  return SourceView.sourceProps(sourceLabel(s), s.facts.entries, s.facts.health, s.facts.sources, s.kb, slotOf(s, cols, 1, t), s.facts.now, t)
+}
+
+function optionsOpened(s: State, entry: extensionRoster.RosterEntry): State {
+  if (entry.root == null || entry.manifest == null) {
+    return noted(s, `${entry.name}: no manifest to read options from`)
+  }
+  const schema = jsonvalue.mapOf(extensionManifest.needsOf(entry.manifest).get("options"))
+  if (schema.size == 0) {
+    return noted(s, `${entry.name} declares no options`)
+  }
+  return { ...s, slot: { kind: "option", id: entry.id, schema, keys: [...schema.keys()], index: 0, text: "" } }
+}
+
+function ordered(s: State, text: string): Pressed {
+  return { state: s, act: "order", text: `${ORDER}${text}` }
+}
+
+function stay(s: State): Pressed {
+  return { state: s, act: "none", text: "" }
+}
+
+function slotPressed(s: State, r: extensionBoardSlot.SlotPressed): Pressed {
+  const next = { ...s, slot: r.slot, filterText: r.filterText }
+  return r.order != "" ? ordered(next, r.order) : stay(next)
+}
+
+function boardKeys(s: State, key: keys.Key): Pressed {
+  if (s.slot != null || s.busy || key.ctrl || key.alt || key.name != "text" || key.text == "") {
+    return stay(s)
+  }
+  const input = key.text
+  if (input == s.kb.chars.get("extensions:add-source")) {
+    return stay({ ...s, note: null, slot: { kind: "add", text: "", busy: null, error: null } })
+  }
+  if (input == s.kb.chars.get("extensions:filter")) {
+    return stay({ ...s, note: null, slot: { kind: "filter", text: s.filterText } })
+  }
+  if (input == s.kb.chars.get("extensions:reload")) {
+    return reloadArmed(s) ? ordered(s, "reload") : stay(noted(s, "nothing to reload \u{2014} the records match the running session"))
+  }
+  const declined = extensionBindings.declinedByDefaultChar(s.kb).get(input)
+  return declined != null ? stay(noted(s, declined)) : stay(s)
+}
+
+function boardStart(s: State, p: navigablePanesViews.NavigablePanesProps<extensionBoardShapes.BoardRow>): NavigablePanes.State {
+  const seed = s.seed
+  return seed != null ? NavigablePanes.seeded(p, seed.section, seed.row) : s.panes
+}
+
+function boardPress(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pressed {
+  const p = boardProps(s, cols, useMercuryTokens.tokens())
+  const start = boardStart(s, p)
+  return boardAnswered(s, p, start, NavigablePanes.press(p, start, key, cols, termRows, now), key)
+}
+
+function boardAnswered(s: State, p: navigablePanesViews.NavigablePanesProps<extensionBoardShapes.BoardRow>, start: NavigablePanes.State, r: NavigablePanes.Pressed<extensionBoardShapes.BoardRow>, key: keys.Key | null): Pressed {
+  const before = NavigablePanes.activeSectionId(p, start)
+  let next: State = { ...s, panes: r.state, seed: null }
+  const after = NavigablePanes.activeSectionId(p, r.state)
+  if (after != before) {
+    next.note = null
+    next.activeSection = after == "sources" ? "sources" : "installed"
+  }
+  const row = r.row
+  switch (r.act) {
+    case "close":
+      return { state: null, act: "none", text: "" }
+    case "activate": {
+      if (row == null) {
+        return stay(next)
+      }
+      next.note = null
+      if (row.kind == "src") {
+        return stay({ ...next, view: { kind: "source", label: row.row.label }, sourcePanes: blankPanes(), sourceSeeded: false })
+      }
+      if (extensionRoster.trustStateOf(row.entry) == "found") {
+        return ordered(next, `card-entry:${row.entry.id}`)
+      }
+      return ordered(next, `ext:${row.entry.id}`)
+    }
+    case "action": {
+      if (row == null) {
+        return stay(next)
+      }
+      const verb = extensionRowActions.verbOf(boardActionsOf(s), r.action, row)
+      if (row.kind == "src") {
+        return verb == "" ? stay(next) : ordered(next, `${verb}:${row.row.label}`)
+      }
+      if (verb == "options") {
+        return stay(optionsOpened(next, row.entry))
+      }
+      if (verb == "card") {
+        return ordered(next, `card-entry:${row.entry.id}`)
+      }
+      if (verb == "uninstall") {
+        return ordered(next, `uninstall-confirm:${row.entry.id}`)
+      }
+      return verb == "" ? stay(next) : ordered(next, `${verb}:${row.entry.id}`)
+    }
+    case "slotInput": {
+      const slot = s.slot
+      return slot == null || key == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotInput(slot, key, s.filterText))
+    }
+    case "slotEscape": {
+      const slot = s.slot
+      return slot == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotEscape(slot, s.filterText))
+    }
+  }
+  return key == null ? stay(next) : boardKeys(next, key)
+}
+
+function sourcePress(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pressed {
+  const p = sourcePropsOf(s, cols, useMercuryTokens.tokens())
+  const start = s.sourceSeeded ? s.sourcePanes : NavigablePanes.seeded(p, null, null)
+  return sourceAnswered(s, NavigablePanes.press(p, start, key, cols, termRows, now), key)
+}
+
+function sourceAnswered(s: State, r: NavigablePanes.Pressed<SourceView.EntryRow>, key: keys.Key | null): Pressed {
+  const label = sourceLabel(s)
+  const next: State = { ...s, sourcePanes: r.state, sourceSeeded: true }
+  const row = r.row
+  switch (r.act) {
+    case "close":
+      return stay(toBoard(next, { section: "sources", row: `src:${label}` }))
+    case "action": {
+      if (row == null) {
+        return stay(next)
+      }
+      const verb = SourceView.verbOf(SourceView.sourceActions(s.kb), r.action, row)
+      const installed = row.installed
+      if (verb == "install") {
+        return ordered(next, `install:${row.name}`)
+      }
+      if (verb == "update" && installed != null) {
+        return ordered(next, `update-source:${installed.id}`)
+      }
+      if (verb == "uninstall" && installed != null) {
+        return ordered(next, `uninstall-confirm:${installed.id}`)
+      }
+      return stay(next)
+    }
+    case "slotInput": {
+      const slot = s.slot
+      return slot == null || key == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotInput(slot, key, s.filterText))
+    }
+    case "slotEscape": {
+      const slot = s.slot
+      return slot == null ? stay(next) : slotPressed(next, extensionBoardSlot.slotEscape(slot, s.filterText))
+    }
+  }
+  return stay(next)
+}
+
+function extPress(s: State, id: string, key: keys.Key, cols: int, termRows: int): Pressed {
+  const entry = entryOf(s, id)
+  const facts = s.ext
+  if (entry == null || facts == null) {
+    return stay(toBoard(s, { section: "installed", row: null }))
+  }
+  const back: extensionBoardShapes.BoardSeed = { section: "installed", row: `ext:${id}` }
+  const inner = max(10, cols - 4)
+  const f = ExtensionView.fitted(ExtensionView.cardOf(entry, healthOf(s, entry.id), facts, s.kb, inner, false, useMercuryTokens.tokens()), inner, termRows)
+  const r = ExtensionView.press(entry, facts, s.kb, key, s.scroll, f.over, f.room)
+  const next: State = { ...s, scroll: min(r.scroll, f.over) }
+  if (r.act == "back") {
+    return stay(toBoard(next, back))
+  }
+  if (r.act != "order") {
+    return stay(next)
+  }
+  switch (r.text) {
+    case "toggle-ext":
+      return ordered(next, `toggle-ext:${id}`)
+    case "ext-update":
+      return ordered(next, `update:${id}`)
+    case "ext-uninstall":
+      return ordered(toBoard(next, back), `uninstall-confirm:${id}`)
+    case "ext-options":
+      return stay(optionsOpened(toBoard(next, back), entry))
+    case "ext-block":
+      return ordered(next, `block-entry:${id}`)
+    case "ext-previous":
+      return ordered(next, `previous:${id}`)
+  }
+  if (r.text.startsWith("kind:")) {
+    return ordered(next, `${r.text}:${id}`)
+  }
+  return stay(next)
+}
+
+function cardPress(s: State, card: extensionBoardShapes.CardSpec, key: keys.Key, cols: int, termRows: int): Pressed {
+  const built = s.card
+  if (built == null) {
+    return stay(toBoard(s, card.back))
+  }
+  const inner = max(10, cols - 4)
+  const f = ExtensionView.fitted(ApprovalCardView.cardOf(card, built, inner, false, useMercuryTokens.tokens()), inner, termRows)
+  const r = ApprovalCardView.press(card, built, key, s.scroll, f.over, f.room)
+  const next: State = { ...s, scroll: min(r.scroll, f.over) }
+  return r.act == "order" ? ordered(next, r.text) : stay(next)
+}
+
+function press(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pressed {
+  switch (s.view.kind) {
+    case "board":
+      return boardPress(s, key, now, cols, termRows)
+    case "source":
+      return sourcePress(s, key, now, cols, termRows)
+    case "ext":
+      return extPress(s, s.view.id, key, cols, termRows)
+    case "card":
+      return cardPress(s, s.view.card, key, cols, termRows)
+  }
+  return stay(s)
+}
+
+function clicked(s: State, verb: string, index: int, now: int, cols: int, termRows: int): Pressed {
+  if (s.view.kind == "board") {
+    const p = boardProps(s, cols, useMercuryTokens.tokens())
+    const start = boardStart(s, p)
+    const r = NavigablePanes.clicked(p, start, verb, index, cols, termRows, now)
+    return boardAnswered(s, p, start, verb == "panesrow" ? { ...r, state: { ...r.state, top: start.top } } : r, null)
+  }
+  if (s.view.kind == "source") {
+    const p = sourcePropsOf(s, cols, useMercuryTokens.tokens())
+    const start = s.sourceSeeded ? s.sourcePanes : NavigablePanes.seeded(p, null, null)
+    const r = NavigablePanes.clicked(p, start, verb, index, cols, termRows, now)
+    return sourceAnswered(s, verb == "panesrow" ? { ...r, state: { ...r.state, top: start.top } } : r, null)
+  }
+  return stay(s)
+}
+
+function ExtensionsBoard(s: State, cols: int, termRows: int, compact: bool, g: LiveGlyphs.Glyphs): string[] {
+  const t = useMercuryTokens.tokens()
+  switch (s.view.kind) {
+    case "source": {
+      const p = sourcePropsOf(s, cols, t)
+      return NavigablePanes.NavigablePanes(p, s.sourceSeeded ? s.sourcePanes : NavigablePanes.seeded(p, null, null), cols, termRows, compact, g)
+    }
+    case "ext": {
+      const entry = entryOf(s, s.view.id)
+      const facts = s.ext
+      if (entry != null && facts != null) {
+        return ExtensionView.ExtensionView(entry, healthOf(s, entry.id), facts, s.kb, s.scroll, cols, termRows, compact)
+      }
+    }
+    case "card": {
+      const built = s.card
+      if (built != null) {
+        return ApprovalCardView.ApprovalCardView(s.view.card, built, s.scroll, cols, termRows, compact)
+      }
+    }
+  }
+  const p = boardProps(s, cols, t)
+  return NavigablePanes.NavigablePanes(p, boardStart(s, p), cols, termRows, compact, g)
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int): panes.Pressed {
+  if (modal.kind != "extensions") {
+    return { modal, act: "none", text: "" }
+  }
+  const boarded = press(modal.extensions, key, facts.now, columns, termRows)
+  const board = boarded.state
+  return { modal: board == null ? null : { kind: "extensions", extensions: board }, act: boarded.act, text: boarded.text }
+}
+
+function paneTapped(modal: panes.Modal, verb: string, index: int, now: int): panes.Pressed {
+  if (modal.kind != "extensions") {
+    return { modal, act: "none", text: "" }
+  }
+  const box = PopupGutter.placedNow()
+  const boarded = clicked(modal.extensions, verb, index, now, box?.width ?? 80, box?.rows ?? 24)
+  const board = boarded.state
+  return { modal: board == null ? null : { kind: "extensions", extensions: board }, act: boarded.act, text: boarded.text }
+}

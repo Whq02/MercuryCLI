@@ -1,0 +1,17 @@
+function answered(method: string, requestId: string): string uses files, shell {
+  if (method == "elicitation/create") {
+    return protocolClient.result(requestId, "{\"action\":\"cancel\"}")
+  }
+  return protocolClient.answerServerRequest(method, requestId)
+}
+
+function urlElicitations(error: json.Value): json.Value[] {
+  let found: json.Value[] = []
+  for (const item of wirecore.list(wirecore.at(error, "data"), "elicitations")) {
+    const fields = ["url", "elicitationId", "message"]
+    if (wirecore.text(item, "mode") == "url" && fields.every(field => wirecore.at(item, field)?.kind == "string")) {
+      found.push(item)
+    }
+  }
+  return found
+}

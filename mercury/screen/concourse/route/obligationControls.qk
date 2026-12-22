@@ -1,0 +1,28 @@
+function answerObligation(obligationId: string, answer: string): contracts.ControlNote uses files, shell, network, clock, random {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  if (row == null || row.status != "open") {
+    return { state: "refused", reason: "this question already settled elsewhere", next: "the rail shows what is still open" }
+  }
+  const receipt = boardControl.executeBoardControl({ verb: "obligation.answer", obligationId, sessionId: row.sessionId, clientMessageId: `obl-answer:${obligationId}`, answer, content: [], by: "operator" })
+  boardControl.noteBoardControl(receipt, null)
+  return rowControls.noteOf(receipt.outcome, receipt.detail)
+}
+
+function withdrawObligation(obligationId: string): contracts.ControlNote uses files, shell, clock, random {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  const subject = row != null ? `'${row.question.slice(0, workspaceEditApply.unitsToBytes(row.question, 0, row.question.length, 40))}'` : "the question"
+  const res = catch obligations.resolveObligation(obligationId, { kind: "withdrawn", by: "operator", scope: "switchboard" }, null)
+  if (!res.ok) {
+    return { state: "failed", reason: "the withdraw failed", next: "w retries" }
+  }
+  return res.value.settled ? { state: "applied", reason: `withdrew ${subject}` } : { state: "refused", reason: `${subject} already settled (${res.value.status})` }
+}
+
+function answerPermission(requestId: string, allow: bool, obligationId: string): contracts.ControlNote uses files, shell, network, clock {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  const reply = controlSocket.daemonControlRpc({ op: "concourseControl", action: "answer-permission", sessionId: row?.sessionId ?? "unknown", by: "operator", requestId, allow }, { timeoutMs: 15000 })
+  if (!reply.ok) {
+    return { state: "failed", reason: "the daemon was unreachable", next: "answer again from the rail" }
+  }
+  return rowControls.field(reply, "outcome") == "applied" ? { state: "applied", reason: allow ? "allowed" : "denied" } : { state: "refused", reason: rowControls.field(reply, "detail") ?? "the ask was already answered" }
+}

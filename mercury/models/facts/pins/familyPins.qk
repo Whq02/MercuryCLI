@@ -1,0 +1,102 @@
+type Group = { models: string[], variant: string }
+
+const GEMINI: fallbackPins.Observation<Group[]> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: [
+    { models: ["gemini-4-neon", "gemini-4-hydrogen"], variant: "low+medium+high+xhigh" },
+    { models: ["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-pro", "gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools"], variant: "low+medium+high" },
+    { models: ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-robotics-er-2-preview"], variant: "minimal+low+medium+high" },
+    { models: ["gemini-3-pro-preview"], variant: "low+high" },
+    { models: ["gemini-2.5-flash-lite"], variant: "noeffort" }
+  ]
+}
+
+const GEMINI_UNLISTED: fallbackPins.Observation<string> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: "minimal+low+medium+high+xhigh"
+}
+
+const BEDROCK_VARIANT: fallbackPins.Observation<string> = {
+  source: "src/models/facts/pins/bedrockPins.ts",
+  observedAt: "2026-12-19",
+  value: "noimage+low+medium+high+xhigh+max"
+}
+
+function messagesVariant(m: string): string {
+  const full = m.includes("haiku-5-5") || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-7") || m.includes("opus-4-8") || m.includes("fable") || m.includes("mythos")
+  const toMax = m.includes("opus-4-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")
+  const legacy = m.includes("haiku") || m.includes("sonnet") || m.includes("opus")
+  return full ? "messages+low+medium+high+xhigh+max" : toMax ? "messages+low+medium+high+max" : legacy ? "messages+noeffort" : "messages+low+medium+high"
+}
+
+function localServerEfforts(server: string): string[] {
+  switch (server) {
+    case "ollama":
+      return ["none", "low", "medium", "high", "max"]
+    case "vllm", "sglang", "llamacpp":
+      return ["minimal", "low", "medium", "high", "xhigh", "max"]
+    case "mercury":
+      return gptPins.WIRE_EFFORT_WORDS
+  }
+  return []
+}
+
+const LEVELS_LOW_HIGH_MAX: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/openaicompat/compatEffort.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "high", "max"]
+}
+
+const LEVELS_NONE_HIGH: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/mistral/mistralCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["none", "high"]
+}
+
+const LEVELS_LOW_MEDIUM_HIGH: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high"]
+}
+
+const LEVELS_MEDIUM_HIGH_LOW: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["medium", "high", "low"]
+}
+
+const LEVELS_XHIGH_HIGH_MEDIUM_LOW: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["xhigh", "high", "medium", "low"]
+}
+
+const LEVELS_HIGH_MEDIUM_LOW: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["high", "medium", "low"]
+}
+
+const LEVELS_LOW_MEDIUM_HIGH_XHIGH: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high", "xhigh"]
+}
+
+const DEFAULT_LEVELS: fallbackPins.Observation<string[]> = {
+  source: "src/models/effort/effort.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high", "xhigh", "max"]
+}
+
+const THINKING_BUDGETS: fallbackPins.Observation<Map<string, int>> = {
+  source: "src/models/roads/gemini/geminiCallModel.ts",
+  observedAt: "2026-12-19",
+  value: { low: 1024, medium: 8192, high: 24576 }
+}
+
+function thinkingBudgets(model: string): Map<string, int> | null {
+  return model.startsWith(modelIds.GEMINI_2_5.value) ? THINKING_BUDGETS.value : null
+}

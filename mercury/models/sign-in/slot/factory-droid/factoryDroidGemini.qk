@@ -1,0 +1,65 @@
+const LEVELS: Map<string, string> = { low: "LOW", medium: "MEDIUM", high: "HIGH" }
+
+function rowsOf(value: json.Value): json.Value[] {
+  return value != null && value.kind == "list" ? value.list : []
+}
+
+function droidBody(body: Map<string, json.Value>, model: string, effort: string | null): Map<string, json.Value> {
+  const asked: json.Value = { kind: "map", map: body }
+  let said: string[] = [factoryDroidTurn.DROID]
+  for (const part of rowsOf(wirecore.at(wirecore.at(asked, "systemInstruction"), "parts"))) {
+    const text = wirecore.at(part, "text")
+    if (text == null || text.kind != "string") {
+      continue
+    }
+    said.push(text.string)
+  }
+  let generation: Map<string, json.Value> = { temperature: 1, topP: { kind: "decimal", literal: "0.95" }, topK: 64 }
+  const given = wirecore.at(asked, "generationConfig")
+  if (given != null && given.kind == "map") {
+    for (const [key, value] of given.map) {
+      if (key != "maxOutputTokens" && key != "thinkingConfig") {
+        generation.set(key, value)
+      }
+    }
+  }
+  generation.set("thinkingConfig", { kind: "map", map: { includeThoughts: true, thinkingLevel: LEVELS.get(effort ?? "") ?? "HIGH" } })
+  let tools: json.Value[] = []
+  for (const tool of rowsOf(wirecore.at(asked, "tools"))) {
+    let declared: json.Value[] = []
+    for (const declaration of rowsOf(wirecore.at(tool, "functionDeclarations"))) {
+      let row: Map<string, json.Value> = new Map()
+      if (declaration != null && declaration.kind == "map") {
+        for (const [key, value] of declaration.map) {
+          if (key != "parametersJsonSchema") {
+            row.set(key, value)
+          }
+        }
+      }
+      row.set("parameters", geminiCodec.codeAssistSchema(wirecore.at(declaration, "parametersJsonSchema"), geminiCodec.GEMINI_SCHEMA_GRAMMAR))
+      declared.push({ kind: "map", map: row })
+    }
+    tools.push({ kind: "map", map: { functionDeclarations: { kind: "list", list: declared } } })
+  }
+  let out: Map<string, json.Value> = { model }
+  for (const [key, value] of body) {
+    out.set(key, value)
+  }
+  out.set("systemInstruction", { kind: "map", map: { parts: { kind: "list", list: [{ kind: "map", map: { text: said.join("\n") } }] } } })
+  out.set("generationConfig", { kind: "map", map: generation })
+  if (tools.length > 0) {
+    out.set("tools", { kind: "list", list: tools })
+  } else {
+    out.delete("tools")
+  }
+  return out
+}
+
+function effortOf(body: Map<string, json.Value>): string | null {
+  const level = wirecore.text(wirecore.at(wirecore.at({ kind: "map", map: body }, "generationConfig"), "thinkingConfig"), "thinkingLevel").toLowerCase()
+  return level != "" ? level : null
+}
+
+function answered(body: Map<string, json.Value>): bool {
+  return rowsOf(wirecore.at({ kind: "map", map: body }, "contents")).some(row => wirecore.text(row, "role") == "model")
+}

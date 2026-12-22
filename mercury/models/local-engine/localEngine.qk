@@ -1,0 +1,70 @@
+type EngineCommand = { command: string, args: string[] }
+
+type LocalEngine = { entry: string, llamacpp: localEngineMain.EngineLlamaFacts, words: string }
+
+function engineEntry(): string uses shell {
+  return shell.program()
+}
+
+function engineCommand(entry: string): EngineCommand {
+  return { command: entry, args: [localEngineIdentity.ENGINE_FLAG] }
+}
+
+function engineCommandWords(): string {
+  return `${product.binaryName()} ${localEngineIdentity.ENGINE_FLAG}`
+}
+
+function keptEngineVerdicts(llama: localEngineMain.EngineLlamaFacts): localEngineServe.EngineVerdicts | null uses files, shell {
+  const binary = llama.binary
+  const gpu = llama.gpu
+  if (binary == null || gpu == null) {
+    return null
+  }
+  let said: localEngineServe.VerdictLlama = { binary }
+  if (llama.build != null) {
+    said.build = llama.build
+  }
+  if (llama.commit != null) {
+    said.commit = llama.commit
+  }
+  return localEngineServe.engineVerdicts(hfCache.hfCacheRoot(), localEngineIdentity.engineHome(), said, gpu.usableBytes)
+}
+
+function engineMachineOf(llama: localEngineMain.EngineLlamaFacts): engineFit.EngineMachine uses files, shell {
+  const build = int(llama.build ?? "")
+  let machine = engineFit.readEngineMachine(llama.gpu, build)
+  const verdicts = keptEngineVerdicts(llama)
+  if (verdicts != null) {
+    machine.verdicts = verdicts
+  }
+  return machine
+}
+
+function systemEngineGpu(): localEngineModels.EngineGpu | null uses files, shell, clock {
+  const machine = localFitMachine.readLocalMachineHardware(null)
+  const gpu = machine.gpu
+  if (gpu == null) {
+    return null
+  }
+  let out: localEngineModels.EngineGpu = { backend: gpu.backend == "metal" ? "metal" : gpu.backend == "cuda" ? "cuda" : "vulkan", name: gpu.name, totalBytes: gpu.totalBytes, usableBytes: gpu.usableBytes, freeBytes: gpu.freeBytes }
+  if (gpu.estimated == true) {
+    out.estimated = true
+    if (gpu.contextAllowanceBytes != null) {
+      out.contextAllowanceBytes = gpu.contextAllowanceBytes
+    }
+  }
+  return out
+}
+
+function findLocalEngine(onAsk: ((asked: string) => void uses clock, screen) | null): LocalEngine uses files, shell, clock, screen {
+  let llama = localEngineMain.readLlamaFacts(onAsk)
+  const readsSystem = llama.gpu == null && !llama.found
+  if (readsSystem && onAsk != null) {
+    onAsk("the system's own list of this machine's graphics")
+  }
+  const gpu = llama.gpu ?? (readsSystem ? systemEngineGpu() : null)
+  if (gpu != null) {
+    llama.gpu = gpu
+  }
+  return { entry: engineEntry(), llamacpp: llama, words: localEngineIdentity.llamaCppWords(llama.build, llama.commit) }
+}

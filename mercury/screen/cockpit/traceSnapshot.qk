@@ -1,0 +1,236 @@
+const VELOCITY_BINS = 14
+const VELOCITY_BIN_MS = 60000
+
+type InvocationTrace = { ts: string, tool: string, surface: string, risk: string, sessionId: string | null, killed: bool, durationMs: int | null, ok: bool | null }
+
+type FoldTrace = { ts: string, event: string, tokensFreed: int | null }
+
+type FoldEventAgg = { event: string, count: int, tokensFreed: int }
+
+type FoldLast = { ts: string, event: string, tokensFreed: int | null }
+
+type FoldAgg = { total: int, totalTokensFreed: int, byEvent: FoldEventAgg[], last: FoldLast | null }
+
+type TraceData = { records: InvocationTrace[], total: int, highRisk: int, killed: int, errors: int, compaction: FoldAgg }
+
+type ToolAgg = { tool: string, count: int, failed: int, surface: string, risk: string, avgDurationMs: int }
+
+type VelocityPulse = { perMin: int[], bins: int, binMs: int, total: int, peakPerMin: int, trend: "rising" | "falling" | "steady", idleSec: int }
+
+type Parsed = { records: InvocationTrace[], compaction: FoldTrace[] }
+
+type SessionCount = { sessionId: string, total: int, killed: int }
+
+type TraceCounts = { sessions: SessionCount[] }
+
+type SessionTrace = { state: cockpitTypes.SnapshotState, total: int, killed: int }
+
+type ToolTally = { tool: string, count: int, failed: int, surface: string, risk: string, totalMs: int, durSamples: int }
+
+function flagOf(rec: json.Value, key: string): bool | null {
+  const v = wirecore.at(rec, key)
+  return v != null && v.kind == "bool" ? v.bool : null
+}
+
+function countOf(rec: json.Value, key: string): int | null {
+  const n = wirecore.number(rec, key)
+  return n >= 0 ? n : null
+}
+
+function parseTraceLines(text: string): Parsed {
+  let out: Parsed = { records: [], compaction: [] }
+  for (const raw of text.split("\n")) {
+    const line = raw.trim()
+    if (line == "") {
+      continue
+    }
+    const rec = wirecore.parse(line)
+    if (rec == null || rec.kind != "map") {
+      continue
+    }
+    const tool = wirecore.at(rec, "tool")
+    if (tool != null && tool.kind == "string") {
+      const session = wirecore.at(rec, "sessionId")
+      out.records.push({ ts: wirecore.text(rec, "ts"), tool: tool.string, surface: wirecore.text(rec, "surface"), risk: wirecore.text(rec, "risk"), sessionId: session != null && session.kind == "string" ? session.string : null, killed: flagOf(rec, "killed") == true, durationMs: countOf(rec, "durationMs"), ok: flagOf(rec, "ok") })
+    }
+    const event = wirecore.at(rec, "event")
+    if (wirecore.text(rec, "kind") != "compaction" || event == null || event.kind != "string") {
+      continue
+    }
+    out.compaction.push({ ts: wirecore.text(rec, "ts"), event: event.string, tokensFreed: countOf(rec, "tokensFreed") })
+  }
+  return out
+}
+
+function emptyFold(): FoldAgg {
+  return { total: 0, totalTokensFreed: 0, byEvent: [], last: null }
+}
+
+function empty(): TraceData {
+  return { records: [], total: 0, highRisk: 0, killed: 0, errors: 0, compaction: emptyFold() }
+}
+
+function aggregateFold(records: FoldTrace[]): FoldAgg {
+  let byEvent: FoldEventAgg[] = []
+  let totalTokensFreed = 0
+  for (const r of records) {
+    const event = r.event != "" ? r.event : "?"
+    let at = byEvent.findIndex(a => a.event == event)
+    if (at < 0) {
+      byEvent.push({ event, count: 0, tokensFreed: 0 })
+      at = byEvent.length - 1
+    }
+    byEvent[at].count += 1
+    const freed = r.tokensFreed
+    if (freed == null) {
+      continue
+    }
+    byEvent[at].tokensFreed += freed
+    totalTokensFreed += freed
+  }
+  byEvent.sort((x, y) => y.count != x.count ? y.count - x.count : x.event.localeCompare(y.event))
+  const last = records.length > 0 ? records[records.length - 1] : null
+  return { total: records.length, totalTokensFreed, byEvent, last: last == null ? null : { ts: last.ts, event: last.event, tokensFreed: last.tokensFreed } }
+}
+
+function aggregateByTool(records: InvocationTrace[]): ToolAgg[] {
+  let tallies: ToolTally[] = []
+  for (const r of records) {
+    const tool = r.tool != "" ? r.tool : "?"
+    let at = tallies.findIndex(a => a.tool == tool)
+    if (at < 0) {
+      tallies.push({ tool, count: 0, failed: 0, surface: "?", risk: "?", totalMs: 0, durSamples: 0 })
+      at = tallies.length - 1
+    }
+    tallies[at].count += 1
+    if (r.ok == false || r.killed) {
+      tallies[at].failed += 1
+    }
+    if (r.surface != "") {
+      tallies[at].surface = r.surface
+    }
+    if (r.risk != "") {
+      tallies[at].risk = r.risk
+    }
+    const ms = r.durationMs
+    if (ms == null) {
+      continue
+    }
+    tallies[at].totalMs += ms
+    tallies[at].durSamples += 1
+  }
+  let out: ToolAgg[] = tallies.map(a => ({ tool: a.tool, count: a.count, failed: a.failed, surface: a.surface, risk: a.risk, avgDurationMs: a.durSamples > 0 ? Math.round(a.totalMs * 1.0 / a.durSamples) : 0 }))
+  out.sort((x, y) => y.count != x.count ? y.count - x.count : y.failed != x.failed ? y.failed - x.failed : x.tool.localeCompare(y.tool))
+  return out
+}
+
+function aggregateVelocity(records: InvocationTrace[], nowMs: int, bins: int, binMs: int): VelocityPulse {
+  let perMin: int[] = []
+  for (let i = 0; i < bins; i += 1) {
+    perMin.push(0)
+  }
+  const windowStart = nowMs - bins * binMs
+  let total = 0
+  let lastTs = 0
+  for (const r of records) {
+    let t = 0
+    try {
+      t = dates.parse(r.ts)
+    } catch {
+      continue
+    }
+    if (t > nowMs) {
+      continue
+    }
+    if (t > lastTs) {
+      lastTs = t
+    }
+    if (t < windowStart) {
+      continue
+    }
+    const idx = min(bins - 1, max(0, (t - windowStart) / binMs))
+    perMin[idx] += 1
+    total += 1
+  }
+  let peakPerMin = 0
+  for (const v of perMin) {
+    peakPerMin = max(peakPerMin, v)
+  }
+  const third = max(1, bins / 3)
+  let recent = 0
+  let early = 0
+  for (let i = 0; i < bins; i += 1) {
+    if (i >= bins - third) {
+      recent += perMin[i]
+    }
+    if (i < third) {
+      early += perMin[i]
+    }
+  }
+  let trend: "rising" | "falling" | "steady" = "steady"
+  if (recent > early * 1.25) {
+    trend = "rising"
+  } else if (recent < early * 0.75) {
+    trend = "falling"
+  }
+  const idleSec = lastTs > 0 && nowMs >= lastTs ? (nowMs - lastTs) / 1000 : 0
+  return { perMin, bins, binMs, total, peakPerMin, trend, idleSec }
+}
+
+function counted(records: InvocationTrace[], compaction: FoldAgg): TraceData {
+  return { records, total: records.length, highRisk: records.filter(r => r.risk == "high").length, killed: records.filter(r => r.killed).length, errors: records.filter(r => r.ok == false && !r.killed).length, compaction }
+}
+
+function sessionTraceSnapshot(snapshot: cockpitTypes.Snapshot<TraceData>, sessionId: string | null): cockpitTypes.Snapshot<TraceData> {
+  if (snapshot.state != "live") {
+    return snapshot
+  }
+  const records = snapshot.data.records.filter(r => sessionId != null && r.sessionId == sessionId)
+  return { ...snapshot, data: counted(records, snapshot.data.compaction) }
+}
+
+function bySession(records: InvocationTrace[]): TraceCounts {
+  let sessions: SessionCount[] = []
+  for (const r of records) {
+    const id = r.sessionId ?? ""
+    let at = sessions.findIndex(s => s.sessionId == id)
+    if (at < 0) {
+      sessions.push({ sessionId: id, total: 0, killed: 0 })
+      at = sessions.length - 1
+    }
+    sessions[at].total += 1
+    if (r.killed) {
+      sessions[at].killed += 1
+    }
+  }
+  return { sessions }
+}
+
+function traceCounts(): cockpitTypes.Snapshot<TraceCounts> uses files, shell {
+  const full = traceSnapshot()
+  return { state: full.state, reason: full.reason, source: full.source, data: bySession(full.data.records) }
+}
+
+function sessionTrace(snapshot: cockpitTypes.Snapshot<TraceCounts>, sessionId: string | null): SessionTrace {
+  const own = snapshot.data.sessions.find(s => sessionId != null && s.sessionId == sessionId)
+  return { state: snapshot.state, total: own?.total ?? 0, killed: own?.killed ?? 0 }
+}
+
+function traceSnapshot(): cockpitTypes.Snapshot<TraceData> uses files, shell {
+  const enabled = invocationTrace.isInvocationTraceEnabled()
+  const path = invocationTrace.getInvocationTracePath()
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: NotFound) {
+    return enabled ? cockpitTypes.withState("unavailable", empty(), "no trace file yet", "") : cockpitTypes.withState("off", empty(), "enable with MERCURY_TRACE=1 or MERCURY_SUBSTRATE=1", "")
+  } catch {
+    return enabled ? cockpitTypes.withState("unavailable", empty(), "trace file unreadable", path) : cockpitTypes.withState("off", empty(), "enable with MERCURY_TRACE=1 or MERCURY_SUBSTRATE=1", "")
+  }
+  const parsed = parseTraceLines(text)
+  const compaction = aggregateFold(parsed.compaction)
+  if (parsed.records.length == 0 && compaction.total == 0) {
+    return cockpitTypes.withState(enabled ? "unavailable" : "off", empty(), enabled ? "no events yet" : "enable with MERCURY_TRACE=1", path)
+  }
+  return { state: "live", source: path, data: counted(parsed.records, compaction) }
+}

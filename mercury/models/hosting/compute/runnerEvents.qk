@@ -1,0 +1,160 @@
+type EventTail = { lines: string[], next: int }
+
+type Row = { seq: int, line: string }
+
+type Held = { file: string, last: int, rows: int, size: int }
+
+const MAX_LINE_BYTES = 65536
+
+const MAX_TAIL_BYTES = 1048576
+
+const MAX_TAIL_ROWS = 1024
+
+const BUSY_MS = 5000
+
+let held: Map<string, Held> = new Map()
+
+door function heldOf(id: string): Held | null {
+  return held.get(id)
+}
+
+door function hold(id: string, writer: Held) {
+  held.set(id, writer)
+}
+
+door function close(id: string) {
+  held.delete(id)
+}
+
+door function holdIfOpen(id: string, writer: Held) {
+  if (held.has(id)) {
+    held.set(id, writer)
+  }
+}
+
+function failedRow(words: string): { type: "failed", words: string } {
+  return { type: "failed", words }
+}
+
+function eventFile(id: string): string uses files, shell fails computeTransport.ComputeFailed {
+  runnerLease.readRunnerRecord(id)
+  return hostStore.joined(runnerLease.directory(), `${id}.events`)
+}
+
+function rowsOf(file: string): Row[] uses files fails computeTransport.ComputeFailed {
+  const text = files.read(file) catch {
+    files.NotFound => return []
+    e => fail computeTransport.ComputeFailed { message: `The cloud log ${e.path} could not be read.` }
+  }
+  let rows: Row[] = []
+  const lines = text.split("\n")
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    const row: Row = json.parse(lines[i]) catch {
+      continue
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
+function retained(rows: Row[]): Row[] {
+  const oldest = Math.max(0, rows.length - MAX_TAIL_ROWS)
+  let first = rows.length
+  let total = 0
+  for (let i = rows.length - 1; i >= oldest; i -= 1) {
+    total += rows[i].line.length
+    if (total > MAX_TAIL_BYTES) {
+      break
+    }
+    first = i
+  }
+  return rows.slice(first)
+}
+
+function sizeOf(file: string): int uses files {
+  const stat = files.stat(file) catch {
+    return 0
+  }
+  return stat.size
+}
+
+function loaded(file: string): Held uses files fails computeTransport.ComputeFailed {
+  const rows = rowsOf(file)
+  return { file, last: rows.length > 0 ? rows[rows.length - 1].seq : 0, rows: rows.length, size: sizeOf(file) }
+}
+
+function locked(file: string): int uses files, clock, random fails computeTransport.ComputeFailed {
+  const until = clock.now() + BUSY_MS
+  while (true) {
+    try {
+      return files.lock(`${file}.lock`)
+    } catch (e: files.Locked) {
+      if (clock.now() >= until) {
+        fail computeTransport.ComputeFailed { message: "database is locked" }
+      }
+      clock.sleep(5 + random.bytes(1)[0] % 20)
+    } catch (e: files.NotFound | files.Denied) {
+      fail computeTransport.ComputeFailed { message: `The cloud log ${file} could not be opened.` }
+    }
+  }
+  fail computeTransport.ComputeFailed { message: "database is locked" }
+}
+
+function runnerEventWriter(id: string): string uses files, shell fails computeTransport.ComputeFailed {
+  const file = eventFile(id)
+  try {
+    files.writeNew(file, "", 0o600)
+  } catch (e: files.Exists) {
+  } catch (e: files.NotFound | files.Denied) {
+    fail computeTransport.ComputeFailed { message: `The cloud log ${file} could not be opened.` }
+  }
+  hold(id, loaded(file))
+  return id
+}
+
+function append(id: string, line: string) uses files, clock, random fails computeTransport.ComputeFailed {
+  const opened = heldOf(id) ?? fail computeTransport.ComputeFailed { message: "database is not open" }
+  const file = opened.file
+  const kept = line.length > MAX_LINE_BYTES ? json.stringify({ type: "omitted", bytes: line.length, reason: "event too large for the local log tail" }) : line.trimEnd()
+  const lock = locked(file)
+  try {
+    let writer = heldOf(id) ?? fail computeTransport.ComputeFailed { message: "database is not open" }
+    if (sizeOf(file) != writer.size) {
+      writer = loaded(file)
+    }
+    const row: Row = { seq: writer.last + 1, line: kept }
+    files.note(file, json.stringify(row)) catch {
+      fail computeTransport.ComputeFailed { message: `The cloud log ${file} could not be written.` }
+    }
+    writer.last = row.seq
+    writer.rows += 1
+    writer.size = sizeOf(file)
+    if (writer.rows > 2 * MAX_TAIL_ROWS || writer.size > 2 * MAX_TAIL_BYTES) {
+      const rows = retained(rowsOf(file))
+      const part = `${file}.${hash.hexOf(random.bytes(6))}.part`
+      try {
+        files.writeNew(part, rows.map(each => `${json.stringify(each)}\n`).join(""), 0o600)
+        files.rename(part, file)
+      } catch {
+        fail computeTransport.ComputeFailed { message: `The cloud log ${file} could not be written.` }
+      }
+      writer.rows = rows.length
+      writer.size = sizeOf(file)
+    }
+    holdIfOpen(id, writer)
+  } finally {
+    files.unlock(lock)
+  }
+}
+
+function readRunnerEvents(id: string, from: int = 0): EventTail uses files, shell fails computeTransport.ComputeFailed {
+  if (from < 0) {
+    fail computeTransport.ComputeFailed { message: "Give a nonnegative cloud log cursor." }
+  }
+  const rows = retained(rowsOf(eventFile(id))).filter(row => row.seq > from)
+  let lines = rows.map(row => row.line)
+  if (rows.length > 0 && rows[0].seq > from + 1) {
+    lines = [json.stringify({ type: "omitted", events: rows[0].seq - from - 1, reason: "before the retained log tail" }), ...lines]
+  }
+  return { lines, next: rows.length > 0 ? rows[rows.length - 1].seq : from }
+}

@@ -1,0 +1,430 @@
+const INDEX_DIR = ".index"
+const INDEX_FILE = "embeddings.json"
+const INDEX_VERSION = 3
+const INDEX_BUILDING_WORDS = "index building\u{2026}"
+const VECTOR_SCALE: float = 100000
+const BUILD_CHUNK = 4
+const KEEP_AFTER_MS = 1000
+
+type EmbeddingIndexRow = { key: string, h: string, v: float[] }
+
+type EmbeddingIndexFile = { version: int, model: string, dimension: int, rows: EmbeddingIndexRow[] }
+
+type IndexedFact = { key: string, text: string }
+
+type IndexFreshness = { current: bool, reason: string, rows: int }
+
+type RebuildOutcome = { built: bool, rows: int, ms: int, reason: string }
+
+type EnsureOutcome = { built: bool, reused: bool, rows: int, ms: int, reason: string }
+
+type EngineStatus = { state: "ok", model: string, dimension: int } | { state: "off", note: string }
+
+type LoadedEngine = { path: string, model: string, dimension: int }
+
+type EmbedSearchRow = { key: string, sim: float }
+
+type Unembedded = { key: string, text: string, h: string }
+
+type Cached = { path: string, stamp: string, file: EmbeddingIndexFile | null }
+
+let fileCache: Cached | null = null
+let building: string[] = []
+let asked: Set<string> = new Set()
+let keepers: Set<string> = new Set()
+
+door function cachedFile(path: string, stamp: string): Cached | null {
+  const held = fileCache
+  return held != null && held.path == path && held.stamp == stamp ? held : null
+}
+
+door function cache(next: Cached) {
+  fileCache = next
+}
+
+door function startBuilding(path: string) {
+  if (!building.includes(path)) {
+    building.push(path)
+  }
+}
+
+door function endBuilding(path: string) {
+  building = building.filter(one => one != path)
+}
+
+door function buildingNow(path: string): bool {
+  return building.includes(path)
+}
+
+function embedIndexBuilding(dir: string): bool uses files {
+  return buildingNow(indexPath(dir))
+}
+
+function loadEmbedIndexEngine(): LoadedEngine | null uses files, shell, clock {
+  const ready = embedModels.describeSemanticReadiness()
+  if (ready.state != "ok") {
+    return null
+  }
+  const result = embedWorker.encode(ready.path, [], false) catch {
+    return null
+  }
+  const dimension = result.dimension
+  return dimension > 0 ? { path: ready.path, model: ready.model, dimension } : null
+}
+
+function embedTexts(engine: LoadedEngine, texts: string[], isQuery: bool): float[][] uses files, shell, clock fails embedWorker.EmbedFailed {
+  const result = embedWorker.encode(engine.path, texts, isQuery)
+  if (result.dimension != engine.dimension || result.rows.length != texts.length) {
+    fail embedWorker.EmbedFailed { note: "embedding dimension mismatch" }
+  }
+  return result.rows
+}
+
+function roundVector(v: float[]): float[] {
+  return v.map(x => Math.round(x * VECTOR_SCALE) / VECTOR_SCALE)
+}
+
+function cosine(a: float[], b: float[]): float {
+  let sum: float = 0
+  for (let i = 0; i < a.length && i < b.length; i += 1) {
+    sum += a[i] * b[i]
+  }
+  return sum
+}
+
+function byKey(a: EmbeddingIndexRow, b: EmbeddingIndexRow): int {
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+}
+
+function searchEmbedIndex(query: string, index: EmbeddingIndexFile, engineStatus: EngineStatus, limit: int): EmbedSearchRow[] uses files, shell, clock {
+  const load = loadEmbedIndexEngine()
+  if (load == null || engineStatus.state != "ok" || index.model != load.model || index.dimension != load.dimension) {
+    return []
+  }
+  const asked = embedTexts(load, [query], true) catch {
+    return []
+  }
+  if (asked.length == 0) {
+    return []
+  }
+  const q = roundVector(asked[0])
+  if (q.length != index.dimension) {
+    return []
+  }
+  let out: EmbedSearchRow[] = []
+  for (const row of index.rows) {
+    if (row.v.length == index.dimension) {
+      out.push({ key: row.key, sim: cosine(q, row.v) })
+    }
+  }
+  out.sort((a, b) => a.sim > b.sim ? -1 : a.sim < b.sim ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+  return limit < 0 ? out : out.slice(0, limit)
+}
+
+function indexPath(dir: string): string uses files {
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, dir, INDEX_DIR), INDEX_FILE)
+}
+
+function embedIndexOffNote(): string uses files, shell {
+  const check = embedModels.checkEmbedModel(embedModels.resolveEmbedModelPin())
+  if (check.state == "broken" || check.state == "mismatch") {
+    return check.note
+  }
+  const ready = embedModels.describeSemanticReadiness()
+  return ready.state == "word-only" ? ready.note : "the model is present but the engine refused it"
+}
+
+function embedIndexEngineStatus(): EngineStatus uses files, shell, clock {
+  const load = loadEmbedIndexEngine()
+  return load == null ? { state: "off", note: embedIndexOffNote() } : { state: "ok", model: load.model, dimension: load.dimension }
+}
+
+function digits(text: string, from: int, hex: bool): bool {
+  if (from >= text.length) {
+    return false
+  }
+  for (let i = from; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (hex && c >= 97 && c <= 102))) {
+      return false
+    }
+  }
+  return true
+}
+
+function keyShaped(key: string): bool {
+  if (key.startsWith("seq:")) {
+    return digits(key, 4, false) && key[4] != "0"
+  }
+  if (!key.startsWith("pending:") || key.length == 8) {
+    return false
+  }
+  for (let i = 8; i < key.length; i += 1) {
+    const c = key.charCodeAt(i)
+    if (c == 32 || (c >= 9 && c <= 13)) {
+      return false
+    }
+  }
+  return true
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const whole: float = value.int
+    return whole
+  }
+  if (value.kind == "decimal") {
+    const read = float(value.literal)
+    return read != null && Number.isFinite(read) ? read : null
+  }
+  return null
+}
+
+function decodeIndexFile(raw: json.Value): EmbeddingIndexFile | null {
+  const version = wirecore.at(raw, "version")
+  const model = wirecore.at(raw, "model")
+  const dimension = wirecore.at(raw, "dimension")
+  const listed = wirecore.at(raw, "rows")
+  if (version == null || version.kind != "int" || version.int != INDEX_VERSION || model == null || model.kind != "string" || dimension == null || dimension.kind != "int" || dimension.int <= 0 || listed == null || listed.kind != "list") {
+    return null
+  }
+  let rows: EmbeddingIndexRow[] = []
+  let seen: Set<string> = new Set()
+  for (const row of listed.list) {
+    const key = wirecore.at(row, "key")
+    const h = wirecore.at(row, "h")
+    const v = wirecore.at(row, "v")
+    if (row == null || row.kind != "map" || key == null || key.kind != "string" || !keyShaped(key.string) || h == null || h.kind != "string" || h.string.length != 16 || !digits(h.string, 0, true) || v == null || v.kind != "list" || v.list.length != dimension.int) {
+      return null
+    }
+    let vector: float[] = []
+    for (const x of v.list) {
+      const n = numberOf(x)
+      if (n == null) {
+        return null
+      }
+      vector.push(n)
+    }
+    if (seen.has(key.string)) {
+      return null
+    }
+    seen.add(key.string)
+    rows.push({ key: key.string, h: h.string, v: vector })
+  }
+  return { version: INDEX_VERSION, model: model.string, dimension: dimension.int, rows }
+}
+
+function embedIndexStamp(dir: string): string uses files {
+  const st = files.stat(indexPath(dir)) catch {
+    return ""
+  }
+  return `${st.modified}:${st.size}`
+}
+
+function publishIndex(dir: string, file: EmbeddingIndexFile): bool uses files, shell, clock, random {
+  const path = indexPath(dir)
+  if (!mnemeLibrary.publishLibraryFile(path, json.stringify(file))) {
+    return false
+  }
+  const stamp = embedIndexStamp(dir)
+  if (stamp != "") {
+    cache({ path, stamp, file })
+  }
+  return true
+}
+
+function readEmbedIndex(dir: string): EmbeddingIndexFile | null uses files {
+  const path = indexPath(dir)
+  const stamp = embedIndexStamp(dir)
+  if (stamp == "") {
+    return null
+  }
+  const held = cachedFile(path, stamp)
+  if (held != null) {
+    return held.file
+  }
+  let file: EmbeddingIndexFile | null = null
+  try {
+    file = decodeIndexFile(json.parse(files.read(path)))
+  } catch (e: files.NotFound | files.Denied | json.BadJson) {
+    file = null
+  }
+  cache({ path, stamp, file })
+  return file
+}
+
+function textDigest(text: string): string {
+  return hash.sha256Hex(text).slice(0, 16)
+}
+
+function libraryFacts(dir: string): IndexedFact[] uses files {
+  let out: IndexedFact[] = []
+  for (const doc of [...mnemeLibrary.listTopicDocs(dir), ...mnemeLibrary.listArchiveDocs(dir)]) {
+    for (const s of doc.sections) {
+      for (const e of s.entries) {
+        out.push({ key: `seq:${e.seq}`, text: e.text })
+      }
+    }
+  }
+  for (const row of mnemeBuffer.pendingRows(dir)) {
+    out.push({ key: `pending:${row.ts}`, text: row.text })
+  }
+  return out
+}
+
+function indexModelName(): string uses files, shell {
+  const pin = embedModels.resolveEmbedModelPin()
+  if (pin.kind == "catalogue") {
+    return pin.row.name
+  }
+  if (pin.kind == "path") {
+    return pin.name
+  }
+  return embedModels.embedDefaultModel().name
+}
+
+function embedIndexFreshness(index: EmbeddingIndexFile | null, facts: IndexedFact[]): IndexFreshness uses files, shell {
+  if (index == null) {
+    return { current: false, reason: "absent", rows: 0 }
+  }
+  const model = indexModelName()
+  if (index.model != model) {
+    return { current: false, reason: `built for ${index.model}, the pin now serves ${model}`, rows: index.rows.length }
+  }
+  let live: Map<string, string> = new Map()
+  for (const fact of facts) {
+    live.set(fact.key, textDigest(fact.text))
+  }
+  let indexed: Map<string, string> = new Map()
+  for (const row of index.rows) {
+    indexed.set(row.key, row.h)
+  }
+  let missing = 0
+  let changed = 0
+  for (const [key, h] of live) {
+    const had = indexed.get(key)
+    if (had == null) {
+      missing += 1
+    } else if (had != h) {
+      changed += 1
+    }
+  }
+  let extra = 0
+  for (const key of indexed.keys()) {
+    if (!live.has(key)) {
+      extra += 1
+    }
+  }
+  if (missing > 0 || extra > 0 || changed > 0) {
+    return { current: false, reason: `${missing} fact(s) unindexed, ${extra} indexed row(s) no longer live, ${changed} reworded`, rows: index.rows.length }
+  }
+  return { current: true, reason: "current", rows: index.rows.length }
+}
+
+function rebuildEmbedIndex(dir: string, facts: IndexedFact[]): RebuildOutcome uses files, shell, clock, random {
+  const path = indexPath(dir)
+  const usable = readEmbedIndex(dir)?.model == indexModelName()
+  if (!usable) {
+    startBuilding(path)
+  }
+  const outcome = rebuildNow(dir, facts)
+  endBuilding(path)
+  return outcome
+}
+
+function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses files, shell, clock, random {
+  const t0 = clock.awake()
+  const load = loadEmbedIndexEngine()
+  if (load == null) {
+    return { built: false, rows: 0, ms: 0, reason: embedIndexOffNote() }
+  }
+  const prior = readEmbedIndex(dir)
+  let byDigest: Map<string, float[]> = new Map()
+  if (prior != null && prior.model == load.model && prior.dimension == load.dimension) {
+    for (const row of prior.rows) {
+      byDigest.set(row.h, row.v)
+    }
+  }
+  let rows: EmbeddingIndexRow[] = []
+  let todo: Unembedded[] = []
+  for (const fact of facts) {
+    const h = textDigest(fact.text)
+    const kept = byDigest.get(h)
+    if (kept != null) {
+      rows.push({ key: fact.key, h, v: kept })
+    } else {
+      todo.push({ key: fact.key, text: fact.text, h })
+    }
+  }
+  for (let at = 0; at < todo.length; at += BUILD_CHUNK) {
+    const chunk = todo.slice(at, at + BUILD_CHUNK)
+    const vectors = embedTexts(load, chunk.map(one => one.text), false) catch (e: embedWorker.EmbedFailed) {
+      return { built: false, rows: 0, ms: clock.awake() - t0, reason: `the engine refused a fact: ${e.note}` }
+    }
+    for (let i = 0; i < chunk.length; i += 1) {
+      rows.push({ key: chunk[i].key, h: chunk[i].h, v: roundVector(i < vectors.length ? vectors[i] : []) })
+    }
+    clock.sleep(0)
+  }
+  if (rows.some(row => row.v.length != load.dimension)) {
+    return { built: false, rows: 0, ms: clock.awake() - t0, reason: "the engine answered a vector of the wrong size" }
+  }
+  rows.sort(byKey)
+  const file: EmbeddingIndexFile = { version: INDEX_VERSION, model: load.model, dimension: load.dimension, rows }
+  if (!publishIndex(dir, file)) {
+    return { built: false, rows: 0, ms: clock.awake() - t0, reason: `the index write failed: ${indexPath(dir)} could not be written` }
+  }
+  return { built: true, rows: rows.length, ms: clock.awake() - t0, reason: todo.length > 0 ? `embedded ${todo.length} fact(s), kept ${rows.length - todo.length}` : `kept ${rows.length} fact(s)` }
+}
+
+function ensureEmbedIndex(dir: string, given: IndexedFact[] | null = null): EnsureOutcome uses files, shell, clock, random {
+  const facts = given ?? libraryFacts(dir)
+  const index = readEmbedIndex(dir)
+  const freshness = embedIndexFreshness(index, facts)
+  if (freshness.current && index != null) {
+    return { built: false, reused: true, rows: index.rows.length, ms: 0, reason: "current" }
+  }
+  const outcome = rebuildEmbedIndex(dir, facts)
+  return { built: outcome.built, reused: false, rows: outcome.rows, ms: outcome.ms, reason: outcome.reason }
+}
+
+door function ensureEmbedIndexInBackground(dir: string) uses files, shell, clock, random {
+  const path = indexPath(dir)
+  asked.add(path)
+  if (keepers.has(path)) {
+    return
+  }
+  keepers.add(path)
+  jobs.kept(spawn keepEmbedIndex(dir, path))
+}
+
+door function askedAgain(path: string): bool {
+  if (asked.delete(path)) {
+    return true
+  }
+  keepers.delete(path)
+  return false
+}
+
+function keepEmbedIndex(dir: string, path: string) uses files, shell, clock, random {
+  while (askedAgain(path)) {
+    clock.sleep(KEEP_AFTER_MS)
+    ensureEmbedIndex(dir)
+  }
+}
+
+function recallRankingWords(): string uses files, shell {
+  match (embedModels.describeSemanticReadiness()) {
+    { state: "ok", model } => {
+      const dir = mnemePaths.mnemeLibraryDir()
+      return dir != null && embedIndexBuilding(dir) ? `${embedModels.WORD_MATCH_ONLY_WORDS} (${INDEX_BUILDING_WORDS})` : `semantic + word match (${model})`
+    },
+    _ => {
+      return embedModels.WORD_MATCH_ONLY_WORDS
+    }
+  }
+}

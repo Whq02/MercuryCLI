@@ -1,0 +1,37 @@
+const FLOW_ASK_LIMIT_MINUTES = 10
+const SOVEREIGN_ASK_LIMIT_MINUTES = 3
+const CREWMATE_ASK_LIMIT_MINUTES = 10
+const ASK_EXPIRED_CAUSE_LEAD = "expired unanswered after "
+
+function askLimitMinutes(mode: string | null, crewmate: bool): int {
+  if (mode == "flow") {
+    return FLOW_ASK_LIMIT_MINUTES
+  }
+  if (mode == "sovereign") {
+    return SOVEREIGN_ASK_LIMIT_MINUTES
+  }
+  return crewmate ? CREWMATE_ASK_LIMIT_MINUTES : 0
+}
+
+function askLimitMs(mode: string | null, crewmate: bool, kind: sessionKind.SessionKind): int uses shell {
+  if (kind == "oculus") {
+    return 0
+  }
+  const minutes = askLimitMinutes(mode, crewmate)
+  if (minutes == 0) {
+    return 0
+  }
+  return deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_PERMISSION_ASK_EXPIRY_MINUTES"), minutes)
+}
+
+function askExpiredCause(limitMs: int): string {
+  return `${ASK_EXPIRED_CAUSE_LEAD}${deadline.formatLimit(limitMs)}`
+}
+
+function isAskExpiredCause(cause: string): bool {
+  return cause.startsWith(ASK_EXPIRED_CAUSE_LEAD)
+}
+
+function unansweredAskRefusal(toolName: string, limitMs: int): string {
+  return `Permission to use ${toolName} has been denied: nobody answered the permission ask within ${deadline.formatLimit(limitMs)}, so it expired and was refused; the action was not run. Work that does not depend on this action can continue. ${prompts.DENIAL_WORKAROUND_GUIDANCE}`
+}

@@ -1,0 +1,62 @@
+const DESCRIPTION_BUDGET = 1000
+
+const TITLE_OUTPUT_FORMAT = "{\"type\":\"json_schema\",\"schema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"],\"additionalProperties\":false}}"
+
+function extractConversationText(history: dialog.Turn[]): string {
+  let parts: string[] = []
+  for (const turn of history) {
+    if (turn.role != "user" && turn.role != "assistant") {
+      continue
+    }
+    let text: string[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text" && !(part.meta ?? false) && part.text != "" && !operatorTurns.isCommandEcho(part.text)) {
+        text.push(part.text)
+      }
+    }
+    if (text.length > 0) {
+      parts.push(text.join("\n"))
+    }
+  }
+  const joined = parts.join("\n")
+  return joined.length > DESCRIPTION_BUDGET ? joined.slice(utf8.start(joined, joined.length - DESCRIPTION_BUDGET)) : joined
+}
+
+function titleIn(text: string): string | null {
+  const parsed = json.parse(text.trim()) catch {
+    return null
+  }
+  if ((parsed == null || parsed.kind != "map") || parsed.map.size != 1) {
+    return null
+  }
+  const title = parsed.map.get("title")
+  if (title == null || title.kind != "string") {
+    return null
+  }
+  const sanitized = unicodeSanitization.partiallySanitizeUnicode(title.string) catch {
+    return null
+  }
+  const trimmed = sanitized.trim()
+  return trimmed == "" ? null : trimmed
+}
+
+function generateSessionTitle(description: string, own: route.Target, selector: string): string | null uses files, shell, screen, network, clock, random, secrets {
+  const call = description.trim() == "" ? null : utilityModel.labelCallFor(own, selector)
+  if (call == null) {
+    return null
+  }
+  const request: dialog.Request = {
+    model: call.selector,
+    systemPrompt: prompts.TITLE_SYSTEM.split("\n"),
+    history: [{ role: "user", parts: [dialog.text(description)] }],
+    tools: [],
+    maxOutput: call.maxOutput,
+    effort: call.effort,
+    thinking: call.thinks ? "session" : "",
+    querySource: "generate_session_title",
+    enablePromptCaching: false,
+    outputFormat: TITLE_OUTPUT_FORMAT
+  }
+  const answered = sideQuestion.ask(call.target, request, "", 1, "")
+  return answered.reply.fault != null ? null : titleIn(answered.text)
+}

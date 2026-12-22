@@ -1,0 +1,23 @@
+type WorktreeSession = {
+  sessionId: string,
+  worktreeName: string,
+  worktreePath: string,
+  originalCwd: string,
+  worktreeBranch?: string,
+  originalBranch?: string,
+  originalHeadCommit?: string,
+  tmuxSessionName?: string,
+  prepareFailure?: string,
+  creationDurationMs?: int,
+  usedSparsePaths?: bool,
+}
+
+let currentWorktreeSession: WorktreeSession | null = null
+
+door function getCurrentWorktreeSession(): WorktreeSession | null {
+  return currentWorktreeSession
+}
+
+door function restoreWorktreeSession(session: WorktreeSession | null) {
+  currentWorktreeSession = session
+}

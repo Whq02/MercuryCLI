@@ -1,0 +1,46 @@
+type Expanded = { expanded: string, missingVars: string[] }
+
+function expandEnvVarsInString(value: string): Expanded uses files, shell {
+  let out = ""
+  let missing: string[] = []
+  let i = 0
+  while (i < value.length) {
+    const open = value.indexOf("${", i)
+    if (open < 0) {
+      out += value.slice(i)
+      break
+    }
+    const close = value.indexOf("}", open + 2)
+    if (close < 0 || close == open + 2) {
+      out += value.slice(i, open + 2)
+      i = open + 2
+      continue
+    }
+    out += value.slice(i, open)
+    const expr = value.slice(open + 2, close)
+    out += resolve(expr, value.slice(open, close + 1), missing)
+    i = close + 1
+  }
+  return { expanded: out, missingVars: missing }
+}
+
+function resolve(expr: string, match: string, mut missing: string[]): string uses files, shell {
+  if (expr == "workspaceFolder") {
+    return filesCwd.getCwd("")
+  }
+  if (expr == "userHome") {
+    return shell.env("HOME") ?? ""
+  }
+  const defaultAt = expr.indexOf(":-")
+  const rawName = defaultAt < 0 ? expr : expr.slice(0, defaultAt)
+  const varName = rawName.startsWith("env:") ? rawName.slice(4) : rawName
+  const resolved = shell.env(varName)
+  if (resolved != null) {
+    return resolved
+  }
+  if (defaultAt >= 0) {
+    return expr.slice(defaultAt + 2)
+  }
+  missing.push(varName)
+  return match
+}

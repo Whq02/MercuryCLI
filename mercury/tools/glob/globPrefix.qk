@@ -1,0 +1,24 @@
+type Prefixed = { searchDir: string, pattern: string }
+
+function resolveRelativePatternPrefix(searchDir: string, pattern: string): Prefixed uses files {
+  let meta = -1
+  for (let i = 0; i < pattern.length && meta < 0; i += 1) {
+    const c = pattern[i]
+    if (c == "*" || c == "?" || c == "[" || c == "{") {
+      meta = i
+    }
+  }
+  const staticPrefix = meta < 0 ? pattern : pattern.slice(0, meta)
+  const lastSep = staticPrefix.lastIndexOf("/") > staticPrefix.lastIndexOf("\\") ? staticPrefix.lastIndexOf("/") : staticPrefix.lastIndexOf("\\")
+  if (lastSep <= 0) {
+    return { searchDir, pattern }
+  }
+  const prefixDir = globPattern.join(searchDir, staticPrefix.slice(0, lastSep))
+  const real = files.realpath(prefixDir) catch {
+    return { searchDir, pattern }
+  }
+  if (real != paths.normalize(filesPath.style(), prefixDir)) {
+    return { searchDir: real, pattern: pattern.slice(lastSep + 1) }
+  }
+  return { searchDir, pattern }
+}

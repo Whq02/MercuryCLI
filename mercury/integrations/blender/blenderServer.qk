@@ -1,0 +1,579 @@
+type ShowEntry = { path: string, crop: int[], scale: float | null }
+
+type ShowList = { entries: ShowEntry[], problem: string }
+
+type Shown = { kind: "picture", caption: string, media: string, data: string } | { kind: "note", text: string }
+
+type Stamp = { modified: int, changed: int, size: int }
+
+type Trace = { road: string, taken: bool }
+
+type Fenced = { args: Map<string, json.Value> | null, refusal: string }
+
+type Spec = { name: string, words: resultText.Pair, properties: string, required: string[], annotations: string }
+
+type Served = { result: json.Value, error: json.Value }
+
+const SERVER_MARK = "blender-mcp"
+
+const SERVER_NAME = "blender"
+
+const READ_NAP_MOST = 20
+
+const SHOWN_AT_MOST = 4
+
+const SHOW_SHAPE_RULE = "show is a list of pictures the script writes, each a path or {path, crop, scale} with crop and scale as Read takes them"
+
+const BRIDGE_TIMEOUT_MS = 30000
+
+const READS = "{\"readOnlyHint\":true,\"openWorldHint\":false}"
+
+const CHANGES = "{\"readOnlyHint\":false,\"destructiveHint\":false,\"openWorldHint\":false}"
+
+const DESTROYS = "{\"readOnlyHint\":false,\"destructiveHint\":true,\"openWorldHint\":false}"
+
+const BLEND = `"blend":{"type":"string","description":${json.stringify(jsonvalue.text(blenderWords.FIELD_BLEND.text))}}`
+
+const SHOW_PICTURES = `"show":{"type":"array","maxItems":4,"items":{"anyOf":[{"type":"string"},{"type":"object","properties":{"path":{"type":"string"},"crop":{"type":"array","items":{"type":"integer"},"minItems":4,"maxItems":4},"scale":{"type":"number","minimum":1}},"required":["path"],"additionalProperties":false}]},"description":${json.stringify(jsonvalue.text(blenderWords.FIELD_SHOW_PICTURES.text))}}`
+
+const SHOW_RENDER = `"show":{"type":"boolean","description":${json.stringify(jsonvalue.text(blenderWords.FIELD_SHOW_RENDER.text))}}`
+
+function specs(): Spec[] uses shell, files, clock, random, screen {
+  return [
+    { name: "scene_info", words: blenderWords.SCENE_INFO, properties: BLEND, required: [], annotations: READS },
+    { name: "objects_list", words: blenderWords.OBJECTS_LIST, properties: `"sceneName":{"type":"string"},"maxObjects":{"type":"integer"},${BLEND}`, required: [], annotations: READS },
+    { name: "blend_open", words: blenderWords.BLEND_OPEN, properties: `"path":{"type":"string"}`, required: ["path"], annotations: CHANGES },
+    { name: "render_state", words: blenderWords.RENDER_STATE, properties: BLEND, required: [], annotations: READS },
+    { name: "render_still", words: blenderWords.RENDER_STILL, properties: `"outputPath":{"type":"string"},"frame":{"type":"integer"},${SHOW_RENDER},${BLEND}`, required: ["outputPath"], annotations: DESTROYS },
+    { name: "report_tail", words: blenderWords.REPORT_TAIL, properties: `"limit":{"type":"integer"},"severity":{"type":"string"},${BLEND}`, required: [], annotations: READS },
+    { name: "python_run", words: blenderWords.PYTHON_RUN, properties: `"source":{"type":"string"},"script":{"type":"string"},"argv":{"type":"array","items":{"type":"string"}},${SHOW_PICTURES},${BLEND}`, required: [], annotations: DESTROYS },
+    { name: "blender_status", words: resultText.format(blenderWords.STATUS, [["port", `${blenderProject.bridgePort()}`]]), properties: "", required: [], annotations: READS },
+    { name: "blender_bridge_install", words: blenderWords.INSTALL, properties: "", required: [], annotations: CHANGES },
+    { name: "blender_bridge_uninstall", words: blenderWords.UNINSTALL, properties: "", required: [], annotations: DESTROYS },
+  ]
+}
+
+function schemaOf(spec: Spec): json.Value {
+  const required = spec.required.length > 0 ? `,"required":[${spec.required.map(name => json.stringify(jsonvalue.text(name))).join(",")}]` : ""
+  return wirecore.parse(`{"type":"object","properties":{${spec.properties}}${required},"additionalProperties":false}`)
+}
+
+function argText(args: Map<string, json.Value> | null, key: string): string | null {
+  const value = args?.get(key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value.int
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function entryOf(value: json.Value): ShowEntry | null {
+  if (value != null && value.kind == "string") {
+    return value.string.length > 0 ? { path: value.string, crop: [], scale: null } : null
+  }
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const path = value.map.get("path")
+  if (path == null || path.kind != "string" || path.string.length == 0) {
+    return null
+  }
+  for (const key of value.map.keys()) {
+    if (key != "path" && key != "crop" && key != "scale") {
+      return null
+    }
+  }
+  let entry: ShowEntry = { path: path.string, crop: [], scale: null }
+  const crop = value.map.get("crop")
+  if (crop != null) {
+    if (crop.kind != "list" || crop.list.length != 4 || crop.list.some(n => n == null || n.kind != "int")) {
+      return null
+    }
+    entry.crop = crop.list.map(n => n != null && n.kind == "int" ? n.int : 0)
+  }
+  const scale = value.map.get("scale")
+  if (scale != null) {
+    const given = numberOf(scale)
+    if (given == null || given < 1.0) {
+      return null
+    }
+    entry.scale = given
+  }
+  return entry
+}
+
+function parseShowList(value: json.Value | null): ShowList {
+  if (value == null) {
+    return { entries: [], problem: "" }
+  }
+  if (value.kind != "list") {
+    return { entries: [], problem: SHOW_SHAPE_RULE }
+  }
+  let entries: ShowEntry[] = []
+  for (const item of value.list) {
+    const entry = entryOf(item)
+    if (entry == null) {
+      return { entries: [], problem: SHOW_SHAPE_RULE }
+    }
+    entries.push(entry)
+  }
+  return { entries, problem: "" }
+}
+
+function showEntriesOf(op: string, args: Map<string, json.Value> | null): ShowEntry[] {
+  if (op == "render_still") {
+    const show = args?.get("show")
+    const target = argText(args, "outputPath")
+    return show != null && show.kind == "bool" && show.bool && target != null && target != "" ? [{ path: target, crop: [], scale: null }] : []
+  }
+  if (op != "python_run") {
+    return []
+  }
+  return parseShowList(args?.get("show")).entries
+}
+
+function showTargets(entries: ShowEntry[]): string[] uses files, shell {
+  const cwd = filesCwd.getCwd("")
+  return entries.slice(0, SHOWN_AT_MOST).map(entry => filesPath.expandPath(entry.path, cwd))
+}
+
+function stampOf(file: string): Stamp | null uses files {
+  const stat = files.stat(file) catch {
+    return null
+  }
+  return stat.kind == "file" ? { modified: stat.modified, changed: stat.changed, size: stat.size } : null
+}
+
+function readShown(entries: ShowEntry[], before: (Stamp | null)[]): Shown[] uses files, shell, random {
+  let parts: Shown[] = []
+  const targets = showTargets(entries)
+  for (let index = 0; index < targets.length; index += 1) {
+    const file = targets[index]
+    const entry = entries[index]
+    let after: Stamp | null = null
+    try {
+      const stat = files.stat(file)
+      after = stat.kind == "file" ? { modified: stat.modified, changed: stat.changed, size: stat.size } : null
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      parts.push({ kind: "note", text: `show: ${entry.path}: ${readCall.deniedWords(e)}` })
+      continue
+    }
+    if (after == null) {
+      parts.push({ kind: "note", text: `show: ${entry.path} was not written` })
+      continue
+    }
+    if (!readCallTarget.hasImageSignature(file)) {
+      parts.push({ kind: "note", text: `show: ${entry.path} is not a picture (png, jpeg, gif or webp)` })
+      continue
+    }
+    const was = index < before.length ? before[index] : null
+    const stale = was != null && was.modified == after.modified && was.changed == after.changed && was.size == after.size
+    let crop = entry.crop
+    const asked = entry.scale
+    if (crop.length == 0 && asked != null && asked != 1.0) {
+      const bytes = files.read(file) catch {
+        ""
+      }
+      const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+      if (header != null) {
+        crop = [0, 0, header.width, header.height]
+      }
+    }
+    const scale = crop.length == 0 ? 1.0 : asked ?? 1.0
+    try {
+      const read = readImage.readImageWithTokenBudget(file, fileReadLimits.getDefaultFileReadingLimits().maxTokens, crop, scale, "", null)
+      let captions = readImage.imageReadCaptions(file, read.dimensions, read.cropped, scale)
+      if (captions.length == 0) {
+        captions.push(`[Image source: ${file}]`)
+      }
+      if (stale) {
+        captions.push("(not written by this call)")
+      }
+      const output = read.output
+      if (output.type == "image") {
+        parts.push({ kind: "picture", caption: captions.join("\n"), media: output.media, data: output.base64 })
+      }
+    } catch (e: textLane.Failed) {
+      parts.push({ kind: "note", text: `show: ${entry.path}: ${e.message}` })
+    }
+  }
+  if (entries.length > SHOWN_AT_MOST) {
+    parts.push({ kind: "note", text: `show: ${SHOWN_AT_MOST} pictures at most ride one answer; not shown: ${entries.slice(SHOWN_AT_MOST).map(entry => entry.path).join(", ")}` })
+  }
+  return parts
+}
+
+function realpathNearest(target: string): string uses files {
+  let existing = target
+  let tail: string[] = []
+  while (true) {
+    try {
+      let at = files.realpath(existing)
+      for (const part of tail) {
+        at = paths.join(filesPath.style(), at, part)
+      }
+      return at
+    } catch (e: files.NotFound | files.Denied) {
+      const parent = paths.dirname(filesPath.style(), existing)
+      if (parent == existing) {
+        return target
+      }
+      tail.unshift(paths.basename(filesPath.style(), existing))
+      existing = parent
+    }
+  }
+  return target
+}
+
+function resolveInsideTree(op: string, key: string, raw: string): [string, string] uses files, shell {
+  const here = filesCwd.getCwd("")
+  const cwd = realpathNearest(paths.normalize(filesPath.style(), here))
+  const resolved = realpathNearest(filesPath.expandPath(raw, here))
+  const sep = filesPath.style() == "windows" ? "\\" : "/"
+  if (resolved != cwd && !resolved.startsWith(cwd + sep)) {
+    return ["", `${op}: ${key} must stay inside the working tree (${cwd}) \u{2014} got ${resolved}. Nothing was sent to Blender; move the target inside the tree (python_run can act elsewhere, behind its own ask).`]
+  }
+  return [resolved, ""]
+}
+
+function fencePathArgs(op: string, args: Map<string, json.Value> | null): Fenced uses files, shell {
+  if (args == null) {
+    return { args, refusal: "" }
+  }
+  let next: Map<string, json.Value> = new Map()
+  for (const [key, value] of args) {
+    next.set(key, value)
+  }
+  const primary = op == "blend_open" ? "path" : op == "render_still" ? "outputPath" : ""
+  let keys: string[] = []
+  if (primary != "" && argText(next, primary) != null) {
+    keys.push(primary)
+  }
+  if (op == "python_run" && (argText(next, "script") ?? "") != "") {
+    keys.push("script")
+  }
+  if (argText(next, "blend") != null) {
+    keys.push("blend")
+  } else if (op != "blend_open" && argText(next, "path") != null) {
+    keys.push("path")
+  }
+  for (const key of keys) {
+    const [resolved, refusal] = resolveInsideTree(op, key, argText(next, key) ?? "")
+    if (refusal != "") {
+      return { args: null, refusal }
+    }
+    next.set(key, { kind: "string", string: resolved })
+  }
+  return { args: next, refusal: "" }
+}
+
+function scriptOf(args: Map<string, json.Value> | null): string | null {
+  const script = argText(args, "script")
+  return script != null && script.length > 0 ? script : null
+}
+
+function argvOf(args: Map<string, json.Value> | null): string[] {
+  const given = args?.get("argv")
+  if (given == null || given.kind != "list") {
+    return []
+  }
+  let out: string[] = []
+  for (const word of given.list) {
+    if (word == null || word.kind != "string") {
+      continue
+    }
+    out.push(word.string)
+  }
+  return out
+}
+
+function scriptAsBridgeSource(script: string, argv: string[]): string {
+  const words = json.stringify({ kind: "list", list: argv.map(word => ({ kind: "string", string: word })) })
+  return [
+    "def _mercury_run_script():",
+    "    import sys, types",
+    `    script = ${blenderProtocol.quoted(script)}`,
+    "    saved = sys.argv",
+    "    saved_main = sys.modules.get(\"__main__\")",
+    "    main = types.ModuleType(\"__main__\")",
+    "    main.__file__ = script",
+    "    names = main.__dict__",
+    "    try:",
+    `        sys.argv = [saved[0] if saved else "blender", "--python", script, "--"] + ${words}`,
+    "        sys.modules[\"__main__\"] = main",
+    "        with open(script, \"rb\") as handle:",
+    "            code = compile(handle.read(), script, \"exec\")",
+    "        exec(code, names)",
+    "    finally:",
+    "        sys.argv = saved",
+    "        if saved_main is None:",
+    "            sys.modules.pop(\"__main__\", None)",
+    "        else:",
+    "            sys.modules[\"__main__\"] = saved_main",
+    "    return names",
+    "try:",
+    "    _mercury_script_names = _mercury_run_script()",
+    "    if \"result\" in _mercury_script_names:",
+    "        result = _mercury_script_names[\"result\"]",
+    "    del _mercury_script_names",
+    "finally:",
+    "    del _mercury_run_script",
+  ].join("\n")
+}
+
+function pythonRunShapeProblem(args: Map<string, json.Value> | null): string {
+  const source = argText(args, "source")
+  const hasSource = source != null && source.length > 0
+  const hasScript = scriptOf(args) != null
+  if (hasSource == hasScript) {
+    return `python_run takes exactly one of source (Python text) or script (a file inside the working tree; argv, a list of strings, are its arguments) \u{2014} got ${hasSource ? "both" : "neither"}. Nothing was sent to Blender.`
+  }
+  const argv = args?.get("argv")
+  if (argv != null) {
+    if (!hasScript) {
+      return "python_run: argv comes only with script. Nothing was sent to Blender."
+    }
+    if (argv.kind != "list" || argv.list.some(word => word == null || word.kind != "string")) {
+      return "python_run: argv must be a list of strings. Nothing was sent to Blender."
+    }
+  }
+  if (parseShowList(args?.get("show")).problem != "") {
+    return `python_run: ${SHOW_SHAPE_RULE}. Nothing was sent to Blender.`
+  }
+  return ""
+}
+
+function withoutShow(args: Map<string, json.Value> | null): Map<string, json.Value> | null {
+  if (args == null || !args.has("show")) {
+    return args
+  }
+  let rest: Map<string, json.Value> = new Map()
+  for (const [key, value] of args) {
+    if (key != "show") {
+      rest.set(key, value)
+    }
+  }
+  return rest
+}
+
+function unavailable(): string {
+  return "the Blender bridge is not available here (no addon home resolves, or no session token on disk: blender_bridge_install writes it) \u{2014} blender_status explains"
+}
+
+function runOp(op: string, args: Map<string, json.Value> | null, mut trace: Trace): string uses files, shell, network, clock, random, screen, secrets fails files.NotFound | files.Denied {
+  switch (op) {
+    case "blender_status": return blenderAddon.describeStatus("")
+    case "blender_bridge_install": return blenderAddon.applyInstall()
+    case "blender_bridge_uninstall": return blenderAddon.applyUninstall()
+  }
+  const fenced = fencePathArgs(op, withoutShow(args))
+  if (fenced.refusal != "") {
+    return fenced.refusal
+  }
+  const port = blenderProject.bridgePort()
+  const client = blenderBridge.client()
+  const reachable = client != null && (blenderBridge.clientStatus() == "ready" || blenderBridge.loopbackReachable(port))
+  if (!reachable) {
+    const blender = blenderProject.locateBlender().blender
+    if (blender != null) {
+      if (blenderHeadless.isRenderJobRequest(op, fenced.args)) {
+        return blenderHeadless.windowRefusal(port)
+      }
+      const blend = argText(fenced.args, "blend") ?? (op != "blend_open" ? argText(fenced.args, "path") : null)
+      trace.road = "headless"
+      return blenderHeadless.runOp(blender.path, op, fenced.args, blend, "")
+    }
+    if (client == null) {
+      return unavailable()
+    }
+  }
+  const script = op == "python_run" ? scriptOf(fenced.args) : null
+  let wire = fenced.args
+  if (script != null) {
+    let source: Map<string, json.Value> = new Map()
+    source.set("source", { kind: "string", string: scriptAsBridgeSource(script, argvOf(fenced.args)) })
+    wire = source
+  }
+  trace.road = "bridge"
+  const r = blenderBridge.request(op, wire, BRIDGE_TIMEOUT_MS, "")
+  trace.taken = r.ok
+  const error = r.error ?? { code: "", message: "", hint: "" }
+  let text = r.ok ? blenderProtocol.formatResult(r.result) : `${op} failed: [${error.code}] ${error.message}${error.hint != "" ? `\nhint: ${error.hint}` : ""}`
+  const events = blenderBridge.drainEvents()
+  if (events.length > 0) {
+    const shown = events.slice(max(0, events.length - 8))
+    text += `\n\nevents (${events.length}):\n${shown.map(e => `  ${e.event}: ${blenderProtocol.formatResult(e.data).slice(0, 200)}`).join("\n")}`
+  }
+  return `road: bridge (127.0.0.1:${port})\n${text}`
+}
+
+function shownAfter(op: string, entries: ShowEntry[], before: (Stamp | null)[], trace: Trace): Shown[] uses files, shell, random {
+  if (entries.length == 0 || trace.road == "") {
+    return []
+  }
+  if (op == "render_still" && trace.road == "bridge") {
+    return trace.taken ? [{ kind: "note", text: `show: the picture is not written yet; it will land at ${showTargets(entries)[0]}` }] : []
+  }
+  return readShown(entries, before)
+}
+
+function textBlock(text: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", jsonvalue.text("text"))
+  block.set("text", jsonvalue.text(text))
+  return jsonvalue.map(block)
+}
+
+function imageBlock(media: string, data: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", jsonvalue.text("image"))
+  block.set("data", jsonvalue.text(data))
+  block.set("mimeType", jsonvalue.text(media))
+  return jsonvalue.map(block)
+}
+
+function toolAnswer(content: json.Value[], isError: bool): Served {
+  let result: Map<string, json.Value> = new Map()
+  result.set("content", { kind: "list", list: content })
+  if (isError) {
+    result.set("isError", { kind: "bool", bool: true })
+  }
+  return { result: jsonvalue.map(result), error: null }
+}
+
+function failure(code: int, message: string): Served {
+  let error: Map<string, json.Value> = new Map()
+  error.set("code", { kind: "int", int: code })
+  error.set("message", jsonvalue.text(message))
+  return { result: null, error: jsonvalue.map(error) }
+}
+
+function call(params: json.Value): Served uses files, shell, network, clock, random, screen, secrets {
+  const op = wirecore.text(params, "name")
+  if (!specs().some(spec => spec.name == op)) {
+    return failure(-32602, `Unknown tool: ${op}`)
+  }
+  const given = wirecore.at(params, "arguments")
+  const args = given != null && given.kind == "map" ? given.map : null
+  if (op == "python_run") {
+    const problem = pythonRunShapeProblem(args)
+    if (problem != "") {
+      return toolAnswer([textBlock(problem)], true)
+    }
+  }
+  const entries = showEntriesOf(op, args)
+  const before = entries.length > 0 ? showTargets(entries).map(stampOf) : []
+  let trace: Trace = { road: "", taken: false }
+  let text = ""
+  try {
+    text = runOp(op, args, trace)
+  } catch (e: files.NotFound) {
+    text = `${op} failed: ENOENT: no such file or directory, open '${e.path}'\nhint: ${blenderBridge.hint(blenderProject.bridgePort())}`
+  } catch (e: files.Denied) {
+    text = `${op} failed: ${readCall.deniedWords(e)}\nhint: ${blenderBridge.hint(blenderProject.bridgePort())}`
+  }
+  let content = [textBlock(text)]
+  for (const part of shownAfter(op, entries, before, trace)) {
+    match (part) {
+      { kind: "note", text } => content.push(textBlock(text))
+      { kind: "picture", caption, media, data } => {
+        content.push(textBlock(caption))
+        content.push(imageBlock(media, data))
+      }
+    }
+  }
+  return toolAnswer(content, false)
+}
+
+function listed(): json.Value uses shell, files, clock, random, screen {
+  let rows: json.Value[] = []
+  for (const spec of specs()) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", jsonvalue.text(spec.name))
+    row.set("description", jsonvalue.text(spec.words.text))
+    row.set("inputSchema", schemaOf(spec))
+    row.set("annotations", wirecore.parse(spec.annotations))
+    rows.push(jsonvalue.map(row))
+  }
+  let result: Map<string, json.Value> = new Map()
+  result.set("tools", { kind: "list", list: rows })
+  return jsonvalue.map(result)
+}
+
+function initialized(params: json.Value): json.Value {
+  const asked = wirecore.text(params, "protocolVersion")
+  let info: Map<string, json.Value> = new Map()
+  info.set("name", jsonvalue.text(SERVER_NAME))
+  info.set("version", jsonvalue.text(product.MERCURY_VERSION))
+  let caps: Map<string, json.Value> = new Map()
+  caps.set("tools", jsonvalue.map(new Map()))
+  let result: Map<string, json.Value> = new Map()
+  result.set("protocolVersion", jsonvalue.text(protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : protocolClient.LATEST_PROTOCOL_VERSION))
+  result.set("capabilities", jsonvalue.map(caps))
+  result.set("serverInfo", jsonvalue.map(info))
+  result.set("instructions", jsonvalue.text(blenderWords.INSTRUCTIONS.text))
+  return jsonvalue.map(result)
+}
+
+function served(method: string, params: json.Value): Served uses files, shell, network, clock, random, screen, secrets {
+  switch (method) {
+    case "initialize": return { result: initialized(params), error: null }
+    case "ping": return { result: jsonvalue.map(new Map()), error: null }
+    case "tools/list": return { result: listed(), error: null }
+    case "tools/call": return call(params)
+  }
+  return failure(-32601, "Method not found")
+}
+
+function reply(id: json.Value, out: Served): string {
+  let line: Map<string, json.Value> = new Map()
+  line.set("jsonrpc", jsonvalue.text("2.0"))
+  line.set("id", id)
+  if (out.error != null) {
+    line.set("error", out.error)
+  } else {
+    line.set("result", out.result)
+  }
+  return json.stringify(jsonvalue.map(line))
+}
+
+function serve(_args: string[]): int uses files, shell, screen, network, clock, random, secrets {
+  const root = flagRegistry.flagEnv("MERCURY_EXTENSION_ROOT") ?? ""
+  if (root == "") {
+    screen.error("blender-mcp: Mercury starts this server for the blender extension, which hands it MERCURY_EXTENSION_ROOT")
+    return 2
+  }
+  blenderProject.serveFrom(root)
+  let nap = 1
+  while (true) {
+    if (!screen.ready()) {
+      clock.sleep(nap)
+      nap = nap * 2 > READ_NAP_MOST ? READ_NAP_MOST : nap * 2
+      continue
+    }
+    nap = 1
+    const line = screen.readLine()
+    if (line == null) {
+      blenderBridge.closeHeld()
+      return 0
+    }
+    const message = wirecore.parse(line.trim())
+    if (message == null || message.kind != "map") {
+      continue
+    }
+    const id = message.map.get("id")
+    const method = wirecore.text(message, "method")
+    if (id == null || method == "") {
+      continue
+    }
+    screen.print(reply(id, served(method, wirecore.at(message, "params"))))
+  }
+  return 0
+}

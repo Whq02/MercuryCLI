@@ -1,0 +1,18 @@
+const MERCURY_VERSION = requestHeaders.VERSION
+
+const PACKAGE_URL = "https://github.com/Whq02/MercuryCLI"
+
+let invoked = ""
+
+door function startedAs(program: string, windows: bool) {
+  const name = paths.basename(windows ? "windows" : "posix", program)
+  invoked = windows && name.toLowerCase().endsWith(".exe") ? name.slice(0, name.length - 4) : name
+}
+
+door function calledAs(name: string) {
+  invoked = name
+}
+
+door function binaryName(): string {
+  return invoked
+}

@@ -1,0 +1,39 @@
+function field(body: string, name: string): string {
+  const usual = noticeRows.tagged(body, name)
+  return usual == "" ? noticeRows.tagged(body, name.split("-").join("_")) : usual
+}
+
+function emit(body: string, now: int) {
+  const raw = noticeRows.tagged(body, "status")
+  if (raw == "" && !body.includes("<status></status>")) return
+  const progress = raw == "message" || raw == "paused"
+  const status = raw == "killed" || raw == "stopped" ? "stopped" : raw == "failed" ? "failed" : "completed"
+  let fields = runnerRows.taskFields(progress ? "progress" : "ended", field(body, "task-id"), noticeRows.tagged(body, "tool-use-id"))
+  fields.set("output_file", jsonvalue.text(field(body, "output-file")))
+  fields.set("summary", jsonvalue.text(noticeRows.tagged(body, "summary")))
+  if (!progress) fields.set("status", jsonvalue.text(status))
+  const tokens = int.parse(field(body, "total-tokens"))
+  const usesCount = int.parse(field(body, "tool-uses"))
+  if (tokens != null && usesCount != null) {
+    fields.set("usage", runnerRows.taskUsage(tokens, usesCount, int.parse(field(body, "duration-ms")) ?? 0))
+  }
+  runnerRows.notification(fields, now)
+}
+
+function drained(notice: systemNotice.Notice, now: int) {
+  const text = notice.text
+  if (!runnerRows.isArmed()) return
+  const start = "<task-notification>"
+  const stop = "</task-notification>"
+  let at = text.indexOf(start)
+  if (at < 0) {
+    emit(text, now)
+    return
+  }
+  while (at >= 0) {
+    const last = text.indexOf(stop, at + start.length)
+    if (last < 0) return
+    emit(text.slice(at + start.length, last), now)
+    at = text.indexOf(start, last + stop.length)
+  }
+}

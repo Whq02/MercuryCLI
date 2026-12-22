@@ -1,0 +1,45 @@
+const HEADLESS_RESUME: commandLine.Option = { flags: "-r, --resume <value>", words: "Resume a session with its id or the path of its .jsonl transcript" }
+
+function runOptions(): commandLine.Option[] {
+  return rootOptions.OPTIONS.filter(each => !cli.INTERACTIVE_BOOT_OPTIONS.includes(commandLine.shape(each).long)).map(each => commandLine.shape(each).long == "--resume" ? HEADLESS_RESUME : each)
+}
+
+function runPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} run [options] [prompt]`, words: "Run one prompt without the chat screen. In a folder that you did not trust, it ignores the settings and instructions of the project", arguments: [["prompt", "The prompt. Without one, or with -, Mercury reads the prompt from standard input. With a prompt, the text from a pipe goes with it as context"]], options: runOptions(), commands: [] }
+}
+
+function run(rest: string[], root: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const options = runOptions()
+  const parsed = commandLine.parse(options, [], rest)
+  const opts = commandLine.merged(root, parsed.given)
+  if (parsed.fault != "") {
+    refuse(opts, parsed.fault, "option")
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(runPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    refuse(opts, commandLine.unknownOption(parsed.unknown[0], options), "option")
+    return 2
+  }
+  if (parsed.operands.length > 1) {
+    refuse(opts, commandLine.excess("run", 1, parsed.operands), "load")
+    return 2
+  }
+  return defaultAction.defaultAction(parsed.operands.at(0), opts, true, rest)
+}
+
+function refuse(opts: Map<string, string[]>, message: string, errorClass: vocabulary.ErrorClass) uses screen, clock, random {
+  const format = commandLine.text(opts, "format")
+  if (format == "rows" || format == "json") {
+    screen.print(ndjsonSafeStringify.ndjsonSafeStringify(refusedOutcome(message, errorClass)))
+  } else {
+    screen.error(message)
+  }
+}
+
+function refusedOutcome(message: string, errorClass: vocabulary.ErrorClass): json.Value uses clock, random {
+  return project.stamp(project.outcomeRow({ session_id: processState.getSessionId(), turn: 1, parent_call_id: "" }, { turnId: uuid.randomUUID(), status: "refused", stopReason: null, answer: null, error: project.outcomeError(message, errorClass), steps: 0, wallMs: 0, apiMs: -1, costUsd: null, usage: emptyUsage.EMPTY_USAGE, models: { kind: "map", map: new Map() }, denials: [], notices: [] }), clock.now())
+}

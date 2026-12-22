@@ -1,0 +1,307 @@
+const ENTRY_KEYS = ["run", "question", "crewmate", "name", "match", "shell", "model", "timeout", "background", "wake", "once", "failClosed", "watch"]
+const SHELL_TYPES = ["bash", "powershell"]
+
+type HookEntry = {
+  run: string | null,
+  question: string | null,
+  crewmate: string | null,
+  name: string | null,
+  match: string | null,
+  shell: string | null,
+  model: string | null,
+  timeoutMs: int | null,
+  background: bool,
+  wake: bool,
+  once: bool,
+  failClosed: bool,
+  failClosedSet: bool,
+  backgroundSet: bool,
+  wakeSet: bool,
+  watch: string[] | null,
+}
+
+type HooksMapReading = { hooks: Map<string, HookEntry[]>, faults: string[] }
+
+function hookKindOf(entry: HookEntry): string {
+  if (entry.run != null) {
+    return "run"
+  }
+  if (entry.question != null) {
+    return "question"
+  }
+  return "crewmate"
+}
+
+function hookEntryText(entry: HookEntry): string {
+  return entry.run ?? entry.question ?? entry.crewmate ?? ""
+}
+
+function hookEntryName(entry: HookEntry): string {
+  if (entry.name != null && entry.name != "") {
+    return entry.name
+  }
+  return hookEntryText(entry).split("\n")[0]
+}
+
+function received(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  switch (value.kind) {
+    case "string":
+      return "string"
+    case "int", "decimal":
+      return "number"
+    case "bool":
+      return "boolean"
+    case "list":
+      return "array"
+  }
+  return "object"
+}
+
+function expected(field: string, wanted: string, value: json.Value): string {
+  return `${field}: Invalid input: expected ${wanted}, received ${received(value)}`
+}
+
+function textField(m: Map<string, json.Value>, key: string, nonEmpty: bool, mut problems: string[]): string | null {
+  const value = m.get(key)
+  if (value == null) {
+    if (m.has(key)) {
+      problems.push(expected(key, "string", null))
+    }
+    return null
+  }
+  if (value.kind != "string") {
+    problems.push(expected(key, "string", value))
+    return null
+  }
+  if (nonEmpty && value.string.length < 1) {
+    problems.push(`${key}: Too small: expected string to have >=1 characters`)
+    return null
+  }
+  return value.string
+}
+
+function flag(m: Map<string, json.Value>, key: string, mut problems: string[]): bool | null {
+  const value = m.get(key)
+  if (value == null) {
+    if (m.has(key)) {
+      problems.push(expected(key, "boolean", null))
+    }
+    return null
+  }
+  if (value.kind != "bool") {
+    problems.push(expected(key, "boolean", value))
+    return null
+  }
+  return value.bool
+}
+
+function seconds(m: Map<string, json.Value>, mut problems: string[]): int | null {
+  const value = m.get("timeout")
+  if (value == null) {
+    if (m.has("timeout")) {
+      problems.push(expected("timeout", "number", null))
+    }
+    return null
+  }
+  let ms = 0
+  if (value.kind == "int") {
+    ms = value.int * 1000
+  } else if (value.kind == "decimal") {
+    ms = Math.round(parseFloat(value.literal) * 1000.0)
+  } else {
+    problems.push(expected("timeout", "number", value))
+    return null
+  }
+  if (ms <= 0) {
+    problems.push("timeout: Too small: expected number to be >0")
+    return null
+  }
+  if (ms > HOOK_MAX_MS) {
+    problems.push(`timeout: Too big: expected number to be <=${contract.HOOK_TIMEOUT_MAX_S}`)
+    return null
+  }
+  return ms
+}
+
+const HOOK_MAX_MS = 2147483000
+
+function watchList(m: Map<string, json.Value>, mut problems: string[]): string[] | null {
+  const value = m.get("watch")
+  if (value == null) {
+    if (m.has("watch")) {
+      problems.push(expected("watch", "array", null))
+    }
+    return null
+  }
+  if (value.kind != "list") {
+    problems.push(expected("watch", "array", value))
+    return null
+  }
+  let out: string[] = []
+  let i = 0
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      problems.push(expected(`watch.${i}`, "string", item))
+    } else if (item.string.length < 1) {
+      problems.push(`watch.${i}: Too small: expected string to have >=1 characters`)
+    } else {
+      out.push(item.string)
+    }
+    i += 1
+  }
+  return out
+}
+
+function entryOf(value: json.Value, mut problems: string[]): HookEntry | null {
+  if (value == null || value.kind != "map") {
+    problems.push(`entry: Invalid input: expected object, received ${received(value)}`)
+    return null
+  }
+  const m = value.map
+  for (const key of m.keys()) {
+    if (!ENTRY_KEYS.includes(key)) {
+      problems.push(`entry: Unrecognized key: "${key}"`)
+    }
+  }
+  const shellValue = m.get("shell")
+  let shellName: string | null = null
+  if (shellValue != null) {
+    if (shellValue.kind == "string" && SHELL_TYPES.includes(shellValue.string)) {
+      shellName = shellValue.string
+    } else {
+      problems.push(`shell: Invalid option: expected one of "bash"|"powershell"`)
+    }
+  }
+  const background = flag(m, "background", problems)
+  const wake = flag(m, "wake", problems)
+  const once = flag(m, "once", problems)
+  const failClosed = flag(m, "failClosed", problems)
+  const entry: HookEntry = {
+    run: textField(m, "run", true, problems),
+    question: textField(m, "question", true, problems),
+    crewmate: textField(m, "crewmate", true, problems),
+    name: textField(m, "name", false, problems),
+    match: textField(m, "match", false, problems),
+    shell: shellName,
+    model: textField(m, "model", false, problems),
+    timeoutMs: seconds(m, problems),
+    background: background ?? false,
+    wake: wake ?? false,
+    once: once ?? false,
+    failClosed: failClosed ?? false,
+    failClosedSet: failClosed != null,
+    backgroundSet: background != null,
+    wakeSet: wake != null,
+    watch: watchList(m, problems),
+  }
+  if (problems.length > 0) {
+    return null
+  }
+  return entry
+}
+
+function hookEntryFaults(entry: HookEntry, m: Map<string, json.Value>): string[] {
+  let faults: string[] = []
+  let kinds = 0
+  for (const key of ["run", "question", "crewmate"]) {
+    if (m.has(key)) {
+      kinds += 1
+    }
+  }
+  if (kinds != 1) {
+    faults.push("a hook names exactly one of run, question or crewmate")
+  }
+  if (entry.run == null) {
+    if (entry.shell != null) {
+      faults.push("shell belongs to a run hook")
+    }
+    if (entry.backgroundSet) {
+      faults.push("background belongs to a run hook")
+    }
+    if (entry.wakeSet) {
+      faults.push("wake belongs to a run hook")
+    }
+  } else if (entry.model != null) {
+    faults.push("model belongs to a question or crewmate hook")
+  }
+  if (entry.failClosedSet && (entry.background || entry.wake)) {
+    faults.push("failClosed belongs to a foreground hook; a background hook cannot block")
+  }
+  if (!matcherGrammar.matcherCompiles(entry.match)) {
+    faults.push(`match is not a valid regular expression: ${json.stringify({ kind: "string", string: entry.match ?? "" })}`)
+  }
+  const argumentFault = matcherGrammar.matcherArgumentFault(entry.match)
+  if (argumentFault != null) {
+    faults.push(argumentFault)
+  }
+  return faults
+}
+
+function hookEntryEventFaults(event: string, entry: HookEntry): string[] {
+  let faults: string[] = []
+  const row = contract.eventRow(event)
+  const quoted = json.stringify({ kind: "string", string: entry.match ?? "" })
+  if (entry.match != null && row.match == "") {
+    faults.push(`${event} has no match field; remove match`)
+  }
+  if (matcherGrammar.matcherShape(entry.match) == "rules" && row.match != "" && row.match != "tool") {
+    faults.push(`${event} matches ${row.match}, not a tool call's arguments: ${quoted}`)
+  }
+  if (entry.failClosedSet && !row.answers.includes("block")) {
+    faults.push(`${event} cannot be blocked; remove failClosed`)
+  }
+  if (entry.watch != null && !row.watchable) {
+    faults.push(`watch belongs to file.changed, not ${event}`)
+  }
+  const kind = hookKindOf(entry)
+  if (!row.kinds.includes(kind)) {
+    faults.push(`${event} runs ${row.kinds.join(" and ")} hooks only`)
+  }
+  if (row.foregroundOnly && (entry.background || entry.wake)) {
+    faults.push(`${event} runs in the foreground; remove background and wake`)
+  }
+  return faults
+}
+
+function readHooksMap(raw: json.Value): HooksMapReading {
+  let hooks: Map<string, HookEntry[]> = new Map()
+  let faults: string[] = []
+  if (raw == null) {
+    return { hooks, faults }
+  }
+  if (raw.kind != "map") {
+    return { hooks, faults: ["hooks must be a map of event name to a list of entries"] }
+  }
+  for (const [event, entries] of raw.map) {
+    if (!contract.isHookEvent(event)) {
+      faults.push(`${event}: ${event} is not a hook event Mercury fires \u{2014} skipped`)
+      continue
+    }
+    if (entries == null || entries.kind != "list") {
+      faults.push(`${event}: Invalid input: expected array, received ${received(entries)} \u{2014} skipped`)
+      continue
+    }
+    let kept: HookEntry[] = []
+    let index = 0
+    for (const value of entries.list) {
+      let problems: string[] = []
+      const entry = entryOf(value, problems)
+      if (entry != null && value != null && value.kind == "map") {
+        problems = problems.concat(hookEntryFaults(entry, value.map)).concat(hookEntryEventFaults(event, entry))
+      }
+      if (entry == null || problems.length > 0) {
+        for (const problem of problems) {
+          faults.push(`${event}[${index}]: ${problem} \u{2014} skipped`)
+        }
+      } else {
+        kept.push(entry)
+      }
+      index += 1
+    }
+    hooks.set(event, kept)
+  }
+  return { hooks, faults }
+}

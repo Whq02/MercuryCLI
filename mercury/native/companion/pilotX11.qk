@@ -1,0 +1,307 @@
+type Devices = { keyboards: int[], pointers: int[] }
+type Watch = { extension: int, root: int, devices: Devices, control: int, alt: int, editing: bool, selection: int, utf8: int, property: int }
+
+type Exposure = { x: int, y: int, stripe: string }
+
+const STRIPE_WIDTH = 396
+
+door function exposure(pane: window.X11, scene: pilotUi.Scene, paint: pilotPaint.Painting): Exposure | null uses shell {
+  const x = Math.round(scene.x.value) + 22
+  const y = Math.round(scene.y.value) + 22
+  const column = x - Math.round(paint.x)
+  const line = y - Math.round(paint.y)
+  const frame = paint.frame
+  if (x < 0 || x + STRIPE_WIDTH > pane.display.width || y < 0 || y >= pane.display.height) return null
+  if (column < 0 || column + STRIPE_WIDTH > frame.width || line < 0 || line >= frame.height) return null
+  return { x, y, stripe: system.read(frame.pixels + (frame.width * line + column) * 4, STRIPE_WIDTH * 4) }
+}
+
+door function covers(pane: window.X11, panel: Exposure): bool uses shell fails system.Missing {
+  const destroy = windowX11.x("XDestroyImage")
+  const root = system.call(windowX11.x("XDefaultRootWindow"), "p>p", [pane.server])
+  const image = system.call(windowX11.x("XGetImage"), "pppppppp>p", [pane.server, root, panel.x, panel.y, STRIPE_WIDTH, 1, 0xffffff, 2])
+  if (image == 0) return false
+  const row = system.read(system.word(image + 16, 8), system.word(image + 44, 4))
+  system.call(destroy, "p>i", [image])
+  if (row.length != panel.stripe.length) return false
+  let ink = false
+  for (let i = 0; i < row.length; i += 4) {
+    if (panel.stripe.charCodeAt(i + 3) < 127) continue
+    ink = true
+    if (row.charCodeAt(i) != panel.stripe.charCodeAt(i) || row.charCodeAt(i + 1) != panel.stripe.charCodeAt(i + 1) || row.charCodeAt(i + 2) != panel.stripe.charCodeAt(i + 2)) return false
+  }
+  return ink
+}
+
+door function xi(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("libXi.so.6", name)
+}
+
+door function devices(server: int): Devices uses shell fails system.Missing {
+  let keyboards: int[] = []
+  let pointers: int[] = []
+  const count = system.memory(8)
+  const list = system.call(xi("XIQueryDevice"), "ppp>p", [server, 0, count])
+  if (list != 0) {
+    for (let k = 0; k < system.word(count, 4); k += 1) {
+      const at = list + k * 40
+      const id = system.word(at, 4)
+      const kind = system.word(at + 16, 4)
+      const name = system.word(at + 8, 8)
+      if (system.word(at + 24, 4) == 0 || name == 0 || system.text(name).includes("XTEST")) { continue }
+      if (kind == 3) { pointers.push(id) }
+      if (kind == 4) { keyboards.push(id) }
+    }
+    system.call(xi("XIFreeDeviceInfo"), "p>v", [list])
+  }
+  system.release(count)
+  return { keyboards, pointers }
+}
+
+door function mask(device: int, events: int): int uses shell {
+  const m = system.memory(24)
+  system.setWord(m, 4, device)
+  system.setWord(m + 4, 4, 4)
+  system.setWord(m + 8, 8, m + 16)
+  system.setWord(m + 16, 4, events)
+  return m
+}
+
+door function version(server: int): int uses shell fails system.Missing {
+  const name = windowNative.bytes("XInputExtension")
+  const data = system.memory(20)
+  const found = system.call(windowX11.x("XQueryExtension"), "ppppp>i", [server, name, data, data + 4, data + 8])
+  system.release(name)
+  system.setWord(data + 12, 4, 2)
+  system.setWord(data + 16, 4, 1)
+  const available = found != 0 && system.call(xi("XIQueryVersion"), "ppp>i", [server, data + 12, data + 16]) == 0
+  const opcode = available ? system.word(data, 4) : 0
+  system.release(data)
+  return opcode
+}
+
+door function code(server: int, symbol: int): int uses shell fails system.Missing {
+  return system.call(windowX11.x("XKeysymToKeycode"), "pp>b", [server, symbol])
+}
+
+door function select(server: int, target: int, events: int): bool uses shell fails system.Missing {
+  const m = mask(1, events)
+  const ok = system.call(xi("XISelectEvents"), "pppp>i", [server, target, m, 1]) == 0
+  system.release(m)
+  return ok
+}
+
+door function input(pane: window.X11, rows: canvas.Rect[], origin: canvas.Point) uses shell fails system.Missing {
+  const list = system.memory(max(1, rows.length) * 8)
+  for (let i = 0; i < rows.length; i += 1) {
+    const at = list + i * 8
+    system.setWord(at, 2, max(0, Math.round(rows[i].x - origin.x)))
+    system.setWord(at + 2, 2, max(0, Math.round(rows[i].y - origin.y)))
+    system.setWord(at + 4, 2, Math.round(rows[i].width))
+    system.setWord(at + 6, 2, Math.round(rows[i].height))
+  }
+  system.call(windowNative.symbol("libXext.so.6", "XShapeCombineRectangles"), "ppppppppp>v", [pane.server, pane.handle, 2, 0, 0, list, rows.length, 0, 0])
+  system.release(list)
+  system.call(windowX11.x("XSync"), "pp>i", [pane.server, 0])
+}
+
+type Feed = { extension: int, root: int, devices: Devices }
+
+door function listen(server: int): Feed | null uses shell fails system.Missing {
+  const extension = version(server)
+  if (extension == 0) { return null }
+  const root = system.call(windowX11.x("XDefaultRootWindow"), "p>p", [server])
+  const list = devices(server)
+  if (list.pointers.length == 0 || list.keyboards.length == 0) { return null }
+  if (!select(server, root, (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 17))) { return null }
+  return { extension, root, devices: list }
+}
+
+door function attach(pane: window.X11): Watch | null uses shell fails system.Missing {
+  const server = pane.server
+  const feed = listen(server)
+  if (feed == null) { return null }
+  const extension = feed.extension
+  const root = feed.root
+  const list = feed.devices
+  if (!select(server, pane.handle, (1 << 4) | (1 << 5) | (1 << 6))) { return null }
+  system.call(windowX11.x("XSelectInput"), "ppp>i", [server, root, 0x20000])
+  system.call(windowX11.x("XFlush"), "p>i", [server])
+  return { extension, root, devices: list, control: code(server, 0xffe3), alt: code(server, 0xffe9), editing: false, selection: windowX11.atom(server, "CLIPBOARD"), utf8: windowX11.atom(server, "UTF8_STRING"), property: windowX11.atom(server, "_QUICKSILVER_PILOT_PASTE") }
+}
+
+door function keyboards(server: int, root: int, deviceIds: int[], capture: bool): bool uses shell fails system.Missing {
+  let ok = true
+  for (const device of deviceIds) {
+    if (capture) {
+      const target = mask(device, (1 << 2) | (1 << 3))
+      const result = system.call(xi("XIGrabDevice"), "ppppppppp>i", [server, device, root, 0, 0, 1, 1, 0, target])
+      system.release(target)
+      if (result != 0) { ok = false }
+    } else {
+      system.call(xi("XIUngrabDevice"), "ppp>i", [server, device, 0])
+    }
+  }
+  system.call(windowX11.x("XFlush"), "p>i", [server])
+  return ok
+}
+
+door function detach(server: int, watch: Watch) uses shell fails system.Missing {
+  if (watch.editing) { keyboards(server, watch.root, watch.devices.keyboards, false) }
+}
+
+door function textFor(pane: window.X11, watch: Watch, key: int, flags: int): pilotUi.Input uses shell fails system.Missing {
+  const shift = (flags & 1) != 0
+  const ctrl = (flags & 4) != 0
+  const out = system.memory(16)
+  system.call(windowX11.x("XkbLookupKeySym"), "ppppp>i", [pane.server, key, flags, out, out + 8])
+  const symbol = system.word(out + 8, 8)
+  system.release(out)
+  if ((flags & 72) != 0 || ctrl && symbol == 0xff1b) { return { key: "leave" } }
+  if (ctrl && (symbol == 97 || symbol == 65)) { return { key: "all" } }
+  if (ctrl && (symbol == 118 || symbol == 86)) {
+    system.call(windowX11.x("XConvertSelection"), "pppppp>i", [pane.server, watch.selection, watch.utf8, watch.property, pane.handle, 0])
+    return { key: "other" }
+  }
+  if (ctrl) { return { key: "other" } }
+  switch (symbol) {
+    case 0xff1b: return { key: "close" }
+    case 0xff0d, 0xff8d: return { key: "send" }
+    case 0xff51: return { key: "left", shift }
+    case 0xff53: return { key: "right", shift }
+    case 0xff50, 0xff52: return { key: "home", shift }
+    case 0xff57, 0xff54: return { key: "end", shift }
+    case 0xff08: return { key: "backspace" }
+    case 0xffff: return { key: "delete" }
+  }
+  const point = system.call(windowNative.symbol("libxkbcommon.so.0", "xkb_keysym_to_utf32"), "p>u", [symbol])
+  return point == 0 ? { key: "other" } : pilotInput.typed(char(point))
+}
+
+door function paste(pane: window.X11, watch: Watch): pilotUi.Input uses shell fails system.Missing {
+  const data = system.memory(40)
+  const limit = companionWire.COMPANION_MAX_TEXT_BYTES
+  const read = system.call(windowX11.x("XGetWindowProperty"), "pppppppppppp>i", [pane.server, pane.handle, watch.property, 0, limit / 4 + 1, 1, watch.utf8, data, data + 8, data + 16, data + 24, data + 32])
+  const addr = system.word(data + 32, 8)
+  const size = system.word(data + 16, 8)
+  let result: pilotUi.Input = { key: "other" }
+  if (read == 0 && addr != 0 && system.word(data + 8, 4) == 8) {
+    result = size > limit || system.word(data + 24, 8) != 0 ? { key: "long" } : { key: "text", text: system.read(addr, size) }
+  }
+  if (addr != 0) { system.call(windowX11.x("XFree"), "p>i", [addr]) }
+  system.release(data)
+  return result
+}
+
+door function poll(server: int, ms: int): int uses shell fails system.Missing {
+  const pending = windowX11.x("XPending")
+  if (ms > 0 && system.call(pending, "p>i", [server]) == 0) {
+    const item = system.memory(8)
+    system.setWord(item, 4, system.call(windowX11.x("XConnectionNumber"), "p>i", [server]))
+    system.setWord(item + 4, 2, 1)
+    system.call(windowNative.symbol("libc.so.6", "poll"), "ppp>i", [item, 1, ms])
+    system.release(item)
+  }
+  return system.call(pending, "p>i", [server])
+}
+
+door function read(server: int, extension: int): int uses shell fails system.Missing {
+  const event = system.memory(192)
+  system.call(windowX11.x("XNextEvent"), "pp>i", [server, event])
+  if (system.word(event, 4) == 35 && system.word(event + 32, 4) == extension && system.call(windowX11.x("XGetEventData"), "pp>i", [server, event]) == 0) {
+    system.setWord(event, 4, 0)
+  }
+  return event
+}
+
+door function free(server: int, extension: int, event: int) uses shell fails system.Missing {
+  if (system.word(event, 4) == 35 && system.word(event + 32, 4) == extension) {
+    system.call(windowX11.x("XFreeEventData"), "pp>v", [server, event])
+  }
+  system.release(event)
+}
+
+type Event = { kind: int, source: int, detail: int, x: float, y: float, mods: int, repeat: bool }
+
+door function decode(event: int, extension: int, root: int, property: int): Event | null uses shell {
+  const type = system.word(event, 4)
+  if (type == 22 && system.word(event + 32, 8) == root || type == 31 && system.word(event + 56, 8) == property) {
+    return { kind: type, source: 0, detail: 0, x: 0.0, y: 0.0, mods: 0, repeat: false }
+  }
+  if (type != 35 || system.word(event + 32, 4) != extension) { return null }
+  const data = system.word(event + 48, 8)
+  if (data == 0) { return null }
+  const kind = system.word(data + 36, 4)
+  const key = kind == 2 || kind == 3
+  const pointer = kind >= 4 && kind <= 6
+  return { kind, source: system.word(data + 52, 4), detail: system.word(data + 56, 4), x: pointer ? system.real(data + 88, 8) : 0.0, y: pointer ? system.real(data + 96, 8) : 0.0, mods: key ? system.word(data + 180, 4) : 0, repeat: key && (system.word(data + 120, 4) & 65536) != 0 }
+}
+
+door function cursor(server: int, root: int): canvas.Point uses shell fails system.Missing {
+  const out = system.memory(40)
+  system.call(windowX11.x("XQueryPointer"), "ppppppppp>i", [server, root, out, out + 8, out + 16, out + 20, out + 24, out + 28, out + 32])
+  const x = windowNative.signed(out + 16)
+  const y = windowNative.signed(out + 20)
+  system.release(out)
+  return { x, y }
+}
+
+function handle(pane: window.X11, watch: Watch, mut s: pilotUi.Scene, e: Event) uses shell, clock fails system.Missing {
+  const now = pilotInput.now()
+  if (e.kind == 4 || e.kind == 5 || e.kind == 6) {
+    if (!watch.devices.pointers.includes(e.source) || e.kind != 6 && e.detail != 1) { return }
+    const taken = pilotUi.pointer(s, e.kind == 4 ? "down" : e.kind == 5 ? "up" : "move", e.x, e.y, now)
+    if (e.kind == 4 && taken && s.press?.target == "stop") { pilotSignal.requestStop() }
+    return
+  }
+  if (e.kind == 17 && watch.devices.pointers.includes(e.source) && s.press == null) {
+    const xy = cursor(pane.server, watch.root)
+    pilotUi.pointer(s, "move", xy.x, xy.y, now)
+  }
+  if (e.kind == 15 && watch.devices.pointers.includes(e.source)) {
+    const xy = cursor(pane.server, watch.root)
+    if (e.detail != 1 || !pilotUi.covers(s, xy.x, xy.y)) { pilotUi.leave(s) }
+  }
+  if (e.kind == 31 && s.open) {
+    pilotUi.edit(s.field, paste(pane, watch))
+    s.changed = true
+  }
+  if (!watch.devices.keyboards.includes(e.source)) { return }
+  const trigger = e.detail == watch.control ? "ctrl" : e.detail == watch.alt ? "option" : null
+  if (e.kind == 13 || e.kind == 14) {
+    if (!watch.editing && trigger != null) { pilotUi.key(s, e.detail, e.kind == 13, false, trigger, { key: "other" }, now) }
+    else if (!watch.editing && e.kind == 13) { s.shortcut = pilotUi.RESET }
+    return
+  }
+  if (e.kind == 2 || e.kind == 3) {
+    const mapped: pilotUi.Input = s.open && e.kind == 2 && trigger == null ? textFor(pane, watch, e.detail, e.mods) : { key: "other" }
+    pilotUi.key(s, e.detail, e.kind == 2, e.repeat, trigger, mapped, now)
+  }
+}
+
+function sync(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene) uses shell fails system.Missing {
+  if (watch.editing == s.open) { return }
+  if (!keyboards(pane.server, watch.root, watch.devices.keyboards, s.open)) {
+    keyboards(pane.server, watch.root, watch.devices.keyboards, false)
+    pilotInput.lost(s)
+  }
+  watch.editing = s.open
+  s.keys = new Map()
+}
+
+function wait(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene, ms: int): bool uses shell, clock fails system.Missing {
+  sync(pane, watch, s)
+  const pending = poll(pane.server, ms)
+  for (let i = 0; i < pending; i += 1) {
+    const event = read(pane.server, watch.extension)
+    const decoded = decode(event, watch.extension, watch.root, watch.property)
+    free(pane.server, watch.extension, event)
+    if (decoded == null) { continue }
+    if (decoded.kind == 22) { return false }
+    s.consumed = false
+    handle(pane, watch, s, decoded)
+    sync(pane, watch, s)
+    if (s.events.length > 0 || s.consumed) { break }
+  }
+  return true
+}

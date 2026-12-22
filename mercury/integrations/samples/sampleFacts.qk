@@ -1,0 +1,43 @@
+type Cached = { sessionId: string, revision: int, rows: connectorTypes.SampleRowV1[] }
+
+let cached: Cached | null = null
+
+door function heldRows(): Cached | null {
+  return cached
+}
+
+door function keepRows(next: Cached) {
+  cached = next
+}
+
+function sampleRowsOf(sessionId: string): connectorTypes.SampleRowV1[] uses files, shell, network, clock, random, screen {
+  const revision = sampleStore.sampleChangeRevision()
+  const held = heldRows()
+  if (held != null && held.sessionId == sessionId && held.revision == revision) {
+    return held.rows
+  }
+  let records: sampleContracts.SampleRecordV1[] = []
+  try {
+    records = sampleStore.listSamplesStrict(sessionId)
+  } catch (e: sampleStore.SampleStoreFailed) {
+    return held != null && held.sessionId == sessionId ? held.rows : []
+  }
+  if (records.length > 0 && sampleListener.ensureSampleListener() == null) {
+    for (const record of records) {
+      if (sampleStore.sampleUrl(record.id) == null) {
+        sampleStore.writeFallbackPage(sessionId, record.id)
+      }
+    }
+  }
+  let rows: connectorTypes.SampleRowV1[] = []
+  for (const record of records) {
+    let row: connectorTypes.SampleRowV1 = { id: record.id, title: record.title, version: record.latestVersion, state: record.state, updatedAt: record.updatedAt, glyph: record.glyph }
+    const url = sampleStore.sampleUrl(record.id)
+    if (url != null) {
+      row.url = url
+    }
+    rows.push(row)
+  }
+  keepRows({ sessionId, revision: sampleStore.sampleChangeRevision(), rows })
+  return rows
+}

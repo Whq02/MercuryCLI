@@ -1,0 +1,46 @@
+const ALL_MATCHER_MARKER = "*"
+
+function matchFieldWords(card: hooksConfigManager.HookEventCard): string {
+  const field = card.match
+  if (field == null) {
+    return "no match field"
+  }
+  const values = card.matchValues
+  return values != null && values.length > 0 ? `match: ${field} (${values.join(", ")})` : `match: ${field}`
+}
+
+function options(f: HooksConfigMenu.Facts, event: string): optionMap.SelectOption[] {
+  const hooksByMatch = f.grouped.get(event) ?? new Map()
+  const matches = hooksConfigManager.sortedMatchesForEvent(f.grouped, event)
+  let out: optionMap.SelectOption[] = []
+  for (let i = 0; i < matches.length; i += 1) {
+    const match = matches[i]
+    const rows = hooksByMatch.get(match) ?? []
+    let sources: string[] = []
+    for (const row of rows) {
+      const short = hooksSettings.hookSourceShortWords(row.source)
+      if (!sources.includes(short)) {
+        sources.push(short)
+      }
+    }
+    out.push(optionMap.textOption(`${i}`, `[${sources.join(", ")}] ${match == "" ? ALL_MATCHER_MARKER : match}`, `${rows.length} ${strings.plural(rows.length, "hook", null)}`))
+  }
+  return out
+}
+
+function props(f: HooksConfigMenu.Facts, event: string): Select.Props {
+  return { ...Select.props(options(f, event)), cutLabels: true }
+}
+
+function start(f: HooksConfigMenu.Facts, event: string): Select.State {
+  return Select.start(options(f, event), 5, null, null)
+}
+
+function SelectMatcherMode(f: HooksConfigMenu.Facts, event: string, list: Select.State, inner: int): HooksConfigMenu.Card {
+  const card = HooksConfigMenu.cardOf(f, event)
+  const subtitle = `${card.moment} ${matchFieldWords(card)}`
+  if (hooksConfigManager.sortedMatchesForEvent(f.grouped, event).length == 0) {
+    return HooksConfigMenu.told(event, subtitle, "No hooks are configured for this event. Add hooks in settings.json (or ask Mercury).", inner)
+  }
+  return HooksConfigMenu.listed(event, subtitle, [], list, props(f, event), inner)
+}

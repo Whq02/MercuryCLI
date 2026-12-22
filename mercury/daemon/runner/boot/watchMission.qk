@@ -1,0 +1,42 @@
+const COALESCE_NS = 50000000
+
+let session = ""
+let missionDue = 0
+let samplesDue = 0
+
+door function arm(id: string) {
+  session = id
+  missionDue = 0
+  samplesDue = 0
+}
+
+door function missionMoved(id: string) {
+  if (session != "" && (id == "" || id == session) && missionDue == 0) {
+    missionDue = clock.ticks() + COALESCE_NS
+    structuredIO.wakeWriter()
+  }
+}
+
+door function samplesMoved() {
+  if (session != "" && samplesDue == 0) {
+    samplesDue = clock.ticks() + COALESCE_NS
+    structuredIO.wakeWriter()
+  }
+}
+
+door function remainingMs(): int {
+  const next = missionDue == 0 ? samplesDue : samplesDue == 0 ? missionDue : min(missionDue, samplesDue)
+  return next == 0 ? clock.NO_DEADLINE : max(1, (next - clock.ticks() + 999999) / 1000000)
+}
+
+door function due(idle: bool): { goal: bool, samples: bool } | null {
+  if (missionDue == 0 && samplesDue == 0) return null
+  const closing = idle && runnerPorts.state().inputClosed
+  const at = clock.ticks()
+  const goal = missionDue > 0 && (closing || at >= missionDue)
+  const samples = samplesDue > 0 && (closing || at >= samplesDue)
+  if (!goal && !samples) return null
+  if (goal) missionDue = 0
+  if (samples) samplesDue = 0
+  return { goal, samples }
+}

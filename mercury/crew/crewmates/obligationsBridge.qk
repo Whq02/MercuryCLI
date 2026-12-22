@@ -1,0 +1,59 @@
+const REFRESH_FLOOR_MS = 1000
+
+type Reported = { sinceMs: int, title: string }
+
+let reportedOpen: Map<string, Reported> = new Map()
+let readAt: clock.Mark | null = null
+let readStamp = -1
+
+door function due(stamp: int): bool {
+  const now = clock.mark()
+  if (readAt != null && now - readAt < REFRESH_FLOOR_MS) {
+    return false
+  }
+  readAt = now
+  if (stamp == readStamp) {
+    return false
+  }
+  readStamp = stamp
+  return true
+}
+
+door function settledSince(current: Map<string, Reported>): Map<string, Reported> {
+  let gone: Map<string, Reported> = new Map()
+  for (const [obligationId, info] of reportedOpen) {
+    if (!current.has(obligationId)) {
+      gone.set(obligationId, info)
+    }
+  }
+  reportedOpen = current
+  return gone
+}
+
+function obligationFacts(open: obligations.ObligationV1[], principal: string, nowMs: int): attentionContracts.AttentionItem[] {
+  let facts: attentionContracts.AttentionItem[] = []
+  let current: Map<string, Reported> = new Map()
+  for (const o of open) {
+    const principals = o.principals ?? []
+    if (principals.length > 0 && !principals.includes(principal)) {
+      continue
+    }
+    current.set(o.obligationId, { sinceMs: o.createdAtMs, title: o.question })
+    const expires = o.expiresAtMs
+    facts.push({ subjectId: `obligation:${o.obligationId}`, owner: "obligations", sourceEventId: `obl:${o.obligationId}:r${o.revision}`, bucket: "needs-you", reasonCode: "question-pending", reasonLabel: o.question, sinceMs: o.createdAtMs, atMs: o.updatedAtMs, urgency: o.urgency == "high" ? 0 : expires != null && expires < nowMs ? 0 : 1, title: o.question })
+  }
+  for (const [obligationId, info] of settledSince(current)) {
+    facts.push({ subjectId: `obligation:${obligationId}`, owner: "obligations", sourceEventId: `obl:${obligationId}:settled:${nowMs}`, bucket: "completed", reasonCode: "settled", reasonLabel: "the obligation settled at its owner", sinceMs: info.sinceMs, atMs: nowMs, urgency: 2, title: info.title })
+  }
+  return facts
+}
+
+function publishObligationsAttention(now: int) uses files, shell {
+  const facts = files.stat(obligations.storePath("switchboard")) catch {
+    return
+  }
+  if (!due(facts.modified)) {
+    return
+  }
+  attentionStore.publishAttention(obligationFacts(obligations.openObligations("switchboard", null, null, null), operatorDisplayName.getOperatorName(), now), [])
+}

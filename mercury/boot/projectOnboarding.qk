@@ -1,0 +1,59 @@
+type Hint = { cwd: string, text: string }
+
+const ONBOARDING_SEEN_COUNT_LIMIT = 4
+const ONBOARDING_MEMO_CAP = 50
+
+let hints: Map<string, Hint | null> = new Map()
+
+function seen(config: Map<string, json.Value>): int {
+  const count = config.get("projectOnboardingSeenCount")
+  return count != null && count.kind == "int" ? count.int : 0
+}
+
+function empty(cwd: string): bool uses files {
+  const entries = files.list(cwd) catch {
+    return false
+  }
+  return entries.length == 0
+}
+
+door function projectOnboardingHint(cwd: string): Hint | null uses files, shell {
+  if (hints.has(cwd)) {
+    return hints.get(cwd)
+  }
+  const hint = readHint(cwd)
+  if (hints.size >= ONBOARDING_MEMO_CAP) {
+    hints.delete(hints.keys()[0])
+  }
+  hints.set(cwd, hint)
+  return hint
+}
+
+function readHint(cwd: string): Hint | null uses files, shell {
+  const config = configProjectConfig.getProjectConfigForWorkspace(cwd)
+  const completed = config.get("hasCompletedProjectOnboarding")
+  if ((completed != null && completed.kind == "bool" && completed.bool) || seen(config) >= ONBOARDING_SEEN_COUNT_LIMIT || flagRegistry.flagEnv("MERCURY_DEMO") != null) {
+    return null
+  }
+  if (empty(cwd)) {
+    return { cwd, text: "Ask me to build an app here, or to clone a repository you work in" }
+  }
+  if (adaptersIndex.composedGuideFilesAt(cwd).length > 0) {
+    return null
+  }
+  return { cwd, text: "Run /orient to write a MERCURY.md of standing orders for this project" }
+}
+
+let shown = false
+
+door function noteProjectOnboardingShown(cwd: string) uses files, shell, clock {
+  if (shown) {
+    return
+  }
+  shown = true
+  configProjectConfig.saveProjectConfigForWorkspace(cwd, current => {
+    let next = current
+    next.set("projectOnboardingSeenCount", seen(current) + 1)
+    return next
+  })
+}

@@ -1,0 +1,297 @@
+type LateName = { id: int, text: string }
+
+const MIN_BUCKETS = 4096
+const AHEAD = 3
+
+function begin(mut t: schema.Tree, unit: int) {
+  t.mended = []
+  t.start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
+  if (unit == 0 && t.lexed == 0) {
+    for (let c = 0; c < 256; c += 1) {
+      t.first.push(word(c) ? -1 : c == 32 || c == 10 || c == 9 || c == 13 ? -2 : c == 34 || c == 39 || c == 96 ? -3 : 0)
+    }
+    let buckets = MIN_BUCKETS
+    while (buckets < t.files.length * 32) { buckets *= 2 }
+    t.slots.push(buckets - 1)
+    for (let i = 0; i < buckets; i += 1) {
+      t.slots.push(0)
+    }
+    for (const sign of lex.SPELLINGS.split(" ")) {
+      const id = intern(t, sign)
+      const c = sign.charCodeAt(0)
+      if (sign.length == 1 && t.first[c] == 0) {
+        t.first[c] = id
+      }
+    }
+  }
+  t.starts.push(t.start)
+  t.file = unit
+  t.group = t.groups.length
+  t.depth = 0
+  t.tokens = []
+  t.src = t.files[unit].text
+  t.cursor = 0
+  t.ready = 0
+  t.resume = 0
+  t.pos = 0
+  if (unit < t.lexed) {
+    t.tokens = t.kept[unit]
+    t.ready = t.tokens.length
+    t.resume = -1
+  } else if (!t.files[unit].supplied && t.catalog.startsWith("QRT2") && t.src.startsWith("\x00")) {
+    shelf.restore(t, t.src, t.start)
+  } else {
+    ensure(t, 3)
+  }
+}
+
+function ensure(mut t: schema.Tree, through: int) {
+  if (t.resume < 0 || through < t.ready) {
+    return
+  }
+  const error = t.error
+  t.error = ""
+  inside(t, through + 64)
+  if (t.resume < 0) {
+    ends(t, t.start + t.pos)
+    if (t.lateNames.length > 0) {
+      for (const node of t.lateNames) {
+        const id = intern(t, node.text)
+        ast.identify(t, node.id, id)
+      }
+      t.lateNames = []
+    }
+  }
+  if (t.error == "") {
+    t.error = error
+  }
+}
+
+function ends(mut t: schema.Tree, at: int) {
+  for (let i = 0; i <= AHEAD; i += 1) {
+    push(t, tokenkind.EOF, 0, at)
+  }
+}
+
+function finish(mut t: schema.Tree) {
+  ensure(t, t.src.length)
+  if (t.lexed == 0) {
+    let read = t.tokens
+    for (let k = 0; k < t.mended.length; k += 2) {
+      read[t.mended[k]] = t.mended[k + 1]
+    }
+    t.kept.push(read)
+  }
+  t.mended = []
+}
+
+function body(mut t: schema.Tree, file: int, at: int) {
+  t.tokens = t.kept[file]
+  t.ready = t.tokens.length
+  t.resume = -1
+  t.file = file
+  t.src = t.files[file].text
+  t.start = t.starts[file]
+  t.cursor = at
+}
+
+function generated(mut t: schema.Tree, text: string): int {
+  finish(t)
+  return store(t, text)
+}
+
+function inside(mut t: schema.Tree, through: int) {
+  const src = t.src
+  const size = src.length
+  const first = t.first
+  const open = t.pos - 2
+  const interpolation = through < 0
+  let pos = interpolation ? t.pos : t.resume
+  const stop = interpolation ? size + 1 : through
+  t.resume = -1
+  let depth = 0
+  while (pos < size && t.ready < stop) {
+    let start = pos
+    let c = src.charCodeAt(pos)
+    pos += 1
+    let mark = c == 32 ? -2 : first[c]
+    if (mark == -1) {
+      const kind = c < 58 ? tokenkind.NUMBER : tokenkind.ID
+      let key = c
+      while (pos < size) {
+        c = src.charCodeAt(pos)
+        mark = first[c]
+        if (mark != -1 && (kind == tokenkind.ID || !joins(src, start, pos, c))) {
+          break
+        }
+        key = (key << 8) | c
+        pos += 1
+      }
+      const found = pos - start <= 8 ? find(t, key, "") : 0
+      push(t, kind, found > 0 ? found : add(t, found, key, src.slice(start, pos)), t.start + start)
+      if (pos == size) {
+        break
+      }
+      start = pos
+      pos += 1
+    }
+    if (mark == -2) {
+      continue
+    }
+    if (mark == -3) {
+      t.pos = start
+      quotes.quoted(t, interpolation)
+      if (t.error != "") {
+        return
+      }
+      pos = t.pos
+    } else if (interpolation && c == 125 && depth == 0) {
+      t.pos = pos
+      return
+    } else {
+      if ((mark > lex.LC || mark == lex.ASSIGN || mark == lex.DOT) && pos < size && first[src.charCodeAt(pos)] > 0) {
+        const next = src.charCodeAt(pos)
+        let key = (c << 8) | next
+        if ((next == 61 && (c == 61 || c == 33) || c == next && (c == 46 || c == 42 || c == 60 || c == 62 || c == 63 || c == 124 || c == 38)) && pos + 1 < size && src.charCodeAt(pos + 1) == (c == 46 ? 46 : 61)) {
+          key = (key << 8) | (c == 46 ? 46 : 61)
+        }
+        const found = find(t, key, "")
+        if (found > 0) {
+          mark = found
+          pos = start + t.words[mark].length
+        }
+      }
+      push(t, tokenkind.PUNCT, mark, t.start + start)
+      if (mark == lex.LC && t.verified.size > 0) {
+        const end = t.verified.get(t.start + start)
+        if (end != null) { pos = end - t.start }
+      }
+      if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
+        diag.bad(t, t.ready - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? character(c, start > 0 && src.charCodeAt(start - 1) == 47, src.slice(start, pos)) : "remove the byte " + String(c))
+        return
+      }
+      if (interpolation) {
+        depth += c == 123 ? 1 : c == 125 ? -1 : 0
+      }
+    }
+  }
+  if (pos < size) {
+    t.resume = pos
+    return
+  }
+  t.pos = pos
+  if (interpolation) {
+    quotes.stop(t, open, "close the interpolation with }")
+  }
+}
+
+function find(t: schema.Tree, key: int, text: string): int {
+  const h = key * 6364136223846793005
+  const at = 1 + ((h ^ (h >> 32)) & t.slots[0])
+  let i = t.slots[at]
+  while (i != 0) {
+    if (t.slots[i] == key) {
+      const id = t.slots[i + 1]
+      if (key >= 0 || t.words[id] == text) {
+        return id
+      }
+    }
+    i = t.slots[i + 2]
+  }
+  return -1 - at
+}
+
+function add(mut t: schema.Tree, slot: int, packed: int, text: string): int {
+  let key = packed
+  let found = slot
+  if (found == 0) {
+    key = (key ^ text.length) | (1 << 63)
+    found = find(t, key, text)
+    if (found > 0) {
+      return found
+    }
+  }
+  if (t.resume >= 0) {
+    t.lateNames.push({ id: t.nodes.length, text: text })
+    return -1
+  }
+  const id = store(t, text)
+  const at = -1 - found
+  const head = t.slots[at]
+  t.slots[at] = t.slots.length
+  t.slots.push(key)
+  t.slots.push(id)
+  t.slots.push(head)
+  return id
+}
+
+function intern(mut t: schema.Tree, text: string): int {
+  let key = 0
+  for (let i = 0; i < text.length; i += 1) {
+    key = (key << 8) | text.charCodeAt(i)
+  }
+  const prior = text.length <= 8 ? find(t, key, text) : 0
+  if (prior > 0) {
+    return prior
+  }
+  return add(t, t.starts.length == 0 || text.length > 0 && word(text.charCodeAt(0)) ? prior : 0, key, text)
+}
+
+function store(mut t: schema.Tree, text: string): int {
+  const id = t.words.length
+  if (id == 16777215) {
+    diag.bad(t, -1, "name fewer than 16777215 words in one program")
+  }
+  t.words.push(text)
+  t.homes.push(-1)
+  return id
+}
+
+function push(mut t: schema.Tree, kind: int, id: int, at: int) {
+  t.tokens.push((at << 3 | kind) << 24 | id)
+  t.ready = t.tokens.length
+  if ((id == lex.LC || id == lex.RC) && t.skimming) {
+    group(t, id, t.ready - 1)
+  }
+}
+
+function group(mut t: schema.Tree, id: int, at: int) {
+  t.depth += id == lex.LC ? 1 : -1
+  if (t.depth == (id == lex.LC ? 1 : 0)) {
+    t.groups.push(at)
+  }
+}
+
+function match(mut t: schema.Tree, open: int): int {
+  ensure(t, t.src.length)
+  while (t.group < t.groups.length && t.groups[t.group] < open) {
+    t.group += 2
+  }
+  return t.group + 1 < t.groups.length && t.groups[t.group] == open ? t.groups[t.group + 1] : -1
+}
+
+function joins(src: string, start: int, at: int, c: int): bool {
+  const next = at + 1 < src.length ? src.charCodeAt(at + 1) : 0
+  if (c == 46) {
+    return word(next)
+  }
+  return (c == 43 || c == 45) && next >= 48 && next <= 57 && (src.charCodeAt(at - 1) | 32) == 101 && (src.charCodeAt(start) != 48 || (src.charCodeAt(start + 1) | 32) != 120)
+}
+
+function word(c: int): bool {
+  const lower = c | 32
+  return lower >= 97 && lower <= 122 || c >= 48 && c <= 57 || c == 95
+}
+
+function character(c: int, regex: bool, text: string): string {
+  if (c == 92 && regex) {
+    return "write the pattern as a string, as in text.split(\" \"): there are no regex literals, and regex.compile(pattern, flags) in library/regex.qk takes one"
+  }
+  if (c == 64) {
+    return "remove the decorator: there are none"
+  }
+  if (c == 35) {
+    return "remove the #: every field of a record is plain"
+  }
+  return "remove the character " + text
+}

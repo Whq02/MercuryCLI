@@ -1,0 +1,110 @@
+type Loaded = { servers: Map<string, mcpServerRecords.ServerConfig>, warnings: string[] }
+
+
+function substitute(ext: activeExtensions.ActiveExtension, text: string): string uses files, shell {
+  return extensionOptions.substituteOptionsInCommand(extensionOptions.substituteRootAndData(text, ext.root, ext.entry.id), ext.options)
+}
+
+function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Loaded uses files, shell, random {
+  let out: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  let warnings: string[] = []
+  for (const ext of active.filter(each => extensionRecords.flag(each.switches, "servers"))) {
+    const id = ext.entry.id
+    const name = extensionManifest.textOf(ext.manifest, "name")
+    if (id == mediaSettings.MEDIA_EXTENSION_ID) {
+      const media = mediaSettings.readMediaSettings()
+      if (!(media.enabled ?? false)) {
+        continue
+      }
+      const environment = catch mediaSettings.mediaEnvironment(media)
+      if (!environment.ok) {
+        warnings.push(`${name}: its media server was not loaded (${environment.failure.message})`)
+        continue
+      }
+      const chosen = media.serverPath
+      for (const server of ext.resolution.servers) {
+        let config = mcpServerRecords.blank("dynamic")
+        config.type = "stdio"
+        config.command = extensionContributions.nodeCommand()
+        const local = chosen ?? paths.join(filesPath.style(), paths.join(filesPath.style(), ext.root, "server"), "server.js")
+        if (media.host == null) {
+          config.args = [local]
+        } else {
+          const ready = catch mediaHost.remoteArgs(media, "serve", null)
+          if (!ready.ok) {
+            warnings.push(`${name}: its media server was not loaded (${ready.failure.message})`)
+            continue
+          }
+          config.args = ready.value
+        }
+        let env = environment.value
+        const libraries = optionalAdapters.nodeLibraryPath()
+        if (libraries != null) {
+          env.set("LD_LIBRARY_PATH", libraries)
+        }
+        config.env = env
+        config.extensionSource = id
+        out.set(server.runtimeName, config)
+      }
+      continue
+    }
+    for (const server of ext.resolution.servers) {
+      let config = mcpServerRecords.blank("dynamic")
+      if (server.transport == "stdio") {
+        const dataDir = extensionPaths.getExtensionDataDir(id)
+        extensionRecords.makeFolder(dataDir)
+        const made = catch files.stat(dataDir)
+        if (!made.ok) {
+          warnings.push(`${name}: its data folder ${dataDir} could not be made (EACCES: permission denied, mkdir '${dataDir}')`)
+        }
+        let env: Map<string, string> = new Map()
+        env.set("MERCURY_EXTENSION_ROOT", ext.root)
+        env.set("MERCURY_EXTENSION_DATA", dataDir)
+        for (const [key, value] of extensionOptions.optionEnv(ext.options)) {
+          env.set(key, value)
+        }
+        for (const [key, value] of jsonvalue.mapOf(server.config.get("env"))) {
+          if (value == null || value.kind != "string") {
+            continue
+          }
+          env.set(key, substitute(ext, value.string))
+        }
+        const declared = extensionRecords.textOr(server.config, "command")
+        const carried = declared == "${MERCURY_NODE}"
+        if (carried) {
+          const libraries = optionalAdapters.nodeLibraryPath()
+          if (libraries != null) {
+            env.set("LD_LIBRARY_PATH", libraries)
+          }
+        }
+        config.type = "stdio"
+        config.command = carried ? extensionContributions.nodeCommand() : declared == extensionContributions.PROGRAM_TEMPLATE ? shell.program() : substitute(ext, declared)
+        config.args = extensionManifest.strings(server.config.get("args")).map(arg => substitute(ext, arg))
+        config.env = env
+      } else {
+        let headers: Map<string, string> = new Map()
+        for (const [key, value] of jsonvalue.mapOf(server.config.get("headers"))) {
+          if (value == null || value.kind != "string") {
+            continue
+          }
+          headers.set(key, substitute(ext, value.string))
+        }
+        config.type = server.transport
+        config.url = substitute(ext, extensionRecords.textOr(server.config, "url"))
+        config.headers = headers.size > 0 ? headers : null
+      }
+      config.extensionSource = id
+      const bootstrap = ext.entry.home == "bundled" ? bundledContent.BUNDLED_METADATA.find(each => each.name == name)?.bootstrap ?? "" : ""
+      if (bootstrap != "") {
+        config.bundledBootstrap = bootstrap
+      }
+      out.set(server.runtimeName, config)
+    }
+  }
+  return { servers: out, warnings }
+}
+
+function getExtensionMcpServers(): Map<string, mcpServerRecords.ServerConfig> {
+  const kept = activeExtensions.held()
+  return kept == null ? new Map() : kept.servers.servers
+}

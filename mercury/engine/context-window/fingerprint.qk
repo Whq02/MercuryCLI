@@ -1,0 +1,48 @@
+const FINGERPRINT_SALT = "59cf53e54c78"
+const CHARACTER_INDICES = [4, 7, 20]
+const SUBSTITUTE_CHARACTER = "0"
+const SYSTEM_REMINDER_OPEN = "<system-reminder>"
+const HEX = "0123456789abcdef"
+
+function extractFirstMessageText(history: dialog.Turn[]): string {
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "text" && !part.text.startsWith(SYSTEM_REMINDER_OPEN)) {
+        return part.text
+      }
+    }
+  }
+  return ""
+}
+
+function unitAt(text: string, index: int): string | null {
+  let unit = 0
+  let at = 0
+  while (at < text.length) {
+    const point = utf8.point(text, at)
+    const next = utf8.next(text, at)
+    const wide = point >= 0x10000 ? 2 : 1
+    if (index < unit + wide) {
+      return wide == 2 ? "\xef\xbf\xbd" : point < 0 ? "\xef\xbf\xbd" : text.slice(at, next)
+    }
+    unit += wide
+    at = next
+  }
+  return null
+}
+
+function computeFingerprint(messageText: string, version: string): string {
+  let picked = ""
+  for (const index of CHARACTER_INDICES) {
+    picked += unitAt(messageText, index) ?? SUBSTITUTE_CHARACTER
+  }
+  const digest = shash256.digest(`${FINGERPRINT_SALT}${picked}${version}`.bytes())
+  return `${HEX[digest[0] >> 4]}${HEX[digest[0] & 15]}${HEX[digest[1] >> 4]}`
+}
+
+function computeFingerprintFromMessages(history: dialog.Turn[]): string {
+  return computeFingerprint(extractFirstMessageText(history), requestHeaders.VERSION)
+}

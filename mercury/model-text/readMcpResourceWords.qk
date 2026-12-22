@@ -1,0 +1,5 @@
+const DESCRIPTION = { today: "Reads one resource from a connected MCP server and returns its contents as the server sent them: text, or the path binary content was saved to.", text: "Read one resource from a connected MCP server. Get its original text or the path to saved binary data." }
+
+const FIELD_SERVER = { today: "The name of the MCP server to read the resource from", text: "MCP server name." }
+
+const FIELD_URI = { today: "The URI of the resource to read", text: "Resource URI." }

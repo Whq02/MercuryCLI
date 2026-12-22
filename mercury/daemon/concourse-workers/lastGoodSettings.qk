@@ -1,0 +1,152 @@
+const OWN_SOURCES: settingSources.SettingSource[] = ["userSettings", "projectSettings", "localSettings"]
+
+const LISTED_TRIES = 10
+const LISTED_WAIT_MS = 100
+
+cache(64) let told: Map<string, json.Value> = new Map()
+cache(8) let answered: Map<string, string> = new Map()
+
+function factsOf(seen: files.Stat): string {
+  return `${seen.kind}:${seen.device}:${seen.inode}:${seen.size}:${seen.modified}:${seen.changed}`
+}
+
+function stateOf(path: string): string uses files {
+  const own = catch files.lstat(path)
+  const led = catch files.stat(path)
+  return `${own.ok ? factsOf(own.value) : ""}|${led.ok ? factsOf(led.value) : ""}`
+}
+
+door function answeredAt(path: string): string | null {
+  return answered.get(path)
+}
+
+door function answerAt(path: string, state: string) {
+  answered.set(path, state)
+}
+
+function shown(errors: validation.ValidationError[]): Map<string, string> uses files {
+  let out: Map<string, string> = new Map()
+  for (const error of errors) {
+    const file = error.file
+    if (file == null || error.severity != null) {
+      continue
+    }
+    out.set(file, stateOf(file))
+  }
+  return out
+}
+
+function continuedPast(seen: Map<string, string>) {
+  for (const [path, state] of seen) {
+    answerAt(path, state)
+  }
+}
+
+function cardAnswered(): bool uses files, shell {
+  const open = faultNotices.currentSettingsFaults().filter(fault => fault.severity == null)
+  return open.length > 0 && !open.some(fault => answeredAt(fault.file ?? "") != stateOf(fault.file ?? ""))
+}
+
+function ofThisProcess(): Map<string, json.Value> uses files, shell {
+  const held = catch heldNow()
+  return held.ok ? held.value : new Map()
+}
+
+function heldNow(): Map<string, json.Value> uses files, shell {
+  let out: Map<string, json.Value> = new Map()
+  for (const source of OWN_SOURCES) {
+    const path = settings.getSettingsFilePathForSource(source)
+    if (path == null) {
+      continue
+    }
+    const read = settings.parseSettingsFile(path)
+    const good = read.settings
+    const held = good != null && read.errors.some(error => error.path == "" && error.severity == "held")
+    if (!held && !read.errors.some(error => error.severity == null)) {
+      continue
+    }
+    const state = stateOf(path)
+    if (held) {
+      out.set(path, { kind: "map", map: { state: jsonvalue.text(state), settings: good } })
+    } else if (answeredAt(path) == state) {
+      out.set(path, { kind: "map", map: { state: jsonvalue.text(state), continued: { kind: "bool", bool: true } } })
+    }
+  }
+  return out
+}
+
+function tell(mut ask: Map<string, json.Value>) uses files, shell {
+  ask.set("lastGoodSettings", { kind: "map", map: ofThisProcess() })
+}
+
+door function keep(sessionId: string, value: json.Value) {
+  if (sessionId == "" || value == null || value.kind != "map") {
+    return
+  }
+  if (value.map.size == 0) {
+    told.delete(sessionId)
+    return
+  }
+  told.set(sessionId, value)
+}
+
+function heard(sessionId: string, ask: Map<string, json.Value>) {
+  keep(sessionId, ask.get("lastGoodSettings"))
+}
+
+door function toldFor(sessionId: string): json.Value {
+  return told.get(sessionId) ?? null
+}
+
+function handedTo(sessionId: string | null): string | null uses files, shell {
+  if (sessionId == null) {
+    return null
+  }
+  let handed = ofThisProcess()
+  const window = toldFor(sessionId)
+  if (window != null && window.kind == "map") {
+    for (const [path, entry] of window.map) {
+      handed.set(path, entry)
+    }
+  }
+  return handed.size == 0 ? null : ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: handed })
+}
+
+function listedAsRunner(): bool uses files, shell, network, clock {
+  for (let i = 0; i < LISTED_TRIES; i += 1) {
+    const reply = controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: 2000 })
+    const jobs = reply.fields.get("jobs")
+    if (!reply.ok || jobs == null || jobs.kind != "list") {
+      return false
+    }
+    if (jobs.list.some(job => wirecore.number(job, "pid") == shell.self())) {
+      return true
+    }
+    clock.sleep(LISTED_WAIT_MS)
+  }
+  return false
+}
+
+function take(flag: string | null) uses files, shell, screen, network, clock {
+  if (flag == null) {
+    return
+  }
+  const handed = wirecore.parse(screen.readLine() ?? "")
+  if (handed == null || handed.kind != "map" || !listedAsRunner()) {
+    return
+  }
+  const managed = managedPath.getManagedFilePath()
+  for (const [path, entry] of handed.map) {
+    const state = wirecore.text(entry, "state")
+    if (path.startsWith(managed) || state != stateOf(path)) {
+      continue
+    }
+    const good = wirecore.at(entry, "settings")
+    const continued = wirecore.at(entry, "continued")
+    if (good != null && good.kind == "map") {
+      settings.keepLastGood(path, good)
+    } else if (continued != null && continued.kind == "bool" && continued.bool) {
+      answerAt(path, state)
+    }
+  }
+}

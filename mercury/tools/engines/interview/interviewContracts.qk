@@ -1,0 +1,176 @@
+const INTERVIEW_SCHEMA_VERSION = 1
+
+type InterviewPhase = "preparing" | "asking" | "discussing" | "reviewing" | "completed" | "cancelled"
+
+type InterviewOption = { id: string, label: string, description: string, preview?: string }
+
+type InterviewQuestion = { id: string, decisionId: string, text: string, header: string, options: InterviewOption[], multiSelect: bool, recommendedOptionId?: string }
+
+type InterviewAnswerValue = { optionIds: string[], freeText?: string }
+
+type InterviewContextRef = { refId: string, kind: "file" | "image" | "selection" | "large-paste" | "artifact" | "session-ref", label: string }
+
+type InterviewOutcome = { kind: "answers-submitted" | "discussion-requested" | "cancelled", decisionRecordId?: string, questionId?: string, preserveDraft?: bool }
+
+type InterviewEventKind = "session-opened" | "questions-presented" | "answer-drafted" | "answer-committed" | "note-set" | "context-attached" | "context-detached" | "navigated" | "discussion-opened" | "discussion-returned" | "submitted" | "cancelled"
+
+type InterviewEvent = { kind: InterviewEventKind, eventId: string, atMs: int, sessionId?: string, mission?: string, toolUseId?: string, questions?: InterviewQuestion[], round?: int, questionId?: string, value?: InterviewAnswerValue, note?: string, ref?: InterviewContextRef, refId?: string, target?: string, proposedValue?: InterviewAnswerValue, decisionRecordId?: string, preserveDraft?: bool }
+
+type InterviewQuestionState = { question: InterviewQuestion, draft?: InterviewAnswerValue, committed?: InterviewAnswerValue, note?: string, priorCommits: InterviewAnswerValue[] }
+
+type InterviewSessionState = { schema: int, sessionId: string | null, mission: string, toolUseId?: string, phase: InterviewPhase, round: int, questionOrder: string[], questions: Map<string, InterviewQuestionState>, context: InterviewContextRef[], contextScope: Map<string, string>, focus: string | null, discussing: string | null, outcome: InterviewOutcome | null, seenEventIds: string[] }
+
+function emptyInterviewState(): InterviewSessionState {
+  return { schema: INTERVIEW_SCHEMA_VERSION, sessionId: null, mission: "", phase: "preparing", round: 0, questionOrder: [], questions: new Map(), context: [], contextScope: new Map(), focus: null, discussing: null, outcome: null, seenEventIds: [] }
+}
+
+function foldInterviewShared(state: InterviewSessionState, event: InterviewEvent): InterviewSessionState {
+  if (state.seenEventIds.includes(event.eventId)) {
+    return state
+  }
+  return applyEvent({ ...state, seenEventIds: [...state.seenEventIds, event.eventId] }, event)
+}
+
+function withQuestion(s: InterviewSessionState, id: string, qs: InterviewQuestionState): InterviewSessionState {
+  let questions = s.questions
+  questions.set(id, qs)
+  return { ...s, questions }
+}
+
+function applyEvent(s: InterviewSessionState, event: InterviewEvent): InterviewSessionState {
+  const questionId = event.questionId ?? ""
+  const qs = s.questions.get(questionId)
+  switch (event.kind) {
+    case "session-opened": {
+      if (s.sessionId != null) {
+        return s
+      }
+      let next: InterviewSessionState = { ...s, sessionId: event.sessionId ?? "", mission: event.mission ?? "", phase: "asking" }
+      const toolUseId = event.toolUseId
+      if (toolUseId != null) {
+        next = { ...next, toolUseId }
+      }
+      return next
+    }
+    case "questions-presented": {
+      let order = s.questionOrder
+      let questions = s.questions
+      const presented = event.questions ?? []
+      for (const q of presented) {
+        const known = questions.get(q.id)
+        if (known != null) {
+          questions.set(q.id, { ...known, question: q })
+        } else {
+          questions.set(q.id, { question: q, priorCommits: [] })
+          order.push(q.id)
+        }
+      }
+      let focus = s.focus
+      if (focus == null && presented.length > 0) {
+        focus = presented[0].id
+      }
+      return { ...s, round: math.max(s.round, event.round ?? 0), questionOrder: order, questions, focus }
+    }
+    case "answer-drafted": {
+      const value = event.value
+      if (qs == null || value == null) {
+        return s
+      }
+      return withQuestion(s, questionId, { ...qs, draft: value })
+    }
+    case "answer-committed": {
+      const value = event.value
+      if (qs == null || value == null) {
+        return s
+      }
+      const prior = qs.committed
+      const priorCommits = prior != null ? [...qs.priorCommits, prior] : qs.priorCommits
+      return withQuestion(s, questionId, { question: qs.question, committed: value, note: qs.note, priorCommits })
+    }
+    case "note-set": {
+      if (qs == null) {
+        return s
+      }
+      return withQuestion(s, questionId, { ...qs, note: event.note ?? "" })
+    }
+    case "context-attached": {
+      const ref = event.ref
+      if (ref == null) {
+        return s
+      }
+      for (const c of s.context) {
+        if (c.refId == ref.refId) {
+          return s
+        }
+      }
+      let scope = s.contextScope
+      const scoped = event.questionId
+      if (scoped != null) {
+        scope.set(ref.refId, scoped)
+      }
+      return { ...s, context: [...s.context, ref], contextScope: scope }
+    }
+    case "context-detached": {
+      const refId = event.refId ?? ""
+      let kept: InterviewContextRef[] = []
+      let found = false
+      for (const c of s.context) {
+        if (c.refId == refId) {
+          found = true
+        } else {
+          kept.push(c)
+        }
+      }
+      if (!found) {
+        return s
+      }
+      let scope = s.contextScope
+      scope.delete(refId)
+      return { ...s, context: kept, contextScope: scope }
+    }
+    case "navigated": {
+      const target = event.target ?? ""
+      if (target != "review" && !s.questions.has(target)) {
+        return s
+      }
+      return { ...s, focus: target, phase: target == "review" ? "reviewing" : "asking" }
+    }
+    case "discussion-opened": {
+      if (qs == null) {
+        return s
+      }
+      return { ...s, phase: "discussing", discussing: questionId }
+    }
+    case "discussion-returned": {
+      if (s.discussing != questionId) {
+        return s
+      }
+      const proposed = event.proposedValue
+      let next: InterviewSessionState = { ...s, phase: "asking", discussing: null, focus: questionId }
+      if (proposed != null && qs != null) {
+        next = withQuestion(next, questionId, { ...qs, draft: proposed })
+      }
+      return next
+    }
+    case "submitted":
+      return { ...s, phase: "completed", outcome: { kind: "answers-submitted", decisionRecordId: event.decisionRecordId ?? "" } }
+    case "cancelled":
+      return { ...s, phase: "cancelled", outcome: { kind: "cancelled", preserveDraft: event.preserveDraft ?? true } }
+  }
+}
+
+function rebuildInterview(events: InterviewEvent[]): InterviewSessionState {
+  return rebuildInterviewFrom(emptyInterviewState(), events)
+}
+
+function rebuildInterviewFrom(base: InterviewSessionState, events: InterviewEvent[]): InterviewSessionState {
+  let s = base
+  for (const e of events) {
+    s = foldInterviewShared(s, e)
+  }
+  return s
+}
+
+function isOpen(s: InterviewSessionState): bool {
+  return s.sessionId != null && (s.phase == "asking" || s.phase == "discussing" || s.phase == "reviewing")
+}

@@ -1,0 +1,31 @@
+const MAX_SLUG_LENGTH = 64
+
+failure InvalidSlug { message: string, modelMessage: string }
+
+function invalidSlug(note: resultText.Pair): InvalidSlug {
+  return { message: note.today, modelMessage: note.text }
+}
+
+function slugChar(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45
+}
+
+function validateWorktreeSlug(slug: string) fails InvalidSlug {
+  if (slug.length > MAX_SLUG_LENGTH) {
+    fail invalidSlug(resultText.format(gitResultWords.NAME_LENGTH, [["max", `${MAX_SLUG_LENGTH}`], ["length", `${slug.length}`]]))
+  }
+  for (const segment of slug.split("/")) {
+    if (segment == "." || segment == "..") {
+      fail invalidSlug(resultText.format(gitResultWords.NAME_DOT, [["slug", slug]]))
+    }
+    let plain = segment.length > 0
+    for (let i = 0; i < segment.length; i += 1) {
+      if (!slugChar(segment.charCodeAt(i))) {
+        plain = false
+      }
+    }
+    if (!plain) {
+      fail invalidSlug(resultText.format(gitResultWords.NAME_INVALID, [["slug", slug]]))
+    }
+  }
+}

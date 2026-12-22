@@ -1,0 +1,147 @@
+type Checked = { client?: hostVendors.HostVendor, refusal?: string }
+
+type Entered = { key: string, client: hostVendors.HostVendor }
+
+function vendorKeyRows(): llmHost.LlmHostRow[] uses files, shell, secrets {
+  let rows: llmHost.LlmHostRow[] = []
+  for (const id of hostVendors.HOST_VENDORS) {
+    if (hostVendors.vendorKey(id) == null) {
+      continue
+    }
+    rows.push({ value: `key:${id}`, label: `${hostVendors.vendorLabel(id)}${itemGap.GAP}${hostVendor.vendorInfo(id).signIn?.keys ?? "Replace key / Remove key"}` })
+  }
+  return rows
+}
+
+function setupStopped(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, words: string, willRun: string): bool uses files, shell, clock, screen {
+  ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor), found: words, willRun, rows: [{ value: "back", label: "Back" }] })
+  return false
+}
+
+function setupVendorTool(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, clock, random, network, screen, secrets {
+  if (vendor != "modal" || modalCli.installed()) {
+    return true
+  }
+  const python = modalCli.python() catch (e) {
+    return setupStopped(vendor, ask, e.message, "Nothing was installed.")
+  }
+  const choice = ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor) + `${itemGap.GAP}its tool`, found: modalCli.wordsOf(python), willRun: "Nothing is installed until you choose Install.", rows: [{ value: "install", label: "Install" }, { value: "cancel", label: "Cancel" }] })
+  if (choice != "install") {
+    return false
+  }
+  modalCli.install(python, emit) catch (e) {
+    return setupStopped(vendor, ask, e.message, "No " + hostVendor.vendorInfo(vendor).keyWord + " was asked for.")
+  }
+  return true
+}
+
+function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked uses files, shell, clock, network, secrets, random {
+  const client = catch hostVendors.vendorClient(vendor, key, null)
+  if (!client.ok) {
+    return { refusal: hostVendors.failureWords(() => {
+      fail client.failure
+    }).split(key).join("[redacted]") }
+  }
+  const listed = catch hostVendors.pods(client.value)
+  if (!listed.ok) {
+    const status = hostVendors.failureStatus(() => {
+      fail listed.failure
+    })
+    if (status == 401 || status == 403) {
+      const info = hostVendor.vendorInfo(vendor)
+      return { refusal: `${info.label} does not take this ${info.keyWord}.` }
+    }
+    return { refusal: hostVendors.failureWords(() => {
+      fail listed.failure
+    }).split(key).join("[redacted]") }
+  }
+  return { client: client.value }
+}
+
+type Pasted = { entered?: Entered, half: string, words: string }
+
+function pasted(vendor: hostVendors.HostVendorId, typed: string, half: string): Pasted uses files, shell, clock, network, secrets, random {
+  let key = typed
+  const joined = hostVendor.joinKey(vendor, typed, half == "" ? null : half)
+  if (joined != null) {
+    if (joined.key == "") {
+      return { half: joined.kept, words: joined.words }
+    }
+    key = joined.key
+  }
+  const checked = checkVendorKey(vendor, key)
+  const client = checked.client
+  return client == null ? { half: "", words: checked.refusal ?? "" } : { entered: { key, client }, half: "", words: "" }
+}
+
+function keepVendorKey(vendor: hostVendors.HostVendorId, typed: string, half: string): Pasted uses files, shell, clock, network, secrets, random, screen {
+  try {
+    if (vendor == "modal" && !modalCli.installed()) {
+      modalCli.install(modalCli.python(), _event => {})
+    }
+    const read = pasted(vendor, typed, half)
+    if (read.entered != null) {
+      hostVendors.saveVendorKey(vendor, read.entered.key)
+    }
+    return read
+  } catch (e: hostStore.HostFailed) {
+    return { half: "", words: e.message }
+  }
+}
+
+function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, replaces: bool, refused: string | null): Entered | null uses files, shell, clock, network, screen, secrets, random {
+  const info = hostVendor.vendorInfo(vendor)
+  const title = cloudWords.keyTitle(hostVendors.vendorLabel(vendor), info.keyWord, replaces)
+  const unsaved = replaces ? cloudWords.KEY_KEPT : cloudWords.KEY_UNSAVED
+  let found = refused == null ? info.keyHelp : refused + cloudWords.KEY_UNSAVED
+  let half = ""
+  while (true) {
+    const entered = ask({ step: `${vendor}-key`, title, found, willRun: replaces ? cloudWords.KEY_REPLACES : cloudWords.KEY_GOES, secret: true })
+    if (entered == null || (entered.trim() == "" && found == info.keyHelp)) {
+      return null
+    }
+    if (entered.trim() == "") {
+      continue
+    }
+    const read = pasted(vendor, entered.trim(), half)
+    if (read.entered != null) {
+      return read.entered
+    }
+    half = read.half
+    found = half == "" ? read.words + unsaved : read.words
+  }
+  return null
+}
+
+function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, clock, network, screen, secrets, random {
+  const signIn = hostVendor.vendorInfo(vendor).signIn
+  if (signIn != null) {
+    emit({ title: hostVendors.vendorLabel(vendor), words: signIn.manage })
+    return false
+  }
+  const title = `${hostVendors.vendorLabel(vendor)} ${hostVendor.vendorInfo(vendor).keyWord}`
+  const choice = ask({ step: "host-key-manage", title, found: "Manage the saved key. Removing it does not stop rented machines or their bills.", willRun: "", rows: [{ value: "replace", label: "Replace key" }, { value: "remove", label: "Remove key" }, { value: "cancel", label: "Cancel" }] })
+  if (choice == "remove") {
+    const confirm = ask({ step: "host-key-remove", title: `Remove key \u{2014} ${hostVendors.vendorLabel(vendor)}`, found: "Rented machines and disks keep billing. You can connect again to manage them.", willRun: "Only the saved key is removed; nothing is stopped or deleted at the provider.", rows: [{ value: "remove", label: "Remove key" }, { value: "cancel", label: "Cancel" }] })
+    if (confirm != "remove") {
+      return false
+    }
+    hostVendors.saveVendorKey(vendor, null) catch (e: hostStore.HostFailed) {
+      emit({ title, words: e.message })
+      return false
+    }
+    return true
+  }
+  if (choice != "replace") {
+    return false
+  }
+  const entered = askVendorKey(vendor, ask, true, null)
+  if (entered == null) {
+    return false
+  }
+  hostVendors.saveVendorKey(vendor, entered.key) catch (e: hostStore.HostFailed) {
+    emit({ title, words: e.message })
+    return false
+  }
+  return true
+}

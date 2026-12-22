@@ -1,0 +1,65 @@
+function make(h: block, shape: int): record {
+  const ptr: record = rt_heap.alloc(h, layout.FIELDS + load(shape) * 8)
+  store(ptr + layout.SHAPE, shape)
+  return ptr
+}
+
+function get(ptr: record, key: int): int {
+  return load(ptr + layout.FIELDS + slot(ptr, key) * 8)
+}
+
+function optional(h: block, ptr: record, key: int): int {
+  const i = slot(ptr, key)
+  const value = load(ptr + layout.FIELDS + i * 8)
+  return load(load(ptr + layout.SHAPE) + 16 + i * 16) == 0 ? rt_heap.box(h, value) : value
+}
+
+function spot(ptr: record, key: int): slot {
+  return ptr + layout.FIELDS + slot(ptr, key) * 8
+}
+
+function set(ptr: record, key: int, value: int): int {
+  return put(ptr, slot(ptr, key), value)
+}
+
+function copy(h: block, ptr: record): record {
+  const shape = load(ptr + layout.SHAPE)
+  const out = make(h, shape)
+  const end = out + layout.FIELDS + load(shape) * 8
+  let to = out + layout.FIELDS
+  let from = ptr + layout.FIELDS
+  let heap = shape + 16
+  while (to < end) {
+    store(to, load(heap) != 0 ? rt_share.gain(load(from)) : load(from))
+    to += 8
+    from += 8
+    heap += 16
+  }
+  return out
+}
+
+function slot(ptr: record, key: int): int {
+  if (ptr == 0) {
+    return rt_fail.stop(2)
+  }
+  const shape = load(ptr + layout.SHAPE)
+  const count = load(shape)
+  let i = 0
+  while (i < count) {
+    if (load(shape + 8 + i * 16) == key) {
+      return i
+    }
+    i += 1
+  }
+  return rt_fail.stop(6)
+}
+
+function put(ptr: record, i: number, value: int): int {
+  const at = ptr + layout.FIELDS + i * 8
+  const old = load(at)
+  store(at, value)
+  if (load(load(ptr + layout.SHAPE) + 16 + i * 16) != 0) {
+    rt_share.lose(heap(), old)
+  }
+  return 0
+}

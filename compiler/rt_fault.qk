@@ -1,0 +1,429 @@
+const ENDING = 2
+const HANDLING = 3
+const ESCAPED = 2008
+
+function origin(h: block, at: block): int {
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  store(task == 0 ? h + ESCAPED : task + rt_job.ORIGIN, at)
+  return 0
+}
+
+function suffix(h: block): text {
+  const at = load(h + ESCAPED)
+  return at == 0 ? literal("") : rt_text.join(h, literal(" at "), at)
+}
+
+function able(): int {
+  return 0
+}
+
+function arm(buf: block): int {
+  return buf - buf
+}
+
+function land(buf: block, value: int): int {
+  return rt_os.leave(70 + buf - buf + value - value)
+}
+
+function sp(): int {
+  return 0
+}
+
+function here(buf: slot): int {
+  return buf - buf
+}
+
+function stack(h: block, size: number): block {
+  const bytes = size > 0 && size < layout.STACK_BYTES ? size : layout.STACK_BYTES
+  store(h + layout.STACK_LOW, load(h + layout.FLOOR) - bytes + layout.FAULT_STACK)
+  return h
+}
+
+function overflow(): int {
+  return raise(heap(), literal("stack overflow"))
+}
+
+function caught(): int {
+  return signalled(heap(), 0, 0, 0, 0, 0)
+}
+
+function signalled(h: block, pc: block, signal: int, sp: block, address: block, kind: int): int {
+  const number = signal & 0xffffffff
+  const was = h == 0 ? 0 : load(h + layout.FAULTING)
+  if (was == 1 || was == HANDLING) {
+    return inside(pc, number)
+  }
+  if (h != 0 && was == 0) {
+    store(h + layout.FAULTING, HANDLING)
+  }
+  const line = stackBytes(640)
+  if (rt_os.posted(signal)) {
+    let told = counted(line, worded(line, 0, literal("the process was sent signal ")), number)
+    const sender = rt_os.sender(address)
+    if (sender > 0) {
+      told = counted(line, worded(line, told, literal(" by process ")), sender)
+    }
+    rt_screen.cooked(h)
+    store8(line + told, 10)
+    rt_stream.send(2, line, told + 1)
+    return rt_os.leave(70)
+  }
+  return struck(h, line, described(line, number | (kind & 0xff) << 32, address, pc), pc, sp)
+}
+
+function inside(pc: block, number: int): int {
+  const line = stackBytes(200)
+  let size = counted(line, worded(line, 0, literal("the program faulted again while it handled a fault (signal ")), number)
+  size = hexed(line, worded(line, size, literal(", pc ")), pc)
+  const table = literal("@places")
+  const text = table + layout.TEXT
+  size = hexed(line, worded(line, size, literal(", code ")), load(table + layout.LENGTH) < 16 ? 0 : text - load(text))
+  size = worded(line, size, literal(")"))
+  store8(line + size, 10)
+  rt_os.bare(2, line, size + 1)
+  return rt_os.quit(70)
+}
+
+function described(line: int, number: number, address: block, pc: block): int {
+  const code = number & 0xffffffff
+  const access = code == 7 || code == 10 || code == 11 || code == 0xc0000005 || code == 0xc0000006
+  let size = worded(line, 0, !access ? literal("the processor stopped the program") : address >= 0 && address < 4096 ? literal("a field or an item of nothing was ") : literal("memory the program does not hold was "))
+  if (access) {
+    size = worded(line, size, accessed(number >> 32 & 0xff))
+  }
+  size = worded(line, size, code > 255 ? literal(" (exception ") : literal(" (signal "))
+  size = code > 255 ? hexed(line, size, code) : counted(line, size, code)
+  size = hexed(line, worded(line, size, literal(", address ")), access ? address : pc)
+  return worded(line, size, literal(")"))
+}
+
+function accessed(kind: int): text {
+  return kind == 1 ? literal("read") : kind == 2 ? literal("written") : kind == 9 ? literal("run") : literal("read or written")
+}
+
+function struck(h: block, line: block, size: number, pc: block, sp: block): int {
+  if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0 || load(h + layout.WORKER) != 0) {
+    return stopped(h, rt_text.from(h, line, size), pc, sp)
+  }
+  return written(h, line, size, pc, sp, literal(" at "))
+}
+
+function written(h: block, line: block, size: number, pc: block, sp: block, joint: text): int {
+  const ended = h != 0 && load(h + layout.FAULTING) == ENDING
+  entered(h, literal("the program faulted again while it was ending"), 70)
+  rt_screen.cooked(h)
+  const found = stackBytes(24)
+  let end = size
+  if (ended) {
+    end = worded(line, end, literal(" while the program was ending, in the runtime's own exit"))
+  } else if (sought(h, pc, sp, found)) {
+    end = worded(line, end, joint)
+    const length = load(found + 8) < 400 ? load(found + 8) : 400
+    rt_bytes.copy(line + end, load(found), length)
+    end = counted(line, worded(line, end + length, literal(":")), load(found + 16))
+  }
+  store8(line + end, 10)
+  rt_stream.send(2, line, end + 1)
+  return rt_os.leave(70)
+}
+
+function worded(line: block, size: number, text: text): int {
+  const length = load(text + layout.LENGTH)
+  rt_bytes.copy(line + size, text + layout.TEXT, length)
+  return size + length
+}
+
+function counted(line: block, size: number, value: int): int {
+  let digits = 1
+  let rest = value / 10
+  while (rest != 0) {
+    digits += 1
+    rest = rest / 10
+  }
+  rest = value
+  for (let at = line + size + digits - 1; at >= line + size; at -= 1) {
+    store8(at, 48 + rest % 10)
+    rest = rest / 10
+  }
+  return size + digits
+}
+
+function hexed(line: block, size: number, value: int): int {
+  let digits = 1
+  let rest = value >> 4 & 0x0fffffffffffffff
+  while (rest != 0) {
+    digits += 1
+    rest = rest >> 4
+  }
+  store8(line + size, 48)
+  store8(line + size + 1, 120)
+  rest = value
+  for (let at = line + size + digits + 1; at > line + size + 1; at -= 1) {
+    const digit = rest & 15
+    store8(at, digit < 10 ? 48 + digit : 87 + digit)
+    rest = rest >> 4
+  }
+  return size + digits + 2
+}
+
+function entered(h: block, what: text, status: number): int {
+  if (h == 0) {
+    return 0
+  }
+  if (load(h + layout.FAULTING) == 1) {
+    return nested(h, what, status)
+  }
+  store(h + layout.FAULTING, 1)
+  return 0
+}
+
+function ending(h: block): int {
+  if (h != 0 && load(h + layout.FAULTING) == 0) {
+    store(h + layout.FAULTING, ENDING)
+  }
+  return 0
+}
+
+function nested(h: block, what: text, status: number): int {
+  rt_screen.bare(h)
+  rt_os.bare(2, what + layout.TEXT, load(what + layout.LENGTH))
+  rt_os.bare(2, literal("\n") + layout.TEXT, 1)
+  return rt_os.quit(status)
+}
+
+function raise(h: block, what: text): int {
+  return stopped(h, what, 0, 0)
+}
+
+function stopped(h: block, what: text, pc: block, sp: block): int {
+  entered(h, what, 70)
+  return throwing(h, what, place(h, pc, sp))
+}
+
+function handler(h: block): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || load(state + rt_job.LAND) == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0) {
+    return 0
+  }
+  const task = load(state + rt_job.CURRENT)
+  return task == 0 || task == load(state + rt_job.ROOT) ? 0 : state
+}
+
+function exhausted(h: block): int {
+  entered(h, literal("out of memory"), 71)
+  return exhaust(h)
+}
+
+function exhaust(h: block): int {
+  const state = handler(h)
+  if (state != 0) {
+    rt_job.rescue(h, state)
+  } else if (load(h + rt_arena.TEAM) <= 0 && load(h + layout.WORKER) == 0) {
+    return rt_fail.deplete(h)
+  }
+  return throwing(h, literal("out of memory"), place(h, 0, 0))
+}
+
+function thrown(h: block, what: text, at: text): int {
+  entered(h, what, 70)
+  return throwing(h, what, at)
+}
+
+function throwing(h: block, what: text, at: text): int {
+  const task = load(h + rt_arena.TEAM)
+  if (task > 0) {
+    store(task + rt_arena.FAILURE, what)
+    store(task + rt_arena.PLACE, at)
+    store(h + layout.FAULTING, 0)
+    return land(task + rt_arena.ESCAPE, 1)
+  }
+  const state = handler(h)
+  if (state == 0) {
+    if (load(h + layout.WORKER) != 0) {
+      return parted(h, what)
+    }
+    const root = rooted(h)
+    return root != 0 ? dropped(h, root, what, at) : ended(h, what, at)
+  }
+  return dropped(h, state, what, at)
+}
+
+function rooted(h: block): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || load(state + rt_job.LAND) == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || !rt_job.turning(h)) {
+    return 0
+  }
+  return state
+}
+
+function dropped(h: block, state: block, what: text, at: text): int {
+  const buf = load(state + rt_job.LAND)
+  if (load(h + layout.ARENA) == 0) {
+    fell(h, state, what, at)
+  } else {
+    const token = rt_arena.pause(h)
+    const kept = rt_text.from(h, what + layout.TEXT, load(what + layout.LENGTH))
+    const where = rt_text.from(h, at + layout.TEXT, load(at + layout.LENGTH))
+    rt_arena.resume(h, token)
+    rt_arena.unwind(h)
+    fell(h, state, kept, where)
+  }
+  store(h + layout.FAULTING, 0)
+  return land(buf, 1)
+}
+
+function fell(h: block, state: block, what: text, at: text): int {
+  if (!rt_job.turning(h)) {
+    return rt_job.faulted(h, state, what, at)
+  }
+  if (rt_job.repeated(h, state, what, at) >= 3) {
+    return ended(h, what, at)
+  }
+  return rt_job.turned(h, what, at)
+}
+
+function parted(h: block, what: text): int {
+  const landing = load(h + layout.WORKER)
+  store(h + layout.WORKER, what)
+  store(h + layout.FAULTING, 0)
+  return land(landing, 1)
+}
+
+function ended(h: block, what: text, at: text): int {
+  rt_screen.cooked(h)
+  tell(what)
+  if (load(at + layout.LENGTH) > 0) {
+    tell(literal(" at "))
+    tell(at)
+  }
+  tell(literal("\n"))
+  return rt_segment.exit(70)
+}
+
+function tell(text: text): int {
+  return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
+}
+
+function place(h: block, pc: block, sp: block): text {
+  const found = stackBytes(24)
+  if (!sought(h, pc, sp, found)) {
+    return literal("")
+  }
+  const path = rt_text.from(h, load(found), load(found + 8))
+  return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, load(found + 16)))
+}
+
+function sought(h: block, pc: block, sp: block, found: int): bool {
+  if (pc == 0) {
+    return walked(h, found)
+  }
+  if (spot(h, pc, found)) {
+    return true
+  }
+  const floor = load(h + layout.FLOOR)
+  let at = sp
+  while (sp != 0 && at < floor) {
+    if (spot(h, load(at) - 4, found)) {
+      return true
+    }
+    at += 8
+  }
+  return false
+}
+
+function walked(h: block, found: slot): bool {
+  const cell = stackBytes(16)
+  here(cell)
+  const floor = load(h + layout.FLOOR)
+  let at = load(cell)
+  let base = load(cell + 8)
+  while (base < floor) {
+    if (spot(h, at - 4, found)) {
+      return true
+    }
+    const step = load(found + 16)
+    if (step == 0) {
+      return false
+    }
+    const back = base + ((step & 0xfffff) - 1) * 8
+    at = load(back)
+    base = back + ((step >> 20) + 1) * 8
+  }
+  return false
+}
+
+function uleb(cell: slot): int {
+  let at = load(cell)
+  let value = 0
+  let shift = 0
+  let byte = load8(at)
+  while (byte >= 128) {
+    value = value | ((byte & 127) << shift)
+    shift += 7
+    at += 1
+    byte = load8(at)
+  }
+  store(cell, at + 1)
+  return value | (byte << shift)
+}
+
+function spot(h: block, pc: block, found: block): bool {
+  const table = literal("@places")
+  const size = load(table + layout.LENGTH)
+  const text = table + layout.TEXT
+  store(found + 16, 0)
+  if (size < 16) {
+    return false
+  }
+  const target = pc - (text - load(text))
+  if (target < 0 || target > load(text)) {
+    return false
+  }
+  const cell = h + layout.SCRATCH
+  store(cell, text + 8)
+  const files = uleb(cell)
+  const names = load(cell)
+  for (let i = 0; i < files; i += 1) {
+    const n = uleb(cell)
+    store(cell, load(cell) + n)
+  }
+  const end = text + size
+  let offset = 0
+  let file = 0
+  let line = 0
+  let foundFile = 0
+  let foundLine = 0
+  while (load(cell) < end) {
+    offset += uleb(cell)
+    if (offset > target) {
+      break
+    }
+    const code = uleb(cell)
+    if ((code & 1) != 0) {
+      file = uleb(cell)
+      line = uleb(cell)
+    } else {
+      const step = code >> 1
+      line += (step & 1) != 0 ? 0 - ((step + 1) >> 1) : step >> 1
+    }
+    foundFile = file
+    foundLine = line
+  }
+  if (foundFile == 0) {
+    store(found + 16, foundLine)
+    return false
+  }
+  store(cell, names)
+  let length = 0
+  for (let i = 0; i < foundFile; i += 1) {
+    length = uleb(cell)
+    if (i + 1 < foundFile) {
+      store(cell, load(cell) + length)
+    }
+  }
+  store(found, load(cell))
+  store(found + 8, length)
+  store(found + 16, foundLine)
+  return true
+}

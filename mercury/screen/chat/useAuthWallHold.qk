@@ -1,0 +1,112 @@
+type HeldPrompt = { errorUuid: string, text: string, mode: "prompt" | "bash", wall: authWallHold.Wall, epoch: int, model: string, aside: bool }
+
+type ResendDoor = "logins" | "model"
+
+type ResendFacts = { door: ResendDoor, epoch: int, model: string, walled: bool, composerText: string }
+
+type Opening = { date: int, moment: clock.Mark }
+
+let opening: Opening | null = null
+let held: HeldPrompt | null = null
+let seen: string[] = []
+
+door function opened(now: int) {
+  opening = { date: now, moment: clock.mark() }
+  held = null
+  seen = []
+}
+
+door function openedAtMs(): int uses clock {
+  return opening == null ? 0 : min(opening.date, clock.now() - (clock.mark() - opening.moment))
+}
+
+door function heldPrompt(): HeldPrompt | null {
+  return held
+}
+
+door function keep(next: HeldPrompt | null) {
+  held = next
+}
+
+door function setAside(text: string, at: int): bool {
+  const hold = held
+  if (hold == null || hold.wall == "switch" || hold.aside || at != text.length || text.trim() != hold.text.trim()) {
+    return false
+  }
+  held = { ...hold, aside: true }
+  return true
+}
+
+door function firstSight(errorUuid: string): bool {
+  if (seen.includes(errorUuid)) {
+    return false
+  }
+  seen.push(errorUuid)
+  return true
+}
+
+function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "keep" | "none" {
+  if (hold == null) {
+    return "none"
+  }
+  if (facts.walled || hold.wall != "sign-in" && facts.door != "model") {
+    return "keep"
+  }
+  if (facts.door == "logins" && facts.epoch == hold.epoch) {
+    return "keep"
+  }
+  if (facts.door == "model" && facts.model == hold.model) {
+    return "keep"
+  }
+  if (facts.composerText.trim() != (hold.wall == "switch" || hold.aside ? "" : hold.text.trim())) {
+    return "keep"
+  }
+  return "send"
+}
+
+function currentModel(): string uses files, shell, secrets {
+  const id = focusedConnector.focusedSessionId()
+  if (id == "") {
+    return chat.readAppState(state => state.model) ?? ""
+  }
+  const facts = daemonConnector.modelFacts(id)
+  const pending = facts.pendingSwitch
+  return pending == null ? facts.effective : pending.setting ?? facts.main
+}
+
+function composerText(): string {
+  return chat.readAppState(state => state.composer.input.text) ?? ""
+}
+
+function observed(history: dialog.Turn[]) uses files, shell, clock, secrets {
+  const hold = authWallHold.promptBehindAuthWall(history, openedAtMs()) ?? authWallHold.promptBehindSwitch(history, openedAtMs())
+  if (hold == null) {
+    if (heldPrompt()?.wall == "switch") {
+      keep(null)
+    }
+    return
+  }
+  if (!firstSight(hold.errorUuid)) {
+    return
+  }
+  keep({ ...hold, epoch: signInLedger.signInLedgerEpoch(), model: currentModel(), aside: false })
+  if (hold.wall != "switch" && composerText().trim() == "") {
+    chat.setAppState(state => ({ ...state, composer: { ...state.composer, input: input.insert(input.clear(state.composer.input), hold.text) } }))
+  }
+}
+
+function afterDoor(door: ResendDoor) uses files, shell, clock, secrets {
+  const hold = heldPrompt()
+  if (hold == null) {
+    return
+  }
+  oauthLifecycle.invalidateOnDiskChange()
+  const current = currentModel()
+  const verdict = decideResend(hold, { door, epoch: signInLedger.signInLedgerEpoch(), model: current, walled: credentialWall.credentialWallLineForModel(current) != null, composerText: composerText() })
+  if (verdict != "send") {
+    return
+  }
+  keep(null)
+  chat.setAppState(state => ({ ...state, composer: { ...state.composer, input: input.clear(state.composer.input) } }))
+  chat.queue(hold.text)
+}

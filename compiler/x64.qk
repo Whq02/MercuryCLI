@@ -1,0 +1,1934 @@
+const IMM = 0
+const SLOT = 1
+const REG = 2
+const SUM = 3
+const TEST = 4
+const PIN = 5
+const VIEW = 6
+const HIGH = 7
+const RAX = 0
+const RCX = 1
+const RDX = 2
+const RSP = 4
+const RBP = 5
+const R11 = 11
+const HEAP = 15
+const POOL = 1987
+const PINNABLE = [3, 12, 13, 14, RBP]
+const VIEW_DATA = 9
+const VIEW_LENGTH = 10
+
+type Cell = { kind: int, n: int, k: int }
+
+type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], sites: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int, shifted: int, through: bool, to: int[], gone: int[] }
+
+function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
+  parallel.register(a, program)
+  const start = a.size + a.stage.length
+  dwarf.step(a, dwarf.UNDEFINED, 16, 0)
+  if (target.system == "macos") { out(a, 0x1575652ff89) }
+  out(a, 0x1f0e48348e58948)
+  if (target.slots > 0) { lazy(a, target) }
+  x64call.direct(a, "rt_heap.begin")
+  out(a, 0x1c78949)
+  if (callbackAbi.present(program) || target.system == "windows") { callbackAbi.xBind(a, target) }
+  move(a, 0x189, RSP, HEAP, layout.FLOOR)
+  out(a, 0x15741)
+  rel(a, 0x1058d48, assembly.named(a, "rt_fault.caught"))
+  out(a, 0x150)
+  x64call.direct(a, "rt_os.faulty")
+  if (target.system == "windows") {
+    out(a, 0x15741)
+    rel(a, 0x1058d48, assembly.named(a, "rt_os.strayed"))
+    out(a, 0x150)
+    x64call.direct(a, "rt_os.filtered")
+  }
+  out(a, 0x15741)
+  x64call.direct(a, "rt_os.begin")
+  const arguments = reachable.arguments(program)
+  if (arguments) {
+    out(a, 0x150)
+    if (target.system == "windows") {
+      out(a, 0x15050c031)
+    } else {
+      move(a, 0x18b, RAX, RBP, 0)
+      out(a, 0x150)
+      move(a, target.system == "macos" ? 0x18b : 0x18d, RAX, RBP, 8)
+      out(a, 0x150)
+    }
+    x64call.direct(a, "rt_os.args")
+    out(a, 0x150)
+  } else if (target.system != "windows") {
+    if (target.system == "macos") {
+      move(a, 0x18b, RAX, RBP, 16)
+    } else {
+      move(a, 0x18b, RAX, RBP, 0)
+      out(a, 0x110c5448d48)
+    }
+    move(a, 0x189, RAX, HEAP, layout.ENVIRONMENT)
+  }
+  x64call.direct(a, "main.main")
+  out(a, 0x150)
+  x64call.direct(a, "rt_segment.exit")
+  dwarf.routine(a, "start", start, 0, 0, [], [])
+  let specs: string[] = []
+  let stubs: int[] = []
+  assemblyBatch.emit(a, program, target, specs, stubs)
+  x64call.shared(a, specs)
+  if (target.slots > 0) { bind(a, target) }
+  places.attach(a)
+  assembly.link(a, target)
+}
+
+function lazy(mut a: schema.Code, target: schema.Target) {
+  const size = 8 * target.slots
+  out(a, 0x130ec8348)
+  rel(a, 0x11d8d48, assembly.IMPORTS)
+  rel(a, 0x1358d48, assembly.named(a, "windows.bind"))
+  protect(a, size, 0x100000040b841)
+  out(a, 0x1ff31)
+  out(a, 0x1fbbc8348)
+  out(a, size | (1 << 40))
+  for (const step of [0x10474, 0x1fb348948, 0x1c7ff, 0xff81 | (target.slots << 16) | (1 << 48), 0x1e772]) { out(a, step) }
+  protect(a, size, 0x12024448b44)
+  out(a, 0x130c48348)
+}
+
+function protect(mut a: schema.Code, size: int, old: int) {
+  for (const step of [0x1d98948, 0xba | (size << 8) | (1 << 40), old, 0x120244c8d4c, 0x93ff | ((8 * winapi.PROTECT) << 16) | (1 << 48)]) { out(a, step) }
+}
+
+function bind(mut a: schema.Code, target: schema.Target) {
+  const size = 8 * target.slots
+  const missing = assembly.fresh(a, 1)
+  const unlock = assembly.fresh(a, 1)
+  assembly.place(a, assembly.named(a, "windows.bind"))
+  for (const step of [0x168ec8348, 0x120244c8948, 0x12824548948, 0x1302444894c, 0x138244c894c, 0x140245c894c]) { out(a, step) }
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  out(a, 0x1da84634b)
+  out(a, (size + 4) | (1 << 32))
+  for (const step of [0x1020c8d49, 0x1d231, 0x100000800b841]) { out(a, step) }
+  through(a, winapi.LOAD, missing, 0x1c08548)
+  out(a, 0x1c18948)
+  out(a, 0x140245c8b4c)
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  out(a, 0x1da94634b)
+  out(a, size | (1 << 32))
+  out(a, 0x10212548d49)
+  through(a, winapi.FIND, missing, 0x1c08548)
+  out(a, 0x14824448948)
+  rel(a, 0x11d8d4c, assembly.named(a, callbackAbi.ROOT))
+  for (const step of [0x100000001b8, 0x100438741 | (callbackAbi.BIND << 24), 0x1c085, 0x10474, 0x190f3, 0x1efeb, 0x140245c8b4c]) { out(a, step) }
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  for (const step of [0x14824448b48, 0x1da04394b]) { out(a, step) }
+  rel(a, 0x1840f, unlock)
+  for (const step of [0x1da0c8d4b, 0x100000008ba, 0x100000040b841, 0x150244c8d4c]) { out(a, step) }
+  through(a, winapi.PROTECT, missing, 0x1c085)
+  out(a, 0x140245c8b4c)
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  for (const step of [0x14824448b48, 0x1da04894b, 0x1da0c8d4b, 0x100000008ba, 0x15024448b44, 0x150244c8d4c, 0x92ff41 | ((8 * winapi.PROTECT) << 24) | (1 << 56)]) { out(a, step) }
+  assembly.place(a, unlock)
+  rel(a, 0x11d8d4c, assembly.named(a, callbackAbi.ROOT))
+  out(a, 0x1c031)
+  out(a, 0x100438741 | (callbackAbi.BIND << 24))
+  for (const step of [0x120244c8b48, 0x12824548b48, 0x13024448b4c, 0x138244c8b4c, 0x14824448b48, 0x168c48348, 0x1e0ff]) { out(a, step) }
+  assembly.place(a, missing)
+  out(a, 0x100000046b9)
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  out(a, 0x92ff41 | (8 << 24) | (1 << 56))
+  out(a, 0x1cc)
+}
+
+function pageAccess(mut a: schema.Code) {
+  for (const step of [0x101e18341, 0x1c1ff41, 0x110c0f641, 0x100000009ba41, 0x1ca450f45]) { out(a, step) }
+}
+
+function pageKnown(mut a: schema.Code) {
+  for (const step of [0x100000000ba41, 0x1ca450f45, 0x15141]) { out(a, step) }
+}
+
+function through(mut a: schema.Code, slot: int, missing: int, test: int) {
+  out(a, 0x92ff41 | ((8 * slot) << 24) | (1 << 56))
+  out(a, test)
+  rel(a, 0x1840f, missing)
+}
+
+function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {
+  if (f.name.startsWith("rt_vector.") && vector.arity(f.name) > 0) {
+    assembly.enter(a, f.name, 0)
+    if (target.system == "linux" && (f.name == "rt_vector.norm" || f.name == "rt_vector.gelu" || f.name == "rt_vector.softmax")) {
+      x64avx.rows(a, vector.arity(f.name))
+    } else if (f.name == "rt_vector.gemm" || f.name == "rt_vector.gemm64") {
+      if (target.system == "windows") {
+        for (const step of [
+          0x10000a8ec8148, 0x10f2434110f00, 0x10f4410247c11, 0x10f4420244411, 0x10f4430244c11, 0x10f4440245411, 0x10f4450245c11, 0x10f4460246411,
+          0x10f4470246c11, 0x100008024b411, 0x124bc110f4400, 0x131ff00000090, 0x11071ff0871ff, 0x12071ff1871ff, 0x13071ff2871ff, 0x14071ff3871ff,
+          0x15071ff4871ff, 0x10047e85871ff, 0x12434100f0000, 0x14410247c100f, 0x144202444100f, 0x14430244c100f, 0x144402454100f, 0x14450245c100f,
+          0x144602464100f, 0x14470246c100f, 0x1008024b4100f, 0x1bc100f440000, 0x1480000009024, 0x1000000a8c481, 0x1c3
+        ]) { out(a, step) }
+      } else {
+        for (const step of [
+          0x137ff08ec8348, 0x11077ff0877ff, 0x12077ff1877ff, 0x13077ff2877ff, 0x14077ff3877ff, 0x15077ff4877ff, 0x10005e85877ff, 0x108c483480000,
+          0x1c3
+        ]) { out(a, step) }
+      }
+    }
+    vector.intel(a, f.name)
+    return
+  }
+  if (f.name == bulk.DOT) {
+    assembly.enter(a, f.name, 0)
+    for (const each of [0x4c, 0x8b, 0x44, 0x24, 0x20, 0x4c, 0x8b, 0x4c, 0x24, 0x18, 0x48, 0x8b, 0x4c, 0x24, 0x10, 0xf2, 0x0f, 0x10, 0x44, 0x24, 0x08, 0x48, 0x83, 0xf9, 0x02, 0x7c, 0x2a, 0x41, 0x0f, 0x5a, 0x08, 0x41, 0x0f, 0x5a, 0x11, 0x66, 0x0f, 0x59, 0xca, 0xf2, 0x0f, 0x58, 0xc1, 0x66, 0x0f, 0x15, 0xc9, 0xf2, 0x0f, 0x58, 0xc1, 0x49, 0x83, 0xc0, 0x08, 0x49, 0x83, 0xc1, 0x08, 0x48, 0x83, 0xe9, 0x02, 0x48, 0x83, 0xf9, 0x02, 0x7d, 0xd6, 0x48, 0x83, 0xf9, 0x01, 0x75, 0x12, 0xf3, 0x41, 0x0f, 0x5a, 0x08, 0xf3, 0x41, 0x0f, 0x5a, 0x11, 0xf2, 0x0f, 0x59, 0xca, 0xf2, 0x0f, 0x58, 0xc1, 0x66, 0x48, 0x0f, 0x7e, 0xc0, 0x31, 0xd2, 0xc2, 0x20, 0x00]) { a.stage.push(each) }
+    return
+  }
+  const start = (a.size + a.stage.length)
+  const patches = a.patches.length
+  const rows = a.rows.length
+  const steps = a.steps.length
+  const clean = a.error == ""
+  const s = body(a, f, target)
+  if (clean && a.error != "") {
+    a.error = a.error + " in " + f.name
+  }
+  x64jump.shorten(a, s, start, patches, rows, steps)
+  places.close(a, rows)
+  dwarf.routine(a, f.name, start, rows, steps, f.locals, a.debug ? homes(f) : [])
+  for (const spec of s.stubs) {
+    specs.push(spec)
+  }
+}
+
+function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool {
+  if (f.name == "rt_fault.able" && f.argc == 0) {
+    constant(a, RAX, 1)
+    out(a, 0x1c3d231)
+  } else if (f.name == "rt_fault.sp" && f.argc == 0) {
+    out(a, 0x1c3d231e08948)
+  } else if (f.name == "rt_fault.here" && f.argc == 1) {
+    move(a, 0x18b, RAX, RSP, 8)
+    move(a, 0x18b, RCX, RSP, 0)
+    move(a, 0x189, RCX, RAX, 0)
+    move(a, 0x18d, RCX, RSP, 8)
+    move(a, 0x189, RCX, RAX, 8)
+    out(a, 0x10008c2d231c031)
+  } else if (f.name == "rt_fault.arm" && f.argc == 1) {
+    move(a, 0x18b, RAX, RSP, 8)
+    move(a, 0x18b, RCX, RSP, 0)
+    move(a, 0x18d, RDX, RSP, 16)
+    const saved = [RCX, RDX, 3, RBP, 6, 7, 12, 13, 14, HEAP]
+    for (let k = 0; k < saved.length; k += 1) { move(a, 0x189, saved[k], RAX, k * 8) }
+    out(a, 0x10008c2d231c031)
+  } else if (f.name == "rt_fault.land" && f.argc == 2) {
+    move(a, 0x18b, R11, RSP, 16)
+    move(a, 0x18b, RAX, RSP, 8)
+    const saved = [RCX, RSP, 3, RBP, 6, 7, 12, 13, 14, HEAP]
+    for (let k = 0; k < saved.length; k += 1) { move(a, 0x18b, saved[k], R11, k * 8) }
+    out(a, 0x1e1ffd231)
+  } else if (f.name == "rt_fault.caught" && f.argc == 0 && target.system == "macos") {
+    move(a, 0x18b, RAX, 8, 48)
+    move(a, 0x18b, HEAP, RAX, 136)
+    out(a, 0x15741)
+    out(a, 0x1b0ff)
+    imm(a, 144, 4)
+    out(a, 0x108b70f44)
+    out(a, 0x120f98341)
+    out(a, 0x1c1920f41)
+    out(a, 0x1c9b60f45)
+    out(a, 0x120e1c149)
+    out(a, 0x15141d10949)
+    out(a, 0x10870ff4870ff)
+    for (const step of [0x104408b44, 0x1c18945, 0x1e9d141]) { out(a, step) }
+    pageAccess(a)
+    out(a, 0x10e388366)
+    pageKnown(a)
+    x64call.direct(a, "rt_fault.signalled")
+    out(a, 0x10b0f)
+  } else if (f.name == "rt_fault.caught" && f.argc == 0 && target.system == "linux") {
+    move(a, 0x18b, HEAP, RDX, 96)
+    out(a, 0x15741)
+    out(a, 0x1b2ff)
+    imm(a, 168, 4)
+    out(a, 0x1f8094804468b48)
+    out(a, 0x1b2ff50)
+    imm(a, 160, 4)
+    out(a, 0x11076ff)
+    for (const step of [0x01000000c0828b4c, 0x1c1894d, 0x1e9d149]) { out(a, step) }
+    pageAccess(a)
+    for (const step of [0x1c8ba8348, 0x10e000000]) { out(a, step) }
+    pageKnown(a)
+    x64call.direct(a, "rt_fault.signalled")
+    out(a, 0x10b0f)
+  } else if (f.name == "rt_fault.caught" && f.argc == 0 && target.system == "windows") {
+    const away = assembly.fresh(a, 1)
+    move(a, 0x18b, RDX, RCX, 8)
+    move(a, 0x18b, RAX, RDX, 0xf8)
+    rel(a, 0x1058d4c, assembly.named(a, places.key()))
+    out(a, 0x11010788349)
+    rel(a, 0x1820f, away)
+    move(a, 0x18b, 9, 8, layout.TEXT)
+    move(a, 0x18d, 8, 8, layout.TEXT)
+    pair(a, 0x129, 9, 8)
+    pair(a, 0x129, 8, RAX)
+    pair(a, 0x139, 9, RAX)
+    rel(a, 0x1870f, away)
+    move(a, 0x18b, RAX, RCX, 0)
+    move(a, 0x18b, HEAP, RDX, 0xf0)
+    out(a, 0x15741)
+    out(a, 0x1b2ff)
+    imm(a, 0xf8, 4)
+    out(a, 0x151088b)
+    out(a, 0x1b2ff)
+    imm(a, 0x98, 4)
+    out(a, 0x12870ff)
+    for (const step of [0x120408b4c, 0x1c0ff49, 0x15041]) { out(a, step) }
+    x64call.direct(a, "rt_fault.signalled")
+    out(a, 0x10b0f)
+    assembly.place(a, away)
+    out(a, 0x1c3c031)
+  } else if (f.name == "rt_os.unwound" && f.argc == 0 && target.system == "windows") {
+    move(a, 0x18b, RAX, 9, 40)
+    move(a, 0x18b, HEAP, RAX, 0xf0)
+    out(a, 0x15741)
+    move(a, 0x18b, RAX, 9, 0)
+    out(a, 0x150)
+    out(a, 0x150018b)
+    out(a, 0x152)
+    out(a, 0x12871ff)
+    out(a, 0x11071ff)
+    x64call.direct(a, "rt_os.outside")
+    out(a, 0x10b0f)
+  } else if (f.name == "rt_os.strayed" && f.argc == 0 && target.system == "windows") {
+    move(a, 0x18b, RAX, RCX, 0)
+    out(a, 0x1006a)
+    move(a, 0x18d, HEAP, RSP, 0 - layout.STACK_LOW)
+    out(a, 0x151088b)
+    out(a, 0x12870ff)
+    out(a, 0x11070ff)
+    rel(a, 0x11d8d4c, assembly.named(a, callbackAbi.ROOT))
+    out(a, 0x133ff41)
+    x64call.direct(a, "rt_os.stray")
+    out(a, 0x10b0f)
+  } else {
+    return false
+  }
+  return true
+}
+
+function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
+  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], sites: [], jumps: [], targets: [], marks: [], hops: [], lands: [], joins: [], pins: 0, homes: [], entry: [], view: -1, shifted: -1, through: true, to: thread(f), gone: a.debug ? [] : dead(f) }
+  for (let k = 0; k < f.labels; k += 1) {
+    s.depths.push(-1)
+  }
+  a.saved = 0
+  assembly.enter(a, f.name, f.labels)
+  if (f.name == parallel.START) {
+    if (target.system == "windows") {
+      for (const step of [
+        0x1544157565553, 0x1574156415541, 0x10000a0ec8148, 0x10f2434110f00, 0x10f4410247c11, 0x10f4420244411, 0x10f4430244c11, 0x10f4440245411,
+        0x10f4450245c11, 0x10f4460246411, 0x10f4470246c11, 0x100008024b411, 0x124bc110f4400, 0x18b4c00000090, 0x1000053e85139, 0x10f2434100f00,
+        0x10f4410247c10, 0x10f4420244410, 0x10f4430244c10, 0x10f4440245410, 0x10f4450245c10, 0x10f4460246410, 0x10f4470246c10, 0x100008024b410,
+        0x124bc100f4400, 0x1814800000090, 0x141000000a0c4, 0x1415d415e415f, 0x1c35b5d5e5f5c
+      ]) { out(a, step) }
+    } else {
+      for (const step of [
+        0x1544157565553, 0x1574156415541, 0x10de8573f8b4c, 0x1415f41000000, 0x15f5c415d415e, 0x1c35b5d5e
+      ]) { out(a, step) }
+    }
+  }
+  if (f.name.startsWith(callbackAbi.PREFIX)) {
+    callbackAbi.xEntry(a, target, f)
+    return s
+  }
+  if (f.name == "rt_num.widen" && f.argc == 1) {
+    for (const step of [0x48, 0x8b, 0x44, 0x24, 0x8, 0xf2, 0x48, 0xf, 0x2a, 0xc0, 0xf2, 0x48, 0xf, 0x2c, 0xc8, 0x48, 0x39, 0xc1, 0x75, 0xa, 0x66, 0x48, 0xf, 0x7e, 0xc0, 0x31, 0xd2, 0xc2, 0x8, 0x0]) { a.stage.push(step) }
+  }
+  if (f.name == "math.sqrt" && f.argc == 1) {
+    for (const step of [0xf2, 0xf, 0x10, 0x44, 0x24, 0x8, 0x66, 0xf, 0x57, 0xc9, 0x66, 0xf, 0x2e, 0xc1, 0x72, 0xe, 0xf2, 0xf, 0x51, 0xc0, 0x66, 0x48, 0xf, 0x7e, 0xc0, 0x31, 0xd2, 0xc2, 0x8, 0x0]) { a.stage.push(step) }
+  }
+  if (f.name == "rt_num.whole" && f.argc == 2) {
+    for (const step of [0xf2, 0xf, 0x10, 0x44, 0x24, 0x10, 0xf2, 0x48, 0xf, 0x2c, 0xc0, 0x48, 0x89, 0xc1, 0x48, 0xf7, 0xd9, 0x70, 0x54, 0x8b, 0x4c, 0x24, 0x8, 0x85, 0xc9, 0x74, 0x47, 0xf2, 0x48, 0xf, 0x2a, 0xc8, 0xf2, 0xf, 0x5c, 0xc1, 0x66, 0xf, 0x57, 0xd2, 0x83, 0xf9, 0x2, 0x7c, 0x21, 0x7f, 0x2a, 0x48, 0xb9, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0xe0, 0x3f, 0x66, 0x48, 0xf, 0x6e, 0xd1, 0x66, 0xf, 0x2e, 0xc2, 0x73, 0x1b, 0x48, 0xf, 0xba, 0xe9, 0x3f, 0x66, 0x48, 0xf, 0x6e, 0xd1, 0x66, 0xf, 0x2e, 0xc2, 0x73, 0xe, 0x48, 0xff, 0xc8, 0xeb, 0x9, 0x66, 0xf, 0x2e, 0xc2, 0x76, 0x3, 0x48, 0xff, 0xc0, 0x31, 0xd2, 0xc2, 0x10, 0x0]) { a.stage.push(step) }
+  }
+  if (f.name == "rt_native.real" && f.argc == 3) {
+    for (const each of [0x48, 0x83, 0x7c, 0x24, 0x8, 0x2, 0x74, 0x20, 0x48, 0x8b, 0x4c, 0x24, 0x10, 0x48, 0x83, 0x7c, 0x24, 0x8, 0x4, 0x75, 0xb, 0xf3, 0xf, 0x5a, 0x1, 0x66, 0x48, 0xf, 0x7e, 0xc0, 0xeb, 0x3, 0x48, 0x8b, 0x1, 0x31, 0xd2, 0xc2, 0x18, 0x0]) { a.stage.push(each) }
+  }
+  if (f.name == "rt_native.setReal" && f.argc == 4) {
+    for (const each of [0x48, 0x83, 0x7c, 0x24, 0x10, 0x2, 0x74, 0x2b, 0x48, 0x8b, 0x4c, 0x24, 0x18, 0x48, 0x8b, 0x44, 0x24, 0x8, 0x48, 0x83, 0x7c, 0x24, 0x10, 0x4, 0x75, 0xf, 0x66, 0x48, 0xf, 0x6e, 0xc0, 0xf2, 0xf, 0x5a, 0xc0, 0xf3, 0xf, 0x11, 0x1, 0xeb, 0x3, 0x48, 0x89, 0x1, 0x31, 0xc0, 0x31, 0xd2, 0xc2, 0x20, 0x0]) { a.stage.push(each) }
+  }
+  if (f.name == "rt_arena.claim" && f.argc == 2) {
+    for (const each of [0x48, 0x8b, 0x4c, 0x24, 0x10, 0x48, 0x8b, 0x44, 0x24, 0x8, 0xf0, 0x48, 0xf, 0xc1, 0x1, 0x31, 0xd2, 0xc2, 0x10, 0x0]) { a.stage.push(each) }
+    return s
+  }
+  if (f.name == "rt_arena.place" && f.argc == 2) {
+    for (const each of [0x48, 0x8b, 0x4c, 0x24, 0x10, 0x48, 0x8b, 0x44, 0x24, 0x8, 0x48, 0x89, 0x1, 0xb8, 0x1, 0x0, 0x0, 0x0, 0x31, 0xd2, 0xc2, 0x10, 0x0]) { a.stage.push(each) }
+    return s
+  }
+  if (f.name == "rt_segment.tick" && f.argc == 0) {
+    out(a, 0x120e2c148310f)
+    out(a, 0x1c3d231d00948)
+    return s
+  }
+  if ((f.name.startsWith("rt_fault.") || f.name == "rt_os.unwound" || f.name == "rt_os.strayed") && fault(a, f, target)) { return s }
+  if (f.name == "rt_native.image" && f.argc == 0 && target.system == "macos") {
+    out(a, 0x1058d48)
+    imm(a, 0 - (a.size + a.stage.length + 4), 4)
+    out(a, 0x1c3d231)
+    return s
+  }
+  if (f.name == "rt_native.sysv" && f.argc == 0 && target.system != "windows") {
+    constant(a, RAX, 1)
+    out(a, 0x1c3d231)
+    return s
+  }
+  if (f.name == "rt_native.call" && f.argc == 2 && target.system != "windows") {
+    x64call.sysv(a)
+    return s
+  }
+  if (f.name == "rt_native.call" && f.argc == 2) {
+    for (const each of [0x55, 0x48, 0x89, 0xe5, 0x53, 0x56, 0x57, 0x48, 0x8b, 0x5d, 0x10, 0x48, 0x8b, 0x8b, 0x88, 0x00, 0x00, 0x00, 0x48, 0x8b, 0xb3, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x04, 0xcd, 0x2f, 0x00, 0x00, 0x00, 0x48, 0x83, 0xe0, 0xf0, 0x48, 0x29, 0xc4, 0x48, 0x83, 0xe4, 0xf0, 0x48, 0x8d, 0x7c, 0x24, 0x20, 0xfc, 0xf3, 0x48, 0xa5, 0xf2, 0x0f, 0x10, 0x43, 0x48, 0xf2, 0x0f, 0x10, 0x4b, 0x50, 0xf2, 0x0f, 0x10, 0x53, 0x58, 0xf2, 0x0f, 0x10, 0x5b, 0x60, 0x48, 0x8b, 0x0b, 0x48, 0x8b, 0x53, 0x08, 0x4c, 0x8b, 0x43, 0x10, 0x4c, 0x8b, 0x4b, 0x18, 0x48, 0x8b, 0x45, 0x18, 0xff, 0xd0, 0x48, 0x89, 0x83, 0x98, 0x00, 0x00, 0x00, 0xf2, 0x0f, 0x11, 0x83, 0xa8, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x65, 0xe8, 0x5f, 0x5e, 0x5b, 0x5d, 0x31, 0xd2, 0xc2, 0x10, 0x00]) { a.stage.push(each) }
+    return s
+  }
+  if (f.name == "rt_native.positional" && f.argc == 0 && target.system == "windows") {
+    for (const each of [0xb8, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xc3]) { a.stage.push(each) }
+  }
+  if (!f.name.startsWith("rt_") && f.name != parallel.START) {
+    pin(s, f, a.debug)
+  }
+  if (f.name != parallel.START && clobbered(f)) {
+    for (const r of PINNABLE) {
+      s.pins = s.pins | (1 << r)
+    }
+  }
+  a.saved = 8 * kept(s).length
+  a.frame = dwarf.lines(f) ? -1 : 8 * (f.slots - f.argc + (a.debug ? 1 : 0)) + a.saved
+  if (!f.name.startsWith("rt_")) {
+    const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1)) + a.saved
+    if (!stackUse.frame(a, f.name, need)) { return s }
+    move(a, 0x18d, R11, RSP, 0 - need)
+    move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
+    rel(a, 0x1820f, assembly.named(a, "rt_fault.overflow"))
+  } else {
+    a.frameBytes.set(f.name, 8 * (f.slots - f.argc + (a.debug ? 2 : 1)) + a.saved)
+  }
+  if (a.debug) {
+    out(a, 0x155)
+    dwarf.step(a, dwarf.CFA, 7, 16)
+    dwarf.step(a, dwarf.SAVED, 6, 16)
+    out(a, 0x1e58948)
+    dwarf.step(a, dwarf.REGISTER, 6, 0)
+  }
+  const size = 8 * (f.slots - f.argc) + a.saved
+  if (target.system == "windows" && size >= 4096) {
+    windowsFrame(a, size)
+  } else {
+    stack(a, 0 - size)
+  }
+  a.depth = 0
+  const regs = kept(s)
+  for (let k = 0; k < regs.length; k += 1) {
+    move(a, 0x189, regs[k], RSP, 8 * k)
+  }
+  for (const each of f.locals) {
+    if (each.slot >= f.argc) { store(a, cell(IMM, 0), slot(a, f, each.slot), false) }
+  }
+  for (const k of s.entry) {
+    form(a, 0x18b, s.homes[k], slot(a, f, k))
+  }
+  derive(a, s)
+  let i = 0
+  while (i < f.ops.length) {
+    if (s.live || (f.ops[i] & 127) == opcode.LABEL) {
+      i += step(a, s, f, i, target)
+      const count = s.cells.length
+      if (count > 0 && s.cells[count - 1].kind == TEST && !(i < f.ops.length && ((f.ops[i] & 127) == opcode.ZERO || (f.ops[i] & 127) == opcode.UNARY && ilist.text(f, f.ops[i]) == "!"))) {
+        hold(s, own(a, s, take(a, s)))
+      }
+    } else {
+      i += 1
+    }
+  }
+  settled(a, s)
+  x64call.stubs(a, s)
+  return s
+}
+
+function mark(mut a: schema.Code, mut s: Stack, label: int) {
+  assembly.place(a, label)
+  s.marks.push(label)
+}
+
+function branch(mut a: schema.Code, mut s: Stack, cc: int, label: int) {
+  s.jumps.push((a.size + a.stage.length))
+  s.targets.push(label)
+  rel(a, cc < 0 ? 0x1e9 : 0x1800f + (cc << 8), label)
+}
+
+function aim(mut a: schema.Code, mut s: Stack, label: int, depth: int) {
+  if (s.depths[label] < 0) {
+    s.depths[label] = depth
+  } else if (s.depths[label] != depth) {
+    wrong(a, "x64: a label is reached at two stack depths")
+  }
+}
+
+function hop(mut a: schema.Code, mut s: Stack, at: int) {
+  a.stage[at - 1 - a.size] = (a.size + a.stage.length) - at
+  s.hops.push(at - 1)
+  s.lands.push((a.size + a.stage.length))
+}
+
+function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target: schema.Target): int {
+  const word = f.ops[i]
+  const n = word >> 32
+  const text = ilist.text(f, word)
+  switch (word & 127) {
+    case opcode.CONST:
+      s.cells.push(cell(IMM, ilist.value(f, word)))
+    case opcode.LOAD:
+      return local(a, s, f, i)
+    case opcode.SAVE:
+      return save(a, s, f, i)
+    case opcode.HEAP:
+      hold(s, HEAP)
+    case opcode.DATA:
+      address(a, s, assembly.literal(a, text))
+      if (a.trace.active) { a.trace.sites.push(n) }
+    case opcode.SHAPE:
+      address(a, s, assembly.shape(a, n))
+    case opcode.FUNC:
+      address(a, s, assembly.named(a, text))
+    case opcode.ADDR:
+      const r = fresh(a, s)
+      form(a, 0x18d, r, slot(a, f, n))
+      hold(s, r)
+    case opcode.READ:
+      if (n != 0) {
+        s.cells.push(cell(IMM, n))
+        binary(a, s, "+")
+      }
+      fetch(a, s, false)
+    case opcode.PUT:
+      deposit(a, s, false, false)
+    case opcode.DUP:
+      dup(a, s)
+    case opcode.DROP:
+      release(s, take(a, s))
+    case opcode.SWAP:
+      const top = take(a, s)
+      const below = take(a, s)
+      s.cells.push(top)
+      s.cells.push(below)
+    case opcode.UNARY:
+      unary(a, s, text)
+    case opcode.BINARY:
+      binary(a, s, text)
+    case opcode.LABEL:
+      settled(a, s)
+      if (s.live) {
+        aim(a, s, n, a.depth)
+      } else if (s.depths[n] < 0) {
+        if (s.joins.length == 0) {
+          s.joins = jobs.landings(f)
+        }
+        if (s.joins[n] >= 0) {
+          s.depths[n] = 8 * s.joins[n]
+        }
+      }
+      if (s.depths[n] >= 0) {
+        a.depth = s.depths[n]
+        s.live = true
+      }
+      mark(a, s, assembly.local(a, n))
+    case opcode.JUMP:
+      settled(a, s)
+      aim(a, s, s.to[n], a.depth)
+      branch(a, s, -1, assembly.local(a, s.to[n]))
+      s.live = false
+    case opcode.ZERO:
+      if (!a.trace.active && i + 2 < f.ops.length && (f.ops[i + 1] & 127) == opcode.JUMP && (f.ops[i + 2] & 127) == opcode.LABEL && f.ops[i + 2] >> 32 == n) {
+        skip(a, s, n, f.ops[i + 1] >> 32)
+        return 2
+      }
+      const patch = a.patches.length
+      const start = a.size + a.stage.length
+      zero(a, s, n)
+      if (a.trace.active && i > 0) { relink.guard(a, f.ops[i - 1], patch, i > 1 ? f.ops[i - 2] : 0, start + 2) }
+    case opcode.CALL:
+      if (!x64call.inline(a, s, n, text)) {
+        settled(a, s)
+        if (text == "rt_door.call" || text == "rt_job.door" || text == "rt_segment.budget") {
+          out(a, 0x1000000001d8d4c)
+          out(a, 0x19f894d)
+          imm(a, layout.SITE, 4)
+        }
+        dwarf.frame(a, a.depth + a.frame, 8)
+        x64call.direct(a, text)
+        a.depth -= 8 * n
+        result(s)
+        if (clobbers(text)) {
+          reload(a, s, f)
+        }
+        derive(a, s)
+      }
+    case opcode.INTR:
+      intrinsic(a, s, n, text, target)
+      if (text == "invoke") {
+        reload(a, s, f)
+      }
+      if (text == "invoke" || text == "syscall") {
+        derive(a, s)
+      }
+    case opcode.RETURN:
+      leave(a, s, f, RAX)
+    case opcode.RAISE:
+      leave(a, s, f, RDX)
+    case opcode.FLAG:
+      const flagged = take(a, s)
+      fill(a, RDX, flagged)
+      release(s, flagged)
+    case opcode.CHECK:
+      check(a, s, f, n)
+    case opcode.LINE:
+      dwarf.row(a, f, word)
+    default:
+      wrong(a, `x64: unknown op ${word & 127}`)
+  }
+  return 1
+}
+
+function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, target: schema.Target) {
+  const op = text == "f+" ? 0x58 : text == "f-" ? 0x5c : text == "f*" ? 0x59 : text == "f/" ? 0x5e : 0
+  if (text == "load" || text == "load8") {
+    fetch(a, s, text == "load8")
+  } else if (text == "store" || text == "store8") {
+    deposit(a, s, text == "store8", true)
+  } else if (text == "syscall") {
+    if (!x64call.kernel(a, s, n, target)) {
+      settled(a, s)
+      x64call.system(a, n, target)
+      a.depth -= 8 * n
+    }
+    result(s)
+  } else if (text == "invoke" || op > 0) {
+    settled(a, s)
+    if (op > 0) {
+      out(a, 0x1f2082444100ff2)
+      out(a, 0x1000f + (op << 8))
+      out(a, 0x1c07e0f48662404)
+    } else {
+      move(a, 0x18b, RAX, RSP, 8 * (n - 1))
+      dwarf.frame(a, a.depth + a.frame, 8)
+      out(a, 0x1d0ff)
+    }
+    stack(a, op > 0 ? 16 : 8)
+    a.depth -= op > 0 ? 16 : 8 * n
+    result(s)
+  } else if (text == "umulh") {
+    high(a, s)
+  } else if (text == "carry" || text == "borrow") {
+    flag(a, s, text == "carry" ? 0 : 5)
+  } else if (text == "adds" || text == "adc" || text == "adcs" || text == "subs" || text == "sbc" || text == "sbcs") {
+    const y = settle(a, s, take(a, s))
+    const r = own(a, s, take(a, s))
+    operate(a, text == "adds" ? 0 : text == "subs" ? 5 : text == "sbc" || text == "sbcs" ? 3 : 2, cell(REG, r), y)
+    release(s, y)
+    hold(s, r)
+  } else if (text == "carried" || text == "borrowed") {
+    const r = fresh(a, s)
+    pair(a, 0x119, r, r)
+    hold(s, r)
+  } else {
+    wrong(a, `x64: unknown intrinsic ${text}`)
+  }
+}
+
+function local(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
+  const n = f.ops[i] >> 32
+  const at = slot(a, f, n)
+  const home = s.homes.length > 0 ? s.homes[n] : -1
+  if (i + 3 < f.ops.length && (f.ops[i + 2] & 127) == opcode.BINARY && (f.ops[i + 3] & 127) == opcode.SAVE && f.ops[i + 3] >> 32 == n) {
+    const next = f.ops[i + 1] & 127
+    const m = ilist.value(f, f.ops[i + 1])
+    const digit = group(ilist.text(f, f.ops[i + 2]))
+    const simple = digit >= 0 && digit < 8
+    if (next == opcode.CONST && (digit > 8 || simple && wide(m)) || next == opcode.LOAD && simple) {
+      detach(a, s, true, n)
+      const other = next == opcode.LOAD && s.homes.length > 0 ? s.homes[m] : -1
+      if (next == opcode.LOAD && other < 0) {
+        fill(a, R11, slot(a, f, m))
+      }
+      const y = next == opcode.LOAD ? cell(REG, other >= 0 ? other : R11) : cell(IMM, m)
+      operate(a, digit, home >= 0 ? cell(REG, home) : at, y)
+      if (home >= 0) {
+        store(a, cell(REG, home), at, false)
+      }
+      return 4
+    }
+  }
+  s.cells.push(home >= 0 ? { kind: PIN, n: home, k: n } : at)
+  return 1
+}
+
+function pin(mut s: Stack, f: schema.Piece, debug: bool) {
+  let marks: int[] = []
+  for (let k = 0; k < f.labels; k += 1) {
+    marks.push(-1)
+  }
+  let depth: int[] = []
+  for (let i = 0; i <= f.ops.length; i += 1) {
+    depth.push(0)
+  }
+  for (let i = 0; i < f.ops.length; i += 1) {
+    const code = f.ops[i] & 127
+    const n = f.ops[i] >> 32
+    if (code == opcode.LABEL) {
+      marks[n] = i
+    } else if ((code == opcode.JUMP || code == opcode.ZERO) && marks[n] >= 0) {
+      depth[marks[n]] += 1
+      depth[i + 1] -= 1
+    }
+  }
+  let gain: int[] = []
+  for (let k = 0; k < f.slots; k += 1) {
+    gain.push(0)
+  }
+  let cost = 0
+  let level = 0
+  for (let i = 0; i < f.ops.length; i += 1) {
+    level += depth[i]
+    const code = f.ops[i] & 127
+    const n = f.ops[i] >> 32
+    const weight = 1 << (3 * (level < 4 ? level : 4))
+    if (code == opcode.LOAD && gain[n] >= 0) {
+      gain[n] += weight
+    } else if (code == opcode.ADDR) {
+      gain[n] = -1
+    } else if (code == opcode.CALL && clobbers(ilist.text(f, f.ops[i])) || code == opcode.INTR && ilist.text(f, f.ops[i]) == "invoke") {
+      cost += weight
+    }
+  }
+  s.through = debug || cost > 0
+  let regs: int[] = []
+  for (const r of PINNABLE) {
+    if (!(debug && r == RBP)) {
+      regs.push(r)
+    }
+  }
+  let picked: int[] = []
+  for (let k = 0; k < f.slots; k += 1) {
+    s.homes.push(-1)
+    if (gain[k] > cost + 2) {
+      picked.push(k)
+      let at = picked.length - 1
+      while (at > 0 && gain[picked[at - 1]] < gain[k]) {
+        picked[at] = picked[at - 1]
+        at -= 1
+      }
+      picked[at] = k
+    }
+  }
+  if (picked.length > 63) {
+    picked = picked.slice(0, 63)
+  }
+  const clash = cost == 0 && picked.length > regs.length ? interference(f, picked) : []
+  let colors: int[] = []
+  for (let i = 0; i < picked.length; i += 1) {
+    let taken = 0
+    for (let j = 0; j < i; j += 1) {
+      if (colors[j] >= 0 && (clash.length == 0 || ((clash[i] >> j) & 1) != 0)) {
+        taken = taken | (1 << colors[j])
+      }
+    }
+    let color = -1
+    for (const r of regs) {
+      if (color < 0 && ((taken >> r) & 1) == 0) {
+        color = r
+      }
+    }
+    colors.push(color)
+    if (color >= 0) {
+      s.homes[picked[i]] = color
+      s.pins = s.pins | (1 << color)
+    }
+  }
+  if (s.pins == 0) {
+    s.homes = []
+    return
+  }
+  for (let i = 0; i < picked.length; i += 1) {
+    if (colors[i] >= 0 && (clash.length == 0 || ((clash[picked.length] >> i) & 1) != 0)) {
+      s.entry.push(picked[i])
+    }
+  }
+  s.view = viewed(f, s.homes)
+  if (s.view >= 0) {
+    s.pins = s.pins | (1 << VIEW_DATA) | (1 << VIEW_LENGTH)
+  }
+}
+
+function viewed(f: schema.Piece, homes: int[]): int {
+  let uses: int[] = []
+  let bad: int[] = []
+  for (let k = 0; k < f.slots; k += 1) {
+    uses.push(0)
+    bad.push(0)
+  }
+  let stack: int[] = []
+  for (const op of f.ops) {
+    const code = op & 127
+    const n = op >> 32
+    if (code == opcode.LOAD) {
+      stack.push(n)
+    } else if (code == opcode.CONST || code == opcode.HEAP || code == opcode.DATA || code == opcode.SHAPE || code == opcode.FUNC) {
+      stack.push(-1)
+    } else if (code == opcode.ADDR) {
+      bad[n] = 1
+      stack.push(-1)
+    } else if (code == opcode.SAVE) {
+      const top = popped(stack)
+      if (top >= 0) {
+        bad[top] = 1
+      }
+      bad[n] = 1
+    } else if (code == opcode.READ) {
+      const top = popped(stack)
+      stack.push(n == 0 && top >= 0 ? -2 - top : -1)
+    } else if (code == opcode.PUT) {
+      popped(stack)
+      const at = popped(stack)
+      if (at >= 0) {
+        bad[at] = 1
+      }
+    } else if (code == opcode.DUP) {
+      const top = popped(stack)
+      stack.push(top)
+      stack.push(top)
+    } else if (code == opcode.SWAP) {
+      const top = popped(stack)
+      const below = popped(stack)
+      stack.push(top)
+      stack.push(below)
+    } else if (code == opcode.UNARY) {
+      popped(stack)
+      stack.push(-1)
+    } else if (code == opcode.BINARY) {
+      popped(stack)
+      popped(stack)
+      stack.push(-1)
+    } else if (code == opcode.LABEL) {
+      for (let k = 0; k < stack.length; k += 1) {
+        stack[k] = -1
+      }
+    } else if (code == opcode.CALL || code == opcode.INTR) {
+      const text = ilist.text(f, op)
+      let first = -1
+      for (let k = 0; k < n; k += 1) {
+        first = popped(stack)
+        if (first >= 0 && (code == opcode.INTR || text.startsWith("rt_"))) {
+          bad[first] = 1
+        }
+      }
+      if (code == opcode.CALL && text == "wasm.read" && n == 3 && first <= -2) {
+        uses[-2 - first] += 1
+      } else if (code == opcode.CALL && text == "wasm.poke" && n == 4 && first >= 0) {
+        uses[first] += 1
+      }
+      stack.push(-1)
+    } else if (code == opcode.DROP || code == opcode.ZERO || code == opcode.RETURN || code == opcode.RAISE || code == opcode.FLAG) {
+      popped(stack)
+    }
+  }
+  let best = -1
+  for (let k = 0; k < f.slots; k += 1) {
+    if (homes[k] >= 0 && bad[k] == 0 && uses[k] >= 2 && (best < 0 || uses[k] > uses[best])) {
+      best = k
+    }
+  }
+  return best
+}
+
+function popped(mut stack: int[]): int {
+  const top = stack.pop()
+  return top == null ? -1 : top
+}
+
+function derive(mut a: schema.Code, s: Stack) {
+  if (s.view >= 0) {
+    refresh(a, s.homes[s.view])
+  }
+}
+
+function refresh(mut a: schema.Code, p: int) {
+  constant(a, R11, 0)
+  move(a, 0x18b, VIEW_DATA, p, 0)
+  move(a, 0x18b, VIEW_LENGTH, VIEW_DATA, layout.LENGTH)
+  pair(a, 0x1c1, 4, VIEW_LENGTH)
+  imm(a, 3, 1)
+  immediate(a, 0x83, 5, cell(REG, VIEW_LENGTH), 7)
+  pair(a, 0x1480f, VIEW_LENGTH, R11)
+  move(a, 0x183, 7, VIEW_DATA, layout.SHARED)
+  out(a, 0x100)
+  pair(a, 0x1450f, VIEW_LENGTH, R11)
+  move(a, 0x18b, VIEW_DATA, VIEW_DATA, layout.DATA)
+}
+
+function dead(f: schema.Piece): int[] {
+  let gone: int[] = []
+  let after: int[] = []
+  for (let i = 0; i < f.ops.length; i += 1) {
+    gone.push(0)
+    after.push(1)
+  }
+  let taken: bool[] = []
+  for (let k = 0; k < f.slots; k += 1) {
+    taken.push(false)
+  }
+  for (const op of f.ops) {
+    if ((op & 127) == opcode.ADDR) {
+      taken[op >> 32] = true
+    }
+  }
+  let block: int[] = []
+  let firsts: int[] = [0]
+  let labels: int[] = []
+  for (let k = 0; k < f.labels; k += 1) {
+    labels.push(-1)
+  }
+  for (let i = 0; i < f.ops.length; i += 1) {
+    const code = f.ops[i] & 127
+    if (code == opcode.LABEL && i > firsts[firsts.length - 1]) {
+      firsts.push(i)
+    }
+    block.push(firsts.length - 1)
+    if (code == opcode.LABEL) {
+      labels[f.ops[i] >> 32] = firsts.length - 1
+    }
+    if ((code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK || code == opcode.RETURN || code == opcode.RAISE) && i + 1 < f.ops.length && (f.ops[i + 1] & 127) != opcode.LABEL) {
+      firsts.push(i + 1)
+    }
+  }
+  const count = firsts.length
+  for (let base = 0; base < f.slots; base += 62) {
+    let uses: int[] = []
+    let defs: int[] = []
+    let ins: int[] = []
+    let outs: int[] = []
+    for (let b = 0; b < count; b += 1) {
+      uses.push(0)
+      defs.push(0)
+      ins.push(0)
+      outs.push(0)
+    }
+    for (let i = 0; i < f.ops.length; i += 1) {
+      const code = f.ops[i] & 127
+      const k = (f.ops[i] >> 32) - base
+      if ((code == opcode.LOAD || code == opcode.SAVE) && k >= 0 && k < 62) {
+        const b = block[i]
+        if (code == opcode.LOAD && ((defs[b] >> k) & 1) == 0) {
+          uses[b] = uses[b] | (1 << k)
+        } else if (code == opcode.SAVE) {
+          defs[b] = defs[b] | (1 << k)
+        }
+      }
+    }
+    let changed = true
+    while (changed) {
+      changed = false
+      for (let b = count - 1; b >= 0; b -= 1) {
+        const last = b + 1 < count ? firsts[b + 1] - 1 : f.ops.length - 1
+        const code = f.ops[last] & 127
+        const n = f.ops[last] >> 32
+        let out = 0
+        if (code != opcode.JUMP && code != opcode.RETURN && code != opcode.RAISE && b + 1 < count) {
+          out = ins[b + 1]
+        }
+        if ((code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) && n >= 0 && n < labels.length && labels[n] >= 0) {
+          out = out | ins[labels[n]]
+        }
+        const into = uses[b] | (out & (defs[b] ^ -1))
+        if (out != outs[b] || into != ins[b]) {
+          outs[b] = out
+          ins[b] = into
+          changed = true
+        }
+      }
+    }
+    for (let b = 0; b < count; b += 1) {
+      let live = outs[b]
+      const last = b + 1 < count ? firsts[b + 1] - 1 : f.ops.length - 1
+      for (let i = last; i >= firsts[b]; i -= 1) {
+        const code = f.ops[i] & 127
+        const k = (f.ops[i] >> 32) - base
+        if (code == opcode.LOAD && k >= 0 && k < 62) {
+          after[i] = (live >> k) & 1
+          live = live | (1 << k)
+        } else if (code == opcode.SAVE && k >= 0 && k < 62) {
+          if (!taken[k + base] && ((live >> k) & 1) == 0) {
+            gone[i] = 1
+          } else if (!taken[k + base] && i + 1 < f.ops.length && f.ops[i + 1] == (f.ops[i] - opcode.SAVE + opcode.LOAD) && after[i + 1] == 0) {
+            gone[i] = 2
+          }
+          live = live & ((1 << k) ^ -1)
+        }
+      }
+    }
+  }
+  return gone
+}
+
+function interference(f: schema.Piece, picked: int[]): int[] {
+  let index: int[] = []
+  for (let k = 0; k < f.slots; k += 1) {
+    index.push(-1)
+  }
+  for (let i = 0; i < picked.length; i += 1) {
+    index[picked[i]] = i
+  }
+  let block: int[] = []
+  let firsts: int[] = [0]
+  let labels: int[] = []
+  for (let k = 0; k < f.labels; k += 1) {
+    labels.push(-1)
+  }
+  for (let i = 0; i < f.ops.length; i += 1) {
+    const code = f.ops[i] & 127
+    if (code == opcode.LABEL && i > firsts[firsts.length - 1]) {
+      firsts.push(i)
+    }
+    block.push(firsts.length - 1)
+    if (code == opcode.LABEL) {
+      labels[f.ops[i] >> 32] = firsts.length - 1
+    }
+    if ((code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK || code == opcode.RETURN || code == opcode.RAISE) && i + 1 < f.ops.length && (f.ops[i + 1] & 127) != opcode.LABEL) {
+      firsts.push(i + 1)
+    }
+  }
+  const count = firsts.length
+  let uses: int[] = []
+  let defs: int[] = []
+  let ins: int[] = []
+  let outs: int[] = []
+  for (let b = 0; b < count; b += 1) {
+    uses.push(0)
+    defs.push(0)
+    ins.push(0)
+    outs.push(0)
+  }
+  for (let i = 0; i < f.ops.length; i += 1) {
+    const code = f.ops[i] & 127
+    const k = index.length > 0 && (code == opcode.LOAD || code == opcode.SAVE) ? index[f.ops[i] >> 32] : -1
+    if (k >= 0) {
+      const b = block[i]
+      if (code == opcode.LOAD && ((defs[b] >> k) & 1) == 0) {
+        uses[b] = uses[b] | (1 << k)
+      } else if (code == opcode.SAVE) {
+        defs[b] = defs[b] | (1 << k)
+      }
+    }
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (let b = count - 1; b >= 0; b -= 1) {
+      const last = b + 1 < count ? firsts[b + 1] - 1 : f.ops.length - 1
+      const code = f.ops[last] & 127
+      const n = f.ops[last] >> 32
+      let out = 0
+      if (code != opcode.JUMP && code != opcode.RETURN && code != opcode.RAISE && b + 1 < count) {
+        out = ins[b + 1]
+      }
+      if ((code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) && n >= 0 && n < labels.length && labels[n] >= 0) {
+        out = out | ins[labels[n]]
+      }
+      const into = uses[b] | (out & (defs[b] ^ -1))
+      if (out != outs[b] || into != ins[b]) {
+        outs[b] = out
+        ins[b] = into
+        changed = true
+      }
+    }
+  }
+  let clash: int[] = []
+  for (let i = 0; i < picked.length; i += 1) {
+    clash.push(0)
+  }
+  for (let b = 0; b < count; b += 1) {
+    let live = outs[b]
+    const last = b + 1 < count ? firsts[b + 1] - 1 : f.ops.length - 1
+    for (let i = last; i >= firsts[b]; i -= 1) {
+      const code = f.ops[i] & 127
+      const k = code == opcode.LOAD || code == opcode.SAVE ? index[f.ops[i] >> 32] : -1
+      if (k >= 0 && code == opcode.SAVE) {
+        const others = live & ((1 << k) ^ -1)
+        clash[k] = clash[k] | others
+        for (let j = 0; j < picked.length; j += 1) {
+          if (((others >> j) & 1) != 0) {
+            clash[j] = clash[j] | (1 << k)
+          }
+        }
+        live = live & ((1 << k) ^ -1)
+      } else if (k >= 0) {
+        live = live | (1 << k)
+      }
+    }
+  }
+  const start = ins[0]
+  for (let j = 0; j < picked.length; j += 1) {
+    if (((start >> j) & 1) != 0) {
+      clash[j] = clash[j] | (start & ((1 << j) ^ -1))
+    }
+  }
+  clash.push(start)
+  return clash
+}
+
+function clobbers(name: string): bool {
+  return name.startsWith("rt_vector.") || name == bulk.DOT || name == "rt_fault.arm"
+}
+
+function clobbered(f: schema.Piece): bool {
+  for (const op of f.ops) {
+    if ((op & 127) == opcode.CALL && clobbers(ilist.text(f, op))) {
+      return true
+    }
+  }
+  return false
+}
+
+function kept(s: Stack): int[] {
+  let regs: int[] = []
+  for (const r of PINNABLE) {
+    if (((s.pins >> r) & 1) != 0) {
+      regs.push(r)
+    }
+  }
+  return regs
+}
+
+function reload(mut a: schema.Code, s: Stack, f: schema.Piece) {
+  for (let k = 0; k < s.homes.length; k += 1) {
+    if (s.homes[k] >= 0) {
+      form(a, 0x18b, s.homes[k], slot(a, f, k))
+    }
+  }
+}
+
+function save(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
+  const n = f.ops[i] >> 32
+  const c = take(a, s)
+  if (s.gone.length > 0 && s.gone[i] == 1) {
+    release(s, c)
+    return 1
+  }
+  if (s.gone.length > 0 && s.gone[i] == 2) {
+    s.cells.push(c)
+    return 2
+  }
+  detach(a, s, true, n)
+  const v = settle(a, s, c)
+  const home = s.homes.length > 0 ? s.homes[n] : -1
+  if (home >= 0) {
+    if (v.kind != PIN || v.k != n) {
+      fill(a, home, v)
+      if (s.through) {
+        store(a, cell(REG, home), slot(a, f, n), false)
+      }
+    }
+    release(s, v)
+    return 1
+  }
+  if (v.kind != SLOT || v.n != n) {
+    store(a, v, slot(a, f, n), false)
+  }
+  let next = i + 1
+  while (next < f.ops.length && (f.ops[next] & 127) == opcode.LINE) {
+    next += 1
+  }
+  if (mine(v) && next < f.ops.length && (f.ops[next] & 127) == opcode.LOAD && f.ops[next] >> 32 == n) {
+    for (let k = i + 1; k < next; k += 1) {
+      dwarf.row(a, f, f.ops[k])
+    }
+    hold(s, v.n)
+    return next - i + 1
+  }
+  release(s, v)
+  return 1
+}
+
+function detach(mut a: schema.Code, mut s: Stack, slots: bool, n: int) {
+  let last = -1
+  for (let i = 0; i < s.cells.length; i += 1) {
+    const c = s.cells[i]
+    if (slots ? c.kind == SLOT && (n < 0 || c.n == n) || c.kind == VIEW && n < 0 || (c.kind == PIN || c.kind == HIGH && c.k == 1) && n >= 0 && s.homes.length > 0 && c.n == s.homes[n] : held(c) && (n < 0 || c.n == n)) {
+      last = i
+    }
+  }
+  flush(a, s, last + 1)
+}
+
+function address(mut a: schema.Code, mut s: Stack, label: int) {
+  const r = fresh(a, s)
+  rel(a, 0x1058d48 + ((r >> 3) << 2) + ((r & 7) * 8 << 16), label)
+  hold(s, r)
+}
+
+function fetch(mut a: schema.Code, mut s: Stack, byte: bool) {
+  const c = take(a, s)
+  if (c.kind == PIN && s.view >= 0 && c.k == s.view && !byte) {
+    s.cells.push({ kind: VIEW, n: c.n, k: c.k })
+    return
+  }
+  const pinned = c.kind == PIN
+  const at = pinned ? cell(SUM, c.n) : point(a, s, c)
+  const r = pinned || at.n == HEAP ? fresh(a, s) : at.n
+  access(a, byte, byte ? 0x1b60f : 0x18b, r, at)
+  hold(s, r)
+}
+
+function deposit(mut a: schema.Code, mut s: Stack, byte: bool, answer: bool) {
+  const v = settle(a, s, take(a, s))
+  const t = take(a, s)
+  const at = t.kind == PIN ? cell(SUM, t.n) : point(a, s, t)
+  detach(a, s, true, -1)
+  store(a, v, at, byte)
+  release(s, v)
+  release(s, at)
+  if (answer) {
+    s.cells.push(cell(IMM, 0))
+  }
+}
+
+function store(mut a: schema.Code, v: Cell, at: Cell, byte: bool) {
+  if (v.kind == SLOT) {
+    form(a, 0x18b, R11, v)
+  }
+  access(a, byte, 0x100 + ((v.kind == IMM ? 0xc7 : 0x89) - (byte ? 1 : 0)), v.kind == IMM ? 0 : v.kind == SLOT ? R11 : v.n, at)
+  imm(a, v.n, v.kind != IMM ? 0 : byte ? 1 : 4)
+}
+
+function point(mut a: schema.Code, mut s: Stack, c: Cell): Cell {
+  if (c.kind == SUM || c.kind == REG) {
+    return { kind: SUM, n: c.n, k: c.k }
+  }
+  return { kind: SUM, n: own(a, s, c), k: 0 }
+}
+
+function dup(mut a: schema.Code, mut s: Stack) {
+  const count = s.cells.length
+  if (count == 0) {
+    const r = fresh(a, s)
+    move(a, 0x18b, r, RSP, 0)
+    hold(s, r)
+    return
+  }
+  const c = s.cells[count - 1]
+  if (c.kind == IMM || c.kind == SLOT || c.kind == PIN || c.kind == REG && c.n == HEAP) {
+    s.cells.push(c)
+    return
+  }
+  const r = fresh(a, s)
+  fill(a, r, c)
+  hold(s, r)
+}
+
+function unary(mut a: schema.Code, mut s: Stack, operator: string) {
+  const c = take(a, s)
+  if (operator == "+") {
+    s.cells.push(c)
+  } else if (operator == "!") {
+    const t = negation(a, s, c)
+    s.cells.push(t)
+  } else if (operator != "-") {
+    wrong(a, `x64: unknown operator ${operator}`)
+  } else if (c.kind == IMM) {
+    s.cells.push(cell(IMM, 0 - c.n))
+  } else {
+    const r = own(a, s, c)
+    pair(a, 0x1f7, 3, r)
+    hold(s, r)
+  }
+}
+
+function negation(mut a: schema.Code, mut s: Stack, c: Cell): Cell {
+  if (c.kind == TEST) {
+    return cell(TEST, c.n ^ 1)
+  }
+  if (c.kind == IMM) {
+    return cell(IMM, c.n == 0 ? 1 : 0)
+  }
+  return cell(TEST, compare(a, s, c, cell(IMM, 0), 4))
+}
+
+function binary(mut a: schema.Code, mut s: Stack, operator: string) {
+  if (operator == "/" || operator == "%") {
+    divide(a, s, operator == "%")
+    return
+  }
+  if (operator == "rotl") {
+    const n = take(a, s).n & 63
+    const r = own(a, s, take(a, s))
+    pair(a, 0x1c1, 0, r)
+    a.stage.push(n)
+    hold(s, r)
+    return
+  }
+  if (operator.length == 2 && (operator.charCodeAt(0) == 126 || operator.charCodeAt(1) == 126)) {
+    const head = operator.charCodeAt(0) == 126
+    const right = take(a, s)
+    const left = take(a, s)
+    const flipped = head ? left : right
+    s.cells.push(head ? right : left)
+    if (flipped.kind == IMM) {
+      s.cells.push(cell(IMM, flipped.n ^ -1))
+    } else {
+      const r = own(a, s, flipped)
+      pair(a, 0x1f7, 2, r)
+      hold(s, r)
+    }
+    binary(a, s, operator.slice(head ? 1 : 0, head ? 2 : 1))
+    return
+  }
+  const cc = condition(operator)
+  const digit = group(operator)
+  if (cc < 0 && digit < 0) {
+    wrong(a, `x64: unknown operator ${operator}`)
+    return
+  }
+  const right = take(a, s)
+  const left = take(a, s)
+  const k = digit == 5 ? 0 - right.n : right.n
+  if (digit == 4 && right.kind == IMM && right.n == 4294967295 && (left.kind == REG && left.n != HEAP || left.kind == PIN || left.kind == SLOT || left.kind == SUM)) {
+    const r = held(left) ? left.n : fresh(a, s)
+    narrow(a, left.kind == SUM ? 0x18d : 0x18b, r, left)
+    hold(s, r)
+    return
+  }
+  if (digit == 12 && right.kind == IMM && right.n == 32 && left.kind != IMM && left.kind != HIGH) {
+    const high: Cell = left.kind == PIN ? { kind: HIGH, n: left.n, k: 1 } : { kind: HIGH, n: own(a, s, left), k: 0 }
+    s.cells.push(high)
+    return
+  }
+  if (digit == 15 && right.kind == IMM && right.n == 32 && left.kind == HIGH) {
+    const r = left.k == 0 ? left.n : fresh(a, s)
+    pair(a, 0x163, r, left.n)
+    hold(s, r)
+    return
+  }
+  if (digit == 15 && right.kind == IMM && (right.n == 56 || right.n == 48 || right.n == 32) && mine(left) && s.shifted == a.size + a.stage.length && extend(a, left.n, right.n)) {
+    hold(s, left.n)
+    return
+  }
+  if (cc >= 0) {
+    const flags = compare(a, s, left, right, cc)
+    s.cells.push(cell(TEST, flags))
+  } else if (left.kind == IMM && right.kind == IMM) {
+    s.cells.push(cell(IMM, fold(operator, left.n, right.n)))
+  } else if (digit > 8 && right.kind != IMM) {
+    shift(a, s, digit, left, right)
+  } else if ((digit == 0 || digit == 5) && right.kind == IMM && wide(k)) {
+    const keep = left.kind == SUM && wide(left.k + k)
+    const base = keep ? left.n : own(a, s, left)
+    s.cells.push({ kind: SUM, n: base, k: keep ? left.k + k : k })
+  } else {
+    arithmetic(a, s, digit, left, right)
+  }
+}
+
+function narrow(mut a: schema.Code, code: int, r: int, c: Cell) {
+  const base = c.kind == SLOT ? RSP : c.n
+  const rex = 0x40 + ((r >> 3) << 2) + (base >> 3)
+  if (rex != 0x40) {
+    a.stage.push(rex)
+  }
+  out(a, code)
+  if (c.kind == SLOT || c.kind == SUM) {
+    memory(a, r, base, c.kind == SLOT ? c.k + a.depth : c.k)
+  } else {
+    a.stage.push(0xc0 + (r & 7) * 8 + (base & 7))
+  }
+}
+
+function extend(mut a: schema.Code, r: int, bits: int): bool {
+  const at = a.stage.length - 4
+  if (at < 0 || a.stage[at] != 0x48 + (r >> 3) || a.stage[at + 1] != 0xc1 || a.stage[at + 2] != 0xe0 + (r & 7) || a.stage[at + 3] != bits) {
+    return false
+  }
+  for (let k = 0; k < 4; k += 1) {
+    a.stage.pop()
+  }
+  a.stage.push(0x48 + ((r >> 3) << 2) + (r >> 3))
+  out(a, bits == 56 ? 0x1be0f : bits == 48 ? 0x1bf0f : 0x163)
+  a.stage.push(0xc0 + (r & 7) * 9)
+  return true
+}
+
+function arithmetic(mut a: schema.Code, mut s: Stack, digit: int, left: Cell, right: Cell) {
+  let x = settle(a, s, left)
+  let y = digit > 8 ? right : settle(a, s, right)
+  if (digit != 5 && !mine(x) && (mine(y) || x.kind == IMM)) {
+    const t = x
+    x = y
+    y = t
+  }
+  const r = mine(x) ? x.n : fresh(a, s)
+  if (digit == 8 && y.kind == IMM) {
+    immediate(a, 0x6b, r, x, y.n)
+  } else {
+    if (!mine(x)) {
+      fill(a, r, x)
+    }
+    operate(a, digit, cell(REG, r), y)
+    if (digit == 12 && y.kind == IMM) {
+      s.shifted = a.size + a.stage.length
+    }
+  }
+  release(s, y)
+  hold(s, r)
+}
+
+function operate(mut a: schema.Code, digit: int, x: Cell, y: Cell) {
+  if (digit > 8) {
+    if ((y.n & 63) != 0) {
+      form(a, 0x1c1, digit - 8, x)
+      a.stage.push(y.n & 63)
+    }
+  } else if (y.kind == IMM) {
+    immediate(a, 0x83, digit, x, y.n)
+  } else if (x.kind == REG || x.kind == PIN) {
+    form(a, digit == 8 ? 0x1af0f : 0x103 + digit * 8, x.n, y)
+  } else {
+    form(a, 0x101 + digit * 8, y.n, x)
+  }
+}
+
+function shift(mut a: schema.Code, mut s: Stack, digit: int, left: Cell, right: Cell) {
+  let x = left
+  detach(a, s, false, RCX)
+  s.used = s.used | 2
+  if (held(x) && x.n == RCX) {
+    const moved = fresh(a, s)
+    pair(a, 0x189, RCX, moved)
+    x = { kind: x.kind, n: moved, k: x.k }
+  }
+  fill(a, RCX, right)
+  if (right.n != RCX) {
+    release(s, right)
+  }
+  const r = own(a, s, x)
+  pair(a, 0x1d3, digit - 8, r)
+  s.used = s.used & -3
+  hold(s, r)
+}
+
+function high(mut a: schema.Code, mut s: Stack) {
+  const right = take(a, s)
+  const left = take(a, s)
+  detach(a, s, false, RAX)
+  const swapped = held(right) && right.n == RAX
+  const x = swapped ? right : left
+  const y = swapped ? left : right
+  if (!mine(x) || x.n != RAX) {
+    fill(a, RAX, x)
+    release(s, x)
+    s.used = s.used | 1
+  }
+  if (y.kind != SLOT && y.kind != REG) {
+    fill(a, R11, y)
+  }
+  form(a, 0x1f7, 4, y.kind == SLOT || y.kind == REG ? y : cell(REG, R11))
+  release(s, y)
+  pair(a, 0x189, RDX, RAX)
+  hold(s, RAX)
+}
+
+function flag(mut a: schema.Code, mut s: Stack, digit: int) {
+  const y = settle(a, s, take(a, s))
+  const r = own(a, s, take(a, s))
+  operate(a, digit, cell(REG, r), y)
+  release(s, y)
+  pair(a, 0x119, r, r)
+  hold(s, r)
+}
+
+function divide(mut a: schema.Code, mut s: Stack, remainder: bool) {
+  settled(a, s)
+  out(a, 0x15859)
+  a.depth -= 16
+  out(a, 0x1480775fff98348)
+  out(a, 0x1d231d8f7)
+  out(a, 0x1f9f748994805eb)
+  if (remainder) {
+    out(a, 0x1d08948)
+  }
+  result(s)
+}
+
+function compare(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: int): int {
+  let shifts = 0
+  for (let i = 0; i < s.cells.length; i += 1) {
+    if (s.cells[i].kind == HIGH) { shifts = i + 1 }
+  }
+  flush(a, s, shifts)
+  const low = left.kind == HIGH || right.kind == HIGH ? halves(a, s, left, right, cc) : -1
+  if (low >= 0) {
+    return low
+  }
+  let x = settle(a, s, left)
+  let y = settle(a, s, right)
+  let flags = cc
+  if (x.kind == IMM && y.kind == IMM) {
+    x = cell(REG, own(a, s, x))
+  } else if (x.kind == IMM) {
+    const t = x
+    x = y
+    y = t
+    flags = cc < 12 ? cc : 27 - cc
+  }
+  if (y.kind == IMM && (x.kind == REG || x.kind == PIN) && y.n == 0) {
+    pair(a, 0x185, x.n, x.n)
+  } else if (x.kind == SLOT && y.kind == SLOT) {
+    form(a, 0x18b, R11, x)
+    operate(a, 7, cell(REG, R11), y)
+  } else {
+    operate(a, 7, x, y)
+  }
+  release(s, x)
+  release(s, y)
+  return flags
+}
+
+function thread(f: schema.Piece): int[] {
+  let to: int[] = []
+  for (let k = 0; k < f.labels; k += 1) {
+    to.push(k)
+  }
+  for (let i = 0; i < f.ops.length; i += 1) {
+    if ((f.ops[i] & 127) == opcode.LABEL) {
+      let j = i + 1
+      while (j < f.ops.length && ((f.ops[j] & 127) == opcode.LINE || (f.ops[j] & 127) == opcode.LABEL)) {
+        j += 1
+      }
+      if (j < f.ops.length && (f.ops[j] & 127) == opcode.JUMP) {
+        to[f.ops[i] >> 32] = f.ops[j] >> 32
+      }
+    }
+  }
+  for (let k = 0; k < f.labels; k += 1) {
+    let t = to[k]
+    for (let guard = 0; guard < 16 && to[t] != t; guard += 1) {
+      t = to[t]
+    }
+    to[k] = t
+  }
+  return to
+}
+
+function skip(mut a: schema.Code, mut s: Stack, past: int, label: int) {
+  const c = take(a, s)
+  settled(a, s)
+  const t = c.kind == TEST || c.kind == IMM ? c : cell(TEST, compare(a, s, c, cell(IMM, 0), 5))
+  aim(a, s, past, a.depth)
+  aim(a, s, s.to[label], a.depth)
+  if (t.kind == TEST || t.n != 0) {
+    branch(a, s, t.kind == TEST ? t.n : -1, assembly.local(a, s.to[label]))
+    s.live = t.kind == TEST
+  }
+  s.used = 0
+}
+
+function halves(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: int): int {
+  const swap = left.kind != HIGH
+  const x = swap ? right : left
+  const y = swap ? left : right
+  if (y.kind != HIGH && !(y.kind == IMM && (y.n & 0xffffffff) == 0)) {
+    return -1
+  }
+  if (y.kind == HIGH) {
+    const rex = 0x40 + ((y.n >> 3) << 2) + (x.n >> 3)
+    if (rex != 0x40) {
+      a.stage.push(rex)
+    }
+    a.stage.push(0x39)
+    a.stage.push(0xc0 + (y.n & 7) * 8 + (x.n & 7))
+  } else {
+    const v = y.n >> 32
+    const near = v >= -128 && v < 128
+    if (x.n >= 8) {
+      a.stage.push(0x41)
+    }
+    a.stage.push(near ? 0x83 : 0x81)
+    a.stage.push(0xf8 + (x.n & 7))
+    imm(a, v, near ? 1 : 4)
+  }
+  release(s, x)
+  release(s, y)
+  return !swap ? cc : cc >= 12 ? 27 - cc : cc == 2 || cc == 3 || cc == 6 || cc == 7 ? 9 - cc : cc
+}
+
+function zero(mut a: schema.Code, mut s: Stack, label: int) {
+  const c = take(a, s)
+  settled(a, s)
+  const t = negation(a, s, c)
+  aim(a, s, s.to[label], a.depth)
+  if (t.kind == TEST || t.n != 0) {
+    branch(a, s, t.kind == TEST ? t.n : -1, assembly.local(a, s.to[label]))
+    s.live = t.kind == TEST
+  }
+  s.used = 0
+}
+
+function leave(mut a: schema.Code, mut s: Stack, f: schema.Piece, r: int) {
+  fill(a, r, take(a, s))
+  if (r == RAX && s.clears) {
+    out(a, 0x1d231)
+  }
+  exit(a, s, f)
+  s.cells = []
+  s.used = 0
+  s.live = false
+}
+
+function exit(mut a: schema.Code, s: Stack, f: schema.Piece) {
+  dwarf.step(a, dwarf.REMEMBER, 0, 0)
+  const regs = kept(s)
+  for (let k = 0; k < regs.length; k += 1) {
+    move(a, 0x18b, regs[k], RSP, a.depth + 8 * k)
+  }
+  stack(a, a.depth + 8 * (f.slots - f.argc) + a.saved)
+  if (a.debug) {
+    out(a, 0x15d)
+    dwarf.step(a, dwarf.CFA, 7, 8)
+    dwarf.step(a, dwarf.RESTORE, 6, 0)
+  }
+  if (f.argc > 8191) {
+    out(a, 0x15b41)
+    stack(a, 8 * f.argc)
+    out(a, 0x1e3ff41)
+  } else {
+    out(a, f.argc > 0 ? 0x10000c2 + (8 * f.argc << 8) : 0x1c3)
+  }
+  dwarf.step(a, dwarf.RECALL, 0, 0)
+}
+
+function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) {
+  out(a, 0x10074d28548)
+  const at = (a.size + a.stage.length)
+  if (handler < 0) {
+    exit(a, s, f)
+  } else {
+    stack(a, a.depth)
+    out(a, 0x152)
+    aim(a, s, handler, 8)
+    branch(a, s, -1, assembly.local(a, handler))
+  }
+  hop(a, s, at)
+}
+
+function condition(operator: string): int {
+  return operator == "==" ? 4 : operator == "!=" ? 5 : operator == "<" ? 12 : operator == ">=" ? 13 : operator == "<=" ? 14 : operator == ">" ? 15 : -1
+}
+
+function group(operator: string): int {
+  return operator == "+" ? 0 : operator == "|" ? 1 : operator == "&" ? 4 : operator == "-" ? 5 : operator == "^" ? 6 : operator == "*" ? 8 : operator == "<<" ? 12 : operator == ">>" ? 15 : -1
+}
+
+function fold(operator: string, x: int, y: int): int {
+  const low = operator == "+" ? x + y : operator == "-" ? x - y : operator == "*" ? x * y : operator == "&" ? x & y : 0
+  return operator == "|" ? x | y : operator == "^" ? x ^ y : operator == "<<" ? x << (y & 63) : operator == ">>" ? x >> (y & 63) : low
+}
+
+function take(mut a: schema.Code, mut s: Stack): Cell {
+  const c = s.cells.pop()
+  if (c != null) {
+    return c
+  }
+  const r = fresh(a, s)
+  out(a, r >= 8 ? 0x15041 + (r << 8) : 0x158 + r)
+  a.depth -= 8
+  return cell(REG, r)
+}
+
+function settled(mut a: schema.Code, mut s: Stack) {
+  flush(a, s, s.cells.length)
+  s.used = 0
+}
+
+function flush(mut a: schema.Code, mut s: Stack, count: int) {
+  if (count == 0) {
+    return
+  }
+  for (let i = 0; i < count; i += 1) {
+    x64call.lay(a, x64call.pushable(a, s.cells[i]))
+    release(s, s.cells[i])
+  }
+  s.cells = s.cells.slice(count, s.cells.length)
+}
+
+function result(mut s: Stack) {
+  s.used = 1
+  hold(s, RAX)
+}
+
+function hold(mut s: Stack, r: int) {
+  s.cells.push(cell(REG, r))
+}
+
+function cell(kind: int, n: int): Cell {
+  return { kind: kind, n: n, k: 0 }
+}
+
+function own(mut a: schema.Code, mut s: Stack, c: Cell): int {
+  const r = held(c) ? c.n : fresh(a, s)
+  fill(a, r, c)
+  return r
+}
+
+function settle(mut a: schema.Code, mut s: Stack, c: Cell): Cell {
+  if (c.kind == SUM || c.kind == TEST || c.kind == VIEW || c.kind == HIGH || c.kind == IMM && !wide(c.n)) {
+    return cell(REG, own(a, s, c))
+  }
+  return c
+}
+
+function mine(c: Cell): bool {
+  return c.kind == REG && c.n != HEAP
+}
+
+function fill(mut a: schema.Code, r: int, c: Cell) {
+  switch (c.kind) {
+    case IMM:
+      constant(a, r, c.n)
+    case SLOT:
+    case SUM:
+      form(a, c.kind == SLOT ? 0x18b : 0x18d, r, c)
+    case REG:
+    case PIN:
+      if (c.n != r) {
+        pair(a, 0x189, c.n, r)
+      }
+    case VIEW:
+      move(a, 0x18b, r, c.n, 0)
+    case HIGH:
+      if (c.n != r) {
+        pair(a, 0x189, c.n, r)
+      }
+      pair(a, 0x1c1, 4, r)
+      a.stage.push(32)
+    default:
+      out(a, r >= 4 ? 0x140c0900f40 + (r >> 3) + (c.n << 16) + ((r & 7) << 24) + ((r >> 3) * 5 << 32) : 0x1c0900f + (c.n << 8) + (r << 16))
+      out(a, 0x1c0b60f + ((r & 7) * 9 << 16))
+  }
+}
+
+function fresh(mut a: schema.Code, mut s: Stack): int {
+  for (let round = 0; round < 2; round += 1) {
+    for (let r = 0; r < 15; r += 1) {
+      if (((POOL >> r) & 1) != 0 && (((s.used | s.pins) >> r) & 1) == 0) {
+        s.used = s.used | (1 << r)
+        return r
+      }
+    }
+    let first = -1
+    for (let i = 0; i < s.cells.length && first < 0; i += 1) {
+      if (held(s.cells[i])) {
+        first = i
+      }
+    }
+    flush(a, s, first + 1)
+  }
+  wrong(a, "x64: out of registers")
+  return RAX
+}
+
+function held(c: Cell): bool {
+  return (c.kind == REG || c.kind == SUM || c.kind == HIGH && c.k == 0) && c.n != HEAP
+}
+
+function release(mut s: Stack, c: Cell) {
+  if (held(c)) {
+    s.used = s.used & ((1 << c.n) ^ -1)
+  }
+}
+
+function wide(n: int): bool {
+  return n >= -0x80000000 && n < 0x80000000
+}
+
+function constant(mut a: schema.Code, r: int, value: int) {
+  if (a.trace.active && value == a.trace.stamp) { a.trace.marks.push(a.size + a.stage.length + 2) }
+  if (value == 0) {
+    out(a, r >= 8 ? 0x1c03145 + ((r & 7) * 9 << 16) : 0x1c031 + (r * 9 << 8))
+  } else if (value > 0 && value <= 0xffffffff) {
+    out(a, r >= 8 ? 0x1b041 + (r << 8) : 0x1b8 + r)
+    imm(a, value, 4)
+  } else {
+    out(a, wide(value) ? 0x1c0c748 + (r >> 3) + ((r & 7) << 16) : 0x1b848 + (r >> 3) + ((r & 7) << 8))
+    imm(a, value, wide(value) ? 4 : 8)
+  }
+}
+
+function rel(mut a: schema.Code, code: int, label: int) {
+  out(a, code)
+  assembly.patch(a, assembly.REL32, (a.size + a.stage.length), label)
+  out(a, 0x100000000)
+}
+
+function move(mut a: schema.Code, code: int, reg: int, base: int, disp: int) {
+  a.stage.push(0x48 + ((reg >> 3) << 2) + (base >> 3))
+  out(a, code)
+  memory(a, reg, base, disp)
+}
+
+function access(mut a: schema.Code, byte: bool, code: int, reg: int, at: Cell) {
+  if (!byte) {
+    form(a, code, reg, at)
+    return
+  }
+  out(a, reg >= 4 || at.n >= 8 ? 0x140 + ((reg >> 3) << 2) + (at.n >> 3) : 0x1)
+  out(a, code)
+  memory(a, reg, at.n, at.k)
+}
+
+function pair(mut a: schema.Code, code: int, reg: int, rm: int) {
+  a.stage.push(0x48 + ((reg >> 3) << 2) + (rm >> 3))
+  out(a, code)
+  a.stage.push(0xc0 + (reg & 7) * 8 + (rm & 7))
+}
+
+function form(mut a: schema.Code, code: int, reg: int, c: Cell) {
+  if (c.kind == REG || c.kind == PIN) {
+    pair(a, code, reg, c.n)
+  } else {
+    move(a, code, reg, c.kind == SLOT ? RSP : c.n, c.kind == SLOT ? c.k + a.depth : c.k)
+  }
+}
+
+function immediate(mut a: schema.Code, code: int, reg: int, c: Cell, value: int) {
+  const near = value >= -128 && value < 128
+  form(a, 0x100 + (near ? code : code - 2), reg, c)
+  imm(a, value, near ? 1 : 4)
+}
+
+function memory(mut a: schema.Code, reg: int, base: int, disp: int) {
+  const low = base & 7
+  const near = disp >= -128 && disp < 128
+  const mode = disp == 0 && low != 5 ? 0 : near ? 0x40 : 0x80
+  a.stage.push(mode + (reg & 7) * 8 + low)
+  if (low == 4) {
+    a.stage.push(0x24)
+  }
+  imm(a, disp, mode == 0x40 ? 1 : mode == 0x80 ? 4 : 0)
+}
+
+function windowsFrame(mut a: schema.Code, size: int) {
+  pair(a, 0x18b, R11, RSP)
+  constant(a, RAX, size >> 12)
+  const loop = a.stage.length
+  immediate(a, 0x83, 0, cell(REG, R11), -4096)
+  move(a, 0x185, RAX, R11, 0)
+  out(a, 0x1c8ff)
+  out(a, 0x175)
+  imm(a, loop - a.stage.length - 1, 1)
+  move(a, 0x18d, RSP, R11, 0 - (size & 4095))
+}
+
+function stack(mut a: schema.Code, delta: int) {
+  if (delta != 0) {
+    immediate(a, 0x83, 0, cell(REG, RSP), delta)
+  }
+}
+
+function homes(f: schema.Piece): int[] {
+  let found: int[] = []
+  for (let n = 0; n < f.slots; n += 1) {
+    found.push(n < f.argc ? 8 * (f.argc - n) + 8 : 8 * (f.argc - n - 1))
+  }
+  return found
+}
+
+function slot(a: schema.Code, f: schema.Piece, n: int): Cell {
+  return { kind: SLOT, n: n, k: a.saved + (n < f.argc ? 8 * (f.slots - n) + (a.debug ? 8 : 0) : 8 * (f.slots - n - 1)) }
+}
+
+function imm(mut a: schema.Code, value: int, size: int) {
+  for (let i = 0; i < size; i += 1) {
+    a.stage.push((value >> (8 * i)) & 255)
+  }
+}
+
+function wrong(mut a: schema.Code, message: string) {
+  a.error = a.error == "" ? message : a.error
+}
+
+function out(mut a: schema.Code, code: int) {
+  let rest = code
+  while (rest > 1) {
+    a.stage.push(rest & 255)
+    rest = rest >> 8
+  }
+}
+
+function span(mut a: schema.Code, piece: elf.Span, data: int, send: int, next: int) {
+  constant(a, 7, piece.fd)
+  rel(a, 0x1358d48, data)
+  if (piece.text.length > 0) {
+    constant(a, 2, piece.text.length)
+    rel(a, 0x1e8, send)
+    if (piece.line) { rel(a, 0x1850fd28548, next) }
+  }
+  if (piece.line) {
+    constant(a, 2, 1)
+    rel(a, 0x1e8, send)
+  }
+}
+
+function small(mut a: schema.Code, reg: int, n: int) {
+  if (n > 0 && n < 128) { out(a, 0x158006a | (reg << 16) | (n << 8)) }
+  else { constant(a, reg, n) }
+}
+
+function short(mut a: schema.Code, code: int, label: int) {
+  out(a, code)
+  assembly.patch(a, assembly.REL8, a.size + a.stage.length, label)
+  a.stage.push(0)
+}
+
+function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[], message: int) {
+  const single = writes.length == 1
+  const pending = single && writes[0].line && writes[0].text.length > 0
+  const fault = message == 0 ? send + 1 : assembly.fresh(a, 1)
+  if (writes.length > 1) { exitGroup(a, status) }
+  if (writes.length > 0) {
+    if (single) {
+      const n = writes[0].text.length
+      small(a, 7, writes[0].fd)
+      rel(a, 0x1358d48, send + 2)
+      small(a, 2, n == 0 ? 1 : n)
+      if (pending) { out(a, 0x15b016a) }
+    }
+    assembly.place(a, send)
+    out(a, 0x1050f58016a)
+    short(a, 0x174fcf883, send)
+    short(a, 0x17ec085, fault)
+    out(a, 0x1c60148)
+    short(a, 0x175c22948, send)
+    if (pending) { short(a, 0x175d285da87, send) }
+    assembly.place(a, send + 1)
+    if (!single) { out(a, 0x1c3) }
+  }
+  if (writes.length < 2) { exitGroup(a, status) }
+  if (message != 0) {
+    assembly.place(a, fault)
+    if (!single) { short(a, 0x17501ff83, send + 1) }
+    small(a, 7, 2)
+    rel(a, 0x1358d48, message)
+    small(a, 2, elf.UNWRITTEN.length)
+    out(a, 0x1050f58016a)
+    exitGroup(a, 1)
+  }
+}
+
+function exitGroup(mut a: schema.Code, status: int) {
+  small(a, 7, status)
+  constant(a, 0, 231)
+  out(a, 0x1050f)
+}

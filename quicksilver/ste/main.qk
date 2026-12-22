@@ -1,0 +1,100 @@
+type Input = { text?: string, words?: string, id?: string, kind?: string, path?: string, line?: int, names?: string[] }
+
+function usage(): int uses screen {
+  screen.error("ste100 [--kind auto|description|procedure|safety] [--names FILE] FILE | --text TEXT | --catalog FILE | --word WORD | --dictionary")
+  return 2
+}
+
+function run(label: string, text: string, kind: string, names: string[], offset: int): int uses screen {
+  const findings = ste100.check(text, kind, names)
+  for (const item of findings) {
+    screen.print(`${label}:${item.line + offset}:${item.column}: ${item.rule}: ${item.message}`)
+  }
+  return findings.length
+}
+
+function catalogue(path: string, body: string, kind: string, names: string[]): int uses screen {
+  let failures = 0
+  let row = 0
+  let count = 0
+  for (const line of body.split("\n")) {
+    row += 1
+    if (line.trim() == "") continue
+    const value = catch json.parse<Input>(line)
+    if (!value.ok) {
+      screen.error(`${path}:${row}: expected a JSON record.`)
+      return 2
+    }
+    const entry = value.value
+    const text = entry.text ?? entry.words
+    if (text == null) {
+      screen.error(`${path}:${row}: missing text or words.`)
+      return 2
+    }
+    const label = `${entry.path ?? path}:${entry.id ?? `${row}`}`
+    failures += run(label, text, entry.kind ?? kind, names.concat(entry.names ?? []), max(0, (entry.line ?? 1) - 1))
+    count += 1
+  }
+  if (count == 0) {
+    screen.error(`${path}: empty catalogue.`)
+    return 2
+  }
+  return failures > 0 ? 1 : 0
+}
+
+function main(args: string[]): int uses files, screen {
+  const conflict = steWords.conflict()
+  if (conflict != "") {
+    screen.error(`dictionary:1:1: 1.1: ${conflict}`)
+    return 2
+  }
+  if (args.length == 1 && args[0] == "--dictionary") {
+    for (const item of steWords.DICTIONARY) screen.print(steWords.describe(item))
+    return 0
+  }
+  let kind = "auto"
+  let names: string[] = []
+  let mode = ""
+  let source = ""
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (arg.startsWith("--")) {
+      if (i + 1 >= args.length) return usage()
+      i += 1
+      const value = args[i]
+      if (arg == "--names") {
+        const more = files.read(value) catch {
+          screen.error(`${value}: cannot read technical names.`)
+          return 2
+        }
+        names = names.concat(more.split("\n"))
+      } else if (arg == "--kind") {
+        kind = value
+      } else if (mode == "" && ["--text", "--catalog", "--word"].includes(arg)) {
+        mode = arg
+        source = value
+      } else return usage()
+    } else if (mode == "") {
+      source = arg
+      mode = "file"
+    } else return usage()
+  }
+  if (mode == "") return usage()
+  if (mode == "--word") {
+    const word = source.toLowerCase()
+    const entry = steWords.entryFor(word)
+    if (entry == null) {
+      screen.error(`${source}: no entry.`)
+      return 1
+    }
+    screen.print(steWords.describe(entry))
+    return 0
+  }
+  if (mode == "--text") return run("text", source, kind, names, 0) > 0 ? 1 : 0
+  const content = files.read(source) catch {
+    screen.error(`${source}: cannot read file.`)
+    return 2
+  }
+  if (mode == "--catalog") return catalogue(source, content, kind, names)
+  return run(source, content, kind, names, 0) > 0 ? 1 : 0
+}

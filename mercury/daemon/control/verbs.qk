@@ -1,0 +1,66 @@
+type DaemonVerb = { kind: "run" | "status" | "stop" | "restart" | "help" | "unknown" | "unknown-flag", args: string[], word: string, verb: string }
+
+function usage(): string {
+  const name = product.binaryName()
+  return [
+    `Usage: ${name} daemon [command]`,
+    "",
+    "The daemon is the background process that runs your sessions and schedules.",
+    "Mercury starts it when a session needs it.",
+    "",
+    "Options:",
+    "  -h, --help  Show help",
+    "",
+    "Commands:",
+    "  run [dir]   Start the daemon in this terminal, for the folder dir (default:",
+    "              the current folder). Without a command, daemon does the same",
+    "  status      Show whether the daemon runs, and its state",
+    "  stop        Stop the daemon and every session that it runs",
+    "  restart     Start the daemon again as the installed version, when no session",
+    "              works"
+  ].join("\n")
+}
+
+function looksLikeDirectoryArg(word: string): bool uses files {
+  if (word.startsWith("-")) {
+    return false
+  }
+  if (word.startsWith("/") || word.includes("/") || word.includes("\\") || (word.length > 2 && word[1] == ":")) {
+    return true
+  }
+  const found = files.stat(word) catch {
+    return false
+  }
+  return found.kind == "folder"
+}
+
+function parseDaemonVerb(args: string[]): DaemonVerb uses files {
+  if (args.length == 0) {
+    return { kind: "run", args: [], word: "", verb: "" }
+  }
+  const first = args[0]
+  const second = args.at(1)
+  const named = first == "run" || first == "status" || first == "stop" || first == "restart"
+  if (named && (second == "help" || second == "--help" || second == "-h")) {
+    return { kind: "help", args: [], word: "", verb: "" }
+  }
+  if (first == "run") {
+    return second != null && second.startsWith("-") ? { kind: "unknown-flag", args: [], word: second, verb: "run" } : { kind: "run", args: args.slice(1), word: "", verb: "" }
+  }
+  if (named && second != null) {
+    return { kind: "unknown-flag", args: [], word: second, verb: first }
+  }
+  if (first == "status") {
+    return { kind: "status", args: [], word: "", verb: "" }
+  }
+  if (first == "stop") {
+    return { kind: "stop", args: [], word: "", verb: "" }
+  }
+  if (first == "restart") {
+    return { kind: "restart", args: [], word: "", verb: "" }
+  }
+  if (first == "help" || first == "--help" || first == "-h") {
+    return { kind: "help", args: [], word: "", verb: "" }
+  }
+  return looksLikeDirectoryArg(first) ? { kind: "run", args, word: "", verb: "" } : { kind: "unknown", args: [], word: first, verb: "" }
+}

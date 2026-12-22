@@ -1,0 +1,147 @@
+const DEFAULT_CREWMATE_IDLE_MINUTES = 15
+const GUARD_STEP_MS = 1000
+const DECLARED_RECOVERY_CAP_MS = 600000
+const PROGRESS_TOOLS = ["Bash", "PowerShell", "Skill", "Crewmate", "WebSearch", "Eval"]
+
+type Run = { turn: int, limitMs: int, startedAt: clock.Awake, touchedAt: clock.Awake, eventsSeen: int, toolUsesSeen: int, lively: int, inFlight: bool, produced: bool, retried: bool, stoppedAfterRetry: bool, resend: bool, stalled: bool }
+
+let runs: Map<string, Run> = new Map()
+let turns = 0
+
+function crewmateIdleLimitMs(): int uses shell {
+  return deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_AGENT_IDLE_MINUTES"), DEFAULT_CREWMATE_IDLE_MINUTES)
+}
+
+function crewmateStalledWords(agentType: string, agentId: string, limitMs: int, elapsedMs: int, events: int, toolUses: int, retried: bool): string {
+  const advice = `${toolUses == 0 ? "it never used a tool" : `${toolUses} tool use${toolUses == 1 ? "" : "s"} before the silence`}; ${retried ? "the first and second attempts of the same request stalled; " : ""}the crewmate was stopped \u{2014} re-dispatch with a narrower task, or tune MERCURY_AGENT_IDLE_MINUTES (0 disables)`
+  return `crewmate ${agentType} (${agentId}): no progress for ${deadline.formatLimit(limitMs)} (${events} progress event${events == 1 ? "" : "s"} before the silence, ${deadline.formatLimit(elapsedMs)} total) \u{2014} ${advice}`
+}
+
+door function armed(name: string, limitMs: int): int {
+  const now = clock.awake()
+  turns += 1
+  runs.set(name, { turn: turns, limitMs, startedAt: now, touchedAt: now, eventsSeen: 0, toolUsesSeen: 0, lively: 0, inFlight: false, produced: false, retried: false, stoppedAfterRetry: false, resend: false, stalled: false })
+  return turns
+}
+
+door function disarmed(name: string): Run | null {
+  const run = runs.get(name)
+  runs.delete(name)
+  return run
+}
+
+door function touched(name: string, events: int, declaredMs: int) {
+  const run = runs.get(name)
+  if (run == null) {
+    return
+  }
+  runs.set(name, { ...run, eventsSeen: run.eventsSeen + events, touchedAt: max(run.touchedAt, clock.awake() + min(max(0, declaredMs), DECLARED_RECOVERY_CAP_MS)) })
+}
+
+door function toolBegan(name: string, tool: string) {
+  const run = runs.get(name)
+  if (run == null) {
+    return
+  }
+  runs.set(name, { ...run, toolUsesSeen: run.toolUsesSeen + 1, eventsSeen: run.eventsSeen + 1, touchedAt: max(run.touchedAt, clock.awake()), lively: run.lively + (PROGRESS_TOOLS.includes(tool) ? 1 : 0) })
+}
+
+door function toolEnded(name: string, tool: string) {
+  const run = runs.get(name)
+  if (run == null) {
+    return
+  }
+  runs.set(name, { ...run, eventsSeen: run.eventsSeen + 1, touchedAt: max(run.touchedAt, clock.awake()), lively: max(0, run.lively - (PROGRESS_TOOLS.includes(tool) ? 1 : 0)) })
+}
+
+door function asking(name: string, pending: int) {
+  const run = runs.get(name)
+  if (run == null) {
+    return
+  }
+  runs.set(name, { ...run, touchedAt: max(run.touchedAt, clock.awake()), lively: max(0, run.lively + pending) })
+}
+
+door function opened(name: string, again: bool) {
+  const run = runs.get(name)
+  if (run == null) {
+    return
+  }
+  runs.set(name, { ...run, inFlight: true, produced: false, retried: again && run.retried, stoppedAfterRetry: false, resend: false })
+}
+
+door function produced(name: string) {
+  const run = runs.get(name)
+  if (run == null || run.produced) {
+    return
+  }
+  runs.set(name, { ...run, produced: true })
+}
+
+door function closed(name: string) {
+  const run = runs.get(name)
+  if (run == null) {
+    return
+  }
+  runs.set(name, { ...run, inFlight: false, resend: false })
+}
+
+door function resendOwed(name: string): bool {
+  const run = runs.get(name)
+  return run != null && run.resend
+}
+
+door function due(name: string, turn: int): int {
+  const run = runs.get(name)
+  if (run == null || run.turn != turn || run.stalled) {
+    return -1
+  }
+  if (run.limitMs <= 0) {
+    return -1
+  }
+  const now = clock.awake()
+  if (run.lively > 0) {
+    runs.set(name, { ...run, touchedAt: max(run.touchedAt, now) })
+    return run.limitMs
+  }
+  const left = run.touchedAt + run.limitMs - now
+  if (left > 0) {
+    return left
+  }
+  if (run.inFlight && !run.produced && !run.retried) {
+    runs.set(name, { ...run, retried: true, resend: true, touchedAt: now })
+    return run.limitMs
+  }
+  runs.set(name, { ...run, stalled: true, stoppedAfterRetry: run.inFlight && run.retried })
+  return 0
+}
+
+door function held(name: string): Run | null {
+  return runs.get(name)
+}
+
+function guard(name: string, turn: int): int uses files, shell, clock, random, screen {
+  while (true) {
+    const left = due(name, turn)
+    if (left < 0) {
+      return 0
+    }
+    if (left == 0) {
+      const agent = crew.agentNamed(name)
+      const run = held(name)
+      if (agent != null && run != null) {
+        const words = crewmateStalledWords(agent.agentType, agent.id, run.limitMs, clock.awake() - run.startedAt, run.eventsSeen, run.toolUsesSeen, run.stoppedAfterRetry)
+        debugLog.logForDebugging(`runAgent: ${agent.id} stalled${run.stoppedAfterRetry ? " on the first and second attempts" : ""} \u{2014} ${words}`, "debug")
+        crew.blame(name, words)
+        crew.halt(name)
+      }
+      return 0
+    }
+    clock.sleep(min(left, GUARD_STEP_MS))
+  }
+  return 0
+}
+
+door function guarded(name: string, turn: int): int uses files, shell, clock, random, screen {
+  return jobs.kept(spawn guard(name, turn))
+}

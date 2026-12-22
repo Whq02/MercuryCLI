@@ -1,0 +1,56 @@
+const FAREWELL = "Session saved. Reopen it any time with /sessions."
+const FAREWELLS = ["See you next time.", "Until next time.", "Happy shipping.", "Signing off.", "Take care."]
+const ORDER = "exit:quit"
+
+function farewellAtThisClose(): string uses files, shell {
+  const stopped = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
+  if (stopped == 0) {
+    return chat.history().length == 0 ? "" : FAREWELL
+  }
+  return `${stopped} working ${strings.plural(stopped, "session", null)} stopped. Reopen ${stopped == 1 ? "it" : "them"} any time with /sessions.`
+}
+
+function liveWorkAtExit(): taskRegistry.LiveWorkCounts {
+  const counts = taskRegistry.liveBackgroundCounts()
+  if (!focusedConnector.hasFocusedSession()) {
+    return counts
+  }
+  const hosted = workCounts.workCounts(focusedConnector.workRoster().rows)
+  return { ...counts, total: counts.total + hosted.shells + hosted.agents, shells: counts.shells + hosted.shells, agents: counts.agents + hosted.agents }
+}
+
+function quit(): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const farewell = farewellAtThisClose()
+  windowLeaves.quits()
+  chat.end()
+  const said = testerDoor.farewellWithTesterDoor(farewell)
+  if (said != "") chat.sayFarewell(said)
+  return "close"
+}
+
+function farewell(message: string): string uses random {
+  if (message != "") {
+    return message
+  }
+  return FAREWELLS[random.bytes(1)[0] % FAREWELLS.length]
+}
+
+function leave(message: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const finalText = farewell(message)
+  windowLeaves.quits()
+  chat.end()
+  chat.sayFarewell(testerDoor.farewellWithTesterDoor(finalText))
+  return "close"
+}
+
+function obeyWorktree(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  return leave(WorktreeExitDialog.obey(order))
+}
+
+function call(): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (session.getCurrentWorktreeSession() != null) {
+    const done = WorktreeExitDialog.open()
+    return done == null ? "done" : leave(done)
+  }
+  return quit()
+}

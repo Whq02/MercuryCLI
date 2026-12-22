@@ -1,0 +1,561 @@
+function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (t.lines.length > 0 && t.nodes[id].tag != tag.BLOCK) {
+    dwarf.mark(t, p, t.nodes[id].tok)
+  }
+  switch (t.nodes[id].tag) {
+    case tag.BLOCK:
+      block(t, b, p, t.nodes[id].kids)
+    case tag.LET_DECL:
+    case tag.CONST_DECL:
+      if ((t.nodes[id].m & 15) == builtin.FOUND) {
+        const absent = ilist.label(p)
+        emitop.slot(t, b, p, t.nodes[id].kids[1])
+        ilist.save(p, ast.home(t, id))
+        ilist.dup(p)
+        ilist.zero(p, absent)
+        ilist.read(p)
+        ilist.here(p, absent)
+        ilist.save(p, ast.home(t, id) + 1)
+        return
+      }
+      if (lends.takes(t, b, p, id)) {
+        emitwrite.vacate(t, b, p, t.nodes[id].kids[1], ast.home(t, id))
+        return
+      }
+      emitexpr.value(t, b, p, t.nodes[id].kids[1])
+      if (closures.shared(t, id)) {
+        closures.cell(t, p, id)
+      } else if (lends.looks(t, b, p, id)) {
+        ilist.save(p, ast.home(t, id))
+      } else {
+        emitwrite.bind(t, p, t.nodes[id].kids[1], ast.home(t, id), t.nodes[id].ty)
+      }
+    case tag.ASSIGN:
+      emitwrite.assign(t, b, p, id)
+    case tag.IF_STMT:
+      branch(t, b, p, id)
+    case tag.RETURN_STMT:
+      if (t.nodes[id].kids[0] == -1) {
+        ilist.number(p, 0)
+      } else {
+        entry.give(t, b, p, t.nodes[id].kids[0])
+        if (p.name != "main.main") {
+          holds.keep(t, p, t.nodes[id].kids[0])
+        }
+      }
+      leave(t, p)
+    case tag.CALL_STMT:
+      const call = t.nodes[id].kids[0]
+      if (t.nodes[id].text == stmtparse.GIVE) {
+        emitexpr.value(t, b, p, call)
+        emitop.settle(t, p, t.nodes[id].ref, call)
+        return
+      }
+      if (t.nodes[call].target == builtin.POP) {
+        emitbuiltin.pop(t, b, p, call, false)
+        if (typekey.heap(typekey.element(t, emitbuiltin.held(t, call)))) {
+          holds.made(p)
+        }
+      } else {
+        emitexpr.value(t, b, p, call)
+      }
+      if (owns.freshToken(t, call, [])) {
+        ilist.heap(p)
+        ilist.swap(p)
+        ilist.call(p, "rt_handles.leaveJob", 2)
+      }
+      ilist.drop(p)
+    case tag.BREAK_STMT:
+      ilist.jump(p, p.breakTo)
+    case tag.CONTINUE_STMT:
+      if (p.continueTo < 0) {
+        p.continueTo = ilist.label(p)
+      }
+      ilist.jump(p, p.continueTo)
+    case tag.FAIL_STMT:
+      emitexpr.value(t, b, p, t.nodes[id].kids[1])
+      holds.keep(t, p, t.nodes[id].kids[1])
+      jobemit.origin(p)
+      forward(p)
+    case tag.TRY_STMT:
+      attempt(t, b, p, id)
+    case tag.MATCH:
+      matching.emit(t, b, p, id)
+    default:
+      emitloop.walk(t, b, p, id)
+  }
+}
+
+function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const skip = ilist.label(p)
+  const test = t.nodes[id].kids[0]
+  emitop.test(t, b, p, test, skip, false)
+  const owner = t.orderedTests.get(id)
+  const site = (t.nodes[test].tok >> 3) + 1
+  const at = p.ops.length - 2
+  if (owner != null && !t.vowCalls.has(owner) && site > 0 && site < 0x80000000 && at >= 0 && (p.ops[at] & 127) == opcode.BINARY && ilist.text(p, p.ops[at]) == t.nodes[test].text) {
+    const kids = t.nodes[test].kids
+    const literal = at >= 2 && t.nodes[kids[0]].tag == tag.NAME && t.nodes[kids[1]].tag == tag.INTEGER && (p.ops[at - 2] & 127) == opcode.LOAD && (p.ops[at - 1] & 255) == opcode.CONST
+    p.ops[at] = p.ops[at] | ((literal ? -site : site) << 32)
+  }
+  walk(t, b, p, t.nodes[id].kids[1])
+  const other = t.nodes[id].kids[2]
+  if (other == -1) {
+    ilist.here(p, skip)
+  } else {
+    const done = ilist.label(p)
+    const open = ilist.open(p)
+    if (open) {
+      ilist.jump(p, done)
+    }
+    ilist.here(p, skip)
+    walk(t, b, p, other)
+    if (open) {
+      ilist.here(p, done)
+    }
+  }
+}
+
+function leave(t: schema.Tree, mut p: schema.Piece) {
+  for (let i = p.exits.length - 1; i >= 0; i -= 1) {
+    emitloop.release(t, p, p.exits[i])
+  }
+  ilist.finish(p)
+}
+
+function block(t: schema.Tree, b: schema.Table, mut p: schema.Piece, kids: int[]) {
+  const plan = carries(t, p, kids)
+  let named: string[] = []
+  let until = -1
+  for (let i = 0; i < kids.length; i += 1) {
+    if (i > until && declared(t, kids[i])) {
+      until = after(t, kids, i)
+      named = aimed(t, p, kids, i, until)
+    }
+    if (plan.length != 0 && plan[i] != 0) {
+      fuse(t, b, p, kids[i], plan[i])
+    } else if (i + 1 < kids.length && t.nodes[kids[i + 1]].tag == tag.BREAK_STMT && raised(t, p, kids[i]) >= 0) {
+      ilist.jump(p, raised(t, p, kids[i]))
+      i += 1
+    } else if (!spared(t, p, kids[i])) {
+      walk(t, b, p, kids[i])
+    }
+    if (i == until) {
+      for (const name of named) {
+        p.aims.delete(name)
+      }
+      named = []
+    }
+  }
+}
+
+function declared(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.LET_DECL && flag(t, id) != ""
+}
+
+function after(t: schema.Tree, kids: int[], first: int): int {
+  let k = first
+  while (k < kids.length && declared(t, kids[k])) {
+    k += 1
+  }
+  return k
+}
+
+function aimed(t: schema.Tree, mut p: schema.Piece, kids: int[], first: int, loop: int): string[] {
+  let named: string[] = []
+  if (loop >= kids.length || !looped(t, kids[loop])) {
+    return named
+  }
+  for (let j = first; j < loop; j += 1) {
+    if (p.aims.has(flag(t, kids[j]))) {
+      return named
+    }
+  }
+  const done = ilist.label(p)
+  const again = ilist.label(p)
+  named.push(`end ${kids[loop]}`)
+  named.push(`again ${kids[loop]}`)
+  p.aims.set(`end ${kids[loop]}`, done)
+  p.aims.set(`again ${kids[loop]}`, again)
+  for (let j = first; j < loop; j += 1) {
+    const name = flag(t, kids[j])
+    named.push(name)
+    p.aims.set(name, name.startsWith("break ") ? done : again)
+  }
+  return named
+}
+
+function looped(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.WHILE_STMT) {
+    return direct(t, node.kids[1])
+  }
+  return node.tag == tag.FOR_STMT && direct(t, node.kids[3])
+}
+
+function flag(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  const text = node.tag == tag.NAME || node.tag == tag.LET_DECL ? node.text : ""
+  return text.startsWith("break ") || text.startsWith("continue ") ? text : ""
+}
+
+function direct(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return true
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN || kind == tag.ARROW) {
+    return true
+  }
+  if (kind == tag.FOR_OF || kind == tag.TRY_STMT || kind == tag.MATCH) {
+    return false
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (!direct(t, kid)) {
+      return false
+    }
+  }
+  return true
+}
+
+function raised(t: schema.Tree, p: schema.Piece, id: int): int {
+  const node = t.nodes[id]
+  if (node.tag != tag.ASSIGN || node.kids.length < 2 || t.nodes[node.kids[1]].tag != tag.BOOL_LIT || t.nodes[node.kids[1]].text != "true") {
+    return -1
+  }
+  const aim = p.aims.get(flag(t, node.kids[0]))
+  return aim != null ? aim : -1
+}
+
+function spared(t: schema.Tree, p: schema.Piece, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.LET_DECL) {
+    return flag(t, id) != "" && p.aims.has(flag(t, id))
+  }
+  if (node.tag != tag.IF_STMT || node.kids[2] != -1) {
+    return false
+  }
+  const test = t.nodes[node.kids[0]]
+  if (test.tag == tag.BINARY && test.text == "||") {
+    return flag(t, test.kids[0]) != "" && p.aims.has(flag(t, test.kids[0])) && flag(t, test.kids[1]) != "" && p.aims.has(flag(t, test.kids[1]))
+  }
+  return flag(t, node.kids[0]) != "" && p.aims.has(flag(t, node.kids[0]))
+}
+
+function carries(t: schema.Tree, p: schema.Piece, kids: int[]): int[] {
+  let shifted = false
+  for (let i = 1; i < kids.length; i += 1) {
+    const kind = t.nodes[kids[i]].tag
+    const v = kind == tag.ASSIGN || kind == tag.LET_DECL || kind == tag.CONST_DECL ? t.nodes[kids[i]].kids[1] : -1
+    if (v >= 0 && t.nodes[v].tag == tag.BINARY && t.nodes[v].text == ">>") {
+      shifted = true
+    }
+  }
+  if (!shifted) {
+    return []
+  }
+  let plan: int[] = []
+  let found = false
+  let live = -1
+  let plus = true
+  let i = 0
+  while (i < kids.length) {
+    if (plan.length == i) {
+      plan.push(0)
+    }
+    const item = kids[i]
+    let sum = -1
+    if (live >= 0 && taken(t, p, item, live, plus)) {
+      plan[i] = plus ? 4 : 12
+      const v = t.nodes[item].tag == tag.ASSIGN && t.nodes[item].text != "=" ? -1 : t.nodes[value(t, item)].kids[0]
+      sum = v >= 0 && emitop.operation(t, v, plus ? "+" : "-") ? v : -1
+    } else if (live >= 0 && moved(t, item, live)) {
+      i += 1
+      continue
+    } else if (target(t, item) >= 0 && (summed(t, value(t, item), -1, true) || summed(t, value(t, item), -1, false))) {
+      plan[i] = 1
+      sum = value(t, item)
+      plus = t.nodes[sum].text == "+"
+    }
+    live = -1
+    const made = sum >= 0 ? target(t, item) : -1
+    const c = made >= 0 && i + 1 < kids.length ? carrying(t, kids[i + 1], sum, made, plus) : -1
+    if (c >= 0) {
+      plan[i] = (plan[i] == 1 ? 1 : 5) | (plus ? 0 : 8)
+      plan.push(plus ? 2 : 10)
+      found = true
+      live = c
+      i += 2
+      continue
+    }
+    if (plan[i] == 1) {
+      plan[i] = 0
+    }
+    i += 1
+  }
+  if (!found) {
+    return []
+  }
+  for (let k = 0; k < kids.length; k += 1) {
+    if ((plan[k] & 7) == 2 && dead(t, kids, plan, k, target(t, kids[k]))) {
+      plan[k] += 1
+    }
+  }
+  return plan
+}
+
+function dead(t: schema.Tree, kids: int[], plan: int[], k: int, c: int): bool {
+  let taking = true
+  for (let j = k + 1; j < kids.length; j += 1) {
+    const node = t.nodes[kids[j]]
+    if (taking && (plan[j] & 7) >= 4) {
+      if (node.tag == tag.RETURN_STMT) {
+        return true
+      }
+      taking = false
+    } else {
+      if (plan[j] > 0) {
+        taking = false
+      }
+      if (node.tag == tag.RETURN_STMT) {
+        return node.kids[0] < 0 || !touches(t, node.kids[0], c)
+      }
+      const v = node.tag == tag.ASSIGN || node.tag == tag.LET_DECL || node.tag == tag.CONST_DECL ? node.kids[1] : -1
+      if (v < 0 || touches(t, v, c) || node.tag == tag.ASSIGN && (t.nodes[node.kids[0]].tag != tag.NAME || node.text != "=" && t.nodes[node.kids[0]].ref == c)) {
+        return false
+      }
+      if (node.tag == tag.ASSIGN && t.nodes[node.kids[0]].ref == c) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function touches(t: schema.Tree, id: int, c: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME) {
+    return node.ref == c
+  }
+  if (node.tag != tag.INTEGER && node.tag != tag.BINARY && node.tag != tag.UNARY && (node.tag != tag.CALL || node.target != builtin.UMULH)) {
+    return true
+  }
+  for (const kid of node.kids) {
+    if (kid >= 0 && touches(t, kid, c)) {
+      return true
+    }
+  }
+  return false
+}
+
+function fuse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, item: int, step: int) {
+  const node = t.nodes[item]
+  const code = step & 7
+  const plus = step < 8
+  if (code == 3) {
+    return
+  }
+  if (code == 2) {
+    ilist.intr(p, plus ? "carried" : "borrowed", 0)
+  } else if (node.tag == tag.ASSIGN && node.text != "=") {
+    emitwrite.current(t, p, node.kids[0])
+    ilist.number(p, 0)
+    ilist.intr(p, plus ? "adc" : "sbc", 2)
+  } else {
+    const sum = code == 1 ? value(t, item) : t.nodes[value(t, item)].kids[0]
+    if (t.nodes[sum].tag == tag.NAME) {
+      emitexpr.value(t, b, p, sum)
+      ilist.number(p, 0)
+    } else {
+      emitexpr.value(t, b, p, t.nodes[sum].kids[0])
+      emitexpr.value(t, b, p, t.nodes[sum].kids[1])
+    }
+    ilist.intr(p, code == 1 ? (plus ? "adds" : "subs") : code == 4 ? (plus ? "adc" : "sbc") : plus ? "adcs" : "sbcs", 2)
+  }
+  if (node.tag == tag.RETURN_STMT) {
+    leave(t, p)
+  } else if (node.tag == tag.ASSIGN) {
+    emitwrite.rebind(t, p, node.kids[0])
+  } else {
+    ilist.save(p, ast.home(t, item))
+  }
+}
+
+function value(t: schema.Tree, item: int): int {
+  return t.nodes[item].tag == tag.RETURN_STMT ? t.nodes[item].kids[0] : t.nodes[item].kids[1]
+}
+
+function target(t: schema.Tree, item: int): int {
+  const node = t.nodes[item]
+  if (node.tag == tag.ASSIGN && node.text == "=" && local(t, node.kids[0])) {
+    return t.nodes[node.kids[0]].ref
+  }
+  return (node.tag == tag.LET_DECL || node.tag == tag.CONST_DECL) && (node.m & 15) == 0 && node.ty == typekey.INT && node.kids[1] >= 0 ? item : -1
+}
+
+function local(t: schema.Tree, id: int): bool {
+  if (!emitop.named(t, id)) {
+    return false
+  }
+  const decl = t.nodes[t.nodes[id].ref]
+  return (decl.tag == tag.LET_DECL || decl.tag == tag.CONST_DECL || decl.tag == tag.PARAM) && (decl.m & 15) == 0
+}
+
+function summed(t: schema.Tree, id: int, live: int, plus: bool): bool {
+  if (!emitop.operation(t, id, plus ? "+" : "-")) {
+    return false
+  }
+  const k = t.nodes[id].kids
+  return local(t, k[0]) && local(t, k[1]) && t.nodes[k[0]].ref != live && t.nodes[k[1]].ref != live
+}
+
+function taken(t: schema.Tree, p: schema.Piece, item: int, live: int, plus: bool): bool {
+  const node = t.nodes[item]
+  if (node.tag == tag.ASSIGN && node.text != "=") {
+    return node.text == (plus ? "-=" : "+=") && local(t, node.kids[0]) && t.nodes[node.kids[0]].ref != live && emitop.named(t, node.kids[1]) && t.nodes[node.kids[1]].ref == live
+  }
+  if (node.tag == tag.RETURN_STMT ? p.name == "main.main" || node.kids[0] < 0 : target(t, item) < 0 || target(t, item) == live) {
+    return false
+  }
+  const v = value(t, item)
+  if (!emitop.operation(t, v, plus ? "-" : "+") || !emitop.named(t, t.nodes[v].kids[1]) || t.nodes[t.nodes[v].kids[1]].ref != live) {
+    return false
+  }
+  const left = t.nodes[v].kids[0]
+  return summed(t, left, live, plus) || local(t, left) && t.nodes[left].ref != live
+}
+
+function moved(t: schema.Tree, item: int, live: int): bool {
+  const node = t.nodes[item]
+  return target(t, item) >= 0 && target(t, item) != live && local(t, node.kids[1])
+}
+
+function carrying(t: schema.Tree, item: int, sum: int, made: int, plus: bool): int {
+  const c = target(t, item)
+  const k = c >= 0 && (t.nodes[value(t, item)].m & 15) == 0 ? emitop.shape(t, value(t, item), plus) : []
+  if (k.length == 0 || t.nodes[k[2]].ref != made || !emitop.formed(t, sum, k, plus)) {
+    return -1
+  }
+  const a = t.nodes[k[0]].ref
+  const d = t.nodes[k[1]].ref
+  return made != a && made != d && c != a && c != d && c != made ? c : -1
+}
+
+function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const handler = ilist.label(p)
+  const done = ilist.label(p)
+  const shape = ilist.temp(p)
+  const outer = p.handler
+  const from = p.ops.length
+  p.handler = handler
+  const held = p.caught.length
+  catching(t, p, id)
+  walk(t, b, p, t.nodes[id].kids[0])
+  p.caught = p.caught.slice(0, held)
+  p.handler = outer
+  if (!reached(p, handler, from)) {
+    return
+  }
+  ilist.jump(p, done)
+  ilist.here(p, handler)
+  ilist.dup(p)
+  ilist.read(p)
+  ilist.save(p, shape)
+  for (const clause of ast.tail(t, id, 1)) {
+    const next = ilist.label(p)
+    ilist.number(p, 0)
+    for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
+      const decl = b.symbols.get(key)
+      if (decl == null) {
+        continue
+      }
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        ilist.load(p, shape)
+        ilist.shape(p, arm)
+        ilist.binary(p, "==")
+        ilist.binary(p, "|")
+      }
+    }
+    ilist.zero(p, next)
+    holds.store(p, ast.home(t, clause))
+    walk(t, b, p, ast.catchBody(t, clause))
+    ilist.jump(p, done)
+    ilist.here(p, next)
+  }
+  forward(p)
+  ilist.here(p, done)
+}
+
+function catching(t: schema.Tree, mut p: schema.Piece, id: int) {
+  for (const clause of ast.tail(t, id, 1)) {
+    for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
+      p.caught.push(key)
+    }
+  }
+}
+
+function rescued(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const handler = ilist.label(p)
+  const done = ilist.label(p)
+  const shape = ilist.temp(p)
+  const outer = p.handler
+  const from = p.ops.length
+  p.handler = handler
+  const held = p.caught.length
+  catching(t, p, id)
+  emitexpr.value(t, b, p, t.nodes[id].kids[0])
+  emitop.settle(t, p, id, t.nodes[id].kids[0])
+  p.caught = p.caught.slice(0, held)
+  p.handler = outer
+  if (!reached(p, handler, from)) {
+    return
+  }
+  ilist.jump(p, done)
+  ilist.here(p, handler)
+  ilist.dup(p)
+  ilist.read(p)
+  ilist.save(p, shape)
+  for (const clause of ast.tail(t, id, 1)) {
+    const next = ilist.label(p)
+    ilist.number(p, 0)
+    for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
+      const decl = b.symbols.get(key)
+      if (decl == null) {
+        continue
+      }
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        ilist.load(p, shape)
+        ilist.shape(p, arm)
+        ilist.binary(p, "==")
+        ilist.binary(p, "|")
+      }
+    }
+    ilist.zero(p, next)
+    holds.store(p, ast.home(t, clause))
+    walk(t, b, p, ast.catchBody(t, clause))
+    if (stmtparse.gave(t, clause)) {
+      ilist.jump(p, done)
+    }
+    ilist.here(p, next)
+  }
+  forward(p)
+  ilist.here(p, done)
+}
+
+function reached(p: schema.Piece, label: int, from: int): bool {
+  for (let i = from; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    if ((code == opcode.CHECK || code == opcode.JUMP) && ilist.value(p, p.ops[i]) == label) {
+      return true
+    }
+  }
+  return false
+}
+
+function forward(mut p: schema.Piece) {
+  if (p.handler < 0) {
+    ilist.raise(p)
+  } else {
+    ilist.jump(p, p.handler)
+  }
+}

@@ -1,0 +1,70 @@
+type Capability = { name: string, on: bool, hint: string }
+
+type SubstrateSection = { title: string, rows: Capability[] }
+
+type SubstrateData = { sections: SubstrateSection[], active: int, total: int, substrateOn: bool }
+
+function securitySection(): SubstrateSection uses shell {
+  const mcpPolicyOn = toolPolicy.isMcpPolicyActive()
+  const mcpPolicyHint = toolPolicy.describeMcpPolicy()
+  const trustedRaw = (flagRegistry.flagEnv("MERCURY_MCP_TRUSTED_SERVERS") ?? "").trim()
+  const trustedHint = trustedRaw != "" ? `always-on${itemGap.GAP}trusted: ${trustedRaw}` : "always-on"
+  const skillSelfAuth = !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SKILL_SELF_AUTH"))
+  return { title: "Security", rows: [
+    { name: "MCP policy gate", on: mcpPolicyOn, hint: mcpPolicyOn ? mcpPolicyHint : "MERCURY_MCP_MAX_RISK=low|medium" },
+    { name: "MCP trust cards", on: true, hint: trustedHint },
+    { name: "Capability manifest", on: true, hint: `always-on${itemGap.GAP}ToolSearch` },
+    { name: "In-process MCP server (mercury)", on: true, hint: "the lease verbs + render_tui" },
+    { name: "Skill self-auth", on: skillSelfAuth, hint: skillSelfAuth ? "skill-declared allowlists merge (opt out =0)" : "MERCURY_SKILL_SELF_AUTH off \u{2014} skills prompt like any tool" }
+  ] }
+}
+
+function autonomySection(): SubstrateSection uses files, shell, network, clock {
+  const cronOn = namesCron.isSaturnSchedulingEnabled()
+  const daemon = daemonSnapshot.daemonSnapshot()
+  const daemonLive = daemon.state == "live"
+  return { title: "Autonomy", rows: [
+    { name: "Saturn scheduling", on: cronOn, hint: cronOn ? "enabled" : "MERCURY_SATURN_DISABLE set" },
+    { name: "Scheduler daemon", on: daemonLive, hint: daemonLive ? (daemon.reason != "" ? daemon.reason : "live") : `opt-in: ${installPath.thisMercuryCommand()} daemon` }
+  ] }
+}
+
+function observabilitySection(substrate: bool): SubstrateSection uses shell {
+  const traceOn = invocationTrace.isInvocationTraceEnabled()
+  const compactAdvanceOn = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_CTX_COMPACTION"))
+  const ctxOn = compactAdvanceOn || substrate
+  const agentNeedsYouOn = agentStateHeuristic.agentNeedsYouEnabled()
+  return { title: "Observability / perf", rows: [
+    { name: "Invocation trace", on: traceOn, hint: traceOn ? "live (opt out MERCURY_SUBSTRATE=0)" : "MERCURY_TRACE=1" },
+    { name: "Compact advance + breaker", on: ctxOn, hint: compactAdvanceOn ? "advance @85% + retry breaker" : ctxOn ? `retry breaker${itemGap.GAP}advance =1` : "MERCURY_CTX_COMPACTION=1" },
+    { name: "Agent needs-you", on: agentNeedsYouOn, hint: agentNeedsYouOn ? `live (opt out =0)${itemGap.GAP}heuristic` : "MERCURY_AGENT_NEEDS_YOU=0 set" }
+  ] }
+}
+
+function uiSection(): SubstrateSection uses shell {
+  const warmBg = flagRegistry.flagEnv("MERCURY_WARM_BG")
+  return { title: "UI", rows: [
+    { name: "MercuryFrame statusbar", on: true, hint: "always-on" },
+    { name: "Warm terminal background", on: envUtils.isEnvTruthy(warmBg), hint: warmBg == "1" ? "OSC-11 warm bg (unset to revert)" : `MERCURY_WARM_BG=1${itemGap.GAP}OSC-11` }
+  ] }
+}
+
+function buildSections(): SubstrateSection[] uses files, shell, network, clock {
+  const substrate = derived.isMercurySubstrateProfileOn()
+  return [securitySection(), autonomySection(), observabilitySection(substrate), uiSection()]
+}
+
+function substrateSnapshot(): cockpitTypes.Snapshot<SubstrateData> uses files, shell, network, clock {
+  const sections = buildSections()
+  let active = 0
+  let total = 0
+  for (const section of sections) {
+    for (const row of section.rows) {
+      total += 1
+      if (row.on) {
+        active += 1
+      }
+    }
+  }
+  return { state: "live", source: "the substrate gates", data: { sections, active, total, substrateOn: derived.isMercurySubstrateProfileOn() } }
+}

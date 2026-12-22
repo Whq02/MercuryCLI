@@ -1,0 +1,701 @@
+type RetainItemInput = { content: string, context?: string, topic?: string, pin?: bool, replaces?: string }
+
+type Replaced = { seq: int, via: string }
+
+type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string, replaced?: Replaced, conflict?: string }
+
+type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string, source?: string, pin?: bool, asked?: bool }
+
+type Replacement = { seq: int, slug: string, asked: bool, reason: string }
+
+type RecallHit = { id: string, label: string, slug: string, preview: string, signature: string, dir: string }
+
+type CatalogRow = { slug: string, summary: string }
+
+type RecallResult = { hits: RecallHit[], elidable: bool, catalog: CatalogRow[], cutHits: int }
+
+type MemoryReadResult = { found: bool, id: string, content: string, renderedContent: string, slug: string, note: string, footnotes: mnemeFootnotes.Footnotes }
+
+const PREVIEW_CHARS = 200
+const RECALL_RESULT_CAP_CHARS = 40000
+const DOC_RENDER_BUDGET_CHARS = 38000
+const PLAIN_WORDS = regex.compile("^[a-z0-9_\\s-]+$", "i")
+const PENDING_FIELDS = regex.compile("^\\[unconsolidated, ([^,]+), ([^\\]]+)\\]$", "s")
+
+growing with retainedMemoryKeys let sessionRetained: Map<string, string> = new Map()
+
+ring(1024) let seenFullRows: int[] = []
+ring(1024) let seenPendingRows: string[] = []
+
+door function noteSeen(seq: int) {
+  if (!seenFullRows.includes(seq)) {
+    seenFullRows.push(seq)
+  }
+}
+
+door function notePendingSeen(ts: string) {
+  if (!seenPendingRows.includes(ts)) {
+    seenPendingRows.push(ts)
+  }
+}
+
+door function hasSeenFullRow(seq: int): bool {
+  return seenFullRows.includes(seq)
+}
+
+door function hasSeenPendingRow(ts: string): bool {
+  return seenPendingRows.includes(ts)
+}
+
+door function retainedId(key: string): string | null {
+  return sessionRetained.get(key)
+}
+
+door function noteRetainedId(key: string, id: string) {
+  sessionRetained.set(key, id)
+}
+
+function clip(text: string): string {
+  return text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}\u{2026} [clipped \u{2014} read the full record by id]` : text
+}
+
+function memoryVerbsEnabled(): bool uses files, shell {
+  return mnemePaths.isMnemeEnabled()
+}
+
+function memoryVerbsWhyNot(): string | null uses files, shell {
+  return mnemePaths.isMnemeEnabled() ? null : "memory is off (memory.enabled is false in settings)"
+}
+
+function allDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
+  return mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))
+}
+
+function recallSlug(doc: mnemeTopicDocs.MnemeTopicDoc): string {
+  return mnemeTopicDocs.isArchiveDoc(doc) ? `${mnemeTopicDocs.ARCHIVE_PREFIX}${doc.slug}` : doc.slug
+}
+
+function userAskedRuleMessage(seq: int): string {
+  return `seq ${seq} is a rule the user asked Mercury to remember \u{2014} only the user changes it: ${prompts.USER_ASKED_RULE_ROAD}`
+}
+
+function replacementTarget(spec: string, dir: string, authority: string): Replacement uses files {
+  const trimmed = spec.trim()
+  const seq = trimmed.startsWith("seq:") ? int(trimmed.slice(4)) : null
+  if (seq == null || seq < 0) {
+    return { seq: -1, slug: "", asked: false, reason: `replaces must name the rule it replaces as seq:<n> (got '${spec}')` }
+  }
+  let asked = false
+  for (const pin of mnemeUsage.readPins(dir)) {
+    if (pin.seq == seq && (pin.asked ?? false)) {
+      asked = true
+    }
+  }
+  if (asked && authority == "") {
+    return { seq: -1, slug: "", asked, reason: `${userAskedRuleMessage(seq)}; retain the new rule without replaces to add it beside` }
+  }
+  for (const doc of allDocs(dir)) {
+    if (mnemeTopicDocs.liveSeqs(doc).includes(seq)) {
+      return { seq, slug: doc.slug, asked, reason: "" }
+    }
+  }
+  return { seq: -1, slug: "", asked, reason: `seq ${seq} is not live in this library \u{2014} recall it again for its current id` }
+}
+
+function refused(index: int, reason: string): RetainItemOutcome {
+  return { index, status: "refused", id: "", reason }
+}
+
+function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string, guarded: bool = true): RetainItemOutcome[] uses files, shell, clock, random {
+  let outcomes: RetainItemOutcome[] = []
+  const crewmate = provenance.crewmate
+  const sourceBase = provenance.source ?? `tool:Retain s:${provenance.session.slice(0, 8)}${crewmate == "" ? "" : ` a:${crewmate.slice(0, 12)}`}`
+  const usersOwnChat = crewmate == ""
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]
+    const content = item.content.trim()
+    if (content == "") {
+      outcomes.push(refused(index, "empty content"))
+      continue
+    }
+    const context = (item.context ?? "").trim()
+    const topic = (item.topic ?? "").trim()
+    const replaces = (item.replaces ?? "").trim()
+    const requestedPin = (item.pin ?? false) && replaces == ""
+    const intent = usersOwnChat ? memoryPinIntent.pinIntentSpan(provenance.pinIntent, content) : null
+    const pinnedAsked = (provenance.pin ?? false) && (provenance.asked ?? false)
+    if (requestedPin && intent == null && provenance.authority == "" && !pinnedAsked) {
+      outcomes.push(refused(index, usersOwnChat ? "pin needs the originating owner message asking for these words as a standing rule (none found in this turn); nothing was stored \u{2014} retain the fact without pin, or the owner pins it in /memory" : "a crewmate cannot pin: a standing rule needs the owner's own words in the main chat; nothing was stored \u{2014} retain the fact without pin"))
+      continue
+    }
+    const text = context == "" ? content : `${content} (context: ${context})`
+    const overflow = mnemeBuffer.observationOverflow(text)
+    if (overflow != null) {
+      outcomes.push(refused(index, context == "" ? overflow : overflow.split(" characters;").join(" characters with its context;")))
+      continue
+    }
+    const secret = mnemeSecretGuard.memorySecretRefusal(text)
+    if (secret != null) {
+      outcomes.push(refused(index, secret))
+      continue
+    }
+    const existing = retainedId(text)
+    if (existing != null && mnemeBuffer.pendingRows(dir).some(row => `pending:${row.ts}` == existing && row.text == mnemeBuffer.observationText(text))) {
+      outcomes.push({ index, status: "already-staged", id: existing, reason: "" })
+      continue
+    }
+    let replacement: Replacement | null = null
+    if (replaces != "") {
+      const target = replacementTarget(replaces, dir, provenance.authority)
+      if (target.reason != "") {
+        outcomes.push(refused(index, target.reason))
+        continue
+      }
+      replacement = target
+    }
+    const conflicts = guarded ? mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), replacement == null ? [] : [`seq:${replacement.seq}`]) : []
+    if (conflicts.length > 0) {
+      outcomes.push({ ...refused(index, mnemeContradiction.conflictReason(conflicts[0])), conflict: mnemeContradiction.conflictNotice(conflicts[0]) })
+      continue
+    }
+    if (replacement != null && replacement.asked && provenance.authority != "") {
+      const corrected = mnemeCorrect.correctFact(replacement.seq, text, authoritySource(sourceBase, provenance.authority), dir, true, clock.now())
+      if (!corrected.ok) {
+        outcomes.push(refused(index, corrected.message))
+        continue
+      }
+      const id = `seq:${corrected.seq}`
+      outcomes.push({ index, status: "stored", id, reason: "", replaced: { seq: corrected.targetSeq, via: provenance.authority } })
+      lineage.noteRetained(id, true)
+      continue
+    }
+    const pin = (provenance.pin ?? false) || (item.pin ?? false) || replacement != null
+    const askedByUser = pinnedAsked || (requestedPin || replacement != null) && (intent != null || provenance.authority != "")
+    const before = mnemeBuffer.pendingRows(dir).length
+    const written = mnemeBuffer.appendObservation({ text, source: sourceBase, topicHint: topic != "" ? topic : replacement == null ? "" : replacement.slug, pin, asked: askedByUser, replaces: replacement == null ? 0 : replacement.seq, applicability: askedByUser && intent != null ? memoryApplicability.applicabilityOf(provenance.pinIntent) : null }, dir)
+    if (!written) {
+      outcomes.push(refused(index, mnemePaths.isMnemeEnabled() ? "the buffer append failed (a disk error) \u{2014} the fact was NOT stored" : "memory is off \u{2014} nothing was stored"))
+      continue
+    }
+    const after = mnemeBuffer.pendingRows(dir)
+    if (after.length <= before) {
+      outcomes.push(refused(index, "the append did not land (post-write read saw no new row)"))
+      continue
+    }
+    const row = after[after.length - 1]
+    const id = `pending:${row.ts}`
+    noteRetainedId(text, id)
+    outcomes.push({ index, status: "stored", id, reason: "" })
+    lineage.noteRetained(id, pin)
+  }
+  if (outcomes.some(outcome => outcome.status == "stored")) {
+    mnemeIndex.ensureEmbedIndexInBackground(dir)
+  }
+  return outcomes
+}
+
+function historyStarts(dir: string, slug: string): int uses files {
+  const raw = files.read(paths.join(gitRoot.style(), dir, mnemeRetrieval.pageFileForSlug(slug))) catch {
+    return -1
+  }
+  return mnemeRetrieval.historyStartLine(raw.split("\n"))
+}
+
+function recallQuery(query: string, limit: int, readings: mnemeRetrieval.LibraryRead[], now: int): RecallResult uses files, shell, clock, random {
+  const cap = limit < 1 ? 1 : limit > 50 ? 50 : limit
+  let hits: RecallHit[] = []
+  let starts: Map<string, int> = new Map()
+  for (const hit of mnemeRetrieval.grepAll(query, readings, -1)) {
+    if (hit.pending) {
+      hits.push({ id: `pending:${hit.ts}`, label: "pending", slug: mnemeRetrieval.PENDING_SLUG, preview: clip(hit.text), signature: `time=${hit.ts}, source=${hit.source}`, dir: hit.dir })
+      continue
+    }
+    const key = `${hit.dir}\u{0}${hit.slug}`
+    if (!starts.has(key)) {
+      starts.set(key, historyStarts(hit.dir, hit.slug))
+    }
+    const start = starts.get(key) ?? -1
+    if (start >= 0 && hit.line >= start) {
+      continue
+    }
+    const entry = hit.entry
+    if (entry != null) {
+      hits.push({ id: `seq:${entry.seq}`, label: hit.slug.startsWith(mnemeTopicDocs.ARCHIVE_PREFIX) ? "archived" : "consolidated", slug: hit.slug, preview: clip(entry.text), signature: `seq=${entry.seq}, time=${entry.time}, source=${entry.source}`, dir: hit.dir })
+      continue
+    }
+    hits.push({ id: `doc:${hit.slug}:${hit.line}`, label: "consolidated", slug: hit.slug, preview: clip(hit.text.trim()), signature: `doc=${hit.slug} line=${hit.line}`, dir: hit.dir })
+  }
+  if (hits.length == 0 || regex.test(PLAIN_WORDS, query)) {
+    let pool = mnemeLookup.candidates(readings)
+    for (const reading of readings) {
+      const dir = reading.dir
+      const pins = reading.pins.map(pin => pin.seq)
+      for (const page of reading.archives) {
+        const doc = page.doc
+        for (const section of doc.sections) {
+          for (const entry of section.entries) {
+            pool.push({ id: `seq:${entry.seq}`, text: entry.text, signature: mnemeTopicDocs.serializeSignature(entry), slug: recallSlug(doc), dir, seq: entry.seq, pending: false, time: entry.time, pinned: pins.includes(entry.seq), kind: "fact", useCount: 0 })
+          }
+        }
+      }
+    }
+    let byId: Map<string, RecallHit> = new Map()
+    for (const hit of pool) {
+      const m = regex.find(PENDING_FIELDS, hit.signature, 0)
+      const signature = hit.pending && m != null ? `time=${regex.group(m, hit.signature, 1) ?? ""}, source=${regex.group(m, hit.signature, 2) ?? ""}` : trimAngles(hit.signature)
+      byId.set(hit.id, { id: hit.id, label: hit.pending ? "pending" : hit.slug.startsWith(mnemeTopicDocs.ARCHIVE_PREFIX) ? "archived" : "consolidated", slug: hit.pending ? mnemeRetrieval.PENDING_SLUG : hit.slug, preview: clip(hit.text), signature, dir: hit.dir })
+    }
+    for (const hit of hits) {
+      byId.set(hit.id, hit)
+    }
+    let ordered: RecallHit[] = []
+    const own = mnemePaths.mnemeLibraryDir() ?? ""
+    let usage: Map<string, mnemeUsage.UsageRecord> = new Map()
+    const primary = readings.find(reading => reading.dir == own)
+    if (primary != null) {
+      usage = mnemeLinks.recallUsage(primary)
+    }
+    const used = pool.map(c => ({ ...c, useCount: c.seq >= 0 && c.dir == own ? usage.get(`${c.seq}`)?.count ?? 0 : c.useCount }))
+    for (const id of mnemeLinks.liftRulingLinks(mnemeLookup.fuseRecallRankings(query, used, hits.map(hit => hit.id), now, own), used, primary, mnemeFootnotes.currentLedger(), processState.getSessionId())) {
+      const hit = byId.get(id)
+      if (hit == null) {
+        continue
+      }
+      ordered.push(hit)
+    }
+    hits = ordered
+  }
+  const lowered = query.toLowerCase()
+  let catalog: CatalogRow[] = []
+  for (const reading of readings) {
+    for (const page of reading.topics) {
+      const doc = page.doc
+      if (catalog.length < 6 && (doc.slug.includes(lowered) || doc.summary.toLowerCase().includes(lowered))) {
+        catalog.push({ slug: doc.slug, summary: doc.summary })
+      }
+    }
+  }
+  let kept: RecallHit[] = []
+  let beyond = 0
+  let records = 0
+  let lines = 0
+  for (const hit of hits) {
+    if (hit.id.startsWith("doc:")) {
+      if (lines < cap) {
+        kept.push(hit)
+      }
+      lines += 1
+    } else if (records < cap) {
+      kept.push(hit)
+      records += 1
+    } else {
+      beyond += 1
+    }
+  }
+  return { hits: kept, elidable: hits.length == 0, catalog, cutHits: beyond }
+}
+
+function trimAngles(signature: string): string {
+  let out = signature
+  if (out.startsWith("<")) {
+    out = out.slice(1)
+  }
+  if (out.endsWith(">")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function gradedDocLine(line: string, dir: string): string uses files {
+  if (line.trim() == "") {
+    return line
+  }
+  const entry = mnemeTopicDocs.parseEntryLine(line.trim())
+  return `${entry == null ? memoryEvidence.STRUCTURE_GRADE : memoryEvidence.recordGrade(`seq:${entry.seq}`, entry.source, dir)} ${line}`
+}
+
+function notFound(id: string, note: string): MemoryReadResult {
+  return { found: false, id, content: "", renderedContent: "", slug: "", note, footnotes: {} }
+}
+
+function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[], own: string | null): MemoryReadResult uses files, shell, clock, random {
+  for (const dir of dirs) {
+    for (const doc of allDocs(dir)) {
+      const slug = recallSlug(doc)
+      const raw = files.read(paths.join(gitRoot.style(), dir, mnemeRetrieval.pageFileForSlug(slug))) catch {
+        continue
+      }
+      const lines = raw.split("\n")
+      let at = -1
+      for (let i = 0; i < lines.length; i += 1) {
+        if (lines[i].includes(`<seq=${seq},`)) {
+          at = i
+          break
+        }
+      }
+      if (at < 0) {
+        continue
+      }
+      if (dir == own) {
+        mnemeUsage.bumpUsage([seq], dir, clock.now(), true)
+      }
+      const row = mnemeTopicDocs.parseEntryLine(lines[at].trim())
+      const footnotes: mnemeFootnotes.Footnotes = row == null ? {} : mnemeFootnotes.footnotesOf(row, mnemeFootnotes.footnoteContext(mnemePaths.mnemeLibraryDir() ?? dir, sessions))
+      const rowLine = lines[at]
+      const grade = memoryEvidence.recordGrade(id, row == null ? "" : row.source, dir)
+      let heading = doc.slug
+      for (let i = at - 1; i >= 0; i -= 1) {
+        if (lines[i].startsWith("## ")) {
+          heading = lines[i].slice(3)
+          break
+        }
+      }
+      const breadcrumb = `doc:${slug} \u{203a} ${heading}`
+      if (rowLine.length > DOC_RENDER_BUDGET_CHARS) {
+        return { found: true, id, slug: doc.slug, content: `${rowLine.slice(0, DOC_RENDER_BUDGET_CHARS)}\u{2026}`, renderedContent: `${grade} ${rowLine.slice(0, DOC_RENDER_BUDGET_CHARS)}\u{2026}`, note: `this row alone is ${rowLine.length} chars \u{2014} past the ${DOC_RENDER_BUDGET_CHARS}-char render budget, the FULL row cannot be shown, and amend stays locked for seq ${seq}; ${breadcrumb}`, footnotes }
+      }
+      const start = mnemeRetrieval.historyStartLine(lines)
+      const by = row == null ? null : row.supersededBy
+      const inHistory = (start >= 0 && at + 1 >= start) || by != null
+      noteSeen(seq)
+      opened([id], own)
+      const note = inHistory ? `this row is history, not the current record${by != null ? ` \u{2014} superseded by seq:${by}; read or correct seq:${by} instead` : ""}; ${breadcrumb}` : `full record read \u{2014} amend is now unlocked for this seq; ${breadcrumb}`
+      return { found: true, id, slug: doc.slug, content: rowLine, renderedContent: `${grade} ${rowLine}`, note, footnotes }
+    }
+  }
+  return notFound(id, `seq ${seq} is not live in this library (it may be history \u{2014} recall again)`)
+}
+
+function readDoc(id: string, slug: string, dirs: string[], own: string | null): MemoryReadResult uses files, shell, clock, random {
+  for (const dir of dirs) {
+    const result = mnemeRetrieval.readDocLines(slug, dir)
+    if (result == null) {
+      continue
+    }
+    const lines = result.content.split("\n")
+    let used = 0
+    let total = 0
+    for (const line of lines) {
+      total += gradedDocLine(line, dir).length + 1
+    }
+    const clipped = total > DOC_RENDER_BUDGET_CHARS
+    let kept: string[] = []
+    for (const line of lines) {
+      const chars = gradedDocLine(line, dir).length + 1
+      if (clipped && used + chars > DOC_RENDER_BUDGET_CHARS) {
+        break
+      }
+      kept.push(line)
+      used += chars
+    }
+    const content = kept.join("\n")
+    const rendered = kept.map(line => gradedDocLine(line, dir)).join("\n")
+    const doc = allDocs(dir).find(d => recallSlug(d) == slug)
+    let live: int[] = []
+    if (doc != null) {
+      live = mnemeTopicDocs.liveSeqs(doc)
+    }
+    let shownSeqs: int[] = []
+    for (const line of kept) {
+      const entry = mnemeTopicDocs.parseEntryLine(line)
+      if (entry == null || entry.supersededBy != null || !live.includes(entry.seq)) {
+        continue
+      }
+      noteSeen(entry.seq)
+      shownSeqs.push(entry.seq)
+    }
+    if (dir == own) {
+      mnemeUsage.bumpUsage(shownSeqs, dir, clock.now(), true)
+    }
+    opened(shownSeqs.map(seq => `seq:${seq}`), own)
+    if (!clipped) {
+      opened([`doc:${slug}`], own)
+      return { found: true, id, slug, content, renderedContent: rendered, note: "", footnotes: {} }
+    }
+    let dropped: int[] = []
+    for (const line of lines.slice(kept.length)) {
+      const entry = mnemeTopicDocs.parseEntryLine(line)
+      if (entry == null || entry.supersededBy != null || dropped.includes(entry.seq)) {
+        continue
+      }
+      dropped.push(entry.seq)
+    }
+    const named = dropped.length == 0 ? "no live rows" : `${dropped.slice(0, 12).map(seq => `seq:${seq}`).join(", ")}${dropped.length > 12 ? ` \u{2026} and ${dropped.length - 12} more` : ""}`
+    return { found: true, id, slug, content, renderedContent: rendered, note: `TRUNCATED: the doc is ${result.content.length} chars, past the ${DOC_RENDER_BUDGET_CHARS}-char render budget \u{2014} showing lines 1\u{2013}${kept.length} of ${lines.length}. DROPPED ${lines.length - kept.length} line(s) carrying ${dropped.length} live row(s): ${named}. Dropped rows are NOT marked seen \u{2014} read one with read:"seq:<n>" before amending it`, footnotes: {} }
+  }
+  return notFound(id, `no topic page '${slug}'`)
+}
+
+function readPending(id: string, dirs: string[], own: string | null): MemoryReadResult uses files {
+  const ts = id.slice(8)
+  for (const dir of dirs) {
+    for (const row of mnemeBuffer.pendingRows(dir)) {
+      if (row.ts != ts) {
+        continue
+      }
+      notePendingSeen(ts)
+      opened([id], own)
+      const was = row.history
+      const history = was == null ? "" : `\n  history: replaced pending:${was.ts} \u{2014} ${was.text}`
+      const content = `${row.text} [unconsolidated, ${row.ts}, ${row.source}]${history}`
+      return { found: true, id, slug: "", content, renderedContent: `${memoryEvidence.recordGrade(id, row.source, dir)} ${content}`, note: "full record read \u{2014} amend is now unlocked for this pending row", footnotes: {} }
+    }
+  }
+  return notFound(id, "that pending row is gone (consolidated, struck or never existed) \u{2014} recall again")
+}
+
+function opened(ids: string[], own: string | null) {
+  if (own == null || !(ids.length > 0)) {
+    return
+  }
+  mnemeSignal.noteMemoryOpened(ids, own)
+}
+
+function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files, shell, clock, random {
+  const own = mnemePaths.mnemeLibraryDir()
+  if (id.startsWith("seq:")) {
+    const seq = int(id.slice(4))
+    if (seq != null) {
+      return readSeq(id, seq, dirs, sessions, own)
+    }
+  }
+  if (id.startsWith("ledger:")) {
+    const ordinal = int(id.slice(7))
+    for (const s of sessions) {
+      if (ordinal == null || s.ordinal != ordinal) {
+        continue
+      }
+      opened([id], own)
+      return { found: true, id, slug: "", content: mnemeFootnotes.renderLedgerEntry(s, sessions.length), renderedContent: "", note: "", footnotes: {} }
+    }
+    return notFound(id, sessions.length == 0 ? "the ledger has no session yet" : `no session ${ordinal ?? 0} in the ledger (${sessions.length} so far)`)
+  }
+  if (id.startsWith("pending:")) {
+    const read = readPending(id, dirs, own)
+    const consolidated = read.found || own == null ? null : consolidatedIdOf(id, own)
+    if (consolidated == null) {
+      return read
+    }
+    const followed = readMemoryRecord(consolidated, dirs, sessions)
+    return { ...followed, note: `followed ${id} \u{2192} ${consolidated}${followed.note == "" ? "" : `; ${followed.note}`}` }
+  }
+  let slug = id
+  if (id.startsWith("doc:")) {
+    let end = 4
+    while (end < id.length && ((id[end] >= "a" && id[end] <= "z") || (id[end] >= "0" && id[end] <= "9") || id[end] == "-")) {
+      end += 1
+    }
+    slug = id.slice(4, end)
+  }
+  if (slug != "") {
+    return readDoc(id, slug, dirs, own)
+  }
+  return notFound(id, "unrecognized id \u{2014} use seq:<n>, doc:<slug>, pending:<ts>, or ledger:<ordinal>")
+}
+
+type CorrectInput = { op: string, id: string, content: string, replacementId: string, reason: string, session: string, authority: string }
+
+type CorrectOutcome = { ok: bool, op: string, newSeq: int, targetSeq: int, slug: string, via: string, draft: bool, targetId: string, newId: string | null, replacedBy: int | null, code: string, message: string, conflict?: string }
+
+type LiveSeq = { ok: bool, seq: int, code: string, message: string }
+
+const SOVEREIGN_SOURCE_MARK = " sovereign"
+
+function authoritySource(source: string, authority: string): string {
+  return authority == "sovereign" ? `${source}${SOVEREIGN_SOURCE_MARK}` : source
+}
+
+function correctRefused(op: string, code: string, message: string): CorrectOutcome {
+  return { ok: false, op, newSeq: 0, targetSeq: 0, slug: "", via: "", draft: false, targetId: "", newId: null, replacedBy: null, code, message }
+}
+
+function consolidatedIdOf(id: string, dir: string): string | null uses files {
+  if (!id.startsWith("pending:")) {
+    return null
+  }
+  const ts = id.slice(8)
+  if (mnemeBuffer.pendingRows(dir).some(row => row.ts == ts)) {
+    return null
+  }
+  for (const doc of allDocs(dir)) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        if (entry.time == ts) {
+          return `seq:${entry.seq}`
+        }
+      }
+    }
+  }
+  return null
+}
+
+function unseenSeqMessage(seq: int): string {
+  return `amend refused: the CURRENT full row for seq ${seq} has not been read this session \u{2014} a clipped preview must never destroy an unseen tail. Read it first (Recall with read:"seq:${seq}").`
+}
+
+function unseenPendingMessage(id: string): string {
+  return `amend refused: the full pending row ${id} has not been read this session \u{2014} a clipped preview must never destroy an unseen tail. Read it first (Recall with read:"${id}").`
+}
+
+function seqOf(id: string): int | null {
+  if (!id.startsWith("seq:")) {
+    return null
+  }
+  const digits = id.slice(4)
+  if (digits == "" || !digits.split("").every(c => c >= "0" && c <= "9")) {
+    return null
+  }
+  return int(digits)
+}
+
+function correctionPreflight(input: CorrectInput, dir: string): CorrectOutcome | null uses files {
+  const op = input.op
+  if (input.reason.trim() == "") {
+    return correctRefused(op, "invalid", "a correction always carries its reason")
+  }
+  if (op == "retract") {
+    return null
+  }
+  if (op == "supersede" && input.replacementId != "") {
+    const replacement = liveReplacementSeq(input.replacementId, dir)
+    return replacement.ok ? null : correctRefused(op, replacement.code, replacement.message)
+  }
+  const content = input.content.trim()
+  if (content == "") {
+    return correctRefused(op, "invalid", op == "amend" ? "amend needs the corrected content" : "supersede needs content (the new truth) or a replacementId")
+  }
+  const pending = input.id.startsWith("pending:")
+  const overflow = pending ? mnemeBuffer.observationOverflow(content) : null
+  if (overflow != null) {
+    return correctRefused(op, "invalid", `the correction is ${overflow}`)
+  }
+  const secret = mnemeSecretGuard.memorySecretRefusal(content)
+  if (secret != null) {
+    return correctRefused(op, "secret", `the correction ${secret}`)
+  }
+  if (op != "amend") {
+    return null
+  }
+  if (pending) {
+    return hasSeenPendingRow(input.id.slice(8)) ? null : correctRefused(op, "unseen-evidence", unseenPendingMessage(input.id))
+  }
+  const seq = seqOf(input.id) ?? 0
+  return hasSeenFullRow(seq) ? null : correctRefused(op, "unseen-evidence", unseenSeqMessage(seq))
+}
+
+function liveReplacementSeq(spec: string, dir: string): LiveSeq uses files {
+  const seq = seqOf(spec)
+  if (seq == null) {
+    return { ok: false, seq: 0, code: "invalid", message: `replacementId must be a seq:<n> id (got '${spec}')` }
+  }
+  if (!allDocs(dir).some(doc => mnemeTopicDocs.liveSeqs(doc).includes(seq))) {
+    return { ok: false, seq: 0, code: "unknown-target", message: `replacement seq ${seq} is not live in this library` }
+  }
+  return { ok: true, seq, code: "", message: "" }
+}
+
+function amendConflict(id: string, content: string): mnemeContradiction.ContradictionCandidate | null uses files, shell {
+  const found = mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), [id])
+  return found.length == 0 ? null : found[0]
+}
+
+function pendingLanded(input: CorrectInput, result: mnemeCorrect.PendingCorrectResult, replacedBy: int | null): CorrectOutcome uses files {
+  if (!result.ok) {
+    return correctRefused(input.op, result.code, result.message)
+  }
+  lineage.noteCorrected(input.id)
+  const row = result.row
+  return { ok: true, op: input.op, newSeq: 0, targetSeq: 0, slug: "", via: input.authority, draft: true, targetId: input.id, newId: row == null ? null : `pending:${row.ts}`, replacedBy, code: "", message: "" }
+}
+
+function correctPending(input: CorrectInput, ts: string, reason: string, source: string, dir: string, now: int): CorrectOutcome uses files, shell, clock, random {
+  const op = input.op
+  const byUser = input.authority != ""
+  const said = (content: string, tag: string): string => byUser ? content : `${content} (${tag}: ${reason})`
+  if (op == "retract") {
+    return pendingLanded(input, mnemeCorrect.strikePendingRow(ts, dir, byUser, now), null)
+  }
+  if (op == "supersede") {
+    if (input.replacementId != "") {
+      const replacement = liveReplacementSeq(input.replacementId, dir)
+      if (!replacement.ok) {
+        return correctRefused(op, replacement.code, replacement.message)
+      }
+      return pendingLanded(input, mnemeCorrect.strikePendingRow(ts, dir, byUser, now), replacement.seq)
+    }
+    const content = input.content.trim()
+    if (content == "") {
+      return correctRefused(op, "invalid", "supersede needs content (the new truth) or a replacementId")
+    }
+    return pendingLanded(input, mnemeCorrect.replacePendingRow(ts, said(content, "why"), source, dir, byUser, now), null)
+  }
+  const content = input.content.trim()
+  if (content == "") {
+    return correctRefused(op, "invalid", "amend needs the corrected content")
+  }
+  if (!hasSeenPendingRow(ts)) {
+    return correctRefused(op, "unseen-evidence", unseenPendingMessage(input.id))
+  }
+  const conflict = amendConflict(input.id, content)
+  if (conflict != null) {
+    return { ...correctRefused(op, "conflict", `amend refused: the new wording ${mnemeContradiction.conflictReason(conflict)}`), conflict: mnemeContradiction.conflictNotice(conflict) }
+  }
+  return pendingLanded(input, mnemeCorrect.replacePendingRow(ts, said(content, "amended"), source, dir, byUser, now), null)
+}
+
+function correctMemory(input: CorrectInput, dir: string, now: int): CorrectOutcome uses files, shell, clock, random {
+  const op = input.op
+  const source = authoritySource(`tool:Correct s:${input.session.slice(0, 8)}`, input.authority)
+  const reason = input.reason.trim()
+  if (input.id.startsWith("pending:")) {
+    if (reason == "") {
+      return correctRefused(op, "invalid", "a correction always carries its reason")
+    }
+    return correctPending(input, input.id.slice(8), reason, source, dir, now)
+  }
+  const byUser = input.authority != ""
+  const said = (content: string, tag: string): string => byUser ? content : `${content} (${tag}: ${reason})`
+  const targetSeq = seqOf(input.id)
+  if (targetSeq == null) {
+    return correctRefused(op, "not-editable", `corrections address a consolidated row by its seq:<n> id or a pending row by its pending:<ts> id (got '${input.id}')`)
+  }
+  if (reason == "") {
+    return correctRefused(op, "invalid", "a correction always carries its reason")
+  }
+  let result: mnemeCorrect.MnemeCorrectResult | null = null
+  if (op == "retract") {
+    result = mnemeCorrect.retireFact(targetSeq, reason, source, dir, byUser, now)
+  } else if (op == "supersede") {
+    if (input.replacementId != "") {
+      const replacement = liveReplacementSeq(input.replacementId, dir)
+      if (!replacement.ok) {
+        return correctRefused(op, replacement.code, replacement.message)
+      }
+      result = mnemeCorrect.pointFact(targetSeq, replacement.seq, reason, source, dir, byUser, now)
+    } else {
+      const content = input.content.trim()
+      if (content == "") {
+        return correctRefused(op, "invalid", "supersede needs content (the new truth) or a replacementId")
+      }
+      result = mnemeCorrect.correctFact(targetSeq, said(content, "why"), source, dir, byUser, now)
+    }
+  } else {
+    const content = input.content.trim()
+    if (content == "") {
+      return correctRefused(op, "invalid", "amend needs the corrected content")
+    }
+    if (!hasSeenFullRow(targetSeq)) {
+      return correctRefused(op, "unseen-evidence", unseenSeqMessage(targetSeq))
+    }
+    const conflict = amendConflict(input.id, content)
+    if (conflict != null) {
+      return { ...correctRefused(op, "conflict", `amend refused: the new wording ${mnemeContradiction.conflictReason(conflict)}`), conflict: mnemeContradiction.conflictNotice(conflict) }
+    }
+    result = mnemeCorrect.correctFact(targetSeq, said(content, "amended"), source, dir, byUser, now)
+  }
+  if (result == null || !result.ok) {
+    return correctRefused(op, result == null ? "error" : result.code, result == null ? "" : result.message)
+  }
+  lineage.noteCorrected(`seq:${result.targetSeq}`)
+  return { ok: true, op, newSeq: result.seq, targetSeq: result.targetSeq, slug: result.slug, via: input.authority, draft: false, targetId: "", newId: null, replacedBy: null, code: "", message: "" }
+}

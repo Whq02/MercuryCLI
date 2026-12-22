@@ -1,0 +1,151 @@
+function concourse(short: string): bool {
+  return short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
+}
+
+function degraded(reason: string, short: string | null) uses files, shell, screen, network, clock, random, secrets {
+  daemonLogStamp.say(`[daemon] \u{25b2} DAEMON DEGRADED \u{2014} ${reason}`)
+  if (short == null || !concourse(short)) {
+    return
+  }
+  const rec = concourseStore.readSessionWorkers().get(short)
+  if (rec != null && !concourseRecord.isNewbornRecord(rec)) {
+    return
+  }
+  try {
+    settle.settleConcourseWorker(short)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: its session record was not settled after the degrade, so it reads working until the next daemon boot: ${e.words}`)
+  }
+}
+
+function idle(short: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!concourse(short)) {
+    return
+  }
+  try {
+    if (park.completeRequestedPark(short) || park.retireRequestedPark(short)) {
+      daemonLogStamp.say(`[daemon] ${short} finished its turn and parked (a park was requested while it worked)`)
+    }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e.words}`)
+  } catch (e: shell.NotStarted | FileError | JsonError) {
+    daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e}`)
+  }
+  try {
+    seatEdges.onSeatIdle(short)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: what was parked for its turn's end was not applied: ${e.words}`)
+  } catch (e: shell.NotStarted | FileError | JsonError) {
+    daemonLogStamp.say(`[daemon] ${short}: what was parked for its turn's end was not applied: ${e}`)
+  }
+}
+
+function applied(short: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  if (!concourse(short)) {
+    return
+  }
+  try {
+    seatEdges.onSeatApplied(short, params)
+  } catch (e: seatModel.NotYet) {
+    daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e.asked} is unavailable`)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e.words}`)
+  }
+}
+
+function makeDaemonRoster(dir: string, maxInflight: int) {
+  roster.configure({
+    dir, maxInflight,
+    onDegraded: (reason, short) => {
+      try {
+        degraded(reason, short)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short ?? "a worker"}: its session record was not settled after the degrade, so it reads working until the next daemon boot: ${e}`)
+      }
+    },
+    onIdle: short => {
+      idle(short)
+    },
+    onRow: (short, row) => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        seatRows.onSeatRow(short, row)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: a row was not taken: ${e}`)
+      }
+    },
+    onFactsMoved: short => {
+      if (concourse(short)) {
+        seatFacts.requestSessionFacts(short, false)
+      }
+    },
+    onApplied: (short, params) => {
+      try {
+        applied(short, params)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e}`)
+      }
+    },
+    onChildRelaunched: (short, pid) => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        seatRows.onSeatSpawned(short)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short} (pid ${pid}): its seat was not reset after the relaunch: ${e}`)
+      }
+    },
+    onChildReady: short => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        concourseDispatch.resumeWaiting(short)
+        seatFacts.publishSeatFacts(short)
+        seatFacts.requestSessionFacts(short, true)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its facts were not published: ${e}`)
+      }
+    },
+    onChildCrashed: short => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        seatFacts.publishSeatFacts(short)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its facts were not published: ${e}`)
+      }
+    },
+    onAsk: (short, params, requestId) => {
+      try {
+        return permissionAsks.holdWorkerAsk(short, params, requestId)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its permission ask was not held: ${e}`)
+        return permissionAsks.denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+      }
+    },
+    onScheduleEdit: (short, params) => {
+      if (!concourse(short)) {
+        return seatFacts.jsonOf("{\"outcome\":\"refused\",\"detail\":\"unknown-session: no live worker record owns this session\"}")
+      }
+      try {
+        return seatFacts.answerSeatScheduleEdit(short, params)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its schedule edit was not applied: ${e}`)
+        fail wireErrors.RpcError { code: wireErrors.RPC_INTERNAL_ERROR, message: `${e}`, data: null }
+      }
+    },
+    onCloudSeatAsk: (short, params, requestId) => {
+      try {
+        return permissionAsks.holdCloudSeatAsk(short, params, requestId)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its cloud crewmate ask was not held: ${e}`)
+        return permissionAsks.cloudSeatAnswer("no-screen", seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL)
+      }
+    }
+  })
+}

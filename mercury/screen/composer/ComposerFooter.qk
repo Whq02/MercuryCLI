@@ -1,0 +1,16 @@
+const NARROW_COLUMNS = 80
+
+function ComposerFooter(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string[] {
+  const leftSide = ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)
+  if (facts.compact) {
+    return leftSide
+  }
+  const standing = facts.mission
+  const indicator = standing == null ? "" : MercuryMissionIndicator.MercuryMissionIndicator(standing, facts.now)
+  if (columns < NARROW_COLUMNS) {
+    return standing == null ? leftSide : [...leftSide, indicator]
+  }
+  const room = max(0, columns - wrap.width(indicator) - 2)
+  const first = wrap.clip(leftSide.length > 0 ? leftSide[0] : "", room, "\u{2026}")
+  return [first + compositor.spaces(max(0, columns - wrap.width(first) - wrap.width(indicator))) + indicator, ...leftSide.slice(1).map(row => wrap.clip(row, room, "\u{2026}"))]
+}

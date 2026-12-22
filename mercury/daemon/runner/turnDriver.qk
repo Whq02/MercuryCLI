@@ -1,0 +1,401 @@
+const IDLE_NAP = 10
+const REST_NAP = 1000
+const SETTLE_WINDOW_MS = 1000
+
+door function awaitWords(): int {
+  if (commandQueue.queuedOperatorLines().length != 0) return 0
+  return runnerPorts.restTicket()
+}
+
+door function wordsArrived() {
+  runnerPorts.rouse()
+}
+
+function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null uses files, clock, shell, screen, random {
+  const live = runnerPorts.state()
+  if (live.awaitingClaim || live.settling || live.wire && (live.inputClosed || !runnerRows.isArmed())) return null
+  if (runnerRows.noticesAwaitOperator() && !live.inputClosed) {
+    return null
+  }
+  const listed = commandQueue.getCommandQueue().filter(cmd => cmd.value.kind == "notice" && cmd.agentId == null && cmd.origin != "outside-report")
+  const hosted = listed.filter(cmd => commandQueue.isHostNotice(cmd))
+  if (hosted.length > 0) {
+    keepHostNotices(hosted, now)
+  }
+  const pending = listed.filter(cmd => !commandQueue.isHostNotice(cmd))
+  const waking = pending.some(cmd => commandQueue.wakes(cmd))
+  const boardDue = !live.inputClosed && boardStore.leadWakeDue()
+  if (!waking && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardDue) {
+    settleAt = 0
+    return null
+  }
+  if (settleAt == 0) settleAt = now + SETTLE_WINDOW_MS
+  if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0 || shellTaskState.owed(""))) return null
+  settleAt = 0
+  let notices = boardDue ? boardSeam.leadWakeFree() : []
+  let parts = attachmentDrain.wakingNotices(notices, now)
+  for (const note of pending) {
+    const value = note.value
+    if (value.kind == "notice") notices.push(value)
+    parts = parts.concat(attachmentDrain.wakingParts(note, now))
+  }
+  commandQueue.remove(pending, now)
+  for (const note of crew.noted().map(entry => entry.notice).concat(shellTaskState.drain(""))) {
+    notices.push(note)
+    parts = parts.concat(attachmentDrain.wakingParts({ value: note, sentAt: now }, now))
+  }
+  if (parts.length == 0) return null
+  queueRows()
+  return { id: "", kind: "notification", notices, parts, priority: "", at: now }
+}
+
+function keepHostNotices(notices: commandQueue.QueuedCommand[], now: int) uses files, shell, screen, clock, random {
+  commandQueue.remove(notices, now)
+  const record = runnerPorts.state().record
+  if (record != "") {
+    let parts: dialog.Part[] = []
+    for (const note of notices) {
+      parts = parts.concat(attachmentDrain.wakingParts(note, now))
+    }
+    let out: string[] = [`{"kind":"notices","at":${now},"parts":[`]
+    transcriptsWriter.parts(parts, out)
+    out.push("]}")
+    transcriptsWriter.keep(record, out.join(""))
+  }
+  queueRows()
+}
+
+function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let watch: hostNotices.NoticeWatch = { sessionId: "", nextLook: 0 }
+  const status = driveLoop(p, watch)
+  hostNotices.stopHostNotices()
+  return status
+}
+
+function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let settleAt = 0
+  while (true) {
+    const signalled = ownSignals.signalled()
+    const host = runnerPorts.state()
+    if (signalled != 0 || host.wire && host.inputClosed && host.exitCode == 0) {
+      idleRefresh.cancel()
+      structuredIO.flush(p)
+      return signalled
+    }
+    if (host.settling) {
+      pace.beat(IDLE_NAP, "the host is settling")
+      continue
+    }
+    crewmateLifecycle.accountChanged()
+    if (!runnerPorts.state().awaitingClaim && runnerMethods.takeReload()) {
+      extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
+    }
+    const next = nextUp()
+    let consumed: string[] = []
+    if (next != null && next.kind == "input" && next.input.mode == "prompt" && !next.input.text.trim().startsWith("/")) {
+      consumed = commandQueue.takeQueueOperations().map(transcriptsWriter.queueNote)
+    } else {
+      queueRows()
+    }
+    if (next == null) {
+      const live = runnerPorts.state()
+      if (live.exitCode >= 0) {
+        idleRefresh.cancel()
+        pace.beat(50, "the runner's exit flushes its output")
+        structuredIO.flush(p)
+        return live.exitCode
+      }
+      const now = clock.now()
+      if (!live.awaitingClaim && live.sessionId != "") {
+        hostNotices.watchHostNotices(watch, live.sessionId, now)
+      }
+      const batch = kickHeldNotices(now, settleAt)
+      if (batch != null) {
+        runnerRows.agentsWaiting(0, crew.working() == 0, clock.now())
+        runTurn(batch)
+        structuredIO.flush(p)
+        continue
+      }
+      const agents = crew.working()
+      if (agents > 0 && budgetGuard.overdue(clock.awake()) != null) interruptArm.haltHostedCrew()
+      runnerRows.agentsWaiting(agents, agents == 0, clock.now())
+      if (idleRefresh.due(now)) idleRefresh.idle(now, agents > 0 || settleAt != 0)
+      nudgeWhenIdle.nudgeWhenIdle()
+      watchBuildBehind.beat(clock.now())
+      if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
+        idleRefresh.cancel()
+        structuredIO.flush(p)
+        return live.wire && !runnerRows.completed() ? 1 : 0
+      }
+      const ticket = awaitWords()
+      const resting = agents == 0 && settleAt == 0 && shellTaskState.owned("").length == 0 && crew.pendingNotes().length == 0
+      if (ticket != 0) {
+        ownSignals.restsNow(resting)
+        clock.wait(ticket, resting ? REST_NAP : IDLE_NAP)
+        ownSignals.restsNow(false)
+      }
+      continue
+    }
+    runnerRows.agentsWaiting(0, false, clock.now())
+    settleAt = 0
+    const schema = next.kind == "input" && next.input.mode == "prompt" ? next.schema ?? runnerPorts.state().schema : null
+    if (schema != null) {
+      structuredOutputCall.beginTurn(schema)
+      structuredOutput.registerStructuredOutputGuard(processState.getSessionId(), structuredOutputCall.inForm(runnerPorts.state().selector))
+    }
+    runTurn(next, consumed)
+    if (schema != null) {
+      structuredOutput.releaseStructuredOutputGuard(processState.getSessionId())
+      structuredOutputCall.beginTurn(null)
+    }
+    structuredIO.flush(p)
+  }
+  return 0
+}
+
+function queueRows() uses files, shell, screen, clock, random {
+  const pending = commandQueue.takeQueueOperations()
+  if (pending.length == 0) return
+  const record = runnerPorts.state().record
+  if (record == "") return
+  transcriptsWriter.keep(record, pending.map(transcriptsWriter.queueNote).join("\n"))
+}
+
+function nextUp(): runnerPorts.Queued | null uses clock {
+  const words = commandQueue.queuedOperatorLines()
+  const waiting = runnerPorts.state().queue
+  if (words.length > 0 && (waiting.length == 0 || (words[0].sentAt ?? 0) <= waiting[0].at)) {
+    const line = commandQueue.dequeueOperatorLine(clock.now())
+    if (line != null) {
+      let item = inputDoor.queuedWords(line)
+      if (line.value.mode == "prompt" && line.schema == null && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
+        let ids: string[] = item.id == "" ? [] : [item.id]
+        let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.input.text })]
+        for (let i = 1; i < words.length; i += 1) {
+          const after = words[i]
+          if (after.value.mode != "prompt" || after.schema != null || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
+          const taken = commandQueue.dequeueOperatorLine(clock.now())
+          if (taken == null) break
+          const joined = inputDoor.queuedWords(taken)
+          if (joined.id != "") ids.push(joined.id)
+          item.input = operatorInput.joined(item.input, joined.input)
+          if (item.parts.length == 1 && joined.parts.length == 1) {
+            inputs.push(entryCodec.value({ id: joined.id, text: joined.input.text }))
+            item.parts = [{ kind: "text", id: "", text: item.input.text, fields: entryCodec.value({ queuedInputs: entryCodec.list(inputs) }) }]
+          } else {
+            item.parts = item.parts.concat(joined.parts)
+          }
+        }
+        item.ids = ids
+      }
+      return item
+    }
+  }
+  return runnerPorts.dequeue()
+}
+
+type Ahead = { answer: processSlashCommand.Answer, chatting: chat.Chatting }
+
+function joinSession(live: runnerPorts.Live) uses files, shell, screen, network, clock, random, secrets {
+  const joining = `${live.record}\n${live.selector}`
+  if (live.joinedFor != joining) {
+    runnerPorts.joinedSession(joining)
+    const briefWarning = useChatSession.joined(live.record, live.selector)
+    runnerRows.countsFromHere()
+    if (briefWarning != "") {
+      runnerRows.noticed("warning", briefWarning, "", clock.now())
+    }
+  }
+}
+
+function commandAhead(item: runnerPorts.Queued): Ahead | null uses files, shell, screen, network, clock, random, secrets, memory {
+  const live = runnerPorts.state()
+  const target = live.target
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || live.awaitingClaim || target == null || item.kind != "input" || item.input.mode != "prompt" || item.literal == true) {
+    return null
+  }
+  const line = operatorInput.line(item.input)
+  if (!line.startsWith("/") || commands.lineSendsModelRequest(line)) {
+    return null
+  }
+  const opened = conversationRecovery.open(live.record, modelCommand.setting(target, live.selector, live.allowed))
+  if (opened == null) {
+    return null
+  }
+  let kept: transcriptsWriter.Kept = opened
+  kept.effort = modelEffort.requestEffort(target, live.effort)
+  crew.attach(live.record)
+  joinSession(live)
+  let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
+  chat.listen()
+  processSlashCommand.takeRefusal()
+  const answer = submitLine.commanded(chatting, line)
+  chat.listened()
+  if (answer != "raw") {
+    processSlashCommand.takeRefusal()
+    runnerModel.applyHeld()
+    commandQueue.holdQueuedWordsForTurnEnd(false)
+  }
+  return { answer, chatting }
+}
+
+function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shell, screen, network, clock, random, secrets, memory {
+  const ahead = commandAhead(item)
+  if (ahead != null && ahead.answer != "raw") {
+    return
+  }
+  const turnId = oauthLifecycle.uuid(random.bytes(16))
+  runnerPorts.flying(turnId)
+  if (item.kind == "input" && item.input.mode == "prompt") {
+    while (idleRefresh.preparing() && !runnerPorts.interrupted() && !runnerPorts.state().inputClosed && ownSignals.signalled() == 0) clock.sleep(IDLE_NAP)
+  }
+  idleRefresh.cancel()
+  wireProcess.settingsTaken()
+  localWarm.cancelInFlight("a real turn takes the server")
+  sessionTitleMint.turnBegins()
+  memorySwitchTurn.declareMemorySwitchMove()
+  const live = runnerPorts.state()
+  factsCapabilities.noteStatedContextWindow(live.selector)
+  const target = live.target
+  if (!live.awaitingClaim && target != null && live.sessionRowFor != live.sessionId) {
+    runnerPorts.sessionRowSent(live.sessionId)
+    sessionRow(live)
+  }
+  tellMcpNotices.tellSkippedProjectMcpServers(live.wire)
+  tellMcpNotices.tellFailedMcpServers(live.wire)
+  const input = item.kind == "input" ? item.input : null
+  const line = input == null ? "" : operatorInput.line(input)
+  const ids = item.kind == "input" ? item.ids : null
+  const literal = item.kind == "input" && item.literal == true
+  runnerRows.began(turnId, live.selector, ids != null && ids.length > 0 ? ids : [input?.mode == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
+  if (!live.wire) {
+    for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record), ...cutTail.untoldCutTailLines(live.record)]) {
+      warnAtBoot.warn(line)
+    }
+  }
+  for (const poster of crew.messagers()) {
+    const agent = crew.agentNamed(crew.addressed(poster))
+    if (agent == null) {
+      continue
+    }
+    runnerRows.taskNote(agent.id, agent.toolUseId, prompts.crewmateSentMessage(agent.description), clock.now())
+  }
+  if (live.awaitingClaim || target == null) {
+    runnerRows.settled("failed", project.outcomeError(live.awaitingClaim ? "no session is claimed on this runner" : "no model is set on this runner", "load"), clock.now(), crew.working())
+    runnerPorts.landed()
+    return
+  }
+  let opened = conversationRecovery.open(live.record, modelCommand.setting(target, live.selector, live.allowed))
+  if (opened == null) {
+    runnerRows.settled("failed", project.outcomeError("the session's record could not be opened", "load"), clock.now(), crew.working())
+    runnerPorts.landed()
+    return
+  }
+  let kept: transcriptsWriter.Kept = opened
+  kept.effort = modelEffort.requestEffort(target, live.effort)
+  shellTaskState.live("turn")
+  crew.attach(live.record)
+  if (live.resumeOf != "" && crew.firstTurnOf(live.record)) {
+    resumeHydration.hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
+    restartCarry.restoreCrew(live, new Map(), clock.now())
+  }
+  joinSession(live)
+  const first = item.parts.at(0)
+  const directTool = !literal && input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
+  let asked: dialog.Part[] = directTool ? [] : item.parts
+  if (ahead != null) {
+    kept = ahead.chatting.kept
+    if (ahead.chatting.prompted.length > 0) {
+      asked = processSlashCommand.promptParts(ahead.chatting.prompted, [])
+    }
+  } else if (item.kind == "summarize" || (input?.mode == "prompt" && line.startsWith("/"))) {
+    let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
+    chat.listen()
+    processSlashCommand.takeRefusal()
+    const answer = item.kind == "summarize" ? compactCommand.call(item.instructions, chatting, item.fromMessageId) : submitLine.commanded(chatting, line)
+    const said = wrap.plain(chat.listened().join("\n")).trim()
+    const refusal = processSlashCommand.takeRefusal()
+    if (answer != "raw") {
+      runnerRows.commanded(item.kind == "summarize" ? "/compact" : line.split(" ")[0], refusal != "" ? "" : said, clock.now())
+      if (refusal != "") {
+        runnerRows.settled("refused", project.outcomeError(refusal, "command"), clock.now(), crew.working())
+      } else {
+        runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now(), crew.working())
+      }
+      runnerPorts.landed()
+      runnerModel.applyHeld()
+      commandQueue.holdQueuedWordsForTurnEnd(false)
+      return
+    }
+    kept = chatting.kept
+    if (chatting.prompted.length > 0) {
+      asked = processSlashCommand.promptParts(chatting.prompted, [])
+    }
+  }
+  const snapshot = input?.mode == "prompt" ? fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId) : ""
+  if (input != null) {
+    lineage.asked(line, clock.now())
+  }
+  const id = input?.mode == "prompt" ? item.id : input?.mode == "bash" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
+  if (directTool) {
+    chat.listen()
+  }
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id, item.kind == "input" ? item.at : null, snapshot, consumed)
+  const operatorResult = directTool ? wrap.plain(chat.listened().join("\n")).trim() : ""
+  if (operatorResult != "") {
+    runnerRows.commanded("/tool", operatorResult, clock.now())
+  }
+  const status = ran == null ? 70 : ran.status
+  const limit = budgetGuard.reachedLimit()
+  const cut = runnerPorts.cutError()
+  const refused = runnerPorts.promptRefusal()
+  const completed = status == 0 && limit == null && cut == null && !runnerPorts.interrupted()
+  idleRefresh.cancel(true)
+  idleRefresh.settled(turnId, completed)
+  if (refused != null) {
+    runnerRows.settled("refused", project.outcomeError(refused, "hook"), clock.now(), crew.working())
+  } else if (limit != null) {
+    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status, limit.detail ?? []), clock.now(), crew.working())
+  } else if (cut != null) {
+    runnerRows.settled("failed", cut, clock.now(), crew.working())
+  } else if (status == 130 || runnerPorts.interrupted()) {
+    runnerRows.settled("interrupted", project.outcomeError("Interrupted", "interrupt"), clock.now(), crew.working())
+  } else if (status == 0 || input?.mode == "bash" && ran != null) {
+    runnerRows.settled("completed", null, clock.now(), crew.working())
+  } else if (directTool && ran != null) {
+    runnerRows.settled("failed", project.outcomeError(operatorResult == "" ? "the tool command failed" : operatorResult, "command"), clock.now(), crew.working())
+  } else {
+    runnerRows.settled("failed", runnerPorts.terminalError() ?? project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
+  }
+  tellMcpNotices.tellFailedMcpServers(live.wire)
+  runnerPorts.landed()
+  runnerModel.applyHeld()
+  commandQueue.holdQueuedWordsForTurnEnd(false)
+  sessionTitleMint.turnEnded(completed)
+}
+
+function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, random {
+  mcpClient.awaitLaunch()
+  const roster = tools.selection(live.selector, "")
+  const offered = roster.tools.map(t => t.name)
+  const withheld = roster.withheld
+  let toolsWithheld: json.Value[] = []
+  for (const entry of withheld) {
+    toolsWithheld.push({ kind: "map", map: { tool: { kind: "string", string: entry.tool }, rule: { kind: "string", string: ruleReason.ruleSpelling(entry.rule.ruleValue) }, source: { kind: "string", string: prompts.ruleSourceWords(entry.rule.source) } } })
+  }
+  const cwd = processState.getOriginalCwd()
+  const commandNames = flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? [] : commands.headlessCommands(cwd).map(command => command.name)
+  const skillNames = loadSkillsDir.slashCommandToolSkills(cwd).map(skill => skill.name)
+  let mcpServers: json.Value[] = []
+  for (const conn of mcpClient.connections()) {
+    mcpServers.push({ kind: "map", map: { name: { kind: "string", string: conn.name }, status: { kind: "string", string: conn.type } } })
+  }
+  let extensions: json.Value[] = []
+  for (const ext of extensionBoot.ensureExtensionsLoaded().active) {
+    extensions.push({ kind: "map", map: { name: { kind: "string", string: wirecore.text(ext.manifest, "name") }, path: { kind: "string", string: ext.root }, id: { kind: "string", string: ext.entry.id } } })
+  }
+  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: artifactIdentity.runningBuildTree() ?? "", resumeOf: live.resumeOf, cwd, model: live.selector, mode: live.mode, tools: offered, mcpServers, commands: commandNames, skills: skillNames, extensions, toolsWithheld }, clock.now())
+  for (const entry of withheld) {
+    runnerRows.noticed("warning", ruleReason.withheldByRuleWords(entry.tool, entry.rule), vocabulary.TOOL_WITHHELD_CODE, clock.now())
+  }
+}

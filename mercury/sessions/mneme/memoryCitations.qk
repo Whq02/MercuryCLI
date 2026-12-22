@@ -1,0 +1,24 @@
+const SYNTHESIS = regex.compile("\\[(seq \\d+|pending \\d+)\\]", "")
+const POINTER = regex.compile("\\b(?:seq:\\d+|ledger:\\d+|doc:(?:archive/)?[a-z0-9-]+|pending:\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z)(?![\\w:/-])", "")
+
+function synthesisCitations(answer: string): string[] {
+  let out: string[] = []
+  for (const m of regex.all(SYNTHESIS, answer)) {
+    const id = regex.group(m, answer, 1) ?? ""
+    if (!out.includes(id)) {
+      out.push(id)
+    }
+  }
+  return out
+}
+
+function pointerCitations(answer: string): string[] {
+  let ids = synthesisCitations(answer).filter(id => id.startsWith("seq ")).map(id => id.split(" ").join(":"))
+  for (const m of regex.all(POINTER, answer)) {
+    const id = answer.slice(m.start, m.end)
+    if (!ids.includes(id)) {
+      ids.push(id)
+    }
+  }
+  return ids
+}

@@ -1,0 +1,78 @@
+let setupGeneration = 0
+
+door function generation(): int {
+  return setupGeneration
+}
+
+door function offAsked() {
+  setupGeneration += 1
+}
+
+function turnOn(asked: int): string uses files, shell, network, clock, random, screen {
+  const prepared = transcribe.prepareLocalTranscriber() catch (e: transcribe.TranscribeError) {
+    return `/voice on: ${e.message}`
+  }
+  match (capture.resolveCapture()) {
+    { state: "ok" } => {
+      nativeLoader.prepare() catch (e: nativeLoader.NativeRefusal) { return `/voice on: ${e.note}` }
+    },
+    _ => {}
+  }
+  const got = prepared.downloaded
+  const downloaded = got == null ? "" : `downloaded ${got.file} (${whisperModels.mbWords(got.bytes)}, sha256 verified) \u{2014} one-time speech model download\n`
+  if (asked != generation()) {
+    return `${downloaded}voice input remains OFF \u{2014} /voice off was requested during setup`
+  }
+  const already = voiceSession.voiceInputEnabled()
+  voiceSession.setVoiceInputEnabled(true)
+  transcriberEngine.warm(prepared.local)
+  if (already) {
+    return `${downloaded}voice input already on\n${voiceSession.describeVoiceStatus()}`
+  }
+  return `${downloaded}voice input ON \u{2014} ${voiceSession.HOLD_WORDS}; the words land in the composer. ${voiceSession.NO_REPEAT_WORDS}\n${voiceSession.describeVoiceEngine()}`
+}
+
+function pickModel(name: string): string uses files, shell, network, clock, random, screen {
+  const pinned = (flagRegistry.flagEnv("MERCURY_WHISPER_MODEL") ?? "").trim()
+  const current = whisperModels.resolveWhisperModelPin()
+  const inUse = current.kind == "catalogue" ? current.row.name : ""
+  if (name == "") {
+    return whisperModels.listed(inUse)
+  }
+  const row = whisperModels.whisperModelByName(name)
+  if (row == null) {
+    return `/voice model takes ${whisperModels.WHISPER_MODELS.map(r => r.name).join(itemGap.GAP)}`
+  }
+  globalConfig.saveGlobalConfig("voiceModel", { kind: "string", string: row.name })
+  if (pinned != "") {
+    return `speech model ${row.name} saved \u{2014} MERCURY_WHISPER_MODEL=${pinned} wins while it is set`
+  }
+  if (!voiceSession.voiceInputEnabled()) {
+    return `speech model ${row.name} \u{2014} /voice on fetches it`
+  }
+  return turnOn(generation())
+}
+
+function said(rawArg: string): string uses files, shell, network, clock, random, screen {
+  const arg = rawArg.trim().toLowerCase()
+  if (arg == "" || arg == "capture") {
+    return voiceSession.toggleVoiceCapture().text
+  }
+  if (arg == "off") {
+    offAsked()
+    const already = !voiceSession.voiceInputEnabled()
+    voiceSession.setVoiceInputEnabled(false)
+    return already ? `voice input already off\n${voiceSession.describeVoiceStatus()}` : "voice input OFF \u{2014} space is a space again"
+  }
+  if (arg == "on") {
+    return turnOn(generation())
+  }
+  if (arg == "model" || arg.startsWith("model ")) {
+    return pickModel(arg.slice(5).trim())
+  }
+  return `/voice takes on, off, capture or model (got "${rawArg.trim()}"); bare /voice starts or stops a capture while voice input is on`
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, clock, random, screen {
+  return processSlashCommand.closed("voice", args, said(args), "user", false, chatting)
+}

@@ -1,0 +1,16 @@
+const EXPIRY_BUFFER_MS = 300000
+
+function shouldUseClaudeAIAuth(scopes: string[]): bool {
+  return scopes.includes(oauth.INFERENCE_SCOPE)
+}
+
+function parseScopes(scopeString: string | null): string[] {
+  if (scopeString == null) {
+    return []
+  }
+  return scopeString.split(" ").filter(scope => scope != "")
+}
+
+function isOAuthTokenExpired(expiresAt: int, now: int): bool {
+  return expiresAt > 0 && now + EXPIRY_BUFFER_MS >= expiresAt
+}

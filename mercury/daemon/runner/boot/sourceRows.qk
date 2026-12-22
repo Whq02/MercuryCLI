@@ -1,0 +1,58 @@
+const STREAM_ACTIVITY_RELAY_GAP_MS = 1000
+
+type Clock = { model: string, attempt: int, cold: bool, tokens: int, lastEvent: clock.Mark, lastChunk: clock.Mark, lastRelay: clock.Mark | null, bytes: int, received: int, checkedAt: clock.Mark | null, quietSince: clock.Mark | null, answered: bool, first: bool }
+
+function start(model: string, attempt: int): Clock uses clock {
+  const now = clock.mark()
+  return { model, attempt, cold: false, tokens: 0, lastEvent: now, lastChunk: now, lastRelay: null, bytes: 0, received: 0, checkedAt: null, quietSince: null, answered: false, first: true }
+}
+
+function later(a: clock.Mark, b: clock.Mark): clock.Mark {
+  return a > b ? a : b
+}
+
+function observe(mut state: Clock, s: driver.Stream, events: int) uses clock {
+  const now = clock.mark()
+  const date = clock.now()
+  const live = s.liveness
+  if (state.first && s.fault == null && (s.done || (live == null ? driver.answering(s) : s.heard || s.firstByteAt != null))) {
+    state.first = false
+    runnerRows.waited(date)
+    hostAskLiveness.promised(0)
+  }
+  const askedAt = s.askedAt
+  const checkedAt = state.checkedAt
+  if (live != null && state.first && !s.done && (checkedAt == null || askedAt != null && askedAt > checkedAt && s.retryAt == null)) {
+    state.checkedAt = askedAt ?? s.sentAt
+    runnerRows.loading(state.model, state.attempt, date - (now - s.sentAt), live.promiseMs, askedAt == null ? 0 : date - (now - askedAt), state.cold, state.tokens, date)
+    hostAskLiveness.promised(max(0, live.capMs - (now - s.sentAt)))
+  }
+  const chunk = s.events > state.received || s.tally.bytes > state.bytes
+  if (chunk) {
+    const lastRelay = state.lastRelay
+    state.received = s.events
+    state.bytes = s.tally.bytes
+    if (now - state.lastEvent >= STREAM_ACTIVITY_RELAY_GAP_MS && (lastRelay == null || now - lastRelay >= STREAM_ACTIVITY_RELAY_GAP_MS)) {
+      runnerRows.heartbeat(date)
+      state.lastRelay = now
+    }
+  }
+  if (events > 0 || s.done || chunk) {
+    if (events > 0) state.lastEvent = now
+    if (events > 0 || chunk) state.lastChunk = now
+    if (state.quietSince != null) runnerRows.waited(date)
+    state.quietSince = null
+    state.answered = false
+  }
+  if (s.done || !s.head || state.first && live != null || s.idleMs <= 0) return
+  const watch = s.silence
+  const fenceAt = watch?.fenceAt
+  const since = watch != null ? watch.since : later(state.lastChunk, later(s.tally.headersAt, s.tally.lastByteAt))
+  const answered = watch != null && watch.extended || live != null && askedAt != null && askedAt >= since && s.retryAt == null
+  const askAt = fenceAt != null && fenceAt > since ? fenceAt - since : s.idleMs
+  if ((now - since >= streamIdleBudget.streamIdleWarningMsOf(askAt) || answered) && (state.quietSince != since || state.answered != answered)) {
+    state.quietSince = since
+    state.answered = answered
+    runnerRows.silence(state.model, date - (now - since), now - since, answered, askAt, date)
+  }
+}

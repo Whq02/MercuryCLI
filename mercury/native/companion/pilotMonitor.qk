@@ -1,0 +1,45 @@
+type Monitor = { callback: int, counter: int, generation: int, observer: int, workspace: int, app: int }
+
+door function mac(): Monitor uses shell fails system.Missing {
+  const token = windowMac.pool()
+  const event = system.event()
+  const name = windowNative.bytes("QuicksilverScreenObserver")
+  const cls = system.call(windowMac.objc("objc_allocateClassPair"), "ppp>p", [windowMac.cls("NSObject"), name, 0])
+  system.release(name)
+  const action = windowMac.sel("invalidatePane:")
+  if (cls != 0) {
+    const types = windowNative.bytes("v@:@")
+    system.call(windowMac.objc("class_addMethod"), "pppp>b", [cls, action, event.callback, types])
+    system.release(types)
+    system.call(windowMac.objc("objc_registerClassPair"), "p>v", [cls])
+  }
+  const observer = windowMac.get(windowMac.cls("QuicksilverScreenObserver"), "new")
+  const workspace = windowMac.get(windowMac.get(windowMac.cls("NSWorkspace"), "sharedWorkspace"), "notificationCenter")
+  const app = windowMac.get(windowMac.cls("NSNotificationCenter"), "defaultCenter")
+  const generation = system.word(event.counter, 8)
+  if (system.call(windowMac.cg("CGDisplayRegisterReconfigurationCallback"), "pp>i", [event.callback, 0]) != 0) {
+    windowMac.act(observer, "release")
+    windowMac.drain(token)
+    fail system.Missing { name: "CGDisplayRegisterReconfigurationCallback" }
+  }
+  for (const key of ["NSWorkspaceWillSleepNotification", "NSWorkspaceDidWakeNotification", "NSWorkspaceScreensDidSleepNotification", "NSWorkspaceScreensDidWakeNotification", "NSApplicationDidChangeScreenParametersNotification"]) {
+    const center = key.startsWith("NSWorkspace") ? workspace : app
+    const notification = system.word(windowNative.symbol(windowMac.KIT, key), 8)
+    system.call(windowMac.send(), "pppppp>v", [center, windowMac.sel("addObserver:selector:name:object:"), observer, action, notification, 0])
+  }
+  windowMac.drain(token)
+  return { callback: event.callback, counter: event.counter, generation, observer, workspace, app }
+}
+
+door function changed(monitor: Monitor): bool uses shell {
+  return system.word(monitor.counter, 8) != monitor.generation
+}
+
+door function end(monitor: Monitor) uses shell fails system.Missing {
+  const token = windowMac.pool()
+  system.call(windowMac.cg("CGDisplayRemoveReconfigurationCallback"), "pp>i", [monitor.callback, 0])
+  windowMac.set(monitor.workspace, "removeObserver:", monitor.observer)
+  windowMac.set(monitor.app, "removeObserver:", monitor.observer)
+  windowMac.act(monitor.observer, "release")
+  windowMac.drain(token)
+}

@@ -1,0 +1,385 @@
+const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
+const WEEK = "ThuFriSatSunMonTueWed"
+const NAMES = ",Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,"
+const CEILING = 2147483648
+const SHOWN = 200
+const DAY = 86400000
+
+function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
+  if (httpwire.successful(code)) {
+    return null
+  }
+  let kind = "protocol"
+  let meaning = prompts.UNHANDLED_STATUS
+  switch (code) {
+    case 401:
+    case 403:
+      kind = "auth"
+      meaning = prompts.SIGN_IN_REFUSED
+    case 402:
+      kind = "auth"
+      meaning = prompts.NEEDS_PAYMENT
+    case 408:
+      kind = "overloaded"
+      meaning = prompts.REQUEST_TIMED_OUT
+    case 413:
+      kind = "context_length"
+      meaning = prompts.TOO_LARGE
+    case 429:
+      kind = "rate_limit"
+      meaning = prompts.TOO_MANY
+    default:
+      if (code >= 500 && code <= 599) {
+        kind = "overloaded"
+        meaning = prompts.OVERLOADED
+      } else if (code >= 400 && code <= 499) {
+        kind = "bad_request"
+        meaning = prompts.REJECTED
+      }
+  }
+  return { kind: kind, message: prompts.httpAnswer(code, meaning), retryMs: delay(retryAfter, nowMs), status: code }
+}
+
+function said(body: string): string {
+  const value = wirecore.parse(body)
+  const error = wirecore.at(value, "error")
+  const message = error != null && error.kind == "string" ? error.string : wirecore.text(error, "message") + wirecore.text(value, "detail")
+  let shown: string[] = []
+  for (let i = 0; i < message.length && shown.length < SHOWN; i += 1) {
+    const c = message.charCodeAt(i)
+    if (c >= 32 && c != 127) {
+      shown.push(message[i])
+    }
+  }
+  const text = shown.join("").trim()
+  return text == "" ? "" : text.endsWith(".") ? text : `${text}.`
+}
+
+function sdkMessage(status: int, body: string): string {
+  const parsed = json.parse(body) catch {
+    return body == "" ? `${status} status code (no body)` : `${status} ${body}`
+  }
+  if (parsed == null) {
+    return body == "" ? `${status} status code (no body)` : `${status} ${body}`
+  }
+  const own = wirecore.at(parsed, "message")
+  if (own != null && own.kind == "string" && own.string != "") {
+    return `${status} ${own.string}`
+  }
+  if (own != null && own.kind != "string" && !(own.kind == "bool" && !own.bool) && !(own.kind == "int" && own.int == 0)) {
+    return `${status} ${json.stringify(own)}`
+  }
+  return `${status} ${json.stringify(parsed)}`
+}
+
+function transport(reason: string): dialog.Fault {
+  if (reason == "cut_off") {
+    return { kind: "cut_off", message: prompts.CUT_OFF, retryMs: -1 }
+  }
+  let shown: string[] = []
+  for (let i = 0; i < reason.length && shown.length < SHOWN; i += 1) {
+    const c = reason.charCodeAt(i)
+    if (c >= 32 && c <= 126) {
+      shown.push(reason[i])
+    }
+  }
+  return { kind: "transport", message: prompts.connectionFailed(shown.join("")), retryMs: -1, reason: shown.join("") }
+}
+
+function delay(value: string, nowMs: int): int {
+  const seconds = digits(value, 0, value.length)
+  if (seconds >= 0) {
+    return seconds * 1000
+  }
+  const at = moment(value, nowMs)
+  if (at == null) {
+    return -1
+  }
+  return at > nowMs ? at - nowMs : 0
+}
+
+function moment(value: string, nowMs: int): int | null {
+  const comma = value.indexOf(",")
+  if (comma == 3) {
+    if (value.length != 29 || value[4] != " " || value[7] != " " || value[11] != " " || value[16] != " " || value.slice(25, 29) != " GMT") {
+      return null
+    }
+    return stamp(value.slice(0, 3), digits(value, 5, 7), monthAt(value, 8), digits(value, 12, 16), timeAt(value, 17))
+  }
+  if (comma < 0) {
+    if (value.length != 24 || value[3] != " " || value[7] != " " || value[10] != " " || value[19] != " ") {
+      return null
+    }
+    return stamp(value.slice(0, 3), digits(value, value[8] == " " ? 9 : 8, 10), monthAt(value, 4), digits(value, 20, 24), timeAt(value, 11))
+  }
+  const name = value.slice(0, comma)
+  if (NAMES.indexOf(`,${name},`) < 0 || value.length != comma + 24 || value[comma + 1] != " " || value[comma + 4] != "-" || value[comma + 8] != "-" || value[comma + 11] != " " || value.slice(comma + 20, comma + 24) != " GMT") {
+    return null
+  }
+  const twoDigit = digits(value, comma + 9, comma + 11)
+  if (twoDigit < 0) {
+    return null
+  }
+  const day = digits(value, comma + 2, comma + 4)
+  const month = monthAt(value, comma + 5)
+  const time = timeAt(value, comma + 12)
+  const current = yearOf((nowMs >= 0 ? nowMs : nowMs - DAY + 1) / DAY)
+  let year = current - current % 100 + twoDigit + 100
+  while (civil(year - 50, month, day) * DAY + time * 1000 > nowMs) {
+    year = year - 100
+  }
+  return stamp(name.slice(0, 3), day, month, year, time)
+}
+
+function stamp(name: string, day: int, month: int, year: int, time: int): int | null {
+  if (month < 1 || year < 0 || day < 1 || day > last(month, year) || time < 0) {
+    return null
+  }
+  const days = civil(year, month, day)
+  if (WEEK.indexOf(name) != (days % 7 + 7) % 7 * 3) {
+    return null
+  }
+  return days * DAY + time * 1000
+}
+
+function monthAt(value: string, at: int): int {
+  const named = MONTHS.indexOf(value.slice(at, at + 3))
+  return named % 3 == 0 ? named / 3 + 1 : -1
+}
+
+function timeAt(value: string, at: int): int {
+  const hour = digits(value, at, at + 2)
+  const minute = digits(value, at + 3, at + 5)
+  const second = digits(value, at + 6, at + 8)
+  if (value[at + 2] != ":" || value[at + 5] != ":" || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
+    return -1
+  }
+  return (hour * 60 + minute) * 60 + second
+}
+
+function digits(text: string, from: int, to: int): int {
+  if (from >= to) {
+    return -1
+  }
+  let n = 0
+  for (let i = from; i < to; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    if (n < CEILING) {
+      n = n * 10 + c - 48
+    }
+  }
+  return n < CEILING ? n : CEILING
+}
+
+function last(month: int, year: int): int {
+  if (month == 2) {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28
+  }
+  return month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31
+}
+
+function civil(year: int, month: int, day: int): int {
+  const y = month <= 2 ? year - 1 : year
+  const era = (y >= 0 ? y : y - 399) / 400
+  const shifted = y - era * 400
+  const date = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+  return era * 146097 + shifted * 365 + shifted / 4 - shifted / 100 + date - 719468
+}
+
+function yearOf(days: int): int {
+  const shifted = days + 719468
+  const era = (shifted >= 0 ? shifted : shifted - 146096) / 146097
+  const cycle = shifted - era * 146097
+  const years = (cycle - cycle / 1460 + cycle / 36524 - cycle / 146096) / 365
+  const day = cycle - (365 * years + years / 4 - years / 100)
+  return era * 400 + years + ((5 * day + 2) / 153 >= 10 ? 1 : 0)
+}
+
+function unbraced(text: string): string {
+  return text.split("{").join("").split("}").join("").trim()
+}
+
+function clause(raw: json.Value): string {
+  if (raw != null && raw.kind == "string") {
+    return unbraced(raw.string)
+  }
+  if (raw == null || raw.kind != "list") {
+    return ""
+  }
+  let parts: string[] = []
+  for (const item of raw.list) {
+    if (item != null && item.kind == "string") {
+      if (item.string.trim() != "") {
+        parts.push(item.string)
+      }
+      continue
+    }
+    if (item == null || item.kind != "map") {
+      continue
+    }
+    const where = wirecore.at(item, "loc")
+    let loc = where != null && where.kind == "string" ? where.string : ""
+    if (where != null && where.kind == "list") {
+      loc = where.list.map(each => each != null && each.kind == "string" ? each.string : json.stringify(each)).join(".")
+    }
+    const msg = wirecore.text(item, "msg") != "" ? wirecore.text(item, "msg") : wirecore.text(item, "message")
+    if (msg.trim() != "") {
+      parts.push(loc != "" ? `${loc}: ${msg}` : msg)
+    }
+  }
+  return unbraced(parts.join("; "))
+}
+
+function plainResponseDetail(text: string): string {
+  let units = 0
+  let at = 0
+  while (at < text.length && units < 300) {
+    const b = text.charCodeAt(at)
+    const size = b < 0xc0 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4
+    if (size == 4 && units == 299) {
+      return `${text.slice(0, at)}\u{fffd}\u{2026}`
+    }
+    at += size
+    units += size == 4 ? 2 : 1
+  }
+  return at < text.length ? `${text.slice(0, at)}\u{2026}` : text
+}
+
+function openaiErrorBody(body: string): json.Value {
+  try {
+    return json.parse(body)
+  } catch (e: json.BadJson) {
+    const text = body.trim()
+    if (text == "" || text.startsWith("<")) {
+      return null
+    }
+    let value: Map<string, json.Value> = new Map()
+    value.set("detail", plainResponseDetail(text))
+    return value
+  }
+}
+
+function openai(fault: dialog.Fault, body: string): dialog.Fault {
+  const o = openaiErrorBody(body)
+  const stated = wirecore.at(o, "error")
+  let err: json.Value = null
+  if (stated != null && stated.kind == "map") {
+    err = stated
+  }
+  const code = wirecore.text(err, "code")
+  const errType = wirecore.text(err, "type")
+  const status = fault.status ?? 0
+  const detail = wirecore.at(o, "detail")
+  let primary = wirecore.text(err, "message")
+  if (primary == "") {
+    primary = detail != null && detail.kind == "string" ? detail.string : clause(detail)
+  }
+  if (primary == "") {
+    primary = wirecore.text(o, "message")
+  }
+  if (primary == "" && stated != null && stated.kind == "string") {
+    primary = stated.string
+  }
+  if (primary == "") {
+    primary = `HTTP ${status}`
+  }
+  let extra: string[] = []
+  if (status >= 400 && status < 500 && status != 429) {
+    for (const candidate of [wirecore.at(err, "detail"), wirecore.at(err, "details"), detail, wirecore.at(o, "message")]) {
+      const text = clause(candidate)
+      if (text != "" && text != primary && !primary.includes(text) && !extra.includes(text)) {
+        extra.push(text)
+      }
+    }
+    const param = clause(wirecore.at(err, "param") ?? wirecore.at(o, "param"))
+    if (param != "" && !primary.includes(param) && !extra.some(part => part.includes(param))) {
+      extra.push(`param ${param}`)
+    }
+  }
+  const wireMessage = extra.length > 0 ? `${primary} \u{2014} ${extra.join("; ")}` : primary
+  const kind = wirecore.text(o, "error_type") != "" ? wirecore.text(o, "error_type") : wirecore.text(err, "error_type") != "" ? wirecore.text(err, "error_type") : wirecore.text(wirecore.at(err, "metadata"), "error_type")
+  const named = code != "" ? code : errType
+  return { ...fault, kind: status == 402 ? "billing" : fault.kind, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
+}
+
+function openrouterWait(fault: dialog.Fault, body: string): dialog.Fault | null {
+  if (fault.status != 402 || fault.retryMs < 0) return null
+  const error = wirecore.at(wirecore.parse(body), "error")
+  const source = wirecore.text(wirecore.at(error, "metadata"), "limit_source")
+  if (source != "openrouter_in_flight_budget") return null
+  return { ...fault, kind: "rate_limit", code: source, retryable: true, said: wirecore.text(error, "message") }
+}
+
+function openrouterReset(fault: dialog.Fault, nowMs: int): dialog.Fault {
+  if (fault.status != 429 || fault.retryMs >= 0) return fault
+  const wait = retryAfter.rateLimitResetDelayMs(retryAfter.headerValue(fault.headers, "x-ratelimit-reset"), nowMs)
+  return wait == null ? fault : { ...fault, retryMs: wait }
+}
+
+const SINGULARITY_WAIT = regex.compile("retry after ([0-9]+) seconds?([. ]|$)", "i")
+
+function singularity(fault: dialog.Fault, body: string): dialog.Fault uses clock {
+  const mapped = compat(fault, body, "")
+  if (mapped.status != 429 || mapped.retryMs >= 0 || mapped.code != "api-rate_limit_exceeded" || mapped.kind != "rate_limit") {
+    return mapped
+  }
+  const words = mapped.said ?? ""
+  const match = regex.find(SINGULARITY_WAIT, words, 0)
+  if (match == null) {
+    return mapped
+  }
+  const seconds = regex.group(match, words, 1) ?? ""
+  return { ...mapped, retryMs: delay(seconds, clock.now()) }
+}
+
+function retryInfoMs(error: json.Value, nowMs: int): int {
+  const info = wirecore.list(error, "details").find(item => wirecore.text(item, "@type").endsWith("google.rpc.RetryInfo"))
+  return retryAfter.rateLimitResetDelayMs(wirecore.text(info, "retryDelay"), nowMs) ?? -1
+}
+
+function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault uses clock {
+  const parsed = wirecore.parse(body)
+  const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null || wirecore.text(item, "object") == "error") : parsed
+  const workers = numbered == "workers-ai"
+  const gateway = numbered == "ai-gateway"
+  const first = workers || gateway ? wirecore.list(envelope, "errors").find(item => item != null && item.kind == "map") : null
+  const error = wirecore.at(envelope, "error") ?? first ?? (wirecore.text(envelope, "object") == "error" || (gateway && wirecore.at(envelope, "code") != null) ? envelope : null)
+  const status = fault.status ?? 0
+  const message = error != null && error.kind == "map" && wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : error != null && error.kind == "string" && error.string.trim() != "" ? error.string : wirecore.text(envelope, "message") != "" ? wirecore.text(envelope, "message") : `HTTP ${status}`
+  const word = vendorWord(error)
+  const category = wirecore.text(error, "type").toLowerCase()
+  const authentication = status == 429 && (category == "authentication_error" || word == "authentication_rate_limited")
+  const stated = wirecore.at(error, "code") ?? wirecore.at(envelope, "code")
+  const number = stated == null ? null : stated.kind == "int" ? stated.int : stated.kind == "string" ? parseInt(stated.string.trim()) : null
+  const allocation = workers && ((status == 429 && number == 3036) || (status == 403 && number == 5035))
+  const billing = allocation || status == 402 || BILLING.includes(word.toLowerCase()) || BILLING.includes(category)
+  const code = (numbered != "" && !workers) || allocation ? (number != null && number > 0 ? `${numbered}-${number}` : `http-${status}`) : word != "" ? `api-${word}` : `http-${status}`
+  const retryable = !authentication && !billing && (status == 429 || status == 408 || status == 409 || status >= 500)
+  const mapped: dialog.Fault = { retryable, kind: authentication ? "auth" : billing ? "billing" : fault.kind, message: fault.message, retryMs: authentication || billing ? -1 : fault.retryMs >= 0 ? fault.retryMs : retryInfoMs(error, clock.now()), status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
+  return numbered == "zai" ? zaiClient.mapZaiHttpFailure(mapped, number, clock.now()) : mapped
+}
+
+const BILLING = ["insufficient_quota", "exceeded_current_quota_error", "billing_hard_limit_reached", "billing_error", "payment_required", "insufficient_credit", "insufficient_credits", "insufficient_balance", "insufficient_funds"]
+
+function vendorWord(error: json.Value): string {
+  if (error == null || error.kind != "map") {
+    return ""
+  }
+  for (const detail of wirecore.list(error, "details")) {
+    const reason = wirecore.text(detail, "reason")
+    if (reason != "") {
+      return reason
+    }
+  }
+  for (const key of ["code", "status", "type"]) {
+    const found = wirecore.at(error, key)
+    if (found == null || found.kind != "string" || found.string == "") {
+      continue
+    }
+    return found.string
+  }
+  return ""
+}

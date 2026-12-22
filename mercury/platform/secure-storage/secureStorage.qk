@@ -1,0 +1,106 @@
+const API_KEY = "anthropic"
+const BROWSER_SECRET = "browser-secret-"
+const HELD_PREFIXES = ["claude-subscription", "mcp-oauth"]
+const EXTENSION_SECRETS = "extensionsecrets"
+
+type Place = { service: string, field: string }
+
+function keychainPlace(name: string): Place | null uses files, shell {
+  if (!authPortable.keychainReachable()) {
+    return null
+  }
+  if (name == API_KEY) {
+    return { service: macOsKeychainHelpers.getMacOsKeychainStorageServiceName(""), field: "" }
+  }
+  if (name.startsWith(BROWSER_SECRET)) {
+    return { service: macOsKeychainHelpers.getMacOsKeychainStorageServiceName(`-browser-secret-${name.slice(BROWSER_SECRET.length).toUpperCase()}`), field: "" }
+  }
+  if (name == EXTENSION_SECRETS || HELD_PREFIXES.some(prefix => name.startsWith(prefix))) {
+    return { service: "", field: name }
+  }
+  return null
+}
+
+function keychainHeld(name: string): string | null uses files, shell, secrets {
+  const place = keychainPlace(name)
+  if (place == null) {
+    return null
+  }
+  if (place.field != "") {
+    return macOsKeychainStorage.read()?.get(place.field) ?? null
+  }
+  const value = macOsKeychainStorage.readKeychainServiceSync(place.service)
+  if (value != null) {
+    storedKeys.guarded(name, value)
+  }
+  return value
+}
+
+door function get(name: string): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  return keychainHeld(name) ?? secrets.get(name)
+}
+
+door function set(name: string, value: string) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  const place = keychainPlace(name)
+  if (place == null) {
+    secrets.set(name, value)
+    return
+  }
+  secrets.guard(name, value)
+  if (place.field == "") {
+    macOsKeychainStorage.deleteKeychainService(place.service)
+    if (macOsKeychainStorage.writeKeychainService(place.service, value)) {
+      secrets.remove(name)
+      return
+    }
+    secrets.set(name, value)
+    return
+  }
+  const previouslyHeld = macOsKeychainStorage.read()
+  let next: Map<string, string> = new Map()
+  if (previouslyHeld != null) {
+    for (const [key, held] of previouslyHeld) {
+      next.set(key, held)
+    }
+  }
+  next.set(place.field, value)
+  if (macOsKeychainStorage.update(next)) {
+    secrets.remove(name)
+    return
+  }
+  if (previouslyHeld == null) {
+    secrets.set(name, value)
+    return
+  }
+  for (const [key, held] of next) {
+    secrets.set(key, held)
+  }
+  macOsKeychainStorage.delete()
+}
+
+door function remove(name: string) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  const place = keychainPlace(name)
+  if (place != null && place.field == "") {
+    macOsKeychainStorage.deleteKeychainService(place.service)
+  } else if (place != null) {
+    const current = macOsKeychainStorage.read()
+    if (current != null && current.has(place.field)) {
+      let kept: Map<string, string> = new Map()
+      for (const [key, held] of current) {
+        if (key != place.field) {
+          kept.set(key, held)
+        }
+      }
+      if (kept.size == 0) {
+        macOsKeychainStorage.delete()
+      } else {
+        macOsKeychainStorage.update(kept)
+      }
+    }
+  }
+  secrets.remove(name)
+}
+
+door function marked(name: string): bool uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  return keychainHeld(name) != null || secrets.marked(name)
+}

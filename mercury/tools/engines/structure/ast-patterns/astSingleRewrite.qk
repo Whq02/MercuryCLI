@@ -1,0 +1,63 @@
+const ROUNDS = 3
+
+type Settled = { edits: structureTransform.Edit[], after: string, broken: string, introduced: grammarFacility.ParseErrorRegion | null }
+
+type Judged = { settled: Settled, tree: treesitter.Tree }
+
+function judged(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, place: astLayout.Place, edits: structureTransform.Edit[], errors: grammarFacility.ParseErrorRegion[] | null, whole: bool): Judged uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const after = structureTransform.applyEdits(place.before, edits)
+  const parsed = grammarFacility.parsePolyglot(engine, lang, after, errors != null, whole || place.bound ? [] : ["ERROR"])
+  let settled: Settled = { edits, after, broken: parsed.parseErrors.at(0) ?? "", introduced: null }
+  if (errors != null && settled.broken != "" && parsed.errorRegions.length > 0) {
+    settled.introduced = astRewriteParts.introducedParseError(place.before, after, edits, errors, parsed.errorRegions)
+    settled.broken = ""
+  }
+  if (sound(settled) && place.bound) {
+    const had = astLayout.strayLines(place.tree)
+    const stray = astLayout.strayLines(parsed.tree)
+    if (stray.length > had.length) settled.broken = stray.find(row => !had.includes(row)) ?? stray[0]
+  }
+  return { settled, tree: parsed.tree }
+}
+
+function sound(settled: Settled): bool {
+  return settled.broken == "" && settled.introduced == null
+}
+
+function editsOf(drafts: astLayout.Draft[]): structureTransform.Edit[] {
+  return astLayout.rowsOf(drafts).map(row => row.edit)
+}
+
+function kept(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, place: astLayout.Place, jobs: astLayout.Job[], errors: grammarFacility.ParseErrorRegion[] | null, flat: bool, whole: bool): Judged uses files, shell, network, clock fails grammarFacility.Unavailable {
+  let wrapped = jobs
+  let best: Judged | null = null
+  for (let round = 0; round < ROUNDS; round += 1) {
+    const drafts = wrapped.map(job => astLayout.draft(place, job, flat))
+    const rows = astLayout.rowsOf(drafts)
+    const open = drafts.some(draft => draft.open)
+    const made = judged(engine, lang, place, rows.map(row => row.edit), errors, whole || open)
+    const good = sound(made.settled)
+    if (best == null || good) best = made
+    if (!open || !good && round > 0) return best
+    let torn = false
+    for (let i = drafts.length - 1; i >= 0; i -= 1) {
+      const inner = (value: astLayout.Value): bool => value.offset < 0 && drafts.some((draft, k) => k > i && draft.start == value.at && draft.end == value.at + value.length && wrapped[k].wraps.includes(-1))
+      const all = good ? astLayout.tornIn(made.tree, rows, drafts, i, place.bound && !jobs[i].rewrite.includes("\n")) : drafts[i].values.filter(value => value.open).map(value => value.token)
+      const found = all.filter(token => !drafts[i].values.some(value => value.token == token && inner(value)))
+      torn = torn || found.length > 0
+      wrapped[i].wraps = wrapped[i].wraps.concat(found)
+    }
+    if (!torn) return best
+  }
+  return best ?? judged(engine, lang, place, [], errors, whole)
+}
+
+function settle(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, place: astLayout.Place, jobs: astLayout.Job[], errors: grammarFacility.ParseErrorRegion[] | null): Settled uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const lined = jobs.some(job => place.before.slice(job.m.startIndex, job.m.endIndex).includes("\n"))
+  const flatly = lined ? jobs.map(job => astLayout.draft(place, job, true)) : []
+  const other = lined && astLayout.clash(flatly) == null && structureTransform.applyEdits(place.before, editsOf(flatly)) != structureTransform.applyEdits(place.before, editsOf(jobs.map(job => astLayout.draft(place, job, false))))
+  const laid = kept(engine, lang, place, jobs, errors, false, other)
+  if (!other) return laid.settled
+  const flat = kept(engine, lang, place, jobs, errors, true, true)
+  return sound(flat.settled) && !(sound(laid.settled) && astLayout.sameCode(laid.tree, flat.tree)) ? flat.settled : laid.settled
+}

@@ -1,0 +1,384 @@
+type InstallOutcome = { state: "installed" | "refused", stage: string, reason: string, remedy: string, version: string, versionDir: string, changed: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, path: installPath.PathEntryOutcome | null, signature: string, unsignedOverride: bool, receiptPath: string | null }
+
+const INSTALL_OPTIONS: commandLine.Option[] = [
+  { flags: "--allow-unsigned", words: "Also accept a payload without a signature. An incorrect signature still refuses" },
+  { flags: "--dry-run", words: "Show what the installation does, and change nothing" },
+  { flags: "--uninstall", words: "Remove the command. The installed versions, your settings and your sessions stay" },
+  { flags: "--force", words: "Replace a `mercury` command from a different installer. The folder of the new command goes first on your PATH" },
+  { flags: "--json", words: "Print JSON" },
+  { flags: "--packs <from>", words: "Put the packs of a release folder or address in their place", hidden: true },
+  { flags: "--pack <key>", words: "Put one pack in its place", hidden: true },
+  { flags: "--deploy-source", words: "Use a local source build", hidden: true },
+  { flags: "--collect-packs <folder>", words: "Write the archives of every pack, for every system, into a release folder", hidden: true },
+  { flags: "--release-archives <folder>", words: "Write the six release archives and their checksums into a release folder", hidden: true },
+  { flags: "--refresh-nix-release-pins <folder>", words: "Replace the Nix data with the data of a release", hidden: true },
+  { flags: "--release-base <url>", words: "The address of the release", hidden: true },
+  { flags: "--pins-out <path>", words: "The file for the Nix data", hidden: true },
+]
+
+function installPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} install [options]`, words: "Install the release archive that holds this program, for your user only. A source build is refused", arguments: [], options: INSTALL_OPTIONS, commands: [] }
+}
+
+function refusedInstall(stage: string, reason: string, remedy: string): InstallOutcome {
+  return { state: "refused", stage, reason, remedy, version: "", versionDir: "", changed: false, pruned: [], left: [], shim: null, path: null, signature: "", unsignedOverride: false, receiptPath: null }
+}
+
+function describePathOutcome(path: installPath.PathEntryOutcome, isWindows: bool, repeat: bool): string uses files, shell {
+  const targets = path.targets.map(t => installPath.describePathTarget(t)).join(" and ")
+  const openNew = isWindows ? "open a new terminal" : `open a new terminal, or run: ${path.line}`
+  const names = path.targets.length > 1 ? "name" : "names"
+  switch (path.state) {
+    case "on-path":
+      return `PATH: ${path.dir} is already on your PATH`
+    case "reachable":
+      return `PATH: unchanged \u{2014} a \`${product.binaryName()}\` command already runs from ${path.resolved}`
+    case "present": {
+      const lists = isWindows ? "your user PATH lists it" : `${targets} ${names} it`
+      if (repeat) {
+        return `PATH: ${path.dir} is already on your PATH \u{2014} ${lists}`
+      }
+      return isWindows ? `PATH: your user PATH already lists ${path.dir} \u{2014} ${openNew}` : `PATH: ${targets} already ${names} ${path.dir} \u{2014} ${openNew}`
+    }
+    case "would-write":
+      return isWindows ? `PATH: would add ${path.dir} to your user PATH` : `PATH: would add ${path.dir} in ${targets}`
+    case "written":
+      return isWindows ? `PATH: added ${path.dir} to your user PATH \u{2014} ${openNew}` : `PATH: added ${path.dir} in ${targets} \u{2014} ${openNew}`
+    default:
+      return `note: ${path.dir} is not on your PATH \u{2014} ${path.reason}; add it yourself: ${path.line}`
+  }
+}
+
+function performInstall(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
+  const startedAt = dates.format(clock.now()) ?? ""
+  let outcome = attemptInstall(roots, command, progress, force, allowUnsigned)
+  let receipt: Map<string, json.Value> = { schema: 1, txn: `${shell.self()}-${startedAt}`, startedAt, finishedAt: dates.format(clock.now()) ?? "", outcome: outcome.state, operation: "install", allowUnsigned, stage: outcome.stage }
+  if (outcome.state == "installed") {
+    receipt.set("signature", outcome.signature)
+    receipt.set("unsignedOverride", outcome.unsignedOverride)
+    receipt.set("version", outcome.version)
+    receipt.set("activated", true)
+  } else {
+    receipt.set("reason", outcome.reason)
+    receipt.set("retryable", false)
+  }
+  outcome.receiptPath = updateService.writeReceipt(roots, "install", receipt)
+  return outcome
+}
+
+function attemptInstall(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
+  const roots0 = roots
+  const provenance = update.resolveInstallProvenance(roots0)
+  const program = shell.program()
+  if (provenance.kind == "development") {
+    return refusedInstall("", `this is a build tree at ${provenance.activeRoot}, not a release archive`, `run \`${product.binaryName()} install\` from a release binary (./build ready writes them as mercury-<target>)`)
+  }
+  const verdict = artifactVerify.verifyPayload(paths.dirname(filesPath.style(), program), paths.basename(filesPath.style(), program))
+  if (verdict.state != "signed" && !(verdict.state == "unsigned" && allowUnsigned)) {
+    return refusedInstall("verify", `signature verdict ${verdict.state}: ${artifactVerify.describeSignatureVerdict(verdict)}`, updateService.SIGNATURE_REMEDY)
+  }
+  const lock = installLayout.acquireUpdateLock(roots)
+  if (lock.state == "failed") {
+    return refusedInstall("lock", lock.note, `${lock.remedy}, then rerun the installer`)
+  }
+  if (lock.state == "held") {
+    return refusedInstall("lock", "another install/update is already running", `wait for it to finish, then rerun \`${product.binaryName()} install\``)
+  }
+  blobStore.sweepCut(roots)
+  const outcome = installTransaction(roots, command, progress, force, program, verdict)
+  installLayout.releaseUpdateLock(lock.lock)
+  return outcome
+}
+
+function commandConflict(roots: installLayout.LayoutRoots, command: string, path: string): InstallOutcome {
+  const reason = `another ${command} command is at ${path}`
+  if (command != "mercury") {
+    return refusedInstall("command", reason, `move it aside or run \`${command} install --force\` from the release archive`)
+  }
+  const force = roots.isWindows ? "PowerShell: $old = $env:MERCURY_INSTALL_ARGS; try { $env:MERCURY_INSTALL_ARGS = '--force'; irm https://mercury-cli.ai/install.ps1 | iex } finally { $env:MERCURY_INSTALL_ARGS = $old }\n  cmd: powershell.exe -NoProfile -Command \"$env:MERCURY_INSTALL_ARGS='--force'; irm https://mercury-cli.ai/install.ps1 | iex\" && set \"PATH=%LOCALAPPDATA%\\Quicksilver\\bin;%PATH%\"" : "curl -fsSL https://mercury-cli.ai/install | env MERCURY_INSTALL_ARGS=--force sh"
+  return refusedInstall("command", reason, `For Mercury 1.1, run \`${command} update\`. When you first start 1.1.11, it looks for 2.0 in the background. If it finds 2.0, it asks whether to move when you start it again. To move now, run \`${command} update\` again from your terminal.\n  To install 2.0 directly and replace a command at ${roots.shimPath}, run:\n  ${force}\n  Then open a new terminal.`)
+}
+
+function installTransaction(roots: installLayout.LayoutRoots, command: string, progress: updateService.Progress, force: bool, program: string, verdict: artifactVerify.SignatureVerdict): InstallOutcome uses files, shell, clock, random, screen {
+  const version = product.MERCURY_VERSION
+  const signing = verdict.state == "signed" ? verdict.signing : null
+  const signature = verdict.state
+  const digest = verdict.state == "signed" ? verdict.sha256 : files.digest(program) catch {
+    return refusedInstall("staging", `${program} could not be read`, `rerun \`${product.binaryName()} install\``)
+  }
+  if (!force) {
+    if (installLayout.shimStatus(roots) == "foreign") {
+      return commandConflict(roots, command, roots.shimPath)
+    }
+    const found = installPath.commandOnPath(roots)
+    if (found.state == "other") {
+      return commandConflict(roots, command, found.resolved)
+    }
+  }
+  const stagedShim = installLayout.stageShim(roots) catch (e: files.NotFound | files.Denied) {
+    return refusedInstall("command", `${roots.shimPath} could not be written`, `make sure you can write to ${roots.binDir}, then rerun the installer`)
+  }
+  const changed = !installLayout.versionDirIntact(roots, version) || installLayout.digestAt(installLayout.commandPathOf(roots, version)) != digest
+  if (changed) {
+    progress("staging", version)
+  }
+  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, signing, force, progress, null, stagedShim)
+  if (installed.state == "failed") {
+    const cmd = `${product.binaryName()} install`
+    if (installed.stage == "staged-smoke") {
+      return refusedInstall("", `staged smoke failed: ${installed.note}`, `re-extract the archive and rerun \`${cmd}\``)
+    }
+    if (installed.stage == "pointer") {
+      return refusedInstall("pointer", `pointer selection failed: ${installed.note}`, installed.held != "" ? installLayout.pointerHeldRemedy(cmd) : `the active installation is unchanged; rerun \`${cmd}\``)
+    }
+    if (installed.stage == "staging") {
+      return refusedInstall("staging", `staging into the versions directory failed: ${installed.note}`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${cmd}\``)
+    }
+    if (installed.stage == "post-switch-smoke") {
+      return refusedInstall("", `post-activation smoke failed: ${installed.note}`, "the previous pointer was restored")
+    }
+    return refusedInstall(installed.stage, installed.note, installed.restored ? "the previous pointer was restored" : `rerun \`${cmd}\``)
+  }
+  installLayout.recordCommand(roots, command) catch (e: files.NotFound | files.Denied) {
+    return refusedInstall("command", `${e.path} could not be written`, `rerun \`${product.binaryName()} install\``)
+  }
+  const shim: installLayout.ShimOutcome = { state: stagedShim == "" ? "unchanged" : "written", path: roots.shimPath, note: "" }
+  const pruned = installLayout.pruneSupersededVersions(roots, program)
+  const path = installPath.ensureBinDirOnPath(roots, force)
+  progress("complete", changed ? version : `${version} (already present \u{2014} no bytes changed)`)
+  return { state: "installed", stage: "complete", reason: "", remedy: "", version, versionDir: installLayout.versionDir(roots, version), changed, pruned: pruned.removed, left: pruned.left, shim, path, signature, unsignedOverride: signature != "signed", receiptPath: null }
+}
+
+function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, screen {
+  const status = installLayout.shimStatus(roots)
+  if (status == "foreign") {
+    screen.error(`${roots.shimPath} is not a launcher this installer wrote, so it was left as found`)
+    return 1
+  }
+  if (roots.isWindows && installLayout.ownsNative(roots)) {
+    const command = installLayout.nativePath(roots)
+    try {
+      files.remove(command)
+    } catch (e: files.NotFound | files.Denied) {
+      screen.error(`${e.path} could not be removed`)
+      return 1
+    }
+    screen.print(`removed: ${command}`)
+  }
+  if (status == "managed") {
+    try {
+      files.remove(roots.shimPath)
+    } catch (e: files.NotFound | files.Denied) {
+      screen.error(`${e.path} could not be removed`)
+      return 1
+    }
+    screen.print(`removed: ${roots.shimPath}`)
+  } else if (nixInstallRoot.root(shell.program()) != null) {
+    screen.error("Nix manages `mercury`. Run `nix profile list`, then `nix profile remove NAME` with the name from the list. For a flake, remove Mercury from your configuration and rebuild.")
+    return 1
+  } else {
+    screen.print(`nothing to remove: no launcher at ${roots.shimPath}`)
+  }
+  screen.print(`the installed versions under ${roots.versionsDir} and your settings and sessions were left as found`)
+  return 0
+}
+
+function packsFolder(destination: string): string uses files {
+  const style = filesPath.style()
+  const vendor = paths.dirname(style, paths.dirname(style, destination))
+  const parent = files.realpath(paths.dirname(style, vendor)) catch {
+    return vendor
+  }
+  return paths.join(style, parent, paths.basename(style, vendor))
+}
+
+function nodeHelpers(): string uses files, shell, clock {
+  documentHost.prepare(pdfText.WORKER, pdfText.PACK) catch (e: documentHost.Failed) {
+    return e.message
+  }
+  const entry = grammarHost.installedEntry()
+  return entry.script == "" ? entry.reason : ""
+}
+
+function packsAction(from: string): int uses files, shell, network, clock, screen, random, memory {
+  const missing = optionalAdapters.missingPacks()
+  let failed = 0
+  if (missing.length > 0) {
+    let bytes = 0
+    for (const plan of missing) {
+      bytes += plan.bytes
+    }
+    screen.error(prompts.packsComing(optionalAdapters.sourceOf(from).kind != "folder", bytes, packsFolder(missing[0].destination)))
+  }
+  for (const plan of missing) {
+    screen.error(prompts.packComing(plan.title, plan.version))
+    const fault = optionalAdapters.layOutFrom(plan, from)
+    if (fault != "") {
+      screen.error(prompts.packFault(fault))
+      failed += 1
+    }
+  }
+  const node = optionalAdapters.optionalAdapterPlan("node")
+  if (node != null && optionalAdapters.installedEntry(node) != null) {
+    const fault = nodeHelpers()
+    if (fault != "") {
+      screen.error(prompts.packComing(node.title, node.version))
+      screen.error(prompts.packFault(fault))
+      failed += 1
+    }
+  }
+  if (failed > 0) {
+    screen.error(prompts.packsLater(failed))
+  }
+  startupProfiler.profileReport()
+  return failed > 0 ? 1 : 0
+}
+
+function collectAction(folder: string, dryRun: bool): int uses files, shell, network, screen, clock, random {
+  const plan = releasePacks.plan() catch (e: optionalAdapters.AdapterInstall) {
+    screen.error(e.message)
+    return 1
+  }
+  if (dryRun) {
+    screen.print(plan)
+    return 0
+  }
+  const written = optionalAdapters.collect(folder) catch (e: optionalAdapters.AdapterInstall) {
+    screen.error(e.message)
+    return 1
+  }
+  if (!releasePacks.writeIndex(paths.join(filesPath.style(), folder, "index.json"), plan)) { return 1 }
+  screen.print(prompts.packsCollected(written, folder))
+  return 0
+}
+
+function besidePacks(): string | null uses files, shell {
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.dirname(style, shell.program()), "packs")
+  return folders.exists(folder) ? folder : null
+}
+
+function installAction(rest: string[]): int uses files, shell, network, clock, random, screen, memory {
+  const parsed = commandLine.parse(INSTALL_OPTIONS, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(installPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], INSTALL_OPTIONS))
+    return 2
+  }
+  if (commandLine.on(parsed.given, "deploySource")) { return sourceDeployment.deploy() }
+  const packs = commandLine.text(parsed.given, "packs")
+  if (packs != null) {
+    return packsAction(packs)
+  }
+  const pack = commandLine.text(parsed.given, "pack")
+  if (pack != null) {
+    optionalAdapters.layOutPack(pack) catch (e: optionalAdapters.AdapterInstall) {
+      screen.error(e.message)
+      return 1
+    }
+    return 0
+  }
+  const release = commandLine.text(parsed.given, "refreshNixReleasePins")
+  if (release != null) {
+    return releasePacks.refresh(release, commandLine.text(parsed.given, "releaseBase") ?? "", commandLine.text(parsed.given, "pinsOut") ?? "nix/release.json")
+  }
+  const archived = commandLine.text(parsed.given, "releaseArchives")
+  if (archived != null) {
+    const keyFile = shell.env("MERCURY_SIGNING_KEY_FILE") ?? ""
+    const pem = keyFile == "" ? "" : files.read(keyFile) catch {
+      screen.error(`MERCURY_SIGNING_KEY_FILE names ${keyFile} \u{2014} it could not be read`)
+      return 1
+    }
+    const key = pem == "" ? null : artifactSigning.signingKeyOfPem(pem)
+    if (keyFile != "" && key == null) {
+      screen.error(`MERCURY_SIGNING_KEY_FILE names ${keyFile} \u{2014} it is not an ed25519 private key in PKCS#8 PEM`)
+      return 1
+    }
+    const sums = releasePacks.archives(archived, paths.join(filesPath.style(), archived, "archives"), key) catch (e: optionalAdapters.AdapterInstall) {
+      screen.error(e.message)
+      return 1
+    }
+    screen.print(sums.join("\n"))
+    return 0
+  }
+  const collected = commandLine.text(parsed.given, "collectPacks")
+  if (collected != null) {
+    return collectAction(collected, commandLine.on(parsed.given, "dryRun"))
+  }
+  const dryRun = commandLine.on(parsed.given, "dryRun")
+  const removing = commandLine.on(parsed.given, "uninstall")
+  if (dryRun && removing) {
+    screen.error(`${product.binaryName()} install: --dry-run and --uninstall are mutually exclusive`)
+    return 2
+  }
+  const asJson = commandLine.on(parsed.given, "json")
+  if (dryRun && asJson) {
+    const out: Map<string, json.Value> = { carries: update.texts(["chats-and-memory-of-1.1", "profiles-of-1.1"]) }
+    return update.emitJson(out, 0)
+  }
+  const installed = installLayout.resolveLayoutRoots()
+  if (removing) {
+    return uninstall(installed)
+  }
+  const command = installLayout.launcherWord(product.binaryName(), files.target())
+  const roots = installLayout.withCommand(installed, command)
+  if (dryRun) {
+    const version = product.MERCURY_VERSION
+    screen.print([
+      `would install version: ${version}`,
+      `would install to:      ${installLayout.versionDir(roots, version)}`,
+      `stable command:        ${roots.shimPath}`,
+      describePathOutcome(installPath.planBinDirOnPath(roots), roots.isWindows, false),
+      "note: no changes made (dry run); configuration and sessions are never touched",
+    ].join("\n"))
+    return 0
+  }
+  const progress = asJson ? update.quietProgress : update.progressToStderr
+  const result = performInstall(roots, command, progress, commandLine.on(parsed.given, "force"), commandLine.on(parsed.given, "allowUnsigned"))
+  if (asJson) {
+    const out: Map<string, json.Value> = { mode: "install", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, version: result.version, versionDir: result.versionDir, changed: result.changed }
+    if (result.receiptPath != null) out.set("receiptPath", result.receiptPath)
+    return update.emitJson(out, result.state == "installed" ? 0 : 1)
+  }
+  if (result.state != "installed") {
+    screen.error(`install refused${result.stage != "" ? ` at ${result.stage}` : ""}: ${result.reason}\n  ${result.remedy}${result.receiptPath != null ? `\n  receipt: ${result.receiptPath}` : ""}`)
+    return 1
+  }
+  let lines = [`installed: ${result.version} \u{2192} ${result.versionDir}${result.changed ? "" : " (already present \u{2014} no bytes changed)"}`, `active version: ${result.version} (pointer: ${roots.versionsDir})`]
+  if (result.pruned.length > 0) {
+    lines.push(`removed older versions: ${result.pruned.join(", ")}`)
+  }
+  if (result.left.length > 0) {
+    lines.push(`older versions not removed whole (a file in them is still in use, or could not be deleted; the next install tries again): ${result.left.join(", ")}`)
+  }
+  lines.push(`signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}`)
+  if (result.receiptPath != null) {
+    lines.push(`receipt: ${result.receiptPath}`)
+  }
+  const shim = result.shim
+  if (shim != null) {
+    lines.push(shim.state == "unchanged" ? `stable command: ${shim.path} (already current)` : `stable command: ${shim.path}`)
+  }
+  const path = result.path
+  if (path != null) {
+    lines.push(describePathOutcome(path, roots.isWindows, !result.changed))
+  }
+  lines.push("your settings and sessions live in your Mercury home; this install changed neither")
+  lines.push(`next: \`${product.binaryName()} update\` keeps this install current (no GitHub sign-in needed)`)
+  screen.print(lines.join("\n"))
+  const packs = besidePacks()
+  if (packs == null) {
+    return 0
+  }
+  shell.run([installLayout.commandPathOf(roots, result.version), "install", "--packs", packs], { inherit: true, env: shell.environ() }) catch (e: shell.NotStarted) {
+    screen.error(`${e.command} could not start (${e.code})`)
+  }
+  return 0
+}

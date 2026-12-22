@@ -1,0 +1,54 @@
+const CLIENT_PRESENCE_BEAT_MS = 10000
+const CLIENT_PRESENCE_STALE_MS = 30000
+
+type ClientPresenceKind = "screen" | "client"
+
+type ClientPresenceVerdict = "attached" | "absent" | "unknown"
+
+type ClientPresenceRow = { pid: int, kind: ClientPresenceKind, seenAt: int }
+
+let rows: Map<int, ClientPresenceRow> = new Map()
+let tableSince = 0
+let everNoted = false
+
+function clientPresenceKindOf(raw: string): ClientPresenceKind | null {
+  if (raw == "screen") {
+    return "screen"
+  }
+  return raw == "client" ? "client" : null
+}
+
+door function tableOpened(now: int) {
+  tableSince = now
+}
+
+door function noteClientPresence(pid: int, kind: ClientPresenceKind, now: int) {
+  if (pid <= 0) {
+    return
+  }
+  rows.set(pid, { pid, kind, seenAt: now })
+  everNoted = true
+}
+
+door function liveClients(now: int): ClientPresenceRow[] uses shell {
+  let live: ClientPresenceRow[] = []
+  for (const row of rows.values()) {
+    if (now - row.seenAt > CLIENT_PRESENCE_STALE_MS || !ownerWatch.isProcessAlive(row.pid)) {
+      rows.delete(row.pid)
+      continue
+    }
+    live.push(row)
+  }
+  return live
+}
+
+door function stillUnknown(now: int): bool {
+  return !everNoted && now - tableSince < CLIENT_PRESENCE_STALE_MS
+}
+
+function clientPresenceVerdict(now: int): ClientPresenceVerdict uses shell {
+  if (liveClients(now).length > 0) {
+    return "attached"
+  }
+  return stillUnknown(now) ? "unknown" : "absent"
+}

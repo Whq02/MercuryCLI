@@ -1,0 +1,25 @@
+type State = { kind: "waiting", ticket: int } | { kind: "landed", outcome: crew.Outcome } | { kind: "handed", reason: string } | { kind: "lost" }
+
+let callers: Map<string, int> = new Map()
+
+door function waiting(agentId: string): int {
+  const ticket = jobs.signal()
+  callers.set(agentId, ticket)
+  return ticket
+}
+
+door function finished(agentId: string) {
+  const ticket = callers.get(agentId)
+  if (ticket == null) {
+    return
+  }
+  callers.delete(agentId)
+  jobs.wake(ticket)
+}
+
+door function interrupted() {
+  for (const ticket of callers.values()) {
+    jobs.wake(ticket)
+  }
+  callers = new Map()
+}

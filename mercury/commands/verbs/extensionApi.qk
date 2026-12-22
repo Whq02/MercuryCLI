@@ -1,0 +1,222 @@
+const EXTENSION_API: subcommands.Sub = {
+  name: "extension-api",
+  args: "",
+  words: "JSON operations for other programs",
+  options: [{ flags: "--json", words: "Read a JSON request from standard input" }],
+  run: extensionApiCli,
+}
+
+const OPS = ["context", "redact", "complete", "host.quote", "host.rent", "host.get", "host.update", "bank.plan", "bank.register"]
+
+function failed(message: string): externalFailed.ExternalFailed {
+  return { message }
+}
+
+function shaped(request: Map<string, json.Value>, keys: string[]) fails externalFailed.ExternalFailed {
+  for (const key of request.keys()) {
+    if (!keys.includes(key)) {
+      fail failed(`Unrecognized key: "${key}"`)
+    }
+  }
+}
+
+function textOf(request: Map<string, json.Value>, key: string, least: int): string fails externalFailed.ExternalFailed {
+  const value = request.get(key) ?? null
+  if (value == null || value.kind != "string" || value.string.length < least) {
+    fail failed(`Invalid input: expected ${key} to be a string${least > 0 ? ` of at least ${least} character` : ""}`)
+  }
+  return value.string
+}
+
+function optionalText(request: Map<string, json.Value>, key: string): string | null fails externalFailed.ExternalFailed {
+  return request.has(key) ? textOf(request, key, 1) : null
+}
+
+function matching(text: string, valid: bool, key: string): string fails externalFailed.ExternalFailed {
+  if (!valid) {
+    fail failed(`Invalid input: ${key} does not match its pattern`)
+  }
+  return text
+}
+
+function walk(r: redactSecrets.Redactor, value: json.Value): json.Value {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    return redactSecrets.redact(r, value.string)
+  }
+  if (value.kind == "list") {
+    return { kind: "list", list: value.list.map(item => walk(r, item)) }
+  }
+  if (value.kind == "map") {
+    let out: Map<string, json.Value> = new Map()
+    for (const [key, item] of value.map) {
+      out.set(redactSecrets.redact(r, key), walk(r, item))
+    }
+    return { kind: "map", map: out }
+  }
+  return value
+}
+
+function contextOf(project: string): json.Value uses files, shell {
+  let tools: json.Value[] = []
+  for (const tool of toolList.all()) {
+    let fn: Map<string, json.Value> = new Map()
+    fn.set("name", tool.name)
+    const hint = tool.searchHint?.text
+    if (hint != null && hint != "") {
+      fn.set("description", hint)
+    }
+    const schema = tool.inputSchema
+    let text = tool.schema
+    if (schema != null) {
+      try {
+        text = schema()
+      } catch (e) {
+      }
+    }
+    fn.set("parameters", wirecore.parse(text))
+    let row: Map<string, json.Value> = new Map()
+    row.set("type", "function")
+    row.set("function", { kind: "map", map: fn })
+    tools.push({ kind: "map", map: row })
+  }
+  let engine: Map<string, json.Value> = new Map()
+  engine.set("revision", recipes.LLAMACPP_ENGINE_SHA)
+  const recipe = recipes.HOST_RECIPES.find(row => row.engine == "llamacpp")
+  engine.set("recipe", recipe == null ? null : recipesFile.asValue(recipe))
+  let out: Map<string, json.Value> = new Map()
+  const dir = sessionStoragePortable.getProjectDir(project)
+  out.set("projectDir", dir == null ? null : dir)
+  out.set("tools", { kind: "list", list: tools })
+  out.set("engine", { kind: "map", map: engine })
+  return { kind: "map", map: out }
+}
+
+function patchOf(raw: json.Value): compute.Patch fails externalFailed.ExternalFailed {
+  if (raw == null || raw.kind != "map") {
+    fail failed("Invalid input: expected patch to be an object")
+  }
+  shaped(raw.map, ["jobState", "step", "error"])
+  let patch: compute.Patch = { jobState: null, step: null, error: null, errorSet: false }
+  const state = raw.map.get("jobState") ?? null
+  if (state != null) {
+    if (state.kind != "string" || !["running", "ready", "paused", "stopped"].includes(state.string)) {
+      fail failed("Invalid option: expected jobState to be one of running, ready, paused, stopped")
+    }
+    patch.jobState = state.string == "running" ? "running" : state.string == "ready" ? "ready" : state.string == "paused" ? "paused" : "stopped"
+  }
+  if (raw.map.has("step")) {
+    patch.step = textOf(raw.map, "step", 0)
+  }
+  if (raw.map.has("error")) {
+    const error = raw.map.get("error") ?? null
+    if (error != null && error.kind != "string") {
+      fail failed("Invalid input: expected error to be a string or null")
+    }
+    patch.errorSet = true
+    patch.error = error != null && error.kind == "string" ? error.string : null
+  }
+  return patch
+}
+
+function extensionApi(input: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails externalFailed.ExternalFailed {
+  if (input == null || input.kind != "map") {
+    fail failed("Invalid input: expected object")
+  }
+  const request = input.map
+  const version = request.get("version") ?? null
+  if (version == null || version.kind != "int" || version.int != 1) {
+    fail failed("Invalid input: expected version 1")
+  }
+  const op = request.get("op") ?? null
+  if (op == null || op.kind != "string" || !OPS.includes(op.string)) {
+    fail failed(`Invalid input: expected op to be one of ${OPS.join(", ")}`)
+  }
+  switch (op.string) {
+    case "context": {
+      shaped(request, ["version", "op", "project"])
+      return contextOf(textOf(request, "project", 1))
+    }
+    case "redact": {
+      shaped(request, ["version", "op", "value"])
+      let out: Map<string, json.Value> = new Map()
+      out.set("value", walk(redactSecrets.createShellResultRedactor(), request.get("value") ?? null))
+      return { kind: "map", map: out }
+    }
+    case "complete": {
+      shaped(request, ["version", "op", "model", "system", "prompt"])
+      return complete.replyJson(complete.completeExternal(textOf(request, "model", 1), textOf(request, "system", 0), textOf(request, "prompt", 1)))
+    }
+    case "bank.plan": {
+      shaped(request, ["version", "op", "recipe", "folder"])
+      return bank.planBank(request.get("recipe") ?? null, optionalText(request, "folder"))
+    }
+    case "bank.register": {
+      shaped(request, ["version", "op", "recipe", "folder"])
+      return bank.registerBank(request.get("recipe") ?? null, textOf(request, "folder", 1))
+    }
+    case "host.quote": {
+      shaped(request, ["version", "op", "vendor", "recipe"])
+      return compute.quoteHost(textOf(request, "vendor", 0), request.get("recipe") ?? null)
+    }
+    case "host.rent": {
+      shaped(request, ["version", "op", "quote", "owner", "confirmed"])
+      const confirmed = request.get("confirmed") ?? null
+      if (confirmed == null || confirmed.kind != "bool" || !confirmed.bool) {
+        fail failed("Invalid input: expected confirmed to be true")
+      }
+      const quote = textOf(request, "quote", 1)
+      return compute.rentHost(matching(quote, compute.validQuote(quote), "quote"), matching(textOf(request, "owner", 1), compute.validOwner(textOf(request, "owner", 1)), "owner"))
+    }
+    case "host.get": {
+      shaped(request, ["version", "op", "id", "owner"])
+      const id = textOf(request, "id", 1)
+      const owner = textOf(request, "owner", 1)
+      return compute.getHost(matching(id, compute.validId(id), "id"), matching(owner, compute.validOwner(owner), "owner"))
+    }
+  }
+  shaped(request, ["version", "op", "id", "owner", "patch", "notice"])
+  const id = textOf(request, "id", 1)
+  const owner = textOf(request, "owner", 1)
+  const patch = patchOf(request.get("patch") ?? null)
+  let noticeId: string | null = null
+  let noticeText: string | null = null
+  const notice = request.get("notice") ?? null
+  if (notice != null) {
+    if (notice.kind != "map") {
+      fail failed("Invalid input: expected notice to be an object")
+    }
+    shaped(notice.map, ["id", "text"])
+    noticeId = textOf(notice.map, "id", 1)
+    noticeText = textOf(notice.map, "text", 1)
+  }
+  return compute.updateHost(matching(id, compute.validId(id), "id"), matching(owner, compute.validOwner(owner), "owner"), patch, noticeId, noticeText)
+}
+
+function answer(ok: bool, key: string, value: json.Value): string uses files, screen {
+  let out: Map<string, json.Value> = new Map()
+  out.set("version", 1)
+  out.set("ok", ok)
+  out.set(key, value)
+  return machineJson.machineJsonText({ kind: "map", map: out })
+}
+
+function extensionApiCli(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  if (!commandLine.on(given, "json")) {
+    screen.print(answer(false, "error", "Use extension-api --json with one JSON request on stdin"))
+    return 1
+  }
+  const text = utf8.unmarked(runPrompt.readStdinWithPeek(-1) ?? "")
+  const input = json.parse(text) catch (e: json.BadJson) {
+    screen.print(answer(false, "error", jsonfault.message(text) ?? `Unexpected token in JSON at position ${e.at}`))
+    return 1
+  }
+  const result = extensionApi(input) catch (e: externalFailed.ExternalFailed) {
+    screen.print(answer(false, "error", e.message))
+    return 1
+  }
+  screen.print(answer(true, "result", result))
+  return 0
+}

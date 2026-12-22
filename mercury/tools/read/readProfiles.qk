@@ -1,0 +1,144 @@
+type Loaded = { profile: profileModel.ProfileReading | null, identity: string }
+
+type Compared = { headings: string[], modelHeadings: string[], rows: string[], modelRows?: string[] }
+
+type Delta = { self: float, key: string, text: string }
+
+function sourceProfile(request: readJson.Request, source: string, additional: bool): Loaded uses files, shell, random, clock, network, screen, secrets fails readJson.QueryFailed {
+  if (readTarget.classifyReadTarget(source) != "file") {
+    return { profile: null, identity: source }
+  }
+  const local = readViewSource.withReadViewSource(request, source, additional)
+  try {
+    const before = readJson.statOf(local)
+    const profile = profileStream.streamProfile(local, source)
+    const after = readJson.statOf(local)
+    if (before.size != after.size || before.modified != after.modified || before.changed != after.changed) {
+      fail readJson.QueryFailed { message: readResultWords.PROFILE_CHANGED_WHILE_READ.today, modelMessage: readResultWords.PROFILE_CHANGED_WHILE_READ.text }
+    }
+    return { profile, identity: hash.sha256Hex(`[${profileModel.quoted(source)},${after.device},${after.inode},${after.size},${after.modified},${after.changed}]`) }
+  } finally {
+    if (target.isRemotePath(source)) bridge.remoteCopyDone(local)
+  }
+}
+
+function totals(p: profileModel.ProfileReading, s: profileModel.Summary): string {
+  const duration = p.duration == null ? "unknown" : `${profileModel.profileNumber(p.duration)} ms`
+  return `duration=${duration} \u{b7} samples=${p.samples} \u{b7} on-CPU=${profileModel.profileNumber(s.cpu)} ${p.unit}`
+}
+
+function comparisonRows(before: profileModel.ProfileReading, after: profileModel.ProfileReading): Compared {
+  let older = before
+  let newer = after
+  const a = profileModel.summarizeProfile(older)
+  const b = profileModel.summarizeProfile(newer)
+  let headings = [`before totals: ${totals(older, a)}`, `after totals: ${totals(newer, b)}`]
+  if (older.format != newer.format || older.unit != newer.unit || (older.unit == "samples" && older.interval != newer.interval)) {
+    return { headings, modelHeadings: headings, rows: [readResultWords.PROFILE_NOT_COMPARABLE.today], modelRows: [readResultWords.PROFILE_NOT_COMPARABLE.text] }
+  }
+  const modelHeadings = headings.concat([readResultWords.PROFILE_DELTA_NOTE.text])
+  headings.push(readResultWords.PROFILE_DELTA_NOTE.today)
+  let keys: string[] = []
+  for (const key of a.hotspots.keys()) {
+    keys.push(key)
+  }
+  for (const key of b.hotspots.keys()) {
+    if (!keys.includes(key)) {
+      keys.push(key)
+    }
+  }
+  let rows: Delta[] = []
+  for (const key of keys) {
+    const old = a.hotspots.get(key)
+    const now = b.hotspots.get(key)
+    const frame = now != null ? now.frame : old?.frame
+    if (frame == null) {
+      continue
+    }
+    const self = (now?.self ?? 0.0) - (old?.self ?? 0.0)
+    const inclusive = (now?.inclusive ?? 0.0) - (old?.inclusive ?? 0.0)
+    const share = (b.cpu != 0.0 ? (now?.self ?? 0.0) / b.cpu * 100.0 : 0.0) - (a.cpu != 0.0 ? (old?.self ?? 0.0) / a.cpu * 100.0 : 0.0)
+    rows.push({ self, key, text: `self delta=${profileModel.profileNumber(self)} ${newer.unit} \u{b7} inclusive delta=${profileModel.profileNumber(inclusive)} ${newer.unit} \u{b7} share delta=${profileModel.profileNumber(share)} pp \u{b7} identity=${profileModel.frameKey(frame)}` })
+  }
+  rows.sort((x, y) => Math.abs(y.self) != Math.abs(x.self) ? (Math.abs(y.self) > Math.abs(x.self) ? 1 : -1) : x.key.localeCompare(y.key))
+  return { headings, modelHeadings, rows: rows.map(row => row.text) }
+}
+
+function rawTarget(source: string): string {
+  return json.stringify({ kind: "string", string: `${source}#read?view=raw` })
+}
+
+function readProfiles(request: readJson.Request, automatic: bool): readJson.ReadQueryResult | null uses files, shell, random, clock, network, screen, secrets fails readJson.QueryFailed {
+  const source = request.target.source
+  if (readTarget.classifyReadTarget(source) != "file") {
+    return { content: "", numLines: 0, readSource: true }
+  }
+  if (automatic && !target.isRemotePath(source)) {
+    let regular = false
+    try {
+      regular = files.stat(filesPath.expandPath(source, request.cwd)).kind == "file"
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    if (!regular) {
+      return null
+    }
+  }
+  const loaded = sourceProfile(request, source, false)
+  const found = loaded.profile
+  if (found == null) {
+    if (automatic) {
+      return null
+    }
+    const content = readResultText.profileUnavailable(source, rawTarget(source))
+    return { content, modelContent: readResultText.profileUnavailable(source, rawTarget(source), true), numLines: 2, readSource: false }
+  }
+  let profile = found
+  const summary = profileModel.summarizeProfile(profile)
+  const duration = profile.duration == null ? "unknown" : `${profileModel.profileNumber(profile.duration)} ms`
+  let headings = [
+    `format: ${profile.format} \u{b7} duration: ${duration} \u{b7} samples: ${profile.samples} \u{b7} weighting: ${profile.weighting}`,
+    readResultText.profileWeighted(profileModel.profileNumber(summary.cpu + summary.idle), profileModel.profileNumber(summary.cpu), profileModel.profileNumber(summary.idle), profile.unit)
+  ]
+  for (const line of profile.quality) {
+    headings.push(`quality: ${line}`)
+  }
+  headings.push(readResultText.profileRawText(rawTarget(source)))
+  let modelHeadings = headings.slice()
+  modelHeadings[1] = readResultText.profileWeighted(profileModel.profileNumber(summary.cpu + summary.idle), profileModel.profileNumber(summary.cpu), profileModel.profileNumber(summary.idle), profile.unit, true)
+  let modelRows: string[] | null = null
+  let rows = profileModel.profileRows(profile, summary)
+  let identity = loaded.identity
+  const compare = request.target.parameters.get("compare")
+  if (compare != null) {
+    const prior = sourceProfile(request, compare, true)
+    identity += prior.identity
+    headings.push(`before: ${compare}`)
+    headings.push(`after: ${source}`)
+    modelHeadings.push(`before: ${compare}`)
+    modelHeadings.push(`after: ${source}`)
+    const earlier = prior.profile
+    if (earlier == null) {
+      rows = [readResultWords.PROFILE_BEFORE_UNRECOGNISED.today]
+      modelRows = [readResultWords.PROFILE_BEFORE_UNRECOGNISED.text]
+    } else {
+      const compared = comparisonRows(earlier, profile)
+      headings = headings.concat(compared.headings)
+      modelHeadings = modelHeadings.concat(compared.modelHeadings)
+      modelRows = compared.modelRows
+      for (const line of earlier.quality) {
+        headings.push(`before quality: ${line}`)
+        modelHeadings.push(`before quality: ${line}`)
+      }
+      rows = compared.rows
+    }
+  }
+  const token = hash.sha256Hex(identity)
+  const given = request.target.parameters.get("source")
+  if (given != null && given != token) {
+    fail readJson.QueryFailed { message: readResultWords.PROFILE_CHANGED_SINCE_PAGE.today, modelMessage: readResultWords.PROFILE_CHANGED_SINCE_PAGE.text }
+  }
+  let paged = request
+  paged.target.parameters.set("source", token)
+  const window = readViewPage.readViewWindow(paged)
+  return readViewPage.readViewPage(paged, "profile", headings, rows.slice(window.offset), rows.length, window, modelHeadings, modelRows?.slice(window.offset))
+}

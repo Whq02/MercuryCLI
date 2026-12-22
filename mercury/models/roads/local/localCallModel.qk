@@ -1,0 +1,487 @@
+const MERCURY_ENGINE_OUTPUT_CEILING = 32768
+const ANSWER_MS = 1000
+const CREDENTIAL_HINT = "the local server is not reachable."
+const AUTH_REMEDY = "the server asks for a key \u{2014} set MERCURY_LOCAL_API_KEY to the key it was started with (its --api-key), and send that key from its row in /localsetup or with MERCURY_LOCAL_BASE_URL."
+
+function localModelAcceptsEffort(record: localDiscovery.LocalModelRecord): bool {
+  if (record.server == "ollama" || record.server == "lmstudio" || record.server == "mercury") {
+    return record.thinkingDeclared == true
+  }
+  return record.server == "vllm" || record.server == "llamacpp"
+}
+
+function servedQwenTemplateEfforts(record: localDiscovery.LocalModelRecord): string[] | null {
+  if (record.server != "vllm" && record.server != "llamacpp") {
+    return null
+  }
+  const named = qwenTemplate.qwenTemplateEfforts(record.id)
+  if (named == null) {
+    return null
+  }
+  const stated = record.efforts ?? []
+  return record.server == "llamacpp" && stated.length > 0 ? stated : named
+}
+
+function statedTemplateEfforts(record: localDiscovery.LocalModelRecord): string[] | null {
+  const stated = record.efforts ?? []
+  return record.server == "llamacpp" && stated.length > 0 && servedQwenTemplateEfforts(record) == null ? stated : null
+}
+
+function mercuryEngineOutputCeiling(record: localDiscovery.LocalModelRecord): int {
+  const window = record.contextWindow?.tokens
+  return window == null ? MERCURY_ENGINE_OUTPUT_CEILING : Math.max(1, Math.min(MERCURY_ENGINE_OUTPUT_CEILING, window / 2))
+}
+
+function undiscoveredLocalHint(modelId: string, ended: bool): string {
+  const wire = localCatalogue.localWireId(modelId)
+  const lead = ended ? "the server of this model is not running" : "no local server lists this model"
+  if (localCatalogue.enginesOwnLocalModel(modelId)) {
+    return `${lead} \u{2014} /model serves it on ${localEngineIdentity.ENGINE_WORDS}.`
+  }
+  if (ended) {
+    return `${lead} \u{2014} /localsetup serves it, /model picks another.`
+  }
+  const shared = localCatalogue.localSharedNameWords(wire)
+  if (shared != null) {
+    return `${shared}; /model re-probes on open.`
+  }
+  const snapshot = localDiscovery.getCachedLocalDiscovery()
+  const name = modelId.startsWith(localCatalogue.LOCAL_MODEL_PREFIX) ? modelId.slice(localCatalogue.LOCAL_MODEL_PREFIX.length) : modelId
+  const requested = localCatalogue.endpointRoute(name)
+  const host = requested?.host ?? ""
+  const selected = host == "" ? null : snapshot?.locked.find(row => localDiscovery.keyHintHost(row.root) == host)
+  const locked = selected ?? snapshot?.locked.at(0)
+  if (locked != null) {
+    if (locked.keyHint != null) return localDiscovery.firstKeyHint(locked) ?? "This local server needs a key."
+    return locked.wish == "asks" ? `${locked.root} asks for a key \u{2014} its row in /localsetup sends it the key in MERCURY_LOCAL_API_KEY; MERCURY_LOCAL_BASE_URL does the same in a script.` : `${locked.root} does not accept the key in MERCURY_LOCAL_API_KEY \u{2014} set it to the key this server was started with (its --api-key).`
+  }
+  const ollama = snapshot == null ? null : snapshot.servers.find(server => server.kind == "ollama")
+  if (ollama != null) {
+    return `no local server lists this model \u{2014} ${ollama.label} answers but has not pulled '${wire}': ollama pull ${wire} (or ${localAccounts.LOCAL_PULL_RECOMMENDATION}); /model lists what is pulled and re-probes on open.`
+  }
+  const discovered = localCatalogue.localDiscoveredWords()
+  if (discovered != null) {
+    return `no local server lists this model (${discovered}) \u{2014} /localsetup serves it, /model picks another.`
+  }
+  return "no local server lists this model \u{2014} /localsetup serves it, /model picks another."
+}
+
+function undiscoveredWords(model: string, ended: bool): string {
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model, ended)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`
+}
+
+function goneWords(target: route.Target, now: int): string | null uses files, shell, network, clock, random, screen, secrets {
+  if (!tunnel.loopback(target.host)) {
+    return null
+  }
+  localDiscovery.refreshLocalDiscovery(true, now)
+  return recordOf(target) == null ? undiscoveredWords(nameOf(target), true) : null
+}
+
+function refuses(record: localDiscovery.LocalModelRecord): bool uses network {
+  const at = route.address(record.baseUrl)
+  if (at == null || !tunnel.loopback(at.host)) {
+    return false
+  }
+  try {
+    network.close(tunnel.open(at.host, at.port, ANSWER_MS))
+  } catch (e: network.Unreachable) {
+    return reconnectLadder.outageIsRefusal(e.code)
+  } catch (e: network.TimedOut) {
+    return false
+  }
+  return false
+}
+
+function ollamaChatUrl(baseUrl: string): string {
+  let base = baseUrl
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return `${base.endsWith("/v1") ? base.slice(0, base.length - 3) : base}/api/chat`
+}
+
+function nameOf(target: route.Target): string {
+  return `${localCatalogue.LOCAL_MODEL_PREFIX}${target.model}`
+}
+
+function recordOf(target: route.Target): localDiscovery.LocalModelRecord | null {
+  for (const record of localDiscovery.cachedLocalModels()) {
+    const at = route.address(record.baseUrl)
+    if ((record.instanceId ?? record.id) != target.model || at == null || at.host != target.host || at.port != target.port) {
+      continue
+    }
+    return record
+  }
+  return null
+}
+
+type Settled = { refusal: string, notes?: string[], record: localDiscovery.LocalModelRecord }
+
+let confirming: Map<string, bool> = new Map()
+cache(16) let dialectTools: Map<string, dialog.Tool[]> = new Map()
+
+door function confirmAfter(key: string, confirm: bool) {
+  confirming.set(key, confirm)
+}
+
+door function confirmed(key: string): bool {
+  const asked = confirming.get(key) ?? false
+  confirming.delete(key)
+  return asked
+}
+
+door function keepDialectTools(key: string, tools: dialog.Tool[]) {
+  dialectTools.set(key, tools)
+}
+
+door function dialectToolsOf(key: string): dialog.Tool[] | null {
+  return dialectTools.get(key)
+}
+
+function targetKey(target: route.Target): string {
+  return `${target.host}:${target.port}/${target.model}`
+}
+
+function nameOfRecord(record: localDiscovery.LocalModelRecord): string {
+  return localCatalogue.localModelIdOf(record, localDiscovery.cachedLocalModels())
+}
+
+function settleOllamaWindow(record: localDiscovery.LocalModelRecord, decided: localWindow.HeldLocalWindow, estTokens: int, now: int): bool uses files, shell, network, clock, random, screen {
+  let hold = decided
+  const knobs = localWindow.heldLocalKnobs(record)
+  const settled = hold.window == null ? localDiscovery.ensureServedWindow(record, knobs.numCtx, knobs.numBatch, false, now) : localDiscovery.ensureServedWindow(record, null, null, true, now)
+  const resident = localDiscovery.residentServedWindow(settled)
+  const window = hold.window
+  if (resident != null && localWindow.adoptableLocalWindow(hold, resident, estTokens)) {
+    hold = localWindow.adoptLocalWindow(settled, hold, resident)
+  } else if (window != null && resident != null && resident != window) {
+    debugLog.logForDebugging(`[local-window] ${record.id}: the server holds it at ${resident}, this session's window is ${window} \u{2014} the request reloads the runner at ${window}`, "debug")
+  }
+  return hold.window == null || resident != hold.window
+}
+
+type LocalFit = { fits: bool, refusal?: string }
+
+const LOCAL_UNRENDERED_DESCRIPTION_BYTES = 2048
+
+function localToolTokens(tools: dialog.Tool[]): int {
+  if (tools.length == 0) {
+    return 0
+  }
+  let wire: string[] = []
+  completions.appendTools(tools, wire)
+  const missing = tools.filter(t => t.description == "").length * LOCAL_UNRENDERED_DESCRIPTION_BYTES
+  return Math.ceil(roughTokenEstimation.textTokenWeight(wire.join(""), 3.9) + missing / 3.9)
+}
+
+function localPreComposeEstimate(request: dialog.Request, tools: dialog.Tool[]): int {
+  return streamIdleBudget.estimateRequestTokens({ ...request, tools: [] }) + localToolTokens(tools)
+}
+
+function localCompositionFits(held: bool, window: int, estimate: int): bool {
+  return held ? localWindow.localWindowFits(window, estimate) : estimate * 3 <= window * 4
+}
+
+function localPromptFit(record: localDiscovery.LocalModelRecord, request: dialog.Request, beforeFoldBlock: bool): LocalFit uses files, shell, clock, random, screen {
+  const guard = localWindow.localPlannedWindow(record)
+  if (guard == null || guard.source == "model-max") {
+    return { fits: false }
+  }
+  const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
+  const tools = toolEconomy.toolsOnTheWire(plan)
+  const held = localDiscovery.lmStudioInstanceIsAnothers(record)
+  const estimate = localPreComposeEstimate(request, tools)
+  let checked = estimate
+  if (beforeFoldBlock) {
+    let start = request.history.length
+    if (held) {
+      while (start > 0) {
+        start -= 1
+        if (request.history[start].role == "user") {
+          break
+        }
+      }
+    }
+    checked = localPreComposeEstimate({ ...request, history: request.history.slice(start) }, tools)
+  }
+  if (localCompositionFits(held, guard.tokens, checked)) {
+    return { fits: localWindow.localWindowFits(guard.tokens, estimate) }
+  }
+  let remedy = localCatalogue.LOCAL_WINDOW_REMEDY
+  if (held) {
+    const own = localWindow.chooseLocalWindow(record, estimate, localWindow.localWindowSettingOf(record), localWindow.localWindowTruth()).window
+    const after = own == null ? "" : `; once it is ejected, Mercury loads it itself at a ${own}-token window`
+    remedy = `Mercury did not load this instance and leaves it as it is: in LM Studio, eject the model or load it there with a larger window${after}.`
+  }
+  return { fits: false, refusal: localCatalogue.localFitRefusalSentence(record.id, estimate, tools.length, guard.tokens, held ? localDiscovery.LMSTUDIO_HELD_WINDOW_WORDS : guard.sourceWords, remedy) }
+}
+
+function localPromptFitBeforeBlock(request: dialog.Request): LocalFit uses files, shell, clock, random, screen {
+  const record = localCatalogue.localRecordFor(request.model)
+  if (record == null) {
+    return { fits: false }
+  }
+  localWindow.readLocalWindowSettings()
+  return localPromptFit(record, request, true)
+}
+
+function settleWindow(record: localDiscovery.LocalModelRecord, request: dialog.Request, now: int): Settled uses files, shell, network, clock, random, screen {
+  const application = localWindow.localWindowApplication(record)
+  if (application != "request" && application != "load") {
+    return { refusal: "", record: localDiscovery.ensureServedWindow(record, null, null, false, now) }
+  }
+  const setting = localWindow.localWindowSettingOf(record)
+  const current = localPreComposeEstimate(request, toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model)))
+  localWindow.releaseOutgrownLocalWindow(record, current)
+  const held = localWindow.heldLocalWindow(record)
+  const estimate = held != null && held.setting == setting ? held.estTokens : current
+  const decision = localWindow.decideLocalWindow(record, estimate, setting, localWindow.ensureLocalWindowTruth(record, setting, now))
+  debugLog.logForDebugging(localWindow.localWindowDecisionLine(record, decision), "debug")
+  const name = nameOfRecord(record)
+  if (application == "load") {
+    const loaded = localDiscovery.ensureLmStudioWindow(record, decision.window, now)
+    const refused = loaded.refused
+    if (refused != null) {
+      return { refusal: refused, record }
+    }
+    const note = loaded.note
+    return { refusal: "", notes: note == null ? null : [note], record: localCatalogue.localRecordFor(name) ?? record }
+  }
+  confirmAfter(`${record.server}@${record.baseUrl}/${record.id}`, settleOllamaWindow(record, decision, Math.max(current, estimate), now))
+  return { refusal: "", record: localCatalogue.localRecordFor(name) ?? record }
+}
+
+function admit(target: route.Target, request: dialog.Request, now: int, show: bool): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const model = nameOf(target)
+  let record = localCatalogue.localRecordFor(model)
+  const ended = record != null && refuses(record)
+  if (record == null || ended) {
+    localDiscovery.refreshLocalDiscovery(true, now)
+    record = localCatalogue.localRecordFor(model)
+  }
+  const loading = record == null ? engineLoading.engineLoading(target.model, clock.now()) : null
+  if (loading != null) {
+    const publish = show && runnerRows.isArmed()
+    if (publish) engineLoading.reportLoading(loading.model, loading.sinceMs, loading.budgetMs)
+    const refused = engineLoading.engineLoaded(loading, request)
+    if (publish) runnerRows.waited(clock.now())
+    if (withRetry.stopped(request)) return { refusal: "", kind: "", target }
+    if (refused != null) {
+      return { refusal: refused, kind: "server_error", target }
+    }
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+    record = localCatalogue.localRecordFor(model)
+  }
+  const known = record == null ? ggufRecover.knownServiceOf(target.model) : null
+  if (known != null) {
+    const publish = show && runnerRows.isArmed()
+    if (publish) engineLoading.reportLoading(target.model, clock.now(), localEngineIdentity.ENGINE_LOAD_WAIT_MS)
+    const refused = ggufRecover.bringUp(known, () => withRetry.stopped(request))
+    if (publish) runnerRows.waited(clock.now())
+    if (withRetry.stopped(request)) return { refusal: "", kind: "", target }
+    if (refused != "") {
+      return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refused}`, kind: "server_error", target }
+    }
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    return { refusal: undiscoveredWords(model, ended), kind: "auth", target }
+  }
+  localWindow.readLocalWindowSettings()
+  const settled = settleWindow(record, request, now)
+  if (settled.refusal != "") {
+    return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${settled.refusal}`, kind: "server_error", target }
+  }
+  record = settled.record
+  const refusal = localPromptFit(record, request, false).refusal
+  if (refusal != null) {
+    return { refusal, kind: "invalid_request", target }
+  }
+  if (request.querySource != "warm") {
+    localWarm.noteLocalTurn(record)
+  }
+  const ollama = record.server == "ollama"
+  const at = route.address(ollama ? ollamaChatUrl(record.baseUrl) : `${record.baseUrl}/chat/completions`)
+  if (at == null) {
+    return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${CREDENTIAL_HINT} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`, kind: "auth", target }
+  }
+  let words: string[] = []
+  if (record.visionDeclared != true) {
+    words.push("noimage")
+  }
+  if (record.server == "mercury" || (record.server == "llamacpp" && record.preservesReasoning == true)) {
+    words.push("replay")
+  }
+  const key = localApiKey.keyFor(record.baseUrl)
+  return { refusal: "", kind: "", target: { family: "local", wire: ollama ? "ollamachat" : "completions", host: at.host, port: at.port, path: at.path, model: record.instanceId ?? record.id, auth: key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: record.server } }
+}
+
+function prepared(target: route.Target, asked: dialog.Request): dialog.Request uses files, shell, random, secrets {
+  const record = recordOf(target)
+  if (record == null) {
+    return asked
+  }
+  let request = asked
+  if (record.toolsDeclared == false && asked.tools.length > 0) {
+    keepDialectTools(targetKey(target), asked.tools)
+    request = toolDialect.toolDialectRequest(asked)
+  }
+  const wanted = request.effort == "" || request.effort == "none" ? null : request.effort
+  const stated = statedTemplateEfforts(record)
+  const qwen = servedQwenTemplateEfforts(record)
+  let effortValue = wanted
+  if (wanted != null && qwen != null) {
+    effortValue = qwenTemplate.qwenTemplateEffort(wanted, qwen)
+  } else if (wanted != null && stated != null && !stated.includes(wanted)) {
+    effortValue = gptPins.nearestSupportedWireEffort(wanted, stated)
+  }
+  const ceiling = record.server == "mercury" ? mercuryEngineOutputCeiling(record) : record.server == "ollama" ? wireParams.getMaxOutputTokensForModel(nameOf(target)) : null
+  const asked = request.maxOutput > 0 ? request.maxOutput : ceiling
+  const output = asked == null ? null : fittedOutput(asked, request, nameOf(target))
+  if (record.server == "ollama") {
+    return { ...request, extra: ollamaExtras(record, request, effortValue, output ?? 0) }
+  }
+  const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
+  const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: output, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", policy: null }
+  return { ...request, extra: json.stringify(compatWire.buildLocalExtras(args, record.server, localModelAcceptsEffort(record), null, stated)) }
+}
+
+function fittedOutput(asked: int, request: dialog.Request, model: string): int uses files, shell {
+  return outputFit.fitOutputTokensForRequest(asked, request.history, model, outputFit.requestFixedTokens(request), 0).tokens
+}
+
+function ollamaThinkingValue(record: localDiscovery.LocalModelRecord, effortValue: string | null, thinkingEnabled: bool): json.Value {
+  const stated = record.thinking
+  if (stated == null) {
+    return record.thinkingDeclared == true ? !compatWire.localThinkingOff(record.server, localModelAcceptsEffort(record), thinkingEnabled) : null
+  }
+  if (!thinkingEnabled && stated.values.some(value => typeof value == "boolean" && !value)) {
+    return false
+  }
+  if (stated.values.some(value => typeof value == "string") && effortValue != null) {
+    return effortValue
+  }
+  if (!stated.values.some(value => typeof value == "string") && stated.values.some(value => typeof value == "boolean" && value == thinkingEnabled)) {
+    return thinkingEnabled
+  }
+  return thinkingWire(stated.byDefault)
+}
+
+function thinkingWire(value: localDiscovery.ThinkingValue): json.Value {
+  if (typeof value == "string") {
+    return value
+  }
+  return value
+}
+
+function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.Request, effortValue: string | null, output: int): string uses files, shell {
+  const knobs = localWindow.heldLocalKnobs(record)
+  let extras: Map<string, json.Value> = new Map()
+  const think = ollamaThinkingValue(record, effortValue, request.thinking != "" && thinking.sessionThinkingEnabled())
+  if (think != null) {
+    extras.set("think", think)
+  }
+  let options: Map<string, json.Value> = new Map()
+  const numCtx = knobs.numCtx
+  if (numCtx != null) {
+    options.set("num_ctx", numCtx)
+  }
+  options.set("num_batch", knobs.numBatch)
+  if (output > 0) {
+    options.set("num_predict", output)
+  }
+  extras.set("options", options)
+  return json.stringify(extras)
+}
+
+function credential(target: route.Target): string | null uses files, shell, clock, random, screen, secrets {
+  return localApiKey.keyFor(`${target.plain == false ? "https" : "http"}://${target.host}:${target.port}`)
+}
+
+function remedy(): compatChatCallModel.Remedy {
+  return { auth: AUTH_REMEDY }
+}
+
+function label(target: route.Target): string {
+  const server = target.endpoint
+  return server == null ? "Local models" : localCatalogue.serverName(server) ?? server
+}
+
+type TurnRecovery = { again: bool, suffix: string }
+
+function llamaCppTurn(target: route.Target, request: dialog.Request, fault: dialog.Fault, replayed: bool, show: bool): TurnRecovery | null uses files, shell, network, clock, random, screen, secrets {
+  if (target.endpoint != "mercury" && target.endpoint != "llamacpp") {
+    return null
+  }
+  const record = recordOf(target)
+  if (record == null) {
+    return null
+  }
+  const root = record.baseUrl.endsWith("/v1") ? record.baseUrl.slice(0, record.baseUrl.length - 3) : record.baseUrl
+  const compute = ggufFault.isComputeError(fault.said ?? fault.message)
+  const outage = reconnectLadder.outageCauseOf(fault)
+  const refused = outage != null && reconnectLadder.outageIsRefusal(outage.code)
+  const deadPid = record.server == "mercury" && refused ? record.enginePid : null
+  const gone = record.server == "llamacpp" && refused ? ggufRecover.goneServiceOf(root) : null
+  const died = deadPid != null || gone != null
+  if (!compute && (!died || replayed)) {
+    return null
+  }
+  if (replayed) {
+    return { again: false, suffix: ggufFault.ggufStillFailingWords(root, record.server == "mercury" ? "/model" : "/localsetup") }
+  }
+  const service = gone ?? ggufRecover.startedServiceOf(root, deadPid)
+  if (service == null) {
+    return compute ? { again: false, suffix: ggufFault.ggufForeignComputeErrorWords(root) } : null
+  }
+  if (compute) {
+    const words = ggufFault.ggufTurnRestartWords(root, ggufRecover.ggufGpuMemorySaid(service))
+    withRetry.notice({ ...fault, message: words }, 0, 1, 1, show, request)
+  }
+  const restart = ggufRecover.restartGgufServer(service, root, died, () => withRetry.stopped(request))
+  if (!restart.ok || withRetry.stopped(request)) {
+    return { again: false, suffix: restart.words == "" ? "" : ` ${restart.words}` }
+  }
+  localDiscovery.refreshLocalDiscovery(true, clock.now())
+  return { again: true, suffix: "" }
+}
+
+function observed(target: route.Target, reply: dialog.Reply, tools: dialog.Tool[], now: int): dialog.Reply uses network, random {
+  const record = recordOf(target)
+  if (record != null && confirmed(`${record.server}@${record.baseUrl}/${record.id}`)) {
+    localDiscovery.confirmServedWindow(record, now)
+  }
+  return markedCalls(reply, tools.length > 0 ? tools : dialectToolsOf(targetKey(target)) ?? [])
+}
+
+function markedCalls(reply: dialog.Reply, tools: dialog.Tool[]): dialog.Reply uses random {
+  const count = reply.parts.length
+  if (reply.fault != null || count == 0 || reply.parts.some(part => part.kind == "call")) {
+    return reply
+  }
+  const last = reply.parts[count - 1]
+  const said = last.kind == "text" || last.kind == "thinking" ? last.text : ""
+  if (said == "") {
+    return reply
+  }
+  const facts = tools.map(tool => ({ name: tool.name, inputSchema: schemaTyping.parseJson(tool.schema) }))
+  const extracted = toolCallMarkup.extractToolCallMarkup(said, facts)
+  if (extracted == null) {
+    return reply
+  }
+  let parts = reply.parts.slice(0, count - 1)
+  if (extracted.text != "") {
+    if (last.kind == "text") {
+      parts.push({ ...last, text: extracted.text })
+    } else if (last.kind == "thinking") {
+      parts.push({ ...last, text: extracted.text })
+    }
+  }
+  const stem = numerals.hex(random.bytes(4))
+  for (let i = 0; i < extracted.calls.length; i += 1) {
+    parts.push({ kind: "call", id: `markup_${stem}_${i}`, name: extracted.calls[i].name, text: extracted.calls[i].argumentsRaw })
+  }
+  return { ...reply, parts }
+}

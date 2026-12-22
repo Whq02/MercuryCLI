@@ -1,0 +1,4 @@
+function logAPIDuration(start: int, startIncludingRetries: int) uses clock {
+  const now = clock.now()
+  processState.addToTotalDurationState(now - startIncludingRetries, now - start)
+}

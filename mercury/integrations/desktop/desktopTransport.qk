@@ -1,0 +1,114 @@
+let idle = -1
+const INTERRUPT_MS = 16
+const TREE_SUBPROCESS_BUFFER = 16 * 1024 * 1024
+const CAPTURE_CHILD_BUFFER = 64 * 1024 * 1024
+
+function interrupted(): bool uses shell {
+  return chat.stopped() || pilotSignal.stopRequested()
+}
+
+function pause(ms: int): bool uses shell, clock {
+  const end = clock.awake() + ms
+  while (!interrupted()) {
+    const left = end - clock.awake()
+    if (left <= 0) {
+      return true
+    }
+    clock.sleep(min(left, INTERRUPT_MS))
+  }
+  return false
+}
+
+door function take(): int uses shell {
+  if (idle < 0) {
+    return -1
+  }
+  const handle = shell.taken(idle)
+  idle = -1
+  return handle
+}
+
+door function keep(child: int) uses shell {
+  if (idle < 0) {
+    idle = shell.kept(child)
+  } else {
+    shell.stop(child)
+  }
+}
+
+door function close() uses shell {
+  const child = take()
+  if (child >= 0) {
+    shell.stop(child)
+  }
+}
+
+function stopped(): nativeDriver.HostCall {
+  return { kind: "failed", note: "aborted" }
+}
+
+door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriver.HostCall uses shell, clock {
+  const ending = ask.method == "releaseAll"
+  if (!ending && interrupted()) {
+    return stopped()
+  }
+  let child = take()
+  if (child < 0) {
+    child = shell.start([shell.program(), "desktop-host", "stream"], { env: shell.environ() }) catch {
+      return { kind: "failed", note: "the native reader could not be started" }
+    }
+  }
+  const until = limitMs == null ? null : clock.awake() + limitMs
+  let stopping = false
+  let text = ""
+  let length = -1
+  const buffer = ask.method == "capture" ? CAPTURE_CHILD_BUFFER : TREE_SUBPROCESS_BUFFER
+  try {
+    shell.write(child, `${nativeHost.streamRequest(ask)}\n`)
+    while (true) {
+      if (!ending && !stopping && interrupted()) {
+        if (nativeHost.gateOf(ask.method) != "input" || ["tree", "readElement", "focusedText"].includes(ask.method)) {
+          shell.stop(child)
+          return stopped()
+        }
+        shell.write(child, "stop\n")
+        stopping = true
+      }
+      const left = until == null ? INTERRUPT_MS : min(until - clock.awake(), INTERRUPT_MS)
+      if (left <= 0) {
+        shell.stop(child)
+        return stopping ? stopped() : { kind: "deadline" }
+      }
+      try {
+        const piece = shell.read(child, left)
+        if (piece.code != -1) {
+          return { kind: "failed", note: nativeDriver.NO_HOST_ANSWER }
+        }
+        text += piece.stdout
+        if (length < 0) {
+          const at = text.indexOf("\n")
+          if (at < 0) {
+            continue
+          }
+          length = parseInt(text.slice(0, at)) ?? -1
+          if (length < 0 || length > buffer) {
+            shell.stop(child)
+            const reader = ask.method == "capture" ? "the capture child" : "the native reader"
+            return { kind: "failed", note: length < 0 ? nativeDriver.NO_HOST_ANSWER : `${reader} answered more than ${buffer / 1048576} MiB` }
+          }
+          text = text.slice(at + 1)
+        }
+        if (text.length == length) {
+          keep(child)
+          return { kind: "answered", text }
+        }
+      } catch (e: shell.TimedOut) {
+        continue
+      }
+    }
+  } catch (e: shell.Closed) {
+    shell.stop(child)
+    return { kind: "failed", note: nativeDriver.NO_HOST_ANSWER }
+  }
+  return { kind: "failed", note: nativeDriver.NO_HOST_ANSWER }
+}

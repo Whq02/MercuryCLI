@@ -1,0 +1,85 @@
+const NO_CONNECTION_SENTENCE = "Could not reach scribbr.co.uk; check your internet connection and try again."
+const CHANGED_SHAPE_SENTENCE = "The Scribbr paraphrasing page has changed shape and Mercury could not drive it."
+const REFUSED_SENTENCE = "Scribbr refused or rate-limited the request; wait a moment and try again."
+const HUMAN_CHECK_SENTENCE = "Scribbr asked for a human check (reCAPTCHA) that Mercury cannot answer; try again later."
+const BROKEN_PIN_SENTENCE = "MERCURY_BROWSER_PATH does not point to a browser executable; fix or unset it to use /paraphrase."
+const NO_BROWSER_SENTENCE = "No managed browser is installed; run /browser install to use /paraphrase."
+const SESSION_REFUSED_SENTENCE = "Could not start a browser session for Scribbr; close unused browser tabs and try again."
+
+const REFUSAL_PATTERN_SOURCES = [
+  "unusual activity",
+  "suspicious activity",
+  "too many requests",
+  "rate limit",
+  "create an account to continue",
+  "daily paraphrase limit",
+  "sign up to continue",
+  "something went wrong",
+  "access denied",
+  "verify you are human",
+  "attention required",
+  "checking your browser",
+]
+
+const REFUSAL_PATTERNS = [
+  regex.compile("unusual activity", "i"),
+  regex.compile("suspicious activity", "i"),
+  regex.compile("too many requests", "i"),
+  regex.compile("rate limit", "i"),
+  regex.compile("create an account to continue", "i"),
+  regex.compile("daily paraphrase limit", "i"),
+  regex.compile("sign up to continue", "i"),
+  regex.compile("something went wrong", "i"),
+  regex.compile("access denied", "i"),
+  regex.compile("verify you are human", "i"),
+  regex.compile("attention required", "i"),
+  regex.compile("checking your browser", "i"),
+]
+
+const FUNCTION_WORDS = [
+  "a", "about", "after", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been", "before", "being",
+  "but", "by", "can", "could", "d", "did", "do", "does", "each", "for", "from", "had", "has", "have", "he", "her",
+  "here", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "ll", "m", "may", "me", "might",
+  "must", "my", "no", "nor", "not", "of", "off", "on", "only", "or", "our", "out", "over", "re", "s", "she", "should",
+  "so", "some", "t", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those", "to",
+  "up", "us", "ve", "very", "was", "we", "were", "what", "when", "where", "which", "who", "whom", "whose", "why",
+  "will", "with", "would", "yet", "you", "your",
+]
+
+const CONNECTION_ERROR = regex.compile("ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_CONNECTION_ABORTED|ERR_CONNECTION_TIMED_OUT|ERR_CONNECTION_FAILED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED|ERR_TIMED_OUT|ERR_FAILED|Navigation timeout|TimeoutError", "i")
+
+function matchesRefusal(text: string): bool {
+  return REFUSAL_PATTERNS.some(pattern => regex.test(pattern, text))
+}
+
+function contentWords(text: string, refusalWords: string[]): string[] {
+  let words: string[] = []
+  for (const word of text.split(" ")) {
+    if (word != "" && !FUNCTION_WORDS.includes(word) && !refusalWords.includes(word) && !words.includes(word)) {
+      words.push(word)
+    }
+  }
+  return words
+}
+
+function readsAsRefusal(output: string, part: string): bool {
+  const said = paraphraseSplit.lettersAndDigits(output)
+  const own = paraphraseSplit.lettersAndDigits(part)
+  const phrases = REFUSAL_PATTERN_SOURCES.filter(phrase => said.includes(phrase))
+  if (phrases.every(phrase => own.includes(phrase))) {
+    return false
+  }
+  let refusalWords: string[] = []
+  for (const phrase of phrases) {
+    for (const word of phrase.split(" ")) {
+      refusalWords.push(word)
+    }
+  }
+  const kept = contentWords(said, refusalWords)
+  const partWords = contentWords(own, refusalWords)
+  return partWords.filter(word => kept.includes(word)).length * 5 <= partWords.length
+}
+
+function isConnectionError(message: string): bool {
+  return regex.test(CONNECTION_ERROR, message)
+}

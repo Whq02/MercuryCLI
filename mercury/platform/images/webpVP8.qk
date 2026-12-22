@@ -1,0 +1,496 @@
+type Decoder = { data: string, at: int, range: int, value: int, used: int, bad: bool }
+type Quant = { ydc: int, yac: int, dc2: int, ac2: int, uvdc: int, uvac: int }
+type Frame = { segments: int[], q: Quant[], probs: int[], simple: bool, sharp: int, levels: int[], delta: int, skip: int, parts: int }
+type Plane = { stride: int, pixels: int[] }
+type Modes = { y: int, uv: int, sub: int[], segment: int, skip: bool }
+type Context = { mode: int[], nz: int[] }
+type Filter = { level: int, inner: int, threshold: int, simple: bool, sub: bool }
+
+const BANDS = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7]
+const SCAN = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15]
+const BASE = [5, 7, 11, 19, 35, 67]
+const EXTRA = [[159], [165, 145], [173, 148, 140], [176, 155, 140, 135], [180, 157, 141, 134, 130], [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129]]
+
+function u24(b: string, p: int): int {
+  return b.charCodeAt(p) | (b.charCodeAt(p + 1) << 8) | (b.charCodeAt(p + 2) << 16)
+}
+
+function decoder(data: string): Decoder {
+  const hi = data.length > 0 ? data.charCodeAt(0) : 0
+  const lo = data.length > 1 ? data.charCodeAt(1) : 0
+  return { data, at: 2, range: 255, value: hi * 256 + lo, used: 0, bad: false }
+}
+
+function bit(mut d: Decoder, probability: int = 128): int {
+  const split = 1 + (((d.range - 1) * probability) >> 8)
+  const threshold = split << 8
+  const value = d.value < threshold ? 0 : 1
+  if (value == 1) {
+    d.range -= split
+    d.value -= threshold
+  } else {
+    d.range = split
+  }
+  while (d.range < 128) {
+    d.range <<= 1
+    d.value <<= 1
+    d.used += 1
+    if (d.used == 8) {
+      d.used = 0
+      if (d.at < d.data.length) {
+        d.value |= d.data.charCodeAt(d.at)
+      } else if (d.at > d.data.length + 1) {
+        d.bad = true
+      }
+      d.at += 1
+    }
+  }
+  return value
+}
+
+function literal(mut d: Decoder, bits: int): int {
+  let n = 0
+  for (let i = 0; i < bits; i += 1) n = (n << 1) | bit(d)
+  return n
+}
+
+function optionalSigned(mut d: Decoder, bits: int): int {
+  if (bit(d) == 0) return 0
+  const n = literal(d, bits)
+  return bit(d) == 1 ? -n : n
+}
+
+function quant(base: int, deltas: int[]): Quant {
+  const ydc = vp8Tables.DC[max(0, min(127, base + deltas[0]))]
+  const yac = vp8Tables.AC[max(0, min(127, base))]
+  const dc2 = vp8Tables.DC[max(0, min(127, base + deltas[1]))] * 2
+  const ac2 = max(8, vp8Tables.AC[max(0, min(127, base + deltas[2]))] * 155 / 100)
+  const uvdc = min(132, vp8Tables.DC[max(0, min(127, base + deltas[3]))])
+  const uvac = vp8Tables.AC[max(0, min(127, base + deltas[4]))]
+  return { ydc, yac, dc2, ac2, uvdc, uvac }
+}
+
+function header(mut d: Decoder): Frame fails webp.BadImage {
+  if (bit(d) != 0) fail webp.BadImage { message: "Invalid WebP color space" }
+  bit(d)
+  let segments: int[] = []
+  let levels = repeat(0, 4)
+  let indexes = repeat(0, 4)
+  let absolute = false
+  if (bit(d) == 1) {
+    const map = bit(d)
+    if (bit(d) == 1) {
+      absolute = bit(d) == 1
+      for (let i = 0; i < 4; i += 1) indexes[i] = optionalSigned(d, 7)
+      for (let i = 0; i < 4; i += 1) levels[i] = optionalSigned(d, 6)
+    }
+    if (map != 0) {
+      for (let i = 0; i < 3; i += 1) segments.push(bit(d) == 1 ? literal(d, 8) : 255)
+    }
+  }
+  const simple = bit(d) == 1
+  const strength = literal(d, 6)
+  const sharp = literal(d, 3)
+  let refDelta = 0
+  let delta = 0
+  if (bit(d) != 0 && bit(d) != 0) {
+    for (let i = 0; i < 8; i += 1) {
+      const change = optionalSigned(d, 6)
+      if (i == 0) refDelta = change
+      if (i == 4) delta = change
+    }
+  }
+  const parts = 1 << literal(d, 2)
+  const base = literal(d, 7)
+  let deltas: int[] = []
+  for (let i = 0; i < 5; i += 1) deltas.push(optionalSigned(d, 4))
+  let q: Quant[] = []
+  for (let i = 0; i < 4; i += 1) {
+    q.push(quant(indexes[i] + (absolute ? 0 : base), deltas))
+    levels[i] += (absolute ? 0 : strength) + refDelta
+  }
+  bit(d)
+  let probs = vp8Tables.PROB
+  for (let i = 0; i < probs.length; i += 1) {
+    if (bit(d, vp8Tables.UPDATE[i]) != 0) probs[i] = literal(d, 8)
+  }
+  const skip = bit(d) != 0 ? literal(d, 8) : -1
+  if (d.bad) fail webp.BadImage { message: "Truncated WebP frame header" }
+  return { segments, q, probs, simple, sharp, levels, delta, skip, parts }
+}
+
+function prediction(mut d: Decoder, top: int, left: int): int {
+  const i = (top * 10 + left) * 9
+  const p = vp8Tables.MODE
+  if (bit(d, p[i]) == 0) return 0
+  if (bit(d, p[i + 1]) == 0) return 1
+  if (bit(d, p[i + 2]) == 0) return 2
+  if (bit(d, p[i + 3]) == 0) {
+    if (bit(d, p[i + 4]) == 0) return 3
+    return 5 + bit(d, p[i + 5])
+  }
+  if (bit(d, p[i + 6]) == 0) return 4
+  if (bit(d, p[i + 7]) == 0) return 7
+  return 8 + bit(d, p[i + 8])
+}
+
+function modes(mut d: Decoder, frame: Frame, mut above: Context, mut left: Context): Modes {
+  let segment = 0
+  if (frame.segments.length > 0) {
+    const high = bit(d, frame.segments[0])
+    segment = high * 2 + bit(d, frame.segments[high + 1])
+  }
+  const skip = frame.skip >= 0 && bit(d, frame.skip) == 1
+  let y = 4
+  let sub: int[] = []
+  if (bit(d, 145) == 0) {
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        const mode = prediction(d, above.mode[col], left.mode[row])
+        above.mode[col] = mode
+        left.mode[row] = mode
+        sub.push(mode)
+      }
+    }
+  } else {
+    y = bit(d, 156) == 0 ? bit(d, 163) : 2 + bit(d)
+    const m = y == 0 ? 0 : y == 3 ? 1 : y + 1
+    above.mode = repeat(m, 4)
+    left.mode = repeat(m, 4)
+  }
+  const uv = bit(d, 142) == 0 ? 0 : bit(d, 114) == 0 ? 1 : 2 + bit(d, 183)
+  return { y, uv, sub, segment, skip }
+}
+
+function magnitude(mut d: Decoder, p: int[], at: int): int {
+  if (bit(d, p[at + 2]) == 0) return 1
+  if (bit(d, p[at + 3]) == 0) {
+    if (bit(d, p[at + 4]) == 0) return 2
+    return 3 + bit(d, p[at + 5])
+  }
+  let category = 0
+  if (bit(d, p[at + 6]) == 0) {
+    category = bit(d, p[at + 7])
+  } else {
+    const hi = bit(d, p[at + 8])
+    category = 2 + hi * 2 + bit(d, p[at + 9 + hi])
+  }
+  let extra = 0
+  for (const probability of EXTRA[category]) extra = extra * 2 + bit(d, probability)
+  return BASE[category] + extra
+}
+
+function coefficients(mut d: Decoder, probs: int[], plane: int, mut above: Context, mut left: Context, x: int, y: int, dc: int, ac: int, skip: bool): int[] {
+  let out = repeat(0, 16)
+  let ctx = above.nz[x] + left.nz[y]
+  let any = 0
+  if (!skip) {
+    let previousZero = false
+    for (let i = plane == 0 ? 1 : 0; i < 16; i += 1) {
+      const at = ((plane * 8 + BANDS[i]) * 3 + ctx) * 11
+      if (!previousZero && bit(d, probs[at]) == 0) break
+      previousZero = bit(d, probs[at + 1]) == 0
+      if (previousZero) {
+        ctx = 0
+        continue
+      }
+      const value = magnitude(d, probs, at)
+      ctx = min(value, 2)
+      any = 1
+      out[SCAN[i]] = (bit(d) == 0 ? value : -value) * (i == 0 ? dc : ac)
+    }
+  }
+  above.nz[x] = any
+  left.nz[y] = any
+  return out
+}
+
+function inverse(mut values: int[], walsh: bool) {
+  for (let pass = 0; pass < 2; pass += 1) {
+    const step = pass == 0 ? 4 : 1
+    for (let row = 0; row < 4; row += 1) {
+      const at = pass == 0 ? row : row * 4
+      const i0 = values[at]
+      const i1 = values[at + step]
+      const i2 = values[at + 2 * step]
+      const i3 = values[at + 3 * step]
+      if (walsh) {
+        values[at] = i0 + i3 + i1 + i2
+        values[at + step] = i1 - i2 + i0 - i3
+        values[at + 2 * step] = i0 + i3 - i1 - i2
+        values[at + 3 * step] = i0 - i3 - i1 + i2
+      } else {
+        const a = i0 + i2
+        const b = i0 - i2
+        const c = ((i1 * 35468) >> 16) - i3 - ((i3 * 20091) >> 16)
+        const d = i1 + ((i1 * 20091) >> 16) + ((i3 * 35468) >> 16)
+        values[at] = a + d
+        values[at + step] = b + c
+        values[at + 2 * step] = b - c
+        values[at + 3 * step] = a - d
+      }
+    }
+  }
+  for (let i = 0; i < 16; i += 1) values[i] = (values[i] + (walsh ? 3 : 4)) >> 3
+}
+
+function clip(value: int): int {
+  return min(255, max(0, value))
+}
+
+function blend(a: int, b: int, c: int): int {
+  return (a + 2 * b + c + 2) >> 2
+}
+
+function diagonal(edge: int[], index: int): int {
+  return blend(edge[index - 1], edge[index], edge[index + 1])
+}
+
+function small(mode: int, edge: int[], x: int, y: int, dc: int): int {
+  switch (mode) {
+    case 0: return dc
+    case 1: return clip(edge[3 - y] + edge[x + 5] - edge[4])
+    case 2: return diagonal(edge, 5 + x)
+    case 3: return y == 3 ? blend(edge[1], edge[0], edge[0]) : diagonal(edge, 3 - y)
+    case 4: return diagonal(edge, 6 + x + y)
+    case 5: return diagonal(edge, 4 + x - y)
+    case 6, 8: {
+      const z = mode == 6 ? 2 * x - y : 2 * y - x
+      const step = mode == 6 ? 1 : -1
+      if (z < 0) return diagonal(edge, 4 + step * (z + 1))
+      const at = 4 + step * (z / 2)
+      return (z & 1) == 0 ? (edge[at] + edge[at + step] + 1) >> 1 : diagonal(edge, at + step)
+    }
+    case 7: {
+      if (x == 3 && y >= 2) return diagonal(edge, 8 + y)
+      const at = 5 + x + y / 2
+      return (y & 1) == 0 ? (edge[at] + edge[at + 1] + 1) >> 1 : diagonal(edge, at + 1)
+    }
+  }
+  const at = 3 - y - x / 2
+  if (at <= 0) return edge[0]
+  return (x & 1) == 0 ? (edge[at] + edge[at - 1] + 1) >> 1 : at == 1 ? blend(edge[1], edge[0], edge[0]) : diagonal(edge, at - 1)
+}
+
+function predict(mut plane: Plane, x: int, y: int, n: int, mode: int) {
+  const stride = plane.stride
+  const base = y * stride + x
+  const corner = y == 0 ? 127 : x == 0 ? 129 : plane.pixels[base - stride - 1]
+  let top = repeat(127, n)
+  let left = repeat(129, n)
+  let sum = 0
+  let count = 0
+  for (let i = 0; i < n; i += 1) {
+    if (y > 0) top[i] = plane.pixels[base - stride + i]
+    if (x > 0) left[i] = plane.pixels[base + i * stride - 1]
+    if (y > 0 || n == 4) {
+      sum += top[i]
+      count += 1
+    }
+    if (x > 0 || n == 4) {
+      sum += left[i]
+      count += 1
+    }
+  }
+  const dc = count == 0 ? 128 : (sum + count / 2) / count
+  let edge: int[] = []
+  if (n == 4) {
+    edge = [left[3], left[2], left[1], left[0], corner, ...top]
+    const above = (x & 15) == 12 ? y - (y & 15) - 1 : y - 1
+    for (let i = 0; i < 4; i += 1) edge.push(above < 0 ? 127 : plane.pixels[above * stride + min(stride - 1, x + 4 + i)])
+    edge.push(edge[12])
+  }
+  for (let row = 0; row < n; row += 1) {
+    for (let col = 0; col < n; col += 1) {
+      plane.pixels[base + row * stride + col] = n == 4 ? small(mode, edge, col, row, dc) : mode == 0 ? dc : mode == 1 ? top[col] : mode == 2 ? left[row] : clip(left[row] + top[col] - corner)
+    }
+  }
+}
+
+function add(mut plane: Plane, x: int, y: int, mut values: int[]) {
+  inverse(values, false)
+  for (let row = 0; row < 4; row += 1) {
+    const start = (y + row) * plane.stride + x
+    for (let col = 0; col < 4; col += 1) {
+      plane.pixels[start + col] = clip(plane.pixels[start + col] + values[row * 4 + col])
+    }
+  }
+}
+
+function context(): Context {
+  return { mode: repeat(0, 4), nz: repeat(0, 9) }
+}
+
+function plane(width: int, height: int): Plane {
+  return { stride: width, pixels: repeat(0, width * height) }
+}
+
+function reconstruct(mut d: Decoder, frame: Frame, mode: Modes, mut above: Context, mut left: Context, mut luma: Plane, mut u: Plane, mut v: Plane, x: int, y: int): Filter {
+  const q = frame.q[mode.segment]
+  const split = mode.y == 4
+  let dc = repeat(0, 16)
+  let inner = split
+  if (!split) {
+    predict(luma, x, y, 16, mode.y)
+    dc = coefficients(d, frame.probs, 1, above, left, 8, 8, q.dc2, q.ac2, mode.skip)
+    inner = above.nz[8] != 0
+    inverse(dc, true)
+  }
+  for (let i = 0; i < 16; i += 1) {
+    const bx = x + (i % 4) * 4
+    const by = y + (i / 4) * 4
+    if (split) predict(luma, bx, by, 4, mode.sub[i])
+    let values = coefficients(d, frame.probs, split ? 3 : 0, above, left, i % 4, i / 4, q.ydc, q.yac, mode.skip)
+    if (!split) values[0] = dc[i]
+    if (above.nz[i % 4] != 0 || values[0] != 0) {
+      inner = true
+      add(luma, bx, by, values)
+    }
+  }
+  predict(u, x / 2, y / 2, 8, mode.uv)
+  predict(v, x / 2, y / 2, 8, mode.uv)
+  for (let i = 0; i < 8; i += 1) {
+    const col = i % 2
+    const row = (i / 2) % 2
+    const base = i < 4 ? 4 : 6
+    let values = coefficients(d, frame.probs, 2, above, left, base + col, base + row, q.uvdc, q.uvac, mode.skip)
+    if (above.nz[base + col] != 0) {
+      inner = true
+      if (i < 4) {
+        add(u, x / 2 + col * 4, y / 2 + row * 4, values)
+      } else {
+        add(v, x / 2 + col * 4, y / 2 + row * 4, values)
+      }
+    }
+  }
+  const level = min(63, max(0, frame.levels[mode.segment] + (split ? frame.delta : 0)))
+  let limit = level
+  if (frame.sharp > 0) limit = min(level >> (frame.sharp > 4 ? 2 : 1), 9 - frame.sharp)
+  return { level, inner: max(1, limit), threshold: level >= 40 ? 2 : level >= 15 ? 1 : 0, simple: frame.simple, sub: inner }
+}
+
+function clamp(x: int): int {
+  return min(127, max(-128, x))
+}
+
+function edge(mut pixels: int[], at: int, step: int, along: int, n: int, macro: bool, f: Filter) {
+  const limit = 2 * f.level + (macro ? 4 : 0) + f.inner
+  for (let k = 0; k < n; k += 1) {
+    const atQ = at + k * along
+    const atP = atQ - step
+    const p = pixels[atP]
+    const q = pixels[atQ]
+    const a = pixels[atP - step]
+    const b = pixels[atQ + step]
+    if (Math.abs(p - q) * 2 + Math.abs(a - b) / 2 > limit) continue
+    const variation = max(Math.abs(a - p), Math.abs(b - q))
+    if (!f.simple) {
+      if (variation > f.inner) continue
+      const pa = pixels[atP - 2 * step]
+      const qb = pixels[atQ + 2 * step]
+      if (Math.abs(pa - a) > f.inner || Math.abs(qb - b) > f.inner || Math.abs(pa - pixels[atP - 3 * step]) > f.inner || Math.abs(qb - pixels[atQ + 3 * step]) > f.inner) continue
+    }
+    const sharp = f.simple || variation > f.threshold
+    const adjust = clamp((macro || sharp ? clamp(a - b) : 0) + 3 * (q - p))
+    if (macro && !sharp) {
+      for (let j = 0; j < 3; j += 1) {
+        const amount = ((27 - j * 9) * adjust + 63) >> 7
+        pixels[atP - j * step] = clip(pixels[atP - j * step] + amount)
+        pixels[atQ + j * step] = clip(pixels[atQ + j * step] - amount)
+      }
+    } else {
+      const minus = clamp(adjust + 4) >> 3
+      pixels[atP] = clip(p + (clamp(adjust + 3) >> 3))
+      pixels[atQ] = clip(q - minus)
+      if (!sharp) {
+        const half = (minus + 1) >> 1
+        pixels[atP - step] = clip(a + half)
+        pixels[atQ + step] = clip(b - half)
+      }
+    }
+  }
+}
+
+function filter(mut plane: Plane, col: int, row: int, n: int, f: Filter) {
+  const step = plane.stride
+  const base = row * n * step + col * n
+  if (col != 0) edge(plane.pixels, base, 1, step, n, true, f)
+  if (f.sub) {
+    for (let i = 4; i < n; i += 4) edge(plane.pixels, base + i, 1, step, n, false, f)
+  }
+  if (row != 0) edge(plane.pixels, base, step, 1, n, true, f)
+  if (f.sub) {
+    for (let i = 4; i < n; i += 4) edge(plane.pixels, base + i * step, step, 1, n, false, f)
+  }
+}
+
+function chroma(plane: Plane, x: int, y: int, width: int, height: int): int {
+  const here = (y / 2) * plane.stride + x / 2
+  const dx = (x == 0 || (x & 1) != 0 && x + 1 >= width) ? 0 : (x & 1) != 0 ? 1 : -1
+  const dy = (y == 0 || (y & 1) != 0 && y + 1 >= height) ? 0 : (y & 1) != 0 ? plane.stride : -plane.stride
+  return (9 * plane.pixels[here] + 3 * (plane.pixels[here + dx] + plane.pixels[here + dy]) + plane.pixels[here + dx + dy] + 8) >> 4
+}
+
+function rgba(luma: Plane, u: Plane, v: Plane, width: int, height: int, alpha: string): string {
+  let rows: string[] = []
+  for (let y = 0; y < height; y += 1) {
+    let row: int[] = []
+    for (let x = 0; x < width; x += 1) {
+      const light = (luma.pixels[y * luma.stride + x] * 19077) >> 8
+      const blue = chroma(u, x, y, width, height)
+      const red = chroma(v, x, y, width, height)
+      const r = clip((light + ((red * 26149) >> 8) - 14234) >> 6)
+      const g = clip((light - ((blue * 6419) >> 8) - ((red * 13320) >> 8) + 8708) >> 6)
+      const b = clip((light + ((blue * 33050) >> 8) - 17685) >> 6)
+      row.push(r, g, b, alpha == "" ? 255 : alpha.charCodeAt(y * width + x))
+    }
+    rows.push(fromCharCode(...row))
+  }
+  return rows.join("")
+}
+
+function decode(data: string, alpha: string): png.Image fails webp.BadImage {
+  if (data.length < 10 || data.slice(3, 6) != "\x9d\x01\x2a" || (data.charCodeAt(0) & 1) != 0) fail webp.BadImage { message: "Invalid WebP key frame" }
+  const width = webp.u16le(data, 6) & 16383
+  const height = webp.u16le(data, 8) & 16383
+  const end = 10 + (u24(data, 0) >> 5)
+  if (width < 1 || height < 1 || end > data.length || (alpha != "" && alpha.length != width * height)) fail webp.BadImage { message: "Invalid WebP frame dimensions" }
+  let first = decoder(data.slice(10, end))
+  const frame = header(first)
+  let start = end + 3 * (frame.parts - 1)
+  if (start > data.length) fail webp.BadImage { message: "Missing WebP token partition" }
+  let tokens: Decoder[] = []
+  for (let i = 0; i < frame.parts; i += 1) {
+    const size = i + 1 == frame.parts ? data.length - start : u24(data, end + 3 * i)
+    if (start + size > data.length) fail webp.BadImage { message: "Truncated WebP token partition" }
+    tokens.push(decoder(data.slice(start, start + size)))
+    start += size
+  }
+  const across = (width + 15) / 16
+  const down = (height + 15) / 16
+  let luma = plane(across * 16, down * 16)
+  let u = plane(across * 8, down * 8)
+  let v = plane(across * 8, down * 8)
+  let above = repeat(context(), across)
+  let filters: Filter[] = []
+  for (let y = 0; y < down; y += 1) {
+    let left = context()
+    const part = y % frame.parts
+    for (let x = 0; x < across; x += 1) {
+      const mode = modes(first, frame, above[x], left)
+      const f = reconstruct(tokens[part], frame, mode, above[x], left, luma, u, v, x * 16, y * 16)
+      if (first.bad || tokens[part].bad) fail webp.BadImage { message: "Truncated WebP macroblock data" }
+      filters.push(f)
+    }
+  }
+  for (let i = 0; i < filters.length; i += 1) {
+    const f = filters[i]
+    if (f.level == 0) continue
+    filter(luma, i % across, i / across, 16, f)
+    if (!f.simple) {
+      filter(u, i % across, i / across, 8, f)
+      filter(v, i % across, i / across, 8, f)
+    }
+  }
+  return { width, height, rgba: rgba(luma, u, v, width, height, alpha) }
+}

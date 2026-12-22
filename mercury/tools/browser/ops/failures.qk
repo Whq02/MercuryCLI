@@ -1,0 +1,69 @@
+failure Failed { message: resultText.Pair }
+
+const BROWSER_GONE_ERROR = "BrowserGoneError"
+const PAGE_CRASHED_ERROR = "PageCrashedError"
+const CRASH_OPEN_OPS = ["status", "devices", "provision", "open", "attach", "reload", "close", "console"]
+
+function openSchemeRefusal(url: string | null): resultText.Pair {
+  const given = url ?? ""
+  let end = -1
+  for (let i = 0; i < given.length; i += 1) {
+    const c = given.charCodeAt(i)
+    const letter = c >= 65 && c <= 90 || c >= 97 && c <= 122
+    if (c == 58 && i > 0) {
+      end = i
+      break
+    }
+    if (!(letter || i > 0 && (c >= 48 && c <= 57 || c == 43 || c == 46 || c == 45))) {
+      break
+    }
+  }
+  if (end < 0) {
+    return browserValidationText.noScheme(given)
+  }
+  const scheme = given.slice(0, end).toLowerCase()
+  if (scheme == "file") {
+    return browserValidationResultWords.FILE_SCHEME
+  }
+  return browserValidationText.otherScheme(scheme)
+}
+
+function noSessionWords(w: sessionShapes.World, tab: string): resultText.Pair {
+  let open: string[] = []
+  for (const t of owners.browserTabs(w)) {
+    open.push(w.tabs[t].tab)
+  }
+  if (open.length == 0) {
+    return owners.sessionGoneAt(w) == null ? browserActionResultWords.NO_SESSION : browserActionResultWords.GONE
+  }
+  return browserActionText.noTab(tab, owners.endedTab(w, tab), open)
+}
+
+function driverFailureWords(op: string, message: string, policy: string | null): resultText.Pair | null {
+  if (message.toLowerCase().includes("node is either not clickable or not an element")) {
+    return browserActionText.notClickable(op)
+  }
+  if (message.includes("net::ERR_BLOCKED_BY_CLIENT")) {
+    return browserActionText.blocked(op, policy)
+  }
+  if (message.includes("net::ERR_INVALID_AUTH_CREDENTIALS")) {
+    return browserActionText.authCredentials(op, message)
+  }
+  if (message.includes("protocolTimeout") || message.includes("timed out. Increase the 'protocolTimeout'")) {
+    return browserActionText.protocolTimeout(op, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS / 1000)
+  }
+  const lower = message.toLowerCase()
+  if (lower.includes("target closed") || lower.includes("connection closed") || lower.includes("session closed") || lower.includes("protocol error") && lower.includes("detached") || lower.includes("navigating frame was detached") || lower.includes("browser has disconnected")) {
+    return browserGoneMidOpWords(op)
+  }
+  return null
+}
+
+function browserGoneMidOpWords(op: string): resultText.Pair {
+  return browserActionText.goneMidOp(op)
+}
+
+function crashedWords(w: sessionShapes.World, t: int, named: bool, op: string | null): resultText.Pair {
+  return browserActionText.crashed(op, named, w.tabs[t].tab)
+}
+

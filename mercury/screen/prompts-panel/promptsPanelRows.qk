@@ -1,0 +1,565 @@
+type PromptMode = "plain" | "bash" | "slash"
+
+type Classified = { mode: PromptMode, text: string }
+
+const USER_TOOL_RUN = "Tool run by the user: "
+
+const LOST_TURN = "This request was in flight when the chat stopped"
+
+const LOST_REQUEST = "The request was: "
+
+function isTurnCutRow(parts: dialog.Part[]): bool {
+  if (parts.length == 0) {
+    return false
+  }
+  const first = parts[0]
+  return first.kind == "text" && turnCut.isTurnCutText(first.text)
+}
+
+function textOf(parts: dialog.Part[]): string | null {
+  if (isTurnCutRow(parts)) {
+    return null
+  }
+  let out: string[] = []
+  for (const part of parts) {
+    if (part.kind == "result") {
+      return null
+    }
+    if (part.kind == "text") {
+      out.push(part.text)
+    }
+  }
+  return out.join("\n")
+}
+
+function firstLineOf(text: string): string {
+  for (const line of text.split("\n")) {
+    const t = line.trim()
+    if (t != "") {
+      return t
+    }
+  }
+  return ""
+}
+
+function typedLine(line: string): Classified {
+  const trimmed = line.trim()
+  if (trimmed.startsWith("!")) {
+    return { mode: "bash", text: `! ${trimmed.slice(1).trim()}` }
+  }
+  if (trimmed.startsWith("/")) {
+    return { mode: "slash", text: trimmed }
+  }
+  return { mode: "plain", text: trimmed }
+}
+
+function toolRun(head: string): Classified {
+  const space = head.indexOf(" ")
+  const name = space < 0 ? head : head.slice(0, space)
+  const input = space < 0 ? "" : head.slice(space + 1)
+  if (name == "Bash") {
+    const parsed = json.parse(input) catch {
+      return { mode: "slash", text: `/tool ${head}` }
+    }
+    const command = parsed.command
+    if (command != null && command.kind == "string") {
+      return { mode: "bash", text: `! ${command.string.trim()}` }
+    }
+  }
+  return { mode: "slash", text: `/tool ${head}` }
+}
+
+function between(text: string, tag: string): string | null {
+  const open = `<${tag}>`
+  const start = text.indexOf(open)
+  if (start < 0) {
+    return null
+  }
+  const end = text.indexOf(`</${tag}>`, start + open.length)
+  return end < 0 ? null : text.slice(start + open.length, end)
+}
+
+function taggedPrompt(trimmed: string): Classified | null {
+  const bashOpen = `<${messageTags.BASH_INPUT_TAG}>`
+  const bashClose = `</${messageTags.BASH_INPUT_TAG}>`
+  if (trimmed.startsWith(bashOpen) && trimmed.endsWith(bashClose) && trimmed.length >= bashOpen.length + bashClose.length) {
+    return { mode: "bash", text: `! ${trimmed.slice(bashOpen.length, trimmed.length - bashClose.length).trim()}` }
+  }
+  if (!trimmed.startsWith(`<${messageTags.COMMAND_NAME_TAG}>`) && !trimmed.startsWith(`<${messageTags.COMMAND_MESSAGE_TAG}>`)) {
+    return null
+  }
+  const name = between(trimmed, messageTags.COMMAND_NAME_TAG)
+  if (name == null) {
+    return null
+  }
+  const args = (between(trimmed, messageTags.COMMAND_ARGS_TAG) ?? "").trim()
+  let n = name.trim()
+  const bare = n.startsWith("/") ? n.slice(1) : n
+  if (bare.startsWith("skill:") && bare.length > 6 && !bare.includes("\n")) {
+    n = `/${bare.slice(6)}`
+  } else if (!n.startsWith("/")) {
+    n = `/${n}`
+  }
+  return { mode: "slash", text: args != "" ? `${n} ${args}` : n }
+}
+
+function classifyPrompt(raw: string): Classified {
+  const trimmed = raw.trim()
+  const tagged = taggedPrompt(trimmed)
+  if (tagged != null) {
+    return tagged
+  }
+  if (trimmed.startsWith(USER_TOOL_RUN)) {
+    return toolRun(firstLineOf(trimmed.slice(USER_TOOL_RUN.length)))
+  }
+  if (trimmed.startsWith(LOST_TURN)) {
+    const at = trimmed.indexOf(LOST_REQUEST)
+    if (at >= 0) {
+      return typedLine(trimmed.slice(at + LOST_REQUEST.length))
+    }
+  }
+  return { mode: "plain", text: displayTags.stripDisplayTagsAllowEmpty(trimmed) }
+}
+
+function lastPromptText(records: dialog.Turn[], queued: string[]): string | null {
+  const pending = queued.at(-1)
+  if (pending != null) {
+    return promptRow(0, "", -1, pending, true).text
+  }
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const rows = turnPromptRows(records[i], i, 0)
+    if (rows.length > 0) {
+      return rows[rows.length - 1].text
+    }
+  }
+  return null
+}
+
+type PromptRow = { kind: "prompt", key: string, n: int, at: int, mode: PromptMode, firstLine: string, text: string, lines: int, chars: int, queued: bool }
+
+type CrewRow = { kind: "crew", key: string, at: int, agent: string, dir: "to" | "from", via: "launch" | "message" | "reply", firstLine: string, text: string, summary: string }
+
+type CrewThreadRow = { kind: "crew-thread", key: string, agent: string, count: int, lastAt: int }
+
+type RecordLimits = { since: int, compacted: bool, resumed: bool }
+
+type Message = { id: string, at: int, parts: dialog.Part[] }
+
+type PostReceipt = { ok: bool, unknown: string[] }
+
+const RECORDED_NOTE_TOOL = "SendMessage"
+
+const CREWMATE_OPEN = `<${messageTags.CREWMATE_MESSAGE_TAG}`
+
+const CREWMATE_CLOSE = `</${messageTags.CREWMATE_MESSAGE_TAG}>`
+
+const POST_NAMES = regex.compile("(?<![\\w@])@([\\p{L}\\p{N}_][\\p{L}\\p{N}_.-]*)", "")
+
+function rowOf(part: dialog.Part): string {
+  switch (part.kind) {
+    case "text":
+      return part.row ?? ""
+    case "result":
+      return part.row ?? ""
+    case "image":
+      return part.row ?? ""
+    case "document":
+      return part.row ?? ""
+    default:
+      return ""
+  }
+}
+
+function userMessages(turn: dialog.Turn, index: int): Message[] {
+  let out: Message[] = []
+  let row = ""
+  for (const part of turn.parts) {
+    const own = rowOf(part)
+    if (out.length == 0 || (own != "" && own != row)) {
+      const at = part.kind == "text" ? part.rowAt ?? turn.at : turn.at
+      out.push({ id: own != "" ? own : turn.id ?? `${index}.${out.length}`, at: at ?? -1, parts: [part] })
+      row = own
+    } else {
+      out[out.length - 1].parts.push(part)
+    }
+  }
+  return out
+}
+
+function joinedText(parts: dialog.Part[]): string {
+  let out = ""
+  for (const part of parts) {
+    if (part.kind == "text") {
+      out = out == "" ? part.text : `${out}\n${part.text}`
+    }
+  }
+  return out
+}
+
+function metaMessage(parts: dialog.Part[]): bool {
+  for (const part of parts) {
+    if (part.kind == "text") {
+      return part.meta ?? false
+    }
+  }
+  return false
+}
+
+function lineCount(text: string): int {
+  const t = text.trim()
+  return t == "" ? 0 : t.split("\n").length
+}
+
+function promptTextOf(value: json.Value): string | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind != "list") {
+    return null
+  }
+  let said: string[] = []
+  for (const block of value.list) {
+    const text = wirecore.text(block, "type") == "text" ? wirecore.text(block, "text") : ""
+    if (text != "") {
+      said.push(text)
+    }
+  }
+  return said.join("\n")
+}
+
+function drainedPromptTextOf(parts: dialog.Part[]): string | null {
+  for (const part of parts) {
+    if (part.kind == "text" && part.attachment == "queued_command") {
+      const fields = part.fields
+      if (fields == null || entryCodec.yes(wirecore.at(fields, "isMeta")) || wirecore.at(fields, "origin") != null) {
+        return null
+      }
+      const mode = wirecore.at(fields, "commandMode")
+      if (mode != null && !(mode.kind == "string" && mode.string == "prompt")) {
+        return null
+      }
+      return promptTextOf(wirecore.at(fields, "prompt"))
+    }
+  }
+  return null
+}
+
+function promptRow(n: int, key: string, at: int, raw: string, queued: bool): PromptRow {
+  const classified = classifyPrompt(raw)
+  const body = classified.text == "" ? "(no prompt text)" : classified.text
+  return { kind: "prompt", key, n, at, mode: classified.mode, firstLine: firstLineOf(body), text: body, lines: max(1, lineCount(body)), chars: body.length, queued }
+}
+
+function turnPromptRows(turn: dialog.Turn, index: int, from: int): PromptRow[] {
+  let rows: PromptRow[] = []
+  if (turn.role != "user") {
+    return rows
+  }
+  for (const m of userMessages(turn, index)) {
+    const drained = drainedPromptTextOf(m.parts)
+    if (drained != null) {
+      rows.push(promptRow(from + rows.length + 1, `prompt:${m.id}`, m.at, drained, false))
+    } else if (RewindPicker.selectableUserMessagesFilter({ role: "user", parts: m.parts, id: m.id })) {
+      rows.push(promptRow(from + rows.length + 1, `prompt:${m.id}`, m.at, joinedText(m.parts), false))
+    }
+  }
+  return rows
+}
+
+function promptRows(records: dialog.Turn[], queued: string[]): PromptRow[] {
+  let rows: PromptRow[] = []
+  for (let i = 0; i < records.length; i += 1) {
+    for (const row of turnPromptRows(records[i], i, rows.length)) {
+      rows.push(row)
+    }
+  }
+  for (let i = 0; i < queued.length; i += 1) {
+    rows.push(promptRow(rows.length + 1, `queued:${i}`, -1, queued[i], true))
+  }
+  return rows
+}
+
+function inputOf(text: string): json.Value {
+  return json.parse(text) catch {
+    return null
+  }
+}
+
+function unescapeAttr(s: string): string {
+  return s.split("&quot;").join("\"").split("&apos;").join("'").split("&lt;").join("<").split("&gt;").join(">").split("&amp;").join("&")
+}
+
+function wordChar(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
+}
+
+function attr(attrs: string, name: string): string | null {
+  const key = `${name}="`
+  let from = 0
+  while (from <= attrs.length) {
+    const at = attrs.indexOf(key, from)
+    if (at < 0) {
+      return null
+    }
+    if (at == 0 || !wordChar(attrs.slice(at - 1, at))) {
+      const end = attrs.indexOf("\"", at + key.length)
+      return end < 0 ? null : unescapeAttr(attrs.slice(at + key.length, end))
+    }
+    from = at + 1
+  }
+  return null
+}
+
+function messageWords(input: json.Value): string {
+  const msg = wirecore.at(input, "message")
+  if (msg == null) {
+    return ""
+  }
+  if (msg.kind == "string") {
+    return msg.string
+  }
+  if (msg.kind != "map") {
+    return ""
+  }
+  let parts: string[] = []
+  const kind = wirecore.at(msg, "type")
+  if (kind != null && kind.kind == "string") {
+    parts.push(`[${kind.string}]`)
+  }
+  for (const k of ["content", "summary", "reason", "feedback", "status"]) {
+    const v = wirecore.at(msg, k)
+    if (v == null || v.kind != "string" || v.string.trim() == "") {
+      continue
+    }
+    parts.push(v.string)
+  }
+  return parts.join(" ")
+}
+
+function stringAt(input: json.Value, key: string): string | null {
+  const v = wirecore.at(input, key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function postReceipts(records: dialog.Turn[]): Map<string, PostReceipt> {
+  let receipts: Map<string, PostReceipt> = new Map()
+  let calls: string[] = []
+  for (const turn of records) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call" && part.name == "CrewBoard") {
+          calls.push(part.id)
+        }
+      }
+    }
+  }
+  if (calls.length == 0) {
+    return receipts
+  }
+  for (const turn of records) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "result" || !calls.includes(part.id)) {
+        continue
+      }
+      if (part.failed) {
+        receipts.set(part.id, { ok: false, unknown: [] })
+        continue
+      }
+      const receipt = inputOf(part.text)
+      const ok = wirecore.at(receipt, "ok")
+      if (ok == null || ok.kind != "bool") {
+        continue
+      }
+      let unknown: string[] = []
+      for (const name of wirecore.list(receipt, "unknownMentions")) {
+        if (name == null || name.kind != "string") {
+          continue
+        }
+        unknown.push(name.string.toLowerCase())
+      }
+      receipts.set(part.id, { ok: ok.bool, unknown })
+    }
+  }
+  return receipts
+}
+
+function seatsNamedBy(input: json.Value, text: string, receipt: PostReceipt | null): string[] {
+  if (receipt != null && !receipt.ok) {
+    return []
+  }
+  let names: string[] = []
+  for (const key of ["mentions", "to"]) {
+    for (const name of wirecore.list(input, key)) {
+      if (name == null || name.kind != "string") {
+        continue
+      }
+      names.push(name.string)
+    }
+  }
+  if (receipt != null) {
+    for (const m of regex.all(POST_NAMES, text)) {
+      let name = regex.group(m, text, 1) ?? ""
+      while (name.endsWith(".")) {
+        name = name.slice(0, name.length - 1)
+      }
+      names.push(name)
+    }
+  }
+  let seats: string[] = []
+  for (const raw of names) {
+    const trimmed = raw.trim()
+    const name = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed
+    const lower = name.toLowerCase()
+    if (name != "" && lower != "main" && lower != "all" && !(receipt?.unknown.includes(lower) ?? false) && !seats.includes(name)) {
+      seats.push(name)
+    }
+  }
+  return seats
+}
+
+function callRows(part: dialog.Part, at: int, posts: bool, receipts: Map<string, PostReceipt>): CrewRow[] {
+  if (part.kind != "call") {
+    return []
+  }
+  const input = inputOf(part.text)
+  const to = (stringAt(input, "to") ?? "").trim()
+  if ((part.name == RECORDED_NOTE_TOOL || part.name == "ResumeCrewmate") && to != "") {
+    const text = messageWords(input)
+    const summary = (stringAt(input, "summary") ?? "").trim()
+    const first = firstLineOf(text)
+    return [{ kind: "crew", key: `crew:${part.id}`, at, agent: to, dir: "to", via: "message", firstLine: first != "" ? first : summary != "" ? summary : "(no text)", text, summary }]
+  }
+  const posted = stringAt(input, "text")
+  if (posts && part.name == "CrewBoard" && stringAt(input, "op") == "post" && posted != null) {
+    const first = firstLineOf(posted)
+    return seatsNamedBy(input, posted, receipts.get(part.id)).map(seat => ({ kind: "crew", key: `crew:${part.id}:${seat}`, at, agent: seat, dir: "to", via: "message", firstLine: first != "" ? first : "(no text)", text: posted, summary: "" }))
+  }
+  const prompt = stringAt(input, "prompt")
+  if (part.name == "Crewmate" && prompt != null) {
+    const name = (stringAt(input, "name") ?? "").trim()
+    const description = (stringAt(input, "description") ?? "").trim()
+    const first = firstLineOf(prompt)
+    return [{ kind: "crew", key: `crew:${part.id}`, at, agent: name != "" ? name : description != "" ? description : "crewmate", dir: "to", via: "launch", firstLine: first != "" ? first : "(empty brief)", text: prompt, summary: description }]
+  }
+  return []
+}
+
+function replyRows(m: Message): CrewRow[] {
+  const text = joinedText(m.parts)
+  let rows: CrewRow[] = []
+  let from = 0
+  while (from < text.length) {
+    const open = text.indexOf(CREWMATE_OPEN, from)
+    if (open < 0) {
+      return rows
+    }
+    const after = text.slice(open + CREWMATE_OPEN.length, open + CREWMATE_OPEN.length + 1)
+    const head = text.indexOf(">", open + CREWMATE_OPEN.length)
+    const close = head < 0 ? -1 : text.indexOf(CREWMATE_CLOSE, head + 1)
+    if (wordChar(after) || head < 0 || close < 0) {
+      from = open + 1
+      continue
+    }
+    const attrs = text.slice(open + CREWMATE_OPEN.length, head)
+    const body = unescapeAttr(text.slice(head + 1, close).trim())
+    const summary = attr(attrs, "summary") ?? ""
+    const first = firstLineOf(body)
+    rows.push({ kind: "crew", key: `crew:${m.id}:${rows.length}`, at: m.at, agent: attr(attrs, "crewmate_id") ?? "crewmate", dir: "from", via: "reply", firstLine: first != "" ? first : summary != "" ? summary : "(no text)", text: body, summary })
+    from = close + CREWMATE_CLOSE.length
+  }
+  return rows
+}
+
+function crewTrafficMessages(records: dialog.Turn[], posts: bool): CrewRow[] {
+  const receipts = posts ? postReceipts(records) : new Map()
+  let rows: CrewRow[] = []
+  for (let i = 0; i < records.length; i += 1) {
+    const turn = records[i]
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        rows.push(...callRows(part, turn.at ?? -1, posts, receipts))
+      }
+    } else if (turn.role == "user") {
+      for (const m of userMessages(turn, i)) {
+        if (!metaMessage(m.parts) && joinedText(m.parts).includes(CREWMATE_OPEN)) {
+          rows.push(...replyRows(m))
+        }
+      }
+    }
+  }
+  return rows
+}
+
+function crewThreads(messages: CrewRow[]): string[] {
+  let agents: string[] = []
+  for (const r of messages) {
+    if (!agents.includes(r.agent)) {
+      agents.push(r.agent)
+    }
+  }
+  return agents
+}
+
+function crewThreadRow(agent: string, list: CrewRow[]): CrewThreadRow {
+  return { kind: "crew-thread", key: `crew-thread:${agent}`, agent, count: list.length, lastAt: list[list.length - 1].at }
+}
+
+function recordLimits(records: dialog.Turn[], processStartedAt: int, compacted: bool): RecordLimits {
+  let since = -1
+  for (const turn of records) {
+    const at = turn.at ?? -1
+    if (at >= 0 && (since < 0 || at < since)) {
+      since = at
+    }
+  }
+  return { since, compacted, resumed: since >= 0 && since < processStartedAt }
+}
+
+function limitsLine(limits: RecordLimits, promptCount: int, zone: localtime.Zone, queuedCount: int): string {
+  const head = promptCount == 1 ? "1 prompt" : `${promptCount} prompts`
+  const queued = queuedCount > 0 ? `${itemGap.GAP}${queuedCount} queued` : ""
+  if (limits.since < 0) {
+    return `${head}${itemGap.GAP}nothing sent in this chat yet${queued}`
+  }
+  let parts = [`${head} since ${clockOf(zone, limits.since)}`]
+  parts.push(limits.resumed ? "resumed transcript included" : "from the start of this session")
+  if (limits.compacted) {
+    parts.push("a compaction hides the earlier prompts")
+  }
+  return parts.join(itemGap.GAP) + queued
+}
+
+function clockOf(zone: localtime.Zone, at: int): string {
+  if (at < 0) {
+    return "--:--"
+  }
+  return localtime.hourMinute(zone, at)
+}
+
+function clockSecondsOf(zone: localtime.Zone, at: int): string {
+  if (at < 0) {
+    return "--:--:--"
+  }
+  return `${clockOf(zone, at)}:${numerals.two((at / 1000) % 60)}`
+}
+
+type CrewTrafficRow = CrewThreadRow | CrewRow
+
+function crewTrafficRows(records: dialog.Turn[]): CrewTrafficRow[] {
+  const messages = crewTrafficMessages(records, true)
+  let out: CrewTrafficRow[] = []
+  for (const agent of crewThreads(messages)) {
+    const list = messages.filter(r => r.agent == agent)
+    out.push(crewThreadRow(agent, list))
+    for (const row of list) {
+      out.push(row)
+    }
+  }
+  return out
+}

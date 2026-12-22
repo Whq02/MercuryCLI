@@ -1,0 +1,148 @@
+const CHORD_TIMEOUT_MS = 2000
+
+const CHORD_TIMEOUT_GRACE_MS = 2000
+
+const WARNING_NOTIFICATION_KEY = "keybinding-warnings"
+const WARNING_NOTIFICATION_TIMEOUT_MS = 60000
+
+const WATCH_REST_MS = 5000
+
+type Chords = { pending: keysTypes.ParsedKeystroke[], until: int }
+
+type Intercepted = { chords: Chords, kind: "pass" | "consumed" | "action", action: string }
+
+function idle(): Chords {
+  return { pending: [], until: 0 }
+}
+
+let parsed: keysTypes.ParsedBinding[] = []
+let parsedFor = ""
+let warned: keysValidate.KeybindingWarning[] = []
+let noticed = ""
+
+door function bindings(system: string): keysTypes.ParsedBinding[] {
+  if (parsed.length == 0 || parsedFor != system) {
+    parsed = keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system))
+    parsedFor = system
+  }
+  return parsed
+}
+
+door function installed(result: loadUserBindings.KeybindingsLoadResult, system: string): string {
+  parsed = result.bindings
+  parsedFor = system
+  warned = result.warnings
+  const before = noticed
+  noticed = warningNotice(result.warnings)
+  return before
+}
+
+door function warnings(): keysValidate.KeybindingWarning[] {
+  return warned
+}
+
+function warningNotice(warnings: keysValidate.KeybindingWarning[]): string {
+  if (warnings.length == 0) {
+    return ""
+  }
+  const errors = warnings.filter(w => w.severity == "error").length
+  const rest = warnings.length - errors
+  let parts: string[] = []
+  if (errors > 0) {
+    parts.push(`${errors} keybinding error${errors == 1 ? "" : "s"}`)
+  }
+  if (rest > 0) {
+    parts.push(`${rest} keybinding warning${rest == 1 ? "" : "s"}`)
+  }
+  return `${parts.join(" and ")} found \u{2014} /health shows the details`
+}
+
+function load() uses files, shell, clock {
+  const result = loadUserBindings.loadKeybindingsSyncWithWarnings()
+  const before = installed(result, files.system())
+  const notice = warningNotice(result.warnings)
+  if (notice != "") {
+    const errors = result.warnings.some(warning => warning.severity == "error")
+    chat.toast({ key: WARNING_NOTIFICATION_KEY, text: notice, color: errors ? "error" : "warning", priority: errors ? "immediate" : "high", timeoutMs: WARNING_NOTIFICATION_TIMEOUT_MS }, clock.now())
+  } else if (before != "") {
+    chat.untoast(WARNING_NOTIFICATION_KEY, clock.now())
+  }
+}
+
+function KeybindingSetup() uses files, shell, screen, clock {
+  load()
+  const user = loadUserBindings.getKeybindingsPath()
+  if (user != null) {
+    watch(user)
+  }
+  watch(loadUserBindings.getProjectKeybindingsPath())
+}
+
+door function watch(path: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn watching(path, chat.visit()))
+}
+
+function armed(folder: string): int | null uses files {
+  const watch = catch files.watch(folder, false)
+  return watch.ok ? watch.value : null
+}
+
+function watching(path: string, mine: int): int uses files, shell, screen, clock {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, path)
+  const name = paths.basename(style, path)
+  let last = loadUserBindings.modifiedOf(path)
+  let watch = armed(folder)
+  while (chat.stays(mine)) {
+    const held = watch
+    if (held != null) {
+      const moved = catch files.changes(held, WATCH_REST_MS)
+      if (!moved.ok) {
+        files.unwatch(held) catch {}
+        clock.sleep(WATCH_REST_MS)
+        watch = armed(folder)
+      } else if (!moved.value.some(change => change.name == name)) {
+        continue
+      }
+    } else {
+      clock.sleep(WATCH_REST_MS)
+      watch = armed(folder)
+    }
+    const now = loadUserBindings.modifiedOf(path)
+    if (now != last) {
+      last = now
+      load()
+      chat.repaint(clock.now())
+    }
+  }
+  const left = watch
+  if (left != null) {
+    files.unwatch(left) catch {}
+  }
+  return 0
+}
+
+function ChordInterceptor(held: Chords, key: keys.Key, contexts: string[], bound: keysTypes.ParsedBinding[], now: int): Intercepted {
+  const live = held.pending.length > 0 && now < held.until
+  const byGrace = held.pending.length > 0 && !live && now - held.until <= CHORD_TIMEOUT_GRACE_MS
+  const pending = live || byGrace ? held.pending : []
+  const wheel = key.mouse?.action
+  if (key.name == "paste" || ((wheel == "wheelup" || wheel == "wheeldown") && !live)) {
+    return { chords: held, kind: "pass", action: "" }
+  }
+  const result = keysResolver.resolveKeyWithChordState(key, contexts, bound, pending)
+  frameTrace.traceKeyResolved(result.type == "match" ? result.action : null, contexts, now)
+  const inChord = pending.length > 0
+  switch (result.type) {
+    case "chord_started":
+      return { chords: { pending: result.pending, until: now + CHORD_TIMEOUT_MS }, kind: "consumed", action: "" }
+    case "match":
+      return { chords: idle(), kind: inChord ? "action" : "pass", action: result.action }
+    case "chord_cancelled":
+      return { chords: idle(), kind: byGrace ? "pass" : "consumed", action: "" }
+    case "unbound":
+      return { chords: idle(), kind: inChord || keysResolver.unboundConsumes(key) ? "consumed" : "pass", action: "" }
+    case "none":
+      return { chords: idle(), kind: "pass", action: "" }
+  }
+}

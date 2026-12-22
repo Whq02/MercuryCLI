@@ -1,0 +1,15 @@
+type NotARegularFile = { path: string, kind: string }
+
+function notAFileKind(stats: files.Stat): string {
+  return prompts.notAFileKind(stats.kind)
+}
+
+function notAFileRefusal(displayPath: string, kind: string): string {
+  return prompts.notAFileRefusal(displayPath, kind)
+}
+
+function refuseWhatIsNotAFile(path: string, stats: files.Stat) fails NotARegularFile {
+  if (stats.kind != "file" && stats.kind != "folder") {
+    fail NotARegularFile { path, kind: notAFileKind(stats) }
+  }
+}

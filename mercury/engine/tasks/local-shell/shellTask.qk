@@ -1,0 +1,214 @@
+const WATCHDOG_STALL_THRESHOLD_MS = 45000
+const WATCHDOG_TAIL_BYTES = 1024
+const INLINE_FULL_READ_CEILING_BYTES = 65536
+const WINDOW_HEAD_READ_BYTES = 8192
+const WINDOW_TAIL_READ_BYTES = 16384
+
+type Watch = { size: int, quietSince: clock.Awake, told: bool }
+
+type OutputExcerpt = { output: string, totalBytes: int }
+
+function armStallWatchdog(now: clock.Awake): Watch {
+  return { size: 0, quietSince: now, told: false }
+}
+
+function settled(raw: string): string {
+  if (!raw.includes("\r")) {
+    return raw
+  }
+  let lines: string[] = []
+  for (const line of raw.split("\r\n").join("\n").split("\n")) {
+    let last = line
+    while (last.endsWith("\r")) {
+      last = last.slice(0, last.length - 1)
+    }
+    const at = last.lastIndexOf("\r")
+    lines.push(at < 0 ? last : last.slice(at + 1))
+  }
+  return lines.join("\n")
+}
+
+function clean(raw: string): string {
+  const plain = wrap.plain(settled(raw))
+  let start = 0
+  let at = 0
+  while (at < plain.length && (plain.charCodeAt(at) == 32 || plain.charCodeAt(at) == 9 || plain.charCodeAt(at) == 10)) {
+    if (plain.charCodeAt(at) == 10) {
+      start = at + 1
+    }
+    at += 1
+  }
+  return plain.slice(start).trimEnd()
+}
+
+function readBackgroundOutputExcerpt(outputPath: string): OutputExcerpt uses files {
+  let totalBytes = 0
+  try {
+    totalBytes = files.stat(outputPath).size
+  } catch (e: NotFound | Denied) {
+    return { output: "", totalBytes: 0 }
+  }
+  if (totalBytes == 0) {
+    return { output: "", totalBytes: 0 }
+  }
+  let o = cutOutput.options(cutOutput.BG_SHELL_OUTPUT_CAP_CHARS, cutOutput.BG_SHELL_OUTPUT_HEAD_SHARE)
+  o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
+  o.totalBytes = totalBytes
+  o.noun = "output"
+  o.path = outputPath
+  try {
+    if (totalBytes <= INLINE_FULL_READ_CEILING_BYTES) {
+      const whole = clean(files.read(outputPath))
+      return { output: whole == "" ? "" : cutOutput.cut(whole, o).text, totalBytes }
+    }
+    const head = clean(files.part(outputPath, 0, WINDOW_HEAD_READ_BYTES))
+    const tail = clean(files.part(outputPath, totalBytes - WINDOW_TAIL_READ_BYTES, WINDOW_TAIL_READ_BYTES))
+    return { output: cutOutput.cutFileHeadAndTail(head, tail, o).text, totalBytes }
+  } catch (e: NotFound | Denied) {
+    return { output: "", totalBytes }
+  }
+}
+
+function flat(text: string): string {
+  let words: string[] = []
+  for (const word of text.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  return words.join(" ")
+}
+
+function recordLaunch(id: string, kind: taskLaunchLedger.TaskLaunchKind, persistent: bool) uses files, shell, clock, random, screen {
+  const task = shellTaskState.look(id)
+  if (task == null) {
+    return
+  }
+  taskLaunchLedger.recordTaskLaunch(processState.getSessionId(), { v: 0, taskId: id, kind, toolUseId: task.toolUseId, description: task.description, command: task.command, persistent, outputPath: kind == "monitor" ? null : task.outputFile, pid: task.pid > 0 ? task.pid : null, startToken: null, armedAt: task.startTime })
+}
+
+function backgroundTask(id: string, capMs: int): bool uses files, shell, clock, random, screen {
+  if (!shellTaskState.background(id, capMs)) {
+    return false
+  }
+  recordLaunch(id, "shell", false)
+  taskExecution.projectShellTask(id, "local_bash")
+  return true
+}
+
+function artifactPathFor(task: shellTaskState.LocalShellTaskState): string uses files, shell, random {
+  if (task.toolUseId != "") {
+    const durable = toolResultStorage.getToolResultPath(task.toolUseId, false)
+    if (durable != null && folders.exists(durable)) {
+      return durable
+    }
+  }
+  return task.outputFile
+}
+
+function recordEnded(task: shellTaskState.LocalShellTaskState, kind: string | null) uses files, shell, clock, random, screen {
+  const sessionId = processState.getSessionId()
+  const interrupted = task.killedBy == "interrupt"
+  const outcome = taskOutcomeEnvelope.shellOutcomeState(task.code, interrupted, task.killedBy)
+  taskLaunchLedger.settleTaskLaunch(sessionId, task.id)
+  let envelope: taskOutcomeEnvelope.TaskOutcomeEnvelope = { v: 0, taskId: task.id, taskType: "local_bash", command: task.command, spawnedAs: "confirmed", state: outcome.state, exitCode: task.code, interrupted, startTime: task.startTime, endTime: task.endTime, durationMs: 0, output: { artifactPath: artifactPathFor(task) } }
+  if (kind != null) {
+    envelope.kind = kind
+  }
+  if (task.description != "") {
+    envelope.description = task.description
+  }
+  const reason = outcome.terminationReason
+  if (reason != null) {
+    envelope.terminationReason = reason
+  }
+  if (task.seat != "") {
+    envelope.agentId = task.seat
+  }
+  if (task.verifyCwd != "") {
+    envelope.cwd = task.verifyCwd
+  }
+  taskOutcomeEnvelope.recordTaskOutcome(sessionId, envelope)
+  shellTaskState.recordedEnd(task.id)
+}
+
+function settleEndedShell(id: string) uses files, shell, clock, random, screen, network, secrets {
+  const task = shellTaskState.look(id)
+  if (task == null) {
+    return
+  }
+  recordEnded(task, null)
+  reviewerPolicy.shellTaskEnded(id)
+  if (!shellTaskState.notify(id)) {
+    return
+  }
+  const stopped = task.status == "killed"
+  if (!stopped && task.verifyCwd != "") {
+    verificationState.recordShellCommandOutcome(task.command, task.code, task.verifyCwd, resolveOwner.processOwnerForLane(task.seat), null, task.verificationStart)
+  }
+  const status = stopped ? "stopped" : task.code == 0 ? "completed" : "failed"
+  const command = cutOutput.cutLine(flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+  const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+  const summary = prompts.backgroundSummary(label, status, task.code)
+  const excerpt = readBackgroundOutputExcerpt(task.outputFile)
+  const value = prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, { bytes: excerpt.totalBytes }), status, task.code, summary, excerpt.output)
+  shellTaskState.queue(task.seat, systemNotice.task(storedKeys.withoutKeys(value)), id)
+}
+
+function looksLikeInteractivePrompt(tail: string): bool {
+  const trimmedEnd = tail.trimEnd()
+  const lastNewline = trimmedEnd.lastIndexOf("\n")
+  const lastLine = (lastNewline == -1 ? trimmedEnd : trimmedEnd.slice(lastNewline + 1)).trim()
+  if (lastLine == "") {
+    return false
+  }
+  const lower = lastLine.toLowerCase()
+  if (lower.includes("(y/n)") || lower.includes("[y/n]") || lower.includes("(yes/no)") || lower.includes("press any key") || lower.includes("press enter") || lower.includes("continue?") || lower.includes("overwrite?")) {
+    return true
+  }
+  if (!lower.endsWith("?")) {
+    return false
+  }
+  for (const opening of ["do you", "would you", "shall i", "are you sure", "ready to"]) {
+    if (lower.startsWith(opening) && (lower.length == opening.length || !wordByte(lower.charCodeAt(opening.length)))) {
+      return true
+    }
+  }
+  return false
+}
+
+function wordByte(c: int): bool {
+  return c >= 48 && c <= 57 || c >= 97 && c <= 122 || c == 95
+}
+
+function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: clock.Awake): Watch uses files, clock, secrets {
+  if (watch.told) {
+    return watch
+  }
+  if (size > watch.size) {
+    return { size, quietSince: now, told: false }
+  }
+  if (now - watch.quietSince < WATCHDOG_STALL_THRESHOLD_MS) {
+    return watch
+  }
+  let tail = ""
+  try {
+    tail = files.part(task.outputFile, size > WATCHDOG_TAIL_BYTES ? size - WATCHDOG_TAIL_BYTES : 0, WATCHDOG_TAIL_BYTES)
+  } catch (e: NotFound | Denied) {
+    return watch
+  }
+  if (!looksLikeInteractivePrompt(tail)) {
+    return { size: watch.size, quietSince: now, told: false }
+  }
+  const summary = prompts.backgroundBlocked(task.description, storedKeys.withoutKeys(tail.trimEnd()))
+  shellTaskState.queue(task.seat, systemNotice.task(prompts.taskNotification(task.id, task.toolUseId, "", task.outputFile, "", "", 0, summary, "")), "")
+  return { size: watch.size, quietSince: now, told: true }
+}
+
+function taken(seat: string): string[] uses clock {
+  let framed: string[] = []
+  for (const raw of shellTaskState.drain(seat)) {
+    framed.push(prompts.backgroundFinished(raw.text))
+  }
+  return framed
+}

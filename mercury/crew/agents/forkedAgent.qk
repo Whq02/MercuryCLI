@@ -1,0 +1,37 @@
+const SENT_REQUESTS_CAP = 32
+
+type Sent = { request: dialog.Request, tail: dialog.Turn[] }
+
+let sentRequests: Map<string, Sent> = new Map()
+
+door function recordSentRequest(owner: string, request: dialog.Request) {
+  sentRequests.delete(owner)
+  sentRequests.set(owner, { request, tail: [] })
+  if (sentRequests.size > SENT_REQUESTS_CAP) {
+    sentRequests.delete(sentRequests.keys()[0])
+  }
+}
+
+door function saveCompletedTurn(owner: string, history: dialog.Turn[]) {
+  const sent = sentRequests.get(owner)
+  if (sent == null) {
+    return
+  }
+  let start = history.length
+  while (start > 0 && history[start - 1].role == "assistant") {
+    start -= 1
+  }
+  sentRequests.set(owner, { request: sent.request, tail: history.slice(start) })
+}
+
+door function getLastCacheSafeParams(owner: string): dialog.Request | null {
+  const sent = sentRequests.get(owner)
+  if (sent == null || sent.tail.length == 0) {
+    return null
+  }
+  return { ...sent.request, history: sent.request.history.concat(sent.tail) }
+}
+
+function requestForFork(parent: dialog.Request, seat: string, model: string, effort: string): dialog.Request {
+  return { ...parent, seat, model, effort, querySource: "main_thread" }
+}

@@ -1,0 +1,274 @@
+type MediaMenu = "media-root" | "media-image" | "media-video"
+
+type Loaded = { catalogue: mediaCatalogue.MediaCatalogue | null, config: mediaConfig.MediaConfig | null, error: string }
+
+type MediaAsk = { kind: "root", path: string } | { kind: "load" } | { kind: "save" }
+
+type Asked = { ask: MediaAsk, initial: mediaSettings.MediaSettings, draft: mediaSettings.MediaSettings }
+
+type MediaAnswer =
+  | { kind: "loaded", loaded: Loaded }
+  | { kind: "rooted", path: string, loaded: Loaded }
+  | { kind: "refused", error: string }
+  | { kind: "saved" }
+  | { kind: "failed", error: string }
+
+type MediaState = {
+  initial: mediaSettings.MediaSettings,
+  draft: mediaSettings.MediaSettings,
+  catalogue: mediaCatalogue.MediaCatalogue | null,
+  config: mediaConfig.MediaConfig | null,
+  error: string,
+  home: string,
+  field: input.Input,
+  fieldError: string,
+  select: Select.State,
+  asked: MediaAsk | null,
+  saving: bool
+}
+
+const NO_MODELS = "No local models."
+
+const ROOT_HINT = `Enter keeps the folder${itemGap.GAP}esc back`
+
+function over(base: mediaSettings.MediaSettings, draft: mediaSettings.MediaSettings): mediaSettings.MediaSettings {
+  return {
+    enabled: draft.enabled ?? base.enabled,
+    root: draft.root ?? base.root,
+    host: draft.host ?? base.host,
+    imageModel: draft.imageModel ?? base.imageModel,
+    videoModel: draft.videoModel ?? base.videoModel,
+    serverPath: draft.serverPath ?? base.serverPath
+  }
+}
+
+function shown(m: MediaState): mediaSettings.MediaSettings {
+  return { ...m.draft, enabled: m.draft.enabled ?? m.initial.enabled, root: m.draft.root ?? m.initial.root, serverPath: m.draft.serverPath ?? m.initial.serverPath }
+}
+
+function loaded(given: mediaSettings.MediaSettings): Loaded uses files, shell {
+  try {
+    return { catalogue: mediaCatalogue.readMediaCatalogue(given), config: mediaSettings.readMediaConfigFor(given), error: "" }
+  } catch (e: mediaSettings.MediaFailed) {
+    return { catalogue: null, config: null, error: e.message }
+  }
+}
+
+function homeOf(): string uses files, shell {
+  try {
+    return mediaSettings.mediaRoot({})
+  } catch (e: mediaSettings.MediaFailed) {
+    return ""
+  }
+}
+
+function useMediaConfig(): MediaState uses files, shell {
+  const initial = mediaSettings.readMediaSettings()
+  const found = loaded(initial)
+  return { initial, draft: {}, catalogue: found.catalogue, config: found.config, error: found.error, home: homeOf(), field: input.create(history.create(0)), fieldError: "", select: Select.start([], 1, null, null), asked: null, saving: false }
+}
+
+function dirty(m: MediaState): bool {
+  const d = m.draft
+  return d.enabled != null || d.root != null || d.host != null || d.imageModel != null || d.videoModel != null || d.serverPath != null
+}
+
+function configured(m: MediaState, kind: mediaSettings.MediaKind): string | null {
+  const config = m.config
+  if (config == null) {
+    return null
+  }
+  const id = kind == "image" ? config.imageModel : config.videoModel
+  return id == "" ? null : id
+}
+
+function chosen(m: MediaState, kind: mediaSettings.MediaKind): string | null {
+  return (kind == "image" ? m.draft.imageModel : m.draft.videoModel) ?? configured(m, kind)
+}
+
+function mediaItems(m: MediaState): configItems.SettingsItem[] {
+  const settings = shown(m)
+  const enabled = settings.enabled ?? false
+  return [
+    { ...configItems.item("media.enabled", "Local media", "", "boolean", enabled ? "on" : "off"), setByYou: settings.enabled == true, warning: m.error != "" ? m.error : "Local media needs a runtime and a model." },
+    { ...configItems.item("media.root", "Media folder", "", "managed-enum", settings.root ?? m.home), setByYou: settings.root != null, open: "media-root" },
+    { ...configItems.item("media.imageModel", "Default image model", "", "managed-enum", chosen(m, "image") ?? "Choose a model"), setByYou: settings.imageModel != null, open: "media-image" },
+    { ...configItems.item("media.videoModel", "Default video model", "", "managed-enum", chosen(m, "video") ?? "Choose a model"), setByYou: settings.videoModel != null, open: "media-video" }
+  ]
+}
+
+function changeMedia(id: string, mut s: Config.ConfigState): bool {
+  switch (id) {
+    case "media.enabled":
+      s.media.draft = { ...s.media.draft, enabled: !(shown(s.media).enabled ?? false) }
+      s.media.error = ""
+      return true
+    case "media.root":
+    case "media.imageModel":
+    case "media.videoModel":
+      return true
+  }
+  return false
+}
+
+function kindOf(menu: configItems.SubMenu): mediaSettings.MediaKind {
+  return menu == "media-image" ? "image" : "video"
+}
+
+function modelOptions(m: MediaState, kind: mediaSettings.MediaKind): optionMap.SelectOption[] {
+  let options: optionMap.SelectOption[] = []
+  const catalogue = m.catalogue
+  if (catalogue == null) {
+    return options
+  }
+  for (const model of catalogue.models) {
+    if (model.kind == kind && model.control == null && model.upscaler == null) {
+      options.push(optionMap.textOption(model.id, `${model.id}${itemGap.GAP}${model.license}`, ""))
+    }
+  }
+  return options
+}
+
+function backOptions(): optionMap.SelectOption[] {
+  return [optionMap.textOption("back", "Back", "")]
+}
+
+function opened(mut s: Config.ConfigState, menu: configItems.SubMenu) {
+  if (menu == "media-root") {
+    const settings = shown(s.media)
+    s.media.field = input.insert(input.create(history.create(0)), settings.root ?? s.media.home)
+    s.media.fieldError = ""
+    return
+  }
+  const options = modelOptions(s.media, kindOf(menu))
+  if (options.length == 0) {
+    s.media.select = Select.start(backOptions(), 1, null, null)
+    return
+  }
+  const current = chosen(s.media, kindOf(menu))
+  s.media.select = Select.start(options, modelProps(s.media, menu, s.geometry.rowBudget).visibleOptionCount, current, current)
+}
+
+function rootPicker(m: MediaState, inner: int): settingsPopup.Body {
+  const drawn = BaseTextInput.BaseTextInput(m.field.text, m.field.at, max(1, inner - 2), 1, "", "", -1, true, null, [], null)
+  const pad = (text: string) => " " + compositor.fit(text, inner) + " "
+  let rows = [pad("Media folder"), pad(drawn.rows.length > 0 ? drawn.rows[0] : "")]
+  if (m.fieldError != "") {
+    rows.push(pad(m.fieldError))
+  }
+  rows.push(pad(ThemedText.dimColor(ROOT_HINT)))
+  return { rows, cursor: { row: 1, column: 1 + max(0, drawn.column) } }
+}
+
+function modelProps(m: MediaState, menu: configItems.SubMenu, rowBudget: int): Select.Props {
+  const options = modelOptions(m, kindOf(menu))
+  return options.length == 0 ? Select.props(backOptions()) : { ...Select.props(options), visibleOptionCount: max(1, rowBudget) }
+}
+
+function modelRows(m: MediaState, menu: configItems.SubMenu, geometry: settingsPopup.SettingsPopupGeometry): string[] {
+  const view = Select.view(m.select, modelProps(m, menu, geometry.rowBudget), geometry.inner, geometry.inner)
+  if (modelOptions(m, kindOf(menu)).length == 0) {
+    return [compositor.fit(m.error != "" ? m.error : NO_MODELS, geometry.inner), ...view]
+  }
+  return view
+}
+
+function rootPressed(mut s: Config.ConfigState, key: keys.Key) {
+  if (key.name == "escape") {
+    s.subMenu = ""
+    return
+  }
+  if (key.name == "enter" && !key.shift && !key.alt) {
+    s.media.asked = { kind: "root", path: s.media.field.text }
+    return
+  }
+  s.media.field = input.apply(s.media.field, key, max(1, s.geometry.inner - 2), BaseTextInput.look("", "", 1, -1)).input
+}
+
+function modelPressed(mut s: Config.ConfigState, key: keys.Key) {
+  const kind = kindOf(s.subMenu)
+  const options = modelOptions(s.media, kind)
+  const pressed = Select.press(s.media.select, modelProps(s.media, s.subMenu, s.geometry.rowBudget), key, s.geometry.inner)
+  s.media.select = pressed.state
+  if (pressed.event == "cancel") {
+    s.subMenu = ""
+    return
+  }
+  if (pressed.event != "change") {
+    return
+  }
+  s.subMenu = ""
+  if (options.length == 0) {
+    return
+  }
+  s.media.draft = kind == "image" ? { ...s.media.draft, imageModel: pressed.value } : { ...s.media.draft, videoModel: pressed.value }
+  s.media.error = ""
+}
+
+function reverted(mut s: Config.ConfigState) {
+  if (s.media.draft.root != null) {
+    s.media.asked = { kind: "load" }
+  }
+  s.media.draft = {}
+  s.media.error = ""
+}
+
+function reconnects(initial: mediaSettings.MediaSettings, draft: mediaSettings.MediaSettings): bool {
+  return (draft.enabled != null && draft.enabled != initial.enabled) || (draft.root != null && draft.root != initial.root) || (draft.serverPath != null && draft.serverPath != initial.serverPath)
+}
+
+function answer(asked: Asked): MediaAnswer uses files, shell, network, clock, random, secrets, screen {
+  const ask = asked.ask
+  switch (ask.kind) {
+    case "load":
+      return { kind: "loaded", loaded: loaded(over(asked.initial, asked.draft)) }
+    case "root":
+      try {
+        mediaSettings.mediaRoot({ root: ask.path })
+      } catch (e: mediaSettings.MediaFailed) {
+        return { kind: "refused", error: e.message }
+      }
+      return { kind: "rooted", path: ask.path, loaded: loaded(over(asked.initial, { ...asked.draft, root: ask.path })) }
+    case "save":
+      try {
+        mediaSettings.saveMediaSettings(asked.draft)
+      } catch (e: mediaSettings.MediaFailed) {
+        return { kind: "failed", error: e.message }
+      }
+      if (reconnects(asked.initial, asked.draft)) {
+        extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
+      }
+      return { kind: "saved" }
+  }
+}
+
+function took(mut m: MediaState, found: Loaded) {
+  if (found.error != "") {
+    m.error = found.error
+    return
+  }
+  m.catalogue = found.catalogue
+  m.config = found.config
+  m.error = ""
+}
+
+function answered(mut s: Config.ConfigState, reply: MediaAnswer) {
+  switch (reply.kind) {
+    case "loaded":
+      took(s.media, reply.loaded)
+    case "rooted":
+      s.media.draft = { ...s.media.draft, root: reply.path }
+      s.media.error = ""
+      s.subMenu = ""
+      took(s.media, reply.loaded)
+    case "refused":
+      s.media.fieldError = reply.error
+    case "saved":
+      s.media.saving = false
+      s.receipt = useConfigExits.composeSummary(s, useMercuryTokens.themeSetting())
+      s.closing = true
+    case "failed":
+      s.media.saving = false
+      s.media.error = reply.error
+  }
+}

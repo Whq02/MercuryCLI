@@ -1,0 +1,50 @@
+const VIEW_TYPES = ["command", "redirected_statement", "pipeline", "file_redirect"]
+
+function substitutionViews(child: bashParser.TsNode, mut views: string[]) {
+  if (child.type == "command_substitution") {
+    viewsOf(child, views)
+    return
+  }
+  for (const nested of child.children) {
+    substitutionViews(nested, views)
+  }
+}
+
+function viewsOf(node: bashParser.TsNode, mut views: string[]) {
+  if (VIEW_TYPES.includes(node.type)) {
+    views.push(node.text)
+    for (const child of node.children) {
+      substitutionViews(child, views)
+    }
+    return
+  }
+  for (const child of node.children) {
+    viewsOf(child, views)
+  }
+}
+
+function commandViewTexts(root: bashParser.TsNode | null): string[] {
+  let views: string[] = []
+  if (root != null) {
+    viewsOf(root, views)
+  }
+  return views
+}
+
+function substitutionsOf(node: bashParser.TsNode, mut views: string[]) {
+  if (node.type == "command_substitution") {
+    views.push(node.text)
+    return
+  }
+  for (const child of node.children) {
+    substitutionsOf(child, views)
+  }
+}
+
+function commandSubstitutionTexts(root: bashParser.TsNode | null): string[] {
+  let views: string[] = []
+  if (root != null) {
+    substitutionsOf(root, views)
+  }
+  return views
+}

@@ -1,32 +1,8 @@
-*.ts   text eol=lf
-*.tsx  text eol=lf
-*.mjs  text eol=lf
-*.js   text eol=lf
-*.json text eol=lf
-*.sh   text eol=lf
-*.md   text eol=lf
-NOTICE text eol=lf
-integrations/vscode/LICENSE.txt text eol=lf
-sdk/LICENSE text eol=lf
-sdk-py/LICENSE text eol=lf
-src/integrations/extensions/bundled/mercury-media/server/LICENSE text eol=lf
-src/integrations/extensions/bundled/mercury-media/server/THIRD_PARTY_NOTICES text eol=lf
-*.mts  text eol=lf
-*.gd   text eol=lf
-*.cfg  text eol=lf
-*.py   text eol=lf
-*.tsv  text eol=lf
-*.txt  text eol=lf
-*.rs   text eol=lf
-*.toml text eol=lf
-*.yml  text eol=lf
-Cargo.lock text eol=lf
-native/** text=auto eol=lf
-scripts/vendor/patches/*.patch text eol=lf
-vendor/document-licences/** -text
-vendor/python-licences/** -text
-vendor/grammar-licences/** -text
-vendor/libatomic-licences/** -text
-vendor/bash/archive/** -text
-src/models/hosts/all.ts merge=union
-src/models/sign-in/slot/all.ts merge=union
+mercury/integrations/lsp/web-sidecar/sidecar.mjs linguist-generated linguist-vendored
+build linguist-vendored linguist-detectable=false
+build.cmd linguist-vendored linguist-detectable=false
+editor/install.cmd linguist-vendored linguist-detectable=false
+editor/langserver/neovim.lua linguist-vendored linguist-detectable=false
+editor/vscode/extension.js linguist-vendored linguist-detectable=false
+*.qk text eol=lf
+mercury/docs/*.md text eol=lf

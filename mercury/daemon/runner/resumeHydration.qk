@@ -1,0 +1,52 @@
+function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random, screen, network, secrets {
+  if (!crew.firstTurnOf(live.record)) return
+  crew.attach(live.record)
+  crew.leads(live.selector)
+  sessionRestore.restoreMissionContinuity(live.sessionId, live.selector)
+  advisorSettings.advisorSwitchLoaded(transcriptsWriter.sessionFacts(live.record).advisor)
+  const restart = flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON")
+  const reason = launchReceipts.coerceRestartReason(restart)
+  const pending = restartCarry.pendingQueueLogRows(restartCarry.queueLogRows(live.record))
+  runnerPorts.recovered(restartCarry.requeueUndeliveredLines(pending, reason, clock.now()))
+  const notices = restartCarry.heldCompletions(pending)
+  boardSeam.kept(transcriptReader.past(live.record).history)
+  if (restart == launchReceipts.LIVE_CRASH || restartCarry.closedAtWork(live.record, restart, notices)) {
+    restartCarry.recoverLive(live, notices, clock.now())
+  } else {
+    runnerRows.awaitOperator()
+  }
+  hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
+  restartCarry.restoreCrew(live, notices, clock.now())
+  turnDriver.queueRows()
+}
+
+function hydrateResumedRun(record: string, history: dialog.Turn[]) uses files, shell, clock, random, screen {
+  if (crew.attached() != "") {
+    boardSeam.kept(history)
+    launchReceipts.reconcileBackgroundLaunchesOnResume(crew.attached())
+  }
+  const liveIds = shellTaskState.all().map(task => task.id)
+  const launches = taskLaunchLedger.reconcileTaskLaunchesOnResume(processState.getSessionId(), liveIds)
+  if (launches.endedPids.length > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${launches.endedPids.length} background process(es) had outlived the runner and were ended \u{2014} pids ${launches.endedPids.map(pid => String(pid)).join(", ")}`, "debug")
+  }
+  const closed = transcriptsWriter.closeAsksLeftStanding(record)
+  if (closed > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${closed} ask(s) the session's log showed standing died with their runner and are written as withdrawn`, "debug")
+  }
+  const reason = launchReceipts.coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
+  const deadWatches = watchReceipts.reconcileWatchesOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
+  const deadShells = watchReceipts.reconcileBackgroundShellsOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
+  if (reason == "update" || reason == "ended") {
+    const build = artifactIdentity.runningBuildTree() ?? `v${product.MERCURY_VERSION}`
+    const line = watchReceipts.composeRestartLine(reason == "update" ? "update" : "ended", build, deadWatches, deadShells)
+    const now = clock.now()
+    const home = paths.dirname(filesPath.style(), record)
+    sessionReceipts.appendSessionReceipt(home, processState.getSessionId(), { at: dates.iso(now), by: "runner", kind: "runner-restart", summary: line, details: wirecore.parse(json.stringify({ reason, build, watches: deadWatches.length, shells: deadShells.length })) })
+    commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(line)), priority: "next", ridesNextWords: true }, now)
+    runnerRows.noticed("warning", line, "", now)
+  }
+  if (deadWatches.length > 0 || deadShells.length > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${deadWatches.length} watch(es) and ${deadShells.length} background shell(s) without a live process \u{2014} dead notices written`, "debug")
+  }
+}

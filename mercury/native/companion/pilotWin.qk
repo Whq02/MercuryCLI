@@ -1,0 +1,113 @@
+type Watch = { mouse: int, keys: int }
+
+door function kernel(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("kernel32.dll", name)
+}
+
+door function paste(): pilotUi.Input uses shell fails system.Missing {
+  const text = windowWin.clipboardText(companionWire.COMPANION_MAX_TEXT_BYTES + 1)
+  if (text == null) { return { key: "other" } }
+  return text.length > companionWire.COMPANION_MAX_TEXT_BYTES ? { key: "long" } : { key: "text", text }
+}
+
+door function translated(code: int, scan: int, shift: bool, altgr: bool): pilotUi.Input uses shell fails system.Missing {
+  const state = system.memory(288)
+  if (shift) { system.setWord(state + 16, 1, 128) }
+  if (altgr) {
+    for (const key of [17, 18, 165]) { system.setWord(state + key, 1, 128) }
+  }
+  system.setWord(state + 20, 1, system.call(windowWin.user("GetKeyState"), "p>h", [20]) & 1)
+  const front = system.call(windowWin.user("GetForegroundWindow"), ">p", [])
+  const thread = system.call(windowWin.user("GetWindowThreadProcessId"), "pp>u", [front, 0])
+  const layout = system.call(windowWin.user("GetKeyboardLayout"), "p>p", [thread])
+  const n = system.call(windowWin.user("ToUnicodeEx"), "ppppppp>i", [code, scan, state, state + 256, 16, 4, layout])
+  const text = windowNative.unicode(state + 256, Math.min(16, n))
+  system.release(state)
+  return pilotInput.typed(text)
+}
+
+door function input(code: int, scan: int, ctrl: bool, shift: bool, systemKey: bool, altgr: bool): pilotUi.Input uses shell fails system.Missing {
+  if (systemKey || [91, 92, 164, 18].includes(code) || ctrl && code == 27) { return { key: "leave" } }
+  if (ctrl && code == 65) { return { key: "all" } }
+  if (ctrl && code == 86) { return paste() }
+  if (ctrl) { return { key: "other" } }
+  switch (code) {
+    case 27: return { key: "close" }
+    case 13: return { key: "send" }
+    case 36, 38: return { key: "home", shift }
+    case 35, 40: return { key: "end", shift }
+    case 37: return { key: "left", shift }
+    case 39: return { key: "right", shift }
+    case 8: return { key: "backspace" }
+    case 46: return { key: "delete" }
+  }
+  return translated(code, scan, shift, altgr)
+}
+
+door function held(s: pilotUi.Scene, key: int): bool uses shell fails system.Missing {
+  return s.keys.has(key) || system.call(windowWin.user("GetAsyncKeyState"), "p>h", [key]) < 0
+}
+
+function keyboard(mut s: pilotUi.Scene, code: int, scan: int, down: bool): bool uses shell, clock fails system.Missing {
+  const shift = held(s, 16) || held(s, 160) || held(s, 161)
+  const altgr = held(s, 165)
+  const ctrl = !altgr && (held(s, 17) || held(s, 162) || held(s, 163))
+  const systemKey = held(s, 91) || held(s, 92) || !altgr && held(s, 18)
+  const which = code == 162 && !altgr && !systemKey && !shift && !held(s, 163) ? "ctrl" : null
+  const mapped: pilotUi.Input = s.open && down && which == null ? input(code, scan, ctrl, shift, systemKey, altgr) : { key: "other" }
+  return pilotUi.key(s, code, down, down && held(s, code), which, mapped, pilotInput.now())
+}
+
+door function dispatch(code: int, message: int, event: int, isKey: bool): int uses shell, clock {
+  const next = windowWin.user("CallNextHookEx") catch { return 0 }
+  if (code == 0 && event != 0) {
+    const flags = system.word(event + (isKey ? 8 : 12), 4)
+    if ((flags & (isKey ? 18 : 3)) == 0) {
+      const value = pilotInput.take()
+      if (value != null) {
+        let s: pilotUi.Scene = value
+        let taken = false
+        if (isKey) {
+          try {
+            taken = keyboard(s, system.word(event, 4), system.word(event + 4, 4), message == 256 || message == 260)
+          } catch (e: system.Missing) {
+            pilotInput.lost(s)
+          }
+        } else if ([512, 513, 514, 516, 519, 522, 523, 526].includes(message)) {
+          const action = message == 512 ? "move" : message == 513 ? "down" : message == 514 ? "up" : "leave"
+          taken = pilotUi.pointer(s, action, windowNative.signed(event), windowNative.signed(event + 4), pilotInput.now())
+        }
+        pilotInput.received(s)
+        if (taken) { return 1 }
+      }
+    }
+  }
+  return system.call(next, "pppp>p", [0, code, message, event])
+}
+
+door function mouse(code: int, message: int, event: int): int uses shell, clock {
+  return dispatch(code, message, event, false)
+}
+
+door function keys(code: int, message: int, event: int): int uses shell, clock {
+  return dispatch(code, message, event, true)
+}
+
+door function attach(): Watch | null uses shell, clock fails system.Missing {
+  const instance = system.call(kernel("GetModuleHandleW"), "p>p", [0])
+  const hook = windowWin.user("SetWindowsHookExW")
+  const keyboard = system.call(hook, "pppp>p", [13, system.callback(keys), instance, 0])
+  if (keyboard == 0) { return null }
+  const pointer = system.call(hook, "pppp>p", [14, system.callback(mouse), instance, 0])
+  if (pointer == 0) {
+    system.call(windowWin.user("UnhookWindowsHookEx"), "p>i", [keyboard])
+    return null
+  }
+  return { mouse: pointer, keys: keyboard }
+}
+
+door function detach(watch: Watch) uses shell fails system.Missing {
+  const remove = windowWin.user("UnhookWindowsHookEx")
+  system.call(remove, "p>i", [watch.keys])
+  system.call(remove, "p>i", [watch.mouse])
+}

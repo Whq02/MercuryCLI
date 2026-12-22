@@ -1,0 +1,65 @@
+const CONTEXT_SUFFIX = regex.compile("\\[(?:[0-9]+m|served)\\]", "gi")
+const CLAUDE_ID = regex.compile("claude-[a-z0-9-]+", "")
+
+function normalizeModelStringForAPI(model: string): string {
+  return regex.replace(CONTEXT_SUFFIX, model, "")
+}
+
+function firstPartyString(key: string): string uses files, shell {
+  return pinnedModelIds.getPinnedModelIds().get(key) ?? builtInModelTable.firstPartyOf(key)
+}
+
+function getDefaultOpusModel(): string uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_OPUS_MODEL") ?? ""
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("opus"))
+}
+
+function getDefaultSonnetModel(): string uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_SONNET_MODEL") ?? ""
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("sonnet"))
+}
+
+function getDefaultHaikuModel(): string uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_HAIKU_MODEL") ?? ""
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("haiku"))
+}
+
+function getDefaultFableModel(): string uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_FABLE_MODEL") ?? ""
+  return pin != "" ? pin : firstPartyString(builtInModelTable.headGenerationKey("fable"))
+}
+
+function canonicalName(id: string): string {
+  if (idSpaces.isCarrierShapedId(id)) {
+    return id
+  }
+  const lower = id.toLowerCase()
+  let declared: builtInModelTable.ModelConfig | null = null
+  for (const config of builtInModelTable.ALL_MODEL_CONFIGS) {
+    if (lower.endsWith(config.firstParty) && (declared == null || config.firstParty.length > (declared?.firstParty.length ?? 0))) {
+      declared = config
+    }
+  }
+  if (declared != null) {
+    return declared?.canonical ?? declared?.firstParty ?? id
+  }
+  const generation = builtInModelTable.parseFirstPartyGeneration(lower)
+  if (generation != null) {
+    return builtInModelTable.declaredStem(generation.stem) ?? generation.stem
+  }
+  for (const stem of ["3-7-sonnet", "3-5-sonnet", "3-5-haiku"]) {
+    if (lower.includes(stem)) {
+      return `claude-${stem}`
+    }
+  }
+  const found = regex.find(CLAUDE_ID, lower, 0)
+  return found == null ? id : lower.slice(found.start, found.end)
+}
+
+function getCanonicalName(name: string, pins: string[][] | null = null): string uses files, shell {
+  return canonicalName(pinnedModelIds.resolveOverriddenModel(normalizeModelStringForAPI(name), pins))
+}
+
+function firstPartyNameToCanonical(name: string): string {
+  return canonicalName(normalizeModelStringForAPI(name))
+}

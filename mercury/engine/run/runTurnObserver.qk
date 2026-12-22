@@ -1,0 +1,75 @@
+type RootRequest = { id: string | null, text: string }
+
+function turnOwningSource(querySource: string | null): bool {
+  if (querySource == null) {
+    return false
+  }
+  return querySource.startsWith("main_thread") || querySource == "sdk" || querySource.startsWith("agent:")
+}
+
+function commandTyped(turn: dialog.Turn): string | null {
+  if (turn.role != "user" || !operatorTurns.fromAsker(turn)) {
+    return null
+  }
+  let typed: string | null = null
+  let echoed: string | null = null
+  for (const part of turn.parts) {
+    if (part.kind != "text") {
+      continue
+    }
+    if (part.meta == true) {
+      if (part.virtual != true && part.attachment == null) {
+        typed = echoed ?? typed
+      }
+      echoed = null
+      continue
+    }
+    const name = text.extractTag(part.text, messageTags.COMMAND_NAME_TAG)
+    const args = text.extractTag(part.text, messageTags.COMMAND_ARGS_TAG) ?? ""
+    echoed = name == null ? null : args == "" ? name : `${name} ${args}`
+  }
+  return typed
+}
+
+function lastRealUserMessage(history: dialog.Turn[]): RootRequest | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const asked = operatorTurns.operatorText(history[i]) ?? commandTyped(history[i])
+    if (asked == null) {
+      continue
+    }
+    return { id: history[i].id ?? null, text: asked }
+  }
+  return null
+}
+
+function objectiveFromRequest(text: string): string {
+  const flat = strings.collapseWhitespace(text)
+  return flat.length > 240 ? `${flat.slice(0, 237)}\u{2026}` : flat
+}
+
+function observeTurnStart(history: dialog.Turn[], querySource: string | null, seat: string) uses files, shell, clock, random, screen {
+  if (!turnOwningSource(querySource)) {
+    return
+  }
+  const root = lastRealUserMessage(history)
+  if (root == null) {
+    return
+  }
+  const owner = resolveOwner.processOwnerForLane(seat)
+  runCoordinator.acceptUserRequest(owner, objectiveFromRequest(root.text), root.id)
+  canonicalStream.beginModelTurnExecution(owner, objectiveFromRequest(root.text))
+}
+
+function observeTurnEnd(querySource: string | null, seat: string, reason: string, aborted: bool) uses files, shell, clock, random, screen {
+  if (!turnOwningSource(querySource)) {
+    return
+  }
+  const owner = resolveOwner.processOwnerForLane(seat)
+  continuationLatch.endTurn(owner)
+  loopGuard.endTurn(seat)
+  requestGauge.endTurn(seat)
+  toolExecution.endTurn(seat)
+  runCoordinator.noteTurnEnd(owner, reason, aborted)
+  canonicalStream.settleModelTurnExecution(owner, aborted, reason)
+  verificationState.markTreeSuspectAfterTurn()
+}

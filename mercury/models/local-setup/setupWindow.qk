@@ -1,0 +1,30 @@
+function chooseWindow(root: string, tag: string, now: int): setupTypes.WindowChoice uses files, shell, network, clock fails setupTypes.SetupFailed {
+  const tags = setupIo.readJson(`${root}/api/tags`, null)
+  const show = setupIo.readJson(`${root}/api/show`, { model: tag })
+  const listed = localServerTruth.parseOllamaTags(tags).find(m => m.name == tag)
+  if (listed == null) {
+    fail setupTypes.SetupFailed { message: `${tag} is not listed by ${root}/api/tags` }
+  }
+  const size = listed.sizeBytes
+  if (size == null) {
+    fail setupTypes.SetupFailed { message: `${root}/api/tags states no size for ${tag}` }
+  }
+  const info = setupIo.rec(wirecore.at(setupIo.rec(show), "model_info"))
+  if (info == null) {
+    fail setupTypes.SetupFailed { message: `${root}/api/show gave no model_info for ${tag}` }
+  }
+  const geometry = localServerMemory.kvGeometryOf(info)
+  if (geometry == null) {
+    fail setupTypes.SetupFailed { message: `the KV geometry of ${tag} could not be read from model_info` }
+  }
+  const arch = setupIo.str(wirecore.at(info, "general.architecture"))
+  const trainedMax = (arch != null ? setupIo.num(wirecore.at(info, `${arch}.context_length`)) : null) ?? listed.trainedContext
+  const truth = localServerTruth.readLocalMachineTruth("ollama", now)
+  let model: localWindowFit.FitModel = { name: tag, weightsBytes: size, geometry }
+  if (trainedMax != null) {
+    model.trainedMax = trainedMax
+  }
+  const fit = localWindow.cappedLocalWindowFit(localWindowFit.fitLocalWindowOn(truth, model, setupIo.parallelSlotsSetting(), null))
+  localWindow.writeLocalWindowSetting({ id: tag, server: "ollama", baseUrl: `${root}/v1` }, { kind: "tokens", tokens: fit.window })
+  return { fit, tag, window: fit.window, words: fit.words }
+}

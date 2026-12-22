@@ -1,0 +1,19 @@
+type InvocationSurface = "interactive" | "print" | "sdk" | "worker" | "external"
+
+type TerminalPolicy = "operator-led" | "one-shot" | "client-led" | "mission-led"
+
+type InvocationContract = { surface: InvocationSurface, terminalPolicy: TerminalPolicy }
+
+function resolveInvocationContract(interactive: bool, missionArmed: bool, querySource: string | null): InvocationContract {
+  const source = querySource ?? ""
+  if (interactive) {
+    return { surface: "interactive", terminalPolicy: missionArmed ? "mission-led" : "operator-led" }
+  }
+  if (source == "sdk") {
+    return { surface: "sdk", terminalPolicy: missionArmed ? "mission-led" : "client-led" }
+  }
+  if (source.startsWith("agent:")) {
+    return { surface: "worker", terminalPolicy: "one-shot" }
+  }
+  return { surface: "print", terminalPolicy: missionArmed ? "mission-led" : "one-shot" }
+}

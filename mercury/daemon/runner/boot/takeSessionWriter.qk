@@ -1,0 +1,26 @@
+type Refused = { words: string, kind: wireErrors.RefusalKind }
+
+function take(record: string): Refused | null uses files, clock {
+  if (processState.isSessionPersistenceDisabled()) return null
+  try {
+    sessionWriter.claimSessionWriter(record)
+    return null
+  } catch (e: sessionWriter.AlreadyOpen) {
+    return { words: e.words, kind: "claim" }
+  } catch (e: storeHealth.StoreUnwritable | files.NotFound | files.Denied) {
+    return { words: `cannot write ${unwritableFolder(record)}: repair its owner or permissions`, kind: "record" }
+  }
+}
+
+function unwritableFolder(record: string): string uses files {
+  const style = filesPath.style()
+  let folder = paths.dirname(style, record)
+  while (paths.dirname(style, folder) != folder) {
+    files.stat(folder) catch {
+      folder = paths.dirname(style, folder)
+      continue
+    }
+    return folder
+  }
+  return folder
+}

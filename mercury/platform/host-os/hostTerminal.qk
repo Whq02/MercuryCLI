@@ -1,0 +1,37 @@
+function terminalSupportsJobControl(system: string): bool {
+  return system != "windows"
+}
+
+function terminalTitleTransport(): "process-title" | "osc" uses files {
+  return files.system() == "windows" ? "process-title" : "osc"
+}
+
+function isModernWindowsTerminalHost(): bool uses files, shell {
+  if (files.system() != "windows") {
+    return false
+  }
+  if ((shell.env("WT_SESSION") ?? "") != "") {
+    return true
+  }
+  const program = shell.env("TERM_PROGRAM") ?? ""
+  if (program == "vscode" && (shell.env("TERM_PROGRAM_VERSION") ?? "") != "") {
+    return true
+  }
+  return program == "mintty" || (shell.env("MSYSTEM") ?? "") != ""
+}
+
+function isLegacyWindowsConsole(): bool uses files, shell {
+  return files.system() == "windows" && !isModernWindowsTerminalHost()
+}
+
+function isWindowsTerminalHost(): bool uses files, shell {
+  return files.system() == "windows" || (shell.env("WT_SESSION") ?? "") != ""
+}
+
+function consoleSizeNeedsPolling(): bool uses files {
+  return files.system() == "windows"
+}
+
+function consoleNeedsUtf8Codepage(): bool uses files {
+  return files.system() == "windows"
+}

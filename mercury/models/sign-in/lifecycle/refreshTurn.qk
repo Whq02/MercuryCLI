@@ -1,0 +1,62 @@
+const MAX_LOCK_RETRIES = 5
+const RENEWED_MS = 30000
+
+cache(8) let renewed: Map<string, { fingerprint: string, at: int }> = new Map()
+
+door function justRenewed(key: string, fingerprint: string, now: int): bool {
+  const last = renewed.get(key)
+  return last != null && last.fingerprint == fingerprint && now - last.at < RENEWED_MS && last.at - now < RENEWED_MS
+}
+
+door function noteRenewed(key: string, fingerprint: string, now: int) {
+  renewed.set(key, { fingerprint, at: now })
+}
+
+function taken(lockName: string, key: string, still: string, now: int, exchange: ((now: int) => string uses files, shell, clock, network, secrets)): string uses files, shell, clock, network, secrets {
+  const home = envUtils.getAuthConfigHomeDir()
+  if (home == "") {
+    return "Cannot update the sign-in store."
+  }
+  const path = paths.join(filesPath.style(), home, lockName)
+  try {
+    const token = secureStorage.get(key)
+    if (token == null) {
+      return exchange(now)
+    }
+    let attempt = 0
+    while (true) {
+      try {
+        const held = files.lock(path)
+        try {
+          if (secureStorage.get(key) != token || justRenewed(key, credentialIdentity.credentialFingerprint(token), now)) {
+            return ""
+          }
+          const trouble = exchange(attempt == 0 ? now : clock.now())
+          if (trouble == "") {
+            noteRenewed(key, credentialIdentity.credentialFingerprint(secureStorage.get(key)), clock.now())
+          }
+          return trouble
+        } finally {
+          files.unlock(held)
+        }
+      } catch (e: files.Locked) {
+        if (attempt >= MAX_LOCK_RETRIES) {
+          return still
+        }
+        attempt += 1
+        clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
+        if (secureStorage.get(key) != token) {
+          return ""
+        }
+      }
+    }
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.NotFound) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}

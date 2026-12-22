@@ -1,0 +1,41 @@
+function current(value: json.Value): json.Value {
+  if (value == null || value.kind != "map" || value.map.has("fresh")) return value
+  const input = value.map.get("input")
+  if (input == null || input.kind != "int") return value
+  let fields = value.map
+  const cached = transcriptMessages.number(value.map.get("cached"))
+  const written = transcriptMessages.number(value.map.get("written"))
+  fields.delete("input")
+  fields.set("fresh", dialog.freshTokens(input.int, cached, written))
+  return entryCodec.value(fields)
+}
+
+function usage(value: json.Value): dialog.Usage | null {
+  const read = current(value)
+  return read is dialog.Usage ? read : null
+}
+
+function turnValue(value: json.Value): json.Value {
+  if (value == null || value.kind != "map") return value
+  const counts = value.map.get("usage")
+  if (counts == null || counts.kind != "map" || counts.map.has("fresh")) return value
+  let fields = value.map
+  fields.set("usage", current(counts))
+  return entryCodec.value(fields)
+}
+
+function turn(value: json.Value): dialog.Turn | null {
+  const read = turnValue(value)
+  return read is dialog.Turn ? read : null
+}
+
+type Billed = { at: int, id: string, model: string, sentOn: string | null, usage: dialog.Usage }
+
+function billed(row: json.Value): Billed | null {
+  const told = usage(wirecore.at(row, "usage"))
+  const model = wirecore.text(row, "model")
+  if (told == null || model == "") {
+    return null
+  }
+  return { at: max(0, wirecore.number(row, "at")), id: wirecore.text(row, "id"), model, sentOn: entryCodec.string(wirecore.at(row, "sentOn")), usage: told }
+}

@@ -1,0 +1,628 @@
+const MODEL_CONTEXT_WINDOW_DEFAULT = 200000
+
+type ContextSource = "operator" | "suffix-1m" | "live-current" | "static-pin" | "capability" | "beta-header" | "fallback"
+
+type ContextResolution = { effectiveWindow: int, source: ContextSource, pinAwaitingLive: bool, fallbackReason?: string }
+
+function is1mContextDisabled(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DISABLE_1M_CONTEXT"))
+}
+
+function has1mContext(model: string, disabled: bool): bool {
+  return !disabled && model.toLowerCase().includes("[1m]")
+}
+
+function modelIsNatively1M(model: string, pins: string[][] | null = null): bool uses files, shell {
+  const target = route.pick(model)
+  if (target == null || target.family != "anthropic") {
+    return false
+  }
+  const family = target.model.toLowerCase()
+  const canonical = modelNames.getCanonicalName(family, pins)
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || family.includes("opus-4-7") || family.includes("opus-4-8")
+}
+
+function modelNeeds1MHeader(model: string, pins: string[][] | null = null): bool uses files, shell {
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model), pins)
+  return canonical == firstPartyIds.CLAUDE_SONNET_4_5.value || canonical == firstPartyIds.CLAUDE_SONNET_4.value
+}
+
+function withoutFirst1m(model: string): string {
+  const at = model.toLowerCase().indexOf("[1m]")
+  return at < 0 ? model : model.slice(0, at) + model.slice(at + 4)
+}
+
+function context1mNeedsUnsentHeader(model: string, pins: string[][] | null = null): bool uses files, shell {
+  return modelNeeds1MHeader(withoutFirst1m(model), pins)
+}
+
+function modelSupports1M(model: string, disabled: bool, pins: string[][] | null = null): bool uses files, shell {
+  if (disabled || idSpaces.isCarrierShapedId(model)) {
+    return false
+  }
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model), pins)
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes(firstPartyIds.CLAUDE_SONNET_4.value) || canonical.includes("opus-4-6") || canonical.includes("fable-5")
+}
+
+function normalizeForEnginePins(model: string): string {
+  const lowered = model.trim().toLowerCase()
+  let out = ""
+  let inside = false
+  for (let i = 0; i < lowered.length; i += 1) {
+    if (!inside && lowered[i] == "[" && lowered.indexOf("]", i) >= 0) {
+      inside = true
+    } else if (inside && lowered[i] == "]") {
+      inside = false
+    } else if (!inside) {
+      out += lowered[i]
+    }
+  }
+  return out
+}
+
+const KILL_SWITCH_REASON = "clamped by the 1M kill-switch"
+
+type OperatorWindow = { stated: int, floor: int }
+
+type StatedLimits = { contextWindow?: int, outputMax?: int }
+
+let statedLimits: Map<string, StatedLimits> = new Map()
+
+door function heldStatedLimits(model: string): StatedLimits | null {
+  return statedLimits.get(normalizeForEnginePins(model))
+}
+
+door function holdStatedLimits(model: string, limits: StatedLimits) {
+  const id = normalizeForEnginePins(model)
+  if (limits.contextWindow == null && limits.outputMax == null) {
+    statedLimits.delete(id)
+  } else {
+    statedLimits.set(id, limits)
+  }
+}
+
+function noteStatedContextWindow(model: string) uses files, shell, clock, random, screen, secrets {
+  const route = routeLaw.declaredRouteOf(model)
+  if (route == "openai-compat") {
+    holdStatedLimits(model, { contextWindow: compatCatalogue.compatContextWindowFor(model) })
+  } else if (route == "openrouter") {
+    holdStatedLimits(model, openrouterCatalogue.openrouterLimitsFor(normalizeForEnginePins(model)))
+  } else if (route == "gemini") {
+    holdStatedLimits(model, geminiCatalogue.geminiLimitsFor(normalizeForEnginePins(model)))
+  } else if (route == "openai") {
+    modelRegistry.buildProviderSnapshot()
+  }
+}
+
+function clamped(window: int, source: ContextSource, pinAwaitingLive: bool, disabled: bool): ContextResolution {
+  if (window > MODEL_CONTEXT_WINDOW_DEFAULT && disabled) {
+    return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source, pinAwaitingLive, fallbackReason: KILL_SWITCH_REASON }
+  }
+  return { effectiveWindow: window, source, pinAwaitingLive }
+}
+
+function liveWindow(window: int, disabled: bool): ContextResolution {
+  return { effectiveWindow: disabled ? min(window, MODEL_CONTEXT_WINDOW_DEFAULT) : window, source: "live-current", pinAwaitingLive: false }
+}
+
+function fallback(reason: string): ContextResolution {
+  return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "fallback", pinAwaitingLive: false, fallbackReason: reason }
+}
+
+function localResolution(model: string, disabled: bool): ContextResolution {
+  const record = localCatalogue.localRecordFor(normalizeForEnginePins(model))
+  const planned = record == null ? null : localWindow.localPlannedWindow(record)
+  if (planned != null) {
+    if (planned.tokens > MODEL_CONTEXT_WINDOW_DEFAULT && disabled) {
+      return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "live-current", pinAwaitingLive: false, fallbackReason: KILL_SWITCH_REASON }
+    }
+    if (planned.source == "served") {
+      return { effectiveWindow: planned.tokens, source: "live-current", pinAwaitingLive: false }
+    }
+    return { effectiveWindow: planned.tokens, source: "live-current", pinAwaitingLive: false, fallbackReason: `local server context: ${planned.sourceWords}` }
+  }
+  return fallback(record != null ? `local server context: ${localCatalogue.localUnloadedWindowWords(record)} \u{2014} conservative default until then` : "local model not discovered yet \u{2014} conservative default until a probe answers")
+}
+
+function enginePinnedWindow(model: string, route: string | null): int | null uses files, shell {
+  const id = normalizeForEnginePins(model)
+  if (glmPins.isGlmModelId(id)) return glmPins.glmDisplayPin(id)?.contextWindow
+  if (kimiPins.isKimiModelId(id) || route == "moonshot") return kimiPins.kimiDisplayPin(id)?.contextWindow
+  if (deepseekPins.isDeepseekModelId(id)) return deepseekPins.deepseekDisplayPin(id)?.contextWindow
+  if (xaiPins.isXaiModelId(id)) return xaiCatalogue.xaiModelFacts(id)?.contextWindow
+  if (metaPins.isMetaModelId(id)) return metaPins.metaDisplayPin(id)?.contextWindow
+  if (mistralPins.isMistralModelId(id)) return mistralCatalogue.mistralModelFacts(id).contextWindow
+  if (zenPins.isZenModelId(id)) return zenPins.zenDisplayPin(id)?.contextWindow
+  if (minimaxPins.isMinimaxModelId(id)) return minimaxPins.minimaxDisplayPin(id)?.contextWindow
+  if (togetherPins.isTogetherModelId(id)) return compatRoadCatalogue.contextWindowFor("together", id)
+  if (coherePins.isCohereModelId(id)) return cohereCatalogue.cohereModelFacts(id).contextWindow
+  if (groqPins.isGroqModelId(id)) return compatRoadCatalogue.contextWindowFor("groq", id)
+  if (meliousCatalogue.isMeliousModelId(id)) return meliousCatalogue.meliousListedModel(id)?.contextWindow
+  if (cerebrasPins.isCerebrasModelId(id)) return compatRoadCatalogue.contextWindowFor("cerebras", id)
+  if (fireworksPins.isFireworksModelId(id)) return compatRoadCatalogue.contextWindowFor("fireworks", id)
+  if (devinPins.isDevinModelId(id)) return devinCatalogue.devinContextWindowFor(id)
+  if (bedrockPins.isBedrockModelId(id)) return bedrockPins.bedrockDisplayPin(id)?.contextWindow
+  if (qwenPins.isQwenModelId(id)) return qwenCatalogue.qwenModelFacts(id).contextWindow
+  return null
+}
+
+function listedNewModel(id: string): anthropicCatalogue.AnthropicLiveModel | null {
+  return builtInModelTable.declares(id) ? null : anthropicCatalogue.anthropicStatedModel(id)
+}
+
+function baseContextWindow(model: string, disabled: bool, betas: string[], current: modelOverrides.Snapshot): ContextResolution uses files, shell {
+  if (has1mContext(model, disabled)) {
+    const unsuffixed = withoutFirst1m(model)
+    if (!idSpaces.isCarrierShapedId(model) && modelSupports1M(unsuffixed, disabled, current.pins) && !context1mNeedsUnsentHeader(unsuffixed, current.pins)) {
+      return { effectiveWindow: 1000000, source: "suffix-1m", pinAwaitingLive: false }
+    }
+    return { ...resolveContextWindowWith(unsuffixed, disabled, betas, current), fallbackReason: "unverified [1m] suffix ignored; resolved as the base id" }
+  }
+  const route = routeLaw.declaredRouteOf(model)
+  if (route == "openrouter" || route == "gemini" || route == "nous") {
+    const stated = route == "nous" ? nousCatalogue.nousContextWindowFor(normalizeForEnginePins(model)) : heldStatedLimits(model)?.contextWindow
+    if (stated == null) {
+      return fallback(`the ${route == "openrouter" ? "OpenRouter" : route == "nous" ? "Nous Portal" : "Gemini"} catalogue states no context length for this model (or is not fetched yet) \u{2014} conservative default`)
+    }
+    return clamped(stated, "live-current", false, disabled)
+  }
+  if (route == "anthropic") {
+    const id = normalizeForEnginePins(model)
+    const stated = listedNewModel(id)?.maxInputTokens
+    if (stated != null) {
+      return clamped(stated, "live-current", false, disabled)
+    }
+    if (builtInModelTable.familyHeadOf(id) != null) {
+      return fallback("Anthropic's model list states no context window for this model (or is not read yet) \u{2014} conservative default")
+    }
+  }
+  if (modelIsNatively1M(model, current.pins)) {
+    return clamped(1000000, "static-pin", false, disabled)
+  }
+  const gptLive = openaiCatalogue.liveGptContextWindow(model)
+  if (gptLive != null && gptLive >= 16000) {
+    const ceiling = openaiCatalogue.liveGptContextCeiling(model)
+    return clamped(!gptPins.hasGptServedWindowSuffix(model) && ceiling != null && ceiling > gptLive ? ceiling : gptLive, "live-current", false, disabled)
+  }
+  const gptWindow = gptPins.gptDisplayPin(model)?.contextWindow
+  if (gptWindow != null) {
+    return clamped(gptWindow, "static-pin", true, disabled)
+  }
+  if (huggingfacePins.isHuggingfaceModelId(model)) {
+    const stated = huggingfaceCatalogue.huggingfaceContextWindowFor(normalizeForEnginePins(model))
+    if (stated != null) {
+      return clamped(stated.window, stated.source, stated.source == "static-pin", disabled)
+    }
+  }
+  if (model.trim().toLowerCase().startsWith("local/")) {
+    return localResolution(model, disabled)
+  }
+  if (route == "moonshot" || route == "deepseek") {
+    const id = normalizeForEnginePins(model)
+    const window = route == "moonshot" ? moonshotCatalogue.moonshotLiveContextWindow(id) : deepseekCatalogue.deepseekLiveModel(id)?.contextWindow
+    if (window != null) {
+      return liveWindow(window, disabled)
+    }
+  }
+  if (xaiPins.isXaiModelId(model)) {
+    const window = xaiCatalogue.xaiLiveContextWindow(normalizeForEnginePins(model))
+    if (window != null) {
+      return liveWindow(window, disabled)
+    }
+  }
+  if (route == "orcarouter") {
+    const window = orcarouterCatalogue.orcarouterListedModel(model)?.contextWindow
+    if (window != null) {
+      return { effectiveWindow: window, source: "live-current", pinAwaitingLive: false }
+    }
+  }
+  if (route == "openai-compat") {
+    const selector = model.startsWith(idSpaces.COMPAT_MODEL_PREFIX) ? model.slice(idSpaces.COMPAT_MODEL_PREFIX.length) : model
+    const window = compatCatalogue.displayedModel(selector).contextWindow ?? heldStatedLimits(model)?.contextWindow
+    if (window != null) {
+      return { effectiveWindow: window, source: "live-current", pinAwaitingLive: false }
+    }
+  }
+  const pinned = enginePinnedWindow(model, route)
+  if (pinned != null) {
+    return clamped(pinned, "static-pin", false, disabled)
+  }
+  if (betas.includes(betaHeaders.CONTEXT_1M_BETA_HEADER) && modelSupports1M(model, disabled, current.pins)) {
+    return { effectiveWindow: 1000000, source: "beta-header", pinAwaitingLive: false }
+  }
+  return fallback("no catalogue, pin, capability, beta, or experiment matched")
+}
+
+function operatorStatedWindow(model: string, base: ContextResolution, current: modelOverrides.Snapshot): OperatorWindow | null uses files, shell {
+  const facts = modelOverrides.operatorModelFacts(model, base.source == "live-current" ? { contextWindow: base.effectiveWindow } : {}, current) catch (e: files.Denied) {
+    return null
+  }
+  const stated = facts?.contextWindow
+  if (stated == null) {
+    return null
+  }
+  const floor = routeLaw.declaredRouteOf(model) != "openai-compat" && (modelOverrides.modelHasRecordedFacts(model, current.pins) || base.source == "live-current") ? base.effectiveWindow : 0
+  return { stated, floor }
+}
+
+function windowSnapshot(): modelOverrides.Snapshot uses files, shell {
+  const current = modelOverrides.snapshot() catch (e: files.Denied) {
+    return { pins: [], models: null }
+  }
+  return current
+}
+
+function resolveContextWindowWith(model: string, disabled: bool, betas: string[], given: modelOverrides.Snapshot | null = null): ContextResolution uses files, shell {
+  const current = given ?? windowSnapshot()
+  const base = baseContextWindow(model, disabled, betas, current)
+  const operator = operatorStatedWindow(model, base, current)
+  const resolved: ContextResolution = operator == null ? base : { effectiveWindow: max(operator.stated, operator.floor), source: "operator", pinAwaitingLive: false }
+  const stated = providerStatedWindow.providerStatedWindow(model)
+  return stated == null || stated >= resolved.effectiveWindow ? resolved : { ...resolved, effectiveWindow: stated }
+}
+
+function resolveContextWindow(model: string, betas: string[] = []): ContextResolution uses files, shell {
+  return resolveContextWindowWith(model, is1mContextDisabled(), betas)
+}
+
+const MAX_OUTPUT_TOKENS_DEFAULT = 32000
+const MAX_OUTPUT_TOKENS_UPPER_LIMIT = 64000
+const STATED_OUTPUT_DEFAULT_CEILING = 128000
+
+
+type OutputTokens = { byDefault: int, upperLimit: int }
+
+function statedOutputTokens(upperLimit: int): OutputTokens {
+  return { byDefault: min(upperLimit, STATED_OUTPUT_DEFAULT_CEILING), upperLimit }
+}
+
+function getContextWindowForModel(model: string): int uses files, shell {
+  return resolveContextWindow(model).effectiveWindow
+}
+
+function rowInputMaximum(model: string): int | null uses files, shell {
+  const id = normalizeForEnginePins(model)
+  if (qwenPins.isQwenModelId(id)) {
+    const pin = qwenPins.qwenDisplayPin(id)
+    return thinking.sessionThinkingEnabled() ? (pin?.thinkingLimits?.maxInputTokens ?? pin?.maxInputTokens) : pin?.maxInputTokens
+  }
+  if (routeLaw.declaredRouteOf(model) == "nous") {
+    const prefix = "nous/openai/"
+    return id.startsWith(prefix) ? gptPins.gptDisplayPin(id.slice(prefix.length))?.maxInputTokens : null
+  }
+  return zenPins.isZenModelId(id) ? zenPins.zenDisplayPin(id)?.maxInputTokens : gptPins.gptDisplayPin(id)?.maxInputTokens
+}
+
+function getModelInputCeiling(model: string, window: int): int uses files, shell {
+  const maximum = rowInputMaximum(model)
+  return maximum == null ? window : min(maximum, window)
+}
+
+function pinnedOutputMaximum(model: string): int | null uses files, shell {
+  const id = normalizeForEnginePins(model)
+  const route = routeLaw.declaredRouteOf(model)
+  if (route == "anthropic") return listedNewModel(id)?.maxTokens
+  if (route == "deepseek") return deepseekCatalogue.deepseekLiveModel(id)?.outputMax ?? deepseekPins.deepseekDisplayPin(id)?.outputMax
+  if (metaPins.isMetaModelId(id)) return metaPins.metaDisplayPin(id)?.outputMax
+  if (zenPins.isZenModelId(id)) return zenPins.zenDisplayPin(id)?.outputMax
+  if (minimaxPins.isMinimaxModelId(id)) return minimaxPins.minimaxDisplayPin(id)?.outputMax
+  if (coherePins.isCohereModelId(id)) return cohereCatalogue.cohereModelFacts(id).outputMax
+  if (orcarouterCatalogue.isOrcarouterModelId(id)) return orcarouterCatalogue.orcarouterListedModel(id)?.outputMax
+  if (groqPins.isGroqModelId(id)) return compatRoadCatalogue.outputMaxFor("groq", id)
+  if (meliousCatalogue.isMeliousModelId(id)) return meliousCatalogue.meliousListedModel(id)?.outputMax
+  if (cerebrasPins.isCerebrasModelId(id)) return compatRoadCatalogue.outputMaxFor("cerebras", id)
+  if (fireworksPins.isFireworksModelId(id)) return compatRoadCatalogue.outputMaxFor("fireworks", id)
+  if (devinPins.isDevinModelId(id)) return devinCatalogue.devinOutputMaxFor(id)
+  if (qwenPins.isQwenModelId(id)) {
+    const limits = thinking.sessionThinkingEnabled() ? qwenPins.qwenDisplayPin(id)?.thinkingLimits : null
+    return limits?.outputMax ?? qwenCatalogue.qwenModelFacts(id).outputMax
+  }
+  const gpt = gptPins.gptDisplayPin(id)?.outputMax
+  if (gpt != null && gpt >= 4096) return gpt
+  if (route == "openrouter" || route == "nous" || route == "gemini") {
+    const stated = route == "nous" ? nousCatalogue.nousListedModel(id)?.outputMax : heldStatedLimits(id)?.outputMax
+    if (stated != null && stated >= 1024) return stated
+  }
+  return null
+}
+
+function familyOutputTokens(model: string, pins: string[][]): OutputTokens uses files, shell {
+  const target = route.pick(model)
+  const m = target == null || target.family != "anthropic" ? "" : modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(target.model).toLowerCase(), pins)
+  if (m.includes("fable-5") || m == firstPartyIds.CLAUDE_HAIKU_5_5.value || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")) {
+    return statedOutputTokens(128000)
+  }
+  if (m.includes("opus-4-5") || m.includes("sonnet-4") || m.includes("haiku-4")) {
+    return statedOutputTokens(64000)
+  }
+  if (m.includes("opus-4-1") || m.includes("opus-4")) {
+    return statedOutputTokens(32000)
+  }
+  if (m.includes(firstPartyIds.CLAUDE_3_OPUS.value) || m.includes(firstPartyIds.CLAUDE_3_HAIKU.value)) {
+    return statedOutputTokens(4096)
+  }
+  if (m.includes(firstPartyIds.CLAUDE_3_SONNET.value) || m.includes("3-5-sonnet") || m.includes("3-5-haiku")) {
+    return statedOutputTokens(8192)
+  }
+  if (m.includes("3-7-sonnet")) {
+    return statedOutputTokens(64000)
+  }
+  return { byDefault: MAX_OUTPUT_TOKENS_DEFAULT, upperLimit: MAX_OUTPUT_TOKENS_UPPER_LIMIT }
+}
+
+type ModelLimits = { window: int, output: OutputTokens }
+
+function modelLimits(model: string, given: modelOverrides.Snapshot | null = null): ModelLimits uses files, shell {
+  const current = given ?? modelOverrides.snapshot()
+  const window = resolveContextWindowWith(model, is1mContextDisabled(), [], current).effectiveWindow
+  return { window, output: getModelMaxOutputTokens(model, current) }
+}
+
+function getModelMaxOutputTokens(model: string, given: modelOverrides.Snapshot | null = null): OutputTokens uses files, shell {
+  const current = given ?? modelOverrides.snapshot()
+  const stated = modelOverrides.operatorModelFacts(model, {}, current)?.maxOutputTokens
+  const id = normalizeForEnginePins(model)
+  const bedrock = bedrockPins.isBedrockModelId(id) ? bedrockPins.bedrockDisplayPin(id) : null
+  if (bedrock != null) {
+    const requested = stated == null ? bedrock.outputDefault : min(bedrock.outputMax, max(bedrock.outputFloor, stated))
+    return { byDefault: requested, upperLimit: bedrock.outputMax }
+  }
+  const pinned = pinnedOutputMaximum(model)
+  const base = pinned == null ? familyOutputTokens(model, current.pins) : statedOutputTokens(pinned)
+  if (stated == null) return base
+  const upperLimit = modelOverrides.modelHasRecordedFacts(model, current.pins) ? max(stated, base.upperLimit) : stated
+  return { byDefault: upperLimit, upperLimit }
+}
+
+function getMaxThinkingTokensForModel(model: string): int uses files, shell {
+  return getModelMaxOutputTokens(model).upperLimit - 1
+}
+
+function modelSupportsThinking(model: string): bool uses files, shell {
+  return !modelNames.getCanonicalName(model).includes(firstPartyIds.CLAUDE_3.value)
+}
+
+function modelSupportsAdaptiveThinking(model: string): bool uses files, shell {
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  if (canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical.includes("opus-4-6") || canonical.includes("sonnet-4-6")) {
+    return true
+  }
+  if (canonical.includes("opus") || canonical.includes("sonnet") || canonical.includes("haiku")) {
+    return false
+  }
+  return true
+}
+
+function modelThinkingOffIsBetweenTools(model: string, effort: string): bool uses files, shell {
+  if (modelNames.getCanonicalName(model) != firstPartyIds.CLAUDE_SONNET_5_5.value) {
+    return false
+  }
+  return effort == "" || effort == "low" || effort == "medium" || effort == "high"
+}
+
+function modelNarratesInThinkingBlocks(model: string): bool uses files, shell {
+  const firstParty = model.toLowerCase()
+  const canonical = modelNames.getCanonicalName(firstParty)
+  if (canonical == firstPartyIds.CLAUDE_FABLE_5.value) {
+    return !firstParty.includes("mythos")
+  }
+  return canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value
+}
+
+function modelThinkingDisplayDefaultsOmitted(model: string): bool uses files, shell {
+  const firstParty = model.toLowerCase()
+  const canonical = modelNames.getCanonicalName(firstParty)
+  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_FABLE_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_8.value) || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_7.value)
+}
+
+function modelThinkingAlwaysOn(model: string): bool uses files, shell {
+  if (metaPins.isMetaModelId(model)) {
+    return metaPins.metaDisplayPin(model) != null
+  }
+  if (mistralPins.isMistralModelId(model)) {
+    return false
+  }
+  if (groqPins.isGroqModelId(model)) {
+    const pin = groqPins.groqDisplayPin(model)
+    return pin != null && pin.reasoning != "none" && !pin.efforts.includes("none")
+  }
+  if (cerebrasPins.isCerebrasModelId(model)) {
+    const pin = cerebrasPins.cerebrasDisplayPin(model)
+    return pin != null && pin.reasoning != "none" && !pin.efforts.includes("none")
+  }
+  if (fireworksPins.isFireworksModelId(model)) {
+    const pin = fireworksPins.fireworksDisplayPin(model)
+    return pin != null && pin.reasoning != "none" && !pin.efforts.includes("none")
+  }
+  if (meliousCatalogue.isMeliousModelId(model)) {
+    const listed = meliousCatalogue.meliousListedModel(model)
+    return listed != null && listed.reasoningType == "reasoning"
+  }
+  if (minimaxPins.isMinimaxModelId(model)) {
+    const pin = minimaxPins.minimaxDisplayPin(model)
+    return pin == null || pin.thinking != "toggle"
+  }
+  if (togetherPins.isTogetherModelId(model) || coherePins.isCohereModelId(model)) {
+    return false
+  }
+  if (bedrockPins.isBedrockModelId(model)) {
+    return true
+  }
+  if (idSpaces.isCarrierShapedId(model)) {
+    return false
+  }
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value
+}
+
+function getModelKnowledgeCutoff(modelId: string): string | null uses files, shell {
+  const cutoff = gptPins.gptDisplayPin(modelId)?.knowledgeCutoff
+  if (cutoff != null && cutoff != "") {
+    return longDate(cutoff)
+  }
+  if (idSpaces.isCarrierShapedId(modelId)) {
+    return null
+  }
+  if (builtInModelTable.familyHeadOf(modelId) != null) {
+    return null
+  }
+  if (xaiPins.isXaiModelId(modelId)) {
+    return xaiPins.xaiDisplayPin(normalizeForEnginePins(modelId))?.knowledgeCutoff
+  }
+  if (modelNames.getCanonicalName(modelId) == firstPartyIds.CLAUDE_HAIKU_5_5.value) {
+    return "June 2026"
+  }
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_5_6.value) || modelId.includes(firstPartyIds.CLAUDE_SONNET_5_6.value)) {
+    return "October 2026"
+  }
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_5_5.value) || modelId.includes(firstPartyIds.CLAUDE_SONNET_5_5.value)) {
+    return "June 2026"
+  }
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_5.value)) {
+    return "May 2026"
+  }
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_4_8.value)) {
+    return "January 2026"
+  }
+  if (modelNames.getCanonicalName(modelId) == firstPartyIds.CLAUDE_FABLE_5_2.value) {
+    return "June 2026"
+  }
+  if (modelId.includes(firstPartyIds.CLAUDE_FABLE_5_1.value) || modelId.includes(firstPartyIds.CLAUDE_MYTHOS_5_1.value)) {
+    return "June 2026"
+  }
+  if (modelId.includes(firstPartyIds.CLAUDE_FABLE_5.value) || modelId.includes(firstPartyIds.CLAUDE_MYTHOS_5.value)) {
+    return "January 2026"
+  }
+  const canonical = modelNames.getCanonicalName(modelId)
+  if (canonical.includes(firstPartyIds.CLAUDE_SONNET_4_6.value)) {
+    return "August 2025"
+  } else if (canonical.includes(firstPartyIds.CLAUDE_OPUS_4_6.value)) {
+    return "May 2025"
+  } else if (canonical.includes(firstPartyIds.CLAUDE_OPUS_4_5.value)) {
+    return "May 2025"
+  } else if (canonical.includes(firstPartyIds.CLAUDE_HAIKU_4.value)) {
+    return "February 2025"
+  } else if (canonical.includes(firstPartyIds.CLAUDE_OPUS_4.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4.value)) {
+    return "January 2025"
+  }
+  return null
+}
+
+function longDate(iso: string): string {
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  const parsed = dates.parse(iso.length == 10 ? `${iso}T00:00:00Z` : iso) catch {
+    return "Invalid Date"
+  }
+  const civil = dates.utc(parsed)
+  if (civil == null) {
+    return "Invalid Date"
+  }
+  return `${months[civil.month - 1]} ${civil.day}, ${civil.year}`
+}
+
+type Media = { pdf: bool, images: bool }
+
+function modalitiesAdmitImages(modalities: string[] | null): bool {
+  return modalities == null || modalities.includes("image")
+}
+
+function catalogueDeclaresImages(model: string, road: string): bool {
+  const id = routeLaw.qualifiedWireId(model)
+  switch (road) {
+    case "deepseek":
+      return deepseekCatalogue.deepseekImages(normalizeForEnginePins(model))
+    case "xai":
+      return xaiPins.xaiDisplayPin(id)?.images ?? false
+    case "meta":
+      return metaPins.metaDisplayPin(id)?.images ?? false
+    case "mistral":
+      return mistralPins.mistralDisplayPin(id)?.images ?? false
+    case "zen":
+      return zenPins.zenDisplayPin(id)?.images ?? false
+    case "minimax":
+      return minimaxPins.minimaxDisplayPin(id)?.images ?? false
+    case "together":
+      return togetherPins.togetherDisplayPin(id)?.images ?? false
+    case "cohere":
+      return coherePins.cohereDisplayPin(id)?.images ?? false
+    case "groq":
+      return groqPins.groqDisplayPin(id)?.images ?? false
+    case "cerebras":
+      return cerebrasPins.cerebrasDisplayPin(id)?.images ?? false
+    case "fireworks":
+      return fireworksPins.vision(id)
+    case "bedrock":
+      return bedrockPins.bedrockDisplayPin(id)?.images ?? false
+    case "zai":
+      return glmPins.glmTakesImages(model)
+    case "qwen":
+      return qwenPins.qwenDisplayPin(id)?.images ?? false
+    case "local":
+      return localCatalogue.localRecordFor(model)?.visionDeclared ?? false
+    case "melious":
+      return meliousCatalogue.meliousImages(id)
+    case "devin":
+      return false
+    case "openai":
+      return modalitiesAdmitImages(gptPins.gptDisplayPin(normalizeForEnginePins(model))?.inputModalities)
+  }
+  return true
+}
+
+function modelSupportsPDF(model: string): bool {
+  const road = routeLaw.declaredRouteOf(model)
+  if (road == "anthropic") {
+    return !model.toLowerCase().includes(firstPartyIds.CLAUDE_3_HAIKU.value)
+  }
+  if (road == "openai" || road == "mistral") {
+    return catalogueDeclaresImages(model, road ?? "")
+  }
+  return road == "gemini" && routeLaw.qualifiedWireId(model).startsWith("gemini-") && catalogueDeclaresImages(model, "gemini")
+}
+
+function modelReceivesImageBlocks(model: string): bool uses files, shell {
+  const road = routeLaw.declaredRouteOf(model)
+  const base = road == null ? true : catalogueDeclaresImages(model, road)
+  const current = modelOverrides.snapshot()
+  const stated = modelOverrides.operatorModelFacts(model, {}, current)?.images
+  return stated == null ? base : stated || (modelOverrides.modelHasRecordedFacts(model, current.pins) && base)
+}
+
+function resolveModelMedia(model: string): Media uses files, shell {
+  return { pdf: modelSupportsPDF(model), images: modelReceivesImageBlocks(model) }
+}
+
+function modelSupportsForcedToolChoice(model: string): bool uses files, shell {
+  if (idSpaces.isCarrierShapedId(model)) {
+    return true
+  }
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return canonical != firstPartyIds.CLAUDE_FABLE_5_2.value && canonical != firstPartyIds.CLAUDE_FABLE_5_1.value && canonical != firstPartyIds.CLAUDE_OPUS_5_6.value && canonical != firstPartyIds.CLAUDE_OPUS_5_5.value && canonical != firstPartyIds.CLAUDE_SONNET_5_6.value && canonical != firstPartyIds.CLAUDE_SONNET_5_5.value
+}
+
+function modelSupportsStructuredOutputs(model: string): bool uses files, shell {
+  if (routeLaw.declaredRouteOf(model) != "anthropic") {
+    return false
+  }
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes(firstPartyIds.CLAUDE_SONNET_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_5.value) || canonical.includes(firstPartyIds.CLAUDE_FABLE_5.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4_6.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_1.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_6.value) || canonical.includes(firstPartyIds.CLAUDE_HAIKU_4_5.value)
+}
+
+function modelSupportsMidConversationSystem(model: string): bool uses shell, files {
+  if (!providers.isFirstPartyAnthropicBaseUrl()) return false
+  const name = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return [
+    firstPartyIds.CLAUDE_FABLE_5.value, firstPartyIds.CLAUDE_FABLE_5_1.value, firstPartyIds.CLAUDE_FABLE_5_2.value,
+    firstPartyIds.CLAUDE_MYTHOS_5.value, firstPartyIds.CLAUDE_MYTHOS_5_1.value, firstPartyIds.CLAUDE_MYTHOS_5_2.value,
+    firstPartyIds.CLAUDE_OPUS_4_8.value, firstPartyIds.CLAUDE_OPUS_5.value, firstPartyIds.CLAUDE_OPUS_5_5.value, firstPartyIds.CLAUDE_OPUS_5_6.value,
+    firstPartyIds.CLAUDE_SONNET_5_5.value, firstPartyIds.CLAUDE_SONNET_5_6.value, firstPartyIds.CLAUDE_HAIKU_5_5.value
+  ].includes(name)
+}
+
+function modelSupportsMessageEffort(model: string): bool uses shell, files {
+  if (!providers.isFirstPartyAnthropicBaseUrl()) {
+    return false
+  }
+  const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_OPUS_5_6.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_6.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value
+}

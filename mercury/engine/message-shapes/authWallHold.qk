@@ -1,0 +1,100 @@
+type Wall = "sign-in" | "block" | "switch"
+
+type AuthWallHold = { errorUuid: string, text: string, mode: "prompt" | "bash", wall: Wall }
+
+const FINISHED_LOCAL_COMMAND = regex.compile(`^\\s*<(${messageTags.LOCAL_COMMAND_STDOUT_TAG}|${messageTags.LOCAL_COMMAND_STDERR_TAG})>`, "")
+
+const HARNESS_ROW = regex.compile(`^\\s*<(${messageTags.TASK_NOTIFICATION_TAG}|system-reminder|mcp-resource-update|mcp-polling-update)\\b`, "")
+
+function isHarnessRow(turn: dialog.Turn, content: string): bool {
+  const origin = turn.origin
+  const kind = origin == null ? null : wirecore.text(origin, "kind")
+  if (origin != null && kind != "human") {
+    return true
+  }
+  return regex.test(HARNESS_ROW, content) || noticeRows.isMonitorText(content)
+}
+
+function textForResubmit(content: string): AuthWallHold | null {
+  const command = text.extractTag(content, messageTags.BASH_INPUT_TAG)
+  if (command != null && command != "") {
+    return { errorUuid: "", text: command, mode: "bash", wall: "sign-in" }
+  }
+  const name = text.extractTag(content, messageTags.COMMAND_NAME_TAG)
+  if (name != null) {
+    return { errorUuid: "", text: `${name} ${text.extractTag(content, messageTags.COMMAND_ARGS_TAG) ?? ""}`, mode: "prompt", wall: "sign-in" }
+  }
+  return { errorUuid: "", text: displayTags.stripIdeContextTags(content), mode: "prompt", wall: "sign-in" }
+}
+
+function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): AuthWallHold | null {
+  let i = records.length - 1
+  while (i >= 0 && records[i].role != "assistant" && records[i].role != "user") {
+    i -= 1
+  }
+  if (i < 0) {
+    return null
+  }
+  const tail = records[i]
+  const blocked = tail.error == "rate_limit" || tail.error == "billing_error" || tail.error == "invalid_request" && tail.parts.some(part => part.kind == "text" && servedModel.blocks(part.text))
+  if (tail.role != "assistant" || tail.apiError != true || tail.error != "authentication_failed" && !blocked) {
+    return null
+  }
+  if (notBefore != null && (tail.at ?? 0) < notBefore) {
+    return null
+  }
+  for (let j = i - 1; j >= 0; j -= 1) {
+    const row = records[j]
+    if (row.role == "assistant") {
+      if (row.apiError == true) {
+        continue
+      }
+      return null
+    }
+    if (row.role != "user") {
+      continue
+    }
+    if (row.parts.some(part => part.kind == "result")) {
+      return null
+    }
+    for (let k = row.parts.length - 1; k >= 0; k -= 1) {
+      const part = row.parts[k]
+      if (part.kind != "text" || part.meta == true || part.virtual == true || isHarnessRow(row, part.text)) {
+        continue
+      }
+      const words = regex.test(FINISHED_LOCAL_COMMAND, part.text) ? null : textForResubmit(part.text)
+      return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}`, wall: blocked ? "block" : "sign-in" }
+    }
+  }
+  return null
+}
+
+function promptBehindSwitch(records: dialog.Turn[], notBefore: int | null): AuthWallHold | null {
+  let told = ""
+  for (let j = records.length - 1; j >= 0; j -= 1) {
+    const row = records[j]
+    if (row.role != "user" || row.parts.some(part => part.kind == "result")) {
+      continue
+    }
+    const origin = row.origin
+    const human = origin == null || wirecore.text(origin, "kind") == "human"
+    for (let k = row.parts.length - 1; k >= 0; k -= 1) {
+      const part = row.parts[k]
+      if (part.kind != "text") {
+        continue
+      }
+      if (part.virtual == true) {
+        if (told == "" && part.level == "warning" && servedModel.says(part.text) && (notBefore == null || (part.rowAt ?? row.at ?? 0) >= notBefore)) {
+          told = part.row ?? `${part.rowAt ?? row.at ?? 0}`
+        }
+        continue
+      }
+      if (part.meta == true || !human || regex.test(HARNESS_ROW, part.text) || noticeRows.isMonitorText(part.text)) {
+        continue
+      }
+      const words = told == "" || regex.test(FINISHED_LOCAL_COMMAND, part.text) ? null : textForResubmit(part.text)
+      return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: told, wall: "switch" }
+    }
+  }
+  return null
+}

@@ -1,0 +1,269 @@
+type Paint = { start: int, end: int, role: string }
+
+type Theme = { keyword: int, storage: int, type: int, name: int, className: int, key: int, string: int, value: int, params: int, comment: int, operator: int, variable: int, punctuation: int }
+
+const MONOKAI_EXTENDED: Theme = { keyword: 0xF92672, storage: 0x66D9EF, type: 0xA6E22E, name: 0xA6E22E, className: 0xA6E22E, key: 0xA6E22E, string: 0xE6DB74, value: 0xBE84FF, params: 0xFD971F, comment: 0x75715E, operator: 0xF92672, variable: 0xFFFFFF, punctuation: 0xF8F8F2 }
+const GITHUB: Theme = { keyword: 0xA71D5D, storage: 0xA71D5D, type: 0x0086B3, name: 0x795DA3, className: 0x000000, key: 0x0086B3, string: 0x183691, value: 0x0086B3, params: 0x0086B3, comment: 0x969896, operator: 0xA71D5D, variable: 0x0086B3, punctuation: 0x333333 }
+const STORAGE_KEYWORDS = "const let var function class type interface enum namespace module def fn func struct trait impl".split(" ")
+
+function languageFor(info: string): grammarRegistry.GrammarRegistryEntry | null {
+  const tag = info.trim().split(" ")[0].split("\t")[0].toLowerCase()
+  if (tag == "" || ["text", "txt", "plain", "plaintext", "none"].includes(tag)) {
+    return null
+  }
+  const name = tag == "tsreact" ? "tsx" : tag == "jsreact" ? "jsx" : tag
+  return astLanguages.resolveAstLanguage(name) ?? grammarFacility.patternLanguageForFile("block." + name)
+}
+
+const TOKEN_ROLES = tokenRoles()
+
+function tokenRoles(): Map<string, string> {
+  let result: Map<string, string> = new Map()
+  const groups = [
+    ["comment", "shebang shebang_line hash_bang_line"],
+    ["type", "primitive_type type_identifier builtin_type predefined_type type_name built_in_type type_specifier integer_type boolean_type scalar_type intrinsic_type generic_type"],
+    ["name", "builtin_function command function_identifier function_name constructor method_name special_form command_name command_identifier command_invocation function_declarator directive_name"],
+    ["key", "property_identifier field_identifier tag_name class_name bare_key quoted_key key_name key key_identifier setting_name section_name plain_key attribute attribute_name property property_name label label_name attr_name selector heading_content setext_h1_underline setext_h2_underline variable_name symbol sym_name sym_lit name ident word namespace_identifier keyword_name"],
+    ["string", "char_lit char_literal character_literal str_lit escape_sequence escape regex_lit regex regex_pattern heredoc_body heredoc_content quote quoted_content quoted_scalar template_chars template_literal literal_value text_literal attribute_value attvalue attributevalue entityvalue setting_value plain_value pattern_character class_character identity_escape class_string_character raw_text quoted_argument unquoted_argument system_literal"],
+    ["value", "num_lit nil_lit bool_lit numeric_literal int_value float_value int_literal boolean_literal natural_literal hexadecimal_literal integer_literal regexp_pattern decimal_digits true false null none nil constant undefined unit color_value decimal_integer value"],
+    ["keyword", "modifier preproc_directive atx_heading kwd_lit kwd_name"],
+    ["operator", "range_separator anchor_character alternation_operator"],
+    ["storage", "storage_class_specifier"],
+    ["variable", "variable variable_reference"],
+    ["punctuation", "punctuation"]
+  ]
+  for (const group of groups) {
+    for (const kind of group[1].split(" ")) {
+      result.set(kind, group[0])
+    }
+  }
+  return result
+}
+
+function leaf(node: treesitter.Node, parent: string, text: string, language: string): string {
+  const kind = node.type.toLowerCase()
+  if (kind == "error") {
+    return ""
+  }
+  if (kind.includes("comment") || parent.includes("comment") || kind == "php_tag") {
+    return "comment"
+  }
+  if (parent == "string" || parent == "quoted_string" || parent == "str_lit" || parent == "attvalue" || parent == "attribute_value" || parent == "quoted_attribute_value" || parent == "quoted_argument" || parent == "string_literal") {
+    return "string"
+  }
+  if (node.field == "key" || kind.startsWith("atx_h")) {
+    return "key"
+  }
+  if (node.field == "type" || parent == "predefined_type" || parent == "type" || parent == "primitive_type" || parent == "type_annotation" && kind != ":") {
+    return "type"
+  }
+  if (node.field == "name" && (parent.includes("class") || parent.includes("struct") || parent.includes("type") || parent.includes("interface"))) {
+    return "className"
+  }
+  if (node.field == "function" || node.field == "name" && (parent.includes("function") || parent.includes("method") || parent.includes("command")) || parent == "command_name") {
+    return "name"
+  }
+  if ((kind == "identifier" || kind == ":" || kind == "simple_identifier") && (parent.includes("parameter") || parent == "type_annotation")) {
+    return "params"
+  }
+  if (kind == "identifier" && (node.field == "name" && parent == "variable_declarator" || parent == "variable_assignment" || parent == "sym_lit")) {
+    return "name"
+  }
+  if (language == "json" && "{}[],:".includes(kind)) {
+    return "punctuation"
+  }
+  if (kind.startsWith("keyword") || !node.named && (text.charCodeAt(node.start) == 35 || letter(text.charCodeAt(node.start)))) {
+    const word = text.slice(node.start, node.end)
+    if (STORAGE_KEYWORDS.includes(word)) {
+      return "storage"
+    }
+    if (kind == "true" || kind == "false" || kind == "null" || kind == "nil" || kind == "none" || kind == "undefined") {
+      return "value"
+    }
+    return "keyword"
+  }
+  if (kind == "=" && (language == "java" || language == "nix" || language == "sql") || kind == ":=") {
+    return "operator"
+  }
+  if (kind == "identifier" || kind == "simple_identifier") {
+    return ""
+  }
+  const role = TOKEN_ROLES.get(kind)
+  if (role != null) {
+    return role
+  }
+  if (kind.includes("string") || kind.includes("heredoc")) {
+    return "string"
+  }
+  if (kind.includes("number") || kind.includes("integer") || kind.includes("float") || kind.includes("boolean") || kind.endsWith("_literal")) {
+    return "value"
+  }
+  if (parent == "sym_lit" || parent == "kwd_lit" || parent == "variable" || parent == "argument" || parent == "variable_assignment") {
+    return "key"
+  }
+  return ""
+}
+
+function letter(c: int): bool {
+  return c >= 65 && c <= 90 || c >= 97 && c <= 122
+}
+
+function spans(tree: treesitter.Tree, language: string): Paint[] {
+  let paints: Paint[] = []
+  let through = 0
+  for (const node of tree.nodes) {
+    if (node.missing || node.start < through || node.start >= node.end) {
+      continue
+    }
+    const kind = node.type.toLowerCase()
+    let role = ""
+    if (language == "diff" && (kind == "location" || kind == "linerange" || kind == "filename" || kind == "old_file" || kind == "new_file" || kind == "index")) {
+      role = "type"
+    } else if (language == "diff" && (kind == "deletion" || kind == "addition" || kind == "deleted")) {
+      role = kind == "addition" ? "string" : "operator"
+    } else if (language == "diff" && (kind == "+" || kind == "-" || kind == "@@" || kind == "new" || kind == "old")) {
+      role = kind == "+" || kind == "new" ? "string" : "operator"
+    } else if (kind == "string" || kind == "string_literal" || kind == "str_lit" || kind == "quoted_string" || kind == "attvalue") {
+      role = node.field == "key" ? "key" : "string"
+    } else if (node.children.length == 0) {
+      const parent = node.parent >= 0 ? tree.nodes[node.parent].type.toLowerCase() : ""
+      role = leaf(node, parent, tree.text, language)
+    }
+    if (role != "") {
+      through = node.end
+      if (role == "params") {
+        while (through < tree.text.length && (tree.text.charCodeAt(through) == 32 || tree.text.charCodeAt(through) == 9)) {
+          through += 1
+        }
+      }
+      paints.push({ start: node.start, end: through, role })
+    }
+  }
+  return paints
+}
+
+function ink(theme: Theme, role: string): int {
+  return match (role) {
+    "keyword" => theme.keyword,
+    "storage" => theme.storage,
+    "type" => theme.type,
+    "name" => theme.name,
+    "className" => theme.className,
+    "key" => theme.key,
+    "string" => theme.string,
+    "params" => theme.params,
+    "comment" => theme.comment,
+    "operator" => theme.operator,
+    "variable" => theme.variable,
+    "punctuation" => theme.punctuation,
+    _ => theme.value
+  }
+}
+
+function painted(code: string, paints: Paint[], dark: bool): string {
+  const theme = dark ? MONOKAI_EXTENDED : GITHUB
+  let at = 0
+  let out: string[] = []
+  for (const p of paints) {
+    if (p.start < at || p.start >= code.length) {
+      continue
+    }
+    const end = min(p.end, code.length)
+    const rgb = ink(theme, p.role)
+    out.push(code.slice(at, p.start))
+    out.push(code.slice(p.start, end).split("\n").map(part => color.paint(part, rgb)).join("\n"))
+    at = end
+  }
+  out.push(code.slice(at))
+  return out.join("")
+}
+
+const HIGHLIGHT_CACHE_LIMIT = 500
+
+let highlightCache: Map<string, string> = new Map()
+
+type Work = { key: string, lang: grammarRegistry.GrammarRegistryEntry, code: string, dark: bool }
+
+let waiting: Map<string, Work> = new Map()
+let reading = false
+let repaint = false
+let warmed: grammarFacility.LoadedEngine | null = null
+
+door function takeEngine(): grammarFacility.LoadedEngine | null {
+  const engine = warmed
+  warmed = null
+  return engine
+}
+
+door function ready(): bool uses files, shell, network, clock {
+  if (!reading && waiting.size > 0) {
+    reading = true
+    jobs.kept(spawn coloring())
+  }
+  const changed = repaint
+  repaint = false
+  return changed
+}
+
+door function nextWork(engine: grammarFacility.LoadedEngine | null): Work | null {
+  for (const item of waiting.values()) {
+    return item
+  }
+  warmed = engine
+  reading = false
+  return null
+}
+
+door function cached(item: Work, text: string) {
+  waiting.delete(item.key)
+  if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) {
+    for (const oldest of highlightCache.keys()) {
+      highlightCache.delete(oldest)
+      break
+    }
+  }
+  highlightCache.set(item.key, text)
+  repaint = repaint || text != item.code
+}
+
+function coloring(): int uses files, shell, network, clock {
+  let engine = takeEngine()
+  while (true) {
+    const item = nextWork(engine)
+    if (item == null) {
+      return 0
+    }
+    try {
+      let parser = engine ?? grammarFacility.loadGrammarEngine()
+      engine = null
+      const parsed = grammarFacility.parsePolyglot(parser, item.lang, item.code, false)
+      engine = parser
+      cached(item, painted(item.code, spans(parsed.tree, item.lang.name), item.dark))
+    } catch (err: grammarFacility.Unavailable) {
+      cached(item, item.code)
+    }
+  }
+  return 0
+}
+
+door function highlight(language: string, prepared: string, dark: bool): string {
+  const key = `${dark}\0${language}\0${prepared}`
+  const hit = highlightCache.get(key)
+  if (hit != null) {
+    highlightCache.delete(key)
+    highlightCache.set(key, hit)
+    return hit
+  }
+  if (waiting.has(key) || cliHighlight.shouldSkipHighlight(prepared)) {
+    return prepared
+  }
+  const lang = languageFor(language)
+  if (lang != null) {
+    waiting.set(key, { key, lang, code: prepared, dark })
+  }
+  return prepared
+}
+
+door function busy(): bool {
+  return reading || waiting.size > 0 || repaint
+}

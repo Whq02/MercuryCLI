@@ -1,0 +1,7 @@
+const DESCRIPTION = { today: "Searches the web on any model and returns JSON hits {title, url, snippet, source_type} with notes (≤~2,000 tokens at chars/4; withheld hits counted). Source order: Chromium (Google, then DuckDuckGo, then Brave Search on refusal); DuckDuckGo page scraping unless the operator turned it off. Every source receives the query and the client's address; hits are unverified; cached repeats say so.\n\nEnd answers with \"Sources:\" linking relevant hits as [Title](URL).", text: "Search the web with any model. Get JSON `{title, url, snippet, source_type}` and notes (≤~2000 tokens at 4 characters per token). The notes give the number of omitted results.\n\nOrder: Chromium (Google, then DuckDuckGo, then Brave Search on refusal), DuckDuckGo page extraction unless disabled by the operator. Each source gets the query and client address. Results lack verification. Repeated searches identify cached results.\n\nEnd answers with \"Sources:\" and links to relevant results as `[Title](URL)`." }
+
+const FIELD_QUERY = { today: "Search words.", text: "Search words." }
+
+const FIELD_ALLOWED_DOMAINS = { today: "Restrict results to these domains", text: "Only these domains." }
+
+const FIELD_BLOCKED_DOMAINS = { today: "Exclude these domains", text: "Exclude these domains." }

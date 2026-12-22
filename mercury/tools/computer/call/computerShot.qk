@@ -1,0 +1,282 @@
+type Shot = { kind: "shot", line: resultText.Pair, imagePath: string, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap } | { kind: "failed", aborted: bool, text: computerResult.Words }
+
+type Framed = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", text: resultText.Pair }
+
+type ShotAsk = { toolUseId: string, wanted: int | null, label: string | null, region: desktopDriver.DesktopBounds | null, settleMs: float, full: bool, requestedScale: float | null, publish: bool, sameMessage: string[], compareMap: desktopSession.ScreenMap | null, compare: bool, kept: desktopSession.DesktopFrame | null }
+
+function failedShot(text: computerResult.Words): Shot {
+  return { kind: "failed", aborted: false, text }
+}
+
+function framePixel(map: desktopSession.ScreenMap | null, history: dialog.Turn[], x: float, y: float, sameMessage: string[]): Framed {
+  if (map == null) {
+    return { kind: "refusal", text: computerResultWords.NO_FRAME }
+  }
+  if (map.toolUseId != "" && !screenshotRetention.screenshotVisibleInContext(history, map.toolUseId)) {
+    return { kind: "refusal", text: sameMessage.includes(map.toolUseId) ? computerResultWords.UNSEEN : computerResultWords.FRAME_GONE }
+  }
+  const point = screenMap.pointOfPixel(map, x, y)
+  if (point.kind == "outside") {
+    const tail: resultText.Pair = map.region == true ? resultText.format(computerResultWords.ZOOM, [["x", `${map.originX}`], ["y", `${map.originY}`]]) : computerResultWords.NEW_PIXELS
+    const bounds = resultText.format(computerResultWords.OUTSIDE_FRAME, [["x", `${x}`], ["y", `${y}`], ["width", `${point.imageWidth}`], ["height", `${point.imageHeight}`]])
+    return { kind: "refusal", text: computerResult.join([bounds, tail]) }
+  }
+  return { kind: "point", point: point.point }
+}
+
+function toolUseIdsOfParent(history: dialog.Turn[]): string[] {
+  let ids: string[] = []
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role != "assistant") {
+      continue
+    }
+    for (const part of history[i].parts) {
+      if (part.kind == "call" && part.name == namesComputer.COMPUTER_TOOL_NAME) {
+        ids.push(part.id)
+      }
+    }
+    return ids
+  }
+  return ids
+}
+
+function toolUseIdOfParent(history: dialog.Turn[]): string | null {
+  const ids = toolUseIdsOfParent(history)
+  return ids.length == 0 ? null : ids[ids.length - 1]
+}
+
+function windowArea(bounds: desktopDriver.DesktopBounds): float {
+  return bounds.width * bounds.height
+}
+
+function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, history: dialog.Turn[], model: string, ask: ShotAsk): Shot uses files, shell, clock, screen, secrets, random {
+  const displays = driver.displays()
+  if (displays.state != "ok") {
+    return failedShot(computerAct.faultText("screenshot", displays.error))
+  }
+  const list = displays.value.displays
+  if (list.length == 0) {
+    return failedShot(computerResultWords.DISPLAY_MISSING)
+  }
+  const map = desktopSession.screenOf(owner)
+  const region = ask.region
+  const zoomed = region == null ? null : desktopSession.zoomedScreenOf(owner)
+  if (region != null) {
+    const refusal = fastRoad.regionRefusal(region, zoomed, map != null && map.zoom == true)
+    if (refusal != null) {
+      return failedShot(refusal)
+    }
+    const frame = framePixel(zoomed, history, region.x, region.y, ask.sameMessage)
+    if (frame.kind == "refusal") {
+      return failedShot(frame.text)
+    }
+  }
+  const kept = ask.kept
+  const keptId = kept == null ? null : kept.displayId
+  let held: desktopDriver.DesktopDisplay | null = null
+  if (keptId != null) {
+    for (const display of list) {
+      if (display.id == keptId) {
+        held = display
+      }
+    }
+  }
+  const gone = keptId != null && held == null
+  if (gone) {
+    desktopSession.chooseFrame(owner, null, null)
+  }
+  const frame = gone ? null : kept
+  const asked = ask.wanted ?? (held == null ? null : held.index)
+  let front: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null = null
+  if (region == null && asked == null && !ask.full) {
+    front = driver.frontmostApplication()
+  }
+  let frontApp: desktopDriver.DesktopApplication | null = null
+  if (front != null) {
+    if (front.state != "ok" || front.value.bounds == null) {
+      return failedShot(computerResultWords.FRAME_MISSING)
+    }
+    frontApp = front.value
+  }
+  let index: int | null = region != null ? (zoomed == null ? null : zoomed.display) : asked
+  let window: desktopDriver.DesktopBounds | null = null
+  const frontBounds = frontApp == null ? null : frontApp.bounds
+  if (frontBounds != null) {
+    let bestArea = -1.0
+    for (const display of list) {
+      const shown = fastRoad.windowOnDisplay(frontBounds, display)
+      if (shown == null || !(windowArea(shown) > bestArea)) {
+        continue
+      }
+      bestArea = windowArea(shown)
+      window = shown
+      index = display.index
+    }
+    if (window == null) {
+      return failedShot(computerResultWords.FRAME_OUTSIDE)
+    }
+  }
+  if (index == null) {
+    const cursor = driver.cursor()
+    if (cursor.state == "ok" && cursor.value.display != null) {
+      index = cursor.value.display
+    } else {
+      let chosen = list[0]
+      for (const display of list) {
+        if (display.primary) {
+          chosen = display
+          break
+        }
+      }
+      index = chosen.index
+    }
+  }
+  let display: desktopDriver.DesktopDisplay | null = null
+  for (const each of list) {
+    if (each.index == index) {
+      display = each
+    }
+  }
+  if (display == null) {
+    return failedShot(resultText.format(computerResultWords.DISPLAY_INVALID, [["index", `${index ?? -1}`], ["displays", list.map(d => `${d.index}`).join(", ")]]))
+  }
+  let captured: fastRoad.CaptureFrame | null = null
+  try {
+    let observe: desktopDriver.DesktopBounds | null = null
+    if (ask.settleMs > 0.0 && held != null) {
+      const acted = driver.frontmostApplication()
+      observe = acted.state == "ok" ? acted.value.bounds : null
+    }
+    captured = fastRoad.settledCapture(driver, display, ask.settleMs, region, zoomed, observe, window)
+    if (frontApp != null) {
+      const after = driver.frontmostApplication()
+      if (after.state != "ok" || !fastRoad.sameWindow(frontApp, after.value)) {
+        return failedShot(computerResultWords.SHOT_CHANGED)
+      }
+    }
+  } catch (e: fastRoad.CaptureFailed) {
+    if (chat.stopped()) {
+      return { kind: "failed", aborted: true, text: computerResult.interrupted("screenshot") }
+    }
+    return failedShot(`screenshot failed: ${e.note}`)
+  } catch (e: imageProcessor.ProcessorFault) {
+    return failedShot(`screenshot failed: ${e.message}`)
+  }
+  const capture = captured.capture
+  const inverse = 1.0 / display.scale
+  const rounded: float = Math.round(inverse * 10000.0)
+  const factor: float = ask.requestedScale ?? (frame == null ? null : frame.scale) ?? (region != null ? 1.0 : rounded / 10000.0)
+  const dimensions = imageResizer.scaled(capture.width, capture.height, factor)
+  const file = desktopSession.screenshotPath(ask.label ?? `display-${display.index}`) catch {
+    return failedShot(computerResultWords.SHOT_FOLDER)
+  }
+  files.write(file, capture.png) catch {
+    return failedShot(resultText.format(computerResultWords.SHOT_WRITE, [["file", file]]))
+  }
+  desktopSession.pruneDesktopShots(paths.dirname(filesPath.style(), file), desktopSession.DESKTOP_SHOTS_KEEP)
+  let imageWidth = dimensions.width
+  let imageHeight = dimensions.height
+  let inlinePath: string | null = null
+  let inlineMediaType: string | null = null
+  if (factsCapabilities.modelReceivesImageBlocks(model)) {
+    const resized = imageResizer.desktopScreenshot(capture.png, dimensions, region != null, model, capture.photo ?? false) catch (e: imageResizer.ImageResizeError | imageProcessor.ProcessorFault) {
+      return failedShot(resultText.format(computerResultWords.SHOT_PREPARE, [["reason", e.message]]))
+    }
+    const header = imageProcessorJs.imageDimensionsFromHeader(resized.buffer)
+    if (header == null) {
+      return failedShot(computerResultWords.INLINE_SIZE)
+    }
+    imageWidth = header.width
+    imageHeight = header.height
+    if (resized.buffer != capture.png) {
+      inlinePath = `${file}.inline`
+      files.write(`${file}.inline`, resized.buffer) catch {
+        return failedShot(resultText.format(computerResultWords.INLINE_WRITE, [["file", file]]))
+      }
+      inlineMediaType = `image/${resized.mediaType}`
+    }
+  }
+  let shown = screenMap.screenMapOfCapture(ask.toolUseId, capture, captured.width, captured.height, imageWidth, imageHeight)
+  if (region != null || window != null) {
+    shown.region = true
+  }
+  if (region != null) {
+    shown.zoom = true
+  }
+  const prior = ask.compare ? ask.compareMap : map
+  const changedFrame = prior != null && (prior.displayId != shown.displayId || prior.originX != shown.originX || prior.originY != shown.originY || prior.pointWidth != shown.pointWidth || prior.pointHeight != shown.pointHeight || prior.imageWidth != shown.imageWidth || prior.imageHeight != shown.imageHeight)
+  const ratio: float = shown.imageWidth / shown.pointWidth
+  const resized = imageWidth != dimensions.width || imageHeight != dimensions.height
+  const scaleWords = computerResult.join([`scale ${ratio.toFixed(3)} px/pt (native fraction ${factor}`, resized ? computerResultWords.SCALED : "", ")"])
+  const changedWords: computerResult.Words = changedFrame ? computerResultWords.RESHAPED : ""
+  let windowWords: computerResult.Words = ""
+  if (region != null || window != null) {
+    const cut = zoomed == null ? computerResult.pair("") : resultText.format(computerResultWords.ZOOM_SIZE, [["width", `${zoomed.imageWidth}`], ["height", `${zoomed.imageHeight}`]])
+    const slots: resultText.Slots = [["area", region != null ? "region" : "window"], ["x", `${shown.originX}`], ["y", `${shown.originY}`]]
+    windowWords = { today: resultText.fill(computerResultWords.WINDOW.today, [...slots, ["cut", cut.today]]), text: resultText.fill(computerResultWords.WINDOW.text, [...slots, ["cut", cut.text]]) }
+  }
+  if (ask.publish) {
+    desktopSession.setScreen(owner, shown)
+  }
+  desktopSession.noteScreenshot(owner, shown.toolUseId, file)
+  const line = computerResult.join([`screenshot: ${file} \u{2014} display ${display.index} (${screenMap.screenMapSizeWords(shown)}) at scale ${factor} \u{b7} `, scaleWords, changedWords, windowWords, ` \u{b7} ${computerWords.factsLine(driver, shown, null)}`])
+  return { kind: "shot", line, imagePath: file, inlinePath, inlineMediaType, screen: shown }
+}
+
+function textOnlyRefusal(model: string, route: string | null): resultText.Pair {
+  const where = route != null ? `on the ${routeLaw.providerDisplayName(route)} route` : "on its route"
+  return resultText.format(computerResultWords.ROUTE, [["model", model], ["where", where]])
+}
+
+function imageRefusalText(model: string, route: string | null, error: string): resultText.Pair {
+  const where = route != null ? routeLaw.providerDisplayName(route) : "its"
+  return resultText.format(computerResultWords.IMAGE_REFUSAL, [["where", where], ["error", error], ["model", model]])
+}
+
+function routeRefusal(model: string, route: string | null): resultText.Pair | null uses files, shell, network, clock, random, screen, secrets {
+  if (route == "openai-compat") {
+    compatProbe.refreshCompatModelImageReading(model)
+    const reading = compatProbe.compatModelImageReading(model)
+    if (reading != null && reading.supported) {
+      return null
+    }
+    const refused = desktopSession.imageRefusedFor(engineModel.normalizeModelStringForAPI(model))
+    const serverRefusal = compatProbe.compatImageRefusalWords(model, refused ?? "")
+    if (serverRefusal != null) {
+      return resultText.format(computerResultWords.IMAGE_INPUT, [["reason", serverRefusal]])
+    }
+  }
+  if (!factsCapabilities.modelReceivesImageBlocks(model)) {
+    return textOnlyRefusal(model, route)
+  }
+  if (route == "openai" && !images.imagesSupportedForLiveModel(openaiCatalogue.liveGptModel(model))) {
+    return textOnlyRefusal(model, route)
+  }
+  const refused = desktopSession.imageRefusedFor(engineModel.normalizeModelStringForAPI(model))
+  if (refused != null) {
+    return imageRefusalText(model, route, refused)
+  }
+  return null
+}
+
+function ruleFor(context: permissions.ToolPermissionContext, content: string): permissions.PermissionRule | null {
+  const behaviors: permissions.PermissionBehavior[] = ["deny", "ask", "allow"]
+  for (const behavior of behaviors) {
+    const rule = rules.getRuleByContentsForToolName(context, namesComputer.COMPUTER_TOOL_NAME, behavior).get(content)
+    if (rule == null) {
+      continue
+    }
+    return rule
+  }
+  return null
+}
+
+function ruleVerdict(context: permissions.ToolPermissionContext, content: string): permissions.PermissionBehavior | null {
+  const rule = ruleFor(context, content)
+  return rule == null ? null : rule.ruleBehavior
+}
+
+function denied(message: computerResult.Words, reason: string): permissions.PermissionResult {
+  const words = computerResult.pair(message)
+  return { behavior: "deny", message: words.today, modelMessage: resultText.changed(words.today, words.text), decisionReason: { type: "other", reason } }
+}

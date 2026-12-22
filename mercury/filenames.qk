@@ -1,0 +1,30 @@
+function fold(name: string): string {
+  let folded = ""
+  let at = 0
+  while (at < name.length) {
+    if (ignorable(name, at)) {
+      at += 3
+    } else if (name.charCodeAt(at) == 0xc4 && at + 1 < name.length && (name.charCodeAt(at + 1) == 0xb0 || name.charCodeAt(at + 1) == 0xb1)) {
+      folded += "i"
+      at += 2
+    } else {
+      folded += name[at]
+      at += 1
+    }
+  }
+  let end = folded.length
+  while (end > 0 && (folded[end - 1] == "." || folded[end - 1] == " ")) {
+    end -= 1
+  }
+  return folded.slice(0, end).toLowerCase()
+}
+
+function ignorable(name: string, at: int): bool {
+  if (at + 2 >= name.length) {
+    return false
+  }
+  const a = name.charCodeAt(at)
+  const b = name.charCodeAt(at + 1)
+  const c = name.charCodeAt(at + 2)
+  return (a == 0xe2 && b == 0x80 && ((c >= 0x8c && c <= 0x8f) || (c >= 0xaa && c <= 0xae))) || (a == 0xe2 && b == 0x81 && c >= 0xaa && c <= 0xaf) || (a == 0xef && b == 0xbb && c == 0xbf)
+}

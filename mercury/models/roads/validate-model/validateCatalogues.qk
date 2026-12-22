@@ -1,0 +1,65 @@
+function capitalised(text: string): string {
+  return text.slice(0, 1).toUpperCase() + text.slice(1)
+}
+
+function validateHuggingfaceModel(): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  return compatChatCallModel.credentialed("huggingface") ? validateModelResult.valid() : validateModelResult.refused("Hugging Face is unavailable \u{2014} no credential (/logins connects, or set HF_TOKEN).")
+}
+
+function validateLocalModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (localCatalogue.localRecordFor(trimmed) == null) {
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+  }
+  if (localCatalogue.localRecordFor(trimmed) == null) {
+    return validateModelResult.refused(capitalised(localCallModel.undiscoveredLocalHint(trimmed, false)))
+  }
+  return validateModelResult.valid()
+}
+
+function validateNousModel(): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("nous")) {
+    return validateModelResult.refused("Nous Portal is unavailable \u{2014} no API key (/logins nous stores one, or set NOUS_API_KEY).")
+  }
+  let snapshot = compatRoadCatalogue.getCached("nous")
+  if (validateModelResult.credentialRefused(snapshot?.lastError)) {
+    snapshot = compatRoadCatalogue.readForRefusal("nous", clock.now())
+  }
+  const lastError = snapshot?.lastError ?? ""
+  return validateModelResult.credentialRefused(lastError) ? validateModelResult.refused(`${lastError} \u{2014} /logins nous stores another key.`) : validateModelResult.valid()
+}
+
+function validateOpenrouterModel(): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  return openrouterAccounts.resolveOpenrouterAccount() == null ? validateModelResult.refused("OpenRouter is unavailable \u{2014} no account (/logins adds OpenRouter: OAuth mints a key, or paste one).") : validateModelResult.valid()
+}
+
+function validateMoonshotModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("moonshot")) {
+    return validateModelResult.refused("Moonshot is unavailable \u{2014} no Kimi sign-in or API key (/logins moonshot, or set MOONSHOT_API_KEY).")
+  }
+  return validateModelResult.admitted("moonshot", trimmed)
+}
+
+function validateOpenaiModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account == null) {
+    return validateModelResult.refused("No OpenAI account \u{2014} /logins signs in a ChatGPT subscription, or set OPENAI_API_KEY.")
+  }
+  const id = engineModel.parseUserSpecifiedModel(trimmed).toLowerCase()
+  const evaluated = openaiCatalogue.evaluateGptCandidate(id, account.kind)
+  const why = evaluated.why
+  if (evaluated.candidate != null || why == null) {
+    return validateModelResult.valid()
+  }
+  const detail = why.detail ?? ""
+  switch (why.reason) {
+    case "catalogue-unavailable":
+      return openaiCatalogue.pinnedGptCandidate(id) != null ? validateModelResult.valid() : validateModel.askedOnce(trimmed)
+    case "not-in-live-catalogue", "unparseable-id":
+      return validateModel.askedOnce(trimmed)
+    case "hidden-or-retired":
+      return validateModelResult.refused(`Model "${trimmed}" is hidden/retired in the live catalogue (${detail}).`)
+    case "other-endpoint":
+      return validateModelResult.refused(`Model "${trimmed}" is an OpenAI ${detail} model, which answers on its own endpoint and not as a session's model.`)
+  }
+  return validateModelResult.refused(`Model "${trimmed}" is not accepted by the live GPT catalogue (${why.reason}).`)
+}

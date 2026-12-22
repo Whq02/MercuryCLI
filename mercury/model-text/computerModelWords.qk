@@ -1,0 +1,67 @@
+const DESCRIPTION = { today: "Use find or targets first for a known role/name control (cheaper than tree/screenshot); pixels remain available. Coordinates are pixels of its last screenshot; refresh after frame changes. Trees use [n] role \"title\" value rows. Terminal captures default to accessibility text. fill (target/ref) sets the value and reads it back; fields lists the controls.\n\nThe first act of a session asks once; tree/find/read/wait-until share its grant; other reads never ask. Esc/ctrl+c releases input.\n\nAfter a click whose effect you assume, wait with until; a sequence stops at its timeout. After the same act twice with an unchanged result, read the screen before acting again.", text: "For a known role or name use find or targets first. Both cost less than tree or screenshot. Pixels are still available. Coordinates use pixels from the last screenshot. Get a new screenshot after a frame change.\n\nTree rows: `[n] role \"title\" value`. Terminal capture defaults to accessibility text. fill with target or ref sets and reads back the value. fields lists controls.\n\nThe first action asks once per session. tree, find, read and wait-until share that approval. Other reads never ask. Esc or `ctrl+c` releases input.\n\nAfter a `click` with an assumed effect, wait with until. Timeout stops the sequence. After two identical actions with the same result, read the screen before another action." }
+
+const FIELD_X = { today: "Last-screenshot x; paired with y.", text: "Last screenshot x with y." }
+
+const FIELD_Y = { today: "Last-screenshot y; paired with x.", text: "Last screenshot y with x." }
+
+const FIELD_TO_X = { today: "drag: destination x.", text: "`drag`: destination x." }
+
+const FIELD_TO_Y = { today: "drag: destination y.", text: "`drag`: destination y." }
+
+const FIELD_DX = { today: "scroll: horizontal notches (+right).", text: "`scroll`: horizontal notches (positive: right)." }
+
+const FIELD_DY = { today: "scroll: vertical notches (+down).", text: "`scroll`: vertical notches (positive: down)." }
+
+const FIELD_TEXT = { today: "type or fill: ≤4000 chars; newline/tab are the only control chars.", text: "`type` or `fill`: maximum 4000 characters. Only newline and tab are valid control characters." }
+
+const FIELD_KEY = { today: "Key chord: Enter, Escape, Tab, Space, Backspace, Delete, Home, End, PageUp, PageDown, ArrowUp/Down/Left/Right, F1–F12 or one character, with cmd/ctrl/alt/shift joined by +.", text: "Enter, Escape, Tab, Space, Backspace, Delete, Home, End, PageUp, PageDown, ArrowUp/Down/Left/Right, F1–F12 or one character. Join `cmd`, `ctrl`, `alt` or `shift` with `+`." }
+
+const FIELD_DURATION_MS = { today: "hold: 50–5000 ms; wait: default 1000 (5000 with until), max 10000 ms.", text: "`hold`: 50–5000 ms. `wait`: default 1000 ms (5000 with `until`), maximum 10000 ms." }
+
+const FIELD_DISPLAY = { today: "Display index (default front window); applies with capture:true.", text: "Display index (default: front window). Also applies to `capture:true`." }
+
+const FIELD_SETTLE_MS = { today: "Post-act delay in ms (default 300, cap 5000); not readiness.", text: "Delay after an action in ms (default: 300, maximum: 5000). Not a readiness check." }
+
+const FIELD_CAPTURE = { today: "Capture after act; sequence captures once at end (screenshot steps in place); wait-until on match; false suppresses.", text: "Capture after an action, once after a sequence or on an `until` match. Screenshot steps run in place. `false` prevents capture." }
+
+const FIELD_FULL = { today: "Capture display instead of front window (including capture:true); later captures keep the last screenshot's frame and scale unless set.", text: "Capture the display instead of the front window, also with `capture:true`. Later captures keep the last frame and scale unless specified." }
+
+const FIELD_PIXELS = { today: "Terminal pixels instead of accessibility text.", text: "Terminal pixels, not accessibility text." }
+
+const FIELD_SCALE = { today: "Capture scale (default 1 px/pt window and display, 1 region).", text: "Capture scale (default: 1 px/pt for windows and displays, 1 for regions)." }
+
+const FIELD_DEPTH = { today: "Tree depth (default 12, clamped at 128; targets default to cap).", text: "Tree depth (default: 12, maximum: 128). `targets` defaults to the maximum." }
+
+const FIELD_LIMIT = { today: "Tree rows (default 400, clamped at 2000; targets default to cap).", text: "Tree rows (default: 400, maximum: 2000). `targets` defaults to the maximum." }
+
+const FIELD_TARGET = { today: "Exact role/name, substring text; unique match, or 1-based nth.", text: "Exact role or name, text substring. Use a unique match or `nth` from 1." }
+
+const FIELD_REF = { today: "Node id from a tree/find of this window (may go stale as the window changes); alternative to target or x/y.", text: "Node ID from `tree` or `find` in this window instead of `target` or x/y. Window changes can invalidate it." }
+
+const FIELD_ROOT = { today: "Tree root: ref or target.", text: "Tree root: `ref` or `target`." }
+
+const FIELD_ALL = { today: "Include hidden nodes.", text: "Include hidden tree nodes." }
+
+const FIELD_POINTS = { today: "Include node pixel coordinates.", text: "Include node coordinates in pixels." }
+
+const FIELD_CLIPBOARD = { today: "read: clipboard text (separate consent) instead of target/ref.", text: "`read`: clipboard text instead of `target` or `ref`. Requires separate consent." }
+
+const FIELD_FOCUS_APP = { today: "Focus running app by name or bundle id; capture after.", text: "Use the name or bundle ID to focus an app that already runs. Then capture." }
+
+const FIELD_TO_TARGET = { today: "drag: destination target instead of toX/toY.", text: "`drag`: destination target instead of `toX` and `toY`." }
+
+const FIELD_UNTIL = { today: "wait: text/title/url substring, role/name, dialog:true or focus role; gone waits for removal.", text: "`wait`: text, title or URL substring, role, name, `dialog:true` or focus role. `gone` waits for removal." }
+
+const FIELD_COUNT = { today: "click: 1–3.", text: "`click`: 1–3 clicks." }
+
+const FIELD_REGION = { today: "Capture box in pixels of the last screenshot that was not a region.", text: "Capture box in pixels from the last screenshot of a window or display." }
+
+const FIELD_SCOPE = { today: "Tree scope: window (default); app adds its other windows.", text: "Tree scope: `window` (default) or `app` to include its other windows." }
+
+const FIELD_VERIFY = { today: "Diff trees after act (reports change, not task success).", text: "Compare trees after the action. A change does not indicate task success." }
+
+const FIELD_CAPTCHA = { today: "Ask operator before acting on a visible challenge.", text: "Ask the operator before an action on a visible challenge." }
+
+const FIELD_PATH = { today: "file: absolute path for native file dialog.", text: "`file`: absolute path for the native file dialog." }
+
+const FIELD_STEPS = { today: "Non-nested sequence; stops on failure or wait-until timeout. Put capture/region/scale/settleMs on sequence. repeat runs steps count times ({{i}} in text or names starts at 1). if tests until now and runs steps or otherwise.", text: "No nested sequence. Failure or `until` timeout stops the sequence. Set `capture`, `region`, `scale` and `settleMs` on the sequence. `repeat` runs `steps` `count` times (`{{i}}` in text or names starts at 1). `if` checks `until` now and runs `steps` or `otherwise`." }

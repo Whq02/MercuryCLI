@@ -1,0 +1,32 @@
+type MatchPosition = { row: int, col: int, len: int }
+
+const CURRENT_MATCH_OFF = "22;24;27;39;49"
+
+function scanPositions(rows: string[], zones: click.Zone[], query: string): MatchPosition[] {
+  if (query == "") {
+    return []
+  }
+  const needle = query.toLowerCase()
+  let positions: MatchPosition[] = []
+  for (let y = 0; y < rows.length; y += 1) {
+    for (const hit of searchHighlight.matchesInRow(rows[y], y, zones, needle)) {
+      positions.push(hit)
+    }
+  }
+  return positions
+}
+
+function applyPositionedHighlight(rows: string[], width: int, match: MatchPosition, rowOffset: int, colOffset: int, colourless: bool): string[] {
+  const row = match.row + rowOffset
+  if (row < 0 || row >= rows.length) {
+    return rows
+  }
+  const start = max(0, match.col + colOffset)
+  const end = min(width, match.col + colOffset + match.len)
+  if (start >= end) {
+    return rows
+  }
+  let out = rows
+  out[row] = celltint.paint(out[row], start, end, colourless ? "7;1;4" : "49;33;7;1;4", CURRENT_MATCH_OFF)
+  return out
+}

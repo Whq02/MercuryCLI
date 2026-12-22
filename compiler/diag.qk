@@ -1,0 +1,132 @@
+function at(t: schema.Tree, tok: int, fix: string): string {
+  if (tok < 0) {
+    for (const file of t.files) {
+      if (file.supplied) {
+        return flat(file.path + ":1:1: " + spoken(t, fix))
+      }
+    }
+    return flat(spoken(t, fix))
+  }
+  const file = syntax.unit(t, tok)
+  const offset = (tok >> 3) - t.starts[file]
+  const src = t.files[file].text
+  let line = 1
+  let start = 0
+  for (let i = 0; i < offset; i += 1) {
+    if (src.charCodeAt(i) == 10) {
+      line += 1
+      start = i + 1
+    }
+  }
+  return flat(t.files[file].path + ":" + String(line) + ":" + String(offset - start + 1) + ": " + spoken(t, fix))
+}
+
+function where(t: schema.Tree, tok: int): string {
+  const file = syntax.unit(t, tok)
+  const offset = (tok >> 3) - t.starts[file]
+  const src = t.files[file].text
+  let line = 1
+  for (let i = 0; i < offset && i < src.length; i += 1) {
+    if (src.charCodeAt(i) == 10) {
+      line += 1
+    }
+  }
+  return t.files[file].path + ":" + String(line)
+}
+
+function spoken(t: schema.Tree, text: string): string {
+  let out = ""
+  let start = 0
+  for (let open = 0; open < text.length; open += 1) {
+    if (text.charCodeAt(open) == 91) {
+      let close = open + 1
+      while (close < text.length && text.charCodeAt(close) != 93) {
+        close += 1
+      }
+      const decl = number(text, open + 1, close)
+      if (close < text.length && text.slice(open + 1, open + 6) == "local" && number(text, open + 6, close) >= 0) {
+        out = out + text.slice(start, open)
+        start = close + 1
+      } else if (close < text.length && decl >= 0 && decl < t.nodes.length && open - 7 >= start && text.slice(open - 7, open) == "capture" && !word(text, open - 8)) {
+        out = out + text.slice(start, open - 7) + spoken(t, t.nodes[decl].text)
+        start = close + 1
+      }
+    }
+  }
+  return doors(out + text.slice(start, text.length))
+}
+
+function doors(text: string): string {
+  let out = text.split("rt_fileops.Entry").join("files.Entry").split("rt_fileops.Stat").join("files.Stat").split("rt_fileops.Notes").join("files.Notes").split("rt_fileops.Part").join("files.Part").split("rt_secrets.").join("secrets.")
+  for (const name of ["NotFound", "Denied", "Locked", "Exists", "Unreachable", "TimedOut", "Closed", "Untrusted", "Taken", "Status", "NotStarted", "Missing"]) {
+    const door = name == "NotFound" || name == "Denied" || name == "Locked" || name == "Exists" ? "files." : name == "NotStarted" ? "shell." : name == "Missing" ? "system." : name == "TimedOut" || name == "Closed" ? "" : "network."
+    out = out.split("faults." + name).join(door + name)
+  }
+  return out
+}
+
+function number(text: string, from: int, to: int): int {
+  let n = 0
+  for (let i = from; i < to; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    n = n * 10 + c - 48
+  }
+  return to > from ? n : -1
+}
+
+function word(text: string, at: int): bool {
+  if (at < 0) {
+    return false
+  }
+  const c = text.charCodeAt(at)
+  return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+}
+
+function bad(mut t: schema.Tree, tok: int, fix: string) {
+  if (t.error == "") {
+    const site = tok < 0 ? tok : t.tokens[tok] >> 24
+    located(t, site, conflictMarker(t, site) ? "resolve the Git merge conflict before building" : fix)
+  }
+}
+
+function conflictMarker(t: schema.Tree, site: int): bool {
+  if (site < 0) {
+    return false
+  }
+  const file = syntax.unit(t, site)
+  const offset = (site >> 3) - t.starts[file]
+  const src = t.files[file].text
+  if (offset != 0 && src.charCodeAt(offset - 1) != 10) {
+    return false
+  }
+  const marker = src.slice(offset, offset + 8)
+  return marker == "<<<<<<< " || marker == ">>>>>>> " || marker == "||||||| " || marker == "=======\n" || marker == "=======\r" || marker == "======="
+}
+
+function located(mut t: schema.Tree, site: int, fix: string) {
+  if (t.error == "") {
+    t.error = at(t, site, fix)
+  }
+}
+
+function reject(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
+  if (b.error == "") {
+    b.error = at(t, id < 0 ? id : t.nodes[id].tok, fix)
+  }
+}
+
+function flat(text: string): string {
+  let out = ""
+  let start = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 10 || c == 13) {
+      out = out + text.slice(start, i) + (c == 10 ? "\\n" : "\\r")
+      start = i + 1
+    }
+  }
+  return out + text.slice(start, text.length)
+}

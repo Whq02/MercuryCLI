@@ -1,0 +1,64 @@
+const ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Accelerate"
+
+cache(256) let symbols: Map<string, int> = new Map()
+let library = 0
+
+door function accelerate(name: string): int uses files, shell {
+  const cached = symbols.get(name)
+  if (cached != null) {
+    return cached
+  }
+  let found = 0
+  if (files.system() == "macos") {
+    try {
+      if (library == 0) {
+        library = system.open(ACCELERATE)
+      }
+      found = system.find(library, name)
+    } catch (e: system.Missing) {
+      found = 0
+    }
+  }
+  symbols.set(name, found)
+  return found
+}
+
+door function dot(a: int, b: int, n: int): float uses shell {
+  return system.dot(a, b, n)
+}
+
+door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, ldb: int, ldc: int, transposeB: bool, alpha: float) uses files, shell {
+  const blas = accelerate("cblas_sgemm")
+  if (blas != 0) {
+    system.call(blas, "ppppppfppppfpp>v", [101, 111, transposeB ? 112 : 111, m, n, k, a, lda, b, ldb, out, ldc], [alpha, 0.0])
+    return
+  }
+  system.gemm(a, b, out, m, n, k, lda, ldb, ldc, transposeB, alpha)
+}
+
+door function matmul(a: int, b: int, out: int, m: int, n: int, k: int) uses files, shell {
+  gemm(a, b, out, m, n, k, k, k, n, true, 1.0)
+}
+
+door function add(a: int, b: int, out: int, n: int) uses shell {
+  system.addf32(a, b, out, n)
+}
+
+door function bias(x: int, offset: int, rows: int, n: int) uses shell {
+  for (let i = 0; i < rows; i += 1) {
+    const row = x + 4 * n * i
+    add(row, offset, row, n)
+  }
+}
+
+door function norm(src: int, out: int, weights: int, offset: int, rows: int, n: int, epsilon: float) uses shell {
+  system.norm(src, out, weights, offset, rows, n, epsilon)
+}
+
+door function gelu(x: int, n: int) uses shell {
+  system.gelu(x, n)
+}
+
+door function softmax(x: int, n: int, rows: int = 1) uses shell {
+  system.softmax(x, n, rows)
+}

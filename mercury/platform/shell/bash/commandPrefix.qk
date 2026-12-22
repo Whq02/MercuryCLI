@@ -1,0 +1,10 @@
+function suggestedCommandPrefix(command: string): string | null {
+  let current = command.trim()
+  while (true) {
+    const next = safeWrappers.stripLeadingSafeEnvVars(current).trim()
+    if (next == current) {
+      return shellRuleMatching.knownShellCommandPrefix(current)
+    }
+    current = next
+  }
+}

@@ -1,0 +1,76 @@
+const MERCURY_IDE_EXTENSION_ID = "mercury.mercury-vscode"
+
+const BRIDGE_VSIX_NAME = "mercury-vscode.vsix"
+
+const CARRIED_VSIX = carried("vendor/vscode/mercury-vscode.vsix")
+
+const EDITOR_EXTENSION_HOMES: string[][] = [["VS Code", ".vscode"], ["VS Code Insiders", ".vscode-insiders"], ["Cursor", ".cursor"], ["VSCodium", ".vscode-oss"], ["Windsurf", ".windsurf"]]
+
+type InstalledEditorExtension = { editor: string, version: string, dir: string }
+
+function locateBridgeVsix(): string | null uses files, shell {
+  const style = filesPath.style()
+  const candidates = [paths.join(style, paths.dirname(style, shell.program()), BRIDGE_VSIX_NAME), paths.join(style, paths.join(style, filesCwd.getOriginalCwd(), "dist"), BRIDGE_VSIX_NAME)]
+  for (const candidate of candidates) {
+    if (folders.exists(candidate)) {
+      return candidate
+    }
+  }
+  return carriedVsix()
+}
+
+function carriedVsix(): string | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  const style = filesPath.style()
+  const vendor = paths.join(style, home, "vendor")
+  const folder = paths.join(style, vendor, "vscode")
+  const path = paths.join(style, folder, BRIDGE_VSIX_NAME)
+  let kept = ""
+  try {
+    kept = files.read(path)
+  } catch {
+  }
+  if (kept == CARRIED_VSIX) {
+    return path
+  }
+  try {
+    if (!folders.exists(vendor)) {
+      files.mkdir(vendor)
+    }
+    if (!folders.exists(folder)) {
+      files.mkdir(folder)
+    }
+    files.write(path, CARRIED_VSIX)
+  } catch {
+    return null
+  }
+  return path
+}
+
+function installedEditorExtensions(): InstalledEditorExtension[] uses files, shell {
+  const style = filesPath.style()
+  const home = filesPath.homedir()
+  const prefix = `${MERCURY_IDE_EXTENSION_ID}-`
+  let out: InstalledEditorExtension[] = []
+  for (const row of EDITOR_EXTENSION_HOMES) {
+    const extensionsDir = paths.join(style, paths.join(style, home, row[1]), "extensions")
+    let names: string[] = []
+    try {
+      for (const entry of files.list(extensionsDir)) {
+        names.push(entry.name)
+      }
+    } catch {
+      continue
+    }
+    const matches = names.filter(name => name.toLowerCase().startsWith(prefix)).sorted((a, b) => readRichFormats.numericCompare(a, b))
+    const newest = matches.at(-1)
+    if (newest == null) {
+      continue
+    }
+    out.push({ editor: row[0], version: newest.slice(prefix.length), dir: paths.join(style, extensionsDir, newest) })
+  }
+  return out
+}

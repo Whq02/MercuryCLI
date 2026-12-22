@@ -1,0 +1,649 @@
+type CiWindow = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess }
+
+type GrantVast = { askId?: int, maxHourlyUsd: float, maxNetworkUsd?: float }
+
+type CiGrant = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess, digest: string, target: string, capUsd?: float, vast?: GrantVast, maxSeconds: int, maxShards: int, runs: int, runsLeft: int }
+
+type CiIo = { budget: int | null, cwd: string, stopped: () => bool, write: (line: string) => void uses files, shell, clock, screen, print: (text: string) => void uses files, shell, network, clock, random, secrets, screen }
+
+type StartCi = (args: string[], io: CiIo) => int uses files, shell, network, clock, random, secrets, screen
+
+type Held = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess, start: StartCi, manual: CiGrant | null, budgets: Map<string, int>, listener: int, folder: string, address: string }
+
+type Frame = { say?: string, exit?: int }
+
+type Hosted = { host: operatorCaller.PeerProcess | null, refused: string }
+
+type BudgetRun = { args: string[], budget: int, target: string, refused: string }
+
+type Composed = { args: string[], refused: string }
+
+failure GrantFailed { message: string }
+
+const SAID_MAX = 1500
+
+const SESSION_ID = regex.compile("^[0-9a-f-]{36}$", "")
+
+const HEAP_SIZE_OPTION = regex.compile("^--max-(?:semi|old)-space-size=\\d+$", "")
+
+let held: Map<string, Held> = new Map()
+
+let swept = false
+
+let closedConns: Map<int, bool> = new Map()
+
+let outbox: Map<int, Frame[]> = new Map()
+
+let running: Map<int, bool> = new Map()
+
+function vastOffer(maxSeconds: int, askId: int | null, maxNetworkUsd: float | null): rental.VastRentSpec {
+  return { vendor: "vast", maxMs: maxSeconds * 1000, idleMs: 300000, askId, maxNetworkUsd }
+}
+
+function addressFile(session: string): string uses files, shell fails GrantFailed {
+  if (!regex.test(SESSION_ID, session)) {
+    fail GrantFailed { message: "A cloud grant is named by a session id." }
+  }
+  return `${hostStore.hostDirectory()}/grants/${session}`
+}
+
+door function heldOf(session: string): Held | null {
+  return held.get(session)
+}
+
+door function keep(entry: Held) {
+  held.set(entry.session, entry)
+}
+
+door function dropped(session: string, listener: int): bool {
+  const entry = held.get(session)
+  if (entry == null || entry.listener != listener) {
+    return false
+  }
+  held.delete(session)
+  return true
+}
+
+door function allHeld(): Held[] {
+  return [...held.values()]
+}
+
+door function firstSweep(): bool {
+  if (swept) {
+    return false
+  }
+  swept = true
+  return true
+}
+
+door function setManual(session: string, grant: CiGrant | null) {
+  const entry = held.get(session)
+  if (entry == null) {
+    return
+  }
+  held.set(session, { ...entry, manual: grant })
+}
+
+door function setBudget(session: string, vendor: string, budget: int | null) {
+  const entry = held.get(session)
+  if (entry == null) {
+    return
+  }
+  let budgets = entry.budgets
+  if (budget == null) {
+    budgets.delete(vendor)
+  } else {
+    budgets.set(vendor, budget)
+  }
+  held.set(session, { ...entry, budgets })
+}
+
+door function tookRun(session: string, digest: string): int {
+  const entry = held.get(session)
+  const grant = entry?.manual
+  if (entry == null || grant == null || grant.digest != digest || grant.runsLeft < 1) {
+    return -1
+  }
+  const left = grant.runsLeft - 1
+  held.set(session, { ...entry, manual: { ...grant, runsLeft: left } })
+  return left
+}
+
+door function gaveBack(session: string, digest: string) {
+  const entry = held.get(session)
+  const grant = entry?.manual
+  if (entry == null || grant == null || grant.digest != digest) {
+    return
+  }
+  held.set(session, { ...entry, manual: { ...grant, runsLeft: grant.runsLeft + 1 } })
+}
+
+door function connClosed(conn: int) {
+  closedConns.set(conn, true)
+}
+
+door function connGone(conn: int): bool {
+  return closedConns.has(conn)
+}
+
+door function connForget(conn: int) {
+  closedConns.delete(conn)
+  outbox.delete(conn)
+  running.delete(conn)
+}
+
+door function queueFrame(conn: int, frame: Frame) {
+  let queued = outbox.get(conn) ?? []
+  queued.push(frame)
+  outbox.set(conn, queued)
+}
+
+door function takeFrames(conn: int): Frame[] {
+  const queued = outbox.get(conn) ?? []
+  outbox.delete(conn)
+  return queued
+}
+
+door function runBegan(conn: int) {
+  running.set(conn, true)
+}
+
+door function runEnded(conn: int) {
+  running.delete(conn)
+}
+
+door function runGoing(conn: int): bool {
+  return running.has(conn)
+}
+
+door function flushing(conn: int): int uses network, clock {
+  return jobs.kept(spawn flusher(conn))
+}
+
+function flusher(conn: int) uses network, clock {
+  while (runGoing(conn)) {
+    flush(conn)
+    pace.beat(50, "a cloud grant's run streams with no wake of its own")
+  }
+}
+
+function flush(conn: int) uses network {
+  for (const frame of takeFrames(conn)) {
+    sendFrame(conn, frame)
+  }
+}
+
+function ciGrantOf(session: string): CiGrant | null {
+  return heldOf(session)?.manual
+}
+
+function ciBudgetsOf(session: string): int[] {
+  const entry = heldOf(session)
+  return entry == null ? [] : [...entry.budgets.values()]
+}
+
+function close(entry: Held): int[] uses files, shell, network {
+  if (!dropped(entry.session, entry.listener)) {
+    return []
+  }
+  network.close(entry.listener) catch { }
+  const file = addressFile(entry.session) catch { "" }
+  if (file != "") {
+    files.remove(file) catch { }
+  }
+  files.remove(entry.address) catch { }
+  files.remove(entry.folder) catch { }
+  return [...entry.budgets.values()]
+}
+
+function closeAll(entry: Held) uses files, shell, network, clock, random, secrets {
+  for (const budget of close(entry)) {
+    ciBudget.withdraw(budget)
+  }
+}
+
+function withdrawCiGrant(session: string) uses files, shell, network, clock, random, secrets {
+  const entry = heldOf(session)
+  if (entry == null) {
+    return
+  }
+  setManual(session, null)
+  if (entry.budgets.size == 0) {
+    closeAll(entry)
+  }
+}
+
+function withdrawCiBudget(session: string, budget: int) uses files, shell, network, clock, random, secrets {
+  const entry = heldOf(session)
+  const vendor = ciBudget.vendorOf(budget)
+  if (entry == null || entry.budgets.get(vendor) != budget) {
+    return
+  }
+  setBudget(session, vendor, null)
+  if (entry.budgets.size == 1 && entry.manual == null) {
+    close(entry)
+  }
+  ciBudget.withdraw(budget)
+}
+
+function grantCi(grant: CiGrant, start: StartCi) uses files, shell, network, clock, random, secrets, screen fails GrantFailed {
+  open({ session: grant.session, repo: grant.repo, logDir: grant.logDir, host: grant.host }, start)
+  setManual(grant.session, grant)
+}
+
+function grantCiBudget(grant: CiWindow, budget: int, start: StartCi): int uses files, shell, network, clock, random, secrets, screen fails GrantFailed | ciBudget.Refused {
+  const entry = open(grant, start)
+  const vendor = ciBudget.vendorOf(budget)
+  const existing = entry.budgets.get(vendor)
+  if (existing != null) {
+    ciBudget.change(existing, ciBudget.amount(budget))
+    return existing
+  }
+  setBudget(grant.session, vendor, budget)
+  return budget
+}
+
+function open(grant: CiWindow, start: StartCi): Held uses files, shell, network, clock, random, secrets, screen fails GrantFailed {
+  const prior = heldOf(grant.session)
+  if (prior != null) {
+    if (prior.host.pid == grant.host.pid && prior.host.startedAtMs == grant.host.startedAtMs && prior.repo == grant.repo) {
+      return prior
+    }
+    closeAll(prior)
+  }
+  const folder = paths.join(filesPath.style(), filesPath.tmpdir(), `mc-${uuid.randomUUID()}`)
+  const address = paths.join(filesPath.style(), folder, "grant.sock")
+  files.mkdir(folder) catch (e) {
+    fail GrantFailed { message: `${e}` }
+  }
+  files.chmod(folder, 0o700) catch { }
+  const listener = network.listen(address) catch (e) {
+    files.remove(folder) catch { }
+    fail GrantFailed { message: `${e}` }
+  }
+  const entry: Held = { session: grant.session, repo: grant.repo, logDir: grant.logDir, host: grant.host, start, manual: null, budgets: new Map(), listener, folder, address }
+  const file = addressFile(grant.session)
+  const parent = file.slice(0, file.lastIndexOf("/"))
+  files.mkdir(parent) catch { }
+  files.chmod(parent, 0o700) catch { }
+  fileStore.publishAtomicSync(file, address + "\n", { mode: 0o600 }) catch (e) {
+    network.close(listener) catch { }
+    files.remove(address) catch { }
+    files.remove(folder) catch { }
+    fail GrantFailed { message: `${e}` }
+  }
+  keep(entry)
+  serving(grant.session, listener)
+  if (firstSweep()) {
+    cleanupRegistry.registerCleanup(() => {
+      for (const each of allHeld()) {
+        closeAll(each)
+      }
+    })
+  }
+  return entry
+}
+
+door function serving(session: string, listener: int): int uses files, shell, network, clock, random, secrets, screen {
+  return jobs.kept(spawn serve(session, listener))
+}
+
+function serve(session: string, listener: int) uses files, shell, network, clock, random, secrets, screen {
+  while (true) {
+    const entry = heldOf(session)
+    if (entry == null || entry.listener != listener) {
+      return
+    }
+    const conn = network.accept(listener, 1000) catch {
+      TimedOut => {
+        const owner = controlSocket.readDaemonState()
+        if (!shell.alive(entry.host.pid) || (owner != null && owner.pid != entry.host.pid)) {
+          closeAll(entry)
+          return
+        }
+        continue
+      }
+      _ => {
+        closeAll(entry)
+        return
+      }
+    }
+    answering(entry, conn)
+  }
+}
+
+door function answering(entry: Held, conn: int): int uses files, shell, network, clock, random, secrets, screen {
+  return jobs.kept(spawn answer(entry, conn))
+}
+
+door function watching(conn: int): int uses network {
+  return jobs.kept(spawn watchClose(conn))
+}
+
+function composed(grant: CiGrant, stopped: () => bool): Composed uses files, shell, network, clock, random, secrets {
+  const saved = cloudCiSkill.loadSavedCiProfile(grant.repo) catch (e) {
+    return { args: [], refused: `${e.message} ${cloudWords.PROFILE_FIX}` }
+  }
+  if (saved == null) {
+    return { args: [], refused: cloudWords.PROFILE_GONE }
+  }
+  if (saved.digest != grant.digest) {
+    return { args: [], refused: cloudWords.PROFILE_CHANGED }
+  }
+  let target = grant.target
+  const vast = grant.vast
+  if (vast != null) {
+    const prepared = rental.prepareVastRental(vastOffer(grant.maxSeconds, vast.askId, vast.maxNetworkUsd), stopped) catch (e) {
+      if (e.kind == "ComputeFailed") {
+        return { args: [], refused: e.message }
+      }
+      return { args: [], refused: e.reason }
+    }
+    if (prepared.offer.dphTotal > vast.maxHourlyUsd) {
+      return { args: [], refused: cloudWords.vastDearer(prepared.offer.dphTotal, vast.maxHourlyUsd) }
+    }
+    target = `vast:${prepared.offer.id}`
+  }
+  const args = cloudCiSkill.composeCloudCiArgs(saved.profile, { target, capUsd: grant.capUsd, maxNetworkUsd: vast?.maxNetworkUsd, maxSeconds: grant.maxSeconds, maxShards: grant.maxShards }) catch (e) {
+    return { args: [], refused: `${e.message} ${cloudWords.PROFILE_FIX}` }
+  }
+  return { args: args.args, refused: "" }
+}
+
+function realPath(path: string | null): string | null uses files {
+  if (path == null || !paths.isAbsolute(filesPath.style(), path)) {
+    return null
+  }
+  const real = files.realpath(path) catch { return null }
+  return real
+}
+
+function ciArguments(argv: string[] | null): string[] | null uses files, shell {
+  if (argv == null || argv.length == 0) {
+    return null
+  }
+  let at = 1
+  while (at < argv.length && regex.test(HEAP_SIZE_OPTION, argv[at])) {
+    at += 1
+  }
+  const verb = argv.slice(at)
+  const own = realPath(shell.program())
+  return own != null && realPath(argv[0]) == own && verb.at(0) == "cloud" && verb.at(1) == "ci" ? verb.slice(2) : null
+}
+
+function grantHost(session: string): Hosted uses files, shell, network, clock {
+  const request = controlSocket.request("sessionControl")
+  request.set("action", { kind: "string", string: "focus" })
+  request.set("sessionId", { kind: "string", string: session })
+  request.set("by", { kind: "string", string: `operator:${shell.self()}` })
+  const focused = controlSocket.daemonControlRpc(request, { timeoutMs: 10000, knowHost: true })
+  const host = focused.answeredBy
+  if (!focused.ok || host == null) {
+    return { host: null, refused: cloudWords.HOST_UNKNOWN }
+  }
+  const refused = operatorCaller.hostRefusal(host)
+  return refused == null ? { host, refused: "" } : { host: null, refused: cloudWords.hostUntold(refused) }
+}
+
+function asksForSession(asker: operatorCaller.PeerProcess, grant: Held): string[] | string uses files, shell, network, clock, random, secrets {
+  const request = controlSocket.request("process-session")
+  request.set("pid", { kind: "int", int: asker.pid })
+  request.set("startedAtMs", { kind: "int", int: asker.startedAtMs })
+  request.set("sessionId", { kind: "string", string: grant.session })
+  const placed = controlSocket.daemonControlRpc(request, { timeoutMs: 10000, host: grant.host })
+  if (!placed.ok && (placed.code == "EHOST" || placed.code == "ENOCONN")) {
+    closeAll(grant)
+    return cloudWords.HOST_GONE
+  }
+  if (!placed.ok || protocol.text(placed.fields, "op") != "process-session" || protocol.text(placed.fields, "session") != grant.session) {
+    return cloudWords.NOT_THIS_SESSION
+  }
+  const args = ciArguments(operatorCaller.processArgv(asker.pid))
+  return args == null ? cloudWords.NOT_PLAIN_CI : args
+}
+
+function budgetRequest(entry: Held, given: string[]): BudgetRun {
+  let args = given
+  const end = args.indexOf("--")
+  const flags = args.slice(0, end < 0 ? args.length : end)
+  const at = flags.indexOf("--target")
+  const target = at < 0 ? null : flags[at + 1] ?? null
+  const vendor = target == null ? "" : target.split(":")[0]
+  if (target == null || target == "" || (vendor != "vast" && vendor != "modal")) {
+    return { args, budget: -1, target: "", refused: cloudWords.BUDGET_USAGE }
+  }
+  const budget = entry.budgets.get(vendor)
+  if (budget == null) {
+    return { args, budget: -1, target: "", refused: cloudWords.noBudget(ciBudget.ciProviderName(vendor)) }
+  }
+  if (vendor == "modal" && !flags.includes("--cap-usd")) {
+    args = ["--cap-usd", `${hostCosts.modalComputeRate() * 24.0}`, ...args]
+  }
+  return { args, budget, target, refused: "" }
+}
+
+function sendFrame(conn: int, frame: Frame) uses network {
+  if (connGone(conn)) {
+    return
+  }
+  network.send(conn, `${json.stringify(frame)}\n`.bytes(), 10000) catch {
+    connClosed(conn)
+  }
+}
+
+function watchClose(conn: int) uses network {
+  while (!connGone(conn)) {
+    const chunk = network.receive(conn, 4096, 60000) catch {
+      TimedOut => continue
+      _ => {
+        connClosed(conn)
+        return
+      }
+    }
+    if (chunk.length == 0) {
+      connClosed(conn)
+      return
+    }
+  }
+}
+
+function logPrefix(kind: string, shard: json.Value): string {
+  return kind == "build" ? "build" : kind == "setup" ? "setup" : `shard ${shard == null ? "undefined" : json.stringify(shard)}`
+}
+
+function shown(value: json.Value): string {
+  return value == null ? "undefined" : value.kind == "string" ? value.string : json.stringify(value)
+}
+
+function answer(entry: Held, conn: int) uses files, shell, network, clock, random, secrets, screen {
+  let code = 1
+  watching(conn)
+  const peer = peerProcess.readPeerProcess(conn)
+  let request: string[] | string = cloudWords.NOT_THIS_SESSION
+  if (peer.kind == "process") {
+    request = asksForSession(peer.process, entry)
+  }
+  code = answered(entry, conn, request) catch (e) {
+    sendFrame(conn, { say: `${e}` })
+    1
+  }
+  sendFrame(conn, { exit: code })
+  network.close(conn) catch { }
+  connForget(conn)
+}
+
+function answered(entry: Held, conn: int, request: string[] | string): int uses files, shell, network, clock, random, secrets, screen fails GrantFailed {
+  if (typeof request == "string") {
+    sendFrame(conn, { say: request })
+    return 1
+  }
+  const current = heldOf(entry.session)
+  if (current == null || current.listener != entry.listener) {
+    sendFrame(conn, { say: cloudWords.NO_GRANT })
+    return 1
+  }
+  if (request.at(0) == "status" && (request.length == 1 || (request.length == 2 && request[1] == "--json"))) {
+    const budgets = ciBudgetsOf(entry.session)
+    for (const budget of budgets) {
+      ciBudget.refresh(budget)
+    }
+    const said = budgets.map(budget => ciBudget.status(budget)).join("\n")
+    sendFrame(conn, { say: said != "" ? said : cloudWords.noBudget(null) })
+    return 0
+  }
+  const mode = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "mode")
+  if ((mode != null && mode.kind == "string" ? mode.string : cloudRunnerModes.CLOUD_RUNNER_MODE_DEFAULT) == "off") {
+    sendFrame(conn, { say: cloudWords.OFF_FOR_GRANT })
+    return 1
+  }
+  const grant = current.manual
+  let args: string[] = []
+  let target = ""
+  let budget: int | null = null
+  if (request.at(0) == "run") {
+    const run = budgetRequest(current, request.slice(1))
+    if (run.refused != "") {
+      sendFrame(conn, { say: run.refused })
+      return 1
+    }
+    args = run.args
+    target = run.target
+    budget = run.budget
+  } else {
+    if (request.length > 0 && (request.length != 1 || request[0] != "--json")) {
+      sendFrame(conn, { say: cloudWords.NOT_PLAIN_CI })
+      return 1
+    }
+    if (grant == null) {
+      sendFrame(conn, { say: cloudWords.BUDGET_USAGE })
+      return 1
+    }
+    if (grant.runsLeft < 1) {
+      sendFrame(conn, { say: cloudWords.grantUsed(grant.runs) })
+      return 1
+    }
+    tookRun(entry.session, grant.digest)
+    const stopped = (): bool => connGone(conn)
+    const plan = composed(grant, stopped)
+    if (plan.refused != "") {
+      gaveBack(entry.session, grant.digest)
+      sendFrame(conn, { say: plan.refused })
+      return 1
+    }
+    if (heldOf(entry.session)?.manual?.digest != grant.digest) {
+      sendFrame(conn, { say: cloudWords.NO_GRANT })
+      return 1
+    }
+    args = plan.args
+    target = grant.target
+  }
+  const pinned = budget
+  const stopped = (): bool => connGone(conn) || (pinned != null && ciBudget.withdrawn(pinned))
+  if (stopped()) {
+    fail GrantFailed { message: "cancelled" }
+  }
+  let rows: json.Value[] = []
+  let said: string[] = []
+  let log = ""
+  files.mkdir(entry.logDir) catch { }
+  files.chmod(entry.logDir, 0o700) catch { }
+  const keepRow = (line: string) => {
+    const row = json.parse(line) catch { return }
+    rows.push(row)
+    const kind = wirecore.text(row, "type")
+    const runner = wirecore.at(row, "runner")
+    if (kind == "lease" && runner != null && runner.kind == "string") {
+      log = `${entry.logDir}/${runner.string}.log`
+      files.writeNew(log, "", 0o600) catch {
+        files.write(log, "") catch { }
+      }
+      const left = heldOf(entry.session)?.manual?.runsLeft ?? 0
+      queueFrame(conn, { say: pinned != null ? cloudWords.budgetStarted(runner.string, target, ciBudget.status(pinned)) : cloudWords.started(runner.string, target, left) })
+    }
+    if (log == "") {
+      return
+    }
+    const text = wirecore.text(row, "text")
+    const clean = text != "" ? strings.stripTerminalControls(text) : ""
+    if ((kind == "log" || kind == "build" || kind == "setup") && clean != "") {
+      const prefix = logPrefix(kind, wirecore.at(row, "shard"))
+      files.append(log, clean.split("\n").map(each => `[${prefix}] ${each}\n`).join("")) catch { }
+    }
+    if (kind == "setup-verdict") {
+      files.append(log, `[setup] exit ${shown(wirecore.at(row, "code"))} after ${shown(wirecore.at(row, "wallMs"))} ms\n`) catch { }
+    }
+    if (kind == "verdict") {
+      files.append(log, `[shard ${shown(wirecore.at(row, "shard"))}] exit ${shown(wirecore.at(row, "code"))} after ${shown(wirecore.at(row, "wallMs"))} ms\n`) catch { }
+    }
+  }
+  runBegan(conn)
+  flushing(conn)
+  const code = current.start(["ci", ...args], { budget: pinned, cwd: entry.repo, stopped, write: keepRow, print: (text: string) => { said.push(text) } })
+  runEnded(conn)
+  flush(conn)
+  const leased = rows.find(row => wirecore.text(row, "type") == "lease")
+  const ended = rows.find(row => wirecore.text(row, "type") == "finished" || wirecore.text(row, "type") == "detached")
+  const told = said.join("\n")
+  const balance = pinned != null ? ciBudget.status(pinned) : ""
+  let parts: string[] = []
+  if (ended != null) {
+    parts.push(cloudCiSkill.summarizeCloudCiRun(rows, log))
+  }
+  if (ended != null && wirecore.text(ended, "reason") == "operator") {
+    parts.push(cloudWords.stopped(leased == null ? "" : wirecore.text(leased, "vendor")))
+  }
+  parts.push(told.length > SAID_MAX ? told.slice(0, SAID_MAX) + "\u{2026}" : told)
+  if (balance != "" && !told.includes(balance)) {
+    parts.push(balance)
+  }
+  sendFrame(conn, { say: parts.filter(part => part != "").join("\n") })
+  return code
+}
+
+function askGrantedCi(session: string, print: (text: string) => void uses files, shell, network, clock, random, secrets, screen) : int uses files, shell, network, clock, random, secrets, screen {
+  const file = addressFile(session) catch {
+    print(cloudWords.NO_GRANT)
+    return 1
+  }
+  const text = files.read(file) catch {
+    print(cloudWords.NO_GRANT)
+    return 1
+  }
+  const conn = network.connect(text.trim(), 10000) catch {
+    print(cloudWords.NO_GRANT)
+    return 1
+  }
+  let code: int | null = null
+  let pending = ""
+  while (true) {
+    const chunk = network.receive(conn, 65536, 86400000) catch {
+      TimedOut => continue
+      _ => {
+        network.close(conn) catch { }
+        print(cloudWords.NO_GRANT)
+        return 1
+      }
+    }
+    if (chunk.length == 0) {
+      break
+    }
+    let lines = (pending + String.fromCharCode(...chunk)).split("\n")
+    pending = lines.pop() ?? ""
+    for (const line of lines) {
+      const frame = json.parse<Frame>(line) catch { continue }
+      const say = frame.say
+      if (say != null) {
+        if (say != "") {
+          print(say)
+        }
+      } else {
+        code = frame.exit
+      }
+    }
+  }
+  network.close(conn) catch { }
+  if (code == null) {
+    print(cloudWords.SCREEN_LEFT)
+  }
+  return code ?? 1
+}

@@ -1,0 +1,11 @@
+function conventionFacts(given: json.Value): FilePermissionDialog.FileFacts uses files, shell {
+  const cwd = filesCwd.getCwd("")
+  const replaces = wirecore.at(given, "replaces")
+  const plan = projectInstructionWriter.planProjectInstruction(cwd, wirecore.text(given, "rule"), replaces != null && replaces.kind == "string" ? replaces.string : null)
+  const path = plan.write ? plan.path : projectInstructionWriter.resolveCaptureTargetPath(cwd)
+  const verb = plan.write && plan.result.action == "updated" ? "replace the rule in" : "record this rule in"
+  const body: FilePermissionDialog.FileBody = plan.write
+    ? { kind: "edit", path, hunks: EditDiff.loadDiff(path, [{ old_string: plan.before, new_string: plan.after, replace_all: false }]).hunks, lines: [], text: "" }
+    : { kind: "note", path, hunks: [], lines: [], text: projectInstructionWriter.describeCaptureResult(plan.result) }
+  return FilePermissionDialog.facts(path, plan.write && plan.before == "" ? "create" : "write", "Record a convention", paths.relative(filesPath.style(), cwd, path) ?? path, FilePermissionDialog.question(`Do you want to ${verb} ${FilePermissionDialog.basename(path)}?`), body)
+}

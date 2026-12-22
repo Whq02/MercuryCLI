@@ -1,0 +1,30 @@
+function getProjectsDir(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : sessionStoragePortable.getProjectsDir(home)
+}
+
+function activeProjectDir(): string | null uses files, shell {
+  return processState.getSessionProjectDir() ?? sessionStoragePortable.getProjectDir(processState.getOriginalCwd())
+}
+
+function getTranscriptPath(): string | null uses files, shell, random {
+  return getTranscriptPathForSession(processState.getSessionId())
+}
+
+function getTranscriptPathForSession(sessionId: string): string | null uses files, shell {
+  const dir = activeProjectDir()
+  return dir == null ? null : paths.join(gitRoot.style(), dir, `${sessionId}.jsonl`)
+}
+
+function begin(): string | null uses files, shell, random {
+  const path = getTranscriptPath()
+  if (path != null) {
+    ledger.ensured(paths.dirname(gitRoot.style(), path))
+  }
+  return path
+}
+
+function sessionIdOf(transcript: string): string | null uses files {
+  const name = paths.basename(gitRoot.style(), transcript)
+  return name.length == 42 && name.endsWith(".jsonl") ? sessionStoragePortable.validateUuid(name.slice(0, 36)) : null
+}

@@ -1,0 +1,224 @@
+function mark(ptr: block): block {
+  if (ptr != 0 && load(ptr + layout.SHAPE) == 0 && load(ptr + layout.SHARED) == 0 && !rt_arena.borrowed(heap(), ptr)) {
+    store(ptr + layout.SHAPE, heap() + layout.STRING_SHAPE)
+  }
+  return ptr
+}
+
+function gain(ptr: block): int {
+  if (ptr != 0 && !rt_arena.borrowed(heap(), ptr)) {
+    const held = load(ptr + layout.SHARED)
+    if (held >= 0) {
+      store(ptr + layout.SHARED, held + 1)
+    }
+  }
+  return ptr
+}
+
+function lose(h: block, ptr: block): int {
+  if (ptr == 0 || load(h + layout.COUNTED) == 0) {
+    return 0
+  }
+  const held = load(ptr + layout.SHARED)
+  if (held > 0) {
+    store(ptr + layout.SHARED, held - 1)
+  } else if (held == 0) {
+    release(h, ptr)
+  }
+  return 0
+}
+
+function drop(ptr: block, todo: int): int {
+  if (ptr == 0) {
+    return todo
+  }
+  const held = load(ptr + layout.SHARED)
+  if (held != 0) {
+    if (held > 0) {
+      store(ptr + layout.SHARED, held - 1)
+    }
+    return todo
+  }
+  store(ptr + layout.SHARED, todo)
+  return ptr
+}
+
+function each(at: block, count: number, todo: int): int {
+  let list = todo
+  const end = at + count * 8
+  for (let p = at; p < end; p += 8) {
+    list = drop(load(p), list)
+  }
+  return list
+}
+
+function release(h: block, ptr: block): int {
+  let todo = ptr
+  while (todo != 0) {
+    const block = todo
+    todo = load(block + layout.SHARED)
+    const shape = load(block + layout.SHAPE)
+    const kind = shape == 0 ? layout.STRING_TAG : load(shape)
+    if (kind > 0) {
+      let heap = shape + 16
+      const end = block + layout.FIELDS + kind * 8
+      for (let field = block + layout.FIELDS; field < end; field += 8) {
+        if (load(heap) != 0) {
+          todo = drop(load(field), todo)
+        }
+        heap += 16
+      }
+    } else if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+      const data = load(block + layout.DATA)
+      if (kind == layout.REFS_TAG) {
+        todo = each(data, load(block + layout.LENGTH), todo)
+      }
+      if (data != block + layout.ITEMS) {
+        rt_heap.free(h, data)
+      }
+    } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+      const keys = load(block + layout.DATA)
+      if (keys != 0) {
+        const count = load(block + layout.LENGTH) + load(block + layout.HOLES)
+        if (load(block + layout.STRING_KEYS) != 0) {
+          todo = each(keys, count, todo)
+        }
+        if (kind == layout.MAP_REFS_TAG) {
+          todo = each(load(block + layout.VALUES), count, todo)
+        }
+        rt_heap.free(h, keys)
+      }
+    } else if (kind == layout.JOB_TAG) {
+      if (load(block + rt_job.GIVES) != 0) {
+        todo = drop(load(block + rt_job.VALUE), todo)
+      }
+      todo = drop(load(block + rt_job.FAULT), todo)
+      todo = drop(load(block + rt_job.OWNER), todo)
+      todo = drop(load(block + rt_job.PROMPT), todo)
+      if (load(block + rt_job.PARK) != 0) {
+        rt_heap.free(h, load(block + rt_job.PARK))
+      }
+    }
+    rt_heap.free(h, block)
+  }
+  return 0
+}
+
+function kind(ptr: block): int {
+  const shape = load(ptr + layout.SHAPE)
+  return shape == 0 ? layout.STRING_TAG : load(shape)
+}
+
+function unique(h: block, ptr: int): int {
+  if (ptr != 0) {
+    if (load(ptr + layout.SHARED) != 0 || rt_arena.borrowed(h, ptr)) {
+      const kind = load(load(ptr + layout.SHAPE))
+      const copy = kind >= 0 ? rt_record.copy(h, ptr) : kind == layout.INTS_TAG || kind == layout.REFS_TAG ? rt_list.copy(h, ptr) : rt_map.copy(h, ptr)
+      lose(h, ptr)
+      return copy
+    }
+  }
+  return ptr
+}
+
+function own(h: block, at: slot): int {
+  const ptr = unique(h, load(at))
+  store(at, ptr)
+  return ptr
+}
+
+function same(a: int, b: int): int {
+  const cell = stackBytes(8)
+  store(cell, 0)
+  let result = level(cell, a, b)
+  while (result == 1 && load(cell) != 0 && load(load(cell) + layout.LENGTH) > 0) {
+    const y = rt_list.pop(heap(), load(cell), 0)
+    result = level(cell, rt_list.pop(heap(), load(cell), 0), y)
+  }
+  if (load(cell) != 0) {
+    lose(heap(), load(cell))
+  }
+  return result
+}
+
+function level(cell: slot, a: int, b: text): int {
+  if (a == b) {
+    return 1
+  }
+  if (a == 0 || b == 0) {
+    return 0
+  }
+  const shape = kind(a)
+  const other = kind(b)
+  if (shape >= 0 && other == shape) {
+    return fields(cell, a, b, shape)
+  }
+  if (shape == layout.STRING_TAG || other == layout.STRING_TAG) {
+    return shape == other ? rt_text.alike(a, b) : 0
+  }
+  if (shape == layout.BOX_TAG || other == layout.BOX_TAG) {
+    return shape == other && load(a + layout.FIELDS) == load(b + layout.FIELDS) ? 1 : 0
+  }
+  const list = shape == layout.INTS_TAG || shape == layout.REFS_TAG
+  if (shape != other || !list && load(a + layout.STRING_KEYS) != load(b + layout.STRING_KEYS)) {
+    return 0
+  }
+  const size = load(a + layout.LENGTH)
+  if (size != load(b + layout.LENGTH)) {
+    return 0
+  }
+  const deep = shape == layout.REFS_TAG || shape == layout.MAP_REFS_TAG ? 1 : 0
+  if (!list) {
+    rt_map.settle(a)
+  }
+  let i = 0
+  while (i < size) {
+    if (list) {
+      if (item(cell, load(load(a + layout.DATA) + i * 8), load(load(b + layout.DATA) + i * 8), deep) == 0) {
+        return 0
+      }
+    } else {
+      const entry = load(rt_hash.find(b, load(load(a + layout.DATA) + i * 8), 0))
+      if (entry == 0 || item(cell, load(load(a + layout.VALUES) + i * 8), load(load(b + layout.VALUES) + (entry & 4294967295) * 8 - 8), deep) == 0) {
+        return 0
+      }
+    }
+    i += 1
+  }
+  return 1
+}
+
+function fields(cell: slot, a: int, b: int, count: number): int {
+  const left = load(a + layout.SHAPE)
+  const right = load(b + layout.SHAPE)
+  let i = 0
+  while (i < count) {
+    const key = load(left + 8 + i * 16)
+    let j = 0
+    while (j < count && load(right + 8 + j * 16) != key) {
+      j += 1
+    }
+    const deep = load(left + 16 + i * 16)
+    if (j == count || deep != load(right + 16 + j * 16) || item(cell, load(a + layout.FIELDS + i * 8), load(b + layout.FIELDS + j * 8), deep) == 0) {
+      return 0
+    }
+    i += 1
+  }
+  return 1
+}
+
+function item(cell: slot, x: int, y: int, deep: int): int {
+  if (x == y) {
+    return 1
+  }
+  if (deep == 0) {
+    return 0
+  }
+  const h = heap()
+  if (load(cell) == 0) {
+    store(cell, rt_list.make(h, 0, 8))
+  }
+  rt_list.push(h, load(cell), x)
+  rt_list.push(h, load(cell), y)
+  return 1
+}

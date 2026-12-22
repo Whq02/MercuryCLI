@@ -1,0 +1,12 @@
+function settledStopSentence(exitCode: int | null, interrupted: bool): resultText.Pair {
+  if (exitCode == null) {
+    return taskResultWords.SETTLED
+  }
+  return resultText.format(interrupted ? taskResultWords.INTERRUPT : taskResultWords.EXIT, [["code", `${exitCode}`]])
+}
+
+function ended(count: int, survivors: int): resultText.Pair {
+  const note = resultText.format(count == 1 ? taskResultWords.ONE : taskResultWords.MANY, [["count", `${count}`]])
+  const active = survivors > 0 ? resultText.format(taskResultWords.REMAIN, [["count", `${survivors}`]]) : resultText.data("")
+  return resultText.join([note, active, resultText.data(".")], "")
+}

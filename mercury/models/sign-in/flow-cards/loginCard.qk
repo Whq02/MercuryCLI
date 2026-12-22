@@ -1,0 +1,18 @@
+type Card = {
+  family: string,
+  row: string,
+  keyPage?: string,
+  short?: string,
+  title?: string,
+  keyTitle?: string,
+  field?: string,
+  looksLike?: string,
+  stores?: string,
+  lines?: string[],
+  storing?: string,
+  pickTitle?: string,
+  pickIntro?: string,
+  picks?: string[][],
+  store?: ((key: string) => compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen fails shell.NotStarted),
+  storePlan?: ((key: string, plan: string) => compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen fails shell.NotStarted),
+}

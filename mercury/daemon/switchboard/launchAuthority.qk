@@ -1,0 +1,12 @@
+function onAScreen(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  return concourseWindowHold.heldByThePhone(rec) || concourseFocus.terminalsFocusing(rec).some(by => concurrentSessions.hasOnScreen(concourseRecord.stampedTerminalPid(by) ?? 0, rec.sessionId))
+}
+
+function launchRefusal(): string | null uses files, shell, random {
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || backgroundLaunch.backgroundSessionsLaunchCrewmates()) {
+    return null
+  }
+  const sessionId = processState.getSessionId()
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  return rec != null && onAScreen(rec) ? null : prompts.backgroundedLaunchRefusal(backgroundLaunch.BACKGROUND_LAUNCH_LABEL)
+}

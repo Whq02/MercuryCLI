@@ -1,0 +1,82 @@
+const DECISION_RECORD_SCHEMA = 1
+
+type Selected = { optionIds: string[], labels: string[], freeText?: string }
+
+type Declined = { optionId: string, label: string }
+
+type DecisionEntry = { decisionId: string, questionId: string, question: string, header: string, selected: Selected, notes?: string, declined: Declined[], contextRefIds: string[], provenance: { committedEventIds: string[] } }
+
+type InterviewDecisionRecord = { schema: int, recordId: string, sessionId: string, mission: string, createdAtMs: int, decisions: DecisionEntry[], unresolved: string[] }
+
+function buildDecisionRecord(state: interviewContracts.InterviewSessionState, events: interviewContracts.InterviewEvent[], recordId: string, createdAtMs: int): InterviewDecisionRecord {
+  let decisions: DecisionEntry[] = []
+  let unresolved: string[] = []
+  for (const qid of state.questionOrder) {
+    const qs = state.questions.get(qid)
+    if (qs == null) {
+      continue
+    }
+    const q = qs.question
+    const committed = qs.committed
+    if (committed == null) {
+      unresolved.push(q.decisionId)
+      continue
+    }
+    let labels: string[] = []
+    for (const id of committed.optionIds) {
+      for (const o of q.options) {
+        if (o.id == id && o.label != "") {
+          labels.push(o.label)
+          break
+        }
+      }
+    }
+    let selected: Selected = { optionIds: committed.optionIds, labels }
+    const freeText = committed.freeText
+    if (freeText != null && freeText != "") {
+      selected = { ...selected, freeText }
+    }
+    let declined: Declined[] = []
+    for (const o of q.options) {
+      if (!committed.optionIds.includes(o.id)) {
+        declined.push({ optionId: o.id, label: o.label })
+      }
+    }
+    let contextRefIds: string[] = []
+    for (const c of state.context) {
+      const scope = state.contextScope.get(c.refId)
+      if (scope == null || scope == q.id) {
+        contextRefIds.push(c.refId)
+      }
+    }
+    let committedEventIds: string[] = []
+    for (const e of events) {
+      if (e.kind == "answer-committed" && e.questionId == q.id) {
+        committedEventIds.push(e.eventId)
+      }
+    }
+    let entry: DecisionEntry = { decisionId: q.decisionId, questionId: q.id, question: q.text, header: q.header, selected, declined, contextRefIds, provenance: { committedEventIds } }
+    const note = jsSpace.trim(qs.note ?? "")
+    if (note != "") {
+      entry = { ...entry, notes: note }
+    }
+    decisions.push(entry)
+  }
+  return { schema: DECISION_RECORD_SCHEMA, recordId, sessionId: state.sessionId ?? "", mission: state.mission, createdAtMs, decisions, unresolved }
+}
+
+function recordPath(): string uses files, shell {
+  return `${interviewStore.interviewDir()}/${interviewStore.projectKey()}-record.json`
+}
+
+function persistDecisionRecord(record: InterviewDecisionRecord) uses files, shell, random {
+  try {
+    tools.parents(interviewStore.interviewDir())
+    const path = recordPath()
+    const temp = `${path}.${interviewStore.mintInterviewId("t")}.tmp`
+    files.write(temp, json.stringify(record))
+    files.rename(temp, path)
+  } catch (e: files.NotFound | files.Denied) {
+    return
+  }
+}

@@ -1,0 +1,35 @@
+type DoorNote = { tone: "muted" | "warning", text: string }
+
+type CrewPauseReceipt = { outcome: "applied" | "refused", paused: bool, detail: string }
+
+const CREW_PAUSE_BLANK: CrewPauseReceipt = { outcome: "refused", paused: false, detail: "no chat is focused \u{2014} nothing runs here to pause" }
+
+const CREW_PAUSE_UNANSWERED = "the session's runner gave no reason"
+
+const CREW_PAUSED_NOTE = "paused \u{2014} every crewmate and the chat parks at its next safe point (a stream or a tool in flight finishes first); p resumes them"
+
+const CREW_RESUMED_NOTE = "resumed \u{2014} every parked crewmate continues from where it stopped"
+
+function crewPauseDoorKey(paused: bool): string {
+  return paused ? "p resume" : "p pause"
+}
+
+function pausedOfDetail(detail: string | null): bool | null {
+  const parsed = detail == null ? null : wirecore.parse(detail)
+  const paused = parsed == null ? null : wirecore.at(parsed, "paused")
+  return paused != null && paused.kind == "bool" ? paused.bool : null
+}
+
+function hostedPause(receipt: connectorTypes.CrewmateControlReceiptV1, next: bool): CrewPauseReceipt {
+  if (receipt.outcome != "applied") {
+    return { outcome: "refused", paused: false, detail: receipt.detail ?? CREW_PAUSE_UNANSWERED }
+  }
+  return { outcome: "applied", paused: pausedOfDetail(receipt.detail ?? null) ?? next, detail: "" }
+}
+
+function crewPauseDoorNote(receipt: CrewPauseReceipt): DoorNote {
+  if (receipt.outcome == "refused") {
+    return { tone: "warning", text: receipt.detail }
+  }
+  return { tone: "muted", text: receipt.paused ? CREW_PAUSED_NOTE : CREW_RESUMED_NOTE }
+}

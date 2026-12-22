@@ -1,0 +1,454 @@
+function seatTurn(name: string, first: crew.SeatTurn, turn: int): int uses files, shell, screen, network, clock, random, secrets {
+  let status = 1
+  try {
+    status = seatTurns(name, first, turn)
+  } finally {
+    governor.leaveTurn(turn)
+  }
+  return status
+}
+
+function turnTaken(name: string, turn: int) uses clock {
+  let said = ""
+  while (!crew.halted(name)) {
+    const ticket = governor.turnTicket(turn)
+    if (ticket == 0) {
+      break
+    }
+    const words = seatWords.turnWaitWords(governor.turnFacts())
+    if (words != said) {
+      chat.crewed(crew.change(name, { wait: words }))
+      said = words
+    }
+    clock.wait(ticket, clock.NO_DEADLINE)
+  }
+  if (said != "") {
+    chat.crewed(crew.change(name, { wait: "" }))
+  }
+}
+
+function seatTurns(name: string, first: crew.SeatTurn, turn: int): int uses files, shell, screen, network, clock, random, secrets {
+  turnTaken(name, turn)
+  let input = first
+  const prompt = first.kind == "message" ? first.text : first.notices.map(notice => notice.text).join("\n")
+  let status = 0
+  const agent = crew.agentNamed(name)
+  const kept = crew.unshelved(name)
+  if (agent != null) {
+    worktreeReadiness.holdHooks(name, agent.worktreePath)
+  }
+  let opening: dialog.Part[] = agent == null || kept == null ? [] : crewmateStart.fireCrewmateStart(name, agent, prompt, kept.on.selector, filesCwd.getCwd(name))
+  while (true) {
+    turnTaken(name, turn)
+    const round = spawn oneTurn(name, input, opening)
+    opening = []
+    try {
+      status = await round
+    } catch (e: Fault) {
+      status = faulted(name, `${e.what} at ${e.at}`)
+    }
+    const next = crew.nextOrEnd(name)
+    if (next == null) {
+      boardSeam.dispatchWakes()
+      crew.shelve(name)
+      return status
+    }
+    if (agent != null) {
+      boardSeam.running(agent.id, name)
+    }
+    input = next
+  }
+  return status
+}
+
+function lastAnswer(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      return history[i].parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join("\n")
+    }
+  }
+  return ""
+}
+
+function forkedTurn(name: string, text: string): string uses files, shell, screen, network, clock, random, secrets {
+  const first = crew.current(name)
+  const agent = crew.agentNamed(name)
+  if (first == null || agent == null) {
+    return ""
+  }
+  const began = clock.now()
+  const opening = crewmateStart.fireCrewmateStart(name, agent, text, first.on.selector, filesCwd.getCwd(name))
+  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs()))
+  boardSeam.running(agent.id, agent.agentType)
+  const parent = agent.toolUseId == "" ? forkedAgent.getLastCacheSafeParams(processState.getSessionId()) : null
+  let request = parent == null ? crew.asked(first.on.selector, name, first.on.effort) : forkedAgent.requestForFork(parent, name, first.on.selector, first.on.effort)
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
+  request.history.push({ role: "user", parts: turnAttachments.firstTurnContext(request).concat([dialog.text(text)], opening), at: clock.now() })
+  makeRequest.opened(session, request.history)
+  const status = answered(name, first.on.target, request, session)
+  killShellTasks.killShellTasksForCrewmate(name)
+  boardStore.settle(agent.id, "")
+  boardSeam.saved()
+  const watched = crewmateWatch.disarmed(name)
+  const stalled = watched != null && watched.stalled
+  const report = lastAnswer(request.history)
+  const why = status == 0 && !stalled ? "" : crew.blamed(name)
+  if (status != 0 || stalled) {
+    crew.blame(name, why != "" ? why : status == 130 ? prompts.SEAT_INTERRUPTED : prompts.TURN_FAILED)
+  }
+  const now = clock.now()
+  crewmateEnd.fireCrewmateEnd(name, agent, { status: status == 0 && !stalled ? "completed" : status == 130 && !stalled ? "stopped" : "failed", report, error: why, tokens: 0, costUSD: 0.0, unpriced: 0, context: 0, toolUses: 0, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" }, request.history, began, now)
+  return report
+}
+
+type Bare = { seat: string, on: callModelRouter.Opened, wanted: string, allowed: bool, systemPrompt: string[], brief: string, schema: string, tools: string[], turnCap: int, parentCall: string }
+
+type BareEnd = { answered: bool, answer: json.Value, turns: int, cut: bool, detail: string }
+
+function bareTurn(name: string, text: string): BareEnd uses files, shell, screen, network, clock, random, secrets {
+  const first = crew.current(name)
+  if (first == null) {
+    return { answered: false, answer: null, turns: 0, cut: false, detail: prompts.TURN_FAILED }
+  }
+  let request = crew.asked(first.on.selector, name, first.on.effort)
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
+  request.history.push({ role: "user", parts: turnAttachments.firstTurnContext(request).concat([dialog.text(text)]), at: clock.now() })
+  makeRequest.opened(session, request.history)
+  const status = answered(name, first.on.target, request, session)
+  killShellTasks.killShellTasksForCrewmate(name)
+  const yielded = structuredResult.settle(request.history)
+  const turns = request.history.filter(turn => turn.role == "assistant").length
+  if (yielded.status == "valid" || yielded.status == "repaired") {
+    return { answered: true, answer: yielded.data, turns, cut: false, detail: "" }
+  }
+  return { answered: false, answer: null, turns, cut: status == 130, detail: status == 130 || status == 0 ? "" : crew.blamed(name) }
+}
+
+function bare(run: Bare): BareEnd uses files, shell, screen, network, clock, random, secrets {
+  crew.configure(run.seat, { permissionMode: "dontAsk", maxTurns: run.turnCap })
+  crew.admit({
+    id: run.seat, name: run.seat, description: run.seat, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: run.schema, schemaMode: "strict", worktreePath: "", worktreeBranch: "", gitRoot: "",
+    background: false, toolUseId: run.parentCall, began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: true, status: "running", stopReason: "", fork: true, bare: true, prompt: run.systemPrompt, kitNames: run.tools
+  })
+  crew.keep(run.seat, run.on, run.wanted, run.allowed, [])
+  const turn = spawn bareTurn(run.seat, run.brief)
+  let end: BareEnd = { answered: false, answer: null, turns: 0, cut: false, detail: "" }
+  try {
+    end = await turn
+  } catch (e: Fault) {
+    governor.releaseSeat(run.seat)
+    end = { answered: false, answer: null, turns: 0, cut: false, detail: `${e.what} at ${e.at}` }
+  }
+  crew.forkDropped(run.seat)
+  return end
+}
+
+function forked(name: string, text: string): int uses files, shell, screen, network, clock, random, secrets {
+  const turn = spawn forkedTurn(name, text)
+  try {
+    crew.forkEnded(name, await turn)
+  } catch (e: Fault) {
+    crewmateWatch.disarmed(name)
+    governor.releaseSeat(name)
+    crew.blame(name, `${e.what} at ${e.at}`)
+    crew.forkEnded(name, "")
+  }
+  return 0
+}
+
+function faulted(name: string, what: string): int uses files, shell, screen, network, clock, random, secrets {
+  const agent = crew.agentNamed(name)
+  const kept = crew.current(name)
+  if (agent == null || kept == null) {
+    return 1
+  }
+  crewmateWatch.disarmed(name)
+  crew.blame(name, what)
+  governor.releaseSeat(name)
+  settle(name, agent, 1, kept.history, clock.now(), 0, 0, 0.0, 0)
+  return 1
+}
+
+function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
+  const first = crew.current(name)
+  const agent = crew.agentNamed(name)
+  if (first == null || agent == null) {
+    return 0
+  }
+  const began = clock.now()
+  const facts = crew.seatFacts(name)
+  const spentBefore = facts == null ? 0 : facts.spent
+  const toolsBefore = facts == null ? 0 : facts.tools
+  const costBefore = facts == null ? 0.0 : facts.costUSD
+  const unpricedBefore = facts == null ? 0 : facts.unpriced
+  crew.writeSeatMeta(name, true, "running")
+  const ungranted = crew.launchGrant(name) ?? leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, agent.launchName ?? "", laneSettle.untilSettled(agent))
+  if (ungranted != "") {
+    crew.blame(name, ungranted)
+    settle(name, agent, 1, first.history, began, 0, 0, 0.0, 0)
+    return 1
+  }
+  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs()))
+  let request = crew.asked(first.on.selector, name, first.on.effort)
+  request.history = first.history
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
+  const initial = input.kind == "wake" ? attachmentDrain.noticeParts(input.notices, clock.now()) : input.from == "mercury" ? attachmentDrain.noticeParts([systemNotice.reminder(input.text)], clock.now()) : [dialog.text(input.text)]
+  let opened: dialog.Turn = { role: "user", parts: turnAttachments.firstTurnContext(request).concat(initial, attachmentDrain.noticeParts(crew.openingNotices(name).map(notice => systemNotice.reminder(notice)), clock.now()), opening), at: clock.now() }
+  if (input.kind == "message" && input.from == "main") {
+    opened.origin = operatorTurns.mainOrigin()
+  }
+  request.history.push(opened)
+  makeRequest.opened(session, request.history)
+  crew.spoken(session.crew, request.history)
+  if (crew.begun(name)) {
+    crew.writeSeatMeta(name, true, "running")
+  }
+  chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))
+  let status = answered(name, first.on.target, request, session)
+  while (status == 0) {
+    const contract = crew.contractOf(name)
+    const owed = structuredResult.repairOwed(request.history, contract, boardStore.seats().some(seat => seat.agent == agent.id && seat.wait != null))
+    if (owed == null) {
+      break
+    }
+    request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: structuredResult.repairRow(owed, contract, structuredResult.reportStands(request.history)), meta: true }], at: clock.now() })
+    request.yieldAsk = owed.repairTurns + 1 >= structuredResult.REPAIR_TURNS
+    if (request.yieldAsk == true) {
+      structuredResult.settleFinalTurn(name, { forced: false, why: structuredResult.FINAL_TURN_UNSENT })
+    }
+    crew.spoken(session.crew, request.history)
+    status = answered(name, first.on.target, request, session)
+  }
+  killShellTasks.killShellTasksForCrewmate(name)
+  ownerLifecycle.disposeOwnerProcesses(name)
+  crew.spoken(session.crew, request.history)
+  const after = crew.seatFacts(name)
+  const watched = crewmateWatch.disarmed(name)
+  if (watched != null && watched.stalled) {
+    status = 1
+  }
+  settle(name, agent, status, request.history, began, after == null ? 0 : after.spent - spentBefore, after == null ? 0 : after.tools - toolsBefore, after == null ? 0.0 : after.costUSD - costBefore, after == null ? 0 : after.unpriced - unpricedBefore, crewBilling.since(facts?.billingSources ?? [], after?.billingSources ?? []))
+  return status
+}
+
+function answered(name: string, target: route.Target, mut request: dialog.Request, mut session: chat.Session): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return agentLoop.answer(target, request, session, session.crew.allowed)
+  } catch (e) {
+    chat.told(name, `crewmate ${name}: its turn stopped`)
+  }
+  return 1
+}
+
+const LAST_TOOL_CALLS = 5
+const CALL_ARGUMENTS_CLIP = 120
+const WRITE_TOOL_NAMES = ["Write", "Edit", "NotebookEdit"]
+const SHELL_INPUT_ORDER = ["cwd", "timeout", "run_in_background", "inherit_session_env", "max_output_chars"]
+
+function argumentWords(value: json.Value): string {
+  return value != null && value.kind == "string" ? value.string : json.stringify(value)
+}
+
+function argumentsFirstLine(name: string, text: string): string {
+  const given = json.parse(text) catch {
+    return ""
+  }
+  let pairs: string[] = []
+  if (given != null && given.kind == "map") {
+    if (name == "Bash") {
+      const said = given.map.get("description")
+      pairs.push(`command: ${argumentWords(given.map.get("command") ?? null)}`)
+      pairs.push(`description: ${said == null ? "" : argumentWords(said)}`)
+      for (const key of SHELL_INPUT_ORDER) {
+        const value = given.map.get(key)
+        if (value == null) {
+          continue
+        }
+        pairs.push(`${key}: ${argumentWords(value)}`)
+      }
+    } else {
+      for (const [key, value] of given.map) {
+        pairs.push(`${key}: ${argumentWords(value)}`)
+      }
+    }
+  }
+  const whole = given != null && given.kind == "map" ? pairs.join(", ") : json.stringify(given)
+  const line = whole.split("\n")[0]
+  let kept = ""
+  let count = 0
+  for (const each of line) {
+    if (count == CALL_ARGUMENTS_CLIP) {
+      return `${kept}\u{2026}`
+    }
+    kept += each
+    count += 1
+  }
+  return line
+}
+
+function lastToolCallsOf(history: dialog.Turn[]): string[] {
+  let lines: string[] = []
+  let outcomes: string[] = []
+  let places: Map<string, int> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call") {
+        places.set(part.id, lines.length)
+        lines.push(`${part.name}(${argumentsFirstLine(part.name, part.text)})`)
+        outcomes.push("no result")
+      } else if (turn.role == "user" && part.kind == "result") {
+        const at = places.get(part.id)
+        if (at != null) {
+          outcomes[at] = part.failed ? "error" : "ok"
+        }
+      }
+    }
+  }
+  let out: string[] = []
+  for (let i = max(0, lines.length - LAST_TOOL_CALLS); i < lines.length; i += 1) {
+    out.push(`${lines[i]} \u{2192} ${outcomes[i]}`)
+  }
+  return out
+}
+
+function landedWritesOf(history: dialog.Turn[]): string[] {
+  let pending: Map<string, string> = new Map()
+  let landed: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call" && WRITE_TOOL_NAMES.includes(part.name)) {
+        const given = json.parse(part.text) catch {
+          continue
+        }
+        const path = wirecore.text(given, "file_path") != "" ? wirecore.text(given, "file_path") : wirecore.text(given, "notebook_path")
+        if (path != "") {
+          pending.set(part.id, path)
+        }
+      } else if (turn.role == "user" && part.kind == "result") {
+        const path = pending.get(part.id)
+        if (path != null) {
+          pending.delete(part.id)
+          if (!part.failed && !landed.includes(path)) {
+            landed.push(path)
+          }
+        }
+      }
+    }
+  }
+  return landed
+}
+
+function partialResultOf(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role != "assistant") {
+      continue
+    }
+    const said = history[i].parts.filter(part => part.kind == "text" && part.roadNote != true).map(part => dialog.textOf(part)).join("\n")
+    if (said.trim() != "" && !apiErrorPrefix.startsWithApiErrorPrefix(said)) {
+      return said
+    }
+  }
+  return ""
+}
+
+function contextOf(history: dialog.Turn[]): int {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const usage = history[i].usage
+    if (history[i].role != "assistant" || usage == null) {
+      continue
+    }
+    return dialog.inputTokens(usage) + usage.output
+  }
+  return 0
+}
+
+function settle(name: string, agent: crew.Agent, status: int, history: dialog.Turn[], began: int, tokens: int, toolUses: int, costUSD: float, unpriced: int, billingSources?: crewBilling.Source[]) uses files, shell, screen, network, clock, random, secrets {
+  const why = crew.blamed(name)
+  const wasCut = crew.uncut(name)
+  const stopped = crew.halts_(name)
+  const now = clock.now()
+  const contract = crew.contractOf(name)
+  const yielded = structuredResult.settle(history)
+  const finalTurn = structuredResult.takeFinalTurn(name)
+  const facts = structuredResult.factsOf(yielded, contract)
+  const seated = crew.current(name)
+  const pause = crewmateLifecycle.pauseOf(name, agent, status == 1, seated?.on.selector ?? "", now)
+  const schemaFailed = status == 0 && facts.error != "" && facts.mode == "strict"
+  const completed = status == 0 && !schemaFailed
+  const first = history.findIndex(turn => (turn.at ?? 0) >= began)
+  const stretch = first < 0 ? [] : history.slice(first)
+  const report = completed ? structuredResult.reportOf(history, true) : partialResultOf(structuredResult.withoutRepairTurns(stretch))
+  const declared = contract.source == "built-in" ? structuredResult.outcomeOf(facts.data) : null
+  const saidText = agentResultsNormalize.saidTextOf(structuredResult.reportOf(history, true), declared)
+  if (crew.attached() != "" && seated != null) {
+    resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, finalTurn, status == 0 ? "completed" : status == 130 ? "stopped" : "failed", agentResultsObserve.observedPayloadsOf(name, agent.id, saidText))
+  }
+  const changedPaths = agentResultsObserve.changedFilesOf(resolveOwner.processOwnerForLane(name)).map(file => file.absolute)
+  if (changedPaths.length > 0) {
+    effectObserver.observeToolTerminal({ owner: resolveOwner.processMainOwner(), cwd: filesCwd.getCwd(""), toolName: crewmate.CREWMATE_TOOL_NAME, toolUseId: agent.toolUseId, input: null, ok: true, durationMs: now - began, effect: { operation: "crewmate", outcome: "succeeded", changedPaths, evidence: agent.description, startedAt: began, completedAt: now } })
+  }
+  if (agent.worktreePath != "" && pause == null && (status != 130 || crew.leftBy(name) == null)) {
+    worktreeReadiness.worktreeReadyOf(agent.worktreePath)
+    if (agent.gitRoot != "") {
+      worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)
+    }
+    try {
+      const folded = laneSettle.foldLaneAtSettle(agent, completed, agent.resumed == true || seated == null ? null : { target: seated.on.target, allowed: seated.allowed, callId: agent.toolUseId })
+      if (!folded && agent.resumed != true) {
+        crewWorktreeReminder.noteCrewWorktreeLeftover(crewWorktreeReminder.crewWorktreeLeftoverOf(agent.name, agent.worktreePath, agent.worktreeBranch == "" ? null : agent.worktreeBranch, agent.gitRoot == "" ? null : agent.gitRoot, now))
+      }
+    } catch (e: foldContracts.Stopped) {
+      debugLog.logForDebugging(agent.resumed == true ? `resume: the fold of lane ${agent.id} could not run: ${e.words}` : `AgentTool: the worktree's leftover could not be read: ${e.words}`, "debug")
+    }
+  }
+  const cutByOperator = status == 130 && wasCut && !stopped
+  const stopReason = crew.agentNamed(name)?.stopReason ?? ""
+  const structuredBlock = structuredResult.blockShown(facts) ? structuredResult.structuredResultBlock(facts) : ""
+  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(stretch), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: stopReason == "" && cutByOperator ? prompts.SEAT_INTERRUPTED : stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(stretch), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
+  const observed = agentResultsNormalize.observedOf(name, agent.id, saidText, declared)
+  const told = pause == null ? outcome : { ...outcome, statusWord: "paused" }
+  const settledOutcome = { ...outcome, billingSources, envelope: agentResultsNormalize.envelopeBlock(agent.id, told, observed, declared, false), envelopeWhole: agentResultsNormalize.envelopeBlock(agent.id, told, observed, declared, true) }
+  crewmateEnd.fireCrewmateEnd(name, agent, settledOutcome, history, began, now)
+  chat.crewed(crew.change(name, completed ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now } : status == 130 ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: settledOutcome.stopReason } : { state: "failed", doing: "", last: crew.brief(settledOutcome.error), ended: now }))
+  crew.ended(name, settledOutcome.status)
+  if (pause != null) {
+    crewmateLifecycle.arm(name, pause)
+  } else {
+    crew.writeSeatMeta(name, false, settledOutcome.status)
+  }
+  boardSeam.settled(agent.id, name, settledOutcome.status, report, agent.description)
+  boardSeam.saved()
+  leaseDoor.finished(agent.id, status == 130)
+  const hushed = crew.hushedFor(name)
+  if (status == 130 && crew.queuedFor(name)) {
+    return
+  }
+  if (crew.operatorTurn(name)) {
+    return
+  }
+  let paused: crew.Outcome | null = null
+  if (pause != null) {
+    const line = crewmatePause.pauseLineWords(pause.pause, now)
+    paused = { ...settledOutcome, statusWord: "paused", error: settledOutcome.error == "" ? line : `${line} — ${settledOutcome.error}` }
+  }
+  if (crew.returnToCaller(agent.id, settledOutcome, paused)) {
+    runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, agent.description, settledOutcome.status, crew.outputFile(name), now)
+    return
+  }
+  let notice: crewmateTask.Notification = { taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), worktreePath: agent.worktreePath, worktreeBranch: agent.resumed == true ? "" : agent.worktreeBranch, envelopeBlock: completed && report.trim() != "" && report.length <= cutOutput.CREWMATE_RESULT_CAP_CHARS ? settledOutcome.envelopeWhole : settledOutcome.envelope, structuredBlock, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }
+  if (pause != null) {
+    if ((pause.episode?.deaths ?? 0) > 1) {
+      return
+    }
+    notice.statusWord = "paused"
+    notice.pauseSummary = crewmateLifecycle.notice(pause, clock.now())
+  }
+  if (!completed && !schemaFailed) {
+    notice.landedWrites = landedWritesOf(stretch)
+  }
+  crew.landOutput(agent.id)
+  runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, crewmateTask.summaryOf(notice), settledOutcome.status, crew.outputFile(name), now)
+  if (!hushed) {
+    restartCarry.rememberCompletion(systemNotice.task(crewmateTask.crewmateNotification(notice)), now)
+  }
+}

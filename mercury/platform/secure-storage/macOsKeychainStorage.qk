@@ -1,0 +1,286 @@
+const KEYCHAIN_CACHE_TTL_NS = 30000000000
+const SECURITY_MS = 10000
+const STDIN_LINE_LIMIT = 4096 - 64
+const PART_BYTES = 1600
+const PARTS = "mercury-parts "
+
+type Looked = { failed: bool, raw: string | null, parts: int }
+
+type Held = { raw: string | null, parts: int, at: int }
+
+let held: Map<string, Held> = new Map()
+let refused = false
+let locked: bool | null = null
+let refusedWhileLocked = false
+
+function runSecurity(args: string[], input: string | null): int uses files, shell {
+  if (!authPortable.keychainReachable()) {
+    return 1
+  }
+  const env = subprocessEnv.subprocessEnv("own", false)
+  if (input == null) {
+    const ran = shell.run(["security", ...args], { timeout: SECURITY_MS, env }) catch {
+      return 1
+    }
+    return ran.code
+  }
+  try {
+    const child = shell.start(["security", ...args], { env })
+    shell.write(child, input)
+    return shell.wait(child, SECURITY_MS).code
+  } catch {
+    return 1
+  }
+}
+
+function partName(service: string, part: int): string {
+  return `${service}-${part}`
+}
+
+function found(service: string): Looked uses files, shell {
+  const ran = shell.run(["security", "find-generic-password", "-a", authPortable.getUsername(), "-w", "-s", service], { timeout: SECURITY_MS, env: subprocessEnv.subprocessEnv("own", false) }) catch {
+    return { failed: true, raw: null, parts: 0 }
+  }
+  if (ran.code != 0) {
+    return { failed: ran.code != 44, raw: null, parts: 0 }
+  }
+  const trimmed = ran.stdout.trim()
+  return { failed: false, raw: trimmed == "" ? null : trimmed, parts: 0 }
+}
+
+function partCount(raw: string): int {
+  if (!raw.startsWith(PARTS)) {
+    return 0
+  }
+  let count = 0
+  for (const c of raw.slice(PARTS.length).bytes()) {
+    if (c < 48 || c > 57) {
+      return 0
+    }
+    count = count * 10 + c - 48
+  }
+  return count
+}
+
+function lookup(service: string): Looked uses files, shell {
+  if (!authPortable.keychainReachable()) {
+    return { failed: false, raw: null, parts: 0 }
+  }
+  const head = found(service)
+  const parts = head.raw == null ? 0 : partCount(head.raw)
+  if (parts == 0) {
+    return head
+  }
+  let joined = ""
+  for (let part = 1; part <= parts; part += 1) {
+    const piece = found(partName(service, part))
+    if (piece.raw == null) {
+      return { failed: true, raw: null, parts }
+    }
+    joined = `${joined}${piece.raw}`
+  }
+  return { failed: false, raw: joined, parts }
+}
+
+function pieces(value: string): int[][] {
+  const bytes = value.bytes()
+  let out: int[][] = []
+  let start = 0
+  while (start < bytes.length) {
+    let end = min(bytes.length, start + PART_BYTES)
+    while (end < bytes.length && end > start && bytes[end] >= 128 && bytes[end] < 192) {
+      end -= 1
+    }
+    out.push(bytes.slice(start, end))
+    start = end
+  }
+  return out
+}
+
+function addLine(user: string, service: string, bytes: int[]): string {
+  return `add-generic-password -U -a "${user}" -s "${service}" -X ${hash.hexOf(bytes)}\n`
+}
+
+function store(service: string, value: string): int uses files, shell {
+  const user = authPortable.getUsername()
+  const whole = addLine(user, service, value.bytes())
+  if (whole.length <= STDIN_LINE_LIMIT) {
+    return runSecurity(["-i"], whole) == 0 ? 0 : -1
+  }
+  const split = pieces(value)
+  let lines = ""
+  for (let part = 1; part <= split.length; part += 1) {
+    lines = `${lines}${addLine(user, partName(service, part), split[part - 1])}`
+  }
+  lines = `${lines}${addLine(user, service, `${PARTS}${split.length}`.bytes())}`
+  return runSecurity(["-i"], lines) == 0 ? split.length : -1
+}
+
+function erase(service: string): bool uses files, shell {
+  const code = runSecurity(["delete-generic-password", "-a", authPortable.getUsername(), "-s", service], null)
+  return code == 0 || code == 44
+}
+
+function erasePartsAfter(service: string, kept: int, had: int) uses files, shell {
+  for (let part = kept + 1; part <= had; part += 1) {
+    erase(partName(service, part))
+  }
+}
+
+function refusalRecord(): string uses files, shell {
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", "keychain-refused")
+}
+
+door function noteRefusal() uses files, shell {
+  refusedWhileLocked = runSecurity(["show-keychain-info"], null) == 36
+  refused = true
+  files.write(refusalRecord(), refusedWhileLocked ? "locked" : "refused") catch {}
+}
+
+door function clearRefusal() uses files, shell {
+  refused = false
+  refusedWhileLocked = false
+  locked = null
+  files.remove(refusalRecord()) catch {}
+}
+
+door function refusedNow(): bool uses files, shell {
+  const recorded = files.read(refusalRecord()) catch {
+    ""
+  }
+  if (!refused && recorded == "") {
+    return false
+  }
+  if ((refusedWhileLocked || recorded == "locked") && runSecurity(["show-keychain-info"], null) == 0) {
+    refused = false
+    refusedWhileLocked = false
+    locked = null
+    files.remove(refusalRecord()) catch {}
+    return false
+  }
+  refused = true
+  return true
+}
+
+door function readKeychainServiceSync(service: string): string | null uses files, shell {
+  const now = clock.ticks()
+  const known = held.get(service)
+  if (known != null && now - known.at < KEYCHAIN_CACHE_TTL_NS) {
+    return known.raw
+  }
+  if (refusedNow()) {
+    return known?.raw ?? null
+  }
+  const looked = lookup(service)
+  if (looked.failed) {
+    noteRefusal()
+  } else if (looked.raw != null) {
+    files.remove(refusalRecord()) catch {}
+  }
+  const kept = looked.failed && known != null ? known : { raw: looked.raw, parts: looked.parts, at: now }
+  held.set(service, { raw: kept.raw, parts: kept.parts, at: now })
+  return kept.raw
+}
+
+door function writeKeychainService(service: string, value: string): bool uses files, shell {
+  if (refusedNow()) {
+    return false
+  }
+  const had = held.get(service)?.parts ?? lookup(service).parts
+  held.delete(service)
+  const parts = store(service, value)
+  if (parts < 0) {
+    return false
+  }
+  erasePartsAfter(service, parts, had)
+  held.set(service, { raw: value, parts, at: clock.ticks() })
+  return true
+}
+
+door function deleteKeychainService(service: string): bool uses files, shell {
+  if (refusedNow()) {
+    return false
+  }
+  const had = held.get(service)?.parts ?? lookup(service).parts
+  held.delete(service)
+  if (!erase(service)) {
+    return false
+  }
+  erasePartsAfter(service, 0, had)
+  held.set(service, { raw: null, parts: 0, at: clock.ticks() })
+  return true
+}
+
+function parsedData(raw: string): Map<string, string> | null {
+  const value = json.parse(raw) catch {
+    return null
+  }
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  let out: Map<string, string> = new Map()
+  for (const [key, entry] of value.map) {
+    if ((entry == null || entry.kind != "string")) {
+      continue
+    }
+    out.set(key, entry.string)
+  }
+  return out
+}
+
+function credentialsService(): string uses files, shell {
+  return macOsKeychainHelpers.getMacOsKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
+}
+
+function storedData(service: string): Map<string, string> | null uses files, shell, secrets {
+  const raw = readKeychainServiceSync(service)
+  const data = raw == null ? null : parsedData(raw)
+  for (const [name, value] of data ?? new Map()) {
+    storedKeys.guarded(name, value)
+  }
+  return data
+}
+
+function read(): Map<string, string> | null uses files, shell, secrets {
+  const data = storedData(credentialsService())
+  if (data != null) {
+    return data
+  }
+  const rawService = macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
+  const rawData = rawService == null ? null : storedData(rawService)
+  if (rawService != null && rawData != null) {
+    if (update(rawData)) {
+      deleteKeychainService(rawService)
+    }
+    return rawData
+  }
+  return null
+}
+
+function update(data: Map<string, string>): bool uses files, shell {
+  let fields: Map<string, json.Value> = new Map()
+  for (const [key, value] of data) {
+    fields.set(key, { kind: "string", string: value })
+  }
+  return writeKeychainService(credentialsService(), json.stringify({ kind: "map", map: fields }))
+}
+
+function delete(): bool uses files, shell {
+  const canonical = deleteKeychainService(credentialsService())
+  const rawService = macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
+  return (rawService == null || deleteKeychainService(rawService)) && canonical
+}
+
+door function keychainRefused(): bool {
+  return refused
+}
+
+door function isMacOsKeychainLocked(): bool uses files, shell {
+  const known = locked
+  if (known != null) {
+    return known
+  }
+  const answer = authPortable.keychainReachable() && runSecurity(["show-keychain-info"], null) == 36
+  locked = answer
+  return answer
+}

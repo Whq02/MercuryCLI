@@ -1,0 +1,80 @@
+function textLabel(kind: string): string {
+  return match (kind) {
+    "run" => "Command",
+    "question" => "Question",
+    _ => "Check",
+  }
+}
+
+function seconds(ms: int): string {
+  const whole = ms / 1000
+  const part = ms % 1000
+  if (part == 0) {
+    return `${whole}`
+  }
+  let fraction = `${part}`
+  while (fraction.length < 3) {
+    fraction = `0${fraction}`
+  }
+  while (fraction.endsWith("0")) {
+    fraction = fraction.slice(0, fraction.length - 1)
+  }
+  return `${whole}.${fraction}`
+}
+
+function field(label: string, value: string, inner: int): string[] {
+  return wrap.lines(ThemedText.dimColor(label) + value, inner)
+}
+
+function roundDimBox(rows: string[], width: int): string[] {
+  const inner = max(1, width - 4)
+  const edge = { ...style.plain(), dim: true }
+  const line = repeat("\u{2500}", max(0, width - 2)).join("")
+  const side = style.paint("\u{2502}", edge)
+  let out = [style.paint(`\u{256d}${line}\u{256e}`, edge)]
+  for (const row of rows) {
+    for (const piece of wrap.lines(row, inner)) {
+      out.push(side + " " + piece + repeat(" ", max(0, inner - wrap.width(piece))).join("") + " " + side)
+    }
+  }
+  out.push(style.paint(`\u{2570}${line}\u{256f}`, edge))
+  return out
+}
+
+function ViewHookMode(f: HooksConfigMenu.Facts, event: string, hook: hooksSettings.HookRow, inner: int): HooksConfigMenu.Card {
+  const card = HooksConfigMenu.cardOf(f, event)
+  const entry = hook.entry
+  const kind = hookSchema.hookKindOf(entry)
+  const text = entry.run ?? entry.question ?? entry.crewmate ?? ""
+  const timeoutMs = entry.timeoutMs
+  const answers = card.answers.length > 0 ? card.answers.map(hooksConfigManager.answerWords).join(", ") : "nothing \u{2014} the hook is a record"
+  let rows = field("Event: ", event + ThemedText.dimColor(` \u{2014} ${card.moment}`), inner)
+  const matchField = card.match
+  if (matchField != null) {
+    rows = [...rows, ...field("Match: ", (hook.match == "" ? SelectMatcherMode.ALL_MATCHER_MARKER : hook.match) + ThemedText.dimColor(` (the event's ${matchField})`), inner)]
+  }
+  rows = [...rows, ...field("Kind: ", kind, inner), ...field("Name: ", hooksSettings.hookRowName(hook), inner), ...field("Source: ", f.sourceWords.get(hook.id) ?? "", inner)]
+  rows = [...rows, ...field("Timeout: ", timeoutMs == null ? `${contract.hookTimeoutDefaultS(kind)}s` + ThemedText.dimColor(" (the default)") : `${seconds(timeoutMs)}s`, inner)]
+  const shell = entry.shell
+  if (shell != null) {
+    rows = [...rows, ...field("Shell: ", shell, inner)]
+  }
+  const model = entry.model
+  if (model != null) {
+    rows = [...rows, ...field("Model: ", model, inner)]
+  }
+  if (entry.background || entry.wake) {
+    rows = [...rows, ...field("Background: ", `yes \u{2014} never holds the moment; its answer arrives at the next turn${entry.wake ? "; a block wakes the model" : ""}`, inner)]
+  }
+  if (entry.once) {
+    rows = [...rows, ...field("Once: ", "yes \u{2014} runs once in this session, then stands down", inner)]
+  }
+  const watch = entry.watch
+  if (watch != null) {
+    rows = [...rows, ...field("Watch: ", watch.join(", "), inner)]
+  }
+  rows = [...rows, ...field("An answer may: ", answers, inner), ""]
+  rows = [...rows, ...roundDimBox([ThemedText.dimColor(textLabel(kind)), ...text.split("\n")], inner)]
+  rows = [...rows, "", ...HooksConfigMenu.dimLines("To change this hook, edit settings.json or ask Mercury.", inner)]
+  return { title: "Hook detail", body: Dialog.body("", rows, inner), focus: null }
+}

@@ -1,0 +1,43 @@
+const NOT_TAKEN = "The phone\u{2019}s door acts for the operator, so it did not take this connection"
+const REMEDY = "Open the door\u{2019}s address in a browser of your own or on your phone"
+const NOBODY_OF_YOURS = "no process of this user holds its other end, so it cannot be told apart from a Mercury session"
+
+type Judged = { kind: "admitted", unnamed: string | null } | { kind: "refused", words: string }
+
+function notTaken(why: string): string {
+  return `${NOT_TAKEN}: ${why}. ${REMEDY}.`
+}
+
+function whyNot(standing: controlGate.PeerStanding): string | null {
+  if (standing.kind == "unread") {
+    return `${standing.why}, so it cannot be told apart from a Mercury session`
+  }
+  if (standing.kind == "daemon") {
+    return `it comes from this daemon itself, process ${standing.pid}`
+  }
+  if (standing.kind == "runner") {
+    return `it comes from runner ${standing.short} of this daemon`
+  }
+  if (standing.kind == "service") {
+    return `it comes from ${standing.name}, a service this daemon started`
+  }
+  if (standing.kind == "inside") {
+    return `process ${standing.pid} cannot be the operator \u{2014} ${standing.why}`
+  }
+  return null
+}
+
+function judge(doorPort: int, remotePort: int): Judged uses files, shell, clock {
+  const end = otherEnd.holdersOfOtherEnd(doorPort, remotePort)
+  if (end.kind == "unread") {
+    return { kind: "refused", words: notTaken(`${end.unread}, so it cannot be told apart from a Mercury session`) }
+  }
+  for (const holder of end.holders) {
+    const why = whyNot(controlGate.standingOfPeer({ kind: "process", process: holder }))
+    if (why == null) {
+      continue
+    }
+    return { kind: "refused", words: notTaken(why) }
+  }
+  return { kind: "admitted", unnamed: end.holders.length == 0 ? notTaken(NOBODY_OF_YOURS) : null }
+}

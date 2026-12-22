@@ -1,0 +1,321 @@
+{
+  "name": "Quicksilver",
+  "scopeName": "source.quicksilver",
+  "fileTypes": ["qk"],
+  "patterns": [{"include": "#code"}],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#double" },
+        { "include": "#single" },
+        { "include": "#template" },
+        { "include": "#number" },
+        { "include": "#declaration" },
+        { "include": "#clause" },
+        { "include": "#catching" },
+        { "include": "#binding" },
+        { "include": "#case" },
+        { "include": "#arrow" },
+        { "include": "#key" },
+        { "include": "#keyword" },
+        { "include": "#door" },
+        { "include": "#call" },
+        { "include": "#type" },
+        { "include": "#name" },
+        { "include": "#block" },
+        { "include": "#operator" }
+      ]
+    },
+    "comment": {
+      "patterns": [
+        { "name": "invalid.illegal.comment.quicksilver", "match": "//.*$" },
+        { "name": "invalid.illegal.comment.quicksilver", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "escape": {
+      "patterns": [
+        { "name": "constant.character.escape.quicksilver", "match": "\\\\(?:[nrt0bfv\\\\\"'`$]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]+\\}|u[0-9A-Fa-f]{4})" },
+        { "name": "invalid.illegal.escape.quicksilver", "match": "\\\\." }
+      ]
+    },
+    "double": {
+      "name": "string.quoted.double.quicksilver",
+      "begin": "\"",
+      "end": "\"|$",
+      "beginCaptures": { "0": {"name": "punctuation.definition.string.begin.quicksilver"} },
+      "endCaptures": { "0": {"name": "punctuation.definition.string.end.quicksilver"} },
+      "patterns": [{"include": "#escape"}]
+    },
+    "single": {
+      "name": "string.quoted.single.quicksilver",
+      "begin": "'",
+      "end": "'|$",
+      "beginCaptures": { "0": {"name": "punctuation.definition.string.begin.quicksilver"} },
+      "endCaptures": { "0": {"name": "punctuation.definition.string.end.quicksilver"} },
+      "patterns": [{"include": "#escape"}]
+    },
+    "template": {
+      "name": "string.template.quicksilver",
+      "begin": "`",
+      "end": "`",
+      "beginCaptures": { "0": {"name": "punctuation.definition.string.begin.quicksilver"} },
+      "endCaptures": { "0": {"name": "punctuation.definition.string.end.quicksilver"} },
+      "patterns": [{"include": "#escape"}, {"include": "#hole"}]
+    },
+    "hole": {
+      "name": "meta.template.expression.quicksilver",
+      "contentName": "meta.embedded.line.quicksilver",
+      "begin": "\\$\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": {"name": "punctuation.definition.template-expression.begin.quicksilver"} },
+      "endCaptures": { "0": {"name": "punctuation.definition.template-expression.end.quicksilver"} },
+      "patterns": [{"include": "#code"}]
+    },
+    "number": {
+      "patterns": [
+        { "name": "constant.numeric.hex.quicksilver", "match": "(?<!\\w)0[xX][0-9A-Fa-f_]+\\b" },
+        { "name": "constant.numeric.octal.quicksilver", "match": "(?<!\\w)0[oO][0-7_]+\\b" },
+        { "name": "constant.numeric.binary.quicksilver", "match": "(?<!\\w)0[bB][01_]+\\b" },
+        {
+          "name": "constant.numeric.decimal.quicksilver",
+          "match": "(?<!\\w)\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d[\\d_]*)?(ms|s|m|h)?\\b",
+          "captures": { "1": {"name": "keyword.other.unit.duration.quicksilver"} }
+        }
+      ]
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "^\\s*(export)(?:\\s+(default))?\\b(?!\\s*[.:=(,])",
+          "captures": { "1": {"name": "storage.modifier.export.quicksilver"}, "2": {"name": "storage.modifier.default.quicksilver"} }
+        },
+        { "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(async)(?=\\s+function\\b)", "captures": {"1": {"name": "storage.modifier.async.quicksilver"}} },
+        {
+          "begin": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:(door)\\s+)?(function|fn)\\s+(?!in\\b|is\\b)([A-Za-z_]\\w*)\\s*(<[^()]*>)?\\s*(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": { "name": "storage.modifier.door.quicksilver" },
+            "2": { "name": "storage.type.function.quicksilver" },
+            "3": { "name": "entity.name.function.quicksilver" },
+            "4": { "name": "entity.name.type.quicksilver" }
+          },
+          "patterns": [{"include": "#parameter"}, {"include": "#arrow"}, {"include": "#parens"}, {"include": "#code"}]
+        },
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:(sealed)\\s+)?(type)\\s+([A-Za-z_]\\w*)(?=\\s*[<=])",
+          "captures": {
+            "1": { "name": "storage.modifier.sealed.quicksilver" },
+            "2": { "name": "storage.type.type.quicksilver" },
+            "3": { "name": "entity.name.type.quicksilver" }
+          }
+        },
+        {
+          "match": "^\\s*(?:export\\s+)?(interface|failure|error)\\s+([A-Za-z_]\\w*)(?=\\s*(?:[{<]|$))",
+          "captures": { "1": {"name": "storage.type.quicksilver"}, "2": {"name": "entity.name.type.quicksilver"} }
+        },
+        { "match": "^\\s*(cache|ring)(?=\\s*\\(\\s*\\w+\\s*\\)\\s*let\\b)", "captures": {"1": {"name": "storage.modifier.quicksilver"}} },
+        { "match": "^\\s*(growing)(?=\\s*\\(.*\\)\\s*with\\s|\\s+with\\s)", "captures": {"1": {"name": "storage.modifier.quicksilver"}} },
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(with)\\s+([A-Za-z_]\\w*)(?=\\s+let\\b)",
+          "captures": { "1": {"name": "storage.modifier.quicksilver"}, "2": {"name": "variable.other.readwrite.quicksilver"} }
+        }
+      ]
+    },
+    "parameter": {
+      "patterns": [
+        { "name": "storage.modifier.mut.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)mut\\b(?=\\s+\\w)" },
+        { "name": "variable.parameter.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)[A-Za-z_]\\w*(?=\\s*\\??\\s*:)" },
+        { "name": "variable.parameter.quicksilver", "match": "(?<=\\(|, |^)[A-Za-z_]\\w*(?=\\s*(?:[,)]|=[^=>]|$))" },
+        { "name": "support.type.quicksilver", "match": "(?<=: )[a-z]\\w*(?=\\s*(?:[,)=]|$))" }
+      ]
+    },
+    "arrow": {
+      "begin": "\\((?=(?:[^()]++|\\((?:[^()]++|\\((?:[^()]++|\\([^()]*+\\))*+\\))*+\\))*+\\)\\s*(?::[^=(){}]++)?=>)",
+      "end": "\\)",
+      "patterns": [{"include": "#parameter"}, {"include": "#parens"}, {"include": "#code"}]
+    },
+    "case": {
+      "begin": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(case)(?=\\s)",
+      "end": ":|$",
+      "beginCaptures": { "1": {"name": "keyword.control.quicksilver"} },
+      "patterns": [
+        { "include": "#double" },
+        { "include": "#single" },
+        { "include": "#template" },
+        { "include": "#number" },
+        { "include": "#door" },
+        { "include": "#call" },
+        { "include": "#type" },
+        { "include": "#name" },
+        { "include": "#operator" }
+      ]
+    },
+    "parens": { "begin": "\\(", "end": "\\)", "patterns": [{"include": "#arrow"}, {"include": "#parens"}, {"include": "#code"}] },
+    "clause": {
+      "patterns": [
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(uses|needs)\\s+((?!in\\b|is\\b)[A-Za-z_]\\w*(?:\\s*,\\s*[A-Za-z_]\\w*(?!\\s*\\??\\s*:|\\w))*)",
+          "captures": { "1": {"name": "keyword.other.uses.quicksilver"}, "2": {"patterns": [{"name": "variable.language.door.quicksilver", "match": "\\w+"}]} }
+        },
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(fails)\\s+([\\w.]+(?:\\s*[|,]\\s*[\\w.]+(?!\\s*\\??\\s*:|[\\w.]))*)",
+          "captures": {
+            "1": { "name": "keyword.other.fails.quicksilver" },
+            "2": {
+              "patterns": [{"name": "entity.name.type.failure.quicksilver", "match": "[\\w.]+"}, {"name": "keyword.operator.quicksilver", "match": "\\|"}]
+            }
+          }
+        },
+        {
+          "match": "(?<=[\\w)>\\]])\\s+(from)(?=\\s+[A-Za-z_]\\w*(?:\\s*,\\s*[A-Za-z_]\\w*)*\\s*(?:\\{|$))",
+          "captures": { "1": {"name": "keyword.other.from.quicksilver"} }
+        },
+        { "match": "^\\s*(requires|ensures)(?=\\s+(?!(?:in|is)\\b)[\\w(!\"\\'`\\[-])", "captures": {"1": {"name": "keyword.other.vow.quicksilver"}} }
+      ]
+    },
+    "catching": {
+      "begin": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(catch)\\s*(\\()",
+      "end": "\\)",
+      "beginCaptures": { "1": {"name": "keyword.control.catch.quicksilver"} },
+      "patterns": [
+        { "match": "([A-Za-z_]\\w*)\\s*(?=:)", "captures": {"1": {"name": "variable.parameter.quicksilver"}} },
+        { "name": "entity.name.type.failure.quicksilver", "match": "(?:[a-z_]\\w*\\.)?[A-Z]\\w*" },
+        { "name": "variable.parameter.quicksilver", "match": "[A-Za-z_]\\w*" },
+        { "name": "keyword.operator.quicksilver", "match": "\\|" }
+      ]
+    },
+    "binding": {
+      "patterns": [
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(const|let)\\s+([A-Z][A-Z0-9_]+)\\b",
+          "captures": { "1": {"name": "storage.type.quicksilver"}, "2": {"name": "variable.other.constant.quicksilver"} }
+        },
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(const|let)\\s+([A-Za-z_]\\w*)",
+          "captures": { "1": {"name": "storage.type.quicksilver"}, "2": {"name": "variable.other.readwrite.quicksilver"} }
+        },
+        { "name": "storage.type.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:const|let)\\b(?!\\??:)" }
+      ]
+    },
+    "key": {
+      "patterns": [
+        { "match": "^\\s*([A-Za-z_]\\w*)(?=\\s*:\\s*(?:for|while|do)\\b)", "captures": {"1": {"name": "entity.name.label.quicksilver"}} },
+        { "name": "variable.other.property.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?!default:)[A-Za-z_]\\w*(?=\\??:)" }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(new)\\s+([A-Z]\\w*)",
+          "captures": { "1": {"name": "keyword.operator.expression.quicksilver"}, "2": {"name": "entity.name.type.quicksilver"} }
+        },
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(fail)\\s+((?:[a-z_]\\w*\\.)?[A-Z]\\w*)(?!\\w|\\s*\\()",
+          "captures": { "1": {"name": "keyword.control.fail.quicksilver"}, "2": {"name": "entity.name.type.failure.quicksilver"} }
+        },
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(break|continue)[ \\t]+((?!if\\b|else\\b|case\\b|default\\b)[a-z_]\\w*)",
+          "captures": { "1": {"name": "keyword.control.quicksilver"}, "2": {"name": "entity.name.label.quicksilver"} }
+        },
+        {
+          "name": "keyword.control.quicksilver",
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:if|else|while|for|switch|case|default|break|continue|return|try|catch|fail|fails|spawn|await|arena)\\b"
+        },
+        { "name": "keyword.control.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:do|finally)(?=\\s*\\{)" },
+        { "name": "keyword.control.quicksilver", "match": "(?:^\\s*|(?<=[{};)] )|(?<=else ))throw(?=\\s+[\\w(])" },
+        {
+          "name": "keyword.control.quicksilver",
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)match(?=\\s*\\((?:[^()]++|\\((?:[^()]++|\\((?:[^()]++|\\([^()]*+\\))*+\\))*+\\))*+\\)\\s*\\{)"
+        },
+        { "name": "keyword.control.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:start|job)(?=\\s+(?!catch\\b)[A-Za-z_][\\w.]*\\s*\\()" },
+        { "name": "keyword.control.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)wait(?=\\s*\\[\\s*\\w+\\s*,)" },
+        { "name": "keyword.other.record.quicksilver", "match": "(?<=\\)) record(?=\\s+\\S)" },
+        { "name": "keyword.operator.expression.quicksilver", "match": "(?<=[\\w}\\]] )of(?= )" },
+        { "name": "keyword.operator.expression.quicksilver", "match": "(?<=[\\w)}\\]\"'`] )in(?=\\s)" },
+        { "name": "keyword.operator.expression.quicksilver", "match": "(?<=[\\w)\\]] )is(?= [A-Za-z_])" },
+        { "name": "keyword.operator.expression.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:new|typeof(?=\\s+[\\w(]))\\b" },
+        { "name": "storage.modifier.mut.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)mut\\b" },
+        { "name": "storage.type.function.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)function\\b" },
+        { "name": "variable.language.wildcard.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)_(?=\\s*=>)" },
+        { "name": "constant.language.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:true|false|null|none|undefined)\\b" }
+      ]
+    },
+    "door": {
+      "patterns": [
+        {
+          "name": "variable.language.door.quicksilver",
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:files|network|clock|shell|screen|random|secrets|models|memory|system)(?=\\s*\\.\\s*[A-Za-z_])"
+        },
+        { "name": "variable.language.door.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)jobs(?=\\.(?:kept|taken|ended|wake|signal|cancel)\\()" }
+      ]
+    },
+    "call": {
+      "patterns": [
+        { "name": "entity.name.function.call.quicksilver", "match": "(?<!\\w)[A-Za-z_]\\w*(?=\\s*\\()" },
+        { "name": "entity.name.function.call.quicksilver", "match": "(?<!\\w)[A-Za-z_]\\w*(?=\\?\\.\\()" },
+        {
+          "name": "entity.name.function.call.quicksilver",
+          "match": "(?<!\\w)(?!(?:Map|Record|Set|Array|ReadonlyArray|Promise|Job)<)[A-Za-z_]\\w*(?=<[^()=;&]*+(?<=>)\\()"
+        }
+      ]
+    },
+    "type": {
+      "patterns": [
+        {
+          "begin": "(?<!\\w)(Map|Record|Set|Array|ReadonlyArray|Promise|Job)(<)",
+          "end": ">|$",
+          "beginCaptures": { "1": {"name": "support.type.quicksilver"} },
+          "patterns": [{"include": "#typing"}]
+        },
+        {
+          "name": "support.type.quicksilver",
+          "match": "(?<!\\w)(?<![^.]\\.)(?:int|float|bool|boolean|string|void|Map|Record|Set|Array|ReadonlyArray|Promise|Job|Duration|Json)\\b"
+        },
+        { "name": "support.type.quicksilver", "match": "(?<=\\): )[a-z]\\w*(?=\\s*(?:\\{|=>|uses\\b|fails\\b|from\\b|$))" },
+        { "name": "support.type.quicksilver", "match": "(?<=: |:|<|[^|]\\| |=> |= )(?:number|duration|unknown|any)\\b(?!\\s*[.(])" },
+        {
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)([a-z_]\\w*)(?=\\.[A-Z]\\w*[a-z])",
+          "captures": { "1": {"name": "entity.name.type.module.quicksilver"} }
+        },
+        { "name": "variable.other.constant.quicksilver", "match": "(?<!\\w)[A-Z][A-Z0-9_]+\\b" },
+        { "name": "entity.name.type.quicksilver", "match": "(?<!\\w)[A-Z]\\w*\\b" }
+      ]
+    },
+    "typing": {
+      "patterns": [
+        { "include": "#double" },
+        { "include": "#single" },
+        { "name": "storage.type.function.arrow.quicksilver", "match": "=>" },
+        { "include": "#clause" },
+        { "include": "#key" },
+        { "include": "#type" },
+        { "name": "support.type.quicksilver", "match": "(?<!\\w)(?:number|duration|unknown|any)\\b" },
+        { "name": "constant.language.quicksilver", "match": "\\b(?:null|none)\\b" },
+        { "begin": "<", "end": ">|$", "patterns": [{"include": "#typing"}] },
+        { "begin": "\\{", "end": "\\}", "patterns": [{"include": "#typing"}] },
+        { "name": "keyword.operator.quicksilver", "match": "\\|" }
+      ]
+    },
+    "name": {
+      "patterns": [
+        { "name": "variable.other.property.quicksilver", "match": "(?<=[^.]\\.|^\\.)[A-Za-z_]\\w*" },
+        { "name": "variable.parameter.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)[a-z_]\\w*(?=\\s*=>)" },
+        { "name": "variable.other.readwrite.quicksilver", "match": "(?<!\\w)[A-Za-z_]\\w*\\b" }
+      ]
+    },
+    "block": {
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": {"name": "punctuation.section.braces.begin.quicksilver"} },
+      "endCaptures": { "0": {"name": "punctuation.section.braces.end.quicksilver"} },
+      "patterns": [{"include": "#code"}]
+    },
+    "operator": {
+      "patterns": [
+        { "name": "storage.type.function.arrow.quicksilver", "match": "=>" },
+        { "name": "keyword.operator.quicksilver", "match": "\\?\\.|\\?\\?=?|\\.\\.\\.|[-+*/%=<>!&|^?:~]+" }
+      ]
+    }
+  }
+}

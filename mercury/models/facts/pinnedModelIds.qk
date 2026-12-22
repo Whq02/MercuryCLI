@@ -1,0 +1,85 @@
+function readOverrides(): string[][] uses files, shell {
+  const read = settings.getInitialSettings() catch {
+    return []
+  }
+  return overridesOf(read)
+}
+
+function overridesOf(read: json.Value): string[][] {
+  const raw = wirecore.at(wirecore.at(read, "engine"), "pins")
+  if (raw == null || raw.kind != "map") {
+    return []
+  }
+  let filtered: string[][] = []
+  for (const [key, value] of raw.map) {
+    if (builtInModelTable.canonicalIdToKey(key) == null || value == null || value.kind != "string" || value.string == "") {
+      continue
+    }
+    filtered.push([key, value.string])
+  }
+  return filtered
+}
+
+function resolveOverriddenModel(id: string, pins: string[][] | null = null): string uses files, shell {
+  for (const [canonicalId, overrideId] of pins ?? readOverrides()) {
+    if (overrideId == id) {
+      return canonicalId
+    }
+  }
+  return id
+}
+
+function applyOverrides(base: Map<string, string>): Map<string, string> uses files, shell {
+  const overrides = readOverrides()
+  if (overrides.length == 0) {
+    return base
+  }
+  let result: Map<string, string> = new Map()
+  for (const [key, value] of base) {
+    result.set(key, value)
+  }
+  for (const [canonicalId, overrideId] of overrides) {
+    const key = builtInModelTable.canonicalIdToKey(canonicalId)
+    if (key == null) {
+      continue
+    }
+    result.set(key ?? "", overrideId)
+  }
+  return result
+}
+
+function builtInStrings(): Map<string, string> {
+  let strings: Map<string, string> = new Map()
+  for (const config of builtInModelTable.ALL_MODEL_CONFIGS) {
+    strings.set(config.key, config.firstParty)
+  }
+  return strings
+}
+
+function stringsOf(value: json.Value): Map<string, string> | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  let strings: Map<string, string> = new Map()
+  for (const [key, entry] of value.map) {
+    if (entry == null || entry.kind != "string") {
+      continue
+    }
+    strings.set(key, entry.string)
+  }
+  return strings
+}
+
+function getPinnedModelIds(): Map<string, string> uses files, shell {
+  let base = stringsOf(processState.getModelStrings())
+  if (base == null) {
+    const built = builtInStrings()
+    let kept: Map<string, json.Value> = new Map()
+    for (const [key, value] of built) {
+      kept.set(key, { kind: "string", string: value })
+    }
+    processState.setModelStrings({ kind: "map", map: kept })
+    base = built
+  }
+  return applyOverrides(base ?? builtInStrings())
+}

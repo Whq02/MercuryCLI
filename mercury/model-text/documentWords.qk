@@ -1,0 +1,29 @@
+const DESCRIPTION = { today: "Create and handle local research documents. Ops: create, convert, merge, split, inspect, cite. output selects the format; source names an input. Writes use file permissions; replacing an output needs its expectedSha256 from inspect. DOI resolution contacts Crossref only when dois is supplied.", text: "Manage local research documents: create, convert, merge, split, inspect or cite. output selects format. source names an input. \n\nWrites require file permissions. Replacement needs expectedSha256 from inspect. Only `dois` sends a DOI request to Crossref." }
+
+const FIELD_OUTPUT = { today: "Destination path; extension selects format", text: "Destination path. Extension selects format." }
+
+const FIELD_SOURCE = { today: "Input path", text: "Input path." }
+
+const FIELD_SOURCES = { today: "merge: PDF paths in order", text: "merge: ordered PDF paths." }
+
+const FIELD_CSV = { today: "CSV worksheet text", text: "CSV worksheet text." }
+
+const FIELD_JSON = { today: "Worksheet row records", text: "Worksheet records by row." }
+
+const FIELD_SHEET = { today: "Worksheet name (required when exporting one of multiple)", text: "Worksheet name. Required to export one of several sheets." }
+
+const FIELD_TEMPLATE = { today: "DOCX template with {{key}} placeholders", text: "DOCX template with `{{key}}` placeholders." }
+
+const FIELD_APPEND = { today: "Append to source DOCX", text: "Append to source DOCX." }
+
+const FIELD_MARGIN = { today: "Margins in points (default 54)", text: "Margins in points (default 54)." }
+
+const FIELD_PAGES = { today: "1-based ranges (e.g. 1-3,7), ordered", text: "Ordered ranges from 1 (`1-3,7`, or `5-` to the last page)." }
+
+const FIELD_PARTS = { today: "split: ranges and output per part", text: "split: ranges and output per part." }
+
+const FIELD_ROTATE = { today: "Clockwise degrees on selected PDF pages", text: "Clockwise degrees for selected PDF pages." }
+
+const FIELD_EXPECTED_SHA256 = { today: "Existing output path -> sha256 from inspect (required to overwrite)", text: "To replace a file, supply its path and sha256 from inspect." }
+
+const FIELD_DOIS = { today: "DOIs resolved via api.crossref.org when given", text: "DOIs to resolve through `api.crossref.org`." }

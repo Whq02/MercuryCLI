@@ -1,0 +1,126 @@
+const TITLE_CAP = 80
+const REQUEST_LABEL_CAP = 200
+
+function stampLocal(zone: localtime.Zone, ms: int): string {
+  const offset = localtime.offset(zone, ms) / 60
+  const c = localtime.civil(zone, ms)
+  if (c == null) {
+    return `${ms}`
+  }
+  const abs = offset < 0 ? -offset : offset
+  return `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)} ${numerals.two(c.hour)}:${numerals.two(c.minute)} (UTC${offset >= 0 ? "+" : "-"}${numerals.two(abs / 60)}:${numerals.two(abs % 60)})`
+}
+
+function stampToday(zone: localtime.Zone, ms: int, now: int): string {
+  const c = localtime.civil(zone, ms)
+  const today = localtime.civil(zone, now)
+  if (c == null || today == null) {
+    return `${ms}`
+  }
+  const time = `${numerals.two(c.hour)}:${numerals.two(c.minute)}`
+  return c.year == today.year && c.month == today.month && c.day == today.day ? time : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)} ${time}`
+}
+
+function msOf(iso: string): int | null {
+  const ms = dates.parse(iso) catch {
+    return null
+  }
+  return ms
+}
+
+function stampLocalIso(zone: localtime.Zone, iso: string): string {
+  const ms = msOf(iso)
+  return ms == null ? iso : stampLocal(zone, ms)
+}
+
+function dayLocalIso(zone: localtime.Zone, iso: string): string {
+  const ms = msOf(iso)
+  const c = ms == null ? null : localtime.civil(zone, ms)
+  return c == null ? iso : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)}`
+}
+
+function enginesLine(previous: ledger.Entry[], zone: localtime.Zone): string {
+  let seen: string[] = []
+  let parts: string[] = []
+  for (const entry of previous) {
+    for (const engine of entry.engines) {
+      if (!seen.includes(engine.model)) {
+        seen.push(engine.model)
+        parts.push(prompts.engineSeen(engine.model, stampLocalIso(zone, engine.at), entry.ordinal))
+      }
+    }
+  }
+  return parts.length == 0 ? "" : prompts.enginesBefore(parts)
+}
+
+function rulingsLine(dirs: string[]): string uses files {
+  let count = 0
+  for (const dir of dirs) {
+    count += mnemeUsage.readPins(dir).length
+  }
+  if (count == 0) {
+    return "Standing rulings: none pinned."
+  }
+  return `Standing rulings: ${count} pinned rule${count == 1 ? "" : "s"} \u{2014} the Pinned section of the memory page above carries ${count == 1 ? "it" : "them"} word for word.`
+}
+
+const JOURNAL_CLOSE_SLACK_MS = 5000
+
+function sessionOfJournalEntry(entries: ledger.Entry[], at: string): ledger.Entry | null {
+  const when = msOf(at)
+  if (when == null) {
+    return null
+  }
+  let found: ledger.Entry | null = null
+  for (const entry of entries) {
+    const started = msOf(entry.startedAt)
+    const ended = entry.endedAt == null ? null : msOf(entry.endedAt ?? "")
+    if (started == null || ended == null || !(when >= started) || !(when <= ended + JOURNAL_CLOSE_SLACK_MS)) {
+      continue
+    }
+    found = entry
+  }
+  return found
+}
+
+function composeEntryPage(entries: ledger.Entry[], sessionId: string, zone: localtime.Zone, folder: string, dirs: string[], projectKey: string, left: string | null): string uses files, shell {
+  const own = ledger.ledgerEntryOf(entries, sessionId)
+  const previous = entries.filter(entry => entry.sessionId != sessionId)
+  if (previous.length == 0) {
+    return `${prompts.ENTRY_PAGE_HEADING}\n${prompts.FIRST_SESSION_LINE}`
+  }
+  const ordinal = own == null ? entries.length + 1 : own.ordinal
+  const unclosed = previous.filter(entry => (entry.endedAt == null && entry.sessionId != left) || entry.outcome == ledger.INTERRUPTED_OUTCOME).length
+  let lines = [prompts.ENTRY_PAGE_HEADING, prompts.sessionCount(ordinal, previous.length, unclosed, folder)]
+  const engines = enginesLine(previous, zone)
+  if (engines != "") {
+    lines.push(engines)
+  }
+  lines.push(rulingsLine(dirs))
+  for (const session of ledger.liveSessions(projectKey)) {
+    if (session.sessionId != sessionId && session.sessionId != left) {
+      lines.push(`Another session of this work has been live here since ${session.startedAt == "" ? "an unknown time" : stampLocalIso(zone, session.startedAt)}.`)
+    }
+  }
+  const last = ledger.lastThatAsked(entries, sessionId)
+  const journalEntry = journal.journalOnEntryPage() ? journal.lastJournalEntry(projectKey) : null
+  if (last != null) {
+    const facts = lastSession.lastSessionFacts(last.sessionId)
+    const told = mnemePaths.isMnemeEnabled() ? facts : { ...facts, title: null, request: null }
+    for (const line of lastSession.lastSessionLines(last, told, (iso: string): string => stampLocalIso(zone, iso), last.sessionId == left)) {
+      lines.push(line)
+    }
+    const note = ledger.noteGivenBy(last)
+    if (note != null) {
+      lines.push("")
+      lines.push(prompts.noteLeft(last.ordinal, stampLocalIso(zone, note.at), note.text))
+    }
+  }
+  if (journalEntry != null) {
+    const written = sessionOfJournalEntry(previous, journalEntry.at)
+    lines.push("")
+    lines.push(`## The journal's last entry (${stampLocalIso(zone, journalEntry.at)}${written != null ? `, session ${written.ordinal}'s own account \u{2014} not a note left for you` : " \u{2014} the model's own account, not a note left for you"})`)
+    lines.push(prompts.gradeLines(journalEntry.text, prompts.HANDOFF_GRADE))
+  }
+  return lines.join("\n")
+}

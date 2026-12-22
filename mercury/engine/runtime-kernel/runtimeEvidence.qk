@@ -1,0 +1,9 @@
+const EVIDENCE_CONTRACT_VERSION = 1
+
+type EvidenceKind = "change" | "check" | "diagnostic" | "execution" | "artifact" | "observation"
+
+type EvidenceOrigin = "observed" | "derived" | "declared"
+
+type EvidenceState = "present" | "expired" | "unavailable" | "superseded"
+
+type EvidenceRecord = { version: int, id: string, owner: string, kind: EvidenceKind, origin: EvidenceOrigin, claim: string, state: EvidenceState, observedAt: int, refs: string[], details?: json.Value }

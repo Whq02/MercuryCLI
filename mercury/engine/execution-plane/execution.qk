@@ -1,0 +1,53 @@
+const EXECUTION_CONTRACT_VERSION = 1
+
+type ExecutionState = "queued" | "starting" | "ready" | "running" | "waiting" | "stopping" | "stopped" | "succeeded" | "failed" | "cancelled" | "unavailable" | "indeterminate"
+
+type ExecutionKind = "process" | "service" | "agent" | "debug-adapter" | "language-server" | "background-job" | "model-turn" | "journey" | "host-run-watch"
+
+type ExecutionLifecycle = "owner" | "session" | "project"
+
+type ExecutionSpec = { version: int, id: string, owner: string, kind: ExecutionKind, label: string, lifecycle: ExecutionLifecycle, cwd?: string, startedBy?: string, metadata?: json.Value }
+
+type ExecutionExternalIdentity = { pid?: int, startToken?: string, workerId?: string, adapterId?: string }
+
+type ExecutionOutcome = { code?: int, signal?: string, reason?: string }
+
+type ExecutionRecord = { spec: ExecutionSpec, generation: int, state: ExecutionState, startedAt?: int, updatedAt: int, settledAt?: int, externalIdentity?: ExecutionExternalIdentity, outcome?: ExecutionOutcome, outputRef?: string, evidenceRefs: string[] }
+
+type ExecutionEvent = { type: "registered" | "transition" | "disposed", record: ExecutionRecord, from: ExecutionState | null, to: ExecutionState | null }
+
+failure ExecutionTransitionError { executionId: string, from: ExecutionState, to: ExecutionState, message: string }
+
+const TERMINAL_EXECUTION_STATES: ExecutionState[] = ["stopped", "succeeded", "failed", "cancelled", "unavailable", "indeterminate"]
+
+function isTerminalExecutionState(state: ExecutionState): bool {
+  return TERMINAL_EXECUTION_STATES.includes(state)
+}
+
+function legalExecutionTransitions(from: ExecutionState): ExecutionState[] {
+  switch (from) {
+    case "queued":
+      return ["starting", "stopped", "failed", "cancelled", "unavailable", "indeterminate"]
+    case "starting":
+      return ["ready", "running", "stopping", "stopped", "succeeded", "failed", "cancelled", "unavailable", "indeterminate"]
+    case "ready":
+      return ["running", "waiting", "stopping", "stopped", "succeeded", "failed", "cancelled", "indeterminate"]
+    case "running":
+      return ["ready", "waiting", "stopping", "stopped", "succeeded", "failed", "cancelled", "indeterminate"]
+    case "waiting":
+      return ["running", "ready", "stopping", "stopped", "succeeded", "failed", "cancelled", "indeterminate"]
+    case "stopping":
+      return ["stopped", "succeeded", "failed", "cancelled", "indeterminate"]
+    case "stopped", "succeeded", "failed", "cancelled", "unavailable", "indeterminate":
+      return []
+  }
+}
+
+function canTransitionExecution(from: ExecutionState, to: ExecutionState): bool {
+  return legalExecutionTransitions(from).includes(to)
+}
+
+function transitionError(executionId: string, from: ExecutionState, to: ExecutionState): ExecutionTransitionError {
+  const legal = legalExecutionTransitions(from)
+  return { executionId, from, to, message: `illegal execution transition '${from}' → '${to}' for '${executionId}' (legal: ${legal.length > 0 ? legal.join(", ") : "none — terminal"})` }
+}

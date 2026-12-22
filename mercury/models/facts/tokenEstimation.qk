@@ -1,0 +1,238 @@
+const THINKING_BUDGET_TOKENS = 1024
+const PLACEHOLDER_MESSAGES = "[{\"role\":\"user\",\"content\":\"hi\"}]"
+const COUNT_RETRY_BUDGET_MS = 15000
+const COUNT_SOURCE = "count_tokens"
+
+type CountMessages = { wire: string, thinking: bool, turns: dialog.Turn[] }
+
+type Counted = { tokens: int | null, fault: dialog.Fault | null }
+
+type ProbeCall = { model: string, effort: string | null }
+
+function firstPartyCountApplies(own: route.Target | null): bool {
+  return own?.family == "anthropic"
+}
+
+function countProbeCall(own: route.Target): ProbeCall uses files, shell, secrets, screen, network, clock, random {
+  const model = engineModel.normalizeModelStringForAPI(own.model)
+  return { model, effort: modelEffort.modelSupportsEffort(own) ? utilityModel.utilityCallFor(model, true).effortValue : null }
+}
+
+function refusalWords(fault: dialog.Fault): string {
+  const status = fault.status ?? 0
+  const head = status > 0 ? `HTTP ${status}` : "no status"
+  const message = fault.message.split("\n").join(" ").trim().slice(0, 200)
+  return message == "" ? head : `${head}: ${message}`
+}
+
+function countRetryRefusal(fault: dialog.Fault, askedMs: int | null): string | null uses files, shell, secrets, clock {
+  if (fault.kind == "timeout") {
+    return `no answer within the count's ${recoveryBudget.retrySeconds(COUNT_RETRY_BUDGET_MS, "wait")} \u{2014} a stalled count is not retried`
+  }
+  const outage = reconnectLadder.outageCauseOf(fault)
+  if (outage != null) {
+    return `${reconnectLadder.outageCauseWords(outage)}: nothing answers at the provider's address, and a count is not waited for`
+  }
+  if (fault.kind == "transport" && !transportEvidence.isStaleSocketCode(fault.code ?? null)) {
+    return "connection error: nothing answers at the provider's address, and a count is not waited for"
+  }
+  if ((fault.status ?? 0) == 529 || fault.message.includes("overloaded_error")) {
+    return "an overload is not retried by a count (nobody waits on it; retries multiply the load)"
+  }
+  if (recoveryBudget.isSpentUsageWindowAnswer(fault)) {
+    return "the usage window is spent"
+  }
+  if (recoveryBudget.providerWaitIsWindow(askedMs, recoveryBudget.recoveryBudgetMs())) {
+    return `the provider asked for ${recoveryBudget.retrySeconds(askedMs ?? 0, "wait")} \u{2014} its usage window, not a burst`
+  }
+  if (!withRetry.isRetryableFault(fault, clock.now())) {
+    return "not a retryable refusal"
+  }
+  return null
+}
+
+function answeredFault(answer: fetchDeadline.Answered, now: int): dialog.Fault | null {
+  if (answer.status == 0) {
+    const timedOut = answer.error.startsWith("timed out after")
+    return { kind: timedOut ? "timeout" : "transport", message: answer.error, retryMs: -1, code: answer.error }
+  }
+  const fault = wirefault.http(answer.status, answer.headers.get("retry-after") ?? "", now)
+  if (fault == null) {
+    return null
+  }
+  return { ...fault, headers: answer.headers, body: answer.body, wire: answer.body, retryable: true }
+}
+
+function countWithBusyRetry(road: string, body: string, requested: string[]): int | null uses files, shell, network, clock, random, secrets, screen {
+  let ladder: busyRetry.BusyRetryLadder = { ...busyRetry.openBusyRetryLadder(clock.now()), budgetMs: COUNT_RETRY_BUDGET_MS }
+  while (true) {
+    const answer = anthropicDocumentCount.countTokensAnswer(requested, body, COUNT_RETRY_BUDGET_MS)
+    const fault = answeredFault(answer, clock.now())
+    if (fault == null) {
+      const parsed = json.parse(answer.body) catch {
+        return null
+      }
+      const tokens = parsed.input_tokens
+      return tokens != null && tokens.kind == "int" ? tokens.int : null
+    }
+    if (!stepped(road, fault, ladder)) {
+      return null
+    }
+  }
+  return null
+}
+
+function stepped(road: string, fault: dialog.Fault, mut ladder: busyRetry.BusyRetryLadder): bool uses files, shell, clock, random, secrets, screen {
+  const asked = recoveryBudget.providerAskedWaitMs(fault, clock.now())
+  const askedWords = asked == null ? "" : ` (the provider asked for ${recoveryBudget.retrySeconds(asked, "wait")})`
+  const refusal = countRetryRefusal(fault, asked)
+  if (refusal != null) {
+    debugLog.logForDebugging(`${road}: ${refusalWords(fault)} \u{2014} not retried: ${refusal}; the caller keeps its estimate`, "warn")
+    return false
+  }
+  const step = busyRetry.nextBusyRetry(ladder, asked ?? -1, clock.now(), withRetry.spread())
+  if (step == null) {
+    const retries = ladder.waitsMs.length
+    debugLog.logForDebugging(`${road}: ${refusalWords(fault)} \u{2014} the count's ${recoveryBudget.retrySeconds(ladder.budgetMs, "wait")} retry budget is spent after ${retries} retr${retries == 1 ? "y" : "ies"}${askedWords}; the caller keeps its estimate`, "warn")
+    return false
+  }
+  debugLog.logForDebugging(`${road}: ${refusalWords(fault)} \u{2014} waiting ${recoveryBudget.retrySeconds(step.waitMs, "wait")} before retry ${step.attempt} of ${step.total}${askedWords}`, "warn")
+  clock.sleep(step.waitMs)
+  return true
+}
+
+function hasThinkingBlocks(history: dialog.Turn[]): bool {
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "thinking") {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function ofTurns(history: dialog.Turn[]): CountMessages | null {
+  let out: string[] = ["["]
+  let gap = ""
+  for (const turn of anthropic.normalizeAnthropicToolIds(history)) {
+    if (turn.parts.length > 0) {
+      out.push(`${gap}{"role":"${turn.role}","content":[`)
+      gap = ","
+      for (let i = 0; i < turn.parts.length; i += 1) {
+        out.push(i == 0 ? "" : ",")
+        if (!anthropic.wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", "", out)) {
+          return null
+        }
+      }
+      out.push("]}")
+    }
+  }
+  out.push("]")
+  return { wire: gap == "" ? PLACEHOLDER_MESSAGES : out.join(""), thinking: hasThinkingBlocks(history), turns: history }
+}
+
+function ofNothing(): CountMessages {
+  return { wire: PLACEHOLDER_MESSAGES, thinking: false, turns: [] }
+}
+
+function ofText(content: string): CountMessages {
+  let out: string[] = ["[{\"role\":\"user\",\"content\":"]
+  json.quote(content, out)
+  out.push("}]")
+  return { wire: out.join(""), thinking: false, turns: [{ role: "user", parts: [dialog.text(content)] }] }
+}
+
+function toolsJson(model: string, tools: dialog.Tool[]): string {
+  const asked: dialog.Request = { model, systemPrompt: [], history: [], tools, maxOutput: 0, effort: "" }
+  let out: string[] = ["["]
+  for (let i = 0; i < tools.length; i += 1) {
+    out.push(i == 0 ? "" : ",")
+    anthropic.toolJson(asked, tools[i], "", out)
+  }
+  out.push("]")
+  return out.join("")
+}
+
+function systemJson(system: dialog.TextBlockParam[]): string {
+  let out: string[] = ["["]
+  for (let i = 0; i < system.length; i += 1) {
+    out.push(i == 0 ? "{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
+    json.quote(system[i].text, out)
+    const held = system[i].cacheControl
+    out.push(held == null ? "}" : `${anthropic.control(held)}}`)
+  }
+  out.push("]")
+  return out.join("")
+}
+
+cache(512) let countedBodies: Map<string, int> = new Map()
+
+door function countedBefore(key: string): int | null {
+  return countedBodies.get(key)
+}
+
+door function countedNow(key: string, count: int) {
+  countedBodies.set(key, count)
+}
+
+function countMessagesWithAPI(own: route.Target | null, messages: CountMessages, tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
+  if (own == null || !firstPartyCountApplies(own)) {
+    return null
+  }
+  const model = engineModel.normalizeModelStringForAPI(own.model)
+  const road = signin.road("anthropic", "")
+  let body = `{"model":${json.stringify(model)},"messages":${messages.wire},"tools":${toolsJson(model, tools)}`
+  if (system.length > 0) {
+    body += `,"system":${systemJson(system)}`
+  }
+  if (messages.thinking) {
+    body += factsCapabilities.modelSupportsAdaptiveThinking(model) ? ",\"thinking\":{\"type\":\"adaptive\"}" : `,"thinking":{"type":"enabled","budget_tokens":${THINKING_BUDGET_TOKENS}}`
+  }
+  const requested = betas.getModelBetas(model, road.kind == "claude")
+  const key = hash.sha256Hex(`${body}}\n${requested.join(",")}`)
+  const known = countedBefore(key)
+  if (known != null) {
+    return known
+  }
+  const count = countWithBusyRetry(COUNT_SOURCE, `${body}}`, requested)
+  if (count != null) {
+    countedNow(key, count)
+  }
+  return count
+}
+
+function countMessagesTokensWithAPI(own: route.Target | null, history: dialog.Turn[], tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
+  const messages = ofTurns(history)
+  return messages == null ? null : countMessagesWithAPI(own, messages, tools, system)
+}
+
+function countTokensWithAPI(own: route.Target | null, content: string): int | null uses files, shell, network, clock, random, secrets, screen {
+  if (content == "") {
+    return 0
+  }
+  return countMessagesWithAPI(own, ofText(content), [], [])
+}
+
+function countTokensViaHaikuFallback(own: route.Target | null, messages: CountMessages, tools: dialog.Tool[]): int | null uses files, shell, network, clock, random, secrets, screen {
+  if (own == null || !firstPartyCountApplies(own)) {
+    return null
+  }
+  const probe = countProbeCall(own)
+  const history: dialog.Turn[] = messages.turns.length == 0 ? [{ role: "user", parts: [dialog.text("hi")] }] : messages.turns
+  const request: dialog.Request = { model: probe.model, systemPrompt: [], history, tools, maxOutput: messages.thinking ? 2048 : 1, effort: probe.effort ?? "", querySource: COUNT_SOURCE, maxRetries: 0, thinking: messages.thinking ? `{"type":"enabled","budget_tokens":${THINKING_BUDGET_TOKENS}}` : "" }
+  let ladder: busyRetry.BusyRetryLadder = { ...busyRetry.openBusyRetryLadder(clock.now()), budgetMs: COUNT_RETRY_BUDGET_MS }
+  while (true) {
+    const reply = withRetry.receive(own, request, false)
+    const fault = reply.fault
+    if (fault == null) {
+      return dialog.inputTokens(reply.usage)
+    }
+    if (!stepped(`${COUNT_SOURCE} (create probe)`, fault, ladder)) {
+      return null
+    }
+  }
+  return null
+}

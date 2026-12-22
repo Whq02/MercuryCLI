@@ -1,0 +1,31 @@
+const MESSAGE_SEPARATOR = "\n---\n"
+
+function skill(): loadSkillsDir.Skill {
+  let made = bundledSkills.blank("skillify", "Save the process of this session as a skill", skillSkillifyWords.DESCRIPTION.today, skillSkillifyWords.DESCRIPTION.text)
+  made.argumentHint = "[what process to capture]"
+  made.disableModelInvocation = true
+  made.allowedTools = ["Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion", "Bash(mkdir *)"]
+  return made
+}
+
+function collectUserMessages(history: dialog.Turn[]): string {
+  let texts: string[] = []
+  for (const turn of history) {
+    const text = operatorTurns.operatorText(turn)
+    if (text == null) {
+      continue
+    }
+    texts.push(text)
+  }
+  return texts.join(MESSAGE_SEPARATOR)
+}
+
+function prompt(args: string, history: dialog.Turn[]): string uses files, shell, random {
+  const memory = extractionState.getSessionMemoryContent()
+  return prompts.skillifyPrompt(args.trim(), memory ?? skillSkillifyWords.SKILLIFY_NO_MEMORY.text, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
+}
+
+function userTexts(history: dialog.Turn[]): string {
+  const collected = collectUserMessages(history)
+  return collected != "" ? collected : skillSkillifyWords.SKILLIFY_NO_MESSAGES.text
+}

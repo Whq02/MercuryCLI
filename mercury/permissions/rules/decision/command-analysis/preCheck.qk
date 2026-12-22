@@ -1,0 +1,83 @@
+const ESCAPED_BLANK_RE = regex.compile("\\\\[ \\t]", "")
+const MIDWORD_CONTINUATION_RE = regex.compile("[^ \\t\\n\\\\]\\\\\\n", "")
+const BRACE_WITH_QUOTE_RE = regex.compile("\\{[^}]*['\"]", "")
+
+function maskQuotedBraces(command: string): string {
+  let out = ""
+  let state = "plain"
+  let i = 0
+  while (i < command.length) {
+    const ch = command[i]
+    if (state == "plain") {
+      if (ch == "\\" && i + 1 < command.length) {
+        out += ch + command[i + 1]
+        i += 2
+        continue
+      }
+      if (ch == "'") {
+        state = "single"
+      } else if (ch == "\"") {
+        state = "double"
+      }
+      out += ch
+      i += 1
+      continue
+    }
+    if (state == "single") {
+      if (ch == "'") {
+        state = "plain"
+        out += ch
+      } else {
+        out += ch == "{" ? " " : ch
+      }
+      i += 1
+      continue
+    }
+    const next = i + 1 < command.length ? command[i + 1] : ""
+    if (ch == "\\" && (next == "\"" || next == "\\")) {
+      out += ch + next
+      i += 2
+      continue
+    }
+    if (ch == "\"") {
+      state = "plain"
+      out += ch
+    } else {
+      out += ch == "{" ? " " : ch
+    }
+    i += 1
+  }
+  return out
+}
+
+function blankGroupBraces(node: bashParser.TsNode, mut chars: string[]) {
+  if (node.type == "compound_statement") {
+    for (const child of node.children) {
+      if (child.type == "{" || child.type == "}") {
+        chars[child.startIndex] = " "
+      }
+    }
+  }
+  for (const child of node.children) {
+    blankGroupBraces(child, chars)
+  }
+}
+
+function preCheckReason(command: string, root: parser.RawParse): string | null uses random {
+  const hidden = unicodeSanitization.hiddenCommandCharacterReason(command, false)
+  if (hidden != null) {
+    return hidden
+  }
+  let withoutGroupBraces = command.split("")
+  if (root.kind == "tree") {
+    blankGroupBraces(root.root, withoutGroupBraces)
+  }
+  const outsideHeredocs = heredoc.extractHeredocs(withoutGroupBraces.join(""), true).processedCommand
+  if (regex.test(ESCAPED_BLANK_RE, outsideHeredocs) || regex.test(MIDWORD_CONTINUATION_RE, outsideHeredocs)) {
+    return "Contains backslash-escaped whitespace, which the shell and the parser tokenize differently"
+  }
+  if (outsideHeredocs.includes("{") && regex.test(BRACE_WITH_QUOTE_RE, maskQuotedBraces(outsideHeredocs))) {
+    return "Bash needs approval for this brace form: it is not a simple command. Run the commands separately with literal arguments."
+  }
+  return null
+}

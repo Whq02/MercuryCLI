@@ -1,0 +1,21 @@
+type Frame = { body: string | null, rest: string }
+
+function next(input: string): Frame {
+  const end = input.indexOf("\r\n\r\n")
+  if (end < 0) {
+    return { body: null, rest: input }
+  }
+  let length = 0
+  for (const line of input.slice(0, end).split("\r\n")) {
+    const colon = line.indexOf(":")
+    if (colon > 0 && line.slice(0, colon).toLowerCase() == "content-length") {
+      length = int(line.slice(colon + 1).trim()) ?? 0
+    }
+  }
+  const from = end + 4
+  return input.length < from + length ? { body: null, rest: input } : { body: input.slice(from, from + length), rest: input.slice(from + length) }
+}
+
+function of(body: string): string {
+  return `Content-Length: ${body.length}\r\n\r\n${body}`
+}

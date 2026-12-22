@@ -1,0 +1,83 @@
+type BridgeState = { state: "no-home" | "unreachable" | "reachable", port: int, addonHome?: string, install?: blenderAddon.InstallStatus, tokenPresent?: bool, tokenError?: string, clientStatus?: string, detail: string }
+
+type EditorTruth = { state: "ok" | "unavailable", sceneInfo?: string, renderState?: string, reportHead?: string, detail?: string }
+
+type Session = { context: blenderProject.ContextProfile, bridge: BridgeState, editor: EditorTruth, collectedAt: int }
+
+const BRIDGE_OP_TIMEOUT_MS = 8000
+
+const BRIDGE_SOURCE = "addon-home + install census (file reads only; blender_status runs the live probe)"
+
+function tokenError(outcome: blenderAddon.TokenOutcome): string | null {
+  return outcome.state == "unreadable" ? `the bridge token at ${outcome.path} could not be read (${outcome.error})` : null
+}
+
+function probeBridgeState(): BridgeState uses files, shell, network, clock, random, screen {
+  const port = blenderProject.bridgePort()
+  const census = blenderAddon.resolveAddonHome(null)
+  const home = census.home
+  if (home == null) {
+    return { state: "no-home", port, detail: `no addon home resolves \u{2014} ${census.reason != "" ? census.reason : "unresolvable"}` }
+  }
+  const addonHome = home.path
+  const install = blenderAddon.installStatus(addonHome)
+  const outcome = blenderAddon.readTokenOutcome(addonHome)
+  const tokenPresent = outcome.state == "present"
+  const unreadable = tokenError(outcome)
+  const status = blenderBridge.clientStatus()
+  if (status != "ready" && !blenderBridge.loopbackReachable(port)) {
+    const detail = `bridge not answering on 127.0.0.1:${port} \u{2014} ${blenderBridge.hint(port)}${install.installed ? "" : "; add-on not installed (blender_bridge_install)"}${unreadable != null ? `; ${unreadable}` : ""}`
+    return unreadable != null ? { state: "unreachable", port, addonHome, install, tokenPresent, tokenError: unreadable, detail } : { state: "unreachable", port, addonHome, install, tokenPresent, detail }
+  }
+  const detail = `bridge answering on 127.0.0.1:${port}${unreadable != null ? `; ${unreadable}` : ""}`
+  return unreadable != null ? { state: "reachable", port, addonHome, install, tokenPresent, tokenError: unreadable, clientStatus: status, detail } : { state: "reachable", port, addonHome, install, tokenPresent, clientStatus: status, detail }
+}
+
+function shownResult(op: string, r: blenderProtocol.BridgeResult): string {
+  const error = r.error
+  if (r.ok || error == null) {
+    return json.stringify(r.result).slice(0, 800)
+  }
+  return `${op} failed: [${error.code}] ${error.message}${error.hint != "" ? ` (${error.hint})` : ""}`
+}
+
+function collectEditorTruth(bridge: BridgeState): EditorTruth uses files, shell, network, clock, random, screen {
+  if (bridge.state != "reachable") {
+    return { state: "unavailable", detail: `unavailable (${bridge.state == "no-home" ? "no addon home" : "bridge unreachable"}) \u{2014} ${bridge.detail}` }
+  }
+  if (!blenderBridge.clientAvailable()) {
+    const unreadable = bridge.tokenError
+    return { state: "unavailable", detail: unreadable != null ? `unavailable (${unreadable})` : "unavailable (no client \u{2014} no session token on disk; blender_bridge_install writes it)" }
+  }
+  let tail: Map<string, json.Value> = new Map()
+  tail.set("limit", { kind: "int", int: 8 })
+  const sceneInfo = shownResult("scene_info", blenderBridge.request("scene_info", null, BRIDGE_OP_TIMEOUT_MS, ""))
+  const renderState = shownResult("render_state", blenderBridge.request("render_state", null, BRIDGE_OP_TIMEOUT_MS, ""))
+  const reportHead = shownResult("report_tail", blenderBridge.request("report_tail", tail, BRIDGE_OP_TIMEOUT_MS, ""))
+  return { state: "ok", sceneInfo, renderState, reportHead }
+}
+
+function buildSession(from: string): Session uses files, shell, network, clock, random, screen {
+  const context = blenderProject.contextProfile(from)
+  const bridge = probeBridgeState()
+  return { context, bridge, editor: collectEditorTruth(bridge), collectedAt: clock.now() }
+}
+
+function bridgeReadinessRecords(): readiness.ReadinessRecord[] uses files, shell, clock {
+  if (!blenderProject.blenderExtensionOn()) {
+    return []
+  }
+  const at = clock.now()
+  const census = blenderAddon.resolveAddonHome(null)
+  const home = census.home
+  if (home == null) {
+    return [{ id: "blender:bridge", kind: "lane", label: "Blender bridge", state: "unavailable", detail: `no addon home resolves \u{2014} ${census.reason != "" ? census.reason : "unresolvable"}`, remedy: "install Blender (the version probe names the home), or pin MERCURY_BLENDER_BRIDGE_ADDON_DIR (or Blender's own BLENDER_USER_SCRIPTS)", source: BRIDGE_SOURCE, lastCheckedAt: at }]
+  }
+  const install = blenderAddon.installStatus(home.path)
+  if (!install.installed) {
+    return [{ id: "blender:bridge", kind: "lane", label: "Blender bridge", state: "unavailable", detail: `addon home ${home.path} \u{2014} the bridge add-on is not installed`, remedy: `blender_bridge_install materializes ${blenderAddon.ADDON_MODULE} there (enabling it in Blender's Preferences stays your act)`, source: BRIDGE_SOURCE, lastCheckedAt: at }]
+  }
+  const outcome = blenderAddon.readTokenOutcome(home.path)
+  const tokenClause = outcome.state == "present" ? "token present" : tokenError(outcome) ?? "token ABSENT (blender_bridge_install writes it)"
+  return [{ id: "blender:bridge", kind: "lane", label: "Blender bridge", state: "configured", detail: `add-on installed under ${blenderAddon.addonDir(home.path)}${install.digestMatch ? " (up to date)" : " (out of date \u{2014} blender_bridge_install refreshes it)"}; ${tokenClause}; enablement is unknowable from disk (binary userpref.blend) and reachability is probed by blender_status, never here`, source: BRIDGE_SOURCE, lastCheckedAt: at }]
+}

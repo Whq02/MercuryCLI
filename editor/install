@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+case $0 in */*) cd "${0%/*}/.." ;; *) cd .. ;; esac
+./build > /dev/null
+exec "$PWD/.mercury/bin/quickls" --install

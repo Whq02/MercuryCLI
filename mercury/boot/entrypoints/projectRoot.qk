@@ -1,0 +1,39 @@
+type ProjectRoot = { args: string[], fault: string }
+
+function projectGiven(args: string[]): bool {
+  const option = args.at(0) ?? ""
+  return option == "--project" || option.startsWith("--project=")
+}
+
+function applyProjectRoot(args: string[]): ProjectRoot uses files, shell {
+  const option = args[0]
+  const value = option == "--project" ? args.at(1) ?? "" : option.slice("--project=".length)
+  if (value == "" || value.startsWith("--")) {
+    return { args, fault: "--project needs a directory before other arguments" }
+  }
+  const resolved = paths.join(filesPath.style(), filesCwd.getOriginalCwd(), value)
+  let target = ""
+  try {
+    target = files.realpath(resolved)
+  } catch (e: files.NotFound) {
+    return { args, fault: `ENOENT: no such file or directory, lstat '${resolved}'` }
+  } catch (e: files.Denied) {
+    return { args, fault: `EACCES: permission denied, lstat '${resolved}'` }
+  }
+  let kind = ""
+  try {
+    kind = files.stat(target).kind
+  } catch {
+    kind = ""
+  }
+  if (kind != "folder") {
+    return { args, fault: "--project must name a directory" }
+  }
+  try {
+    files.chdir(target)
+  } catch {
+    return { args, fault: `ENOENT: no such file or directory, chdir '${target}'` }
+  }
+  filesCwd.keep(target)
+  return { args: args.slice(option == "--project" ? 2 : 1), fault: "" }
+}

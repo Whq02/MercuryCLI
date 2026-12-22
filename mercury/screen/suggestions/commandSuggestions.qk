@@ -1,0 +1,470 @@
+type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string, command: commands.Command, value: string }
+
+type Ranked = { command: commands.Command, tier: int, tieBreak: int, score: float, order: int }
+
+const EPSILON = 2.220446049250313e-16
+const THRESHOLD = 0.3
+const DISTANCE = 100
+const NAME_WEIGHT = 6
+const PART_WEIGHT = 4
+const WORD_WEIGHT = 1
+const MAX_RECENTLY_USED = 5
+
+function isCommandInput(input: string): bool {
+  return input.startsWith("/")
+}
+
+function hasCommandArgs(input: string): bool {
+  if (!isCommandInput(input)) {
+    return false
+  }
+  const spaceIndex = input.indexOf(" ")
+  if (spaceIndex == -1) {
+    return false
+  }
+  return spaceIndex != input.length - 1 || input.trimEnd().includes(" ")
+}
+
+function formatCommand(name: string): string {
+  return `/${name} `
+}
+
+function suggestionIdentifier(command: commands.Command): string {
+  const name = commands.getCommandName(command)
+  if (command.type == "prompt") {
+    const repository = command.extensionName ?? ""
+    return `${name}-${command.source ?? "builtin"}${repository != "" ? `-${repository}` : ""}`
+  }
+  return `${name}-${command.type}`
+}
+
+function toSuggestionItem(command: commands.Command, typedQuery: string, commandInput: string): CommandSuggestionItem {
+  const name = commands.getCommandName(command)
+  let aliasSuffix = ""
+  if (typedQuery != "") {
+    const matchedAlias = command.aliases.find(alias => alias.toLowerCase().startsWith(typedQuery) && !name.toLowerCase().startsWith(alias.toLowerCase()))
+    if (matchedAlias != null) {
+      aliasSuffix = ` (${matchedAlias})`
+    }
+  }
+  const argNames = command.argNames ?? []
+  const description = commands.formatDescriptionWithSource(command) + (command.type == "prompt" && argNames.length > 0 ? ` (arguments: ${argNames.join(", ")})` : "")
+  return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description, name, command, value: "" }
+}
+
+function ratio(a: int, b: int): float {
+  const top: float = a
+  return top / b
+}
+
+function errorsAt(pattern: string, text: string, start: int): int {
+  const m = pattern.length
+  let row: int[] = []
+  for (let i = 0; i <= m; i += 1) {
+    row.push(i)
+  }
+  let best = m
+  for (let j = start; j < text.length && j - start < 2 * m; j += 1) {
+    let diagonal = row[0]
+    row[0] = j - start + 1
+    for (let i = 1; i <= m; i += 1) {
+      const above = row[i]
+      const cost = pattern.charCodeAt(i - 1) == text.charCodeAt(j) ? 0 : 1
+      row[i] = min(min(above + 1, row[i - 1] + 1), diagonal + cost)
+      diagonal = above
+    }
+    best = min(best, row[m])
+  }
+  return best
+}
+
+function bitapScore(pattern: string, text: string, threshold?: float): float | null {
+  const cutoff = threshold ?? THRESHOLD
+  if (pattern == text) {
+    return 0
+  }
+  let best: float | null = null
+  for (let start = 0; start < text.length && start <= cutoff * DISTANCE; start += 1) {
+    const score = ratio(errorsAt(pattern, text, start), pattern.length) + ratio(start, DISTANCE)
+    if (score <= cutoff && (best == null || score < best)) {
+      best = score
+    }
+  }
+  if (best == null) {
+    return null
+  }
+  return best < 0.001 ? 0.001 : best
+}
+
+function power(score: float, exponent: int): float {
+  const base = score == 0 ? EPSILON : score
+  let out: float = 1
+  for (let i = 0; i < exponent; i += 1) {
+    out = out * base
+  }
+  return out
+}
+
+function root(product: float, degree?: int): float {
+  let low: float = 0
+  let high: float = 1
+  for (let i = 0; i < 80; i += 1) {
+    const middle = (low + high) / 2
+    if (power(middle, degree ?? 15) < product) {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
+  return high
+}
+
+function descriptionWords(description: string): string[] {
+  let words: string[] = []
+  let word = ""
+  for (let i = 0; i <= description.length; i += 1) {
+    const c = i < description.length ? description.charCodeAt(i) : 32
+    const lower = c >= 65 && c <= 90 ? c + 32 : c
+    if (c == 32 || (c >= 9 && c <= 13)) {
+      if (word != "") {
+        words.push(word)
+      }
+      word = ""
+    } else if ((lower >= 97 && lower <= 122) || (lower >= 48 && lower <= 57)) {
+      word += String.fromCharCode(lower)
+    }
+  }
+  return words
+}
+
+function fuseScore(command: commands.Command, query: string): float | null {
+  const name = commands.getCommandName(command).toLowerCase()
+  const parts = nameParts(name)
+  let product: float = 1
+  let matched = false
+  const named = bitapScore(query, name)
+  if (named != null) {
+    product = product * power(named, NAME_WEIGHT)
+    matched = true
+  }
+  for (const value of [...(parts.length > 1 ? parts : []), ...command.aliases.map(alias => alias.toLowerCase())]) {
+    const hit = bitapScore(query, value)
+    if (hit == null) {
+      continue
+    }
+    product = product * power(hit, PART_WEIGHT)
+    matched = true
+  }
+  for (const value of descriptionWords(command.description)) {
+    const hit = bitapScore(query, value)
+    if (hit == null) {
+      continue
+    }
+    product = product * power(hit, WORD_WEIGHT)
+    matched = true
+  }
+  return matched ? root(product) : null
+}
+
+function rankOf(command: commands.Command, query: string, score: float, order: int): Ranked {
+  const name = commands.getCommandName(command).toLowerCase()
+  const aliases = command.aliases.map(alias => alias.toLowerCase())
+  if (name == query) {
+    return { command, tier: 0, tieBreak: 0, score, order }
+  }
+  if (aliases.includes(query)) {
+    return { command, tier: 1, tieBreak: 0, score, order }
+  }
+  if (name.startsWith(query)) {
+    return { command, tier: 2, tieBreak: name.length, score, order }
+  }
+  const matchingAlias = aliases.find(alias => alias.startsWith(query))
+  if (matchingAlias != null) {
+    return { command, tier: 3, tieBreak: matchingAlias.length, score, order }
+  }
+  return { command, tier: 4, tieBreak: 0, score, order }
+}
+
+function near(a: float, b: float): bool {
+  const apart = a - b
+  return apart < 0.1 && apart > -0.1
+}
+
+function sortByName(list: commands.Command[]): commands.Command[] {
+  return list.sorted((a, b) => commands.getCommandName(a) < commands.getCommandName(b) ? -1 : (commands.getCommandName(a) > commands.getCommandName(b) ? 1 : 0))
+}
+
+type Scored = { command: commands.Command, score: float, index: int }
+
+function listGroup(command: commands.Command): int {
+  if (command.type != "prompt") {
+    return 0
+  }
+  const source = command.source ?? ""
+  if (source == "userSettings" || source == "localSettings") {
+    return 1
+  }
+  if (source == "projectSettings") {
+    return 2
+  }
+  return source == "policySettings" ? 3 : 4
+}
+
+function recentlyUsed(list: commands.Command[], now: int): commands.Command[] uses files, shell {
+  let scored: Scored[] = []
+  const visible = list.filter(command => !command.isHidden)
+  for (let i = 0; i < visible.length; i += 1) {
+    const score = visible[i].type == "prompt" ? skillUsage.getSkillUsageScore(commands.getCommandName(visible[i]), now) : 0.0
+    if (score > 0.0) {
+      scored.push({ command: visible[i], score, index: i })
+    }
+  }
+  scored.sort((a, b) => a.score != b.score ? (b.score > a.score ? 1 : -1) : a.index - b.index)
+  return scored.slice(0, MAX_RECENTLY_USED).map(entry => entry.command)
+}
+
+function emptyQueryOrder(visible: commands.Command[], recent: commands.Command[]): commands.Command[] {
+  let claimed = new Set<string>()
+  let ordered: commands.Command[] = []
+  for (const command of recent) {
+    if (!claimed.has(suggestionIdentifier(command))) {
+      claimed.add(suggestionIdentifier(command))
+      ordered.push(command)
+    }
+  }
+  for (let group = 0; group <= 4; group += 1) {
+    for (const command of sortByName(visible.filter(command => listGroup(command) == group))) {
+      if (!claimed.has(suggestionIdentifier(command))) {
+        claimed.add(suggestionIdentifier(command))
+        ordered.push(command)
+      }
+    }
+  }
+  return ordered
+}
+
+function generateCommandSuggestions(input: string, list: commands.Command[], recent: commands.Command[]): CommandSuggestionItem[] {
+  if (!isCommandInput(input) || hasCommandArgs(input)) {
+    return []
+  }
+  const query = input.slice(1).toLowerCase().trim()
+  const visible = list.filter(command => !command.isHidden)
+  if (query == "") {
+    return emptyQueryOrder(visible, recent).map(command => toSuggestionItem(command, "", input))
+  }
+  let ranked: Ranked[] = []
+  for (let i = 0; i < visible.length; i += 1) {
+    const score = fuseScore(visible[i], query)
+    if (score == null) {
+      continue
+    }
+    ranked.push(rankOf(visible[i], query, score, i))
+  }
+  ranked.sort((a, b) => a.score < b.score ? -1 : (a.score > b.score ? 1 : a.order - b.order))
+  ranked.sort((a, b) => a.tier != b.tier ? a.tier - b.tier : (a.tieBreak != b.tieBreak ? a.tieBreak - b.tieBreak : (near(a.score, b.score) ? 0 : (a.score < b.score ? -1 : 1))))
+  let found = ranked.map(hit => hit.command)
+  if (!found.some(command => commands.getCommandName(command).toLowerCase() == query)) {
+    const hiddenExact = list.find(command => command.isHidden && commands.getCommandName(command).toLowerCase() == query)
+    if (hiddenExact != null) {
+      found = [hiddenExact, ...found]
+    }
+  }
+  return found.map(command => toSuggestionItem(command, query, input))
+}
+
+function isNameAnchoredSuggestion(input: string, suggestion: CommandSuggestionItem): bool {
+  if (!input.startsWith("/")) {
+    return true
+  }
+  const fragment = input.slice(1).toLowerCase().trim()
+  if (fragment == "") {
+    return true
+  }
+  const command = suggestion.command
+  const name = commands.getCommandName(command).toLowerCase()
+  if (name.startsWith(fragment) || nameParts(name).some(part => part.startsWith(fragment))) {
+    return true
+  }
+  return command.aliases.some(alias => alias.toLowerCase().startsWith(fragment))
+}
+
+function nameParts(name: string): string[] {
+  return name.split(":").join("-").split("_").join("-").split("-").filter(part => part != "")
+}
+
+type Position = { start: int, end: int }
+
+function commandNameByte(c: int, first: bool): bool {
+  const letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+  return first ? letter : letter || (c >= 48 && c <= 57) || c == 58 || c == 95 || c == 45
+}
+
+function findSlashCommandPositions(text: string): Position[] {
+  let positions: Position[] = []
+  let at = text.indexOf("/")
+  while (at >= 0) {
+    const before = at == 0 ? 32 : text.charCodeAt(at - 1)
+    if ((before == 32 || (before >= 9 && before <= 13)) && at + 1 < text.length && commandNameByte(text.charCodeAt(at + 1), true)) {
+      let end = at + 2
+      while (end < text.length && commandNameByte(text.charCodeAt(end), false)) {
+        end += 1
+      }
+      positions.push({ start: at, end })
+      at = text.indexOf("/", end)
+    } else {
+      at = text.indexOf("/", at + 1)
+    }
+  }
+  return positions
+}
+
+type MidInputSlashCommand = { token: string, startPos: int, partialCommand: string }
+
+type BestMatch = { suffix: string, fullCommand: string }
+
+function blankByte(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function findMidInputSlashCommand(input: string, cursorOffset: int): MidInputSlashCommand | null {
+  let start = cursorOffset
+  while (start > 0) {
+    const c = input.charCodeAt(start - 1)
+    if (!commandNameByte(c, false)) {
+      break
+    }
+    start -= 1
+  }
+  if (start < 2 || input.charCodeAt(start - 1) != 47 || !blankByte(input.charCodeAt(start - 2))) {
+    return null
+  }
+  const slashPos = start - 1
+  let end = cursorOffset
+  while (end < input.length && !blankByte(input.charCodeAt(end))) {
+    end += 1
+  }
+  const token = input.slice(slashPos, end)
+  if (cursorOffset > slashPos + token.length) {
+    return null
+  }
+  return { token, startPos: slashPos, partialCommand: input.slice(start, cursorOffset) }
+}
+
+function getBestCommandMatch(partialCommand: string, list: commands.Command[]): BestMatch | null {
+  if (partialCommand == "") {
+    return null
+  }
+  const lowerPartial = partialCommand.toLowerCase()
+  for (const suggestion of generateCommandSuggestions(`/${partialCommand}`, list, [])) {
+    const fullCommand = suggestion.name
+    if (fullCommand.toLowerCase().startsWith(lowerPartial) && fullCommand.length > partialCommand.length) {
+      return { suffix: fullCommand.slice(partialCommand.length), fullCommand }
+    }
+  }
+  return null
+}
+
+type ChannelTargetQuery = { kind: "seat" | "team", start: int, query: string }
+
+type ChannelTargetCandidate = { key: string, insert: string, description: string }
+
+const CHANNEL_TARGET = regex.compile("^\\/(whisper|team|swarmchat\\s+team)\\s+", "")
+const ANY_SPACE = regex.compile("\\s", "")
+const QUOTED_DONE = regex.compile("^\"[^\"]*\"\\s", "")
+const KEY_PARTS = regex.compile("[\\s:_.()-]+", "")
+
+function findChannelTargetQuery(input: string, cursorOffset: int): ChannelTargetQuery | null {
+  if (cursorOffset != input.length) {
+    return null
+  }
+  const head = regex.find(CHANNEL_TARGET, input, 0)
+  if (head == null) {
+    return null
+  }
+  const token = input.slice(head.end)
+  const quoted = token.startsWith("\"")
+  if (!quoted && regex.test(ANY_SPACE, token)) {
+    return null
+  }
+  if (quoted && regex.test(QUOTED_DONE, token)) {
+    return null
+  }
+  const bare = quoted ? (token.endsWith("\"") && token.length > 1 ? token.slice(1, token.length - 1) : token.slice(1)) : token
+  const query = bare.startsWith("@") ? bare.slice(1) : bare
+  return { kind: input.slice(head.groups[2], head.groups[3]) == "whisper" ? "seat" : "team", start: head.end, query }
+}
+
+function channelTargetCandidates(kind: "seat" | "team", seats: boardStore.Seat[]): ChannelTargetCandidate[] {
+  const crew = seats.filter(seat => seat.agent != "main" && seat.name.toLowerCase() != "owner")
+  if (kind == "seat") {
+    let names: Map<string, int> = new Map()
+    for (const seat of crew) {
+      names.set(seat.name.toLowerCase(), (names.get(seat.name.toLowerCase()) ?? 0) + 1)
+    }
+    return crew.map(seat => {
+      const duplicate = (names.get(seat.name.toLowerCase()) ?? 0) > 1
+      return { key: duplicate ? `${seat.name} (${seat.agent})` : seat.name, insert: duplicate ? seat.agent : regex.test(ANY_SPACE, seat.name) ? `"${seat.name}"` : seat.name, description: [seat.captain ? "captain" : "", seat.team].filter(part => part != "").join(itemGap.GAP) }
+    })
+  }
+  let order: string[] = []
+  let labels: Map<string, boardStore.Seat[]> = new Map()
+  for (const seat of crew) {
+    if (seat.team == "" || ["all", "general"].includes(seat.team.toLowerCase())) {
+      continue
+    }
+    if (!labels.has(seat.team)) {
+      order.push(seat.team)
+    }
+    let members = labels.get(seat.team) ?? []
+    members.push(seat)
+    labels.set(seat.team, members)
+  }
+  return order.map(team => {
+    const members = labels.get(team) ?? []
+    const captain = members.find(seat => seat.captain)
+    return { key: team, insert: team, description: captain != null ? `captain ${captain.name}` : `${members.length} crewmate${members.length == 1 ? "" : "s"}` }
+  })
+}
+
+function channelTier(key: string, lowered: string): int {
+  const name = key.toLowerCase()
+  if (lowered == "") {
+    return 2
+  }
+  if (name == lowered) {
+    return 0
+  }
+  if (name.startsWith(lowered)) {
+    return 2
+  }
+  return regex.split(KEY_PARTS, name).some(part => part != "" && part.startsWith(lowered)) ? 3 : 4
+}
+
+type RankedTarget = { candidate: ChannelTargetCandidate, tier: int }
+
+function rankChannelTargets(query: string, candidates: ChannelTargetCandidate[]): fileSuggestions.SuggestionItem[] {
+  const lowered = query.toLowerCase()
+  let kept: RankedTarget[] = []
+  for (const candidate of candidates) {
+    const tier = channelTier(candidate.key, lowered)
+    if (tier < 4 || lowered == "" || bitapScore(lowered, candidate.key.toLowerCase()) != null) {
+      kept.push({ candidate, tier })
+    }
+  }
+  const sorted = kept.sorted((a, b) => {
+    if (a.tier != b.tier) {
+      return a.tier - b.tier
+    }
+    const lengths = lowered == "" ? 0 : a.candidate.key.length - b.candidate.key.length
+    if (lengths != 0) {
+      return lengths
+    }
+    const al = a.candidate.key.toLowerCase()
+    const bl = b.candidate.key.toLowerCase()
+    if (al != bl) {
+      return al < bl ? -1 : 1
+    }
+    return a.candidate.key > b.candidate.key ? -1 : a.candidate.key < b.candidate.key ? 1 : 0
+  })
+  return sorted.map(ranked => ({ id: `channel-${ranked.candidate.insert}`, displayText: ranked.candidate.key, description: ranked.candidate.description }))
+}

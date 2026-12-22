@@ -1,0 +1,3 @@
+function updateReinstallCommand(invokedPath: string): string uses files {
+  return words.mercuryInstallUpdateCommand(invokedPath, files.system() == "windows" ? "win32" : files.system() == "macos" ? "darwin" : "linux")
+}

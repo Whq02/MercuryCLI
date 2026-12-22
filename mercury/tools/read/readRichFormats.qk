@@ -1,0 +1,521 @@
+const READER_DEADLINE_MS = 120000
+
+type RichRefusal = { message: string, modelMessage?: string }
+
+type ZipCentral = { offset: int, length: int, flags: int, crc32: int, externalAttrs: int }
+
+type ArchiveEntryMeta = { name: string, uncompressedSize: int, compressedSize: int, isDirectory: bool, method: int, localHeaderOffset: int, data: string | null, central: ZipCentral | null }
+
+type Special = { kind: "nested-archive" | "binary", ext: string }
+
+const PAX_PATH = regex.compile("(?:^|\\n)\\d+ path=([^\\n]+)\\n", "")
+
+function u16(b: string, at: int): int {
+  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
+}
+
+function u32(b: string, at: int): int {
+  return u16(b, at) | (u16(b, at + 2) << 16)
+}
+
+function findEocdOffset(buf: string): int {
+  const minOffset = math.max(0, buf.length - 65557)
+  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
+    if (buf.charCodeAt(i) == 0x50 && buf.charCodeAt(i + 1) == 0x4b && buf.charCodeAt(i + 2) == 0x05 && buf.charCodeAt(i + 3) == 0x06) {
+      return i
+    }
+  }
+  return -1
+}
+
+function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails RichRefusal {
+  const eocd = findEocdOffset(buf)
+  let entries: ArchiveEntryMeta[] = []
+  if (eocd != -1) {
+    const totalEntries = u16(buf, eocd + 10)
+    const cdSize = u32(buf, eocd + 12)
+    const cdOffset = u32(buf, eocd + 16)
+    const corrupt = readResultText.zipCorrupt(filePath)
+    const end = cdOffset + cdSize
+    if (end > eocd || eocd + 22 + u16(buf, eocd + 20) > buf.length || u16(buf, eocd + 8) != totalEntries) {
+      fail RichRefusal { message: corrupt }
+    }
+    let pos = cdOffset
+    for (let i = 0; i < totalEntries; i += 1) {
+      if (pos + 46 > end || u32(buf, pos) != 0x02014b50) {
+        fail RichRefusal { message: corrupt }
+      }
+      const method = u16(buf, pos + 10)
+      const compressedSize = u32(buf, pos + 20)
+      const uncompressedSize = u32(buf, pos + 24)
+      const nameLen = u16(buf, pos + 28)
+      const extraLen = u16(buf, pos + 30)
+      const commentLen = u16(buf, pos + 32)
+      const localHeaderOffset = u32(buf, pos + 42)
+      const name = utf8.repair(buf.slice(pos + 46, pos + 46 + nameLen))
+      const length = 46 + nameLen + extraLen + commentLen
+      if (pos + length > end || localHeaderOffset + 30 > cdOffset) {
+        fail RichRefusal { message: corrupt }
+      }
+      entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset, data: null, central: { offset: pos, length, flags: u16(buf, pos + 8), crc32: u32(buf, pos + 16), externalAttrs: u32(buf, pos + 38) } })
+      pos += length
+    }
+    if (pos != end) {
+      fail RichRefusal { message: corrupt }
+    }
+    return entries
+  }
+  let pos = 0
+  while (pos + 30 <= buf.length && u32(buf, pos) == 0x04034b50) {
+    const method = u16(buf, pos + 8)
+    const compressedSize = u32(buf, pos + 18)
+    const uncompressedSize = u32(buf, pos + 22)
+    const nameLen = u16(buf, pos + 26)
+    const extraLen = u16(buf, pos + 28)
+    const name = utf8.repair(buf.slice(pos + 30, pos + 30 + nameLen))
+    entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset: pos, data: null, central: null })
+    pos += 30 + nameLen + extraLen + compressedSize
+  }
+  if (entries.length == 0) {
+    fail RichRefusal { message: readResultText.zipMissingDirectory(filePath), modelMessage: readResultText.zipMissingDirectory(filePath, true) }
+  }
+  return entries
+}
+
+function entryTooLarge(name: string, size: int, model?: bool): string {
+  return readResultText.archiveEntryTooLarge(name, textFormat.formatFileSize(size), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), model)
+}
+
+function extractZipEntryBuffer(buf: string, entry: ArchiveEntryMeta): string fails RichRefusal {
+  if (entry.uncompressedSize > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+    fail RichRefusal { message: readResultText.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)), modelMessage: readResultText.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), true) }
+  }
+  const pos = entry.localHeaderOffset
+  if (pos + 30 > buf.length || u32(buf, pos) != 0x04034b50) {
+    fail RichRefusal { message: readResultText.zipBadLocalHeader(entry.name), modelMessage: readResultText.zipBadLocalHeader(entry.name, true) }
+  }
+  const dataStart = pos + 30 + u16(buf, pos + 26) + u16(buf, pos + 28)
+  const dataEnd = dataStart + entry.compressedSize
+  if (dataEnd > buf.length) {
+    fail RichRefusal { message: readResultText.zipTruncatedEntry(entry.name), modelMessage: readResultText.zipTruncatedEntry(entry.name, true) }
+  }
+  const raw = buf.slice(dataStart, dataEnd)
+  if (entry.method == 0) {
+    if (raw.length > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+      fail RichRefusal { message: entryTooLarge(entry.name, raw.length), modelMessage: entryTooLarge(entry.name, raw.length, true) }
+    }
+    if (raw.length != entry.uncompressedSize) {
+      fail RichRefusal { message: readResultText.zipSizeMismatch(entry.name), modelMessage: readResultText.zipSizeMismatch(entry.name, true) }
+    }
+    return raw
+  }
+  if (entry.method == 8) {
+    const data = zlib.inflateRawWithin(raw, sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) catch {
+      fail RichRefusal { message: readResultText.zipBadDeflate(entry.name), modelMessage: readResultText.zipBadDeflate(entry.name, true) }
+    }
+    if (data == null) {
+      fail RichRefusal { message: readResultText.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)), modelMessage: readResultText.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), true) }
+    }
+    if (data.length != entry.uncompressedSize) {
+      fail RichRefusal { message: readResultText.zipSizeMismatch(entry.name), modelMessage: readResultText.zipSizeMismatch(entry.name, true) }
+    }
+    return data
+  }
+  fail RichRefusal { message: readResultText.zipMethodUnsupported(entry.method, entry.name), modelMessage: readResultText.zipMethodUnsupported(entry.method, entry.name, true) }
+}
+
+function cString(buf: string, offset: int, length: int): string {
+  const sub = buf.slice(offset, math.min(offset + length, buf.length))
+  const nul = sub.indexOf("\u{0}")
+  return utf8.repair(nul == -1 ? sub : sub.slice(0, nul))
+}
+
+function octalText(buf: string, offset: int, length: int): string {
+  const raw = buf.slice(offset, offset + length)
+  const nul = raw.indexOf("\u{0}")
+  return (nul == -1 ? raw : raw.slice(0, nul)).trim()
+}
+
+function parseOctal(buf: string, offset: int, length: int): int {
+  const raw = octalText(buf, offset, length)
+  if (raw == "") {
+    return 0
+  }
+  let n = 0
+  for (let i = 0; i < raw.length; i += 1) {
+    const c = raw.charCodeAt(i)
+    if (c < 48 || c > 55) {
+      return i == 0 ? 0 : n
+    }
+    n = n * 8 + (c - 48)
+  }
+  return n
+}
+
+function verifyTarHeaderChecksum(header: string): bool {
+  const raw = octalText(header, 148, 8)
+  if (raw == "") {
+    return false
+  }
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw.charCodeAt(i) < 48 || raw.charCodeAt(i) > 55) {
+      return false
+    }
+  }
+  const expected = parseOctal(header, 148, 8)
+  let unsignedSum = 0
+  let signedSum = 0
+  for (let i = 0; i < 512; i += 1) {
+    const b = i >= 148 && i < 156 ? 32 : header.charCodeAt(i)
+    unsignedSum += b
+    signedSum += b > 127 ? b - 256 : b
+  }
+  return expected == unsignedSum || expected == signedSum
+}
+
+function trimSlashes(name: string): string {
+  let i = 0
+  while (i < name.length && name.charCodeAt(i) == 47) {
+    i += 1
+  }
+  return name.slice(i)
+}
+
+type TarStream = {
+  path: string, wanted: string, normalized: string, entries: ArchiveEntryMeta[], selected: int,
+  offset: int, header: string, longName: string | null, meta: int, keep: int, skip: int,
+  pieces: string[], done: bool, error: RichRefusal | null
+}
+
+function tarHeader(mut stream: TarStream, header: string) {
+  let allZero = true
+  for (let i = 0; i < 512; i += 1) {
+    if (header.charCodeAt(i) != 0) {
+      allZero = false
+      break
+    }
+  }
+  if (allZero) {
+    stream.done = true
+    return
+  }
+  const pos = stream.offset
+  if (!verifyTarHeaderChecksum(header)) {
+    stream.error = { message: readResultText.tarBadChecksum(pos, stream.path), modelMessage: readResultText.tarBadChecksum(pos, stream.path, true) }
+    return
+  }
+  const size = parseOctal(header, 124, 12)
+  const flag = header.charCodeAt(156)
+  const dataStart = pos + 512
+  const padded = (size + 511) / 512 * 512
+  stream.offset = dataStart + padded
+  stream.skip = padded
+  if (flag == 0x67) return
+  if (flag == 0x4c || flag == 0x78) {
+    stream.meta = flag
+    stream.keep = math.min(size, 65536)
+    stream.skip -= stream.keep
+    if (size == 0 && flag == 0x4c) stream.longName = ""
+    return
+  }
+  const name = cString(header, 0, 100)
+  const prefix = cString(header, 257, 6).startsWith("ustar") ? cString(header, 345, 155) : ""
+  const fullName = stream.longName ?? (prefix != "" ? `${prefix}/${name}` : name)
+  stream.longName = null
+  stream.meta = 0
+  const isDir = flag == 0x35 || fullName.endsWith("/")
+  const exact = fullName == stream.wanted
+  if (!isDir && stream.wanted != "" && (exact || trimSlashes(fullName) == stream.normalized)) {
+    if (size > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+      stream.error = { message: entryTooLarge(fullName, size), modelMessage: entryTooLarge(fullName, size, true) }
+      return
+    }
+    const prior = stream.selected
+    if (prior < 0 || exact && stream.entries[prior].name != stream.wanted) {
+      if (prior >= 0) stream.entries[prior].data = null
+      stream.selected = stream.entries.length
+      stream.keep = size
+      stream.skip -= size
+    }
+  }
+  stream.entries.push({ name: fullName, uncompressedSize: size, compressedSize: size, isDirectory: isDir, method: 0, localHeaderOffset: dataStart, data: null, central: null })
+}
+
+function tarPayload(mut stream: TarStream) {
+  const bytes = stream.pieces.join("")
+  stream.pieces = []
+  if (stream.meta == 0x4c) {
+    stream.longName = cString(bytes, 0, bytes.length)
+  } else if (stream.meta == 0x78) {
+    const pax = utf8.repair(bytes)
+    const m = regex.find(PAX_PATH, pax, 0)
+    if (m != null) stream.longName = regex.group(m, pax, 1)
+  } else {
+    stream.entries[stream.selected].data = bytes
+  }
+}
+
+function tarChunk(mut stream: TarStream, bytes: string) {
+  let at = 0
+  while (at < bytes.length && !stream.done && stream.error == null) {
+    if (stream.keep > 0) {
+      const n = math.min(stream.keep, bytes.length - at)
+      stream.pieces.push(bytes.slice(at, at + n))
+      at += n
+      stream.keep -= n
+      if (stream.keep == 0) tarPayload(stream)
+    } else if (stream.skip > 0) {
+      const n = math.min(stream.skip, bytes.length - at)
+      at += n
+      stream.skip -= n
+    } else {
+      const n = math.min(512 - stream.header.length, bytes.length - at)
+      stream.header += bytes.slice(at, at + n)
+      at += n
+      if (stream.header.length == 512) {
+        const header = stream.header
+        stream.header = ""
+        tarHeader(stream, header)
+      }
+    }
+  }
+}
+
+function readTarEntries(bytes: string, filePath: string, wanted: string, compressed: bool): ArchiveEntryMeta[] fails RichRefusal {
+  let stream: TarStream = { path: filePath, wanted, normalized: trimSlashes(wanted), entries: [], selected: -1, offset: 0, header: "", longName: null, meta: 0, keep: 0, skip: 0, pieces: [], done: false, error: null }
+  if (compressed) {
+    zlib.gunzipTo(bytes, (chunk: string) => { tarChunk(stream, chunk) }) catch {
+      fail RichRefusal { message: prompts.NOT_GZIP }
+    }
+  } else {
+    tarChunk(stream, bytes)
+  }
+  const problem = stream.error
+  if (problem != null) fail problem
+  if (stream.header != "") {
+    fail RichRefusal { message: readResultText.tarTruncatedHeader(stream.offset, filePath), modelMessage: readResultText.tarTruncatedHeader(stream.offset, filePath, true) }
+  }
+  if (stream.keep > 0 && stream.meta == 0) {
+    const name = stream.entries[stream.selected].name
+    fail RichRefusal { message: readResultText.tarTruncatedEntry(name, filePath), modelMessage: readResultText.tarTruncatedEntry(name, filePath, true) }
+  }
+  return stream.entries
+}
+
+function isNestedArchiveOrBinaryEntry(entryName: string): Special | null {
+  const lower = entryName.toLowerCase()
+  if (lower.endsWith(".tar.gz")) {
+    return { kind: "nested-archive", ext: "tar.gz" }
+  }
+  const dot = lower.lastIndexOf(".")
+  if (dot == -1) {
+    return null
+  }
+  const ext = lower.slice(dot + 1)
+  if (["zip", "tar", "tgz"].includes(ext)) {
+    return { kind: "nested-archive", ext }
+  }
+  if (binaryExtensions.hasBinaryExtension(entryName)) {
+    return { kind: "binary", ext }
+  }
+  return null
+}
+
+function hasNonTextBytes(buf: string): bool {
+  const checkLen = math.min(buf.length, 4096)
+  for (let i = 0; i < checkLen; i += 1) {
+    if (buf.charCodeAt(i) == 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function renderArchiveTarget(containerPath: string, ext: string, subtarget: string): richFormatLane.RichRender uses files fails RichRefusal {
+  try {
+    sqliteTargetPreview.statBoundedContainer(containerPath, sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES)
+  } catch (e: sqliteTargetPreview.ContainerRefusal) {
+    fail RichRefusal { message: e.message }
+  }
+  const isTgz = ext == "tar.gz" || ext == "tgz"
+  const isTar = ext == "tar" || isTgz
+  const raw = files.read(containerPath) catch {
+    fail RichRefusal { message: readResultText.notRegularFileAt(containerPath), modelMessage: readResultText.notRegularFileAt(containerPath, true) }
+  }
+  let zipBuf = ""
+  let entries: ArchiveEntryMeta[] = []
+  if (isTar) {
+    entries = readTarEntries(raw, containerPath, subtarget, isTgz)
+  } else {
+    zipBuf = raw
+    entries = readZipEntries(zipBuf, containerPath)
+  }
+  if (subtarget != "") {
+    const normalizedWanted = trimSlashes(subtarget)
+    let found = -1
+    for (let i = 0; i < entries.length && found == -1; i += 1) {
+      if (entries[i].name == subtarget) {
+        found = i
+      }
+    }
+    for (let i = 0; i < entries.length && found == -1; i += 1) {
+      if (trimSlashes(entries[i].name) == normalizedWanted) {
+        found = i
+      }
+    }
+    if (found == -1) {
+      let names: string[] = []
+      for (const e of entries.slice(0, 20)) {
+        names.push(e.name)
+      }
+      fail RichRefusal { message: readResultText.archiveEntryNotFound(subtarget, containerPath, entries.length, names.join(", ")), modelMessage: readResultText.archiveEntryNotFound(subtarget, containerPath, entries.length, names.join(", "), true) }
+    }
+    const entry = entries[found]
+    if (entry.isDirectory) {
+      const under = normalizedWanted.endsWith("/") ? normalizedWanted : `${normalizedWanted}/`
+      let children: string[] = []
+      for (let i = 0; i < entries.length; i += 1) {
+        if (i != found && trimSlashes(entries[i].name).startsWith(under)) {
+          children.push(`${entries[i].name}\t(${entries[i].uncompressedSize} B)`)
+        }
+      }
+      return { text: [readResultText.archiveDirectoryHead(ext, entry.name, children.length)].concat(children).join("\n"), ownBytes: false, identity: null }
+    }
+    const special = isNestedArchiveOrBinaryEntry(entry.name)
+    if (special != null) {
+      return { text: readResultText.archiveSpecialEntry(ext, entry.name, special.kind == "nested-archive" ? readResultText.nestedArchiveWords(special.ext) : readResultText.binaryFileWords(special.ext), entry.uncompressedSize), ownBytes: false, identity: null }
+    }
+    const data = isTar ? entry.data ?? "" : extractZipEntryBuffer(zipBuf, entry)
+    if (hasNonTextBytes(data)) {
+      return { text: readResultText.archiveBinaryEntry(ext, entry.name, data.length), ownBytes: false, identity: null }
+    }
+    return { text: utf8.repair(data), ownBytes: true, identity: null }
+  }
+  let lines = [readResultText.archiveListingHead(ext, entries.length, containerPath)]
+  for (const e of entries) {
+    lines.push(e.isDirectory ? `${e.name}\t(dir)` : `${e.name}\t(${e.uncompressedSize} B)`)
+  }
+  return { text: lines.join("\n"), ownBytes: false, identity: null }
+}
+
+function numericCompare(a: string, b: string): int {
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    const ca = a.charCodeAt(i)
+    const cb = b.charCodeAt(j)
+    const da = ca >= 48 && ca <= 57
+    const db = cb >= 48 && cb <= 57
+    if (da && db) {
+      let ei = i
+      while (ei < a.length && a.charCodeAt(ei) >= 48 && a.charCodeAt(ei) <= 57) {
+        ei += 1
+      }
+      let ej = j
+      while (ej < b.length && b.charCodeAt(ej) >= 48 && b.charCodeAt(ej) <= 57) {
+        ej += 1
+      }
+      const na = int(a.slice(i, ei)) ?? 0
+      const nb = int(b.slice(j, ej)) ?? 0
+      if (na != nb) {
+        return na - nb
+      }
+      i = ei
+      j = ej
+      continue
+    }
+    if (ca != cb) {
+      return ca - cb
+    }
+    i += 1
+    j += 1
+  }
+  return (a.length - i) - (b.length - j)
+}
+
+const OFFICE = carried("mercury/tools/read/richZip.mjs") + "\n" + carried("mercury/tools/read/workbookText.mjs") + "\n" + carried("mercury/tools/read/officeText.mjs")
+const SQLITE = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/read/sqliteRead.mjs")
+
+type SheetRange = { offset: int, limit: int }
+type SheetWindow = { count: int, content: string }
+type Workbook = { totalLines: int, windows: SheetWindow[] }
+type OfficeReply = { text: string, error?: string, book?: Workbook }
+
+function workbookRequest(mut reader: rpcChild.Channel, path: string, buf: string, ranges: SheetRange[], maxBytes: int, seat?: string): OfficeReply uses files, shell, clock, random, network fails RichRefusal {
+  const root = toolResultStorage.getToolResultsDir() ?? documentHost.home() catch (e: documentHost.Failed) {
+    fail RichRefusal { message: e.message }
+  }
+  const workspace = paths.join(filesPath.style(), root, `sheet-${oauthLifecycle.uuid(random.bytes(16))}`)
+  folders.make(workspace)
+  try {
+    const request = json.stringify({ file: path, ext: "xlsx", bytes: buf.length, job: { workspace, ranges, maxBytes } })
+    return renderOffice(reader, request, buf, seat)
+  } finally {
+    folders.remove(workspace) catch {}
+  }
+}
+
+function readWorkbook(path: string, ranges: SheetRange[], maxBytes: int, seat: string): Workbook uses files, shell, clock, random, network fails RichRefusal {
+  let reader = rpcChild.closed("line")
+  try {
+    const answer = workbookRequest(reader, path, "", ranges, maxBytes, seat)
+    if (answer.book != null && answer.book.windows.length == ranges.length) return answer.book
+    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+  } finally {
+    rpcChild.close(reader)
+  }
+}
+
+function renderDocumentBytes(mut reader: rpcChild.Channel, buf: string, ext: string, filePath: string, seat?: string): string uses files, shell, network, clock, random fails RichRefusal {
+  if (ext == "xlsx") return workbookRequest(reader, filePath, buf, [], sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES, seat).text
+  const request = json.stringify({ file: filePath, ext, bytes: buf.length })
+  return renderOffice(reader, request, buf, seat).text
+}
+
+function renderOffice(mut reader: rpcChild.Channel, request: string, buf: string, seat?: string): OfficeReply uses files, shell, network, clock fails RichRefusal {
+  if (reader.ended) {
+    rpcChild.close(reader)
+    reader = rpcChild.closed("line")
+    reader.child = documentHost.open(OFFICE, null) catch (e: documentHost.Failed) {
+      fail RichRefusal { message: e.message }
+    }
+    reader.ended = false
+  }
+  try {
+    shell.write(reader.child, `${request}\n${buf}`)
+    const deadline = clock.awake() + READER_DEADLINE_MS
+    while (!reader.ended) {
+      if (seat != null && crew.halted(seat)) {
+        rpcChild.close(reader)
+        fail RichRefusal { message: grepResultWords.SEARCH_INTERRUPTED.today, modelMessage: grepResultWords.SEARCH_INTERRUPTED.text }
+      }
+      const response = rpcChild.pump(reader, 100, deadline) catch (e: rpcChild.Overdue) {
+        rpcChild.close(reader)
+        fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+      }
+      if (response.frames.length > 0) {
+        const reply = json.parse<OfficeReply>(response.frames[0])
+        if (reply.error != null) fail RichRefusal { message: reply.error }
+        return reply
+      }
+    }
+  } catch (e: shell.Closed | JsonError) {
+    rpcChild.close(reader)
+  }
+  if (reader.errors != "") fail RichRefusal { message: reader.errors.trim() }
+  fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+}
+
+type SqliteRead = { text: string, ownBytes: bool, sqliteRowIdentity?: string }
+
+function renderSqliteTarget(dbPath: string, subtarget: string, sourcePath?: string): richFormatLane.RichRender uses files, shell, network, clock fails RichRefusal {
+  try {
+    const request = json.stringify({ path: dbPath, target: subtarget, source: sourcePath ?? dbPath })
+    const answer = json.parse<SqliteRead>(documentHost.run(SQLITE, request, 0))
+    return { text: answer.text, ownBytes: answer.ownBytes, identity: answer.sqliteRowIdentity }
+  } catch (e: JsonError) {
+    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+  } catch (e: documentHost.Failed) {
+    fail RichRefusal { message: e.message }
+  }
+}

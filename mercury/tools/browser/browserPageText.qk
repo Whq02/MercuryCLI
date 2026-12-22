@@ -1,0 +1,134 @@
+function moreTabs(left: int, next: int): resultText.Pair {
+  return resultText.format(browserPageResultWords.MORE_TABS, [["left", `${left}`], ["next", `${next}`]])
+}
+
+function approvedOrigins(grants: string[]): resultText.Pair {
+  return resultText.format(browserPageResultWords.APPROVED_ORIGINS, [["grants", grants.join(" · ")]])
+}
+
+function extractWhole(header: string, length: int, body: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.EXTRACT_WHOLE, [["header", header], ["length", `${length}`], ["body", body]])
+}
+
+function pinMissing(pin: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.PIN_MISSING, [["pin", pin]])
+}
+
+function atCapacity(live: int, cap: int, lanes: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.AT_CAPACITY, [["live", `${live}`], ["cap", `${cap}`], ["lanes", lanes]])
+}
+
+function reloadForViewport(message: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.RELOAD_FOR_VIEWPORT, [["message", message]])
+}
+
+function grantFailedLine(origin: string, message: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.GRANT_FAILED_LINE, [["origin", origin], ["message", message]])
+}
+
+function notPutBack(aspect: string, message: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.NOT_PUT_BACK, [["aspect", aspect], ["message", message]])
+}
+
+function rememberedCredentials(origin: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.REMEMBERED_CREDENTIALS, [["origin", origin]])
+}
+
+function secretNotRegistered(ref: string, variable: string, file: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.SECRET_NOT_REGISTERED, [["ref", ref], ["variable", variable], ["file", file]])
+}
+
+function secretsUnreadable(file: string, detail: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.SECRETS_UNREADABLE, [["file", file], ["detail", detail]])
+}
+
+function secretsNotJson(file: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.SECRETS_NOT_JSON, [["file", file]])
+}
+
+function secretUnreadableStore(ref: string, detail: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.SECRET_UNREADABLE_STORE, [["ref", ref], ["detail", detail]])
+}
+
+function secretStoreNotJson(ref: string, detail: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.SECRET_STORE_NOT_JSON, [["ref", ref], ["detail", detail]])
+}
+
+function resolution(source: string, label: string, version: string, executable: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.RESOLUTION, [["source", source], ["label", label], ["version", version == "" ? "" : ` (${version})`], ["executable", executable]])
+}
+
+function attachedLine(endpoint: string, product: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.ATTACHED_LINE, [["endpoint", endpoint], ["product", product == "" ? "" : ` (${product})`]])
+}
+
+function layerNote(element: string, words: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.LAYER_NOTE, [["element", element], ["words", words == "" ? "" : ` ${words}`]])
+}
+
+function geolocationLine(latitude: string, longitude: string, accuracy: string, grants: string[]): resultText.Pair {
+  return resultText.format(browserPageResultWords.GEOLOCATION_LINE, [["latitude", latitude], ["longitude", longitude], ["accuracy", accuracy == "" ? "" : ` (±${accuracy} m)`], ["grants", grants.length > 0 ? grants.join(", ") : "no web origin yet"]])
+}
+
+function credentialsLine(username: string, origin: string, secret: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.CREDENTIALS_LINE, [["username", username], ["origin", origin], ["secret", secret == "" ? "password withheld" : `secret ${secret}`]])
+}
+
+function notApplied(aspect: string, fields: string[], message: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.NOT_APPLIED, [["aspect", aspect], ["fields", fields.length == 0 ? "unchanged fields" : fields.join(", ")], ["message", message]])
+}
+
+function noDevice(name: string, tables: string, near: string[], count: int): resultText.Pair {
+  return resultText.format(browserPageResultWords.NO_DEVICE, [["name", name], ["tables", tables], ["near", near.length > 0 ? ` (near: ${near.join(", ")})` : ""], ["count", `${count}`]])
+}
+
+function installed(found: string[], notDriven: resultText.Pair): resultText.Pair {
+  if (found.length == 0) return browserPageResultWords.NONE_INSTALLED
+  return webResultText.compose(browserPageResultWords.INSTALLED, [["found", webResultText.raw(found.join(" · "))], ["rule", notDriven]])
+}
+
+function managedCache(entries: string[], first: string): resultText.Pair {
+  if (entries.length == 0) return browserPageResultWords.NO_CACHE
+  return resultText.format(browserPageResultWords.CACHE, [["entries", entries.join(" · ")], ["first", first]])
+}
+
+function otherSessions(lanes: string[], cap: int | null): resultText.Pair {
+  const limit = cap == null ? webResultText.raw("") : resultText.format(browserPageResultWords.CAP, [["n", `${cap}`]])
+  return webResultText.compose(browserPageResultWords.OTHER, [["count", webResultText.raw(`${lanes.length}`)], ["lanes", webResultText.raw(lanes.join(", "))], ["cap", limit]])
+}
+
+function extractWindow(header: string, start: int, end: int, length: int, cap: int, window: string): resultText.Pair {
+  const more = end < length ? resultText.format(browserPageResultWords.CONTINUE, [["cap", `${cap}`], ["end", `${end}`]]) : webResultText.raw("")
+  return webResultText.compose(browserPageResultWords.WINDOW, [["header", webResultText.raw(header)], ["start", webResultText.raw(`${start}`)], ["end", webResultText.raw(`${end}`)], ["length", webResultText.raw(`${length}`)], ["more", more], ["window", webResultText.raw(window)]])
+}
+
+function detailStatus(status: int): resultText.Pair {
+  return resultText.format(browserPageResultWords.NO_BODY, [["status", status >= 400 ? `HTTP ${status}` : "an HTTP error status"]])
+}
+
+function failedNavigation(op: string, failure: string, wanted: string, url: string, detail: resultText.Pair): resultText.Pair {
+  const cause = failure == "" ? resultText.format(browserPageResultWords.NOT_LOADED, [["wanted", wanted]]) : webResultText.raw(failure)
+  return webResultText.compose(browserPageResultWords.FAILED_NAVIGATION, [["op", webResultText.raw(op)], ["failure", cause], ["url", webResultText.raw(url)], ["detail", detail]])
+}
+
+function challengesChanged(cleared: bool, origin: string): resultText.Pair {
+  return resultText.format(cleared ? browserPageResultWords.CHALLENGES_OFF : browserPageResultWords.CHALLENGES_NEW, [["origin", origin]])
+}
+
+function secretsExposed(file: string, mode: int): resultText.Pair {
+  let octal = ""
+  let rest = mode
+  while (rest > 0) {
+    octal = `${rest % 8}${octal}`
+    rest = rest / 8
+  }
+  return resultText.format(browserPageResultWords.SECRETS_EXPOSED, [["file", file], ["mode", octal == "" ? "0" : octal]])
+}
+
+function unavailable(note: resultText.Pair, remedies: resultText.Pair[]): resultText.Pair {
+  let lines = [webResultText.compose(browserPageResultWords.UNAVAILABLE, [["reason", note]])]
+  for (const remedy of remedies) {
+    lines.push(webResultText.compose(browserPageResultWords.REMEDY, [["step", remedy]]))
+  }
+  return webResultText.join(lines, "\n")
+}

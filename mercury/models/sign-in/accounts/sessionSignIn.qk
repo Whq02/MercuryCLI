@@ -1,0 +1,35 @@
+const NOT_SIGNED_IN_WORDS = "not signed in"
+const SIGN_IN_COMMAND = "/logins"
+const KEY_REFUSED_LINE = "Mercury is not using ANTHROPIC_API_KEY: you answered No. To use it: /config, Use custom API key."
+
+function sessionSignInGate(mainModel: string): wallet.NotLoggedInGate uses files, shell, secrets {
+  let family = sessionAccount.sessionAccountFamily(mainModel)
+  if (family == null) {
+    family = routeLaw.declaredRouteOf(mainModel)
+  }
+  const unchosen = family == null && chooseAModel.isChooseAModel(mainModel)
+  let gate: wallet.NotLoggedInGate = { state: "ok" }
+  if (!unchosen) {
+    gate = wallet.notLoggedInGateDecision(wallet.walletEntries(), family)
+  } else if (!providerUsage.anyProviderSignedIn()) {
+    gate = { state: "not-logged-in" }
+  }
+  if (gate.state == "ok" || (!unchosen && family != "anthropic")) {
+    return gate
+  }
+  return { ...gate, keyRefused: credentialsAuth.environmentApiKeyRefused() && !macOsKeychainStorage.keychainRefused() }
+}
+
+function keyRefusedLine(gate: wallet.NotLoggedInGate): string | null {
+  return gate.state != "ok" && gate.keyRefused == true ? KEY_REFUSED_LINE : null
+}
+
+function signedOutStatusWords(gate: wallet.NotLoggedInGate): string | null {
+  if (gate.state == "not-logged-in") {
+    return `${NOT_SIGNED_IN_WORDS}${itemGap.GAP}${SIGN_IN_COMMAND}`
+  }
+  if (gate.state == "provider-missing") {
+    return `no ${gate.missingProvider} account${itemGap.GAP}${SIGN_IN_COMMAND}`
+  }
+  return null
+}

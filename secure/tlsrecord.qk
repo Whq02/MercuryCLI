@@ -1,0 +1,314 @@
+type Keys = { suite: int, secret: int[], key: int[], iv: int[], seq: int, swift: bool }
+
+type Content = { kind: int, data: int[] }
+
+const LIMIT = 16384
+const TAG = 16
+const KEY = 32
+const GCM = 0x1302
+
+function hashBits(suite: int): int {
+  if (suite == 0x1302) {
+    return 384
+  }
+  return suite == 0x1303 ? 256 : 0
+}
+
+function inactive(): Keys {
+  return { suite: 0, secret: [], key: [], iv: [], seq: 0, swift: false }
+}
+
+function active(k: Keys): bool {
+  if (legacy(k)) {
+    return k.key.length == tlshello.keySize12(k.suite) && k.iv.length == (tlshello.chacha12(k.suite) ? 12 : 4)
+  }
+  return hashBits(k.suite) != 0 && k.key.length == KEY && k.iv.length == 12
+}
+
+function keys(suite: int, secret: int[]): Keys | null {
+  const material = tlsschedule.traffic(hashBits(suite), secret, KEY)
+  if (material == null) {
+    return null
+  }
+  const k: Keys = { suite, secret, key: material.key, iv: material.iv, seq: 0, swift: suite == GCM && aesgcm.hardware() }
+  return active(k) ? k : null
+}
+
+function update(current: Keys): Keys | null {
+  return keys(current.suite, tlsschedule.update(hashBits(current.suite), current.secret))
+}
+
+function nonce(k: Keys): int[] {
+  let iv = k.iv
+  for (let i = 0; i < 8; i += 1) {
+    iv[11 - i] = iv[11 - i] ^ ((k.seq >> (8 * i)) & 255)
+  }
+  return iv
+}
+
+function octets(data: int[]): bool {
+  let bits = 0
+  for (const b of data) {
+    bits = bits | b
+  }
+  return bits >> 8 == 0
+}
+
+function equal(a: int, b: int): int {
+  const diff = a ^ b
+  return 1 ^ (((diff | (0 - diff)) >> 63) & 1)
+}
+
+function misfit(kind: int, n: int): int {
+  const fits = (equal(kind, 21) & equal(n, 2)) | (equal(kind, 22) & (1 ^ equal(n, 0))) | equal(kind, 23)
+  if (fits == 1) {
+    return -1
+  }
+  return kind == 21 && n != 0 ? 50 : 10
+}
+
+function refusal(header: int[]): int {
+  if (header.length < 5 || (header[0] | header[1] | header[2] | header[3] | header[4]) >> 8 != 0) {
+    return 50
+  }
+  const kind = header[0]
+  const n = (header[3] << 8) | header[4]
+  if (kind == 23) {
+    if (n > LIMIT + 1 + TAG) {
+      return 22
+    }
+    if (header[1] != 3 || header[2] != 3) {
+      return 50
+    }
+    return n > TAG ? -1 : 20
+  }
+  if (kind < 20 || kind > 22) {
+    return 10
+  }
+  if (n > LIMIT) {
+    return 22
+  }
+  if (kind == 20) {
+    return n == 1 ? -1 : 10
+  }
+  return misfit(kind, n)
+}
+
+function size(header: int[]): int {
+  if (header.length >= 5 && header[0] >= 21 && header[0] <= 23 && header[1] == 3 && header[2] == 3 && (header[3] | header[4]) >> 8 == 0) {
+    const n = (header[3] << 8) | header[4]
+    if (n >= TAG && n <= LIMIT + 8 + TAG) {
+      return 5 + n
+    }
+  }
+  if (refusal(header) >= 0) {
+    return -1
+  }
+  return 5 + ((header[3] << 8) | header[4])
+}
+
+function check(k: Keys, wire: int[], mut fault: int): Content | null {
+  if (legacy(k)) {
+    return check12(k, wire, fault)
+  }
+  fault = refusal(wire)
+  if (fault < 0 && wire.length != 5 + ((wire[3] << 8) | wire[4])) {
+    fault = 50
+  }
+  if (fault < 0 && !active(k)) {
+    fault = bare(wire)
+    return fault >= 0 ? null : { kind: wire[0], data: wire.slice(5, wire.length) }
+  }
+  if (fault < 0 && wire[0] != 23) {
+    fault = 10
+  }
+  if (fault < 0 && k.seq == -1) {
+    fault = 80
+  }
+  if (fault >= 0) {
+    return null
+  }
+  const aad = wire.slice(0, 5)
+  const inner = k.swift ? swiftly(k, nonce(k), aad, wire, 5) : k.suite == 0x1303 ? chachapoly.open(k.key, nonce(k), aad, wire.slice(5)) : aesgcm.open(k.key, nonce(k), aad, wire.slice(5))
+  if (inner == null) {
+    fault = 20
+    return null
+  }
+  let kind = 0
+  let end = 0
+  for (let i = 0; i < inner.length; i += 1) {
+    const b = inner[i]
+    const mask = 0 - ((b + 255) >> 8)
+    kind = kind ^ ((kind ^ b) & mask)
+    end = end ^ ((end ^ i) & mask)
+  }
+  fault = misfit(kind, end)
+  return fault >= 0 ? null : { kind, data: inner.slice(0, end) }
+}
+
+function swiftly(k: Keys, nonce: int[], aad: int[], wire: int[], from: int): int[] | null {
+  const plain = aesgcm.opened(k.key, nonce, String.fromCharCode(...aad), String.fromCharCode(...wire), from, wire.length - from)
+  return plain == null ? null : plain.bytes()
+}
+
+function span(wire: string, at: int): int {
+  if (wire.length - at < 5) {
+    return 0
+  }
+  const n = (wire.charCodeAt(at + 3) << 8) | wire.charCodeAt(at + 4)
+  if (wire.charCodeAt(at) != 23 || wire.charCodeAt(at + 1) != 3 || wire.charCodeAt(at + 2) != 3 || n <= TAG || n > LIMIT + 1 + TAG) {
+    return -1
+  }
+  return wire.length - at < 5 + n ? 0 : 5 + n
+}
+
+function text(k: Keys, wire: string, at: int, size: int): string | null {
+  const plain = !k.swift || k.suite != GCM || k.seq == -1 ? null : aesgcm.opened(k.key, nonce(k), wire.slice(at, at + 5), wire, at + 5, size - 5)
+  if (plain == null) {
+    return null
+  }
+  let end = plain.length - 1
+  while (end >= 0 && plain.charCodeAt(end) == 0) {
+    end -= 1
+  }
+  return end < 0 || plain.charCodeAt(end) != 23 ? null : plain.slice(0, end)
+}
+
+function bare(wire: int[]): int {
+  if (wire[0] == 23) {
+    return 10
+  }
+  if (!octets(wire)) {
+    return 50
+  }
+  return wire[0] == 20 && wire[5] != 1 ? 10 : -1
+}
+
+function frame(kind: int, minor: int, data: int[]): int[] | null {
+  const wire = [kind, 3, minor, data.length >> 8, data.length & 255, ...data]
+  return refusal(wire) < 0 && bare(wire) < 0 ? wire : null
+}
+
+function plain(kind: int, data: int[]): int[] | null {
+  return frame(kind, 3, data)
+}
+
+function hello(data: int[]): int[] | null {
+  if (data.length < 4 || data[0] != 1 || ((data[1] << 16) | (data[2] << 8) | data[3]) != data.length - 4) {
+    return null
+  }
+  return frame(22, 1, data)
+}
+
+function unplain(wire: int[]): Content | null {
+  let fault = -1
+  return check(inactive(), wire, fault)
+}
+
+function seal(mut keys: Keys, kind: int, data: int[]): int[] | null {
+  if (!octets(data)) {
+    return null
+  }
+  return sealBytes(keys, kind, data)
+}
+
+function sealBytes(mut keys: Keys, kind: int, data: int[]): int[] | null {
+  if (!active(keys) || keys.seq == -1 || keys.suite == 0x1302 && (keys.seq < 0 || keys.seq >= 0x1000000) ||
+    data.length > LIMIT || misfit(kind, data.length) >= 0) {
+    return null
+  }
+  if (legacy(keys)) {
+    return seal12(keys, kind, data)
+  }
+  const inner = [...data, kind]
+  const n = inner.length + TAG
+  const header = [23, 3, 3, n >> 8, n & 255]
+  const body = keys.swift ? aesgcm.sealed(keys.key, nonce(keys), header, inner) : keys.suite == 0x1303 ? chachapoly.sealBytes(keys.key, nonce(keys), header, inner) : aesgcm.sealBytes(keys.key, nonce(keys), header, inner)
+  if (body == null) {
+    return null
+  }
+  keys.seq += 1
+  return [...header, ...body]
+}
+
+function open(mut keys: Keys, wire: int[]): Content | null {
+  if (!active(keys)) {
+    return null
+  }
+  let fault = -1
+  const content = check(keys, wire, fault)
+  if (content != null) {
+    keys.seq += 1
+  }
+  return content
+}
+
+function alert(keys: Keys, wire: int[]): int {
+  let fault = -1
+  return check(keys, wire, fault) == null ? fault : 80
+}
+
+function legacy(k: Keys): bool {
+  return tlshello.member(tlshello.suites12(), k.suite)
+}
+
+function traffic12(suite: int, keys: tlsschedule.Keys): Keys {
+  return { suite, secret: [], key: keys.key, iv: keys.iv, seq: 0, swift: !tlshello.chacha12(suite) && aesgcm.hardware() }
+}
+
+function sequence(seq: int): int[] {
+  let bytes: int[] = []
+  for (let i = 7; i >= 0; i -= 1) {
+    bytes.push((seq >> (8 * i)) & 255)
+  }
+  return bytes
+}
+
+function seal12(mut k: Keys, kind: int, data: int[]): int[] | null {
+  const chacha = tlshello.chacha12(k.suite)
+  const counter = sequence(k.seq)
+  const aad = [...counter, kind, 3, 3, data.length >> 8, data.length & 255]
+  const cipher = chacha ? chachapoly.sealBytes(k.key, nonce(k), aad, data) : k.swift ? aesgcm.sealed(k.key, [...k.iv, ...counter], aad, data) : aesgcm.sealBytes(k.key, [...k.iv, ...counter], aad, data)
+  if (cipher == null) {
+    return null
+  }
+  const n = cipher.length + (chacha ? 0 : 8)
+  const header = [kind, 3, 3, n >> 8, n & 255]
+  k.seq += 1
+  return chacha ? [...header, ...cipher] : [...header, ...counter, ...cipher]
+}
+
+function check12(k: Keys, wire: int[], mut fault: int): Content | null {
+  fault = 50
+  if (!active(k) || wire.length < 5 || wire[1] != 3 || wire[2] != 3 || tlshello.number(wire, 3, 2) != wire.length - 5) {
+    return null
+  }
+  const kind = wire[0]
+  const chacha = tlshello.chacha12(k.suite)
+  const body = chacha ? 5 : 13
+  const n = wire.length - body - TAG
+  if (n > LIMIT) {
+    fault = 22
+    return null
+  }
+  if (kind < 21 || kind > 23) {
+    fault = 10
+    return null
+  }
+  if (k.seq == -1) {
+    fault = 80
+    return null
+  }
+  fault = 20
+  if (n < 0) {
+    return null
+  }
+  const aad = [...sequence(k.seq), kind, 3, 3, n >> 8, n & 255]
+  const once = chacha ? nonce(k) : [...k.iv, ...wire.slice(5, 13)]
+  const data = k.swift ? swiftly(k, once, aad, wire, body) : chacha ? chachapoly.open(k.key, once, aad, wire.slice(body)) : aesgcm.open(k.key, once, aad, wire.slice(body))
+  if (data == null) {
+    return null
+  }
+  fault = misfit(kind, n)
+  return fault < 0 ? { kind, data } : null
+}

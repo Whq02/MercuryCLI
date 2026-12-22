@@ -1,0 +1,7 @@
+function openSampleUrl(url: string): bool uses files, shell {
+  if (url.startsWith("file:")) {
+    const path = hostPaths.fileURLToPath(url)
+    return path != null && hostBrowser.openPath(path)
+  }
+  return hostBrowser.openBrowser(url)
+}

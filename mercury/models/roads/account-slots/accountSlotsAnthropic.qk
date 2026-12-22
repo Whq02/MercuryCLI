@@ -1,0 +1,71 @@
+door function managedKey(): string | null uses secrets, files, shell {
+  try {
+    return secureStorage.get("anthropic")
+  } catch {
+    return null
+  }
+}
+
+door function environmentKey(): string | null uses files, shell, secrets {
+  try {
+    return credentialsAuth.environmentApiKey()
+  } catch {
+    return null
+  }
+}
+
+door function signInExpired(now: int | null): bool uses secrets, files, shell {
+  return now != null && oauthLifecycle.signInExpired(now)
+}
+
+function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlot[] uses files, shell, secrets {
+  const scopes = scopeScan.scanAccountScopes()
+  const subscriberSeat = oauthLifecycle.subscribed()
+  const tokenGiven = oauthLifecycle.envToken() != null
+  let slots: accountSlots.AccountSlot[] = []
+  for (const scope of scopes) {
+    const authed = scope.authed || (tokenGiven && scope.isCurrent && !scope.foreignHarness)
+    if (!(authed || scope.unreadError != null || scope.email != null || scope.uuid != null || scope.foreignHarness)) {
+      continue
+    }
+    const own = authed && !scope.foreignHarness && scope.isCurrent ? (email != "" ? email : scope.email) : null
+    const expired = scope.isCurrent && authed && !scope.foreignHarness && signInExpired(now)
+    const unread = scope.unreadError
+    const unreadNote = !authed && !scope.foreignHarness && unread != null ? `credentials could not be read (${unread})` : null
+    const identity = scope.foreignHarness ? "another tool's credential scope" : authed ? own ?? "signed in" : unreadNote != null ? scope.email ?? "unverified" : scope.email ?? "not signed in"
+    slots.push({
+      family: "anthropic",
+      id: scope.dir,
+      name: "claude",
+      kind: "oauth",
+      kindLabel: "OAuth",
+      identity,
+      signInEmail: own,
+      active: scope.foreignHarness ? scope.isCurrent : scope.isCurrent && subscriberSeat,
+      envPinned: false,
+      signedIn: authed && !expired,
+      expired: expired ? true : null,
+      stateNote: unreadNote,
+      scope,
+      removal: scope.foreignHarness ? { kind: "noted", route: "excluded", note: "another tool's credential scope is not a Mercury slot \u{2014} nothing to remove here" } : { kind: "anthropic-oauth", dir: scope.dir }
+    })
+  }
+  const env = environmentKey()
+  const key = env ?? managedKey()
+  if (key != null) {
+    slots.push({
+      family: "anthropic",
+      id: "anthropic:api-key",
+      name: "api-key",
+      kind: "api-key",
+      keyFingerprint: credentialIdentity.credentialFingerprint(key),
+      kindLabel: env != null ? `API key${itemGap.GAP}env` : "API key",
+      identity: accountSlots.slotLabel([env != null ? "ANTHROPIC_API_KEY (env)" : "/logins managed key", credentialIdentity.maskedKeyTail(key)]),
+      active: !subscriberSeat,
+      envPinned: env != null,
+      signedIn: true,
+      removal: env != null ? { kind: "env", envVar: "ANTHROPIC_API_KEY" } : { kind: "signed", route: "anthropic-managed-key" }
+    })
+  }
+  return slots
+}

@@ -1,0 +1,141 @@
+const RELEASE_DEADLINE_MS = 5000
+const RELEASE_PEEK_EVERY_MS = 86400000
+const RECORD_MAX_BYTES = 8192
+const ANSWER_MAX_BYTES = 262144
+const CURSOR_BUILD = regex.compile("downloads\\.cursor\\.com/lab/(\\d{4}\\.\\d{2}\\.\\d{2}-[0-9a-f]{4,40})/", "")
+
+type ReleaseSource = { road: string, floor: string, url: string, read: "npm" | "manifest" | "gitlab" | "cursor" }
+
+const RELEASES: ReleaseSource[] = [
+  { road: "github-copilot", floor: "1.0.129", url: "https://registry.npmjs.org/@github%2Fcopilot/latest", read: "npm" },
+  { road: "factory-droid", floor: "1.38.0", url: "https://registry.npmjs.org/@factory%2Fcli/latest", read: "npm" },
+  { road: "cursor", floor: "2026.12.15-99da7c2", url: "https://cursor.com/install", read: "cursor" },
+  { road: "kiro", floor: "3.13.0", url: "https://desktop-release.q.us-east-1.amazonaws.com/latest/manifest.json", read: "manifest" },
+  { road: "gitlab-duo-agent", floor: "10.11.0", url: "https://gitlab.com/api/v4/projects/gitlab-org%2Feditor-extensions%2Fgitlab-lsp/releases?per_page=1", read: "gitlab" },
+  { road: "xai", floor: "1.0.116", url: "https://registry.npmjs.org/@xai-official%2Fgrok/latest", read: "npm" },
+  { road: "devin", floor: connectwire.VERSION, url: "https://static.devin.ai/cli/current/manifest.json", read: "manifest" }
+]
+
+type Learned = { version: string, learnedAtMs: int }
+
+type Failure = { atMs: int, words: string }
+
+type Record = { version?: int, learned?: Learned, lastPeekAtMs?: int, lastFailure?: Failure }
+
+type Answer = { ok: bool, version: string, words: string }
+
+function sourceOf(road: string): ReleaseSource | null {
+  return RELEASES.find(source => source.road == road)
+}
+
+function recordPath(road: string): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", `.${road}-client-release.json`)
+}
+
+function isRelease(value: string): bool {
+  const dash = value.indexOf("-")
+  const core = dash < 0 ? value : value.slice(0, dash)
+  const parts = core.split(".")
+  return parts.length == 3 && parts.every(part => part != "" && part.length <= 9 && part.split("").every(c => c >= "0" && c <= "9")) && value.length <= 64
+}
+
+function newer(a: string, b: string): bool {
+  const left = a.indexOf("-")
+  const right = b.indexOf("-")
+  return clientContractLearned.compareClientContractVersions(left < 0 ? a : a.slice(0, left), right < 0 ? b : b.slice(0, right)) > 0
+}
+
+function readRecord(road: string): Record uses files, shell {
+  try {
+    const path = recordPath(road)
+    if (files.stat(path).size > RECORD_MAX_BYTES) {
+      return {}
+    }
+    const read: Record = json.parse(files.read(path))
+    const learned = read.learned
+    return { learned: learned != null && isRelease(learned.version) ? learned : null, lastPeekAtMs: read.lastPeekAtMs, lastFailure: read.lastFailure }
+  } catch {
+    return {}
+  }
+}
+
+function writeRecord(road: string, next: Record) uses files, shell {
+  try {
+    const record: Record = { ...next, version: 1 }
+    signInLedger.publishSignInRecord(recordPath(road), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+  }
+}
+
+function presentedRelease(road: string): string uses files, shell {
+  const floor = sourceOf(road)?.floor ?? "0.0.0"
+  const learned = readRecord(road).learned
+  return learned != null && newer(learned.version, floor) ? learned.version : floor
+}
+
+function releaseOf(road: string, login: slotSignIn.Login): string {
+  const floor = sourceOf(road)?.floor ?? "0.0.0"
+  const held = login.release ?? ""
+  return isRelease(held) && newer(held, floor) ? held : floor
+}
+
+function versionIn(source: ReleaseSource, body: string): string {
+  if (source.read == "cursor") {
+    const found = regex.find(CURSOR_BUILD, body, 0)
+    return found == null ? "" : regex.group(found, body, 1) ?? ""
+  }
+  const parsed = wirecore.parse(body)
+  if (source.read == "gitlab") {
+    const tag = parsed != null && parsed.kind == "list" && parsed.list.length > 0 ? wirecore.text(parsed.list[0], "tag_name") : ""
+    return tag.startsWith("v") ? tag.slice(1) : tag
+  }
+  return wirecore.text(parsed, "version")
+}
+
+function readRelease(source: ReleaseSource): Answer uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline(source.road, RELEASE_DEADLINE_MS, "GET", source.url, { accept: "application/json, text/plain;q=0.9, */*;q=0.8", "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+  if (answer.status == 0) {
+    return { ok: false, version: "", words: answer.error.includes("timed out") || answer.error.includes("did not answer") ? `timeout after ${RELEASE_DEADLINE_MS / 1000} s` : "no network" }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { ok: false, version: "", words: `HTTP ${answer.status}` }
+  }
+  if (answer.body.length > ANSWER_MAX_BYTES) {
+    return { ok: false, version: "", words: `the answer ran past ${ANSWER_MAX_BYTES / 1024} KiB` }
+  }
+  const version = versionIn(source, answer.body)
+  return isRelease(version) ? { ok: true, version, words: "" } : { ok: false, version: "", words: "the answer named no release" }
+}
+
+function peekRelease(source: ReleaseSource) uses files, shell, network, clock {
+  const before = readRecord(source.road)
+  const at = clock.now()
+  const last = before.lastPeekAtMs
+  if (last != null && at - last >= 0 && at - last < RELEASE_PEEK_EVERY_MS) {
+    return
+  }
+  const answer = readRelease(source)
+  const fresh = readRecord(source.road)
+  if (!answer.ok) {
+    writeRecord(source.road, { ...fresh, lastFailure: { atMs: clock.now(), words: answer.words.slice(0, 256) } })
+    return
+  }
+  const learned = fresh.learned
+  const floor = learned != null && newer(learned.version, source.floor) ? learned.version : source.floor
+  writeRecord(source.road, { learned: newer(answer.version, floor) ? { version: answer.version, learnedAtMs: clock.now() } : learned, lastPeekAtMs: clock.now() })
+}
+
+function held(road: string): bool uses files, shell, secrets {
+  return road == "xai" ? xaiOauth.subscriptionConnected() : road == "devin" ? devinAccounts.signInToken() != null : slotStore.storedSignIn(road) != null
+}
+
+function startClientReleasePeeks() uses files, shell, network, clock, secrets {
+  if (privacyLevel.getEssentialTrafficOnlyReason() != null) {
+    return
+  }
+  for (const source of RELEASES) {
+    if (held(source.road)) {
+      peekRelease(source)
+    }
+  }
+}

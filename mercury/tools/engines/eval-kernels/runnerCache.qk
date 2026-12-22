@@ -1,0 +1,27 @@
+const PY_RUNNER_SOURCE = carried("mercury/tools/engines/eval-kernels/pyRunnerSource.py")
+const JS_RUNNER_SOURCE = carried("mercury/tools/engines/eval-kernels/jsRunnerSource.mjs")
+
+function ensureCached(language: string) : string uses files, shell, random {
+  const source = language == "py" ? PY_RUNNER_SOURCE : JS_RUNNER_SOURCE
+  const extension = language == "py" ? ".py" : ".mjs"
+  const style = filesPath.style()
+  const dir = paths.join(style, settings.home() ?? ".", "eval")
+  const path = paths.join(style, dir, `runner-${hash.sha256Hex(source).slice(0, 12)}${extension}`)
+  try {
+    if (files.read(path) == source) {
+      return path
+    }
+  } catch {}
+  folders.make(dir)
+  const pending = `${path}.${hash.sha256Hex(String.fromCharCode(...random.bytes(16))).slice(0, 24)}`
+  try {
+    files.write(pending, source)
+    files.rename(pending, path)
+  } catch (e) {
+    files.remove(pending) catch {}
+    if (files.read(path) != source) {
+      fail e
+    }
+  }
+  return path
+}

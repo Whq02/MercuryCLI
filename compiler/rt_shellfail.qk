@@ -1,0 +1,18 @@
+function starting(word: int, command: string): int fails shell.NotStarted {
+  const said = command.startsWith("\0\0") ? command.slice(command.indexOf("\0", 2) + 1, command.length) : command
+  fail shell.NotStarted { command: said.startsWith("\0") ? said.slice(1, said.length).split("\0").join(" ") : said, code: -word }
+}
+
+function waiting(word: int, fd: int): int fails shell.Closed {
+  if (word == -110) {
+    return 0
+  }
+  fail shell.Closed { fd }
+}
+
+function running(word: int, command: string, ms: int): int fails shell.TimedOut | shell.NotStarted {
+  if (word == -110) {
+    fail shell.TimedOut { ms }
+  }
+  return starting(word, command)
+}

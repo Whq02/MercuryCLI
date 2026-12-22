@@ -1,0 +1,42 @@
+function isFullReadEntry(entry: fileStateCache.FileState): bool {
+  const offset = entry.offset
+  return (offset == null || offset == 0) && entry.limit == null
+}
+
+function readStillMatches(entry: fileStateCache.FileState, currentContent: string): bool {
+  const body = splitLeadingBom(currentContent)
+  if (isFullReadEntry(entry)) {
+    return entry.content == body || entry.content == currentContent
+  }
+  const start = math.max(0, (entry.offset ?? 1) - 1)
+  return body.split("\n").slice(start, start + (entry.limit ?? namesRead.MAX_LINES_TO_READ)).join("\n") == entry.content
+}
+
+const ONE_GIB = 1073741824
+
+const HUNK_SPAN_ELISION = "\n...\n"
+
+type EditMode = "exact" | "hunks" | "append" | "section"
+
+function splitLeadingBom(content: string): string {
+  return utf8.unmarked(content)
+}
+
+function tooLargeToEdit(size: int): resultText.Pair {
+  return resultText.format(editResultWords.SIZE, [["size", textFormat.formatFileSize(size)], ["most", textFormat.formatFileSize(ONE_GIB)]])
+}
+
+function patchLineCounts(patch: diff.StructuredPatchHunk[]): int[] {
+  let added = 0
+  let removed = 0
+  for (const hunk of patch) {
+    for (const line of hunk.lines) {
+      if (line.startsWith("+")) {
+        added += 1
+      } else if (line.startsWith("-")) {
+        removed += 1
+      }
+    }
+  }
+  return [added, removed]
+}

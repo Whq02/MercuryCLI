@@ -1,0 +1,83 @@
+failure BadImage { message: string }
+
+function u16le(b: string, at: int): int {
+  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
+}
+
+function alphaValues(chunk: string, width: int, height: int): string fails BadImage {
+  if (chunk.length == 0) return ""
+  const flags = chunk.charCodeAt(0)
+  const filter = (flags >> 2) & 3
+  const compression = flags & 3
+  if (compression > 1 || (compression == 0 && chunk.length != width * height + 1)) fail BadImage { message: "Invalid WebP alpha data" }
+  let values = compression == 0 ? chunk.slice(1).bytes() : webpLossless.stream(chunk, 1, width, height)
+  for (let i = 0; i < values.length; i += 1) {
+    let base = 0
+    if (filter != 0 && i > 0) {
+      if (i < width) {
+        base = values[i - 1]
+      } else if (i % width == 0 || filter == 2) {
+        base = values[i - width]
+      } else if (filter == 1) {
+        base = values[i - 1]
+      } else {
+        base = webpVP8.clip(values[i - 1] + values[i - width] - values[i - width - 1])
+      }
+    }
+    const delta = compression == 0 ? values[i] : (values[i] >> 8) & 255
+    values[i] = (delta + base) & 255
+  }
+  return fromCharCode(...values)
+}
+
+function firstFrame(frame: png.Image, left: int, top: int, width: int, height: int): png.Image fails BadImage {
+  if (left < 0 || top < 0 || left + frame.width > width || top + frame.height > height) fail BadImage { message: "WebP frame outside canvas" }
+  if (frame.width == width && frame.height == height) return frame
+  const empty = "\0".repeat(4 * width)
+  const head = empty.slice(0, left * 4)
+  const tail = empty.slice((left + frame.width) * 4)
+  let rows = repeat(empty, height)
+  for (let i = 0; i < frame.height; i += 1) {
+    const start = i * frame.width * 4
+    rows[top + i] = head + frame.rgba.slice(start, start + frame.width * 4) + tail
+  }
+  return { width, height, rgba: rows.join("") }
+}
+
+function chunks(data: string, start: int, end: int, animated: bool): png.Image fails BadImage {
+  let alpha = ""
+  let at = start
+  let width = 0
+  let height = 0
+  while (at + 8 <= end) {
+    const kind = data.slice(at, at + 4)
+    const size = zlib.word(data, at + 4, false)
+    at += 8
+    if (at + size > end) fail BadImage { message: "Truncated WebP chunk" }
+    if (kind == "VP8X" && size >= 10) {
+      width = 1 + webpVP8.u24(data, at + 4)
+      height = 1 + webpVP8.u24(data, at + 7)
+      if (width * height > 0xffffffff) fail BadImage { message: "Invalid WebP canvas" }
+    } else if (kind == "ANMF" && animated && size >= 16) {
+      const frame = chunks(data, at + 16, at + size, false)
+      return firstFrame(frame, webpVP8.u24(data, at) * 2, webpVP8.u24(data, at + 3) * 2, width, height)
+    } else if (kind == "ALPH") {
+      alpha = data.slice(at, at + size)
+    } else if (kind == "VP8L") {
+      return webpLossless.decode(data.slice(at, at + size))
+    } else if (kind == "VP8 " && size >= 10) {
+      const w = u16le(data, at + 6) & 16383
+      const h = u16le(data, at + 8) & 16383
+      return webpVP8.decode(data.slice(at, at + size), alphaValues(alpha, w, h))
+    }
+    at += size + (size & 1)
+  }
+  fail BadImage { message: "WebP holds no image" }
+}
+
+function decode(data: string): png.Image fails BadImage {
+  if (data.length < 20 || !data.startsWith("RIFF") || data.slice(8, 12) != "WEBP") fail BadImage { message: "Invalid WebP container" }
+  const end = zlib.word(data, 4, false) + 8
+  if (end > data.length) fail BadImage { message: "Truncated WebP file" }
+  return chunks(data, 12, end, true)
+}

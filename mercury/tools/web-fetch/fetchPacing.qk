@@ -1,0 +1,55 @@
+type Pace = { next: clock.Mark | null, until: clock.Mark | null, refusals: int, lastRefusal: clock.Mark | null }
+
+growing with searchServices let paces: Map<string, Pace> = new Map()
+
+door function held(key: string): Pace {
+  return paces.get(key) ?? { next: null, until: null, refusals: 0, lastRefusal: null }
+}
+
+door function put(key: string, pace: Pace) {
+  paces.set(key, pace)
+}
+
+function left(end: clock.Mark | null): int uses clock {
+  return end == null ? 0 : max(0, end - clock.mark())
+}
+
+function remaining(key: string): int uses clock {
+  return left(held(key).until)
+}
+
+function refuse(key: string, retryAfter: string): int uses clock, random {
+  const now = clock.mark()
+  let pace = held(key)
+  const last = pace.lastRefusal
+  pace.refusals = last == null || now - last > searchPacing.STREAK_DECAY_MS ? 1 : pace.refusals + 1
+  pace.lastRefusal = now
+  const asked = webdate.retryAfter(retryAfter == "" ? null : retryAfter, clock.now()) ?? 0
+  const wait = max(max(asked, searchPacing.coolDownWindowMs(pace.refusals)), left(pace.until))
+  pace.until = now + wait
+  put(key, pace)
+  return wait
+}
+
+function answered(key: string) {
+  let pace = held(key)
+  pace.refusals = 0
+  pace.until = null
+  put(key, pace)
+}
+
+function turn(key: string, intervalMs: int): int uses clock {
+  const early = remaining(key)
+  if (early > 0) {
+    return early
+  }
+  clock.sleep(left(held(key).next))
+  const late = remaining(key)
+  if (late > 0) {
+    return late
+  }
+  let pace = held(key)
+  pace.next = clock.mark() + intervalMs
+  put(key, pace)
+  return 0
+}

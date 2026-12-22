@@ -1,0 +1,38 @@
+function buildGroqExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const pin = groqPins.groqDisplayPin(args.wireModel)
+  const vocabulary = groqPins.groqEffortVocabulary(args.wireModel)
+  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : args.effortValue != null && vocabulary.length > 0 ? gptPins.nearestSupportedWireEffort(args.effortValue, vocabulary) : null
+  let output: int | null = args.maxOutputTokensOverride
+  if (output == null) {
+    output = compatRoadCatalogue.outputMaxFor("groq", args.wireModel)
+  }
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (pin?.reasoning == "included") {
+    extras.set("include_reasoning", true)
+  } else if (pin?.reasoning == "parsed") {
+    extras.set("reasoning_format", "parsed")
+  }
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  return extras
+}
+
+function groqPolicyFaultNote(fault: dialog.Fault): string {
+  return fault.status == 429 ? " Groq Free-tier token limits can be too small for tool-bearing turns; the Developer tier offers higher limits." : ""
+}
+
+function groqRefault(fault: dialog.Fault, headers: Map<string, string>, _started: bool): dialog.Fault {
+  if (fault.code == "api-blocked_api_access") {
+    return { ...fault, code: "api-billing-blocked_api_access", kind: "billing", retryable: false }
+  }
+  if (fault.status == 429 && fault.retryMs < 0) {
+    const wait = groqUsageState.groqHeaderWaitMs(headers)
+    return wait == null ? fault : { ...fault, retryMs: wait }
+  }
+  return fault
+}

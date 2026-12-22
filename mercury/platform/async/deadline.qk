@@ -1,0 +1,78 @@
+function timeSpanMsOf(raw: string): number | null {
+  let text = ""
+  for (const c of raw.toLowerCase()) {
+    if (c != " " && c != "\t" && c != "\n" && c != "\r") {
+      text += c
+    }
+  }
+  let total = 0
+  let parts = 0
+  let i = 0
+  while (i < text.length) {
+    const start = i
+    while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+      i += 1
+    }
+    if (i == start) {
+      return null
+    }
+    if (i < text.length && text[i] == ".") {
+      const fraction = i + 1
+      i = fraction
+      while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+        i += 1
+      }
+      if (i == fraction) {
+        return null
+      }
+    }
+    const amount = parseFloat(text.slice(start, i))
+    if (i == text.length) {
+      if (parts > 0) {
+        return null
+      }
+      total = amount * 1000
+      break
+    }
+    const unit = text[i]
+    if (unit != "s" && unit != "m" && unit != "h") {
+      return null
+    }
+    total += amount * (unit == "s" ? 1000 : unit == "m" ? 60000 : 3600000)
+    parts += 1
+    i += 1
+  }
+  if (total > 0) {
+    return total
+  }
+  return null
+}
+
+function minutesKnobToMs(raw: string | null, defaultMinutes: int): int {
+  if (raw == null || raw.trim() == "") {
+    return defaultMinutes * 60000
+  }
+  const parsed = float(raw.trim())
+  if (parsed == null || parsed < 0.0) {
+    return defaultMinutes * 60000
+  }
+  return Math.round(parsed * 60000.0)
+}
+
+function formatLimit(ms: int): string {
+  if (ms < 0) {
+    return "unbounded"
+  }
+  if (ms < 1000) {
+    return `${ms}ms`
+  }
+  const wholeSeconds = (ms + 500) / 1000
+  if (wholeSeconds < 60) {
+    return `${wholeSeconds}s`
+  }
+  if (wholeSeconds < 3600) {
+    return wholeSeconds % 60 > 0 ? `${wholeSeconds / 60}m${wholeSeconds % 60}s` : `${wholeSeconds / 60}m`
+  }
+  const wholeMinutes = (ms + 30000) / 60000
+  return wholeMinutes % 60 > 0 ? `${wholeMinutes / 60}h${wholeMinutes % 60}m` : `${wholeMinutes / 60}h`
+}

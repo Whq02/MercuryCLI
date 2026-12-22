@@ -1,0 +1,731 @@
+type Reason = "completed" | "failed" | "cancelled" | "idle" | "deadline" | "operator" | "network-limit"
+
+type MachineFacts = { limitUsd?: float, cores: int, memoryGb: int, agents: int, session: string }
+
+type RunnerRecord = {
+  id: string,
+  vendor: "box" | "modal" | "vast",
+  target?: hostSsh.SshTarget,
+  pricePerHour?: float,
+  resourceId?: string,
+  providerSeconds?: int,
+  inetUpCostPerGb?: float,
+  inetDownCostPerGb?: float,
+  networkFree?: bool,
+  maxNetworkUsd?: float,
+  workdir: string,
+  startedAt: string,
+  expiresAt: string,
+  kind?: "ci" | "agent" | "machine",
+  shared?: MachineFacts,
+  machine?: string,
+  networkUsd?: float,
+  status: "opening" | "running" | "released" | "unconfirmed",
+  targetLabel?: string,
+  reason?: string,
+  endedAt?: string
+}
+
+type RunnerLease = {
+  id: string,
+  vendor: "box" | "modal" | "vast",
+  target: hostSsh.SshTarget,
+  pricePerHour?: float,
+  resourceId?: string,
+  providerSeconds?: int,
+  inetUpCostPerGb?: float,
+  inetDownCostPerGb?: float,
+  networkFree?: bool,
+  maxNetworkUsd?: float,
+  workdir: string,
+  startedAt: string,
+  expiresAt: string,
+  began: clock.Mark,
+  hostKeySaved?: firstContact.HostKeySaved
+}
+
+type OnWarning = (words: string) => void uses screen, files, shell, clock
+
+type OnMachine = { target: hostSsh.SshTarget, machine: string }
+
+type OpenLeaseOptions = { budget?: int, onProgress?: rental.OnProgress, onWarning?: OnWarning, prepared?: rental.Prepared, targetLabel: string, kind?: "ci" | "agent" | "machine", shared?: MachineFacts, on?: OnMachine, onSaved?: (id: string) => void uses files, shell, clock, random fails computeTransport.ComputeFailed, onCreated?: () => void }
+
+type OperatorStop = () => void uses files, shell, network, clock, random, secrets, screen
+
+type Live = {
+  record: RunnerRecord,
+  path: string,
+  startedMs: int,
+  idleMs: int,
+  hold: int | null,
+  created: string | null,
+  actualRate: float | null,
+  chargeStart: clock.Mark,
+  lifetimeMs: int | null,
+  client: vast.VastClient | null,
+  saved: bool,
+  attached: bool,
+  watching: bool,
+  stopped: bool,
+  why: string,
+  limit: vastNetworkWatch.NetworkLimitError | null,
+  scopes: int,
+  idleAt: clock.Mark | null,
+  deadlineAt: clock.Mark | null,
+  ending: "no" | "running" | "done" | "failed",
+  failure: string,
+  retrying: bool
+}
+
+const RUNNER_ID = regex.compile("^run-[0-9a-f-]{36}$", "")
+
+const GLANCE_MS = 200
+
+const CLOSE_BOX_MS = 30000
+
+const NO_RUNNER = "No runner has that id. mercury cloud ls lists them."
+
+const SHARED_BLIND_MS = 3600000
+
+const CENT = 0.01
+
+growing with runnerLeases let lives: Map<string, Live> = new Map()
+
+let watches: Map<int, bool> = new Map()
+
+let watchCount = 0
+
+door function live(id: string): Live | null {
+  return lives.get(id)
+}
+
+door function keep(next: Live) {
+  lives.set(next.record.id, next)
+}
+
+door function stopped(id: string): bool {
+  const held = lives.get(id)
+  return held == null || held.stopped
+}
+
+door function stopReason(id: string): string | null {
+  const held = lives.get(id)
+  return held == null || !held.stopped ? null : held.why
+}
+
+door function networkLimit(id: string): vastNetworkWatch.NetworkLimitError | null {
+  const held = lives.get(id)
+  return held == null ? null : held.limit
+}
+
+door function watching(id: string): bool {
+  const held = lives.get(id)
+  return held != null && held.watching
+}
+
+door function exceeded(id: string, error: vastNetworkWatch.NetworkLimitError) {
+  const held = lives.get(id)
+  if (held == null || held.stopped) {
+    return
+  }
+  lives.set(id, { ...held, stopped: true, why: error.message, limit: error })
+}
+
+door function created(id: string, instance: string, rate: float) {
+  const held = lives.get(id)
+  if (held == null) {
+    return
+  }
+  lives.set(id, { ...held, created: instance, actualRate: rate > 0.0 ? rate : null })
+}
+
+door function unhook(id: string) {
+  const held = lives.get(id)
+  if (held == null || !held.attached) {
+    return
+  }
+  lives.set(id, { ...held, attached: false, watching: false, idleAt: null, deadlineAt: null })
+}
+
+door function due(id: string): "gone" | "idle" | "deadline" | "" {
+  const held = lives.get(id)
+  if (held == null || !held.attached) {
+    return "gone"
+  }
+  const now = clock.mark()
+  const deadlineAt = held.deadlineAt
+  if (deadlineAt != null && now >= deadlineAt) {
+    return "deadline"
+  }
+  const idleAt = held.idleAt
+  return idleAt != null && now >= idleAt ? "idle" : ""
+}
+
+door function entered(id: string): "in" | "stopped" | "detached" {
+  const held = lives.get(id)
+  if (held == null || held.stopped) {
+    return "stopped"
+  }
+  if (!held.attached) {
+    return "detached"
+  }
+  lives.set(id, { ...held, idleAt: null, scopes: held.scopes + 1 })
+  return "in"
+}
+
+door function left(id: string) {
+  const held = lives.get(id)
+  if (held == null) {
+    return
+  }
+  const scopes = held.scopes - 1
+  lives.set(id, { ...held, scopes, idleAt: held.attached && scopes == 0 ? clock.mark() + held.idleMs : held.idleAt })
+}
+
+door function armed(id: string) {
+  const held = lives.get(id)
+  if (held == null || !held.attached || held.scopes != 0) {
+    return
+  }
+  lives.set(id, { ...held, idleAt: clock.mark() + held.idleMs })
+}
+
+door function claimed(id: string, reason: Reason): "ours" | "theirs" | "nothing" {
+  const held = lives.get(id)
+  if (held == null) {
+    return "nothing"
+  }
+  if (held.ending != "no") {
+    return "theirs"
+  }
+  if (!held.attached) {
+    return "nothing"
+  }
+  lives.set(id, { ...held, attached: false, watching: false, idleAt: null, deadlineAt: null, stopped: true, why: held.stopped ? held.why : reason, ending: "running" })
+  return "ours"
+}
+
+door function ended(id: string, failure: string | null) {
+  const held = lives.get(id)
+  if (held == null) {
+    return
+  }
+  lives.set(id, { ...held, ending: failure == null ? "done" : "failed", failure: failure ?? "" })
+}
+
+door function retried(id: string, on: bool): bool {
+  const held = lives.get(id)
+  if (held == null || held.retrying == on) {
+    return false
+  }
+  lives.set(id, { ...held, retrying: on })
+  return true
+}
+
+door function watchOpened(): int {
+  watchCount += 1
+  watches.set(watchCount, true)
+  return watchCount
+}
+
+door function watchOpen(token: int): bool {
+  return watches.has(token)
+}
+
+door function offOperatorStop(token: int) {
+  watches.delete(token)
+}
+
+function directory(): string uses files, shell {
+  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "runners"))
+  files.chmod(dir, 0o700) catch {
+  }
+  return dir
+}
+
+function pathOf(id: string): string uses files, shell fails computeTransport.ComputeFailed {
+  if (!regex.test(RUNNER_ID, id)) {
+    fail computeTransport.ComputeFailed { message: NO_RUNNER }
+  }
+  return hostStore.joined(directory(), `${id}.json`)
+}
+
+function save(record: RunnerRecord) uses files, shell, clock, random fails computeTransport.ComputeFailed {
+  fileStore.publishAtomicSync(pathOf(record.id), `${json.stringify(record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail computeTransport.ComputeFailed { message: e.message }
+  }
+}
+
+function readRunnerRecord(id: string): RunnerRecord uses files, shell fails computeTransport.ComputeFailed {
+  const path = pathOf(id)
+  const text = files.read(path) catch {
+    files.NotFound => fail computeTransport.ComputeFailed { message: NO_RUNNER }
+    files.Denied => fail computeTransport.ComputeFailed { message: `EACCES: permission denied, open '${path}'` }
+  }
+  const record: RunnerRecord = json.parse(text) catch {
+    fail computeTransport.ComputeFailed { message: jsonfault.message(text) ?? `The runner record ${path} is not one Mercury wrote.` }
+  }
+  return record
+}
+
+function listRunnerRecords(): RunnerRecord[] uses files, shell fails computeTransport.ComputeFailed {
+  const dir = directory()
+  const entries = files.list(dir) catch {
+    fail computeTransport.ComputeFailed { message: `ENOENT: no such file or directory, scandir '${dir}'` }
+  }
+  let records: RunnerRecord[] = []
+  for (const entry of entries) {
+    if (entry.name.endsWith(".json")) {
+      records.push(readRunnerRecord(entry.name.slice(0, entry.name.length - 5)))
+    }
+  }
+  return records
+}
+
+function markRunnerStopping(id: string, reason: Reason) uses files, shell, clock, random fails computeTransport.ComputeFailed {
+  const record = readRunnerRecord(id)
+  if (record.status == "released" || record.reason == reason) {
+    return
+  }
+  save({ ...record, reason })
+}
+
+function stoppedByOperator(id: string): bool uses files, shell {
+  const record = readRunnerRecord(id) catch {
+    return false
+  }
+  return record.reason == "operator"
+}
+
+function operatorWatch(id: string, stop: OperatorStop, token: int): int uses files, shell, network, clock, random, secrets, screen {
+  while (watchOpen(token)) {
+    if (stoppedByOperator(id)) {
+      offOperatorStop(token)
+      stop()
+      break
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  return 0
+}
+
+door function operatorWatched(id: string, stop: OperatorStop, token: int): int uses files, shell, network, clock, random, secrets, screen {
+  return jobs.kept(spawn operatorWatch(id, stop, token))
+}
+
+function onOperatorStop(id: string, stop: OperatorStop): int uses files, shell, network, clock, random, secrets, screen {
+  if (stoppedByOperator(id)) {
+    stop()
+    return 0
+  }
+  const token = watchOpened()
+  operatorWatched(id, stop, token)
+  return token
+}
+
+function closeBox(target: hostSsh.SshTarget, id: string) uses files, shell, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const until = clock.now() + CLOSE_BOX_MS
+  let run = computeTransport.begin("ssh", [...computeTransport.runnerSshArgs(target), runnerWorkspace.closeWorkspace(id)], { cwd: null, inputFile: null, outputFile: null })
+  while (run.code == -1) {
+    computeTransport.step(run, GLANCE_MS)
+    if (run.code == -1 && clock.now() >= until) {
+      computeTransport.stop(run)
+      fail computeTransport.ComputeStopped { reason: "TimeoutError: The operation was aborted due to timeout" }
+    }
+  }
+  computeTransport.answerOf("ssh", computeTransport.settle(run))
+}
+
+function torn(record: RunnerRecord): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const target = record.target
+  if (record.vendor == "box") {
+    if (target != null) {
+      closeBox(target, record.id)
+    }
+    return null
+  }
+  const instance = rental.endRental(record)
+  if (target != null && (target.pinnedHostsFile ?? "") != "") {
+    const keys = hostStore.joined(hostStore.hostDirectory(), "runner-keys")
+    files.remove(hostStore.joined(keys, record.id)) catch {
+    }
+    files.remove(hostStore.joined(keys, `${record.id}.known_hosts`)) catch {
+    }
+  }
+  return instance
+}
+
+function releaseRecord(record: RunnerRecord, reason: Reason): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  try {
+    const instance = torn(record)
+    save({ ...record, status: "released", reason: record.reason == "operator" ? "operator" : reason, endedAt: dates.iso(clock.now()) })
+    return instance
+  } catch (e: computeTransport.ComputeFailed | computeTransport.ComputeStopped) {
+    const said = e.kind == "ComputeStopped" ? e.reason : `Error: ${e.message}`
+    save({ ...record, status: "unconfirmed", reason: said })
+    if (record.vendor == "vast" && e.kind == "ComputeFailed") {
+      fail e
+    }
+    fail computeTransport.ComputeFailed { message: `Runner ${record.id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor == "box" ? record.target?.host ?? record.id : record.resourceId ?? record.id} before renting again: ${said}${record.kind == "machine" && record.vendor != "box" ? ` ${rental.TRIES_AGAIN}` : ""}` }
+  }
+}
+
+function releaseRunnerRecord(id: string, reason: Reason) uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const record = readRunnerRecord(id)
+  if (record.status != "released") {
+    releaseRecord(record, reason)
+  }
+}
+
+function ageMs(id: string): int uses clock {
+  const held = live(id)
+  return held == null ? 0 : clock.mark() - held.chargeStart
+}
+
+function lifeMs(startedAt: string, expiresAt: string): int {
+  try {
+    return dates.parse(expiresAt) - dates.parse(startedAt)
+  } catch (e: dates.BadDate) {
+    return 0
+  }
+}
+
+function released(id: string): bool uses files, shell {
+  const record = readRunnerRecord(id) catch {
+    return true
+  }
+  return record.status == "released"
+}
+
+function savedRunnerBox(name: string): hostSsh.SshTarget uses files, shell fails computeTransport.ComputeFailed {
+  const box = hostBoxes.readBox(name) catch (e: hostStore.HostFailed) {
+    fail computeTransport.ComputeFailed { message: e.message }
+  }
+  if (box == null) {
+    const saved = hostBoxes.listBoxes().filter(other => other.kind == "ssh" && other.os == "linux").map(other => other.name)
+    fail computeTransport.ComputeFailed { message: `No computer is saved as ${name}. Save one: mercury host add ${name} --ssh HOST --os linux [--user USER] [--port PORT] [--key PATH]${saved.length > 0 ? `\nSaved: ${saved.join(", ")}` : ""}` }
+  }
+  const target = box.target
+  if (target == null || box.os != "linux") {
+    fail computeTransport.ComputeFailed { message: "Choose a registered Linux SSH computer with box:NAME." }
+  }
+  return { host: target.host, user: target.user, key: target.key, port: target.port }
+}
+
+function releasedAt(path: string): bool uses files {
+  const text = files.read(path) catch {
+    return false
+  }
+  const record: RunnerRecord = json.parse(text) catch {
+    return false
+  }
+  return record.status == "released"
+}
+
+function billed(client: vast.VastClient, instance: string, since: int): float | null uses network, clock, secrets {
+  const bill = vast.instanceBill(client, instance, since, 10000) catch {
+    null
+  }
+  return bill
+}
+
+function settle(id: string, instance: string | null) uses files, shell, network, clock, random, secrets {
+  const held = live(id)
+  const machine = instance ?? held?.created
+  const hold = held?.hold
+  if (held == null || machine == null || hold == null) {
+    return
+  }
+  const client = held.client
+  const since = held.startedMs / 1000
+  const elapsed = clock.mark() - held.chargeStart
+  const lifetime = held.lifetimeMs
+  const bill: ciBudget.ReadBill | null = client != null && held.record.vendor == "vast" ? () => billed(client, machine, since) : null
+  ciBudget.stopped(hold, lifetime == null ? elapsed : Math.min(lifetime, elapsed), bill, held.actualRate)
+}
+
+function stopOutstanding(id: string) uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const held = live(id)
+  if (held == null) {
+    return
+  }
+  if (!releasedAt(held.path)) {
+    finish(id, "operator")
+    return
+  }
+  settle(id, rental.endRental(held.record))
+}
+
+function retryStop(id: string) uses files, shell, network, clock, random, secrets {
+  if (!retried(id, true)) {
+    while (live(id)?.retrying == true) {
+      clock.sleep(GLANCE_MS)
+    }
+    return
+  }
+  try {
+    stopOutstanding(id)
+  } catch (e: computeTransport.ComputeFailed) {
+  } finally {
+    retried(id, false)
+  }
+}
+
+function outstanding(id: string) uses files, shell, network, clock, random, secrets {
+  const held = live(id)
+  const hold = held?.hold
+  if (held == null || hold == null) {
+    return
+  }
+  const path = held.path
+  ciBudget.outstanding(hold, () => retryStop(id), () => releasedAt(path))
+}
+
+function finish(id: string, reason: Reason) uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const held = live(id)
+  if (held == null || held.hold == null) {
+    releaseRunnerRecord(id, reason)
+    return
+  }
+  const instance = releaseRecord(held.record, reason) catch (e: computeTransport.ComputeFailed) {
+    outstanding(id)
+    fail e
+  }
+  settle(id, instance)
+}
+
+function release(id: string, reason: Reason) uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const turn = claimed(id, reason)
+  if (turn == "ours") {
+    try {
+      finish(id, reason)
+    } catch (e: computeTransport.ComputeFailed) {
+      ended(id, e.message)
+      fail e
+    }
+    ended(id, null)
+    return
+  }
+  while (turn == "theirs") {
+    const held = live(id)
+    if (held == null || held.ending == "done") {
+      return
+    }
+    if (held.ending == "failed") {
+      fail computeTransport.ComputeFailed { message: held.failure }
+    }
+    clock.sleep(GLANCE_MS)
+  }
+}
+
+function detach(id: string) uses files, shell, network, clock, random, secrets {
+  unhook(id)
+  outstanding(id)
+}
+
+function active<T, D, F>(id: string, run: () => T uses D fails F): T uses D, clock fails F | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const turn = entered(id)
+  if (turn == "stopped") {
+    fail computeTransport.ComputeStopped { reason: stopReason(id) ?? "stopped" }
+  }
+  if (turn == "detached") {
+    fail computeTransport.ComputeFailed { message: "The runner was detached; attach to it before starting more work." }
+  }
+  const ran = catch run()
+  left(id)
+  if (!ran.ok) {
+    fail ran.failure
+  }
+  return ran.value
+}
+
+function watchdog(id: string, cancelled: () => bool): int uses files, shell, network, clock, random, secrets {
+  while (true) {
+    const over = due(id)
+    if (over == "gone") {
+      return 0
+    }
+    const reason: Reason | null = over == "idle" ? "idle" : over == "deadline" ? "deadline" : !cancelled() ? null : stoppedByOperator(id) ? "operator" : "cancelled"
+    if (reason != null) {
+      release(id, reason) catch {
+      }
+      return 0
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  return 0
+}
+
+function networkRead(id: string, usd: float) uses files, shell, clock, random {
+  const held = live(id)
+  if (held == null || !held.attached || usd - (held.record.networkUsd ?? 0.0) < CENT) {
+    return
+  }
+  const record: RunnerRecord = { ...held.record, networkUsd: usd }
+  keep({ ...held, record })
+  save(record) catch {
+  }
+}
+
+function networkWatch(id: string, client: vast.VastClient, instance: string, label: string, limitUsd: float, startedMs: int, onWarning: OnWarning | null): int uses network, screen, files, shell, clock, random, secrets {
+  const blindMs = live(id)?.record?.kind == "machine" ? SHARED_BLIND_MS : vastNetworkWatch.VAST_NETWORK_BLIND_MS
+  rental.startVastNetworkWatch(client, instance, label, limitUsd, blindMs, startedMs, () => !watching(id), charges => networkRead(id, charges.totalUsd), words => onWarning?.(words), error => exceeded(id, error))
+  return 0
+}
+
+door function watched(id: string, cancelled: () => bool): int uses files, shell, network, clock, random, secrets {
+  return jobs.kept(spawn watchdog(id, cancelled))
+}
+
+door function networkWatched(id: string, client: vast.VastClient, instance: string, label: string, limitUsd: float, startedMs: int, onWarning: OnWarning | null): int uses network, screen, files, shell, clock, random, secrets {
+  return jobs.kept(spawn networkWatch(id, client, instance, label, limitUsd, startedMs, onWarning))
+}
+
+function seconds(capUsd: float, rate: float, limitMs: int): int fails computeTransport.ComputeFailed {
+  return hostCosts.runnerComputeSeconds(capUsd, rate, limitMs) catch (e: hostCosts.Refused) {
+    fail computeTransport.ComputeFailed { message: e.message }
+  }
+}
+
+function reserved(budget: int, quote: ciBudget.CiQuote): int fails computeTransport.ComputeFailed {
+  return ciBudget.reserve(budget, quote) catch (e: ciBudget.Refused) {
+    fail computeTransport.ComputeFailed { message: e.message }
+  }
+}
+
+function opening(id: string, cancelled: () => bool, pricePerHour: float, providerSeconds: int, lifetime: int | null) uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  if (cancelled()) {
+    fail computeTransport.ComputeStopped { reason: "stopped" }
+  }
+  const held = live(id) ?? fail computeTransport.ComputeFailed { message: `Runner ${id} is not opening.` }
+  const record: RunnerRecord = { ...held.record, pricePerHour, providerSeconds, expiresAt: dates.iso(held.startedMs + 1000 * providerSeconds) }
+  keep({ ...held, record, chargeStart: clock.mark(), lifetimeMs: lifetime == null ? held.lifetimeMs : lifetime * 1000 })
+  save(record)
+  keep({ ...(live(id) ?? held), record, saved: true })
+}
+
+function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => bool, options: OpenLeaseOptions): RunnerRecord uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+  const held = live(id) ?? fail computeTransport.ComputeFailed { message: `Runner ${id} is not opening.` }
+  const budget = options.budget
+  const beforeCreate = (pricePerHour: float, providerSeconds: int, lifetime: int | null) => {
+    opening(id, cancelled, pricePerHour, providerSeconds, lifetime)
+    options.onSaved?.(id)
+  }
+  if (spec.vendor == "modal") {
+    const capUsd = spec.capUsd ?? 0.0
+    if (budget != null) {
+      const hold = reserved(budget, { vendor: "modal", pricePerHour: hostCosts.modalComputeRate(), seconds: seconds(capUsd, hostCosts.modalComputeRate(), spec.maxMs), networkUsd: 0.0 })
+      keep({ ...(live(id) ?? held), hold })
+    }
+    const got = rental.rentModal({ vendor: "modal", image: spec.image, capUsd, maxMs: spec.maxMs, idleMs: spec.idleMs, cacheVolume: spec.cacheVolume, cores: spec.cores, memoryGb: spec.memoryGb }, id, cancelled, beforeCreate, options.onProgress)
+    return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt }
+  }
+  const prepared = options.prepared
+  if (budget != null) {
+    if (prepared == null) {
+      fail computeTransport.ComputeFailed { message: "The Vast.ai offer has not been priced. Nothing was rented." }
+    }
+    const hold = reserved(budget, { vendor: "vast", pricePerHour: prepared.offer.dphTotal, seconds: seconds(0.0, 0.0, spec.maxMs), networkUsd: prepared.offer.networkFree ? 0.0 : prepared.facts.maxNetworkUsd })
+    keep({ ...(live(id) ?? held), hold })
+  }
+  const got = rental.rentVast({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image, startMs: spec.startMs }, id, cancelled, beforeCreate, { onProgress: options.onProgress, prepared, onCreated: (instance, rate) => {
+    created(id, instance, rate)
+    options.onCreated?.()
+  } })
+  return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt, inetUpCostPerGb: got.inetUpCostPerGb, inetDownCostPerGb: got.inetDownCostPerGb, networkFree: got.networkFree, maxNetworkUsd: got.maxNetworkUsd }
+}
+
+function undone(id: string, said: string, refused: bool) uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const held = live(id)
+  const hold = held?.hold
+  if (hold != null && (held?.saved != true || refused)) {
+    ciBudget.notStarted(hold)
+  }
+  if (held?.saved == true) {
+    finish(id, "failed") catch (cleanup: computeTransport.ComputeFailed) {
+      fail computeTransport.ComputeFailed { message: `Error: ${said}; Error: ${cleanup.message}` }
+    }
+  }
+}
+
+function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, end: clock.Mark, cancelled: () => bool, options: OpenLeaseOptions) uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  save(record)
+  watched(id, cancelled)
+  if (cancelled()) {
+    fail computeTransport.ComputeStopped { reason: "stopped" }
+  }
+  const instance = record.resourceId
+  const limitUsd = record.maxNetworkUsd
+  if (record.vendor == "vast" && record.networkFree != true && limitUsd != null && instance != null) {
+    networkWatched(id, rental.vastClient(), instance, options.targetLabel, limitUsd, live(id)?.startedMs ?? clock.now(), options.onWarning)
+  }
+  const lasts = Math.max(1, (end - clock.mark() + 999) / 1000)
+  const ending = record.vendor == "vast" ? `${vast.watchdogEndsIn(lasts)}; ` : ""
+  computeTransport.remoteOnceReached(target, `${ending}${runnerWorkspace.openWorkspace(id, lasts)}`, () => stopped(id))
+  if (stopped(id)) {
+    fail computeTransport.ComputeStopped { reason: stopReason(id) ?? "stopped" }
+  }
+  const running: RunnerRecord = { ...record, status: "running" }
+  const held = live(id)
+  if (held != null) {
+    keep({ ...held, record: running })
+  }
+  save(running)
+  armed(id)
+}
+
+function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => bool, options: OpenLeaseOptions): RunnerLease uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
+  if (cancelled()) {
+    fail computeTransport.ComputeStopped { reason: "stopped" }
+  }
+  const budget = options.budget
+  if (budget != null && spec.vendor != ciBudget.vendorOf(budget)) {
+    fail computeTransport.ComputeFailed { message: `This budget is only for ${ciBudget.nameOf(budget)}. Nothing was rented.` }
+  }
+  const startedMs = clock.now()
+  const began = clock.mark()
+  const startedAt = dates.iso(startedMs)
+  const id = `run-${uuid.randomUUID()}`
+  let record: RunnerRecord = { id, vendor: spec.vendor, workdir: runnerWorkspace.workspaceFor(id), startedAt, expiresAt: startedAt, kind: options.kind, shared: options.shared, machine: options.on?.machine, status: "opening", targetLabel: options.targetLabel }
+  keep({ record, path: pathOf(id), startedMs, idleMs: spec.idleMs, hold: null, created: null, actualRate: null, chargeStart: began, lifetimeMs: null, client: options.prepared?.client ?? null, saved: false, attached: true, watching: true, stopped: false, why: "", limit: null, scopes: 0, idleAt: null, deadlineAt: null, ending: "no", failure: "", retrying: false })
+  let hostKeySaved: firstContact.HostKeySaved | null = null
+  let lasts = 0
+  if (spec.vendor == "box") {
+    const on = options.on
+    const box = on == null ? savedRunnerBox(spec.name) : on.target
+    if (on == null) {
+      hostKeySaved = firstContact.reachBox(options.targetLabel, box, cancelled)
+    }
+    lasts = seconds(0.0, 0.0, spec.maxMs)
+    record = { ...record, target: box, expiresAt: dates.iso(startedMs + 1000 * lasts) }
+  } else {
+    try {
+      record = rented(spec, id, cancelled, options)
+    } catch (e: hostHttp.HostCreateError) {
+      undone(id, e.message, e.outcome == "refused")
+      fail computeTransport.ComputeFailed { message: e.message }
+    } catch (e: computeTransport.ComputeFailed) {
+      undone(id, e.message, false)
+      fail e
+    } catch (e: computeTransport.ComputeStopped) {
+      undone(id, e.reason, false)
+      fail e
+    }
+  }
+  const target = record.target ?? fail computeTransport.ComputeFailed { message: `Runner ${id} has no machine to reach.` }
+  const end = began + 1000 * (record.providerSeconds ?? lasts)
+  const held = live(id)
+  if (held != null) {
+    keep({ ...held, record, deadlineAt: end })
+  }
+  const opened = catch settled(id, record, target, end, cancelled, options)
+  if (!opened.ok) {
+    const limit = networkLimit(id)
+    release(id, limit == null ? "failed" : "network-limit")
+    if (limit != null) {
+      fail limit
+    }
+    fail opened.failure
+  }
+  return { id, vendor: record.vendor, target, pricePerHour: record.pricePerHour, resourceId: record.resourceId, providerSeconds: record.providerSeconds, inetUpCostPerGb: record.inetUpCostPerGb, inetDownCostPerGb: record.inetDownCostPerGb, networkFree: record.networkFree, maxNetworkUsd: record.maxNetworkUsd, workdir: record.workdir, startedAt, expiresAt: record.expiresAt, began, hostKeySaved }
+}

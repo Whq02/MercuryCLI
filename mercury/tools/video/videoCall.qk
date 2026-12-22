@@ -1,0 +1,155 @@
+function parsed(given: json.Value): videoShapes.VideoInput fails tools.Refused {
+  return json.parse<videoShapes.VideoInput>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+}
+
+function asked(given: json.Value, prompt: string, provider: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    for (const key of given.map.keys()) {
+      fields.set(key, given.map.get(key))
+    }
+  }
+  fields.set("prompt", prompt)
+  fields.set("provider", provider)
+  return { kind: "map", map: fields }
+}
+
+function validateInput(given: json.Value, use: tool.Use): string uses files, shell, clock {
+  const input = parsed(given) catch (e: tools.Refused) {
+    return e.why
+  }
+  const prompt = input.prompt.trim()
+  if (prompt == "") {
+    return toolErrors.issues(namesVideo.VIDEO_TOOL_NAME, [prompts.toolErrorBound("prompt", "have a minimum of", "1", "character")])
+  }
+  try {
+    videoGenerate.prepareVideo({ ...input, prompt }, filesCwd.getCwd(use.seat))
+  } catch (e: minimaxVideo.Failed) {
+    return e.message
+  }
+  return ""
+}
+
+function questionOf(plan: videoGenerate.Plan, prompt: string): string {
+  const sent = plan.references.map(each => `${each.path} (${each.role})`).join(", ")
+  return prompts.videoPermission(plan.selection.name, plan.selection.model, plan.selection.baseUrl, prompt, sent != "" ? sent : "none", `${plan.duration}`, plan.resolution, plan.ratio, plan.outputDir, plan.callback)
+}
+
+function videoQuestion(given: json.Value, cwd: string): string uses files, shell, clock fails tools.Refused | minimaxVideo.Failed {
+  const input = parsed(given)
+  const prompt = input.prompt.trim()
+  return questionOf(videoGenerate.prepareVideo({ ...input, prompt }, cwd), prompt)
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
+  const input = parsed(given) catch (e: tools.Refused) {
+    return { behavior: "deny", message: e.why, decisionReason: { type: "other", reason: e.why } }
+  }
+  const prompt = input.prompt.trim()
+  const plan = videoGenerate.prepareVideo({ ...input, prompt }, filesCwd.getCwd(seat)) catch (e: minimaxVideo.Failed) {
+    return { behavior: "deny", message: e.message, decisionReason: { type: "other", reason: e.message } }
+  }
+  const leased = filesystem.leaseDenialForWrite([paths.join(filesPath.style(), plan.outputDir, "video.mp4")], seat)
+  if (leased != null) {
+    return leased
+  }
+  return { behavior: "ask", message: questionOf(plan, prompt), updatedInput: asked(given, prompt, plan.selection.name) }
+}
+
+function inlined(data: videoShapes.VideoOutput, framePath: string, project: string, model: string, seat: string, cleared: toolHooks.Cleared): videoShapes.VideoOutput uses files, shell, clock, random {
+  try {
+    const image = readImage.readImageWithTokenBudget(framePath, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, model, seat)
+    const shown = image.output
+    if (shown.type == "image") {
+      const inlinePath = `${framePath}.inline`
+      videoGenerate.saveNewFile(project, inlinePath, image.bytes, seat, toolHooks.withOwnFile(cleared, inlinePath))
+      return { ...data, inlinePath, inlineMediaType: shown.media }
+    }
+  } catch (e: textLane.Failed | minimaxVideo.Failed) {
+  }
+  return { ...data, result: `${data.result}\n${prompts.VIDEO_PREVIEW_UNPREPARED}` }
+}
+
+function answered(data: videoShapes.VideoOutput, id: string, model: string): dialog.Part uses files, shell {
+  let result = data.result
+  const inlinePath = data.inlinePath
+  if (inlinePath != null && factsCapabilities.modelReceivesImageBlocks(model)) {
+    try {
+      const bytes = files.read(inlinePath)
+      return { kind: "result", id, text: result, failed: false, images: [{ media: data.inlineMediaType ?? "image/png", data: wirebase64.encodeText(bytes) }] }
+    } catch (e: files.NotFound | files.Denied) {
+      if (!result.includes(prompts.VIDEO_PREVIEW_UNPREPARED)) {
+        result = `${result}\n${prompts.VIDEO_PREVIEW_UNPREPARED}`
+      }
+    }
+  }
+  return dialog.result(id, result, data.outcome != "succeeded")
+}
+
+function fieldsOf(data: videoShapes.VideoOutput): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("outcome", data.outcome)
+  fields.set("result", data.result)
+  for (const [name, value] of [["jobId", data.jobId], ["path", data.path], ["framePath", data.framePath]]) {
+    if (value == null) {
+      continue
+    }
+    fields.set(name, value)
+  }
+  const duration = data.duration
+  if (duration != null) {
+    fields.set("duration", duration)
+  }
+  const usage = data.usage
+  if (usage != null) {
+    fields.set("usage", { kind: "map", map: usage })
+  }
+  for (const [name, value] of [["inlinePath", data.inlinePath], ["inlineMediaType", data.inlineMediaType]]) {
+    if (value == null) {
+      continue
+    }
+    fields.set(name, value)
+  }
+  return { kind: "map", map: fields }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const input = parsed(given)
+  const prompt = input.prompt.trim()
+  const project = filesCwd.getCwd(use.seat)
+  const startedAt = clock.now()
+  const plan = videoGenerate.prepareVideo({ ...input, prompt }, project) catch (e: minimaxVideo.Failed) {
+    fail tools.Refused { why: e.message }
+  }
+  const path = paths.join(filesPath.style(), plan.outputDir, `video-${uuid.randomUUID()}.mp4`)
+  const cleared = toolHooks.clearance(use, [writtenFiles.file(path)])
+  let data = videoGenerate.generateVideo({ ...input, prompt }, project, use.seat, path, cleared)
+  const framePath = data.framePath
+  if (framePath != null && factsCapabilities.modelReceivesImageBlocks(use.model)) {
+    data = inlined(data, framePath, project, use.model, use.seat, cleared)
+  }
+  let changed: string[] = []
+  for (const each of [data.path, data.framePath, data.inlinePath]) {
+    if (each == null || each == "") {
+      continue
+    }
+    changed.push(each)
+  }
+  let details: Map<string, json.Value> = new Map()
+  const jobId = data.jobId
+  if (jobId != null) {
+    details.set("jobId", jobId)
+  }
+  const duration = data.duration
+  if (duration != null) {
+    details.set("duration", duration)
+  }
+  const usage = data.usage
+  if (usage != null) {
+    details.set("usage", { kind: "map", map: usage })
+  }
+  const effect = { ...tool.effect(data.outcome, "video.generate", changed, data.result, startedAt), details: { kind: "map", map: details } }
+  return { ...answered(data, use.id, use.model), toolUseResult: fieldsOf(data), effect }
+}

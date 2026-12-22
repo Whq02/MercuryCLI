@@ -1,0 +1,172 @@
+const MODEL_GROUP_FAMILIES: string[][] = [
+  ["Mercury \u{2014} Anthropic models", "anthropic"],
+  ["Mercury \u{2014} OpenAI models", "openai"],
+  ["Mercury \u{2014} OpenRouter models", "openrouter"],
+  ["Mercury \u{2014} Gemini models", "gemini"],
+  ["Mercury \u{2014} Hugging Face models", "huggingface"],
+  ["Mercury \u{2014} Z.AI models", "zai"],
+  ["Mercury \u{2014} Moonshot models", "moonshot"],
+  ["Mercury \u{2014} DeepSeek models", "deepseek"],
+  ["Mercury \u{2014} xAI models", "xai"],
+  ["Mercury \u{2014} Meta models", "meta"],
+  ["Mercury \u{2014} OpenCode Zen models", "zen"],
+  ["Mercury \u{2014} MiniMax models", "minimax"],
+  ["Mercury \u{2014} Together AI models", "together"],
+  ["Mercury \u{2014} Cohere models", "cohere"],
+  ["Mercury \u{2014} Groq models", "groq"],
+  ["Mercury \u{2014} Melious AI models", "melious"],
+  ["Mercury \u{2014} OrcaRouter models", "orcarouter"],
+  ["Mercury \u{2014} Cerebras models", "cerebras"],
+  ["Mercury \u{2014} Fireworks models", "fireworks"],
+  ["Mercury \u{2014} Qwen models", "qwen"],
+  ["Mercury \u{2014} Devin models", "devin"],
+  ["Mercury \u{2014} Amazon Bedrock models", "bedrock"],
+  ["Mercury \u{2014} custom endpoint", "openai-compat"],
+  ["Mercury \u{2014} Mistral models", "mistral"],
+  ["Mercury \u{2014} local models", "local"],
+  ["Mercury \u{2014} Nous Portal models", "nous"]
+]
+
+type AnthropicDoor = "subscription" | "api-key" | "bearer"
+
+function familyOfModelGroup(group: string): string | null {
+  for (const row of MODEL_GROUP_FAMILIES) {
+    if (row[0] == group) {
+      return row[1]
+    }
+  }
+  return null
+}
+
+function groupOfFamily(family: string): string | null {
+  for (const row of MODEL_GROUP_FAMILIES) {
+    if (row[1] == family) {
+      return row[0]
+    }
+  }
+  return null
+}
+
+function capitalise(word: string): string {
+  return word == "" ? word : word.charAt(0).toUpperCase() + word.slice(1)
+}
+
+function anthropicDoorLabel(door: AnthropicDoor): string {
+  if (door == "api-key") {
+    return "API key"
+  }
+  if (door == "bearer") {
+    return "bearer token"
+  }
+  const plan = accountSlots.claudePlan()
+  return plan != "" ? `Claude ${capitalise(plan)} login` : "Claude login"
+}
+
+function doorLabelOfSlot(family: string, slot: accountSlots.AccountSlot): string {
+  if (family == "anthropic") {
+    return anthropicDoorLabel(slot.kind == "api-key" ? "api-key" : "subscription")
+  }
+  if (family == "openai") {
+    if (slot.kind != "subscription") {
+      return "API key"
+    }
+    const plan = slot.kindLabel.endsWith("subscription") ? slot.kindLabel.slice(0, slot.kindLabel.length - 12).trimEnd() : slot.kindLabel
+    return plan != "" && plan != slot.kindLabel ? `ChatGPT ${capitalise(plan)} login` : "ChatGPT login"
+  }
+  if (family == "openrouter") {
+    return slot.kindLabel == "OAuth-minted key" ? "OAuth key" : "API key"
+  }
+  if (family == "gemini") {
+    return slot.kind == "oauth" ? "Google account" : slot.kind == "subscription" ? "Google sign-in" : "API key"
+  }
+  if (family == "moonshot") {
+    return slot.kind == "oauth" ? "Kimi login" : "API key"
+  }
+  if (family == "huggingface") {
+    return "token"
+  }
+  for (const tail of [`${itemGap.GAP}env`, `${itemGap.GAP}helper`]) {
+    if (slot.kindLabel.endsWith(tail)) {
+      return slot.kindLabel.slice(0, slot.kindLabel.length - tail.length)
+    }
+  }
+  return slot.kindLabel
+}
+
+function providerDoorAccount(slot: accountSlots.AccountSlot, identity: string | null, shown: bool): string | null {
+  if (!shown) {
+    return null
+  }
+  if (slot.kind != "api-key" && identity != null) {
+    return identity
+  }
+  const email = slot.signInEmail
+  if (email != null) {
+    return email
+  }
+  if (slot.identity.includes("@")) {
+    return slot.identity
+  }
+  const at = slot.identity.lastIndexOf("\u{2026}")
+  return at < 0 || slot.identity.slice(at).includes(" ") ? null : slot.identity.slice(at)
+}
+
+function signedInDoorsOf(family: string, slots: accountSlots.AccountSlot[], identity: string | null, shown: bool): modelPickerGroups.ProviderDoor[] {
+  const signedIn = slots.filter(slot => slot.signedIn)
+  let doors: modelPickerGroups.ProviderDoor[] = []
+  for (const slot of [...signedIn.filter(slot => slot.active), ...signedIn.filter(slot => !slot.active)]) {
+    const door = doorLabelOfSlot(family, slot)
+    if (doors.some(candidate => candidate.door == door)) {
+      continue
+    }
+    doors.push({ door, account: providerDoorAccount(slot, identity, shown), active: slot.active ? true : null })
+  }
+  return doors
+}
+
+function nameOf(family: string): string {
+  return routeLaw.providerDisplayName(family).toUpperCase()
+}
+
+function doorsOf(family: string, shown: bool): modelPickerGroups.ProviderDoor[] {
+  const group = accountSlots.familySlotGroup(family)
+  if (group == null || !group.credentialed) {
+    return []
+  }
+  return signedInDoorsOf(family, group.slots, group.identity, shown)
+}
+
+function readyHeading(family: string, shown: bool): modelPickerGroups.ProviderHeading {
+  return { name: nameOf(family), doors: doorsOf(family, shown) }
+}
+
+function keyLaneHeading(family: string, shown: bool): modelPickerGroups.ProviderHeading {
+  const doors = doorsOf(family, shown)
+  if (doors.length == 0) {
+    return { name: nameOf(family), doors: [], reason: providerUsability.keyLaneBlocker(family) }
+  }
+  return { name: nameOf(family), doors }
+}
+
+function doorHeading(family: string, reason: string, shown: bool): modelPickerGroups.ProviderHeading {
+  return accountSlots.credentialed(family) ? readyHeading(family, shown) : { name: nameOf(family), doors: [], reason }
+}
+
+function providerHeadingsOf(identityShown: bool): Map<string, modelPickerGroups.ProviderHeading> {
+  let headings: Map<string, modelPickerGroups.ProviderHeading> = new Map()
+  headings.set(modelOptions.ANTHROPIC_MODEL_GROUP, accountSlots.credentialed("anthropic") ? readyHeading("anthropic", identityShown) : { name: nameOf("anthropic"), doors: [], reason: modelOptions.anthropicNotSignedInReason() })
+  const gpt = openaiCatalogue.getGptSeatAvailability()
+  headings.set(modelOptions.OPENAI_MODEL_GROUP, gpt.state == "ready" ? readyHeading("openai", identityShown) : { name: nameOf("openai"), doors: [], reason: gpt.reason })
+  for (const lane of modelOptions.keyLanes()) {
+    headings.set(lane.group, keyLaneHeading(lane.provider, identityShown))
+  }
+  const router = openrouterCatalogue.getOpenrouterAvailability()
+  headings.set(openrouterCatalogue.OPENROUTER_MODEL_GROUP, router.ready ? readyHeading("openrouter", identityShown) : { name: nameOf("openrouter"), doors: [], reason: router.reason })
+  headings.set(geminiCatalogue.GEMINI_MODEL_GROUP, doorHeading("gemini", geminiCatalogue.signedOutReason(), identityShown))
+  headings.set(huggingfaceCatalogue.HUGGINGFACE_MODEL_GROUP, doorHeading("huggingface", huggingfaceCatalogue.signedOutReason(), identityShown))
+  headings.set(nousCatalogue.NOUS_MODEL_GROUP, doorHeading("nous", nousCatalogue.signedOutReason(), identityShown))
+  headings.set(modelOptions.COMPAT_MODEL_GROUP, readyHeading("openai-compat", identityShown))
+  const local = localCatalogue.localDiscoverySummary()
+  headings.set(localCatalogue.LOCAL_MODEL_GROUP, local.servers > 0 ? { name: nameOf("local"), doors: [{ door: local.labels.join(itemGap.GAP) }] } : { name: nameOf("local"), doors: [], reason: "no local server answered" })
+  return headings
+}

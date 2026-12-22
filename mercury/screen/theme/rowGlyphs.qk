@@ -1,0 +1,12 @@
+const CHANNEL_ARROW = "\u{2190}"
+const DIAMOND_OPEN = "\u{25c7}"
+const FLAG_ICON = "\u{2691}"
+
+const OUTPUT_CONNECTOR = "\u{2514} "
+const BLOCKQUOTE_BAR = "\u{258e}"
+
+const EFFORT_LOW = "\u{2804}"
+const EFFORT_MEDIUM = "\u{2824}"
+const EFFORT_HIGH = "\u{2836}"
+const EFFORT_XHIGH = "\u{283f}"
+const EFFORT_MAX = "\u{25c6}"

@@ -1,0 +1,95 @@
+type InstructionProfile = "auto" | "native"
+
+const INSTRUCTION_PROFILES = ["auto", "native"]
+
+type InstructionProfileOrigin = "default" | "session" | "agent"
+
+type InstructionFamily = "native" | "shared"
+
+type InstructionOrigin = "managed" | "managed-rules" | "user" | "user-rules" | "project-walk"
+
+type InstructionDormancy = "manual" | "off" | "unsupported" | "unreadable"
+
+type InstructionSourceEntry = {
+  path: string,
+  type: instructionFileType.InstructionFileType,
+  content: string,
+  parent?: string,
+  globs?: string[],
+  contentDiffersFromDisk?: bool,
+  rawContent?: string,
+  family?: InstructionFamily,
+  origin?: InstructionOrigin,
+  root?: string,
+  convention?: string,
+  offered?: string,
+  dormant?: InstructionDormancy,
+  why?: string,
+  anchor?: string,
+  namedBy?: string,
+}
+
+type NamedFolder = { folder: string, guides: string[], rules: string[] }
+
+type InstructionNamedFolders = { by: string, folders: NamedFolder[] }
+
+type InstructionRuleReading =
+  | { kind: "always" }
+  | { kind: "scoped", globs: string[] }
+  | { kind: "offered", description: string }
+  | { kind: "manual" }
+  | { kind: "off" }
+  | { kind: "unsupported", detail: string, row?: string }
+
+type InstructionRuleFormat = {
+  failsOpen: bool,
+  accepts: ((fileName: string) => bool),
+  read: ((frontmatter: Map<string, json.Value>, alone: bool) => InstructionRuleReading | null),
+}
+
+type InstructionConvention = {
+  id: string,
+  family: InstructionFamily,
+  fallback: bool,
+  label: string,
+  belowHome: bool,
+  nearestOnly: bool,
+  guides: string[],
+  locals: string[],
+  ruleSources: string[],
+  instructionFileNames: string[],
+  rules: InstructionRuleFormat | null,
+}
+
+type InstructionProfileResolution = {
+  requested: InstructionProfile,
+  requestedOrigin: InstructionProfileOrigin,
+  resolved: InstructionProfile,
+}
+
+type InstructionDiagnostic = { kind: string, path: string, parent?: string, detail?: string }
+
+type SkippedDuplicate = { path: string, family: InstructionFamily }
+
+type InstructionBundleEntry = {
+  path: string,
+  type: instructionFileType.InstructionFileType,
+  family: InstructionFamily,
+  origin: InstructionOrigin,
+  contentDigest: string,
+  contentLength: int,
+  parent?: string,
+  globs?: string[],
+  root?: string,
+  convention?: string,
+}
+
+type InstructionBundle = {
+  resolution: InstructionProfileResolution,
+  adapterId: string,
+  entries: InstructionBundleEntry[],
+  bundleDigest: string,
+  composedCount: int,
+  skippedDuplicates: SkippedDuplicate[],
+  diagnostics: InstructionDiagnostic[],
+}

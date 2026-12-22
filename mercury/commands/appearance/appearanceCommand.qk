@@ -1,0 +1,175 @@
+const VIEW = "appearance"
+const ORDER = "appearance:"
+
+let motionNote = ""
+
+const ACCENT_NAMED: [string, string][] = [
+  ["terra", "#DD4444"],
+  ["teal", "#3FBFA0"],
+  ["amber", "#DBA13D"],
+  ["oasis", "#3F7E96"],
+  ["crimson", "#E8556A"],
+  ["crab", "#DD4444"],
+  ["octopus", "#B07BE0"],
+  ["jellyfish", "#6FC7E8"],
+  ["clam", "#16D8B0"]
+]
+
+door function heldMotionNote(): string {
+  return motionNote
+}
+
+door function noteMotion(text: string) {
+  motionNote = text
+}
+
+function viewFlag(name: string): bool uses files, shell {
+  const all = settings.getInitialSettings()
+  if (all == null || all.kind != "map") {
+    return false
+  }
+  const view = all.map.get("view")
+  if (view == null || view.kind != "map") {
+    return false
+  }
+  const flag = view.map.get(name)
+  return flag != null && flag.kind == "bool" && flag.bool
+}
+
+function hexText(rgb: int, lower: bool): string {
+  const digits = (rgb + 0x1000000).toString(16).slice(1)
+  return `#${lower ? digits.toLowerCase() : digits.toUpperCase()}`
+}
+
+function accentText(): string {
+  return hexText(sessionAccentState.getSessionAccent().accent, sessionAccentState.getSessionAccentOverride() != null)
+}
+
+function namedAccent(name: string): string | null {
+  for (const [key, hex] of ACCENT_NAMED) {
+    if (key == name) {
+      return hex
+    }
+  }
+  return null
+}
+
+function accentNames(): string {
+  return ACCENT_NAMED.map(pair => pair[0]).join(itemGap.GAP)
+}
+
+function accentReceipt(rawArg: string): string {
+  const arg = rawArg.trim().toLowerCase()
+  if (arg == "") {
+    const overridden = sessionAccentState.getSessionAccentOverride() != null
+    return `accent ${accentText()}${overridden ? " (operator override)" : ` (${sessionAccentState.getSessionAccent().name} \u{2014} derived)`}\nusage: /appearance accent <name|#hex|reset> \u{2014} session-only, re-tints the whole identity chrome live\nnames: ${accentNames()}`
+  }
+  if (arg == "reset" || arg == "default" || arg == "off") {
+    return sessionAccentState.setSessionAccentOverride(null) ? `accent override cleared \u{2014} back to the derived chain (critter/fable): now ${accentText()}` : "no accent override was active"
+  }
+  const named = namedAccent(arg)
+  if (!sessionAccentState.setSessionAccentOverride(named ?? arg)) {
+    return `not a colour I can use: '${rawArg.trim()}' \u{2014} try a name (${accentNames()}) or #RRGGBB`
+  }
+  return `accent \u{2192} ${accentText()}${named != null ? ` (${arg})` : ""} \u{2014} session-only${itemGap.GAP}/appearance accent reset restores the critter accent`
+}
+
+function heading(text: string, t: mercuryTokens.Tokens): string {
+  return color.bold(text, t.textSecondary)
+}
+
+function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
+  const t = useMercuryTokens.tokens()
+  const accent = sessionAccentState.getSessionAccent().accent
+  const reduced = motionSetting.isReduced(state.motion.posture)
+  const note = heldMotionNote()
+  const system = state.system
+  let rows = [heading("THEME", t)]
+  for (const row of ThemePicker.ThemePicker(geometry.inner, state.columns, CliHighlightedCode.coloringSkipped(), composer.exitNotice(state.composer, state.now), system)) {
+    rows.push(row)
+  }
+  rows.push("")
+  rows.push(heading("ACCENT", t))
+  rows.push(`  ${color.paint("\u{283f} ", accent)}${color.paint(accentText(), t.textPrimary)}${color.paint(` \u{2014} /critter picks the creature${itemGap.GAP}/appearance accent overrides (name, #hex, reset)`, t.textMuted)}`)
+  rows.push("")
+  rows.push(heading("MOTION", t))
+  rows.push(`  ${color.paint(reduced ? "reduced" : "full", t.textPrimary)}${color.paint(note != "" ? ` \u{2014} ${note}` : ` \u{2014} m toggles${itemGap.GAP}reduced keeps progress visible without decorative animation`, t.textMuted)}`)
+  const ground = filesystem.cwd()
+  const trimmed = ground.endsWith("/") || ground.endsWith("\\") ? ground.slice(0, ground.length - 1) : ground
+  const dir = trimmed.slice(max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1)
+  const center: widgetsComponents.Center = { view: VIEW, subtitle: `theme${itemGap.GAP}accent${itemGap.GAP}motion`, footer: dir != "" ? dir : ground, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+  return { rows: widgetsComponents.CommandCenter(center, rows.map(row => wrap.clip(row, max(1, geometry.width - 4), "\u{2026}")), geometry.width, geometry.rowBudget, false, t) }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  const system = state.system
+  const picked = ThemePicker.press(key, state.columns, system)
+  switch (picked.kind) {
+    case "chosen":
+      state.order = `${ORDER}theme ${picked.setting}`
+      return { position: request.position, close: true }
+    case "cancelled":
+      state.order = `${ORDER}dismissed`
+      return { position: request.position, close: true }
+    case "syntax":
+      state.order = `${ORDER}syntax`
+      return { position: request.position }
+  }
+  if (key.name == "text" && key.text == "m" && !key.ctrl && !key.alt) {
+    const next = motionSetting.isReduced(state.motion.posture) ? "auto" : "reduced"
+    state.motion = { ...state.motion, posture: next, reducedMotion: state.motion.reducedMotion && !state.motion.reducedMotionSetting, reducedMotionSetting: false }
+    state.order = `${ORDER}motion ${next}`
+  }
+  return { position: request.position }
+}
+
+function viewPatch(field: string, value: bool): Map<string, json.Value> {
+  let view: Map<string, json.Value> = new Map()
+  view.set(field, { kind: "bool", bool: value })
+  let patch: Map<string, json.Value> = new Map()
+  patch.set("view", { kind: "map", map: view })
+  return patch
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (order.startsWith("theme ")) {
+    const setting = order.slice(6)
+    globalConfig.saveGlobalConfig("theme", { kind: "string", string: setting })
+    chat.note(`Theme set to ${themeTheme.themeLabel(setting)} \u{2014} saved for later boots; /appearance to revisit`)
+    return "done"
+  }
+  if (order == "dismissed") {
+    chat.note("Appearance center dismissed")
+    return "done"
+  }
+  if (order == "syntax") {
+    const next = !CliHighlightedCode.coloringSkipped()
+    settings.updateSettingsForSource("userSettings", viewPatch("syntaxOff", next))
+    settings.resetSettingsCache()
+    CliHighlightedCode.holdSyntaxOff(next)
+    return "done"
+  }
+  const next = order.slice("motion ".length)
+  const error = motionSetting.setMotionSetting(next)
+  if (error != "") {
+    debugLog.logForDebugging(`appearance: motion could not be saved: ${error}`, "error")
+    noteMotion("appearance change could not be saved \u{2014} try again")
+    return "done"
+  }
+  noteMotion(motionSetting.isReduced(next) ? "decorative animation off, state changes stay visible; saved for later boots" : "decorative animation on; saved for later boots")
+  return "done"
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const words = args.trim().split(" ").filter(word => word != "")
+  if (words.length > 0 && words[0] == "accent") {
+    return processSlashCommand.painted("appearance", args.trim(), accentReceipt(words.slice(1).join(" ")), chatting)
+  }
+  ThemePicker.open()
+  noteMotion("")
+  CliHighlightedCode.holdSyntaxOff(viewFlag("syntaxOff"))
+  if (!chat.popup(settingsPopup.inputCard(VIEW))) {
+    chat.note("/appearance opens in the chat screen.")
+  }
+  return "done"
+}

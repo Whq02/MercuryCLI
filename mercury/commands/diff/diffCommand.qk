@@ -1,0 +1,14 @@
+function call(): processSlashCommand.Answer uses files, shell, screen, clock {
+  DiffDialog.open(null, chat.history())
+  if (!chat.popup({ ...settingsPopup.request(DiffDialog.VIEW, "", "", CrewViewSlot.CREW_POPUP_WIDE, 999), bodyOwnsEscape: true, bodyOwnsFrame: true, door: "crew" })) {
+    chat.note("/diff opens in the chat screen.")
+    return "done"
+  }
+  DiffDialog.load(filesCwd.getCwd(""))
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  DiffDialog.obey(order)
+  return "done"
+}

@@ -1,0 +1,24 @@
+type NoMatch = {}
+type Ambiguous = { first: int, second: int }
+
+function replace(text: string, old: string, value: string): string fails NoMatch | Ambiguous {
+  const at = text.indexOf(old)
+  if (at < 0) {
+    fail NoMatch {}
+  }
+  const again = text.indexOf(old, at + 1)
+  if (again >= 0) {
+    fail Ambiguous { first: lineOf(text, at), second: lineOf(text, again) }
+  }
+  return text.slice(0, at) + value + text.slice(at + old.length)
+}
+
+function lineOf(text: string, offset: int): int {
+  let line = 1
+  for (let i = 0; i < offset; i += 1) {
+    if (text.charCodeAt(i) == 10) {
+      line += 1
+    }
+  }
+  return line
+}

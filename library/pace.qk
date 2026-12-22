@@ -1,0 +1,7 @@
+function beat(ms: int, _reason: string) uses clock {
+  clock.sleep(ms)
+}
+
+function within(ticket: int, ms: int, _reason: string) uses clock {
+  clock.wait(ticket, ms)
+}

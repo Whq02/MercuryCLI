@@ -1,0 +1,43 @@
+function cutToWidth(text: string, width: int): string {
+  return wrap.width(text) <= width ? text : wrap.clip(text, width, "")
+}
+
+function wholeToWidth(text: string, width: int): string {
+  if (wrap.width(text) <= width) {
+    return text
+  }
+  for (const gap of [itemGap.GAP, " "]) {
+    let parts = text.split(gap)
+    while (parts.length > 1) {
+      parts = parts.slice(0, parts.length - 1)
+      const head = parts.join(gap)
+      if (wrap.width(head) <= width) {
+        return head
+      }
+    }
+  }
+  return cutToWidth(text, width)
+}
+
+function foldOpenLead(): string {
+  return `${glyphs.GLYPH.foldOpen} `
+}
+
+function foldClosedLead(): string {
+  return `${glyphs.GLYPH.chevronDown} `
+}
+
+function foldLead(selected: bool, folder: bool, open: bool): string {
+  if (selected) {
+    return `${glyphs.GLYPH.prompt} `
+  }
+  if (folder) {
+    return open ? foldOpenLead() : foldClosedLead()
+  }
+  return "  "
+}
+
+function MenuFilterLine(focused: bool, text: string, placeholder: string, accent: int, muted: int, primary: int, width: int, action: string): string {
+  const line = wrap.clip(color.paint("/ ", focused ? accent : muted) + (text != "" ? color.paint(text, primary) : color.paint(placeholder, muted)), width, "\u{2026}")
+  return action == "" ? line : click.bare(glyphs.padTo(line, width), action)
+}

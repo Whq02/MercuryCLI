@@ -1,0 +1,89 @@
+function statsReply(): string uses files, shell, clock {
+  const status = mnemeMaintenance.mnemeStatus()
+  if (!status.enabled) {
+    return "memory is off (memory.enabled is false in settings) \u{2014} no buffer, no topic pages, no memory verbs."
+  }
+  const receipts = mnemeMaintenance.readMaintenanceReceipts(50)
+  let refusals = 0
+  for (const r of receipts) {
+    if (r.reason.toLowerCase().includes("refus")) {
+      refusals += 1
+    }
+  }
+  const verbs = memoryVerbs.memoryVerbsEnabled() ? "Retain/Recall/Reflect/Correct available" : "memory verbs absent \u{2014} unknown"
+  const key = mnemePaths.mnemeProjectKey()
+  const own = mnemePaths.mnemeLibraryDir()
+  const records = key == null ? null : mnemePaths.projectRecordsDir(key)
+  const base = mnemePaths.getMemoryBaseDir()
+  let roots: string[] = []
+  if (own != null) {
+    roots.push(own)
+  }
+  if (records != null) {
+    roots.push(records)
+  }
+  const last = status.lastConsolidatedAt
+  const unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(gitRoot.style(), base, "projects")])
+  let lines = [
+    `buffer: ${memoryCentreLayout.plurals(status.buffered, "row")}${status.pendingConsuming > 0 ? ` (+${status.pendingConsuming} mid-consolidation)` : ""}`,
+    `library: ${memoryCentreLayout.plurals(status.topicCount, "topic page")}${itemGap.GAP}${memoryCentreLayout.plurals(status.entryCount, "live fact")}${itemGap.GAP}${status.historyCount} in history`,
+    `last consolidation: ${last == null ? "never" : entryPage.stampLocalIso(localtime.load(), last)}${itemGap.GAP}due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
+    `validator refusals (last ${memoryCentreLayout.plurals(receipts.length, "maintenance run")}): ${refusals}`,
+    verbs
+  ]
+  if (status.degraded.length > 0) {
+    lines.push(`degraded: ${status.degraded.join(itemGap.GAP)}`)
+  }
+  if (unread != null) {
+    lines.push(unread)
+  }
+  return lines.join("\n")
+}
+
+function enqueueReply(): string uses files, shell, clock, random {
+  const outcome = mnemeMaintenance.runDueMaintenance("operator", true)
+  if (!outcome.ran) {
+    return `maintenance did not run: ${outcome.reason}`
+  }
+  return `maintenance ran (${outcome.reason}) \u{2014} consolidated: ${outcome.consolidated ? `yes, ${outcome.entries} entr(ies) into ${outcome.docsTouched.join(",")} doc(s)` : "nothing to do"}${itemGap.GAP}${outcome.wallMs}ms`
+}
+
+function popupLineNow(): string uses files, shell {
+  const home = mnemePaths.getMnemeHome() ?? ""
+  return memoryCentreLayout.memoryPopupLine(filesCwd.getOriginalCwd(), filesPath.toTildePath(home))
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random, network {
+  if (!chat.screened()) {
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  const trimmed = args.trim()
+  if (trimmed == "stats") {
+    return processSlashCommand.closed("memory", args, statsReply(), "system", false, chatting)
+  }
+  if (trimmed == "enqueue") {
+    return processSlashCommand.closed("memory", args, enqueueReply(), "system", false, chatting)
+  }
+  if (trimmed == "page") {
+    return processSlashCommand.closed("memory", args, memoryPage.openMemoryPage(), "system", false, chatting)
+  }
+  if (trimmed == "off" || trimmed == "on") {
+    return processSlashCommand.closed("memory", args, memorySwitch.memorySwitchReceipt(memorySwitch.setMemory(trimmed == "on")), "system", false, chatting)
+  }
+  instructionFiles.clearInstructionFileCaches()
+  instructionFiles.getInstructionFiles()
+  if (trimmed == "files") {
+    chat.popup(InstructionFileSelector.opening(true, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS))
+    return "done"
+  }
+  MemoryCentreView.opening(localtime.load(), focusedConnector.conversationIdHere())
+  chat.popup(centrePopup())
+  MemoryCentreView.obey()
+  return "done"
+}
+
+function centrePopup(): settingsPopup.SettingsPopupRequest uses files, shell {
+  const hint = memoryCentreLayout.memoryFooter(memoryCentreLayout.footerState("overview"))
+  return { ...settingsPopup.request(memoryCentreLayout.MEMORY_POPUP_TITLE_VIEW, popupLineNow(), hint, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS), bodyOwnsEscape: true }
+}

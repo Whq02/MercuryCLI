@@ -1,0 +1,255 @@
+const OPTION_LIST = "low|medium|high|xhigh|max|auto"
+const EFFORT_ENV_VAR = "MERCURY_EFFORT_LEVEL"
+const HELP_TOKENS = ["help", "-h", "--help"]
+const INFO_TOKENS = ["", "status", "current"]
+
+type EffortCommandResult = { message: string, changed: bool, value: string }
+
+type EffortReceipt = { text: string, seat: bool }
+
+const SAVED_FOR_LATER = " Saved as your default for future sessions."
+
+function helpText(): string {
+  let lines = [`Usage: /effort [${OPTION_LIST}]`]
+  for (const level of effortLadder.EFFORT_LEVELS) {
+    lines.push(`  ${level.padEnd(9)} ${modelEffort.getEffortLevelDescription(level)}`)
+  }
+  lines.push("  auto      clear your saved level")
+  return lines.join("\n")
+}
+
+function showCurrentEffort(stored: string, target: route.Target, model: string): string {
+  const truth = modelEffort.resolveEffortTruth(target, stored)
+  if (!truth.supportsEffort) {
+    return stored == "" ? `Effort is automatic \u{2014} ${model} takes no effort setting.` : `Effort is ${stored} \u{2014} ${model} takes no effort setting, so nothing is sent; the setting applies to the next effort-capable model.`
+  }
+  if (stored == "") {
+    return `Effort is automatic \u{2014} currently ${truth.label} on ${model}.`
+  }
+  const clause = truth.wire == "" ? ` ${model} runs its provider default this session.` : truth.label != stored ? ` It runs ${truth.label} on ${model}.` : ""
+  return `Effort is ${stored} \u{2014} ${modelEffort.getEffortValueDescription(stored, model)}.${clause}`
+}
+
+function showSeatEffort(facts: connectorTypes.ModelFactsV1): string {
+  const model = facts.effective
+  const target = route.pick(model)
+  if (target == null || !modelEffort.modelSupportsEffort(target)) {
+    return `Effort is automatic \u{2014} ${model} takes no effort setting.`
+  }
+  const value = effortLadder.requestedLevel(facts.effort ?? "")
+  if (value == null) {
+    return `Effort is automatic \u{2014} this session carries no effort word; currently ${modelEffort.resolveStampedEffortTruth(target, "", {}).label} on ${model}.`
+  }
+  if (facts.effectiveSource != "live") {
+    return `Effort is ${value} (asked; the seat has not sent a request yet): ${modelEffort.getEffortValueDescription(value, model)}.`
+  }
+  const runs = facts.effortSent
+  const clause = runs == null ? ` (${model} runs its provider default this session)` : runs != value ? ` (it runs ${runs} on ${model})` : ""
+  return `Effort is ${value}${clause} \u{2014} ${modelEffort.getEffortValueDescription(value, model)}.`
+}
+
+function executeEffort(args: string, stored: string, target: route.Target, model: string, saved: string, env: modelEffort.EffortEnvOverrideView): EffortCommandResult {
+  const lower = args.trim().toLowerCase()
+  if (HELP_TOKENS.includes(lower)) {
+    return { message: helpText(), changed: false, value: stored }
+  }
+  if (INFO_TOKENS.includes(lower)) {
+    return { message: showCurrentEffort(stored, target, model), changed: false, value: stored }
+  }
+  if (lower == "auto" || lower == "unset") {
+    if (saved != "") {
+      return { message: `Could not clear the effort settings: ${saved}`, changed: false, value: stored }
+    }
+    return { message: env.state == "level" ? `Effort settings cleared \u{2014} but ${EFFORT_ENV_VAR}=${env.raw} still controls this session.` : "Effort is now automatic.", changed: true, value: modelEffort.sessionEffort("", env) }
+  }
+  const level = selected(args, target)
+  if (level == null) {
+    return { message: `Valid options: ${OPTION_LIST} \u{2014} "${args.trim()}" is not an effort option.`, changed: false, value: stored }
+  }
+  if (saved != "") {
+    return { message: `Could not save the effort level: ${saved}`, changed: false, value: stored }
+  }
+  if (modelEffort.overrides(env) && env.level != level) {
+    return { message: `Saved ${level} as your default, but ${EFFORT_ENV_VAR}=${env.raw} overrides this session \u{2014} clear it to let ${level} take over.`, changed: true, value: modelEffort.sessionEffort(level, env) }
+  }
+  const truth = modelEffort.resolveEffortTruth(target, level)
+  if (!truth.supportsEffort) {
+    return { message: `${model} takes no effort setting \u{2014} your choice of ${level} was saved as your default and will apply to the next effort-capable model.`, changed: true, value: level }
+  }
+  if (truth.wire == "") {
+    return { message: `${model} applies its provider default this session (no live effort vocabulary to resolve against); ${level} was saved as your default for effort-capable models.`, changed: true, value: level }
+  }
+  const trailing = truth.label != level ? ` (${model} runs ${truth.label}, the nearest tier in its effort vocabulary)` : ""
+  return { message: `Effort set to ${level} \u{2014} saved as your default for future sessions.${trailing}`, changed: true, value: level }
+}
+
+function levelsForSelection(target: route.Target) uses files, shell, network, screen, clock, random, secrets {
+  catalogueOnDemand.readCatalogueIfPending(target.family, false)
+}
+
+function selected(input: string, target: route.Target): string | null {
+  const word = input.trim()
+  return modelEffort.selectableEffortLevels(target).includes(word) ? word : effortLadder.normalizeEffortLevelString(word)
+}
+
+function strange(word: string, target: route.Target | null): string {
+  if (target == null || word == "" || effortLadder.normalizeEffortLevelString(word) != null || target.family == "openai" && openaiCatalogue.liveGptModel(target.model) == null) {
+    return ""
+  }
+  const levels = modelEffort.selectableEffortLevels(target)
+  return levels.length == 0 || levels.includes(word.trim()) ? "" : effortLadder.parseCliEffortRefusal(word, levels)
+}
+
+function wanted(args: string, target: route.Target): string | null {
+  const lower = args.trim().toLowerCase()
+  if (lower == "auto" || lower == "unset") {
+    return ""
+  }
+  return selected(args, target)
+}
+
+function saved(): string uses files, shell {
+  return effortLadder.requestedLevel(settings.text("engine", "effort")) ?? ""
+}
+
+function session(): string uses files, shell {
+  return modelEffort.sessionEffort(bootBirthFacts.bootBirthFacts().effort ?? saved(), modelEffort.describeEffortEnvOverride())
+}
+
+function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets, clock, network, random {
+  if (!chat.screened()) {
+    return false
+  }
+  const seat = chat.pickerSeat()
+  const hosted = seat == null && focusedConnector.focusedSessionId() != "" ? focusedConnector.modelFacts() : null
+  const model = seat != null ? seat.model : hosted != null ? hosted.effective : chatting.selector
+  const target = seat != null || hosted != null ? route.pick(model) : chatting.target
+  const word = seat != null ? seat.effort : hosted != null ? hosted.effortSent ?? hosted.effort ?? chatting.effort : chatting.effort
+  let standing = modelEffort.NO_EFFORT_CONTROL_LABEL
+  let takes = false
+  if (target != null) {
+    levelsForSelection(target)
+    const truth = modelEffort.resolveEffortTruth(target, word)
+    standing = truth.label
+    takes = truth.supportsEffort
+  }
+  const standingLabel = seat == null ? standing : word == "" ? "default" : word
+  const rows = EffortPopup.effortPopupRows(target, model, hosted != null)
+  const currentLevel = model.startsWith("compat/") && (standingLabel == "default" || !takes) ? EffortPopup.EFFORT_POPUP_AUTO : EffortPopup.effortPopupOpeningLevel(target, word)
+  const props: EffortPopup.Props = { model, target, rows, currentLevel, standingLabel, envLine: seat == null ? EffortPopup.effortPopupEnvLine(flagRegistry.flagEnv("MERCURY_EFFORT_LEVEL")) : null, seated: seat != null }
+  const cursor = currentLevel == EffortPopup.EFFORT_POPUP_AUTO ? 0 : EffortPopup.effortPopupOpeningRow(rows, currentLevel)
+  EffortPopup.raise(props, cursor, seat?.id ?? "", chat.addressed(), commandPopup.claimCommandPopup(EffortPopup.effortPopupShape(props)))
+  if (!chat.commandPopped(true)) {
+    commandPopup.releaseCommandPopup(EffortPopup.lower())
+    return false
+  }
+  return true
+}
+
+function seated(session: string, level: string, result: EffortCommandResult, model: string, target: route.Target, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
+  if (level == "") {
+    return { text: `Effort settings cleared for future sessions \u{2014} this session keeps running ${focusedConnector.modelFacts().effort ?? "its own word"}; pick a level to change it.`, seat: true }
+  }
+  const receipt = dials.setEffort(session, level, clock.now())
+  if (receipt.state == "refused") {
+    return { text: `${level} was not applied to this session: ${receipt.detail}.${SAVED_FOR_LATER}`, seat: true }
+  }
+  chatting.effort = result.value
+  if (receipt.state == "no-op") {
+    return { text: `Already on ${level} \u{2014} nothing to change.`, seat: true }
+  }
+  if (receipt.state == "queued") {
+    return { text: `Effort switch queued: ${level} applies when this session's turn settles \u{2014} the running turn keeps its effort.${SAVED_FOR_LATER}`, seat: true }
+  }
+  if (!modelEffort.modelSupportsEffort(target)) {
+    return { text: `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.${SAVED_FOR_LATER}`, seat: true }
+  }
+  const runs = modelEffort.resolveStampedEffortTruth(target, level, {}).label
+  const words = runs == level ? "its next request runs it" : `${model} has no ${level}, so its next request runs ${runs}`
+  return { text: `Effort set to ${level} for this session \u{2014} ${words}.${SAVED_FOR_LATER}`, seat: true }
+}
+
+function landingLabel(target: route.Target): string uses files, shell {
+  const asked = session()
+  const truth = modelEffort.resolveEffortTruth(target, asked == "" ? modelEffort.FIRST_PARTY_DEFAULT_LEVEL : asked)
+  return truth.supportsEffort ? truth.label : ""
+}
+
+function adjustedWords(facts: connectorTypes.ModelFactsV1, runs: string): string uses files, shell {
+  const asked = effortLadder.requestedLevel(facts.effort ?? "") ?? ""
+  const typed = bootBirthFacts.bootBirthFacts().effort
+  if (asked == "" || asked == runs || chooseAModel.isChooseAModel(facts.effective) || (asked != typed && asked != saved())) {
+    return ""
+  }
+  const name = engineModel.renderModelName(facts.effective)
+  if (runs == "") {
+    return asked == typed && facts.effectiveSource == "live" ? modelEffort.effortAdjustedReceiptLine({ model: facts.effective, name, asked }) : ""
+  }
+  return effortLadder.isEffortLevel(runs) || runs == "none" ? modelEffort.effortAdjustedReceiptLine({ model: facts.effective, name, asked, sent: runs }) : ""
+}
+
+function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses files, shell, screen, secrets, clock, random {
+  chatting.effort = result.value
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+}
+
+function settle(args: string, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
+  const session = focusedConnector.focusedSessionId()
+  const selector = session == "" ? chatting.selector : focusedConnector.modelFacts().effective
+  const target = session == "" ? chatting.target : route.pick(selector) ?? chatting.target
+  const model = engineModel.renderModelName(selector)
+  const lower = args.trim().toLowerCase()
+  if (session != "" && (lower == "status" || lower == "current")) {
+    return { text: showSeatEffort(focusedConnector.modelFacts()), seat: false }
+  }
+  if (!HELP_TOKENS.includes(lower) && !INFO_TOKENS.includes(lower) && wanted(args, target) == null) {
+    levelsForSelection(target)
+  }
+  const want = wanted(args, target)
+  const trouble = want == null ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
+  const result = executeEffort(args, chatting.effort, target, model, trouble, modelEffort.describeEffortEnvOverride())
+  if (result.changed && session != "" && want != null) {
+    return seated(session, modelEffort.toPersistableEffort(want), result, model, target, chatting)
+  }
+  if (result.changed) {
+    applied(result, chatting)
+  } else if (want != null || !(HELP_TOKENS.includes(args.trim().toLowerCase()) || INFO_TOKENS.includes(args.trim().toLowerCase()))) {
+    chatting.status = 1
+  }
+  return { text: result.message, seat: false }
+}
+
+function delivered(receipt: EffortReceipt, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (receipt.seat && chat.statusReceipt(receipt.text)) {
+    return "done"
+  }
+  if (receipt.seat && focusedConnector.focusedSessionId() != "") {
+    return processSlashCommand.painted("effort", args, receipt.text, chatting)
+  }
+  return processSlashCommand.closed("effort", args, receipt.text, "user", false, chatting)
+}
+
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, screen, secrets, clock, random {
+  const now = EffortPopup.view()
+  if (now == null || now.event == "") {
+    return "done"
+  }
+  commandPopup.releaseCommandPopup(EffortPopup.lower())
+  chat.commandPopped(false)
+  if (now.event == "cancel") {
+    return processSlashCommand.closed("effort", "", `Effort unchanged (${now.props.standingLabel})`, "user", false, chatting)
+  }
+  const value = now.event.slice(6)
+  if (now.seat != "") {
+    return processSlashCommand.closed("effort", "", crewmateCommands.setEffort(now.seat, value), "user", false, chatting)
+  }
+  return delivered(settle(value, chatting), value, chatting)
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, screen, secrets, clock, random {
+  if (args.trim() == "" && opened(chatting)) {
+    return "done"
+  }
+  return delivered(settle(args, chatting), args.trim(), chatting)
+}

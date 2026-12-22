@@ -1,0 +1,166 @@
+type State = { forecast: ctxForecast.ForecastState }
+
+type Glow = { pct: int | null, at: int }
+
+let glow: Glow = { pct: null, at: 0 }
+
+let born = 0
+
+function start(): State {
+  return { forecast: ctxForecast.start() }
+}
+
+door function lastClockTick(now: int, cadence: int): int {
+  if (born == 0) {
+    born = now
+  }
+  const fired = born + (now - born) / cadence * cadence
+  return fired - fired % cadence
+}
+
+door function ctxChangedAt(pct: int | null, now: int): int {
+  if (pct != glow.pct) {
+    glow = { pct, at: pct == null || glow.pct == null ? 0 : now }
+  }
+  return glow.at
+}
+
+function identified(usage: providerUsage.ActiveSourceUsage, families: providerUsage.ProviderFamilyPresence[]): providerUsage.ActiveSourceUsage {
+  const line = families.find(each => each.id == usage.provider)?.identityLine
+  return line == null ? usage : { ...usage, identity: line.text }
+}
+
+function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceUsage {
+  const provider = routeLaw.declaredRouteOf(state.model) ?? "unrecognised"
+  const current = state.usage
+  const family = state.usageFamilies.find(each => each.id == provider)
+  const read = current == null || current.provider != provider || current.sourceKind == "api-key" ? family?.usage ?? current : current
+  if (read == null || read.provider != provider) {
+    return providerUsage.absent(provider)
+  }
+  return { ...identified(read, state.usageFamilies), spend: providerUsageSpend.spendForRoute(provider) }
+}
+
+function otherWindowUsages(state: AppStateStore.AppState, primary: string): providerUsage.ActiveSourceUsage[] {
+  let others: providerUsage.ActiveSourceUsage[] = []
+  for (const family of state.usageFamilies) {
+    if (family.id != primary && helmVitalsModel.anyLive(family.usage)) {
+      others.push(identified(family.usage, state.usageFamilies))
+    }
+  }
+  return others
+}
+
+function certSnapshot(now: int): cockpitTypes.Snapshot<healthCertCore.CertChip> {
+  return healthCertSnapshot.healthCertSnapshot(now)
+}
+
+function caret(selected: bool, tok: mercuryTokens.Tokens): string {
+  return color.paint(selected ? `${glyphs.GLYPH.prompt} ` : "  ", tok.accent)
+}
+
+function healthBody(verdict: healthCertCore.CertVerdict | null, age: string, stale: bool, tok: mercuryTokens.Tokens): string {
+  if (verdict == null) {
+    return color.paint(`${glyphs.GLYPH.read} no cert /health`, tok.textMuted)
+  }
+  const shown = verdict == "certified"
+    ? color.paint(`${glyphs.GLYPH.check} certified`, tok.success)
+    : verdict == "caution" ? color.paint(`${glyphs.GLYPH.warn} caution`, tok.warning) : color.paint(`${glyphs.GLYPH.failed} fault`, tok.failure)
+  return color.paint("health ", tok.textMuted) + shown + color.paint(` ${age}${stale ? " stale" : ""}`, stale ? tok.warning : tok.textMuted)
+}
+
+function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool, state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
+  const lead = caret(selected, tok)
+  switch (spec.kind) {
+    case "text":
+      return spec.fixed ? color.paint(spec.text, spec.color) : glyphs.truncateToWidth(color.paint(spec.text, spec.color), rowW)
+    case "empty":
+      return glyphs.truncateToWidth(lead + color.paint(spec.text, tok.textMuted), rowW)
+    case "meter":
+      return glyphs.truncateToWidth(lead + widgetsComponents.UsageMeter(tok, spec.window, spec.value, 100, spec.resetIn ?? "", "live", "", 4, true, false), rowW)
+    case "spend":
+      return glyphs.truncateToWidth(lead + color.paint("spend ", tok.textMuted) + color.paint(spec.spent, tok.textSecondary), rowW)
+    case "ctx":
+      const changed = ctxChangedAt(spec.pct, state.now)
+      const shown = spec.pct == null
+        ? color.paint("\u{2014}", tok.textMuted)
+        : LiveGlyphs.ValueGlow(spec.pctLabel, spec.color, changed, LiveGlyphs.VALUE_GLOW_MS, { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: false, now: state.now })
+      return glyphs.truncateToWidth(lead + color.paint("ctx ", tok.textMuted) + shown + color.paint(spec.tail, spec.tailColor), rowW)
+    case "spark":
+      return glyphs.truncateToWidth(color.paint(spec.label, tok.textMuted) + widgetsComponents.Sparkline(spec.values, null, null, tok), rowW)
+    case "health":
+      return glyphs.truncateToWidth(lead + healthBody(spec.verdict, spec.age, spec.stale, tok), rowW)
+  }
+}
+
+type VitalsPaint = { model: helmVitalsModel.VitalsModel, width: int, height: int, cursor: string, hover: string, tokens: mercuryTokens.Tokens, depth: style.Depth, joiner: int }
+
+let priorFrame: { paint: VitalsPaint, drawn: HelmLanesRail.Drawn } | null = null
+
+door function reusable(paint: VitalsPaint, now: int): HelmLanesRail.Drawn | null {
+  const previous = priorFrame
+  if (previous == null || previous.paint != paint || now - glow.at < LiveGlyphs.VALUE_GLOW_MS) return null
+  return previous.drawn
+}
+
+door function keepFrame(paint: VitalsPaint, drawn: HelmLanesRail.Drawn, now: int) {
+  priorFrame = now - glow.at < LiveGlyphs.VALUE_GLOW_MS ? null : { paint, drawn }
+}
+
+function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLanesRail.Drawn uses files, shell {
+  const tok = useMercuryTokens.tokens()
+  const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
+  const usage = sourceUsage(state)
+  const forecast = ctx.window > 0
+  const now = lastClockTick(state.now, min(30s, usageFreshness.USAGE_POLL_TTL_MS))
+  const model = helmVitalsModel.buildVitalsModel({
+    width,
+    availRows: height,
+    sessionModel: state.model,
+    sessionEffort: state.effort,
+    usage,
+    otherUsages: otherWindowUsages(state, usage.provider),
+    openrouterSlots: state.usageFamilies.find(each => each.id == "openrouter")?.slots ?? [],
+    crew: state.crew,
+    ctx,
+    ctxTurns: forecast ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
+    ctxGrowth: forecast ? ctxForecast.ctxGrowthHistory(state.vitals.forecast) : [],
+    cert: certSnapshot(state.now),
+    zone: state.zone,
+    now,
+    readNow: state.now,
+    tok
+  })
+  const cursor = helmFocus.selectedSig(state.helm, "vitals")
+  const paint: VitalsPaint = { model, width, height, cursor, hover: state.pointer.hover, tokens: tok, depth: state.depth, joiner: wrap.joinerCells() }
+  const prior = reusable(paint, state.now)
+  if (prior != null) return prior
+  let out: string[] = []
+  for (const section of model.sections) {
+    let body: string[] = []
+    for (const spec of section.rows) {
+      const row = helmVitalsModel.rowOf(spec)
+      if (row == null) {
+        body.push(paintRow(spec, model.rowW, false, state, tok))
+        continue
+      }
+      const selected = helmFocus.helmRowSig(row) == cursor
+      const painted = glyphs.padTo(paintRow(spec, model.rowW, selected, state, tok), model.rowW)
+      const action = helmFocus.zone("vitals", false, row)
+      body.push(selected ? click.bare(color.ground(painted, tok.selectionBand), action) : click.zone(painted, action))
+    }
+    const open = `run ${section.open}`
+    for (const row of RailPanel.rows(section.glyph, section.label, section.count, width, body, open, state.pointer.hover == open)) {
+      out.push(row)
+    }
+  }
+  const pointer = model.pointer
+  if (pointer != null) {
+    for (const line of helmLanesModel.fitPointerRows(pointer, width, height - model.paintedRows)) {
+      out.push(color.paint(line, tok.textMuted))
+    }
+  }
+  const result: HelmLanesRail.Drawn = { rows: compositor.block(out, width, height), published: model.rows }
+  keepFrame(paint, result, state.now)
+  return result
+}

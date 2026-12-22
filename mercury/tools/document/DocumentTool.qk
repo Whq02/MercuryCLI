@@ -1,0 +1,14 @@
+const TOOL: tool.Tool = { validateInput: documentCall.validated, name: namesDocument.DOCUMENT_TOOL_NAME, description: deferredPrompts.DOCUMENT_WIRE, modelDescription: documentWords.DESCRIPTION.text, manual: manual, schema: deferredPrompts.DOCUMENT_SCHEMA, deferred: true, searchHint: deferredWords.DOCUMENT, searchKeywords: ["create", "convert", "inspect", "documents", "spreadsheets", "slides", "PDFs", "citations", "docx", "xlsx", "pptx", "pdf", "bibtex", "doi"], isReadOnly: (given, _seat) => readOnly(given), checkPermissions: (given, context, seat) => documentCall.checkPermissions(given, context, seat), call: (given, use) => documentCall.documentCall(given, use) }
+
+function manual(): string {
+  return manualWords.DOCUMENT.text
+}
+
+function readOnly(given: json.Value): bool {
+  if (given == null || given.kind != "map") {
+    return false
+  }
+  const op = given.map.get("op")
+  const output = given.map.get("output")
+  return op != null && op.kind == "string" && (op.string == "inspect" || (op.string == "cite" && output == null))
+}

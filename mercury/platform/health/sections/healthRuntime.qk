@@ -1,0 +1,291 @@
+function runtimeChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "version-locks", label: "Version locks", run: () => ({ status: "off", evidence: "pid-based version locking disabled" }) },
+    { id: "crash-reports", label: "Crash reports", run: () => crashReports() },
+    { id: "runtime", label: "Node & ripgrep", run: () => nodeCheck() },
+    { id: "shell", label: "Bash tool shell", run: () => shellCheck() },
+    { id: "eval-kernels", label: "Eval languages", run: () => evalLanguages() },
+    { id: "color", label: "Terminal color", run: () => terminalColor() },
+    { id: "mcp", label: "MCP policy", run: () => mcpPolicy() },
+    { id: "extensions", label: "Extensions", run: () => extensionsCheck() },
+    { id: "media", label: "Local media", run: () => localMedia() },
+    { id: "lsp", label: "IDE-hands (LspRead)", run: () => ideHands() },
+    { id: "editor-door", label: "Editor door", run: () => editorDoor() },
+    { id: "substrate", label: "Substrate & trace", run: () => substrateTrace() },
+    { id: "resources", label: "Device headroom", run: () => resources() },
+    { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
+    { id: "session-kind", label: "Session kind", run: () => sessionKindRow() },
+  ]
+}
+
+function extensionsCheck(): healthReport.CheckResult uses files, shell, clock, random, secrets {
+  const row = extensionBoot.extensionsHealthRow()
+  const summary = row.summary
+  if (row.problems.length > 0) {
+    return { status: "fail", evidence: row.problems.join(itemGap.GAP), fix: "Fix or remove the record file named under <config home>/extensions; the roster reads empty until then." }
+  }
+  if (summary.status == "off") {
+    return { status: "off", evidence: "no extensions installed" }
+  }
+  if (summary.status == "fail") {
+    const evidence = `${summary.evidence} \u{2014} broken: ${row.brokenReasons.map(b => `${b.id} (${b.reason})`).join(", ")}`
+    const fix = `Run ${product.binaryName()} extensions list.`
+    const gone = row.brokenReasons.filter(b => b.reason.startsWith("folder missing"))
+    if (!healthFix.healthFixEnabled() || gone.length == 0) {
+      return { status: "fail", evidence, fix }
+    }
+    return {
+      status: "fail",
+      evidence,
+      fix,
+      remedy: {
+        plan: `remove the installed record(s) whose folder is gone: ${gone.map(b => b.id).join(", ")}`,
+        class: "safe",
+        apply: () => removedGone(gone),
+        verify: () => goneLeft(),
+      },
+    }
+  }
+  if (summary.status == "warn") {
+    if (row.onlyPlatformUnavailable) {
+      return { status: "info", evidence: `${summary.evidence} (bundled extensions with no release for this platform)` }
+    }
+    return { status: "warn", evidence: summary.evidence, fix: `Run ${product.binaryName()} extensions list.` }
+  }
+  return { status: "ok", evidence: summary.evidence }
+}
+
+function removedGone(gone: extensionBoot.BrokenReason[]): healthCertCore.RemedyOutcome uses files, shell, clock, secrets, random, screen {
+  for (const b of gone) {
+    try {
+      extensionInstall.uninstall(b.id, true)
+    } catch (e: FileError) {
+    }
+  }
+  return { ok: true, note: `${gone.length} record(s) removed (data folders kept)` }
+}
+
+function goneLeft(): healthCertCore.RemedyOutcome uses files, shell, clock, random, secrets {
+  const rescan = extensionBoot.extensionsHealthRow() catch (failed: FileError) {
+    return { ok: false, note: `${failed.path} could not be read` }
+  }
+  const remaining = rescan.brokenReasons.filter(b => b.reason.startsWith("folder missing"))
+  return remaining.length == 0 ? { ok: true, note: rescan.summary.evidence } : { ok: false, note: `${remaining.length} record(s) still point at a missing folder` }
+}
+
+function terminalColor(): healthReport.CheckResult uses files, shell, screen {
+  const noColor = shell.env("NO_COLOR")
+  const force = shell.env("FORCE_COLOR")
+  const own = colorize.terminalDepth()
+  const offered = match (colorize.depth()) {
+    "rgb" => 3,
+    "palette" => 2,
+    "basic" => 1,
+    _ => 0
+  }
+  const applied = screen.isTerminal("out")
+  const level = (noColor != null && noColor != "") || (!applied && force == null) ? 0 : offered
+  if (appearanceSnapshot.getMercuryAppearanceSnapshot().concreteTheme == "mono") {
+    return { status: "info", evidence: `no color \u{2014} the Black and white theme paints no colour; bold and reverse stay (the terminal itself offers chalk level ${level})` }
+  }
+  if (level == 0) {
+    return { status: "info", evidence: `chalk level 0 \u{2014} no color (${noColor != null && noColor != "" ? "NO_COLOR honored" : "non-TTY output"})` }
+  }
+  const appliedNote = applied ? "" : `${itemGap.GAP}computed from the environment \u{2014} stdout is not a TTY, this output itself carries no color`
+  if (level == 3) {
+    const fingerprint = colorize.truecolorFingerprint()
+    const why = own != "rgb" ? "MERCURY_TRUECOLOR=1 forces the full depth" : fingerprint == null ? "the terminal advertises 24-bit color" : `the terminal advertises 24-bit color (${fingerprint})`
+    return { status: applied ? "ok" : "info", evidence: `chalk level 3 \u{2014} truecolor${itemGap.GAP}${why}${itemGap.GAP}brand hues exact${appliedNote}` }
+  }
+  if (level == 1) {
+    return { status: "info", evidence: `chalk level 1 \u{2014} basic 16-color ANSI; the brand accent snaps to the nearest of 16${appliedNote}` }
+  }
+  if (own == "rgb") {
+    return { status: "info", evidence: `chalk level 2 \u{2014} 256-color${itemGap.GAP}MERCURY_TRUECOLOR=0 clamps the depth to 256 colors${itemGap.GAP}the brand accent renders on the nearest cube${appliedNote}` }
+  }
+  return {
+    status: "info",
+    evidence: `chalk level 2 \u{2014} 256-color${itemGap.GAP}the terminal advertises no 24-bit color (COLORTERM is unset and no known truecolor terminal is named)${itemGap.GAP}the brand accent renders on the nearest cube${appliedNote}`,
+    fix: "The exact palette needs a terminal with 24-bit color (iTerm2, Ghostty, WezTerm, Kitty, Windows Terminal); MERCURY_TRUECOLOR=1 forces the full depth on a terminal that has it and does not say so.",
+  }
+}
+
+function localMedia(): healthReport.CheckResult uses files, shell {
+  const health = mediaSettings.mediaHealth(mediaSettings.readMediaSettings())
+  return { status: health.status, evidence: health.evidence, fix: health.fix }
+}
+
+function resources(): healthReport.CheckResult uses files, shell, clock {
+  const sample = capacityCheck.freshSample()
+  if (sample.availableBytes <= 0) {
+    return { status: "unknown", evidence: `${sample.read} unreadable \u{2014} no evidence either way` }
+  }
+  const load = processes.loadAverageSupported() ? processes.loadAverageOne() : null
+  const loadText = load == null ? "load n/a" : `load ${(load / sample.cores).toFixed(2)}/core`
+  return { status: "ok", evidence: `${sample.availableBytes / 1048576}MB available${itemGap.GAP}${loadText} (${sample.cores} cores) (${sample.read})` }
+}
+
+function boxLockRow(): healthReport.CheckResult uses files, shell, clock fails files.Denied {
+  const dir = boxLock.boxLockDir()
+  if (dir == null) {
+    return { status: "info", evidence: "no box lock directory is named (MERCURY_BOX_LOCK_DIR) \u{2014} the box row carries the load and memory only" }
+  }
+  const state = boxLock.readBoxLockState(dir, clock.now())
+  if (state == null) {
+    return { status: "warn", evidence: `MERCURY_BOX_LOCK_DIR names ${dir}, which is not there`, fix: "Point MERCURY_BOX_LOCK_DIR at the coordination directory with-box-lock.sh uses (its BASE= line), or unset it." }
+  }
+  return { status: "ok", evidence: `${dir}: ${boxLock.boxLockStateWords(state)}` }
+}
+
+function shellCheck(): healthReport.CheckResult uses files, shell, clock, random {
+  const row = shellRecord.shellRow()
+  return row.fix == "" ? { status: row.status, evidence: row.evidence } : { status: row.status, evidence: row.evidence, fix: row.fix }
+}
+
+function crashReports(): healthReport.CheckResult uses files, shell, clock {
+  const reports = crashReport.readCrashReportsStrict(3)
+  if (reports.length == 0) {
+    return { status: "ok", evidence: "none recorded" }
+  }
+  const newest = reports[0]
+  let where: string[] = []
+  const sessionId = newest.sessionId
+  if (sessionId != null) {
+    where.push(`session ${sessionId.slice(0, 8)}`)
+  }
+  if (newest.cwd != null) {
+    where.push(`in ${newest.cwd}`)
+  }
+  const at = where.join(" ")
+  return { status: "info", evidence: `${reports.length} recent${itemGap.GAP}newest: ${entryPage.stampLocalIso(localtime.load(), newest.at)} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${newest.message.slice(0, 60)}${at != "" ? `${itemGap.GAP}${at}` : ""}${itemGap.GAP}${crashReport.crashReportDirDisplay()}` }
+}
+
+function nodeCheck(): healthReport.CheckResult uses files, shell {
+  const pack = optionalAdapters.carriedPack("node")
+  if (pack == null) {
+    return { status: "warn", evidence: `${prompts.lspNoRuntimePack(optionalAdapters.hostPlatform())}${itemGap.GAP}${prompts.HEALTH_RIPGREP_BUILTIN}`, fix: prompts.HEALTH_NODE_NO_PACK_FIX }
+  }
+  if (optionalAdapters.installedOptionalAdapter("node") == null) {
+    return { status: "info", evidence: `${prompts.healthNodeNotLaidOut(pack.version)}${itemGap.GAP}${prompts.HEALTH_RIPGREP_BUILTIN}` }
+  }
+  return { status: "ok", evidence: `${prompts.healthNodeVendored(pack.version)}${itemGap.GAP}${prompts.HEALTH_RIPGREP_BUILTIN}` }
+}
+
+function ideHands(): healthReport.CheckResult uses files, shell, network, clock, random {
+  const cwd = filesCwd.getCwd("")
+  const probe = builtinServers.probeBuiltinTsServer(cwd)
+  const tsEvidence = probe.typescriptPath != "" ? builtinServers.projectCompilerEvidence(probe) ?? `typescript@${probe.typescriptVersion != "" ? probe.typescriptVersion : "?"}` : "no workspace typescript"
+  let lane = ""
+  const cpp = clangdLane.probeBuiltinClangd()
+  if (!cpp.available || cpp.clangdPath == "") {
+    lane = "no clangd"
+  } else {
+    const db = clangdLane.probeCompileDb(cwd)
+    lane = db.compileDb != null ? `clangd ok${itemGap.GAP}compile DB found` : db.cmakeLists != null ? `clangd ok${itemGap.GAP}${clangdLane.compileDbRemedy(db)}` : "clangd ok"
+  }
+  const invalidEnv = builtinServers.mercuryLspServersInvalidNote()
+  const invalid = invalidEnv != null ? `${invalidEnv}${itemGap.GAP}` : ""
+  const facts = lspFacts.sessionLspFacts()
+  if (facts.manager == "not-started") {
+    return { status: invalidEnv != null ? "warn" : "info", evidence: `${invalid}bridge armed${itemGap.GAP}${tsEvidence}${itemGap.GAP}${lane}${itemGap.GAP}manager ${facts.manager} (probe: builtinServers.probeBuiltinTsServer)` }
+  }
+  const servers = facts.servers
+  if (servers.length == 0) {
+    return { status: invalidEnv != null ? "warn" : "info", evidence: `${invalid}no LSP server source \u{2014} ${probe.reason != "" ? probe.reason : tsEvidence}; ${lane}`, fix: "Add typescript to the workspace, install clangd, provide MERCURY_LSP_SERVERS, or install an extension that contributes a language server." }
+  }
+  const errored = servers.filter(s => s.state == "error")
+  const roster = servers.map(s => `${s.name} ${s.state == "stopped" ? "idle" : s.state}`).join(itemGap.GAP)
+  if (errored.length > 0) {
+    const first = errored[0]
+    const error = first.error
+    return { status: "warn", evidence: `${invalid}${roster} \u{2014} ${first.name}: ${error != null ? failureWords.startFailureCause(first.name, error).slice(0, 160) : "error"}`, fix: "Server errored; it restarts on next use up to maxRestarts. MERCURY_LSP_DEBUG=1 for sidecar stderr.", link: "/trace" }
+  }
+  return { status: invalidEnv != null ? "warn" : "ok", evidence: `${invalid}${roster}${itemGap.GAP}${tsEvidence}${itemGap.GAP}${lane}${itemGap.GAP}post-edit diagnostics armed (servers lazy-start on first use)`, link: "/trace" }
+}
+
+function editorDoor(): healthReport.CheckResult uses files, shell {
+  const installed = editorExtensionPackage.installedEditorExtensions()
+  const name = product.binaryName()
+  const evidence = `${installed.length > 0 ? `extension installed: ${installed.map(i => `${i.editor} ${i.version}`).join(", ")}` : "extension NOT installed in any VS Code-family editor"}${itemGap.GAP}acp: ${name} acp`
+  if (installed.length > 0) {
+    return { status: "ok", evidence }
+  }
+  return { status: "info", evidence, fix: `${name} bridge install (installs the extension from this build), then reload the editor window; any ACP editor runs ${name} acp --stdio directly.` }
+}
+
+function substrateTrace(): healthReport.CheckResult uses files, shell, network, clock {
+  const s = substrateSnapshot.substrateSnapshot()
+  const data = s.data
+  if (s.state != "live" || data == null) {
+    return { status: "unknown", evidence: s.reason ?? "substrate gates unreadable" }
+  }
+  return { status: "info", evidence: `${data.active}/${data.total} capabilities on`, link: "/capabilities" }
+}
+
+function mcpPolicy(): healthReport.CheckResult uses files, shell, clock, secrets {
+  const mcp = mcpGauge.mcpGauge()
+  const policyDesc = mcp.data.mcpPolicyHint
+  const policyRejects = toolPolicy.getMcpPolicyRejects()
+  const policyRejectFix = "MERCURY_MCP_MAX_RISK carries token(s) the parser cannot read (named in the evidence); the unread part keeps the permissive default. Grammar: low|medium|high, plus srv:low per server, comma-separated."
+  if (mcp.state == "off") {
+    const evidence = `no MCP servers configured${itemGap.GAP}policy ${policyDesc}${itemGap.GAP}${toolPolicy.describeUntrustedMcpHardening()}`
+    return policyRejects.length > 0 ? { status: "warn", evidence, fix: policyRejectFix } : { status: "off", evidence }
+  }
+  if (mcp.state != "live") {
+    return { status: "unknown", evidence: mcp.reason ?? "mcp config unreadable" }
+  }
+  const currency = protocolRevision.describeMcpProtocolCurrency()
+  const auth = mcpOAuth.summarizeMcpAuthCurrency()
+  const authLine = auth == null ? "auth unknown" : auth.tokens == 0 ? "no oauth tokens" : `auth ${auth.tokens} token(s)${auth.expired > 0 ? `${itemGap.GAP}${auth.expired} EXPIRED` : ""}${auth.expiringSoon > 0 ? `${itemGap.GAP}${auth.expiringSoon} expiring <30m` : ""}`
+  const servers = mcp.data.servers
+  const serverList = servers.slice(0, 3).map(s => `${s.name} (${s.state})`).join(", ")
+  const evidence = `${servers.length} server(s): ${serverList}${servers.length > 3 ? "\u{2026}" : ""}${itemGap.GAP}policy ${policyDesc}${itemGap.GAP}${toolPolicy.describeUntrustedMcpHardening()}${itemGap.GAP}${currency.line}${itemGap.GAP}${authLine}`
+  if (policyRejects.length > 0) {
+    return { status: "warn", evidence, fix: policyRejectFix }
+  }
+  if (auth != null && auth.expired > 0) {
+    return { status: "warn", evidence, fix: "Re-authenticate the expired server(s) via /mcp (tokens refresh on next use; this makes the stale ones visible)." }
+  }
+  if (currency.behind) {
+    return currency.fix != "" ? { status: "warn", evidence, fix: currency.fix } : { status: "warn", evidence }
+  }
+  if (!mcp.data.mcpPolicyActive) {
+    return { status: "info", evidence, fix: "Tighten if desired: MERCURY_MCP_MAX_RISK=low|medium (or srv:low per server)." }
+  }
+  return { status: "ok", evidence }
+}
+
+function sessionKindRow(): healthReport.CheckResult uses files, shell {
+  if (!focusedConnector.hasFocusedSession()) {
+    return { status: "info", evidence: "no session is focused here \u{2014} a session is one of two kinds (oculus: a screen belongs to it; headless: unattended), read from its record when a chat is open and named on its own mercury://seat" }
+  }
+  const sessionId = focusedConnector.focusedSessionId()
+  let found: concourseRecord.ConcourseWorkerRecordV1 | null = null
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.sessionId == sessionId && rec.endedAt == null) {
+      found = rec
+      break
+    }
+  }
+  if (found == null) {
+    return { status: "info", evidence: "the focused session has no record on the daemon (its kind is read from the record)" }
+  }
+  const kind = found.kind
+  if (kind == null) {
+    return { status: "info", evidence: "the focused session carries no kind on its record: it runs headless until it is resumed from the screen" }
+  }
+  return { status: "info", evidence: `the focused session is ${sessionKind.sessionKindWords(kind)}` }
+}
+
+function evalLanguages(): healthReport.CheckResult uses files, shell {
+  if (!evalContracts.evalEnabled()) {
+    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_EVAL")} \u{2014} the Eval tool is out of the catalogue` }
+  }
+  const rows = interpreters.evalAvailability(filesCwd.getCwd(""), true)
+  const evidence = rows.map(row => row.available ? `${row.language} ${row.version} @ ${row.interpreterPath}` : `${row.language} UNAVAILABLE (${row.whyNot})`).join(itemGap.GAP)
+  const count = rows.filter(row => row.available).length
+  if (count == 0) {
+    return { status: "warn", evidence, fix: "No eval language is runnable — the tool is hidden. Install python3 ≥3.10 or make a node binary reachable." }
+  }
+  return { status: count < rows.length ? "info" : "ok", evidence }
+}

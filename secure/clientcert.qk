@@ -1,0 +1,214 @@
+type Identity = { chain: int[][], kind: string, key: int[] }
+
+type Proof = { scheme: int, signature: int[] }
+
+type Key = { kind: string, key: int[], reason: string }
+
+let held: Identity | null = null
+let revision = 0
+
+door function generation(): int {
+  return revision
+}
+
+door function set(certPem: string, keyPem: string): string {
+  if (certPem == "" && keyPem == "") {
+    revision += 1
+    held = null
+    return ""
+  }
+  const chain = blocks(certPem, "CERTIFICATE")
+  if (chain.length == 0) {
+    return "the client certificate holds no CERTIFICATE block"
+  }
+  const made = read(keyPem)
+  if (made.reason != "") {
+    return made.reason
+  }
+  const leaf = x509.parse(chain[0])
+  if (leaf != null && !fits(leaf, made.kind, made.key)) {
+    return "the client key does not belong to the client certificate"
+  }
+  revision += 1
+  held = { chain, kind: made.kind, key: made.key }
+  return ""
+}
+
+function read(keyPem: string): Key {
+  if (keyPem.includes("-----BEGIN ENCRYPTED PRIVATE KEY-----") || keyPem.includes("Proc-Type: 4,ENCRYPTED")) {
+    return no("the client key is encrypted, which is not read yet: write it out plain, as openssl pkey -in key.pem -out plain.pem does")
+  }
+  const rsa = blocks(keyPem, "RSA PRIVATE KEY")
+  if (rsa.length > 0) {
+    const key = wrapped(rsa[0])
+    return rsapkcs.parts(key) == null ? no("the client key is no RSA private key") : { kind: "rsa", key, reason: "" }
+  }
+  const ec = blocks(keyPem, "EC PRIVATE KEY")
+  if (ec.length > 0) {
+    const secret = scalar(ec[0], 0, ec[0].length)
+    return secret == null ? no("the client key is no P-256 private key") : { kind: "p256", key: secret, reason: "" }
+  }
+  const whole = blocks(keyPem, "PRIVATE KEY")
+  if (whole.length == 0) {
+    return no("the client key holds no PRIVATE KEY block")
+  }
+  if (rsapkcs.parts(whole[0]) != null) {
+    return { kind: "rsa", key: whole[0], reason: "" }
+  }
+  const inner = boxed(whole[0])
+  const secret = inner == null ? null : scalar(whole[0], inner.start, inner.end)
+  return secret == null ? no("the client key is neither an RSA nor a P-256 private key") : { kind: "p256", key: secret, reason: "" }
+}
+
+function no(reason: string): Key {
+  return { kind: "", key: [], reason }
+}
+
+function fits(leaf: x509.Certificate, kind: string, key: int[]): bool {
+  if (kind == "rsa") {
+    const parts = rsapkcs.parts(key)
+    return parts != null && leaf.key == "rsa" && same(parts.modulus, leaf.modulus)
+  }
+  const point = p256.publicKey(key)
+  return point != null && leaf.key == "p256" && same(point, leaf.point)
+}
+
+function same(a: int[], b: int[]): bool {
+  let differ = a.length ^ b.length
+  for (let i = 0; i < a.length && i < b.length; i += 1) {
+    differ = differ | (a[i] ^ b[i])
+  }
+  return differ == 0
+}
+
+door function chain(): int[][] {
+  const mine = held
+  return mine == null ? [] : mine.chain
+}
+
+door function proof(content: int[]): Proof | null uses network {
+  const mine = held
+  if (mine == null) {
+    return null
+  }
+  return signProof(mine, content)
+}
+
+door function signProof(mine: Identity, content: int[]): Proof | null uses network {
+  const digest = shash256.digest(content)
+  if (mine.kind == "rsa") {
+    const signature = rsapss.sign(mine.key, digest, network.fresh(32))
+    return signature == null ? null : { scheme: 0x0804, signature }
+  }
+  for (let tries = 0; tries < 64; tries += 1) {
+    const raw = p256sign.signed(mine.key, digest, network.fresh(32))
+    if (raw == null) {
+      continue
+    }
+    return { scheme: 0x0403, signature: tlv(0x30, [...whole(raw.slice(0, 32)), ...whole(raw.slice(32, 64))]) }
+  }
+  return null
+}
+
+function blocks(text: string, label: string): int[][] {
+  let found: int[][] = []
+  const open = "-----BEGIN " + label + "-----"
+  const close = "-----END " + label + "-----"
+  let at = text.indexOf(open)
+  while (at >= 0) {
+    const end = text.indexOf(close, at)
+    if (end < 0) {
+      return found
+    }
+    let codes: int[] = []
+    for (let i = at + open.length; i < end; i += 1) {
+      const c = text.charCodeAt(i)
+      if (c > 32) {
+        codes.push(c)
+      }
+    }
+    const bytes = wirebase64.decode(String.fromCharCode(...codes))
+    if (bytes != null) {
+      found.push(bytes)
+    }
+    at = text.indexOf(open, end)
+  }
+  return found
+}
+
+function boxed(pkcs8: int[]): der.Item | null {
+  const outer = der.read(pkcs8, 0, pkcs8.length)
+  if (outer == null || outer.tag != 0x30) {
+    return null
+  }
+  const version = der.read(pkcs8, outer.start, outer.end)
+  const algorithm = version == null ? null : der.read(pkcs8, version.end, outer.end)
+  const inner = algorithm == null ? null : der.read(pkcs8, algorithm.end, outer.end)
+  if (algorithm == null || inner == null || algorithm.tag != 0x30 || inner.tag != 4) {
+    return null
+  }
+  const named = der.read(pkcs8, algorithm.start, algorithm.end)
+  const curve = named == null ? null : der.read(pkcs8, named.end, algorithm.end)
+  if (named == null || curve == null || der.oid(pkcs8, named) != "1.2.840.10045.2.1" || der.oid(pkcs8, curve) != "1.2.840.10045.3.1.7") {
+    return null
+  }
+  return inner
+}
+
+function scalar(bytes: int[], from: int, end: int): int[] | null {
+  const outer = der.read(bytes, from, end)
+  if (outer == null || outer.tag != 0x30) {
+    return null
+  }
+  const version = der.read(bytes, outer.start, outer.end)
+  const secret = version == null ? null : der.read(bytes, version.end, outer.end)
+  if (secret == null || secret.tag != 4 || secret.end - secret.start != 32) {
+    return null
+  }
+  return bytes.slice(secret.start, secret.end)
+}
+
+function wrapped(pkcs1: int[]): int[] {
+  return tlv(0x30, [2, 1, 0, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, ...tlv(4, pkcs1)])
+}
+
+function whole(number: int[]): int[] {
+  let from = 0
+  while (from < number.length - 1 && number[from] == 0) {
+    from += 1
+  }
+  const digits = number.slice(from, number.length)
+  return tlv(2, digits[0] >= 128 ? [0, ...digits] : digits)
+}
+
+function tlv(tag: int, body: int[]): int[] {
+  const n = body.length
+  const head = n < 128 ? [tag, n] : n < 256 ? [tag, 0x81, n] : n < 65536 ? [tag, 0x82, n >> 8, n & 255] : [tag, 0x83, n >> 16, n >> 8 & 255, n & 255]
+  return [...head, ...body]
+}
+
+door function choose12(schemes: int[]): int {
+  const mine = held
+  if (mine == null) {
+    return 0
+  }
+  for (const scheme of schemes) {
+    if ((mine.kind == "rsa" && (scheme == 0x0804 || scheme == 0x0401)) || (mine.kind == "p256" && scheme == 0x0403)) {
+      return scheme
+    }
+  }
+  return 0
+}
+
+door function proof12(scheme: int, content: int[]): Proof | null uses network {
+  const mine = held
+  if (mine == null) {
+    return null
+  }
+  if (scheme == 0x0401 && mine.kind == "rsa") {
+    const signature = rsapkcs.sign(mine.key, shash256.digest(content))
+    return signature == null ? null : { scheme, signature }
+  }
+  const signed = signProof(mine, content)
+  return signed != null && signed.scheme == scheme ? signed : null
+}

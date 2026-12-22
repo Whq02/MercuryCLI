@@ -1,0 +1,347 @@
+type Group = { family: string, slots: accountSlots.AccountSlot[] }
+
+type Facts = { groups: Group[], presences: providerUsage.FamilyPresence[], model: string, scope: string, org: string | null, health: Map<string, string>, credits: Map<string, string> }
+
+type Armed = { id: string, at: int }
+
+type State = { facts: Facts, list: useInteractiveList.ListState, identities: accountSlotsSignin.SlotIdentities, armed: Armed | null, top: int }
+
+type Laid = { body: string[], from: int, to: int }
+
+type Pressed = { state: State | null, act: "none" | "run" | "order", text: string }
+
+const ORDER = "accounts:"
+
+const MAX_ROWS_SHOWN = 8
+
+const REMOVAL_CONFIRM_WINDOW_MS = 8000
+
+function tildify(p: string, home: string): string {
+  return home != "" && p.startsWith(home) ? `~${p.slice(home.length)}` : p
+}
+
+function gathered(model: string, now: int): Facts uses files, shell, clock, random, screen, secrets {
+  modelRegistry.buildProviderSnapshot()
+  const expired = accountSlotsAnthropic.signInExpired(now)
+  let groups: Group[] = []
+  for (const family of modelRegistry.PROVIDER_ORDER) {
+    const slots = accountSlots.familySlotGroup(family)?.slots ?? []
+    groups.push({ family, slots: family == "anthropic" && expired ? slots.map(slot => slot.scope?.isCurrent ?? false ? { ...slot, signedIn: false, expired: true } : slot) : slots })
+  }
+  const usability = providerUsability.resolveProviderUsability(now)
+  let health: Map<string, string> = new Map()
+  let credits: Map<string, string> = new Map()
+  for (const group of groups) {
+    const h = usability.get(group.family)
+    if (h != null && !h.usable) {
+      health.set(group.family, h.blockers.at(0) ?? "not ready")
+    }
+    if (group.slots.some(slot => slot.active && slot.signedIn)) {
+      const line = usageLines.usageCreditsLine(providerUsage.usageForProvider(group.family, model).credits, now)
+      if (line != null) {
+        credits.set(group.family, line)
+      }
+    }
+  }
+  const org = wirecore.text(globalConfig.getGlobalConfig().oauthAccount, "organizationName")
+  return { groups, presences: providerUsage.familyPresences(), model, scope: tildify(settings.home() ?? "", filesPath.homedir()), org: org == "" ? null : org, health, credits }
+}
+
+function boardRows(facts: Facts): accountRows.BoardRow[] {
+  let rows: accountRows.BoardRow[] = []
+  for (const group of facts.groups) {
+    if (group.slots.length == 0) {
+      rows.push({ kind: "absent", family: group.family })
+    }
+    for (const slot of group.slots) {
+      rows.push({ kind: "slot", slot })
+    }
+  }
+  return rows
+}
+
+function scopeDirs(facts: Facts): string[] {
+  let dirs: string[] = []
+  for (const group of facts.groups) {
+    for (const slot of group.slots) {
+      if (slot.scope == null || (slot.scope?.foreignHarness ?? false)) {
+        continue
+      }
+      dirs.push(slot.id)
+    }
+  }
+  return dirs
+}
+
+function checking(facts: Facts, known: accountSlotsSignin.SlotIdentities): accountSlotsSignin.SlotIdentities {
+  let identities: accountSlotsSignin.SlotIdentities = new Map()
+  for (const dir of scopeDirs(facts)) {
+    identities.set(dir, known.get(dir) ?? { state: "checking" })
+  }
+  return identities
+}
+
+function specOf(facts: Facts): useInteractiveList.ListSpec<accountRows.BoardRow> {
+  return {
+    rows: boardRows(facts),
+    rowId: accountRows.rowKey,
+    actions: [{ key: "return", hint: "opens Logins to sign in / re-login", when: null }, { key: "r", hint: "rescan", when: null }, { key: "backspace", hint: "remove slot (\u{232b} twice)", when: null }],
+    unavailable: null,
+    orientation: "vertical",
+    pageSize: MAX_ROWS_SHOWN
+  }
+}
+
+function opened(facts: Facts): State {
+  return { facts, list: useInteractiveList.useInteractiveList(specOf(facts), null), identities: checking(facts, new Map()), armed: null, top: 0 }
+}
+
+function rescanned(s: State, facts: Facts, identities: accountSlotsSignin.SlotIdentities, note: string): State {
+  return { ...s, facts, identities: checking(facts, identities), list: useInteractiveList.noted(s.list, note, false) }
+}
+
+function settled(s: State, found: Map<string, accountIdentity.ScopeIdentityState>, facts: Facts): State {
+  let identities = s.identities
+  for (const [dir, value] of found) {
+    if (identities.has(dir)) {
+      identities.set(dir, accountSlotsSignin.readOf(value))
+    }
+  }
+  return { ...s, facts, identities }
+}
+
+function familyRouteNote(id: string): string {
+  return `${accountSlotsSignin.familyDisplayName(id)} \u{2014} ${accountSlotsSignin.familyRouteWords(id)}`
+}
+
+function noted(s: State, note: string): Pressed {
+  return { state: { ...s, list: useInteractiveList.noted(s.list, note, false) }, act: "none", text: "" }
+}
+
+function rerouted(family: string, why: string): Pressed {
+  return { state: null, act: "order", text: `${ORDER}reroute ${family}\n${why}` }
+}
+
+function activated(s: State, row: accountRows.BoardRow | null): Pressed {
+  if (row == null) {
+    return noted(s, "no accounts found \u{2014} r rescans")
+  }
+  switch (row.kind) {
+    case "absent":
+      return noted(s, familyRouteNote(row.family))
+    case "slot":
+      const slot = row.slot
+      const scope = slot.scope
+      if (scope != null) {
+        if (scope.foreignHarness) {
+          return noted(s, "another tool's credential scope \u{2014} Mercury never bills through it; run under your Mercury home (no config-dir pin) to sign in")
+        }
+        if (scope.isCurrent) {
+          return rerouted("anthropic", `opening Logins for the ${scope.name} sign-in`)
+        }
+        return noted(s, `this login belongs to ${scope.name} \u{2014} run mercury there (MERCURY_CONFIG_DIR=${scope.dir}) and /logins; \u{232b} here signs it out`)
+      }
+      if (slot.family == "openai") {
+        return rerouted("openai", "opening Logins for the OpenAI sign-in")
+      }
+      if (slot.envPinned) {
+        return noted(s, `${slot.identity} \u{2014} the shell owns this pin; Mercury reads it, never edits it`)
+      }
+      const removal = slot.removal
+      switch (removal.kind) {
+        case "noted":
+          return noted(s, removal.route == "excluded" ? familyRouteNote(slot.family) : removal.note)
+        case "signed":
+          return noted(s, removal.route == "anthropic-managed-key" ? "the /logins managed key \u{2014} \u{232b} removes it (config + keychain)" : familyRouteNote(slot.family))
+        case "sign-in":
+          return noted(s, `${slot.kindLabel} \u{2014} ${slotWords.signInDoor(removal.id)} signs in again`)
+        case "anthropic-oauth":
+          return noted(s, familyRouteNote(slot.family))
+        case "stored":
+          return noted(s, familyRouteNote(slot.family))
+        case "compat-stored-key":
+          return noted(s, familyRouteNote(slot.family))
+        case "env":
+          return noted(s, familyRouteNote(slot.family))
+      }
+  }
+}
+
+function removing(s: State, row: accountRows.BoardRow | null, now: int): Pressed {
+  if (row == null) {
+    return noted(s, "no accounts found \u{2014} r rescans")
+  }
+  switch (row.kind) {
+    case "absent":
+      return noted(s, `nothing to remove \u{2014} ${accountSlotsSignin.familyDisplayName(row.family)} has no login${itemGap.GAP}${accountSlotsSignin.familyRouteWords(row.family)}`)
+    case "slot":
+      const slot = row.slot
+      const id = accountRows.rowKey(row)
+      const armed = s.armed
+      const stillArmed = armed != null && armed.id == id && now - armed.at <= REMOVAL_CONFIRM_WINDOW_MS
+      if (accountSlotsShapes.removable(slot.removal) && !stillArmed) {
+        const what = slot.identity != "" ? slot.identity : slot.kindLabel
+        const note = `\u{232b} again removes ${accountSlotsSignin.familyDisplayName(slot.family)}${itemGap.GAP}${what} (signs it out and drops the stored credential) \u{2014} any other row keeps it`
+        return { state: { ...s, armed: { id, at: now }, list: useInteractiveList.noted(s.list, note, false) }, act: "none", text: "" }
+      }
+      return { state: { ...s, armed: null }, act: "order", text: `${ORDER}remove:${slot.id}` }
+  }
+}
+
+function press(s: State, key: keys.Key, now: int, columns: int, slotRows: int, isCompact: bool): Pressed {
+  const spec = specOf(s.facts)
+  const pressed = useInteractiveList.press(spec, s.list, key)
+  const moved = { ...s, list: pressed.state }
+  const next = { ...moved, top: viewTop(moved, columns, slotRows, isCompact) }
+  if (pressed.act == "close") {
+    return { state: null, act: "none", text: "" }
+  }
+  if (pressed.act != "run") {
+    return { state: next, act: "none", text: "" }
+  }
+  switch (pressed.action) {
+    case "return":
+      return activated(next, pressed.row)
+    case "r":
+      return { state: { ...next, list: useInteractiveList.noted(next.list, "rescanned accounts (identities re-verify live)", false) }, act: "order", text: `${ORDER}rescan` }
+    case "backspace":
+      return removing(next, pressed.row, now)
+  }
+  return { state: next, act: "none", text: "" }
+}
+
+function clicked(s: State, index: int): State {
+  return { ...s, list: useInteractiveList.select(specOf(s.facts), s.list, index) }
+}
+
+function centerOf(s: State, top: int): widgetsComponents.Center {
+  return { view: "accounts", subtitle: "", footer: `\u{2191}\u{2193} move${itemGap.GAP}${useInteractiveList.hints(specOf(s.facts), s.list)}`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false, top }
+}
+
+function fitted(s: State, columns: int, slotRows: int, isCompact: bool): Laid {
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  const cap = widgetsComponents.commandCenterBodyRows(centerOf(s, 0), columns, slotRows, isCompact)
+  const whole = lines(s, inner, columns)
+  return whole.body.length > cap ? lines(s, inner - 1, columns) : whole
+}
+
+function viewTop(s: State, columns: int, slotRows: int, isCompact: bool): int {
+  const laid = fitted(s, columns, slotRows, isCompact)
+  return widgetsComponents.followed(s.top, laid.from, laid.to, widgetsComponents.commandCenterBodyRows(centerOf(s, 0), columns, slotRows, isCompact), laid.body.length)
+}
+
+function mainLoopLine(s: State): string {
+  let billing: accountSlots.AccountSlot | null = null
+  for (const group of s.facts.groups) {
+    for (const slot of group.slots) {
+      if (billing == null && (slot.scope?.isCurrent ?? false)) {
+        billing = slot
+      }
+    }
+  }
+  const mainLoop = mainLoopIdentity.mainLoopIdentity({ model: s.facts.model, presences: s.facts.presences, currentScopeIdentity: billing == null ? null : s.identities.get(billing.id), currentScopeClaudeFamily: billing?.scope?.foreignHarness ?? false })
+  return `${mainLoop.family}${itemGap.GAP}${engineModel.renderModelName(s.facts.model)}${itemGap.GAP}${mainLoop.text}`
+}
+
+function orgLine(s: State): string | null {
+  const org = s.facts.org
+  if (org == null) {
+    return null
+  }
+  let billing: accountSlots.AccountSlot | null = null
+  for (const group of s.facts.groups) {
+    for (const slot of group.slots) {
+      if (billing == null && (slot.scope?.isCurrent ?? false)) {
+        billing = slot
+      }
+    }
+  }
+  const mainLoop = mainLoopIdentity.mainLoopIdentity({ model: s.facts.model, presences: s.facts.presences, currentScopeIdentity: billing == null ? null : s.identities.get(billing.id), currentScopeClaudeFamily: billing?.scope?.foreignHarness ?? false })
+  return mainLoop.route == "anthropic" && mainLoop.basis == "verified-live" ? `${org} (snapshot)` : null
+}
+
+function lines(s: State, inner: int, columns: int): Laid {
+  const t = useMercuryTokens.tokens()
+  const accent = sessionAccentState.getSessionAccent().accent
+  const tailWidth = max(24, columns - 36)
+  const sel = useInteractiveList.selectedIndex(specOf(s.facts), s.list)
+  let body: string[] = [""]
+  body.push(...wrap.lines(widgetsComponents.StateBadge("excluded", "tokens never shown", false, t) + color.paint(`${itemGap.GAP}identity is live-verified from each slot's OWN credential (snapshots only as labeled offline fallback)${itemGap.GAP}a key or token counts by presence`, mercuryPalette.FAINT), inner))
+  body.push("", widgetsComponents.SectionHeader("This session", -1, inner, t))
+  let grid: widgetsComponents.KVRow[] = [{ k: "scope", v: s.facts.scope, tone: mercuryPalette.IVORY, note: "", fit: "middle" }, { k: "main loop", v: mainLoopLine(s), tone: mercuryPalette.IVORY, note: "", fit: "end" }]
+  const org = orgLine(s)
+  if (org != null) {
+    grid.push({ k: "org", v: org, tone: mercuryPalette.SECOND, note: "", fit: "end" })
+  }
+  body.push(...widgetsComponents.KeyValueGrid(grid, 10, inner, t))
+  let from = 0
+  let to = 0
+  let cursor = 0
+  for (const group of s.facts.groups) {
+    const start = cursor
+    let rowsOfGroup: accountRows.BoardRow[] = []
+    if (group.slots.length == 0) {
+      rowsOfGroup.push({ kind: "absent", family: group.family })
+    }
+    for (const slot of group.slots) {
+      rowsOfGroup.push({ kind: "slot", slot })
+    }
+    cursor += rowsOfGroup.length
+    const signedIn = accountSlotsSignin.familySigninSummary(group.slots, s.identities).signedIn
+    const localSel = min(max(0, sel - start), rowsOfGroup.length - 1)
+    const winStart = rowsOfGroup.length > MAX_ROWS_SHOWN ? max(0, min(localSel - MAX_ROWS_SHOWN + 1, rowsOfGroup.length - MAX_ROWS_SHOWN)) : 0
+    const shown = rowsOfGroup.slice(winStart, winStart + MAX_ROWS_SHOWN)
+    const hiddenBelow = max(0, rowsOfGroup.length - winStart - shown.length)
+    body.push("", widgetsComponents.SectionHeader(`${accountSlotsSignin.familyDisplayName(group.family)} accounts`, accountSlotsSignin.familySigninCeiling(group.family) == null ? signedIn : -1, inner, t))
+    const health = s.facts.health.get(group.family)
+    if (health != null) {
+      body.push(color.paint(`  ${glyphs.GLYPH.warn} ${health}`, mercuryPalette.AMBER))
+    }
+    if (winStart > 0) {
+      body.push(color.paint(`  \u{2191} +${winStart} above`, mercuryPalette.FAINT))
+    }
+    for (let i = 0; i < shown.length; i += 1) {
+      const row = shown[i]
+      const index = start + winStart + i
+      let credits: string | null = null
+      switch (row.kind) {
+        case "slot":
+          credits = row.slot.signedIn && row.slot.active ? s.facts.credits.get(row.slot.family) : null
+        case "absent":
+          credits = null
+      }
+      if (index == sel) {
+        from = body.length
+      }
+      for (const line of accountRows.renderAccountRow(row, index == sel, s.identities, accent, credits, tailWidth)) {
+        body.push(click.zone(line, `accounts ${index}`))
+      }
+      if (index == sel) {
+        to = body.length - 1
+      }
+    }
+    if (hiddenBelow > 0) {
+      body.push(color.paint(`  \u{2193} +${hiddenBelow} below \u{2014} \u{2193} reaches them`, mercuryPalette.FAINT))
+    }
+  }
+  body.push("", color.paint(`/logout signs out of everything, every provider${itemGap.GAP}/logins adds accounts`, mercuryPalette.FAINT))
+  if (s.list.note != "") {
+    body.push("", color.paint(s.list.note, mercuryPalette.IVORY))
+  }
+  return { body: body.map(line => wrap.clip(line, inner, "\u{2026}")), from, to }
+}
+
+function AccountView(s: State, columns: int, slotRows: int, isCompact: bool): string[] {
+  const laid = fitted(s, columns, slotRows, isCompact)
+  const top = widgetsComponents.followed(s.top, laid.from, laid.to, widgetsComponents.commandCenterBodyRows(centerOf(s, 0), columns, slotRows, isCompact), laid.body.length)
+  return widgetsComponents.CommandCenter(centerOf(s, top), laid.body, columns, slotRows, isCompact, useMercuryTokens.tokens())
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, slotRows: int): panes.Pressed {
+  if (modal.kind != "accounts") {
+    return { modal, act: "none", text: "" }
+  }
+  const accounted = press(modal.accounts, key, facts.now, columns, slotRows, facts.compact)
+  const accounts = accounted.state
+  return { modal: accounts == null ? null : { kind: "accounts", accounts }, act: accounted.act, text: accounted.text }
+}

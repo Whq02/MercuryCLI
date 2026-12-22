@@ -1,0 +1,120 @@
+const VERBS = ["use", "voice", "off", "status"]
+const USAGE = "usage: /copyedit use <engine>|voice <file>|voice off|off|status \u{2014} /copyedit opens the engines"
+const OFF = "Copyedit is off \u{2014} /copyedit picks an engine."
+const BLANKS = regex.compile("\\s+", "")
+
+function statusWords(): string uses files, shell, clock, random, screen {
+  const id = copyeditSession.copyeditEngineOfSession()
+  if (id == null) {
+    return OFF
+  }
+  const row = copyeditTable.copyeditRow(id ?? "", copyeditTable.copyeditRows())
+  return row == null ? `Copyedit is on with ${id ?? ""}, which is no longer one of its engines \u{2014} /copyedit picks another.` : `Copyedit is on with ${row.label} \u{2014} /copyedit off turns it off.`
+}
+
+function voiceVerb(words: string): string uses files, shell, clock {
+  if (words == "") {
+    return copyeditVoice.copyeditVoiceWords(copyeditVoice.copyeditVoiceOfUser()) ?? "Copyedit has no voice: /copyedit voice <file> sets one."
+  }
+  if (words == "off") {
+    globalConfig.saveGlobalConfig("copyeditVoice", null)
+    return "Copyedit has no voice now: the engine writes in its own manner."
+  }
+  const path = filesPath.expandPath(words, filesCwd.getCwd(""))
+  const voice = copyeditVoice.readCopyeditVoice(path)
+  if (voice.error != "") {
+    return `Copyedit cannot use that voice: ${voice.error}. ${copyeditVoice.COPYEDIT_VOICE_SHAPE}`
+  }
+  globalConfig.saveGlobalConfig("copyeditVoice", path)
+  return `Copyedit now writes in the voice of ${filesPath.toTildePath(path)}, from its ${voice.pairs.length} example${voice.pairs.length == 1 ? "" : "s"}: /copyedit voice off clears it.`
+}
+
+function quiet(_text: string) {
+}
+
+function never(): bool {
+  return false
+}
+
+function isSessionVerb(args: string): bool {
+  return VERBS.includes(regex.split(BLANKS, args.trim())[0])
+}
+
+function runCopyeditVerb(raw: string): string uses files, shell, network, clock, random, screen {
+  const parts = regex.split(BLANKS, raw.trim())
+  const verb = parts.at(0) ?? ""
+  const id = parts.at(1) ?? ""
+  const rest = parts.slice(2)
+  if (verb == "voice") {
+    return voiceVerb(raw.trim().slice(5).trim())
+  }
+  if (verb == "status" && id == "") {
+    return statusWords()
+  }
+  if (verb == "off" && id == "") {
+    try {
+      copyeditSession.turnCopyeditOff()
+    } catch (e: durablePublish.DurablePublishError) {
+      errorLog.logError(e.message)
+    } catch (e: files.Denied) {
+      errorLog.logError(`EACCES: permission denied, '${e.path}'`)
+    }
+    return OFF
+  }
+  if (verb != "use" || id == "" || rest.length > 0) {
+    return USAGE
+  }
+  const row = copyeditTable.copyeditRow(id, copyeditTable.copyeditRows())
+  if (row == null) {
+    return `No Copyedit engine is named ${id} \u{2014} /copyedit lists them.`
+  }
+  const fit = copyeditFit.copyeditFit(row, copyeditSession.copyeditMachine())
+  if (!fit.fits) {
+    return fit.sentence
+  }
+  try {
+    const place = copyeditFiles.locateCopyeditFile(row)
+    if (place.state == "absent") {
+      return copyeditFiles.copyeditFileRefusal(row, place) ?? ""
+    }
+    copyeditFiles.installCopyeditFile(row, quiet, never)
+  } catch (e: copyeditFiles.CopyeditFileUnread) {
+    return e.message
+  } catch (e: copyeditFiles.CopyeditInstallFailed) {
+    return e.message
+  }
+  try {
+    copyeditSession.turnCopyeditOn(row.id)
+  } catch (e: durablePublish.DurablePublishError) {
+    return e.message
+  } catch (e: files.Denied) {
+    return `EACCES: permission denied, '${e.path}'`
+  }
+  const available = availableMemory.readAvailableRamBytes()
+  const hint = available < fit.neededBytes ? ` ${row.label} ${copyeditFit.copyeditShortWords(fit.neededBytes, available)} \u{2014} close other apps before a rewrite.` : ""
+  return `${statusWords()}${hint}`
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const words = args.trim()
+  if (processState.getIsNonInteractiveSession()) {
+    return processSlashCommand.closed("copyedit", args, runCopyeditVerb(words), "user", false, chatting)
+  }
+  if (words == "") {
+    if (!CopyeditPanel.open()) {
+      processSlashCommand.refuseUnavailable(command)
+    }
+    return "done"
+  }
+  if (!isSessionVerb(words)) {
+    return processSlashCommand.closed("copyedit", args, USAGE, "system", false, chatting)
+  }
+  if (!focusedConnector.hasFocusedSession()) {
+    return processSlashCommand.closed("copyedit", args, runCopyeditVerb(words), "system", false, chatting)
+  }
+  const receipt = focusedConnector.sendWords(operatorInput.gesture(`/copyedit ${words}`), {}, clock.now())
+  if (receipt.state == "refused") {
+    return processSlashCommand.closed("copyedit", args, receipt.detail, "system", false, chatting)
+  }
+  return "done"
+}

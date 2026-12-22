@@ -1,0 +1,101 @@
+type PdfTextPage = { pageNumber: int, text: string, rawText: string, hasTextLayer: bool, hasImages: bool }
+
+type PdfTextDocument = { pageCount: int, pages: PdfTextPage[], metadata: Map<string, string> }
+
+type PdfTextRefusal = { message: string, modelMessage?: string }
+
+const PACK = carried("vendor/documents/pdfjs-6.4.299.tar.gz")
+const WORKER = carried("mercury/tools/kit/pdfTextWorker.mjs")
+
+const EOF_MARK = regex.compile("%%EOF\\s*$", "")
+
+function parsePdfText(bytes: string, maxBytes: int, seat?: string): PdfTextDocument uses files, shell, network, clock fails PdfTextRefusal {
+  if (bytes.length > maxBytes) {
+    fail PdfTextRefusal { message: readResultText.pdfOverTextExtraction(maxBytes), modelMessage: readResultText.pdfOverTextExtraction(maxBytes, true) }
+  }
+  if (!bytes.startsWith("%PDF-")) {
+    fail PdfTextRefusal { message: readResultWords.PDF_NO_HEADER.today, modelMessage: readResultWords.PDF_NO_HEADER.text }
+  }
+  if (!regex.test(EOF_MARK, bytes.slice(math.max(0, bytes.length - 1024)))) {
+    fail PdfTextRefusal { message: readResultWords.PDF_TRUNCATED.today, modelMessage: readResultWords.PDF_TRUNCATED.text }
+  }
+  try {
+    const output = documentHost.run(WORKER, bytes, 60s, seat, PACK)
+    let document = json.parse<PdfTextDocument>(output)
+    for (let i = 0; i < document.pages.length; i += 1) {
+      document.pages[i].text = normaliseForMatch.normaliseForMatch(document.pages[i].text)
+    }
+    return document
+  } catch (e: documentHost.Failed) {
+    fail PdfTextRefusal { message: e.cancelled == true ? readResultWords.PDF_READING_CANCELLED.today : e.timedOut == true ? readResultWords.PDF_READING_LIMIT.today : e.message, modelMessage: e.cancelled == true ? readResultWords.PDF_READING_CANCELLED.text : e.timedOut == true ? readResultWords.PDF_READING_LIMIT.text : e.message }
+  } catch (e: JsonError) {
+    fail PdfTextRefusal { message: readResultWords.PDF_READING_FAILED.today, modelMessage: readResultWords.PDF_READING_FAILED.text }
+  }
+}
+
+function cachedDocument(path: string): PdfTextDocument | null uses files {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+  try {
+    const cached = json.parse<PdfTextDocument>(text)
+    return cached.pages.length == cached.pageCount ? cached : null
+  } catch (e: json.BadJson | json.Mismatch) {
+    return null
+  }
+}
+
+function extractPdfText(filePath: string, maxBytes: int, seat?: string): PdfTextDocument uses files, shell, random, network, clock fails PdfTextRefusal {
+  let info = files.stat(filePath) catch {
+    fail PdfTextRefusal { message: prompts.lspNoSuchFile("stat", filePath) }
+  }
+  if (info.kind != "file") {
+    fail PdfTextRefusal { message: readResultText.notRegularFileAt(filePath), modelMessage: readResultText.notRegularFileAt(filePath, true) }
+  }
+  if (info.size > maxBytes) {
+    fail PdfTextRefusal { message: readResultText.pdfOverTextLimit(filePath, maxBytes), modelMessage: readResultText.pdfOverTextLimit(filePath, maxBytes, true) }
+  }
+  const bytes = files.read(filePath) catch {
+    fail PdfTextRefusal { message: prompts.lspNoSuchFile("open", filePath) }
+  }
+  const dir = toolResultStorage.getToolResultsDir()
+  const path = dir == null ? "" : paths.join(filesPath.style(), dir, `pdf-text-6.4.299-v4-${hash.sha256Hex(bytes)}.json`)
+  if (path != "") {
+    const cached = cachedDocument(path)
+    if (cached != null) {
+      return cached
+    }
+  }
+  let result: PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
+  try {
+    result = parsePdfText(bytes, maxBytes, seat)
+  } catch (e: PdfTextRefusal) {
+    fail PdfTextRefusal { message: `${filePath}: ${e.message}` }
+  }
+  if (path != "") {
+    toolResultStorage.ensureToolResultsDir()
+    const stage = `${path}.${oauthLifecycle.uuid(random.bytes(16))}`
+    try {
+      files.writeNew(stage, json.stringify(result), 0o600)
+      files.rename(stage, path)
+    } catch (e: files.NotFound | files.Denied) {
+      return result
+    }
+  }
+  return result
+}
+
+function renderPdfText(document: PdfTextDocument, first: int, last: int): string {
+  let parts: string[] = []
+  for (const page of document.pages) {
+    if (page.pageNumber < first || page.pageNumber > last) {
+      continue
+    }
+    const figure = page.hasImages ? `${page.text != "" ? "\n" : ""}${readResultWords.PDF_FIGURE_REGION.today}` : ""
+    parts.push(`--- page ${page.pageNumber} ---\n${page.text}${figure}`)
+  }
+  return parts.join("\n\n")
+}

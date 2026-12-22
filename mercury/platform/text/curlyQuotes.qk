@@ -1,0 +1,8 @@
+const LEFT_SINGLE_CURLY_QUOTE = "\u{2018}"
+const RIGHT_SINGLE_CURLY_QUOTE = "\u{2019}"
+const LEFT_DOUBLE_CURLY_QUOTE = "\u{201c}"
+const RIGHT_DOUBLE_CURLY_QUOTE = "\u{201d}"
+
+function straightenQuotes(text: string): string {
+  return text.split(LEFT_SINGLE_CURLY_QUOTE).join("'").split(RIGHT_SINGLE_CURLY_QUOTE).join("'").split(LEFT_DOUBLE_CURLY_QUOTE).join("\"").split(RIGHT_DOUBLE_CURLY_QUOTE).join("\"")
+}

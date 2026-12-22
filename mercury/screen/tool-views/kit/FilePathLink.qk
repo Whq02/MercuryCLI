@@ -1,0 +1,28 @@
+let home = ""
+
+door function settleHome(folder: string) {
+  home = folder
+}
+
+door function homeFolder(): string {
+  return home
+}
+
+function FilePathLink(filePath: string, visible: string): string {
+  if (filePath == "" || !paths.isAbsolute("posix", filePath)) {
+    return visible
+  }
+  return style.link(visible, `file://${filePath}`)
+}
+
+function getDisplayPath(filePath: string): string {
+  const cwd = filesCwd.known()
+  if (cwd != "" && filePath.startsWith(`${cwd}/`)) {
+    return filePath.slice(cwd.length + 1)
+  }
+  const own = homeFolder()
+  if (own != "" && filePath.startsWith(`${own}/`)) {
+    return `~${filePath.slice(own.length)}`
+  }
+  return filePath
+}

@@ -1,0 +1,67 @@
+const NEW: resultText.Pair = { today: "Task #{id} created successfully: {subject}", text: "Created task #{id}: {subject}" }
+
+const HEAD: resultText.Pair = { today: "#{id}: {subject}", text: "#{id}: {subject}" }
+
+const STATUS: resultText.Pair = { today: "Status: {status}", text: "Status: {status}" }
+
+const DESCRIPTION: resultText.Pair = { today: "Description: {description}", text: "Description: {description}" }
+
+const DEPENDS: resultText.Pair = { today: "Depends on: {ids}", text: "Depends on: {ids}" }
+
+const BLOCKS: resultText.Pair = { today: "Blocks: {ids}", text: "Blocks: {ids}" }
+
+const LINE: resultText.Pair = { today: "#{id} [{status}] {subject}", text: "#{id} [{status}] {subject}" }
+
+const OWNER: resultText.Pair = { today: " ({owner})", text: " ({owner})" }
+
+const BLOCKED: resultText.Pair = { today: " [blocked by {ids}]", text: " [blocked by {ids}]" }
+
+const MISSING: resultText.Pair = { today: "Task {id} not found", text: "No task {id}" }
+
+const DELETE_FAILED: resultText.Pair = { today: "Failed to delete task {id}", text: "Cannot delete task {id}." }
+
+const GONE: resultText.Pair = { today: "Task {id} disappeared before the update landed (deleted or list reset concurrently); nothing was applied", text: "Task {id} no longer exists. A task deletion or list reset occurred during the update. No change." }
+
+const FIELDS: resultText.Pair = { today: "Fields that did land: {fields}.", text: "Updated fields: {fields}." }
+
+const UPDATED: resultText.Pair = { today: "Updated task {id} ({fields})", text: "Task {id} updated ({fields})" }
+
+const NO_ID: resultText.Pair = { today: "No task found with id {id}", text: "No task with id {id}." }
+
+const STOPPED: resultText.Pair = { today: "Stopped task {id} ({command}).", text: "Stopped task {id} ({command})." }
+
+const FINISHED: resultText.Pair = { today: "Task {id} ({description}) had already {ended} at {at}; nothing was stopped; its output file is {path} — read it directly; ResumeCrewmate to that id resumes it", text: "Task {id} ({description}) had already {ended} at {at}. Nothing stopped. Read the output file directly: {path}. To resume, use ResumeCrewmate with that id." }
+
+const NOT_FOUND: resultText.Pair = { today: "Task not found", text: "Task not found." }
+
+const EMPTY: resultText.Pair = { today: "No tasks found", text: "No tasks." }
+
+const NONE: resultText.Pair = { today: "No fields landed.", text: "No fields changed." }
+
+const VERIFY: resultText.Pair = { today: "Three or more tasks just went to completed without a verification step among them. Run /verify to check the work before you write the final summary. Caveats listed in your summary are not a verdict — verdicts come from the verifier alone.", text: "Three or more tasks changed to `completed` with no verification step. Run /verify before you write the final summary. Qualifications in the summary are not a verdict. Only the verifier gives a verdict." }
+
+const ID: resultText.Pair = { today: "Either task_id or shell_id is required.", text: "Specify `task_id` or `shell_id`." }
+
+const OWN: resultText.Pair = { today: "A crewmate can stop only its own background command.", text: "A crewmate can stop only its own background command." }
+
+const SETTLED: resultText.Pair = { today: " It settled.", text: " It ended." }
+
+const LATE: resultText.Pair = { today: " The kill was issued but the process had not settled within the grace window; it may still be terminating.", text: " The process did not end within the grace period after the stop request. Its exit can still be in progress." }
+
+const EDGES: resultText.Pair = { today: "Dependency edges were not applied — missing task endpoints: {edges}. ", text: "No change to dependency edges. Missing task endpoints: {edges}. " }
+
+const INTERRUPT: resultText.Pair = { today: " It was interrupted by the stop (exit code {code}).", text: " The stop request interrupted it (exit code {code})." }
+
+const EXIT: resultText.Pair = { today: " It settled with exit code {code}.", text: " It ended with exit code {code}." }
+
+const ONE: resultText.Pair = { today: " The stop ended {count} process", text: " The stop ended {count} process" }
+
+const MANY: resultText.Pair = { today: " The stop ended {count} processes", text: " The stop ended {count} processes" }
+
+const REMAIN: resultText.Pair = { today: "; {count} did not confirm ending within the reap bound", text: ". {count} did not confirm exit within the time limit" }
+
+const DONE: resultText.Pair = { today: "Task {id} ({command}) had already {ended} (exit code {code}) at {at}; nothing was stopped", text: "Task {id} ({command}) had already {ended} (exit code {code}) at {at}. Nothing stopped." }
+
+const FILE: resultText.Pair = { today: "; its output file is {path} — read it directly", text: " Read the output file directly: {path}." }
+
+const NO_FILE: resultText.Pair = { today: "; no output file was retained", text: " No output file saved." }

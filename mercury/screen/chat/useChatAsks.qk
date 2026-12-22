@@ -1,0 +1,173 @@
+const POLL_MS = 25
+
+function head(c: useComposerState.Composer): useComposerState.Composer {
+  const asking = c.permission
+  if (c.asks.length == 0) {
+    return asking == null ? c : { ...c, permission: null }
+  }
+  if (asking != null && asking.ask.id == c.asks[0].id) {
+    return c
+  }
+  return { ...c, permission: PermissionRequest.start(c.asks[0]) }
+}
+
+function queued(c: useComposerState.Composer, ask: PermissionRequest.Ask): useComposerState.Composer {
+  if (c.asks.some(held => held.id == ask.id)) {
+    return c
+  }
+  return head({ ...c, asks: [...c.asks, ask] })
+}
+
+function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[], source: "session" | "seat"): useComposerState.Composer {
+  const waiting = c.answered.map(done => done.id)
+  const local = c.asks.filter(held => held.source != source)
+  const kept = c.asks.filter(held => held.source == source && session.some(ask => ask.id == held.id))
+  const fresh = session.filter(ask => !waiting.includes(ask.id) && !c.asks.some(held => held.id == ask.id))
+  if (fresh.length == 0 && local.length + kept.length == c.asks.length) {
+    return named(c, session)
+  }
+  return head({ ...c, asks: [...c.asks.filter(held => local.some(ask => ask.id == held.id) || kept.some(ask => ask.id == held.id)), ...fresh] })
+}
+
+function named(c: useComposerState.Composer, session: PermissionRequest.Ask[]): useComposerState.Composer {
+  const asks = c.asks.map(held => ({ ...held, crewmate: session.find(ask => ask.id == held.id)?.crewmate ?? held.crewmate }))
+  const asking = c.permission
+  if (asking == null || !asks.some((ask, i) => ask.crewmate != c.asks[i].crewmate)) {
+    return c
+  }
+  return { ...c, asks, permission: { ...asking, ask: { ...asking.ask, crewmate: asks[0].crewmate } } }
+}
+
+function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.Answer): useComposerState.Composer {
+  if (c.asks.length == 0) {
+    return c
+  }
+  const ask = c.asks[0]
+  chatStore.recordChatConsentResolved(c.asks.map(held => held.id))
+  return head({ ...c, asks: c.asks.slice(1), answered: [...c.answered, { id: ask.id, source: ask.source, answer }] })
+}
+
+type Asked = { composer: useComposerState.Composer, edit: string | null }
+
+function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, now: int): Asked {
+  const asking = c.permission
+  if (asking == null) {
+    return { composer: c, edit: null }
+  }
+  const out = PermissionRequest.press(asking, key, columns, c.input.text)
+  const answer = out.answer
+  const wanted = out.explain == true ? asking.ask.id : c.explainWanted
+  const seed = out.seed ?? ""
+  const words = out.trim == true ? c.input.text.slice(0, max(0, c.input.text.length - 1)) : c.input.text + seed
+  const seeded = words == c.input.text ? c : { ...c, input: { ...c.input, text: words, at: words.length, goal: -1 }, typedAt: seed != "" ? now : c.typedAt }
+  return { composer: answer == null ? { ...seeded, permission: out.state, explainWanted: wanted } : answeredWith(seeded, answer), edit: out.edit ?? null }
+}
+
+function edited(c: useComposerState.Composer, content: string): useComposerState.Composer {
+  const asking = c.permission
+  return asking == null ? c : { ...c, permission: PermissionRequest.edited(asking, content) }
+}
+
+function holdsQuestion(c: useComposerState.Composer): bool {
+  const asking = c.permission
+  return asking != null && asking.question != null
+}
+
+function queueOf(c: useComposerState.Composer): [int, int] | null {
+  const resolved = chatStore.selectResolvedConsentCount(chatStore.chatScreenStore(), c.asks.map(held => held.id))
+  const total = resolved + c.asks.length
+  return total > 1 ? [resolved + 1, total] : null
+}
+
+function view(c: useComposerState.Composer, asking: PermissionRequest.State, facts: useComposerState.Facts, columns: int, termRows: int): string[] {
+  const card = PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows, facts.now)
+  return asking.question != null ? card : [...card, ...CardQueuedWords.CardQueuedWords(c.input.text, PermissionRequest.declineRow(asking), columns)]
+}
+
+function explaining(id: string, seed: permissionExplainer.ExplainSeed | null): int uses files, shell, screen, network, clock, random, secrets {
+  chat.explained(id, seed == null ? null : permissionExplainer.generatePermissionExplanation(seed), clock.now())
+  return 0
+}
+
+door function explain(request: chat.ExplainRequest): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn explaining(request.id, request.seed))
+}
+
+function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses files, shell, clock, random, screen {
+  chat.asked(ask)
+  while (chat.alive()) {
+    const answer = chat.answerOf(ask.id)
+    if (answer != null) {
+      const effect = answer.effect
+      if (effect != null) {
+        ComputerPermissionRequest.applied(effect, processState.getSessionId(), clock.now())
+      }
+      return answer
+    }
+    pace.beat(POLL_MS, "the seats' asks while the chat lives")
+  }
+  return { outcome: "deny", feedback: "" }
+}
+
+function explainSeed(toolName: string, input: json.Value, description: string): permissionExplainer.ExplainSeed | null uses files, shell, secrets {
+  const model = focusedConnector.modelFacts().effective
+  const target = route.pick(model)
+  return target == null ? null : { target, model, toolName, input, description, context: permissionExplainer.extractConversationContext(focusedConnector.records()) }
+}
+
+function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses files, shell, random, clock, screen, secrets {
+  const projected = ask.ask
+  const command = wirecore.text(projected.input, "command")
+  const known = tools.records([ask.toolName])
+  const shellOf = known.length > 0 ? known[0].shellCommandOf : null
+  const description = projected.description ?? PermissionRequest.describedFor(ask.toolName, projected.input, known.length > 0 ? known[0].description : ask.toolName)
+  const inputCwd = wirecore.text(projected.input, "cwd")
+  const workspace = focusedConnector.workspace()
+  const runFolder = projected.cwd ?? (inputCwd == "" ? workspace.cwd : paths.join(filesPath.style(), workspace.originalCwd, inputCwd))
+  const sed = ask.toolName == "Bash" ? SedEditPermissionRequest.facts(command, runFolder) : null
+  const shell = sed == null && PermissionRequest.shellCard(ask.toolName)
+  const file = shell ? null : sed ?? FilePermissionDialog.factsForName(ask.toolName, projected.input, projected.sqliteDeletion)
+  const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: ask.toolName, given: projected.input, description, command: shellOf == null ? null : shellOf(projected.input), seat: "", suggestions: projected.suggestions ?? [], reasonType: wirecore.text(projected.decisionReasonDetail, "type"), reasonText: wirecore.text(projected.decisionReasonDetail, "reason"), message: projected.decisionReason ?? "" })
+  return {
+    id: ask.id,
+    callId: projected.toolUseId,
+    source: "session",
+    toolName: ask.toolName,
+    kind: shell ? "shell" : file != null ? "file" : "card",
+    title: shell ? `${ask.toolName} command` : "Tool use",
+    text: shell ? command : "",
+    description: shell ? projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input) : "",
+    folder: shell && ask.toolName != PermissionRequest.POWERSHELL_TOOL_NAME ? filesPath.toTildePath(runFolder) : "",
+    crewmate: projected.agentId == null || projected.agentId == "" ? "" : daemonAsks.formatCrewmateAskLine(projected.agentId ?? "", focusedConnector.workRoster().rows),
+    decided: { behavior: "ask", message: `${ask.toolName} asks to run`, suggestions: projected.suggestions ?? [], blockedPath: projected.blockedPath, decisionReason: decisionReasonWire.decodeDecisionReasonFromWire(projected.decisionReasonDetail) ?? (projected.decisionReason != null ? { type: "other", reason: projected.decisionReason ?? "" } : null) },
+    debugHint: debugLog.isDebugMode(),
+    input: projected.input,
+    shell: shell ? { ...PermissionRequest.shellFacts(ask.toolName, command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()), explain: explainSeed(ask.toolName, projected.input, projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input)) } : null,
+    file,
+    card
+  }
+}
+
+let seatAsksShown = -1
+
+door function seatAsksTick() {
+  if (seatAsksShown < 0) {
+    seatBridge.askConsumerJoined()
+  }
+  const version = seatBridge.externalSeatAsksVersion()
+  if (version != seatAsksShown) {
+    seatAsksShown = version
+    chat.seatAsks(seatBridge.listExternalSeatAsks().map(ask => PermissionRequest.ofSeat(ask)))
+  }
+  for (const done of chat.answersOf("seat")) {
+    seatBridge.answerExternalSeatAsk(done.id, done.answer.effect ?? "")
+  }
+}
+
+door function seatAsksLeft() {
+  if (seatAsksShown >= 0) {
+    seatAsksShown = -1
+    seatBridge.askConsumerLeft()
+  }
+}
+

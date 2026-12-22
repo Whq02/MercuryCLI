@@ -1,0 +1,236 @@
+const REPLY_TEXT_KEEP = 200
+const ANTHROPIC_KEY = regex.compile("sk-ant-[A-Za-z0-9_-]{8,}", "g")
+const PROJECT_KEY = regex.compile("sk-proj-[A-Za-z0-9_-]{8,}", "g")
+const ROUTER_KEY = regex.compile("sk-or-v1-[A-Za-z0-9_-]{8,}", "g")
+const OTHER_KEY = regex.compile("\\bsk-(?!ant-|proj-|or-v1-)[A-Za-z0-9_-]{12,}", "g")
+const BEARER = regex.compile("Bearer\\s+[A-Za-z0-9._~+/=-]{8,}", "g")
+const BASIC = regex.compile("Basic\\s+[A-Za-z0-9+/=]{8,}", "g")
+const WEB_TOKEN = regex.compile("\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}", "g")
+const CAPTURE_SECRET = regex.compile("^(?:authorization|proxy-authorization|x-api-key|x-goog-api-key|chatgpt-account-id|cookie|set-cookie|.*(?:[_-]api[_-]?key|[_-]auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|private[_-]?key|api[_-]?key|secret|password))$", "i")
+const BEARER_HEAD = regex.compile("^Bearer\\s+", "i")
+const BASIC_HEAD = regex.compile("^Basic\\s+", "i")
+
+type Rejected = { sent: string, url: string, headers: Map<string, json.Value>, response?: string }
+
+function scrubCredentials(text: string): string {
+  let out = regex.replace(ANTHROPIC_KEY, text, "sk-ant-***")
+  out = regex.replace(PROJECT_KEY, out, "sk-proj-***")
+  out = regex.replace(ROUTER_KEY, out, "sk-or-v1-***")
+  out = regex.replace(OTHER_KEY, out, "sk-***")
+  out = regex.replace(BEARER, out, "Bearer ***")
+  out = regex.replace(BASIC, out, "Basic ***")
+  return regex.replace(WEB_TOKEN, out, "eyJ***")
+}
+
+function redacted(key: string, text: string): string | null {
+  if (!regex.test(CAPTURE_SECRET, key)) {
+    return null
+  }
+  return regex.test(BEARER_HEAD, text) ? "Bearer ***" : regex.test(BASIC_HEAD, text) ? "Basic ***" : "[redacted]"
+}
+
+function rejection(sent: string, at: route.Origin, headers: Map<string, string>): Rejected {
+  let safe: Map<string, json.Value> = new Map()
+  for (const [name, value] of headers) {
+    safe.set(name, jsonvalue.text(redacted(name, value) ?? scrubCredentials(value)))
+  }
+  const port = at.port == (at.plain ? 80 : 443) ? "" : `:${at.port}`
+  return { sent, headers: safe, url: `${at.plain ? "http" : "https"}://${at.host}${port}${at.path.split("?")[0]}` }
+}
+
+type WireReader = {
+  at: int,
+  began: clock.Mark,
+  path: string,
+  sent: string,
+  source: string,
+  head: bool,
+  status: int,
+  firstByteMs: int,
+  contentType: string,
+  usage: Map<string, json.Value> | null,
+  transformations: json.Value[] | null,
+  model: string | null,
+  stop: string | null,
+  stopSeen: bool,
+  text: string,
+  error: string | null,
+}
+
+function dumped(target: route.Target, path: string): bool {
+  if (target.wire != "anthropic" && target.wire != "responses" && target.wire != "completions") {
+    return false
+  }
+  return (path.includes("/messages") || path.endsWith("/responses") || path.endsWith("/chat/completions")) && !path.includes("count_tokens")
+}
+
+function sourceOf(target: route.Target, request: dialog.Request): string {
+  if (target.wire == "anthropic") {
+    return request.querySource ?? ""
+  }
+  if (target.wire == "completions") {
+    return "compat"
+  }
+  return target.family
+}
+
+function openReader(target: route.Target, request: dialog.Request, path: string, sent: string): WireReader | null uses clock {
+  if (request.wireDump != true || !dumped(target, path)) {
+    return null
+  }
+  return { at: clock.now(), began: clock.mark(), path, sent, source: sourceOf(target, request), head: false, status: 0, firstByteMs: 0, contentType: "", usage: null, transformations: null, model: null, stop: null, stopSeen: false, text: "", error: null }
+}
+
+function headed(mut r: WireReader, status: int, contentType: string) uses clock {
+  r.head = true
+  r.status = status
+  r.firstByteMs = clock.mark() - r.began
+  r.contentType = contentType
+}
+
+function merged(held: Map<string, json.Value> | null, more: json.Value): Map<string, json.Value> | null {
+  if (more == null || more.kind != "map") {
+    return held
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (held != null) {
+    for (const key of held.keys()) {
+      out.set(key, held.get(key) ?? null)
+    }
+  }
+  for (const key of more.map.keys()) {
+    out.set(key, more.map.get(key) ?? null)
+  }
+  return out
+}
+
+function flattenResponsesUsage(usage: json.Value): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  if (usage == null || usage.kind != "map") {
+    return out
+  }
+  for (const key of usage.map.keys()) {
+    const value = usage.map.get(key) ?? null
+    if (value != null && (value.kind == "int" || value.kind == "decimal")) {
+      out.set(key, value)
+    } else if (value != null && value.kind == "map") {
+      for (const inner of value.map.keys()) {
+        const nested = value.map.get(inner) ?? null
+        if (nested == null || !(nested.kind == "int" || nested.kind == "decimal")) {
+          continue
+        }
+        out.set(inner, nested)
+      }
+    }
+  }
+  return out
+}
+
+function keep(mut r: WireReader, more: string) {
+  if (r.text.length < REPLY_TEXT_KEEP) {
+    r.text = `${r.text}${more}`
+  }
+}
+
+function takeResponse(mut r: WireReader, kind: string, response: json.Value) {
+  const usage = wirecore.at(response, "usage")
+  if (usage != null && usage.kind == "map") {
+    r.usage = flattenResponsesUsage(usage)
+  }
+  const model = jsonvalue.textOf(wirecore.at(response, "model"))
+  if (model != null) {
+    r.model = model
+  }
+  if (kind == "response.completed") {
+    r.stop = "completed"
+    r.stopSeen = true
+  } else if (kind == "response.incomplete") {
+    const reason = wirecore.text(wirecore.at(response, "incomplete_details"), "reason")
+    r.stop = `incomplete${reason != "" ? `:${reason}` : ""}`
+    r.stopSeen = true
+  } else {
+    r.error = jsonvalue.textOf(wirecore.at(wirecore.at(response, "error"), "message")) ?? "failed"
+  }
+}
+
+function takeEvent(mut r: WireReader, data: string) {
+  const event = wirecore.parse(data)
+  if (event == null || event.kind != "map") {
+    return
+  }
+  const kind = wirecore.text(event, "type")
+  const message = wirecore.at(event, "message")
+  const delta = wirecore.at(event, "delta")
+  if (kind == "message_start" && message != null && message.kind == "map") {
+    r.usage = merged(r.usage, wirecore.at(message, "usage"))
+    const transformations = wirecore.at(message, "input_transformations")
+    if (transformations != null && transformations.kind == "list") {
+      r.transformations = transformations.list
+    }
+    const model = jsonvalue.textOf(wirecore.at(message, "model"))
+    if (model != null) {
+      r.model = model
+    }
+  } else if (kind == "message_delta") {
+    r.usage = merged(r.usage, wirecore.at(event, "usage"))
+    if (delta != null && delta.kind == "map" && delta.map.has("stop_reason")) {
+      r.stop = jsonvalue.textOf(wirecore.at(delta, "stop_reason"))
+      r.stopSeen = true
+    }
+  } else if (kind == "content_block_delta" && wirecore.text(delta, "type") == "text_delta") {
+    const said = jsonvalue.textOf(wirecore.at(delta, "text"))
+    if (said != null) {
+      keep(r, said)
+    }
+  } else if (kind == "response.output_text.delta" && delta != null && delta.kind == "string") {
+    keep(r, delta.string)
+  } else if ((kind == "response.completed" || kind == "response.incomplete" || kind == "response.failed") && wirecore.at(event, "response") != null) {
+    takeResponse(r, kind, wirecore.at(event, "response"))
+  } else if (kind == "error") {
+    r.error = jsonvalue.textOf(wirecore.at(wirecore.at(event, "error"), "message")) ?? jsonvalue.textOf(message) ?? "error"
+  } else {
+    const choices = wirecore.at(event, "choices")
+    if (choices != null && choices.kind == "list") {
+      for (const choice of choices.list) {
+        const content = jsonvalue.textOf(wirecore.at(wirecore.at(choice, "delta"), "content"))
+        if (content != null) {
+          keep(r, content)
+        }
+        const finish = jsonvalue.textOf(wirecore.at(choice, "finish_reason"))
+        if (finish == null) {
+          continue
+        }
+        r.stop = finish
+        r.stopSeen = true
+      }
+      r.usage = merged(r.usage, wirecore.at(event, "usage"))
+      const model = jsonvalue.textOf(wirecore.at(event, "model"))
+      if (model != null) {
+        r.model = model
+      }
+    }
+  }
+}
+
+function takeWhole(mut r: WireReader, body: string) {
+  const parsed = wirecore.parse(body)
+  if (parsed == null || parsed.kind != "map") {
+    return
+  }
+  const error = wirecore.at(parsed, "error")
+  if (wirecore.text(parsed, "type") == "error" || (error != null && error.kind == "map")) {
+    r.error = jsonvalue.textOf(wirecore.at(error, "message")) ?? "error"
+  }
+  const usage = wirecore.at(parsed, "usage")
+  if (usage != null && usage.kind == "map") {
+    r.usage = wirecore.text(parsed, "object") == "response" ? flattenResponsesUsage(usage) : usage.map
+  }
+  const model = jsonvalue.textOf(wirecore.at(parsed, "model"))
+  if (model != null) {
+    r.model = model
+  }
+  if (parsed.map.has("stop_reason")) {
+    r.stop = jsonvalue.textOf(wirecore.at(parsed, "stop_reason"))
+    r.stopSeen = true
+  }
+}

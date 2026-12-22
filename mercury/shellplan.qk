@@ -1,0 +1,239 @@
+type Effects = { writes: string[], outside: string[], why: string }
+
+function describe(line: string, system: string): string {
+  const parsed = system == "windows" ? cmdread.read(line) : shellread.read(line)
+  let e: Effects = { writes: [], outside: [], why: parsed.unclear }
+  if (parsed.fault != "") {
+    return `unknown: ${parsed.fault}`
+  }
+  for (const c of parsed.commands) {
+    for (const d of c.redirects) {
+      redirect(e, d, parsed.windows)
+    }
+    if (c.words.length > 0) {
+      command(e, c.words, system)
+    }
+  }
+  let found: string[] = []
+  if (e.writes.length > 0) {
+    found.push(`may write ${paths(e.writes)}`)
+  } else if (e.why == "") {
+    found.push("read-only by syntax")
+  }
+  if (e.outside.length > 0) {
+    found.push(`absolute or parent paths: ${paths(e.outside)}`)
+  }
+  if (e.why != "") {
+    found.push(`unknown: ${e.why}`)
+  }
+  return found.join("; ")
+}
+
+function paths(names: string[]): string {
+  let shown: string[] = []
+  for (let i = 0; i < names.length && i < 4; i += 1) {
+    shown.push(json.stringify({ kind: "string", string: names[i] }))
+  }
+  return shown.join(", ") + (names.length > 4 ? ` and ${names.length - 4} more` : "")
+}
+
+function doubt(mut e: Effects, why: string) {
+  if (e.why == "") {
+    e.why = why
+  }
+}
+
+function path(mut e: Effects, w: shellread.Word, write: bool, win: bool) {
+  if (!w.known || w.text == "") {
+    doubt(e, write ? "write target" : "path")
+    return
+  }
+  const name = w.text
+  if (write) {
+    e.writes.push(name)
+  }
+  if (win && (name.indexOf(",") >= 0 || name.indexOf(";") >= 0 || name.indexOf("=") >= 0 || name.indexOf("+") >= 0)) {
+    doubt(e, "cmd argument separators")
+  }
+  const slash = win ? name.split("\\").join("/") : name
+  if (slash.startsWith("/") || (win && slash.indexOf(":") >= 0) || slash.split("/").indexOf("..") >= 0) {
+    e.outside.push(name)
+  }
+}
+
+function redirect(mut e: Effects, d: shellread.Redirect, win: bool) {
+  if (d.op == ">&" || d.op == "<&") {
+    const text = d.target.text
+    if (d.target.known && (text == "-" || (text.length == 1 && text >= "0" && text <= "9"))) {
+      return
+    }
+    doubt(e, "stream redirection")
+  }
+  if (d.op.startsWith("<<")) {
+    doubt(e, "here-document or here-string")
+  } else {
+    path(e, d.target, d.op.indexOf(">") >= 0, win)
+  }
+}
+
+function command(mut e: Effects, words: shellread.Word[], system: string) {
+  const win = system == "windows"
+  const first = words[0]
+  if (!first.known) {
+    doubt(e, "command depends on expansion")
+    return
+  }
+  const name = win ? first.text.toLowerCase() : first.text
+  if (name.startsWith("/") || name.startsWith("../") || (win && (name.indexOf(":") >= 0 || name.startsWith("\\") || name.startsWith("..\\")))) {
+    path(e, first, false, win)
+  }
+  for (const w of words) {
+    if (!w.known) {
+      doubt(e, "expansion or pattern")
+    }
+  }
+  if (name == "echo" || (!win && (name == ":" || name == "true" || name == "false" || name == "pwd"))) {
+    return
+  }
+  if (!win && (name == "sed" || name == "/usr/bin/sed" || name == "/bin/sed")) {
+    sed(e, words, system == "macos")
+    return
+  }
+  const changing = win ? ["del", "erase", "md", "mkdir", "rd", "rmdir"] : ["touch", "mkdir", "rm", "rmdir", "tee"]
+  const reading = win ? ["dir", "type", "more"] : ["cat", "ls", "head", "tail", "wc", "grep", "cut", "tr", "basename", "dirname"]
+  const move = name == (win ? "move" : "mv")
+  const copy = name == (win ? "copy" : "cp")
+  const write = changing.indexOf(name) >= 0
+  const change = name == "cd" || name == "pushd" || name == "popd"
+  if (change) {
+    doubt(e, "working directory changes")
+  } else if (!move && !copy && !write && reading.indexOf(name) < 0) {
+    doubt(e, "unrecognized command")
+    return
+  }
+  let options = true
+  let pattern = name == "grep"
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i]
+    const arg = w.text
+    if (options && !win && arg == "--") {
+      options = false
+    } else if (options && win && arg.startsWith("/")) {
+      if (name != "dir" || ["/b", "/a", "/s", "/w"].indexOf(arg.toLowerCase()) < 0) {
+        doubt(e, "cmd option")
+      }
+    } else if (options && !win && arg.startsWith("-") && arg != "-") {
+      if (!flags(name, arg)) {
+        doubt(e, "unrecognized option")
+      }
+    } else if (pattern) {
+      pattern = false
+    } else if (name != "tr" && name != "basename" && name != "dirname") {
+      path(e, w, write || move || (copy && i == words.length - 1), win)
+    }
+  }
+  if ((copy || move) && words.length < 3) {
+    doubt(e, "implicit destination")
+  }
+}
+
+function flags(name: string, arg: string): bool {
+  const allowed = name == "ls" ? "alAFhRtdr1" : name == "grep" ? "EiFnsvqxHh" : name == "wc" ? "lcmw" : name == "cat" ? "benstuv" : name == "tee" ? "ai" : name == "mkdir" ? "p" : name == "rm" || name == "cp" || name == "mv" ? "rfRivn" : ""
+  for (let i = 1; i < arg.length; i += 1) {
+    if (allowed.indexOf(arg[i]) < 0) {
+      return false
+    }
+  }
+  return true
+}
+
+function sed(mut e: Effects, words: shellread.Word[], mac: bool) {
+  let edit = false
+  let files: shellread.Word[] = []
+  let program = false
+  let options = true
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i]
+    const arg = w.text
+    if (options && arg == "--") {
+      options = false
+    } else if (options && (arg == "--in-place" || arg.startsWith("--in-place="))) {
+      edit = true
+      if (arg != "--in-place") {
+        doubt(e, "sed backup name")
+      }
+    } else if (options && (arg == "-e" || arg == "-f" || arg == "--expression" || arg == "--file")) {
+      i += 1
+      const source = arg == "-f" || arg == "--file"
+      if (source || i >= words.length || !filter(words[i].text)) {
+        doubt(e, "sed program")
+      }
+      if (source && i < words.length) {
+        path(e, words[i], false, false)
+      }
+      program = true
+    } else if (options && arg.startsWith("-") && arg != "-") {
+      for (let j = 1; j < arg.length; j += 1) {
+        if (arg[j] == "i" || (mac && arg[j] == "I")) {
+          edit = true
+          if (j + 1 < arg.length) {
+            doubt(e, "sed backup name")
+          } else if (mac) {
+            i += 1
+            if (i >= words.length || words[i].text != "") {
+              doubt(e, "sed backup name")
+            }
+          }
+          break
+        }
+        if (arg[j] == "e") {
+          program = true
+          if (!filter(arg.slice(j + 1))) {
+            doubt(e, "sed program")
+          }
+          break
+        }
+        if ("nEr".indexOf(arg[j]) < 0) {
+          doubt(e, "sed option")
+          break
+        }
+      }
+    } else if (!program) {
+      if (!filter(arg)) {
+        doubt(e, "sed program")
+      }
+      program = true
+    } else {
+      files.push(w)
+    }
+  }
+  for (const file of files) {
+    path(e, file, edit, false)
+  }
+  if (edit && files.length == 0) {
+    doubt(e, "sed edit target")
+  }
+  if (!program) {
+    doubt(e, "missing sed program")
+  }
+}
+
+function filter(script: string): bool {
+  if (script == "") {
+    return false
+  }
+  const last = script[script.length - 1]
+  if (last == "p" || last == "d" || last == "q") {
+    for (let i = 0; i < script.length - 1; i += 1) {
+      if ("0123456789,$".indexOf(script[i]) < 0) {
+        return false
+      }
+    }
+    return true
+  }
+  if (!script.startsWith("s/") || script.indexOf("\\") >= 0 || script.indexOf("\n") >= 0 || script.indexOf(";") >= 0) {
+    return false
+  }
+  const parts = script.split("/")
+  return parts.length == 4 && (parts[3] == "" || parts[3] == "g")
+}

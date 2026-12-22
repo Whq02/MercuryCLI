@@ -1,0 +1,77 @@
+const LINK = "../runtime/current/quicksilver"
+
+function roots(home: string): installLayout.LayoutRoots uses files {
+  const runtime = installLayout.join(home, "runtime")
+  const binDir = installLayout.join(home, "bin")
+  const isWindows = files.system() == "windows"
+  return { versionsDir: installLayout.join(runtime, "builds"), binDir, shimPath: installLayout.join(binDir, isWindows ? "quicksilver.exe" : "quicksilver"), isWindows, sourceRoot: runtime }
+}
+
+function activeRoot(program: string): string | null uses files, shell {
+  const home = settings.primaryHome()
+  if (home == null) { return null }
+  const r = roots(home)
+  const s = filesPath.style()
+  const directory = paths.dirname(s, program)
+  if (paths.dirname(s, directory) == r.versionsDir && paths.basename(s, program) == releaseTarget.commandFileFor(files.target())) {
+    return directory
+  }
+  if (r.isWindows && program == r.shimPath && installLayout.readCurrentVersion(r) != null) { return directory }
+  return null
+}
+
+function launcherOwned(r: installLayout.LayoutRoots, selected: string): bool uses files {
+  if (r.isWindows) {
+    const digest = installLayout.digestAt(r.shimPath)
+    return digest != "" && digest == installLayout.digestAt(installLayout.commandPathOf(r, selected))
+  }
+  const link = files.readlink(r.shimPath) catch { return false }
+  return link == LINK
+}
+
+function deploy(): int uses files, shell, clock, random, screen {
+  const home = settings.primaryHome()
+  if (home == null || home == "") {
+    screen.error("no configuration home for the source build")
+    return 1
+  }
+  const r = roots(home)
+  const lock = installLayout.acquireUpdateLock(r)
+  if (lock.state != "acquired") {
+    screen.error(lock.state == "held" ? "another source deployment is running" : lock.note)
+    return 1
+  }
+  let created = false
+  let active = false
+  try {
+    const state = installLayout.readCurrentVersionState(r)
+    if (state.state != "absent" && state.state != "ok") {
+      screen.error(`cannot read ${installLayout.currentPath(r)}`)
+      return 1
+    }
+    const current = state.state == "ok" ? state.value : ""
+    const source = shell.program()
+    const digest = files.digest(source)
+    const same = current != "" && installLayout.versionDirIntact(r, current) && installLayout.digestAt(installLayout.commandPathOf(r, current)) == digest
+    const name = same ? current : `${product.MERCURY_VERSION}-source.${clock.now()}`
+    folders.make(r.binDir)
+    if (!r.isWindows && !launcherOwned(r, current)) {
+      files.symlink(LINK, r.shimPath)
+      created = true
+    }
+    const result = installLayout.installPayload(r, same ? "" : source, name, digest, null, false, update.quietProgress, null)
+    if (result.state == "failed") {
+      screen.error(`${result.stage}: ${result.note}`)
+      return 1
+    }
+    active = true
+    screen.print(r.shimPath)
+    return 0
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`cannot deploy the source build to ${r.shimPath}`)
+    return 1
+  } finally {
+    if (created && !active && launcherOwned(r, "")) { files.remove(r.shimPath) catch {} }
+    installLayout.releaseUpdateLock(lock.lock)
+  }
+}

@@ -1,0 +1,279 @@
+type BidiChar = { value: string, width: int, held: style.Style, link: string, at: int }
+
+type Shaped = { cells: BidiChar[], caret: int }
+
+const LAM = 0x644
+
+const COLUMN_GAP = 3
+
+const FULL_BLOCK = "\u{2588}"
+
+function containsRtl(text: string): bool {
+  let at = 0
+  while (at < text.length) {
+    if (text.charCodeAt(at) < 0xd6) {
+      at += 1
+      continue
+    }
+    const code = utf8.point(text, at)
+    if (code >= 0x590 && code <= 0x7bf || code >= 0x8a0 && code <= 0x8ff || code >= 0xfb1d && code <= 0xfdff || code >= 0xfe70 && code <= 0xfeff) {
+      return true
+    }
+    at = utf8.next(text, at)
+  }
+  return false
+}
+
+function needsSoftwareBidi(): bool uses files, shell {
+  return hostTerminal.isWindowsTerminalHost() || shell.env("WT_SESSION") != null || shell.env("TERM_PROGRAM") == "vscode"
+}
+
+function reorderBidi(characters: BidiChar[], caret: int): BidiChar[] | null uses files, shell {
+  if (!needsSoftwareBidi()) {
+    return null
+  }
+  return eachStretch(characters, false, false, caret)
+}
+
+function shapeBidiForTerminal(characters: BidiChar[], marks: bool = true, caret: int = -1): BidiChar[] | null {
+  return eachStretch(characters, true, marks, caret)
+}
+
+function eachStretch(characters: BidiChar[], shape: bool, marks: bool, caret: int): BidiChar[] | null {
+  let out: BidiChar[] = []
+  let changed = false
+  let lit = caret
+  let from = 0
+  let at = 0
+  while (at <= characters.length) {
+    const apart = at < characters.length ? divided(characters, at, caret) : 1
+    if (apart == 0) {
+      at += 1
+      continue
+    }
+    const stretch = characters.slice(from, at)
+    const shaped = shape ? shapeStretch(stretch, marks, caret - from) : null
+    const ordered = shaped != null ? shaped.cells : shape ? null : reorderStretch(stretch)
+    if (ordered != null) {
+      if (!changed) {
+        out = characters
+        changed = true
+      }
+      for (let k = 0; k < ordered.length; k += 1) {
+        out[from + k] = ordered[k]
+      }
+    }
+    if (shaped != null && shaped.caret >= 0) {
+      lit = from + shaped.caret
+    }
+    at += apart
+    from = at
+  }
+  if (!changed) {
+    return null
+  }
+  return marks ? carried(out, lit) : out
+}
+
+function divided(characters: BidiChar[], at: int, caret: int): int {
+  if (border(characters[at].value)) {
+    return 1
+  }
+  let end = at
+  while (end < characters.length && characters[end].value == " ") {
+    end += 1
+  }
+  if (end == characters.length || border(characters[end].value)) {
+    return 0
+  }
+  const gap = (caret >= at && caret < end ? caret : end) - at
+  return gap >= COLUMN_GAP ? gap : 0
+}
+
+function border(value: string): bool {
+  const code = utf8.point(value, 0)
+  return code >= 0x2500 && code <= 0x257f && utf8.next(value, 0) == value.length
+}
+
+function blank(value: string): bool {
+  return value == " " || value == "\u{2068} " || value == " \u{2069}" || value == "\u{2068} \u{2069}"
+}
+
+function pointsOf(text: string): int[] {
+  let out: int[] = []
+  let at = 0
+  while (at < text.length) {
+    out.push(utf8.point(text, at))
+    at = utf8.next(text, at)
+  }
+  return out
+}
+
+function joined(characters: BidiChar[]): string {
+  let parts: string[] = []
+  for (const ch of characters) {
+    parts.push(ch.value)
+  }
+  return parts.join("")
+}
+
+function reorderStretch(characters: BidiChar[]): BidiChar[] | null {
+  const text = joined(characters)
+  if (characters.length == 0 || !containsRtl(text)) {
+    return null
+  }
+  const embedding = unicodeBidi.levels(text, "auto")
+  let cells: BidiChar[] = []
+  let levels: int[] = []
+  let offset = 0
+  for (const ch of characters) {
+    const level = embedding[offset] ?? 0
+    const points = pointsOf(ch.value)
+    let cell = ch
+    if (level % 2 == 1 && points.length == 1 && unicodeBidi.mirrored(points[0]) != points[0]) {
+      const value = utf8.char(unicodeBidi.mirrored(points[0])) catch (e: utf8.BadScalar) {
+        return null
+      }
+      cell = { ...ch, value }
+    }
+    cells.push(cell)
+    levels.push(level)
+    offset += points.length
+  }
+  return ordered(cells, levels)
+}
+
+function ordered(items: BidiChar[], levels: int[]): BidiChar[] {
+  let out: BidiChar[] = []
+  for (const i of unicodeBidi.order(levels)) {
+    out.push(items[i])
+  }
+  return out
+}
+
+function isolate(text: string): string {
+  return text == "" ? "" : `\u{2068}${text}\u{2069}`
+}
+
+function opensWithMark(value: string): bool {
+  return value.startsWith("\u{2068}") && value.length > 3 && grapheme.extend(utf8.point(value, 3))
+}
+
+function hang(value: string, marks: string, isolated: bool): string {
+  if (!isolated) {
+    return value + marks
+  }
+  if (!opensWithMark(value)) {
+    return isolate(marks) + value
+  }
+  const close = value.indexOf("\u{2069}")
+  return value.slice(0, close) + marks + value.slice(close)
+}
+
+function carried(cells: BidiChar[], lit: int): BidiChar[] {
+  let out: BidiChar[] = []
+  let marked = false
+  for (let at = 0; at < cells.length; at += 1) {
+    const cell = cells[at]
+    const next = at + 1 < cells.length && opensWithMark(cells[at + 1].value) ? cells[at + 1] : null
+    marked = marked || next != null || opensWithMark(cell.value)
+    if (at == lit && cell.held.inverse && marked) {
+      out.push({ ...cell, value: FULL_BLOCK.repeat(cell.width), held: { ...cell.held, inverse: false } })
+    } else if (next != null && blank(cell.value) && !cell.held.inverse && !cell.held.underline && !cell.held.strike) {
+      out.push({ ...cell, held: { ...cell.held, fg: next.held.fg, bold: next.held.bold, dim: next.held.dim, italic: next.held.italic } })
+    } else {
+      out.push(cell)
+    }
+  }
+  return out
+}
+
+function shapeStretch(characters: BidiChar[], marks: bool, caret: int): Shaped | null {
+  const text = joined(characters)
+  if (!containsRtl(text)) {
+    return null
+  }
+  const embedding = unicodeBidi.levels(text, "ltr")
+  const points = pointsOf(text)
+  const shaped = arabic.formed(points)
+  let out: BidiChar[] = []
+  let levels: int[] = []
+  let spares: int[] = []
+  let pointIndex = 0
+  for (const character of characters) {
+    const count = pointsOf(character.value).length
+    const level = embedding[pointIndex] ?? 0
+    let emoji = false
+    for (let j = pointIndex; j < pointIndex + count; j += 1) {
+      emoji = emoji || grapheme.pictographic(points[j])
+    }
+    let parts: string[] = []
+    let hung: string[] = []
+    for (let j = pointIndex; j < pointIndex + count; j += 1) {
+      const point = points[j]
+      const joiner = point == 0x200c || point == 0x200d
+      const mirror = embedding[j] % 2 == 1 ? unicodeBidi.mirrored(point) : point
+      const drawn = !emoji && joiner ? 32 : mirror != point ? mirror : shaped[j]
+      const piece = utf8.char(drawn) catch (e: utf8.BadScalar) {
+        return null
+      }
+      if (parts.length > 0 && !joiner && grapheme.extend(point)) {
+        hung[hung.length - 1] += piece
+      } else {
+        parts.push(piece)
+        hung.push("")
+      }
+    }
+    const isolated = marks && level % 2 == 1
+    const spare = shaped[pointIndex] == 32 && points[pointIndex] != 32
+    if (spare && out.length > 0 && hung[0] != "") {
+      const pair = out[out.length - 1]
+      out[out.length - 1] = { ...pair, value: hang(pair.value, hung[0], isolated) }
+      hung[0] = ""
+    }
+    let value = ""
+    for (let k = 0; k < parts.length; k += 1) {
+      value += isolated && !emoji ? isolate(hung[k]) + isolate(parts[k]) : parts[k] + hung[k]
+    }
+    if (spare) {
+      spares.push(out.length)
+    }
+    out.push({ ...character, value: isolated && emoji ? isolate(value) : value })
+    levels.push(level)
+    pointIndex += count
+  }
+  let cursor = caret
+  if (caret > 0 && caret < out.length && out[caret].value == " " && levels[caret] % 2 == 0 && levels[caret - 1] % 2 == 1) {
+    let start = caret - 1
+    while (start > 0 && levels[start - 1] > 0) {
+      start -= 1
+    }
+    if (start > 0 && out[start - 1].value == " ") {
+      const before = out[start - 1]
+      out[start - 1] = out[caret]
+      out[caret] = before
+      cursor = start - 1
+    } else {
+      levels[caret] = levels[caret - 1]
+    }
+  }
+  for (let n = spares.length - 1; n >= 0; n -= 1) {
+    const spare = spares[n]
+    let end = spare
+    while (end + 1 < out.length && levels[end + 1] % 2 == 1 && !blank(out[end + 1].value)) {
+      end += 1
+    }
+    if (end != spare) {
+      const cell = out[spare]
+      const level = levels[spare]
+      for (let k = spare; k < end; k += 1) {
+        out[k] = out[k + 1]
+        levels[k] = levels[k + 1]
+      }
+      out[end] = cell
+      levels[end] = level
+      cursor = cursor == spare ? end : cursor > spare && cursor <= end ? cursor - 1 : cursor
+    }
+  }
+  return { cells: ordered(out, levels), caret: unicodeBidi.order(levels).indexOf(cursor) }
+}

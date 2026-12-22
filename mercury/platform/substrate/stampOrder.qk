@@ -1,0 +1,12 @@
+function fresh(at: int, limitMs: int, now: int): bool {
+  return now >= at && now - at < limitMs
+}
+
+function newer(at: int, held: int, now: int): bool {
+  return at >= 0 && at <= now && (held > now || at > held)
+}
+
+function newestFirst(names: string[], present: string): string[] {
+  const newest = names.sorted().reverse()
+  return [...newest.filter(name => name <= present), ...newest.filter(name => name > present)]
+}

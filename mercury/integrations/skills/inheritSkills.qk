@@ -1,0 +1,84 @@
+const SKILLS = "skills"
+
+type Inherited = { kind: "copied", skills: string[] } | { kind: "failed", reason: string }
+
+function copyVerbatim(from: string, to: string) uses files fails files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const stat = files.lstat(from)
+  if (stat.kind == "link") {
+    files.symlink(files.readlink(from), to)
+    return
+  }
+  if (stat.kind == "folder") {
+    folders.make(to)
+    for (const entry of files.list(from)) {
+      copyVerbatim(paths.join(style, from, entry.name), paths.join(style, to, entry.name))
+    }
+    return
+  }
+  files.copy(from, to)
+}
+
+function failed(incoming: string, words: string): Inherited uses files {
+  folders.remove(incoming) catch {}
+  return { kind: "failed", reason: `The skills were not copied (${words}): the new profile starts without them.` }
+}
+
+function inheritSkills(home: string): Inherited uses files, shell, clock {
+  const style = filesPath.style()
+  const from = loadSkillsDir.getSkillsPath("userSettings", SKILLS)
+  const to = paths.join(style, home, SKILLS)
+  const config = globalConfig.globalConfigFileIn(home)
+  if (!folders.exists(from) || folders.exists(to) || folders.exists(config)) {
+    return { kind: "copied", skills: [] }
+  }
+  const incoming = `${to}.incoming-${shell.self()}`
+  let skills: string[] = []
+  try {
+    copyVerbatim(from, incoming)
+    for (const dir of loadSkillsDir.findSkillDirs(incoming) ?? []) {
+      const name = paths.basename(style, dir)
+      if (sessionKit.isKitSkillName(name) && !skills.includes(name)) {
+        skills.push(name)
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return failed(incoming, e.kind == "Denied" ? `EACCES: permission denied, '${e.path}'` : `ENOENT: no such file or directory, '${e.path}'`)
+  }
+  skills.sort()
+  const lock = globalConfig.lockConfigFile(config) catch {
+    return failed(incoming, `${config} was not written`)
+  }
+  const answer = publish(incoming, to, config, skills)
+  files.unlock(lock) catch {}
+  return answer
+}
+
+function publish(incoming: string, to: string, config: string, skills: string[]): Inherited uses files {
+  if (folders.exists(to) || folders.exists(config)) {
+    folders.remove(incoming) catch {}
+    return { kind: "copied", skills: [] }
+  }
+  if (skills.length > 0) {
+    let fresh = globalConfig.createDefaultGlobalConfig()
+    fresh.set("inheritedSkillsOff", { kind: "list", list: skills.map(name => {
+      const item: json.Value = name
+      return item
+    }) })
+    try {
+      globalConfig.writeConfigFile(config, fresh)
+    } catch (e: files.NotFound | files.Denied) {
+      files.remove(config) catch {}
+      return failed(incoming, `${config} was not written`)
+    }
+  }
+  try {
+    files.rename(incoming, to)
+  } catch (e: files.NotFound | files.Denied) {
+    if (skills.length > 0 && !folders.exists(to)) {
+      files.remove(config) catch {}
+    }
+    return failed(incoming, e.kind == "Denied" ? `EACCES: permission denied, rename '${incoming}' -> '${to}'` : `ENOENT: no such file or directory, rename '${incoming}' -> '${to}'`)
+  }
+  return { kind: "copied", skills }
+}

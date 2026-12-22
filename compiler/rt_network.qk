@@ -1,0 +1,604 @@
+type Peer = { pid: int, uid: int, port: int, address: string }
+
+const CHUNK = 65536
+const LONGEST = 0x7fffffff
+const LOOKUP_MS = 10000
+const NEVER = 0x7fffffffffffffff
+const LISTENER = 0x4000000000000000
+const NO_ADDRESS = -97
+
+function pending(h: block): int {
+  const state = load(h + layout.SCREEN)
+  if (state == 0) {
+    return 0
+  }
+  const slot = load(state + 32)
+  store(state + 32, 0)
+  return slot
+}
+
+function discard(h: block): int {
+  const slot = pending(h)
+  if (slot != 0) {
+    drop(h, slot)
+  }
+  return 0
+}
+
+function drop(h: block, slot: block) {
+  if (load(slot) >= 0) rt_os.netClose(load(slot))
+  rt_share.lose(h, load(slot + 8))
+  rt_heap.free(h, slot)
+}
+
+function prepare(h: block, host: text, port: number, limit: number): int {
+  discard(h)
+  return limit > 0 ? speculate(h, host, port, 15000, true) : 0
+}
+
+function dial(h: block, host: text, port: number, limit: number): int {
+  return speculate(h, host, port, limit, false)
+}
+
+function speculate(h: block, host: text, port: number, limit: number, prompt: bool): int {
+  if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || limit > LONGEST || port < 1 || port > 65535) {
+    return 0
+  }
+  const at = host + layout.TEXT
+  if (rt_resolv.address(at, at + load(host + layout.LENGTH)) < 0) { return 0 }
+  const place = rt_screen.state(h) + 32
+  if (load(place) == 0) {
+    const end = rt_clock.deadline(h, limit)
+    const fd = start(h, host, port, end, stackBytes(48))
+    if (fd < 0) { return 0 }
+    const slot = rt_heap.alloc(h, 40)
+    store(slot, fd)
+    store(slot + 8, rt_share.gain(host))
+    store(slot + 16, port)
+    store(slot + 24, end)
+    store(slot + 32, prompt ? 1 : 0)
+    store(place, slot)
+  }
+  return 0
+}
+
+function numeric(host: text): bool {
+  const at = host + layout.TEXT
+  const end = at + load(host + layout.LENGTH)
+  const out = stackBytes(16)
+  return quad(at, end, out) || sixteen(at, end, out)
+}
+
+function start(h: block, host: text, port: number, end: number, other: block): int {
+  store(other, -1)
+  store(other + 8, 0)
+  store(other + 40, 0)
+  const address = rt_os.resolve(h, host, end, other + 8, 0)
+  if (rt_clock.remaining(h, end) <= 0) return -110
+  const first = address < 0 ? address : rt_os.stream(h, address, port, 0)
+  if (load(other + 8) == 0) return first
+  const second = rt_os.stream(h, 0, port, other + 8)
+  if (first < 0) return second
+  store(other, second)
+  return first
+}
+
+function finish(h: block, a: int, b: int, end: number, limit: number): int {
+  if (a < 0) return a
+  const left = rt_clock.remaining(h, end)
+  if (b < 0) return rt_os.netFinish(h, a, left, limit)
+  const ready = left > 0 ? rt_os.first(h, a, b, left, false) : -110
+  if (ready < 0) {
+    rt_os.netClose(a)
+    rt_os.netClose(b)
+    return ready
+  }
+  const other = ready == a ? b : a
+  const fd = rt_os.netFinish(h, ready, rt_clock.remaining(h, end), limit)
+  if (fd < 0) return rt_os.netFinish(h, other, rt_clock.remaining(h, end), limit)
+  rt_os.netClose(other)
+  return fd
+}
+
+function choose(h: block, fd: handle, pair: block, port: number, end: number, limit: number): int {
+  const query = load(pair + 40)
+  if (query == 0) return finish(h, fd, load(pair), end, limit)
+  const dns = load(query)
+  const area = load(query + 8)
+  const length = load(query + 16)
+  const six = load8(area + length - 3) == 28 ? pair + 8 : 0
+  let live = fd
+  while (true) {
+    const left = rt_clock.remaining(h, end)
+    const selected = left <= 0 ? -110 : live < 0 ? dns : rt_os.first(h, live, dns, left, true)
+    if (selected < 0) {
+      rt_os.netClose(dns)
+      if (live >= 0) rt_os.netClose(live)
+      return selected
+    }
+    if (selected == live) {
+      live = rt_os.netFinish(h, live, rt_clock.remaining(h, end), limit)
+      if (live >= 0) {
+        rt_os.netClose(dns)
+        return live
+      }
+    } else {
+      const got = rt_os.netRead(h, dns, area + rt_dns.REPLY, rt_dns.DATAGRAM, rt_clock.remaining(h, end))
+      const address = got < 0 ? got : rt_dns.answer(area, length, got, six, 0)
+      if (got >= 0 && address == rt_dns.STRAY) continue
+      rt_os.netClose(dns)
+      const next = address < 0 ? address : rt_os.stream(h, address, port, six)
+      return live < 0 ? finish(h, next, -1, end, limit) : finish(h, live, next, end, limit)
+    }
+  }
+}
+
+function takeDial(h: block, host: text, port: number): int {
+  const slot = pending(h)
+  if (slot == 0) return 0
+  if (load(slot + 16) != port || rt_text.compare(load(slot + 8), host) != 0) {
+    drop(h, slot)
+    return 0
+  }
+  rt_share.lose(h, load(slot + 8))
+  store(slot + 8, 0)
+  return slot
+}
+
+function moveDial(h: block, heap: block, host: text, port: number): block {
+  const slot = takeDial(h, host, port)
+  if (slot == 0) return 0
+  const own = rt_heap.alloc(heap, 40)
+  rt_bytes.copy(own, slot, 40)
+  rt_heap.free(h, slot)
+  return own
+}
+
+function connect(h: block, host: text, port: number, limit: number): int {
+  return connectBy(h, host, port, limit, rt_clock.deadline(h, limit), takeDial(h, host, port))
+}
+
+function connectBy(h: block, host: text, port: number, limit: number, deadline: number, slot: block): int {
+  if (rt_clock.remaining(h, deadline) <= 0) {
+    if (slot != 0) drop(h, slot)
+    return -110
+  }
+  if (slot != 0) {
+    const end = load(slot + 24)
+    const prompt = load(slot + 32) != 0
+    const fd = finish(h, load(slot), -1, end < deadline ? end : deadline, limit)
+    rt_heap.free(h, slot)
+    if (!prompt) return fd
+    if (fd >= 0) {
+      if (limit > 1 && idle(h, fd)) return fd
+      rt_os.netClose(fd)
+    }
+  }
+  const other = rt_heap.alloc(h, 48)
+  const fd = start(h, host, port, deadline, other)
+  const chosen = choose(h, fd, other, port, deadline, limit)
+  const query = load(other + 40)
+  if (query != 0) {
+    rt_heap.free(h, load(query + 8))
+    rt_heap.free(h, query)
+  }
+  return rt_heap.freed(h, other, chosen)
+}
+
+function idle(h: block, fd: handle): bool {
+  const probe = rt_heap.alloc(h, 8)
+  return rt_heap.freed(h, probe, rt_os.netRead(h, fd, probe, 1, 1)) == -110
+}
+
+function openLimit(host: text, port: number, limit: number): number {
+  const size = load(host + layout.LENGTH)
+  if (port < 1 || port > 65535 || size == 0 || rt_bytes.strlen(host + layout.TEXT) != size) {
+    return -22
+  }
+  if (limit < 1) {
+    return -110
+  }
+  return limit < LONGEST ? limit : LONGEST
+}
+
+function open(h: block, host: text, port: number, limit: number): int {
+  const ms = openLimit(host, port, limit)
+  const fd = ms < 0 ? ms : connect(h, host, port, ms)
+  return fd < 0 ? fd : rt_handles.open(h, fd)
+}
+
+function send(h: block, fd: handle, bytes: number, limit: number): int {
+  const native = connection(h, fd)
+  if (native < 0) {
+    return native
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const end = limit == NEVER ? 0 : rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
+  const size = load(bytes + layout.LENGTH)
+  const words = load(bytes + layout.DATA)
+  const raw = rt_heap.alloc(h, size)
+  for (let i = 0; i < size; i += 1) {
+    store8(raw + i, load(words + 8 * i))
+  }
+  let done = 0
+  while (done < size) {
+    const piece = size - done < CHUNK ? size - done : CHUNK
+    const sent = limit == NEVER ? rt_os.netSend(native, raw + done, piece) : rt_os.netWrite(h, native, raw + done, piece, rt_clock.remaining(h, end))
+    if (sent < 0 || sent == 0 && limit == NEVER) {
+      return rt_heap.freed(h, raw, sent == 0 ? -9 : sent)
+    }
+    done += sent
+  }
+  return rt_heap.freed(h, raw, size)
+}
+
+function receive(h: block, fd: handle, max: int, limit: number, packed: bool): int {
+  if (max < 1) {
+    return rt_fail.stop(8)
+  }
+  const native = connection(h, fd)
+  if (native < 0) {
+    return native
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const room = max < CHUNK ? max : CHUNK
+  const raw = rt_heap.alloc(h, room < 64 ? 64 : room)
+  const end = rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
+  let left = rt_clock.remaining(h, end)
+  let wait = rt_job.slice(h, left)
+  while (wait < left && rt_os.arrived(h, raw, native, wait) == 0) {
+    left = rt_clock.remaining(h, end)
+    if (left <= 0) {
+      return rt_heap.freed(h, raw, -110)
+    }
+    wait = rt_job.slice(h, left)
+  }
+  const got = rt_os.netRead(h, native, raw, room, left > 0 ? left : 1)
+  if (got < 0) {
+    return rt_heap.freed(h, raw, got)
+  }
+  if (packed) {
+    return rt_heap.freed(h, raw, rt_text.from(h, raw, got))
+  }
+  const list = rt_list.make(h, 0, got)
+  const words = load(list + layout.DATA)
+  for (let i = 0; i < got; i += 1) {
+    store(words + 8 * i, load8(raw + i))
+  }
+  store(list + layout.LENGTH, got)
+  return rt_heap.freed(h, raw, list)
+}
+
+function close(h: block, fd: handle): int {
+  const native = rt_handles.release(h, fd)
+  return native < 0 ? native : shut(native)
+}
+
+function shut(native: handle): int {
+  if (native >= 0 && native < LISTENER) { rt_codec.detached(heap(), native) }
+  return rt_os.netClose(native < LISTENER ? native : native - LISTENER)
+}
+
+function listen(h: block, host: text, port: number): int {
+  if (port < 0 || port > 65535) {
+    return -22
+  }
+  const name = rt_heap.alloc(h, 16)
+  store(name, 0)
+  store(name + 8, 0)
+  const size = address(host + layout.TEXT, load(host + layout.LENGTH), name)
+  const fd = size == 0 ? NO_ADDRESS : rt_os.netListen(h, name, size, port)
+  rt_heap.free(h, name)
+  return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
+}
+
+function extra(h: block): int {
+  const named = rt_os.variable(h, literal("NODE_EXTRA_CA_CERTS"))
+  const text = named == 0 ? -1 : rt_files.raw(h, named)
+  rt_share.lose(h, named)
+  return text < 0 ? rt_text.make(h, 0) : text
+}
+
+function proxy(h: block): int {
+  return chosen(h, literal("https_proxy"), literal("HTTPS_PROXY"), literal("http_proxy"), literal("HTTP_PROXY"))
+}
+
+function unproxied(h: block): int {
+  return chosen(h, literal("no_proxy"), literal("NO_PROXY"), 0, 0)
+}
+
+function chosen(h: block, first: text, second: text, third: text, fourth: text): int {
+  const cell = rt_heap.alloc(h, 32)
+  store(cell, first)
+  store(cell + 8, second)
+  store(cell + 16, third)
+  store(cell + 24, fourth)
+  let found = 0
+  for (let at = 0; at < 32 && found == 0; at += 8) {
+    const value = load(cell + at) == 0 ? 0 : rt_os.variable(h, load(cell + at))
+    found = value != 0 && load(value + layout.LENGTH) != 0 ? value : 0
+  }
+  return rt_heap.freed(h, cell, found == 0 ? rt_text.make(h, 0) : found)
+}
+
+function port(h: block, fd: handle): int {
+  const native = rt_handles.held(h, fd)
+  return native < 0 ? 0 : rt_os.netPort(h, native < LISTENER ? native : native - LISTENER)
+}
+
+function address(at: block, length: number, out: slot): int {
+  if (length == 9 && (load(at) | 0x2020202020202020) == 0x736f686c61636f6c && (load8(at + 8) | 32) == 116) {
+    store(out, 0x100007f)
+    return 4
+  }
+  if (quad(at, at + length, out)) {
+    return 4
+  }
+  return sixteen(at, at + length, out) ? 16 : 0
+}
+
+function quad(at: block, end: block, out: block): bool {
+  let part = 0
+  let value = 0
+  let digits = 0
+  for (let i = at; i <= end; i += 1) {
+    const c = i < end ? load8(i) : 46
+    if (c == 46) {
+      if (digits == 0 || part > 3) {
+        return false
+      }
+      store8(out + part, value)
+      part += 1
+      value = 0
+      digits = 0
+    } else if (c >= 48 && c <= 57 && digits < 3) {
+      value = value * 10 + c - 48
+      digits += 1
+      if (value > 255) {
+        return false
+      }
+    } else {
+      return false
+    }
+  }
+  return part == 4
+}
+
+function sixteen(at: block, end: block, out: block): bool {
+  let filled = 0
+  let gap = -1
+  let i = at
+  if (end - at < 2) {
+    return false
+  }
+  if (load8(i) == 58) {
+    if (load8(i + 1) != 58) {
+      return false
+    }
+    gap = 0
+    i += 2
+  }
+  while (i < end) {
+    const first = i
+    let value = 0
+    while (i < end && i - first < 4 && hex(load8(i)) >= 0) {
+      value = value << 4 | hex(load8(i))
+      i += 1
+    }
+    if (i < end && load8(i) == 46) {
+      if (filled > 12 || !quad(first, end, out + filled)) {
+        return false
+      }
+      filled += 4
+      i = end
+    } else {
+      if (i == first || filled > 14) {
+        return false
+      }
+      store8(out + filled, value >> 8)
+      store8(out + filled + 1, value & 255)
+      filled += 2
+      if (i < end) {
+        if (load8(i) != 58 || i + 1 == end) {
+          return false
+        }
+        i += 1
+        if (load8(i) == 58) {
+          if (gap >= 0) {
+            return false
+          }
+          gap = filled
+          i += 1
+        }
+      }
+    }
+  }
+  if (gap < 0) {
+    return filled == 16
+  }
+  if (filled > 14) {
+    return false
+  }
+  const tail = filled - gap
+  for (let k = 0; k < tail; k += 1) {
+    store8(out + 15 - k, load8(out + filled - 1 - k))
+  }
+  for (let k = gap; k < 16 - tail; k += 1) {
+    store8(out + k, 0)
+  }
+  return true
+}
+
+function hex(c: int): int {
+  const lower = c | 32
+  return c >= 48 && c <= 57 ? c - 48 : lower >= 97 && lower <= 102 ? lower - 87 : -1
+}
+
+function accept(h: block, fd: handle, limit: number): int {
+  const native = rt_handles.held(h, fd)
+  if (native < LISTENER) {
+    return native < 0 ? native : -9
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const peer = rt_os.netAccept(h, native - LISTENER, limit < LONGEST ? limit : LONGEST)
+  return peer < 0 ? peer : rt_handles.open(h, peer)
+}
+
+function listener(h: block, fd: handle): int {
+  const native = rt_handles.held(h, fd)
+  return native < LISTENER ? -9 : native - LISTENER
+}
+
+function connection(h: block, fd: handle): int {
+  const native = rt_handles.held(h, fd)
+  return native < LISTENER ? native : -9
+}
+
+function serve(h: block, path: text): int {
+  if (!rt_fileops.plain(path)) {
+    return -22
+  }
+  const fd = rt_os.netServe(h, path)
+  return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
+}
+
+function reach(h: block, path: text, limit: number): int {
+  if (!rt_fileops.plain(path)) {
+    return -22
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const fd = rt_os.netReach(h, path, limit < LONGEST ? limit : LONGEST)
+  return fd < 0 ? fd : rt_handles.open(h, fd)
+}
+
+function peer(h: block, fd: handle): text {
+  const native = connection(h, fd)
+  const packed = rt_text.make(h, 48)
+  store(packed + layout.TEXT, 0)
+  store(packed + layout.TEXT + 8, -1)
+  for (let at = 16; at < 48; at += 8) {
+    store(packed + layout.TEXT + at, 0)
+  }
+  if (native >= 0) {
+    rt_os.netPeer(h, native, packed + layout.TEXT)
+  }
+  return packed
+}
+
+function who(packed: string): Peer {
+  return { pid: rt_fileops.word(packed, 0), uid: rt_fileops.word(packed, 8), port: rt_fileops.word(packed, 16), address: host(packed, rt_fileops.word(packed, 24)) }
+}
+
+function addAddress(bag: block, data: block, size: number) {
+  const h = load(bag)
+  const piece = rt_text.make(h, 17)
+  store8(piece + layout.TEXT, size)
+  rt_bytes.copy(piece + layout.TEXT + 1, data, size)
+  store(bag + 8, rt_text.append(h, load(bag + 8), piece))
+  rt_share.lose(h, piece)
+}
+
+function addresses(h: block, name: text): int {
+  return addressesBy(h, name, rt_clock.deadline(h, LOOKUP_MS))
+}
+
+function addressesBy(h: block, name: text, end: number): int {
+  const length = load(name + layout.LENGTH)
+  if (length == 0 || rt_bytes.strlen(name + layout.TEXT) != length) { return -22 }
+  const bag = rt_heap.alloc(h, 16)
+  store(bag, h)
+  store(bag + 8, rt_text.make(h, 0))
+  const area = rt_heap.alloc(h, 56)
+  const at = name + layout.TEXT
+  const literal = area + 40
+  if (quad(at, at + length, literal)) {
+    addAddress(bag, literal, 4)
+  } else if (sixteen(at, at + length, literal)) {
+    addAddress(bag, literal, 16)
+  } else {
+    const found = rt_os.resolve(h, name, end, area, bag)
+    if (found < 0) {
+      rt_share.lose(h, load(bag + 8))
+      rt_heap.free(h, area)
+      return rt_heap.freed(h, bag, found)
+    }
+    if (load(load(bag + 8) + layout.LENGTH) == 0) {
+      store(area + 40, found)
+      addAddress(bag, area + 40, 4)
+      if (load(area) != 0) { addAddress(bag, area + 8, 16) }
+    }
+  }
+  rt_heap.free(h, area)
+  return rt_heap.freed(h, bag, load(bag + 8))
+}
+
+function resolved(packed: string): string[] {
+  let names: string[] = []
+  for (let at = 0; at + 17 <= packed.length; at += 17) {
+    const addressText = hostAt(packed, at + 1, packed.charCodeAt(at))
+    if (addressText != "" && names.indexOf(addressText) < 0) { names.push(addressText) }
+  }
+  return names
+}
+
+function host(packed: string, size: number): string {
+  return hostAt(packed, 32, size)
+}
+
+function hostAt(packed: string, at: block, size: number): string {
+  if (size == 4) {
+    return dotted(packed, at)
+  }
+  if (size != 16) {
+    return ""
+  }
+  let groups: int[] = []
+  for (let i = 0; i < 16; i += 2) {
+    groups.push(packed.charCodeAt(at + i) << 8 | packed.charCodeAt(at + 1 + i))
+  }
+  if (groups[0] == 0 && groups[1] == 0 && groups[2] == 0 && groups[3] == 0 && groups[4] == 0 && groups[5] == 0xffff) {
+    return "::ffff:" + dotted(packed, at + 12)
+  }
+  let best = -1
+  let most = 1
+  let i = 0
+  while (i < 8) {
+    let j = i
+    while (j < 8 && groups[j] == 0) {
+      j += 1
+    }
+    if (j - i > most) {
+      best = i
+      most = j - i
+    }
+    i = j > i ? j : i + 1
+  }
+  let out = ""
+  for (let k = 0; k < 8; k += 1) {
+    if (k == best) {
+      out += k == 0 ? "::" : ":"
+      k += most - 1
+    } else {
+      let digits = ""
+      let rest = groups[k]
+      while (rest > 0 || digits == "") {
+        digits = "0123456789abcdef"[rest & 15] + digits
+        rest = rest >> 4
+      }
+      out += digits + (k < 7 ? ":" : "")
+    }
+  }
+  return out
+}
+
+function dotted(packed: string, at: block): string {
+  return String(packed.charCodeAt(at)) + "." + String(packed.charCodeAt(at + 1)) + "." + String(packed.charCodeAt(at + 2)) + "." + String(packed.charCodeAt(at + 3))
+}

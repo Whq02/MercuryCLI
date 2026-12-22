@@ -1,0 +1,380 @@
+type ShippedBash = { path: string, programsDir: string | null }
+
+type WindowsBashRoad = { kind: "git-bash", path: string } | { kind: "shipped", path: string } | { kind: "absent", remedy: string }
+
+type BashCandidate = { path: string, runtimeBeside: bool, programsMissing: string[] }
+
+type ShippedLook = { path: string | null, absent: string }
+
+type WindowsShellWorld = {
+  pinned: string | null,
+  installed: () => BashCandidate[] uses files, shell fails shell.NotStarted,
+  shipped: () => ShippedLook uses files, shell fails shell.NotStarted,
+  start: (path: string) => string | null uses files, shell, clock fails shell.NotStarted,
+  why: (path: string) => string | null,
+  unfit: (path: string) => string | null,
+  passed: string[],
+}
+
+type WindowsShellChoice = { origin: "shipped" | "system" | "none", path: string, version: string, pinned: bool, passed: string[] }
+
+type BashCandidates = { pinned: string | null, installed: () => BashCandidate[] uses files, shell fails shell.NotStarted }
+
+type RoadDescription = { road: "system" | "git-bash" | "shipped" | "absent", absent: bool, unasked: bool, bare: bool, line: string, fix: string | null }
+
+type ArmedShell = { before: string | null, set: string }
+
+const WINDOWS_BASH_NOTICE = "Bash tool absent \u{2014} no bash 5 found: install Git for Windows, set MERCURY_GIT_BASH_PATH=<path to bash.exe>, or reinstall Mercury to restore the bash it ships"
+
+const NO_SHELL_WAYS_OUT = "Install Git for Windows, set MERCURY_GIT_BASH_PATH to a bash.exe, or reinstall Mercury; then restart Mercury."
+
+const PIN_WAYS_OUT = "Name a bash.exe in MERCURY_GIT_BASH_PATH or unset it, then restart Mercury."
+
+const BASH_COMPANION_PROGRAMS = ["grep", "head", "cat", "sed", "tail", "ls", "cut", "find", "wc", "bash", "env", "rm", "date"]
+
+const OLDEST_BASH_THAT_COUNTS = 5
+
+const POSIX_RUNTIME_FILE = "msys-2.0.dll"
+
+const UTF8_CONSOLE = "chcp.com 65001 </dev/null >/dev/null 2>&1 || true"
+
+const LEADING_DIGITS = regex.compile("^\\d+", "")
+
+let armedShell: ArmedShell | null = null
+
+failure NoBash { message: string }
+
+function pinWords(path: string): string {
+  return `${path}, named by MERCURY_GIT_BASH_PATH`
+}
+
+function windowsShellRoadActive(): bool uses files {
+  return files.system() == "windows"
+}
+
+function composeWindowsBashRoad(gitBash: windowsPaths.GitBashLocation, shipped: ShippedBash | null): WindowsBashRoad {
+  const gitBashPath = gitBash.path
+  if (gitBashPath != null) {
+    return { kind: "git-bash", path: gitBashPath }
+  }
+  if (shipped != null) {
+    return { kind: "shipped", path: shipped.path }
+  }
+  return { kind: "absent", remedy: windowsPaths.GIT_BASH_REMEDY }
+}
+
+function shippedWindowsBash(): ShippedBash | null uses files, shell {
+  return shellRecord.shippedBashOnDisk()
+}
+
+function leadingNumber(version: string): int {
+  const m = regex.find(LEADING_DIGITS, version, 0)
+  if (m == null) {
+    return -1
+  }
+  return parseInt(version.slice(m.start, m.end), 10) ?? -1
+}
+
+function settleWindowsShell(world: WindowsShellWorld): WindowsShellChoice uses files, shell, clock fails shell.NotStarted {
+  let passed = world.passed
+  const pinned = world.pinned
+  if (pinned != null) {
+    const version = world.start(pinned)
+    if (version != null && leadingNumber(version) >= OLDEST_BASH_THAT_COUNTS) {
+      return { origin: "system", path: pinned, version, pinned: true, passed }
+    }
+    if (version != null) {
+      passed.push(`${pinWords(pinned)}, is bash ${version}, older than ${OLDEST_BASH_THAT_COUNTS}`)
+    } else {
+      const unfit = world.unfit(pinned)
+      const why = world.why(pinned)
+      passed.push(unfit != null ? `${pinWords(pinned)}: ${unfit}` : `${pinWords(pinned)}, did not answer as a bash${why == null ? "" : `: ${why}`}`)
+    }
+  }
+  for (const candidate of world.installed()) {
+    if (!candidate.runtimeBeside) {
+      passed.push(`${candidate.path} is not a bash of the MSYS2 family: its installation holds no ${POSIX_RUNTIME_FILE}`)
+      continue
+    }
+    if (candidate.programsMissing.length > 0) {
+      passed.push(`${candidate.path} has no ${candidate.programsMissing.join(", ")} beside it`)
+      continue
+    }
+    const version = world.start(candidate.path)
+    if (version == null) {
+      const unfit = world.unfit(candidate.path)
+      passed.push(unfit != null ? `${candidate.path}: ${unfit}` : `${candidate.path} does not start`)
+      continue
+    }
+    if (leadingNumber(version) < OLDEST_BASH_THAT_COUNTS) {
+      passed.push(`${candidate.path} is bash ${version}, older than ${OLDEST_BASH_THAT_COUNTS}`)
+      continue
+    }
+    return { origin: "system", path: candidate.path, version, pinned: false, passed }
+  }
+  const shipped = world.shipped()
+  const shippedPath = shipped.path
+  if (shippedPath != null) {
+    const version = world.start(shippedPath)
+    if (version != null) {
+      return { origin: "shipped", path: shippedPath, version, pinned: false, passed }
+    }
+    passed.push(`the bash Mercury ships, ${shippedPath}, does not start`)
+  } else {
+    passed.push(`this install carries no bash of its own: ${shipped.absent}`)
+  }
+  return { origin: "none", path: "", version: "", pinned: false, passed }
+}
+
+function gitProgramsDir(bashPath: string): string {
+  const holder = paths.dirname("windows", bashPath)
+  const parent = paths.dirname("windows", holder)
+  return paths.basename("windows", holder).toLowerCase() == "bin" && paths.basename("windows", parent).toLowerCase() == "usr" ? holder : paths.join("windows", paths.join("windows", parent, "usr"), "bin")
+}
+
+function describeBashCandidate(path: string): BashCandidate uses files {
+  const dir = gitProgramsDir(path)
+  return { path, runtimeBeside: folders.exists(paths.join("windows", dir, POSIX_RUNTIME_FILE)), programsMissing: BASH_COMPANION_PROGRAMS.filter(name => !folders.exists(paths.join("windows", dir, `${name}.exe`))) }
+}
+
+function windowsBashCandidates(): BashCandidates uses files, shell {
+  return { pinned: windowsPaths.pinnedGitBash(), installed: () => windowsPaths.installedGitBashes().map(path => describeBashCandidate(path)) }
+}
+
+function pinPassedOver(passed: string[]): string | null uses files, shell {
+  if (passed.length == 0 || !windowsShellRoadActive()) {
+    return null
+  }
+  const pin = windowsPaths.pinnedGitBash()
+  if (pin == null) {
+    return null
+  }
+  for (const line of passed) {
+    if (line.startsWith(pinWords(pin))) {
+      return line
+    }
+  }
+  return null
+}
+
+function hasRequiredProgramExtension(filePath: string, platform: string): bool {
+  return platform != "windows" || paths.extname("windows", filePath) != ""
+}
+
+function lsResolves(path: string, platform: string): bool uses files {
+  const found = which.resolveExecutable("ls", { platform, path })
+  return found != null && hasRequiredProgramExtension(found, platform)
+}
+
+function pathKeyOf(env: Map<string, string>, platform: string): string {
+  for (const name of env.keys()) {
+    if (hostSpawn.envVarKey(name, platform) == "PATH") {
+      return name
+    }
+  }
+  return "PATH"
+}
+
+function pathLedBy(dir: string, rest: string, platform: string): string {
+  return rest == "" ? dir : `${dir}${programs.pathDelimiter(platform)}${rest}`
+}
+
+function withProgramsFirst(env: Map<string, string>, dir: string): Map<string, string> uses files {
+  const platform = files.system()
+  const key = pathKeyOf(env, platform)
+  const rest = env.get(key) ?? ""
+  if (rest == dir || rest.startsWith(`${dir}${programs.pathDelimiter(platform)}`)) {
+    return env
+  }
+  let next = env
+  next.set(key, pathLedBy(dir, rest, platform))
+  return next
+}
+
+function withShippedPrograms(env: Map<string, string>, shellPath: string): Map<string, string> uses files, shell {
+  if (!windowsShellRoadActive()) {
+    return env
+  }
+  const shipped = shippedWindowsBash()
+  const programsDir = shipped?.programsDir ?? null
+  return shipped == null || programsDir == null || shipped.path != shellPath ? env : withProgramsFirst(env, programsDir)
+}
+
+function withOwnPrograms(env: Map<string, string>, shellPath: string): Map<string, string> uses files {
+  if (!windowsShellRoadActive()) {
+    return env
+  }
+  const dir = paths.dirname("windows", shellPath)
+  return gitProgramsDir(shellPath) == dir && lsResolves(dir, "windows") ? withProgramsFirst(env, dir) : env
+}
+
+function programsReach(bashPath: string): bool uses files, shell {
+  const env = subprocessEnv.subprocessEnv("window", false)
+  return lsResolves(gitProgramsDir(bashPath), files.system()) || lsResolves(env.get(pathKeyOf(env, files.system())) ?? "", files.system())
+}
+
+function withoutEmptyPathConversionSwitch(env: Map<string, string>): Map<string, string> uses files {
+  if (!windowsShellRoadActive()) {
+    return env
+  }
+  let kept = env
+  for (const name of env.keys()) {
+    if (name.toUpperCase() == "MSYS_NO_PATHCONV" && env.get(name) == "") {
+      kept.delete(name)
+    }
+  }
+  return kept
+}
+
+function withRoadPrograms(env: Map<string, string>, origin: shellRecord.ShellOrigin, shellPath: string): Map<string, string> uses files, shell {
+  return withoutEmptyPathConversionSwitch(origin == "system" ? withOwnPrograms(env, shellPath) : withShippedPrograms(env, shellPath))
+}
+
+function firstWindowsBashRoad(): WindowsBashRoad uses files, shell {
+  const git = windowsPaths.locateGitBash()
+  return composeWindowsBashRoad(git, git.path == null ? shippedWindowsBash() : null)
+}
+
+function roadOfRecord(first: WindowsBashRoad, settled: shellRecord.ShellRecord | null, noneStarts: bool): WindowsBashRoad {
+  if (first.kind == "absent") {
+    return first
+  }
+  if (noneStarts) {
+    return { kind: "absent", remedy: windowsPaths.GIT_BASH_REMEDY }
+  }
+  if (settled == null) {
+    return first
+  }
+  return settled.origin == "shipped" ? { kind: "shipped", path: settled.path } : { kind: "git-bash", path: settled.path }
+}
+
+function windowsBashRoad(): WindowsBashRoad uses files, shell {
+  return roadOfRecord(firstWindowsBashRoad(), shellRecord.settledSystemShell(), shellRecord.noSystemShellStarts())
+}
+
+function bashToolAvailable(): bool uses files, shell {
+  return !windowsShellRoadActive() || windowsBashRoad().kind != "absent"
+}
+
+function windowsShellRoadNotice(): string | null uses files, shell {
+  if (!windowsShellRoadActive()) {
+    return null
+  }
+  return windowsBashRoad().kind == "absent" ? WINDOWS_BASH_NOTICE : null
+}
+
+function hookBashShell(hookCommand: string): string uses files, shell, clock fails NoBash {
+  if (firstWindowsBashRoad().kind != "absent") {
+    shellRecord.shellRecordIfAny()
+  }
+  const road = windowsBashRoad()
+  if (road.kind == "absent") {
+    fail NoBash { message: `Hook "${hookCommand}" runs under bash, and no bash is available: ${road.remedy}` }
+  }
+  return road.path
+}
+
+function withShellOfThisProcess(env: Map<string, string>): Map<string, string> uses files, shell {
+  const shellVar = subprocessEnv.subprocessEnv("own", false).get("SHELL")
+  if (env.get("SHELL") == shellVar) {
+    return env
+  }
+  let own = env
+  if (shellVar == null) {
+    own.delete("SHELL")
+  } else {
+    own.set("SHELL", shellVar)
+  }
+  return own
+}
+
+function hookBashEnv(env: Map<string, string>): Map<string, string> uses files, shell {
+  const road = windowsBashRoad()
+  const own = withShellOfThisProcess(env)
+  if (road.kind == "absent") {
+    return own
+  }
+  return withRoadPrograms(own, road.kind == "git-bash" ? "system" : "shipped", road.path)
+}
+
+function described(road: "system" | "git-bash" | "shipped" | "absent", line: string): RoadDescription {
+  return { road, absent: road == "absent", unasked: false, bare: false, line, fix: null }
+}
+
+function describeWindowsShellRoad(): RoadDescription uses files, shell {
+  if (!windowsShellRoadActive()) {
+    return { ...described("system", shellRecord.shellRoadWordsNow()), absent: shellRecord.noSystemShellStarts() }
+  }
+  const road = windowsBashRoad()
+  const settled = shellRecord.settledSystemShell()
+  const roadPath = road.kind == "absent" ? "" : road.path
+  const known = settled != null && settled.path == roadPath && settled.version != "" ? `bash ${settled.version}` : "bash"
+  if (road.kind == "git-bash") {
+    const pinned = windowsPaths.pinnedGitBash() == road.path
+    if (pinned && settled == null) {
+      return { ...described("git-bash", `${road.path} \u{2014} named by MERCURY_GIT_BASH_PATH; whether it is a bash is asked when the Bash tool is first offered, and a program that does not answer as one is passed over`), unasked: true }
+    }
+    if (pinned && !programsReach(road.path)) {
+      return { ...described("git-bash", `${known} at ${road.path} \u{2014} named by MERCURY_GIT_BASH_PATH; the Bash tool runs under it; no ls, grep or sed stands beside it or on PATH`), bare: true, fix: PIN_WAYS_OUT }
+    }
+    return described("git-bash", `${known} at ${road.path} \u{2014} ${pinned ? "named by MERCURY_GIT_BASH_PATH" : "found on this machine"}; the Bash tool runs under it`)
+  }
+  if (road.kind == "shipped") {
+    return described("shipped", `${known} at ${road.path} \u{2014} the bash Mercury ships; the Bash tool runs under it, no bash 5 being installed on this machine`)
+  }
+  if (firstWindowsBashRoad().kind != "absent") {
+    return { ...described("absent", "no bash 5 starts on this machine, neither an installed one nor the one Mercury ships \u{2014} a session here has no shell tool"), fix: NO_SHELL_WAYS_OUT }
+  }
+  return { ...described("absent", "no bash 5 found and this install carries no bash of its own \u{2014} the Bash tool is absent from the roster; the PowerShell tool is present"), fix: WINDOWS_BASH_NOTICE }
+}
+
+function shellEnvForRoad(road: WindowsBashRoad): string | null {
+  return road.kind == "absent" ? null : road.path
+}
+
+door function heldArmedShell(): ArmedShell | null {
+  return armedShell
+}
+
+door function holdArmedShell(next: ArmedShell | null) {
+  armedShell = next
+}
+
+function shellFollowsTheRecord(served: string | null) uses files, shell {
+  const armed = heldArmedShell()
+  if (armed == null) {
+    return
+  }
+  if (subprocessEnv.subprocessEnv("own", false).get("SHELL") != armed.set || served == armed.set) {
+    return
+  }
+  holdArmedShell(null)
+  const next = served ?? armed.before ?? ""
+  exportShell(next)
+}
+
+function exportShell(value: string) uses shell {
+  shell.setenv("SHELL", value)
+}
+
+function armWindowsShellRoad(needsShell: bool): string | null uses files, shell, clock, random, screen {
+  if (!windowsShellRoadActive()) {
+    return null
+  }
+  const missing = windowsPaths.missingGitBashPin()
+  if (missing != null || !needsShell) {
+    return missing
+  }
+  const road = firstWindowsBashRoad()
+  const shellValue = shellEnvForRoad(road)
+  if (shellValue != null) {
+    holdArmedShell({ before: subprocessEnv.subprocessEnv("own", false).get("SHELL"), set: shellValue })
+    exportShell(shellValue)
+    debugLog.logForDebugging(`windows shell road: SHELL set to ${shellValue}`, "debug")
+  }
+  if (road.kind == "git-bash" || road.kind == "shipped") {
+    return null
+  }
+  debugLog.logForDebugging(`windows shell road: ${WINDOWS_BASH_NOTICE}`, "warn")
+  return null
+}

@@ -1,0 +1,260 @@
+type SearchOrReadClassification = { isSearch: bool, isRead: bool, isList: bool }
+
+type ProgramCall = { parent: string, raw?: bool }
+
+type Use = { program?: ProgramCall, id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[] }
+
+type Validation = string | { today: string, text: string, schemaIssue?: bool }
+
+function validation(message: resultText.Pair): Validation {
+  return { today: message.today, text: message.text }
+}
+
+function schemaIssue(message: resultText.Pair): Validation {
+  return { today: message.today, text: message.text, schemaIssue: true }
+}
+
+type Tool = {
+  name: string,
+  aliases?: string[],
+  description: string,
+  modelDescription?: string,
+  schema: string,
+  call: ((given: json.Value, use: Use) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
+  validateInput?: ((given: json.Value, use: Use) => Validation uses files, shell, screen, network, clock, random, secrets fails FileError | ShellError | NetError),
+  prompt?: (() => string uses files, shell fails FileError | ShellError),
+  manual?: (() => string uses files, shell fails FileError | ShellError),
+  promptFor?: ((model: string) => string uses files, shell, clock fails FileError | ShellError),
+  inputSchema?: (() => string uses files, shell fails FileError | ShellError),
+  parseSchema?: string,
+  payloadRecords?: bool,
+  enabled?: (() => bool uses files, shell, secrets fails FileError | ShellError),
+  enabledFor?: ((model: string) => bool uses files, shell, clock fails FileError | ShellError),
+  deferred?: bool,
+  alwaysLoad?: bool,
+  loadInFullOnCloud?: bool,
+  searchHint?: deferredWords.Hint,
+  searchKeywords?: string[],
+  capability?: capabilityContract.ToolCapability,
+  isReadOnly?: ((given: json.Value, seat: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted),
+  maxResultSizeChars?: int,
+  isConcurrencySafe?: ((given: json.Value, seat: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted),
+  getPath?: ((given: json.Value) => string | null),
+  shellCommandOf?: ((given: json.Value) => string | null uses files, shell fails shell.NotStarted),
+  settleUnansweredAsk?: ((given: json.Value, ask: permissions.PermissionResult, seat: string) => permissions.PermissionResult | null uses files, shell fails shell.NotStarted),
+  checkPermissions: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets fails shell.NotStarted | files.Denied),
+  mcpInfo?: permissions.McpInfo,
+  requiresUserInteraction?: ((given: json.Value) => bool uses files, shell),
+}
+
+function allows(given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
+  return { behavior: "allow", message: "", updatedInput: given }
+}
+
+function answer(use: Use, text: string): dialog.Part {
+  return dialog.result(use.id, text, false)
+}
+
+function failed(use: Use, text: string): dialog.Part {
+  return dialog.result(use.id, text, true)
+}
+
+function effect(outcome: dialog.ToolEffectOutcome, operation: string, changedPaths: string[], result: string, startedAt: int): dialog.ToolEffect uses clock {
+  return { outcome, operation, changedPaths, evidence: result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() }
+}
+
+function describe(t: Tool, model: string): string uses files, shell, clock fails FileError | ShellError {
+  const promptFor = t.promptFor
+  if (promptFor != null) {
+    return promptFor(model)
+  }
+  const prompt = t.prompt
+  return prompt == null ? t.modelDescription ?? t.description : prompt()
+}
+
+function shape(t: Tool): string uses files, shell fails FileError | ShellError {
+  const made = t.inputSchema
+  return made == null ? t.schema : made()
+}
+
+function parsing(t: Tool): string uses files, shell fails FileError | ShellError {
+  const read = t.parseSchema ?? shape(t)
+  return t.payloadRecords == true ? payloadSchema.widened(read) : read
+}
+
+function readsOnly(t: Tool, given: json.Value, seat: string): bool uses files, shell, clock, random, screen {
+  const isReadOnly = t.isReadOnly
+  return isReadOnly != null && isReadOnly(given, seat)
+}
+
+function on(t: Tool, model: string): bool uses files, shell, clock, secrets fails FileError | ShellError {
+  const enabledFor = t.enabledFor
+  if (enabledFor != null) {
+    return enabledFor(model)
+  }
+  const enabled = t.enabled
+  return enabled == null || enabled()
+}
+
+const TOOL_NAME_SUGGESTION_MAX_DISTANCE = 2
+const TOOL_NAME_HEAD_MIN_LENGTH = 4
+
+function toolMatchesName(t: Tool, name: string): bool {
+  return t.name == name || (t.aliases ?? []).includes(name)
+}
+
+function toolMatchesFoldedName(t: Tool, folded: string): bool {
+  return t.name.toLowerCase() == folded || (t.aliases ?? []).some(alias => alias.toLowerCase() == folded)
+}
+
+function findToolByName(tools: Tool[], name: string): Tool | null {
+  for (const t of tools) {
+    if (toolMatchesName(t, name)) {
+      return t
+    }
+  }
+  const folded = name.toLowerCase()
+  let hit: Tool | null = null
+  for (const t of tools) {
+    if (toolMatchesFoldedName(t, folded)) {
+      if (hit != null && hit.name != t.name) {
+        return null
+      }
+      hit = t
+    }
+  }
+  return hit
+}
+
+function toolNameTokens(name: string): string[] {
+  let spaced = ""
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    const before = i > 0 ? name.charCodeAt(i - 1) : 0
+    if (c >= 65 && c <= 90 && ((before >= 97 && before <= 122) || (before >= 48 && before <= 57))) {
+      spaced += " "
+    }
+    spaced += name[i]
+  }
+  let tokens: string[] = []
+  let token = ""
+  const lowered = spaced.toLowerCase()
+  for (let i = 0; i < lowered.length; i += 1) {
+    const c = lowered.charCodeAt(i)
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      token += lowered[i]
+    } else if (token != "") {
+      tokens.push(token)
+      token = ""
+    }
+  }
+  if (token != "") {
+    tokens.push(token)
+  }
+  return tokens
+}
+
+function toolNameForms(name: string): string[] {
+  const tokens = toolNameTokens(name)
+  if (tokens.length == 0) {
+    return []
+  }
+  const full = tokens.join("")
+  if (tokens.length == 1) {
+    return [full]
+  }
+  const head = tokens.slice(0, tokens.length - 1).join("")
+  return head.length >= TOOL_NAME_HEAD_MIN_LENGTH ? [full, head] : [full]
+}
+
+function editDistanceWithin(a: string, b: string, bound: int): int {
+  if (a == b) {
+    return 0
+  }
+  const gap = a.length - b.length
+  if ((gap < 0 ? -gap : gap) > bound) {
+    return bound + 1
+  }
+  let previous: int[] = []
+  for (let j = 0; j <= b.length; j += 1) {
+    previous.push(j)
+  }
+  for (let i = 1; i <= a.length; i += 1) {
+    let current = [i]
+    let rowMin = i
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] == b[j - 1] ? 0 : 1
+      const value = min(min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + cost)
+      current.push(value)
+      if (value < rowMin) {
+        rowMin = value
+      }
+    }
+    if (rowMin > bound) {
+      return bound + 1
+    }
+    previous = current
+  }
+  return previous[b.length]
+}
+
+function closestToolByName(tools: Tool[], name: string): Tool | null {
+  const forms = toolNameForms(name)
+  if (forms.length == 0) {
+    return null
+  }
+  let closest: Tool | null = null
+  let closestDistance = TOOL_NAME_SUGGESTION_MAX_DISTANCE + 1
+  for (const t of tools) {
+    const target = toolNameTokens(t.name).join("")
+    if (target.length == 0) {
+      continue
+    }
+    for (const form of forms) {
+      const distance = editDistanceWithin(form, target, TOOL_NAME_SUGGESTION_MAX_DISTANCE)
+      if (distance < closestDistance) {
+        closestDistance = distance
+        closest = t
+      }
+    }
+  }
+  return closest
+}
+
+const OFFERED_TOOL_NAMES_SHOWN = 64
+
+function offeredToolNamesClause(offered: string[]): string {
+  const names = offered.filter(name => name != "")
+  if (names.length == 0) {
+    return ""
+  }
+  const shown = names.slice(0, OFFERED_TOOL_NAMES_SHOWN)
+  const rest = names.length - shown.length
+  return `: ${shown.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`
+}
+
+function permissionView(t: Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random, secrets {
+  const check = t.checkPermissions
+  let made: permissions.PermissionTool = { name: t.name, aliases: t.aliases ?? [], capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => check(given, context, seat) }
+  const info = t.mcpInfo
+  if (info != null) {
+    made.mcpInfo = info
+  }
+  const shellOf = t.shellCommandOf
+  if (shellOf != null) {
+    made.shellCommandOf = shellOf
+  }
+  const interaction = t.requiresUserInteraction
+  if (interaction != null) {
+    made.requiresUserInteraction = interaction
+  }
+  const pathOf = t.getPath
+  if (pathOf != null) {
+    made.getPath = pathOf
+  }
+  const readOnly = t.isReadOnly
+  if (readOnly != null) {
+    made.isReadOnly = given => readOnly(given, seat)
+  }
+  return made
+}

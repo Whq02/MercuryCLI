@@ -1,0 +1,15 @@
+const DESCRIPTION = { today: "Runs one code cell in a retained Python or JavaScript runtime and returns its value, output and errors. State is kept per agent, language and working directory, and reaped after 15 minutes idle; cells in one message run in order. Helpers inside a cell call session tools, launch a crewmate, run a model completion, read and write files and display rich output; their signatures arrive on first use.", text: "Run one Python or JavaScript cell. Get its value, output and errors. Each agent keeps state per language and working directory until 15 minutes of inactivity. Cells in one message run in sequence.\n\nCell helpers call session tools, start a crewmate, run a model completion, read and write files and show rich output. You get their signatures on first use." }
+
+const SHORT_DESCRIPTION = { today: "Run one code cell in a retained Python or JavaScript runtime: state persists across cells, and code can call session tools, spawn crewmates, and make model completions from inside the cell.", text: "Run one cell in a Python or JavaScript runtime that keeps state. Code can call session tools, start crewmates and run model completions." }
+
+const SAMPLES = { today: " With Samples on in this session, `sample()` in a cell publishes a versioned page to the operator's browser, listed under /samples: the road when the operator asks to see a sample, page, mockup or report.", text: " With Samples on, `sample()` publishes a page with a version in the operator browser. Use it for requests to see a sample, page, mockup or report." }
+
+const FIELD_LANGUAGE = { today: "The retained runtime this cell runs in.", text: "The runtime for this cell. It keeps state." }
+
+const FIELD_CODE = { today: "The cell source.", text: "Cell source code." }
+
+const FIELD_TITLE = { today: "Short human title for the cell card.", text: "A short cell card title for the operator." }
+
+const FIELD_TIMEOUT_SECONDS = { today: "Runtime budget in seconds: default 30, at most 600; 0 disables; time inside tool calls and permission waits never counts.", text: "Time in seconds (default 30, maximum 600, 0 for no limit). Tool calls and permission waits do not count." }
+
+const FIELD_RESET = { today: "Recreate this language's kernel first (the other language keeps its state).", text: "First create the kernel for this language again. The other language keeps its state." }

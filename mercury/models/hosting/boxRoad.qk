@@ -1,0 +1,200 @@
+type BoxFailure = hostStore.HostFailed | llmHost.HostRefused
+
+const STOPPED: llmHost.LlmHostResult = { ok: false, words: "No computer changed." }
+
+const BACK: llmHost.LlmHostRow = { value: "back", label: "Back to this computer" }
+
+function asked(ask: llmHost.LlmHostAsk, mut preset: Map<string, string>, plan: llmHost.LlmHostQuestion): string | null uses files, shell, clock, screen {
+  const answer = preset.get(plan.step)
+  const rows = plan.rows
+  if (answer != null && (rows == null || rows.some(row => row.value == answer))) {
+    preset.delete(plan.step)
+    return answer
+  }
+  return ask(plan)
+}
+
+function runBoxRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, preset: Map<string, string>): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  let presets = preset
+  try {
+    return boxSteps(ask, emit, presets)
+  } catch (e: BoxFailure) {
+    return { ok: false, words: e.message }
+  }
+}
+
+function addedBox(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset: Map<string, string>): hostBoxes.HostBox | null uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const name = asked(ask, preset, { step: "box-name", title: "Name this computer", found: "1\u{2013}28 lowercase letters, digits or hyphens", willRun: "Save as a reusable computer." })
+  if (name == null || name == "") {
+    return null
+  }
+  const host = asked(ask, preset, { step: "ssh-host", title: "SSH host or config alias", found: "Use a host or an existing SSH config alias.", willRun: "" })
+  if (host == null || host == "") {
+    return null
+  }
+  const user = asked(ask, preset, { step: "ssh-user", title: "SSH user (blank uses SSH config)", found: host, willRun: "" })
+  if (user == null) {
+    return null
+  }
+  const port = asked(ask, preset, { step: "ssh-port", title: "SSH port (blank uses SSH config)", found: host, willRun: "" })
+  if (port == null) {
+    return null
+  }
+  const key = asked(ask, preset, { step: "ssh-key", title: "Private key path (blank uses SSH config or agent)", found: host, willRun: "" })
+  if (key == null) {
+    return null
+  }
+  const os = asked(ask, preset, { step: "box-os", title: "Operating system on this computer", found: host, willRun: "Windows uses PowerShell over SSH.", rows: [{ value: "darwin", label: "macOS" }, { value: "linux", label: "Linux" }, { value: "windows", label: "Windows" }] })
+  if (os == null || os == "") {
+    return null
+  }
+  if (os != "darwin" && os != "linux" && os != "windows") {
+    fail hostStore.HostFailed { message: "Choose a listed operating system." }
+  }
+  let target: hostSsh.SshTarget = { host: host.trim() }
+  if (user.trim() != "") {
+    target = { ...target, user: user.trim() }
+  }
+  if (port.trim() != "") {
+    const number = int(port.trim())
+    if (number == null) {
+      fail hostStore.HostFailed { message: `The SSH port is not a number: ${port.trim()}` }
+    }
+    target = { ...target, port: number }
+  }
+  const keyPath = hostSsh.localKeyPath(key.trim())
+  if (keyPath != null) {
+    target = { ...target, key: keyPath }
+  }
+  const added = hostBoxes.discoverBox({ name: name.trim(), kind: "ssh", target }, os, false, clock.now())
+  const saved = added.hostKeySaved
+  if (saved != null) {
+    emit({ title: added.box.name, words: firstContact.hostKeySavedWords(saved) })
+  }
+  return added.box
+}
+
+function savedBox(selected: string): hostBoxes.HostBox uses files, shell, clock, random fails hostStore.HostFailed {
+  const saved = hostBoxes.readBox(selected)
+  if (saved == null) {
+    if (selected != "this-computer") {
+      fail hostStore.HostFailed { message: "That computer is no longer saved." }
+    }
+    return hostBoxes.discoverBox({ name: "this-computer", kind: "this-computer" }, null, false, clock.now()).box
+  }
+  const target = boxExecution.boxTarget(saved)
+  return hostBoxes.discoverBox(target == null ? { name: saved.name, kind: saved.kind } : { name: saved.name, kind: saved.kind, target }, saved.os, false, clock.now()).box
+}
+
+function chosenRecipe(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset: Map<string, string>, box: hostBoxes.HostBox): boxRecipes.BoxRecipe | null uses files, shell, clock, screen fails hostStore.HostFailed {
+  let rows: llmHost.LlmHostRow[] = boxRecipes.BOX_RECIPES.map(recipe => ({ value: recipe.id, label: `${recipe.label}${itemGap.GAP}${boxRecipes.boxFitWords(recipe, box)}` }))
+  rows.push(BACK)
+  while (true) {
+    const selected = asked(ask, preset, { step: "box-recipes", title: `Choose a model for ${box.name}`, found: hostBoxes.boxHardwareWords(box), willRun: "", rows })
+    if (selected == null || selected == "" || selected == "back") {
+      return null
+    }
+    const recipe = boxRecipes.BOX_RECIPES.find(row => row.id == selected)
+    if (recipe == null) {
+      fail hostStore.HostFailed { message: "Choose a listed recipe." }
+    }
+    if (boxRecipes.fitsBox(recipe, box)) {
+      return recipe
+    }
+    emit({ title: recipe.label, words: boxRecipes.boxFitWords(recipe, box) })
+  }
+  return null
+}
+
+function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset: Map<string, string>): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets fails BoxFailure {
+  let rows: llmHost.LlmHostRow[] = [{ value: "this-computer", label: "This computer" }]
+  for (const listed of hostBoxes.listBoxes()) {
+    if (listed.name != "this-computer") {
+      rows.push({ value: listed.name, label: `${listed.name}${itemGap.GAP}${hostBoxes.boxHardwareWords(listed)}` })
+    }
+  }
+  rows.push({ value: "__add__", label: "Add a box over SSH" })
+  const selected = asked(ask, preset, { step: "boxes", title: "One of my computers", found: "", willRun: "", rows })
+  if (selected == null || selected == "") {
+    return STOPPED
+  }
+  const picked = selected == "__add__" ? addedBox(ask, emit, preset) : savedBox(selected)
+  if (picked == null) {
+    return STOPPED
+  }
+  const box = picked
+  emit({ title: box.name, words: hostBoxes.boxHardwareWords(box) })
+  while (true) {
+    const status = boxEngine.boxEngineStatus(box)
+    const record = status.record
+    const installed = record != null && record.state != "uninstalled"
+    let controls: llmHost.LlmHostRow[] = []
+    if (record != null && installed) {
+      controls.push({ value: "restart", label: record.state == "stopped" ? "Start the saved service" : "Restart the service" })
+      if (record.state != "stopped") {
+        controls.push({ value: "stop", label: "Stop the service" })
+      }
+      controls.push({ value: "logs", label: "Read engine logs" })
+      controls.push({ value: "uninstall", label: `Uninstall the service${itemGap.GAP}keep weights` })
+    }
+    controls.push({ value: "model", label: installed ? "Choose another model" : "Choose a model" })
+    controls.push({ value: "refresh", label: "Refresh engine status" })
+    controls.push({ value: "close", label: "Close" })
+    const action = asked(ask, preset, { step: "box-controls", title: `Computer${itemGap.GAP}${box.name}`, found: status.words, willRun: "Your engine is private to this box. Closing keeps the service running.", rows: controls })
+    if (action == null || action == "" || action == "close") {
+      return { ok: true, words: status.words }
+    }
+    if (action == "refresh") {
+      continue
+    }
+    if (action == "logs") {
+      const lines = boxEngine.boxEngineLogs(box).split("\n").filter(line => line != "")
+      const last = lines.slice(max(0, lines.length - 3)).join(itemGap.GAP)
+      asked(ask, preset, { step: "box-logs", title: `Engine logs${itemGap.GAP}${box.name}`, found: last != "" ? last : "No log output yet.", willRun: `mercury host logs ${box.name} prints the last 100 lines.`, rows: [BACK] })
+      continue
+    }
+    if (action == "stop" || action == "restart" || action == "uninstall") {
+      const confirm = asked(ask, preset, { step: "box-action-confirm", title: `Confirm ${action}`, found: `${box.name}${itemGap.GAP}${record?.model ?? ""}`, willRun: action == "uninstall" ? "Remove only Mercury\u{2019}s service files. Model weights and the computer record remain." : action == "stop" ? "Stop the engine and its tunnel. Sessions using it cannot send until it starts again." : "Restart the engine and verify its model before reconnecting.", rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: "Keep things as they are" }] })
+      if (confirm != action) {
+        continue
+      }
+      if (action == "restart") {
+        boxEngine.restartBoxEngine(box)
+        boxRegistration.registerBoxServer(box)
+      } else {
+        boxEngine.stopBoxEngine(box, action == "uninstall")
+        boxRegistration.stopBoxTunnel(box, action == "uninstall")
+      }
+      continue
+    }
+    if (action != "model") {
+      fail hostStore.HostFailed { message: "Choose one of the listed computer controls." }
+    }
+    const recipe = chosenRecipe(ask, emit, preset, box)
+    if (recipe == null) {
+      continue
+    }
+    const source = asked(ask, preset, { step: "box-weights", title: "Where are the weights?", found: `${recipe.label}${itemGap.GAP}~${recipe.downloadGb} GB`, willRun: `Folder on ${box.name}`, rows: [{ value: "bank", label: `Use a bank folder${itemGap.GAP}no download` }, { value: "download", label: "Download to a folder I choose" }, BACK] })
+    if (source == null || source == "" || source == "back") {
+      continue
+    }
+    if (source != "bank" && source != "download") {
+      fail hostStore.HostFailed { message: "Choose bank or download." }
+    }
+    const bank = source == "bank"
+    const path = asked(ask, preset, { step: "box-bank", title: bank ? `Bank folder on ${box.name}` : `Download folder on ${box.name}`, found: box.bankPaths.join(itemGap.GAP), willRun: bank ? "SHA256SUMS required." : `~${recipe.downloadGb} GB download`, initial: box.bankPaths.length > 0 ? box.bankPaths[0] : boxService.joinAll(box.os, box.home, ["mercury-model-bank", recipe.id]) })
+    if (path == null || path == "") {
+      continue
+    }
+    const destination = boxExecution.boxAbsolutePath(box, path.trim())
+    const confirm = asked(ask, preset, { step: "box-start-confirm", fullDetails: true, title: "Confirm model service", found: boxRecipes.boxWeightsWords(recipe, destination, bank), willRun: `Install/start ${recipe.engine}${itemGap.GAP}${boxService.boxServiceLifetimeWords(box)}`, rows: [{ value: "start", label: "Confirm installation and start" }, { value: "cancel", label: "Cancel" }] })
+    if (confirm != "start") {
+      continue
+    }
+    emit({ title: `Preparing ${box.name}`, words: `Installing engine, checking weights and starting service${itemGap.GAP}closing stops waiting, not an installed service.` })
+    boxEngine.startBoxEngine(box, recipe, { destination, bank, confirmed: true, port: boxService.readBoxService(box.name)?.port }, words => emit({ title: `Preparing ${box.name}`, words }))
+    const model = boxRegistration.registerBoxServer(box)
+    emit({ title: "Model ready", words: `${model}${itemGap.GAP}available in /model in every session` })
+  }
+  return STOPPED
+}

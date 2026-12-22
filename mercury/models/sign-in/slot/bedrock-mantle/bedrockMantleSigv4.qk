@@ -1,0 +1,67 @@
+const ALGORITHM = "AWS4-HMAC-SHA256"
+
+type AwsKeys = { accessKeyId: string, secretAccessKey: string, sessionToken?: string }
+
+function sha256Hex(text: string): string {
+  return hash.hexOf(shash256.digest(text.bytes()))
+}
+
+function hmac(key: int[], text: string): int[] {
+  return shmac.mac(256, key, text.bytes())
+}
+
+function canonicalQuery(search: string): string {
+  const query = authCodeListener.query(search.startsWith("?") ? search.slice(1) : search)
+  let pairs: string[][] = []
+  for (const name of query.keys()) {
+    pairs.push([percent.encode(name), percent.encode(query.get(name) ?? "")])
+  }
+  const sorted = pairs.sort((a, b) => a[0] == b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1)
+  return sorted.map(pair => `${pair[0]}=${pair[1]}`).join("&")
+}
+
+function canonicalPath(path: string): string {
+  const encoded = path.split("/").map(segment => segment == "" ? "" : percent.encode(segment)).join("/")
+  return encoded == "" ? "/" : encoded
+}
+
+function stampOf(nowMs: int): string {
+  const iso = dates.format(nowMs) ?? ""
+  return `${iso.slice(0, 19).split("-").join("").split(":").join("")}Z`
+}
+
+function signedHeaders(url: string, method: string, body: string | null, contentType: string, keys: AwsKeys, region: string, service: string, nowMs: int): Map<string, string> {
+  const parsed = webUrl.parse(url)
+  const host = parsed == null ? "" : parsed.port == "" ? parsed.hostname : `${parsed.hostname}:${parsed.port}`
+  const stamp = stampOf(nowMs)
+  const day = stamp.slice(0, 8)
+  const credentialScope = `${day}/${region}/${service}/aws4_request`
+  const payload = sha256Hex(body ?? "")
+  let signed: Map<string, string> = { host, "x-amz-content-sha256": payload, "x-amz-date": stamp }
+  if (body != null) {
+    signed.set("content-type", contentType != "" ? contentType : "application/json")
+  }
+  const token = keys.sessionToken
+  if (token != null) {
+    signed.set("x-amz-security-token", token ?? "")
+  }
+  let names: string[] = []
+  for (const name of signed.keys()) {
+    names.push(name)
+  }
+  const sortedNames = names.sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+  const canonical = [method.toUpperCase(), canonicalPath(parsed?.pathname ?? "/"), canonicalQuery(parsed?.search ?? ""), sortedNames.map(name => `${name}:${signed.get(name) ?? ""}\n`).join(""), sortedNames.join(";"), payload].join("\n")
+  let key = `AWS4${keys.secretAccessKey}`.bytes()
+  for (const part of [day, region, service, "aws4_request"]) {
+    key = hmac(key, part)
+  }
+  const signature = hash.hexOf(hmac(key, [ALGORITHM, stamp, credentialScope, sha256Hex(canonical)].join("\n")))
+  let sent: Map<string, string> = new Map()
+  for (const name of signed.keys()) {
+    if (name != "host") {
+      sent.set(name, signed.get(name) ?? "")
+    }
+  }
+  sent.set("authorization", `${ALGORITHM} Credential=${keys.accessKeyId}/${credentialScope}, SignedHeaders=${sortedNames.join(";")}, Signature=${signature}`)
+  return sent
+}

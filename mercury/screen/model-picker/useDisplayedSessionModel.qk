@@ -1,0 +1,102 @@
+type DisplayedSessionModel = { label: string, compact: string, pendingNext: string | null }
+
+const CONTEXT_SOURCES: factsCapabilities.ContextSource[] = ["operator", "suffix-1m", "live-current", "static-pin", "capability", "beta-header", "fallback"]
+
+function pendingWords(pendingSwitch: { setting: string | null } | null): string {
+  return pendingSwitch == null ? "" : pendingSwitch.setting == null ? "Default" : engineModel.renderModelChip(pendingSwitch.setting)
+}
+
+function modelChip(model: string): string {
+  const name = engineModel.renderModelChip(model)
+  const ride = geminiCatalogue.aiPlanRide(model)
+  return ride == null ? name : `${name} \u{25b8} ${ride}`
+}
+
+function compactModel(model: string, pending: string): string {
+  const name = model == "" ? "model unreported" : modelChip(model)
+  return pending == "" ? name : `${name} \u{2192} ${pending}`
+}
+
+function resolveDisplayedSessionModel(mainModel: string, pendingSwitch: { setting: string | null } | null, ride: string | null): DisplayedSessionModel {
+  const pendingNext = pendingSwitch == null ? null : pendingWords(pendingSwitch)
+  const base = engineModel.renderModelChip(mainModel)
+  const name = ride == null || ride == "" ? base : `${base} \u{25b8} ${ride}`
+  return {
+    label: pendingNext == null ? name : `${name} \u{2192} ${pendingNext} (queued)`,
+    compact: pendingNext == null ? name : `${name} \u{2192} ${pendingNext}`,
+    pendingNext
+  }
+}
+
+function useFocusedServedModel(): string | null uses files, shell, secrets {
+  const served = focusedConnector.focusedSessionModelFacts()?.effective ?? ""
+  return served == "" ? null : served
+}
+
+function contextFillOf(context: connectorTypes.ContextFactsV1): contextWindowContextFill.ContextFillView {
+  return {
+    usedTokens: context.usedTokens,
+    usedPct: context.usedPct == null ? null : Math.round(context.usedPct),
+    fillSource: context.fillSource == "usage" ? "usage" : context.fillSource == "estimate" ? "estimate" : null,
+    window: context.window,
+    windowSource: CONTEXT_SOURCES.find(source => source == context.windowSource) ?? "fallback",
+    windowPinned: context.windowPinned,
+    windowReason: context.windowReason ?? "",
+    compactAtPct: context.compactAtPct,
+    leftUntilCompactPct: context.leftUntilCompactPct == null ? null : Math.round(context.leftUntilCompactPct)
+  }
+}
+
+function useFocusedContextFill(messages: dialog.Turn[], model: string, focused: bool = true): contextWindowContextFill.ContextFillView uses files, shell {
+  const context = focusedConnector.usage().context
+  return focused && context != null && context.model == model ? contextFillOf(context) : contextWindowContextFill.contextFillView(messages, model)
+}
+
+function useFocusedServedEffort(): string | null uses files, shell, secrets {
+  const effort = focusedConnector.focusedSessionModelFacts()?.effort ?? ""
+  return effort == "" ? null : effort
+}
+
+function useFocusedBornEffort(): string | null uses files, shell, secrets {
+  const born = focusedConnector.hasFocusedSession() ? "" : focusedConnector.modelFacts().effort ?? ""
+  return born == "" ? null : born
+}
+
+type SentEffort = { kind: "unresolved" } | { kind: "none" } | { kind: "sent", effort: string }
+
+function useFocusedSentEffort(): SentEffort uses files, shell, secrets {
+  const facts = focusedConnector.focusedSessionModelFacts()
+  if (facts == null || facts.effectiveSource != "live") {
+    return { kind: "unresolved" }
+  }
+  const sent = facts.effortSent
+  return sent == null ? { kind: "none" } : { kind: "sent", effort: sent }
+}
+
+function useDisplayedSessionModel(): DisplayedSessionModel uses files, shell, secrets {
+  const facts = focusedConnector.modelFacts()
+  const mainModel = facts.main
+  const effort = focusedConnector.focusedSessionModelFacts()?.effort ?? ""
+  const ride = routeLaw.declaredRouteOf(mainModel) == "gemini" ? geminiCatalogue.geminiPlanRideWords(mainModel, effort == "" ? null : effort) : null
+  return resolveDisplayedSessionModel(mainModel, facts.pendingSwitch, ride)
+}
+
+function focusedEffortLabelOf(facts: connectorTypes.ModelFactsV1, effortValue: string): string uses files, shell {
+  const target = route.pick(engineModel.parseUserSpecifiedModel(facts.effective))
+  if (target == null || !modelEffort.modelSupportsEffort(target)) {
+    return ""
+  }
+  const seat = facts.effort ?? ""
+  const stamped = effortLadder.requestedLevel(seat) ?? ""
+  const sent = facts.effortSent
+  if (facts.effectiveSource == "live" && sent != null) {
+    return sent
+  }
+  if (facts.effectiveSource != "live" && stamped != "") {
+    return stamped
+  }
+  if (stamped != "") {
+    return modelEffort.resolveStampedEffortTruth(target, stamped, {}).label
+  }
+  return modelEffort.getDisplayedEffortLabel(target, effortValue)
+}

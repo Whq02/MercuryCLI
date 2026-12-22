@@ -1,0 +1,44 @@
+type CaptchaSight = "challenge" | "widget" | "none"
+
+const CAPTCHA_OPERATOR_COMPLETES = computerResultWords.CAPTCHA_OPERATOR_COMPLETES.today
+const CAPTCHA_QUESTION = "a human-verification challenge is on screen: complete it yourself and Mercury carries on, or allow Mercury to try it in this window until the challenge is gone"
+
+const CHALLENGE = regex.compile("verify\\s+(?:that\\s+)?you\\s+are\\s+(?:a\\s+)?human|verify\\s+you\\s+are\\s+not\\s+a\\s+robot|i(?:['\u{2019}]m|\\s+am)\\s+not\\s+a\\s+robot|i\\s+am\\s+human|are\\s+you\\s+a\\s+robot|select\\s+all\\s+(?:the\\s+)?(?:images|squares)", "i")
+const BRAND = regex.compile("\\b(?:re[ -]?captcha|h[ -]?captcha|turnstile|captcha)\\b", "i")
+const TAB_STRIP_TAB = regex.compile("^(?:AXRadioButton \\(AXTabButton\\)|TabItem)$", "")
+
+function titleSight(title: string): CaptchaSight {
+  return regex.test(CHALLENGE, title) ? "challenge" : regex.test(BRAND, title) ? "widget" : "none"
+}
+
+function shown(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, bounds: desktopDriver.DesktopBounds | null): bool {
+  const frame = element.frame
+  if (frame == null || !fastRoad.finiteFrame(frame) || frame.width <= 0.0 || frame.height <= 0.0) {
+    return false
+  }
+  if (bounds != null && !(frame.x < bounds.x + bounds.width && frame.x + frame.width > bounds.x && frame.y < bounds.y + bounds.height && frame.y + frame.height > bounds.y)) {
+    return false
+  }
+  return fastRoad.clippedWords(tree, element, bounds, null) == null
+}
+
+function treeSight(tree: desktopDriver.DesktopTree, bounds: desktopDriver.DesktopBounds | null): CaptchaSight {
+  let sight: CaptchaSight = "none"
+  for (const element of tree.elements) {
+    const text = `${element.role} ${element.title ?? ""} ${element.value ?? ""}`
+    if (regex.test(CHALLENGE, text) && shown(tree, element, bounds)) {
+      return "challenge"
+    }
+    if (sight == "none" && !regex.test(TAB_STRIP_TAB, element.role) && regex.test(BRAND, text)) {
+      sight = "widget"
+    }
+  }
+  return sight
+}
+
+function captchaNote(sight: CaptchaSight, granted: bool): resultText.Pair | null {
+  if (sight == "challenge") {
+    return granted ? computerResultWords.CAPTCHA_GRANTED_NOTE : computerResultWords.CAPTCHA_CHALLENGE_NOTE
+  }
+  return sight == "widget" ? computerResultWords.CAPTCHA_WIDGET_NOTE : null
+}

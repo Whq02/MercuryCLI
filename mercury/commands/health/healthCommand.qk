@@ -1,0 +1,254 @@
+const VIEW = "health"
+const ORDER = "health:"
+const LABEL_W = 18
+const CLOSE_HINT = "esc or click outside closes"
+const STATUS_ORDER = ["fail", "stale", "warn", "unknown", "ok", "off", "info"]
+
+type Line = { text: string, check: int }
+
+type Run = { cert: healthCertCore.HealthCertificate | null, failed: bool, why: string, turn: int }
+
+let held: Run = { cert: null, failed: false, why: "", turn: 0 }
+
+door function kept(): Run {
+  return held
+}
+
+door function settled(turn: int, cert: healthCertCore.HealthCertificate | null, why: string) {
+  if (turn == held.turn) {
+    held = { cert, failed: cert == null, why, turn }
+    healthReport.beginProgress(0)
+  }
+}
+
+door function began(depth: string) uses files, clock, shell, screen, random, secrets, network {
+  held = { cert: null, failed: false, why: "", turn: held.turn + 1 }
+  healthReport.beginProgress(held.turn)
+  jobs.kept(spawn checked(depth, held.turn))
+}
+
+function checked(depth: string, turn: int): int uses files, clock, shell, screen, random, secrets, network {
+  try {
+    settled(turn, await spawn healthReport.runAndRecordHealthReport(depth, false, turn), "")
+    healthCertSnapshot.refreshHealthCertSnapshot()
+  } catch (e: Fault) {
+    settled(turn, null, e.what)
+  }
+  chat.repaint(clock.now())
+  return 0
+}
+
+function glyphOf(status: string): string {
+  return status == "ok" ? glyphs.GLYPH.check : status == "warn" ? glyphs.GLYPH.warn : status == "fail" ? glyphs.GLYPH.failed : status == "stale" ? glyphs.GLYPH.drifting : status == "unknown" ? glyphs.GLYPH.read : glyphs.GLYPH.idle
+}
+
+function statusColor(status: string): int {
+  return status == "ok" ? mercuryPalette.TEAL : status == "warn" || status == "stale" ? mercuryPalette.AMBER : status == "fail" ? mercuryPalette.CRIMSON : status == "unknown" ? mercuryPalette.SECOND : mercuryPalette.FAINT
+}
+
+function labelCell(label: string): string {
+  const cut = wrap.clip(label, LABEL_W, "\u{2026}")
+  return cut + repeat(" ", LABEL_W + 1 - wrap.width(cut)).join("")
+}
+
+function badge(verdict: string): string {
+  const live = verdict == "certified"
+  const ink = live ? mercuryPalette.TEAL : verdict == "caution" ? mercuryPalette.AMBER : mercuryPalette.CRIMSON
+  const mark = live ? "\u{283f}" : verdict == "caution" ? glyphs.STATE.waiting : glyphs.GLYPH.failed
+  return color.paint(`${mark} ${live ? "OK" : verdict == "caution" ? "ATTENTION" : "FAILED"}`, ink)
+}
+
+function countsLine(checks: healthCertCore.HealthCheck[]): string {
+  const counts = healthCertCore.countByStatus(checks)
+  let out = color.paint(`${checks.length} checks`, mercuryPalette.FAINT)
+  for (const status of STATUS_ORDER) {
+    const n = counts.get(status) ?? 0
+    if (n > 0) {
+      out += color.paint(`${itemGap.GAP}${n} ${status}`, status == "fail" ? mercuryPalette.CRIMSON : status == "stale" || status == "warn" ? mercuryPalette.AMBER : status == "unknown" ? mercuryPalette.SECOND : status == "ok" ? mercuryPalette.TEAL : mercuryPalette.FAINT)
+    }
+  }
+  return out
+}
+
+function wrapped(text: string, width: int, ink: int, lead: string): string[] {
+  return wrap.lines(text, max(1, width - wrap.width(lead))).map(row => `${lead}${color.paint(row, ink)}`)
+}
+
+function lines(sections: healthCertCore.HealthSection[], cursor: int, open: string, width: int, t: mercuryTokens.Tokens): Line[] {
+  let out: Line[] = []
+  const checks = healthCertCore.flattenChecks(sections)
+  const actions = healthCertCore.nextActions(checks, 3)
+  if (actions.length > 0) {
+    out.push({ text: widgetsComponents.SectionHeader("NEXT", -1, width, t), check: -1 })
+    for (const a of actions) {
+      const lead = `${color.paint(glyphOf(a.status), statusColor(a.status))} `
+      for (const row of wrapped(a.fix, width, mercuryPalette.IVORY, lead)) {
+        out.push({ text: row, check: -1 })
+      }
+    }
+    out.push({ text: "", check: -1 })
+  }
+  let index = 0
+  for (let s = 0; s < sections.length; s += 1) {
+    const section = sections[s]
+    if (s > 0) {
+      out.push({ text: "", check: -1 })
+    }
+    out.push({ text: widgetsComponents.SectionHeader(section.title.toUpperCase(), -1, width, t), check: -1 })
+    for (const check of section.checks) {
+      const active = index == cursor
+      const opened = check.id == open
+      const cursorCell = active ? color.paint(`${glyphs.GLYPH.cursor} `, t.accent) : "  "
+      const ink = check.status == "off" || check.status == "info" ? mercuryPalette.SECOND : mercuryPalette.IVORY
+      out.push({ text: `${cursorCell}${color.paint(`${glyphOf(check.status)} `, statusColor(check.status))}${color.paint(labelCell(check.label), ink)}${opened ? "" : color.paint(check.status, mercuryPalette.FAINT)}`, check: index })
+      if (opened) {
+        const pad = "    "
+        for (const row of wrapped(check.evidence, width, mercuryPalette.SECOND, pad)) {
+          out.push({ text: row, check: index })
+        }
+        const detail = check.detail ?? ""
+        if (detail != "") {
+          for (const row of wrapped(detail, width, mercuryPalette.FAINT, pad)) {
+            out.push({ text: row, check: index })
+          }
+        }
+        const fix = check.fix ?? ""
+        if (fix != "") {
+          for (const row of wrapped(fix, width, mercuryPalette.IVORY, `${pad}${color.paint("\u{2192} ", t.accent)}`)) {
+            out.push({ text: row, check: index })
+          }
+        }
+        const link = check.link ?? ""
+        if (link != "") {
+          out.push({ text: `${pad}${color.paint(`related surface: ${link}`, mercuryPalette.FAINT)}`, check: index })
+        }
+        out.push({ text: "", check: index })
+      }
+      index += 1
+    }
+  }
+  return out
+}
+
+function frameRows(terminalRows: int): int {
+  return max(10, terminalRows - 7)
+}
+
+type Layout = { compact: bool, gap: bool, listRows: int, rows: int, inner: int }
+
+function layout(frame: settingsPopup.SettingsPopupGeometry): Layout {
+  const rows = max(5, frame.rowBudget + 2)
+  const compact = settingsPopup.settingsPopupCompact(rows - 7)
+  const gap = !compact && rows >= 30
+  return { compact, gap, rows, inner: max(1, frame.width - 4), listRows: rows - (compact ? 4 : gap ? 8 : 7) }
+}
+
+function footer(rows: int, cursor: int, width: int): string {
+  const listed = rows > 0
+  const parts: geometry.Part[] = [
+    { id: "move", text: listed ? "\u{2191}\u{2193} move" : "", priority: 9 },
+    { id: "open", text: listed ? "\u{21b5} unfold" : "", priority: 8 },
+    { id: "close", text: CLOSE_HINT, priority: 6 },
+    { id: "page", text: listed ? "\u{21de}\u{21df} page" : "", priority: 4 },
+    { id: "run", text: "r re-run", priority: 2 },
+    { id: "deep", text: "d deep", priority: 1 },
+    { id: "index", text: listed ? `${cursor + 1}/${rows}` : "", priority: 5 }
+  ]
+  const separator = itemGap.GAP
+  return geometry.shedToFit(parts.filter(part => part.text != ""), width, separator).map(part => part.text).join(separator)
+}
+
+type Panel = { sections: healthCertCore.HealthSection[], checks: healthCertCore.HealthCheck[], status: string, verdict: string, busy: bool }
+
+function panel(): Panel {
+  const run = kept()
+  const cert = run.cert
+  const progress = healthReport.liveProgress()
+  const sections = cert != null ? cert.sections : run.failed || run.turn != progress.turn ? [] : progress.sections
+  const suffix = progress.done == 0 ? "" : ` ${progress.done}/${progress.total}${itemGap.GAP}${progress.current}`
+  const why = run.why == "" ? "" : `${itemGap.GAP}${run.why}`
+  const status = cert != null ? "" : run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}${suffix}`, mercuryPalette.FAINT)
+  const checks = healthCertCore.flattenChecks(sections)
+  return { sections, checks, status, verdict: cert == null ? "" : cert.verdict, busy: cert == null && !run.failed }
+}
+
+function heading(view: Panel, plain: bool, compact: bool, t: mercuryTokens.Tokens): string[] {
+  const title = widgetsComponents.ProductLockup(VIEW, view.verdict == "" ? "" : badge(view.verdict), itemGap.GAP, plain, t)
+  if (compact) return [title]
+  return [title, view.status, view.verdict == "" ? "" : countsLine(view.checks), ""]
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.SettingsPopupGeometry, plain: bool): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const view = panel()
+  const sections = view.sections
+  const checks = view.checks
+  const cursor = max(0, min(request.position, checks.length - 1))
+  const shape = layout(frame)
+  const width = shape.inner
+  let rows = heading(view, plain, shape.compact, t)
+  const leading: Line[] = shape.compact && view.status != "" ? [{ text: view.status, check: -1 }] : []
+  const whole = leading.concat(lines(sections, cursor, request.note, width, t))
+  const budget = shape.listRows
+  const all = whole.length > budget ? leading.concat(lines(sections, cursor, request.note, max(1, width - 1), t)) : whole
+  const first = all.findIndex(line => line.check == cursor)
+  const from = cursor == 0 ? 0 : max(0, min(max(0, first - 2), all.length - budget))
+  const room = all.length > budget ? max(1, width - 1) : width
+  const selected = all.slice(from, from + budget).map(line => popupList.row(line.text, line.check, room))
+  const shown = popupList.PopupListViewport(selected, width, from, all.length - from - selected.length)
+  rows = rows.concat(compositor.block(shown, width, budget))
+  if (shape.gap) rows.push("")
+  rows.push(color.paint(footer(checks.length, cursor, width), t.textMuted))
+  return { rows: compositor.box(rows, frame.width, shape.rows, color.ink(t.borderStrong), 1) }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const run = kept()
+  const progress = healthReport.liveProgress()
+  const sections = run.cert?.sections ?? (run.failed || progress.turn != run.turn ? [] : progress.sections)
+  const total = healthCertCore.flattenChecks(sections).length
+  const at = max(0, min(request.position, total - 1))
+  const target = popupList.clicked(key, total)
+  if (target != null && target != at) return { position: target, note: request.note }
+  if (key.name == "escape") {
+    return { position: at, close: true }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { position: max(0, min(total - 1, at + (key.name == "up" ? -1 : 1))), note: request.note }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    const page = max(1, layout(geometry).listRows - 1)
+    return { position: max(0, min(total - 1, at + (key.name == "pageup" ? -page : page))), note: request.note }
+  }
+  if (key.name == "home" || key.name == "end") {
+    return { position: key.name == "home" ? 0 : max(0, total - 1), note: request.note }
+  }
+  if ((target == at || key.name == "enter" || key.name == "right" || key.name == "left") && total > 0) {
+    const id = healthCertCore.flattenChecks(sections)[at].id
+    return { position: at, note: request.note == id ? "" : id }
+  }
+  if (key.name == "text" && (key.text == "r" || key.text == "d")) {
+    state.order = `${ORDER}${key.text == "d" ? "deep" : "fast"}`
+    return { position: 0, close: true }
+  }
+  return { position: at, note: request.note }
+}
+
+function open(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
+  if (chat.popup({ ...settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999), bodyOwnsFrame: true })) {
+    began(depth)
+  } else {
+    const cert = healthReport.runAndRecordHealthReport(depth, false)
+    healthCertSnapshot.refreshHealthCertSnapshot()
+    chat.show(healthPresentation.renderPlainCertificate(cert))
+  }
+  return "done"
+}
+
+function obey(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
+  return open(depth)
+}
+
+function call(): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
+  return open("fast")
+}

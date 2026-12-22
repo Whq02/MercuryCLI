@@ -1,0 +1,190 @@
+function selectDrainableCommands(commands: commandQueue.QueuedCommand[], seat: string): commandQueue.QueuedCommand[] {
+  let selected: commandQueue.QueuedCommand[] = []
+  for (const cmd of commands) {
+    if (commandQueue.isSlashCommand(cmd)) {
+      continue
+    }
+    if (seat == "" ? cmd.agentId == null : cmd.value.kind == "notice" && cmd.agentId == seat) {
+      selected.push(cmd)
+    }
+  }
+  return selected
+}
+
+function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
+  const origin = cmd.origin ?? (cmd.value.kind == "notice" ? "task-notification" : "")
+  const pastes = cmd.pastedContents
+  let ids: int[] = []
+  if (pastes != null) {
+    for (const [id, paste] of pastes) {
+      if (paste.type == "image" && (paste.content != "" || paste.stored != null)) {
+        ids.push(id)
+      }
+    }
+  }
+  ids = ids.sort((a, b) => a - b)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", "queued_command")
+  fields.set("prompt", cmd.value.text)
+  const value = cmd.value
+  if (value.kind == "notice" && value.boardEventIds != null) {
+    fields.set("boardEventIds", boardStore.strings(value.boardEventIds))
+  }
+  const uuid = cmd.uuid
+  if (uuid != null) {
+    fields.set("source_uuid", uuid)
+  }
+  if (ids.length > 0) {
+    const listed: json.Value[] = ids.map(id => ({ kind: "int", int: id }))
+    fields.set("imagePasteIds", { kind: "list", list: listed })
+  }
+  fields.set("commandMode", commandQueue.mode(cmd.value))
+  const from = cmd.origin
+  const scheduled = value.kind == "notice" ? value.scheduled : null
+  if (scheduled != null) {
+    fields.set("origin", wirecore.parse(json.stringify(scheduled)))
+  } else if (from != null) {
+    let kind: Map<string, json.Value> = new Map()
+    kind.set("kind", from)
+    if (from == "outside-report") {
+      kind.set("sender", cmd.sender ?? "")
+      kind.set("via", "mcp-server")
+      const by = cmd.sentBy
+      if (by != null) {
+        kind.set("sentBy", by)
+      }
+    }
+    fields.set("origin", entryCodec.value(kind))
+  }
+  if (cmd.isMeta == true) {
+    fields.set("isMeta", true)
+  }
+  const sentAt = cmd.sentAt
+  if (sentAt != null) {
+    fields.set("sentAt", dates.iso(sentAt))
+    fields.set("deliveredAt", dates.iso(now))
+  }
+  const framed = origin == "outside-report" ? outsideReport.outsideReportText(cmd.value.text, { sender: cmd.sender ?? "", sentBy: cmd.sentBy }) : text.wrapCommandText(cmd.value.text, origin)
+  let parts: dialog.Part[] = [{ kind: "text", id: "", text: scheduled == null ? text.wrapInSystemReminder(framed) : value.text, meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
+  if (pastes != null) {
+    for (const id of ids) {
+      const paste = pastes.get(id)
+      if (paste == null) {
+        continue
+      }
+      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content, stored: paste.stored })
+    }
+  }
+  return parts
+}
+
+function unsent(parts: dialog.Part[]): dialog.Part[] {
+  let kept: dialog.Part[] = []
+  for (const part of parts) {
+    if (part.kind == "text") kept.push({ ...part, virtual: true })
+  }
+  return kept
+}
+
+function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random, files, shell, screen, network, secrets {
+  const now = clock.now()
+  const taken = commandQueue.takeDrainable(seat, sleepRan, now)
+  let parts: dialog.Part[] = []
+  let words: chat.Drained[] = []
+  for (const cmd of taken) {
+    const line = commandQueue.asOperator(cmd)
+    const given = queuedParts(cmd.uuid == null && line != null ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now)
+    if (line == null) {
+      parts = parts.concat(given)
+      continue
+    }
+    const asked = processUserInput.lineHooks(line.value.text, seat)
+    parts = parts.concat(asked.block != null || asked.stopped ? unsent(given) : given, asked.rows)
+    words.push({ input: line.value, at: cmd.sentAt ?? now })
+  }
+  if (seat == "") {
+    const notes = crew.noted()
+    const fitted = summaryRoom.fitCompletionNotices(notes.map(note => note.notice.text), chat.history(), crew.leadSelector())
+    for (let i = 0; i < notes.length; i += 1) {
+      parts = parts.concat(queuedParts({ value: systemNotice.task(fitted[i]), sentAt: notes[i].at }, now))
+    }
+    chat.drained(words, queuedInputs())
+  }
+  return parts
+}
+
+function replyMarkOf(part: dialog.Part, now: int): json.Value {
+  if (part.kind != "text" || part.attachment != "queued_command" || part.virtual == true || runtimePosture.isUnattendedRun()) {
+    return null
+  }
+  const fields = part.fields
+  const uuid = wirecore.text(fields, "source_uuid")
+  if (uuid == "" || entryCodec.yes(wirecore.at(fields, "isMeta")) || wirecore.text(fields, "commandMode") == "task-notification") {
+    return null
+  }
+  const origin = wirecore.at(fields, "origin")
+  if (origin != null && wirecore.text(origin, "kind") != "human") {
+    return null
+  }
+  const sentAt = wirecore.text(fields, "sentAt")
+  let mark: Map<string, json.Value> = new Map()
+  mark.set("uuid", uuid)
+  mark.set("at", sentAt != "" ? sentAt : dates.iso(now))
+  return entryCodec.value(mark)
+}
+
+function isReplyText(parts: dialog.Part[]): bool {
+  return parts.some(part => part.kind == "text" && part.text.trim() != "" && part.text != prompts.NO_CONTENT_MESSAGE)
+}
+
+function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Value[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+  const drained = drainQueuedCommands(seat, sleepRan)
+  for (const part of drained) {
+    const mark = replyMarkOf(part, clock.now())
+    if (mark == null) {
+      continue
+    }
+    awaitingReply.push(mark)
+  }
+  return seat == "" ? drained.concat(modeNoticeParts()) : drained
+}
+
+function wakingParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
+  const value = cmd.value
+  const parts = queuedParts(cmd, now)
+  if (value.kind == "notice" && value.source == "task" && value.text.startsWith("<task-notification>") && parts.length > 0) {
+    const first = parts[0]
+    if (first.kind == "text") {
+      return [{ ...first, text: value.text }, ...parts.slice(1)]
+    }
+  }
+  return parts
+}
+
+function wakingNotices(notices: systemNotice.Notice[], now: int): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  for (const notice of notices) {
+    parts = parts.concat(wakingParts({ value: notice, sentAt: now }, now))
+  }
+  return parts
+}
+
+function noticeParts(notices: systemNotice.Notice[], now: int): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  for (const notice of notices) {
+    parts = parts.concat(queuedParts({ value: notice, sentAt: now }, now))
+  }
+  return parts
+}
+
+function modeNoticeParts(): dialog.Part[] {
+  const reminder = runtimePosture.takeModeNotice()
+  if (reminder == null) {
+    return []
+  }
+  return queuedParts({ value: systemNotice.reminder(text.wrapInSystemReminder(reminder)) }, 0)
+}
+
+function queuedInputs(): operatorInput.Input[] {
+  return commandQueue.queuedOperatorLines().map(cmd => cmd.value)
+}

@@ -1,0 +1,38 @@
+type CardTone = "faint" | "ivory" | "teal" | "amber" | "info" | "failure" | "secondary" | "accent" | "sand"
+
+type CardSeg = { text: string, tone: CardTone, bold: bool }
+
+function cardInk(tone: CardTone, tokens: mercuryTokens.Tokens, accent: int): int {
+  switch (tone) {
+    case "faint":
+      return mercuryPalette.FAINT
+    case "ivory":
+      return mercuryPalette.IVORY
+    case "teal":
+      return mercuryPalette.TEAL
+    case "amber":
+      return mercuryPalette.AMBER
+    case "sand":
+      return mercuryPalette.SAND
+    case "info":
+      return tokens.info
+    case "failure":
+      return tokens.failureText
+    case "secondary":
+      return tokens.textSecondary
+    case "accent":
+      return accent
+  }
+}
+
+function RowCard(lines: CardSeg[][], tokens: mercuryTokens.Tokens, accent: int, width: int): string[] {
+  let rows: string[] = []
+  for (const line of lines) {
+    let painted = ""
+    for (const seg of line) {
+      painted += seg.bold ? color.bold(seg.text, cardInk(seg.tone, tokens, accent)) : color.paint(seg.text, cardInk(seg.tone, tokens, accent))
+    }
+    rows.push(wrap.clip(painted, width, "\u{2026}"))
+  }
+  return rows
+}

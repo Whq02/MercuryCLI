@@ -1,0 +1,304 @@
+type Input = { to: string, message: string, model?: string, effort?: string, interrupt?: bool }
+
+function answer(use: tool.Use, success: bool, message: resultText.Pair): dialog.Part {
+  return { kind: "result", id: use.id, text: message.today, modelText: resultText.changed(message.today, message.text), failed: !success, blocks: [{ kind: "text", text: message.today }] }
+}
+
+function messageNoticeFor(agentId: string, body: string): string uses files {
+  const name = crew.seatOf(agentId)
+  return `<task-notification>\n${crewFrames.crewElement("task-id", agentId)}\n${crewFrames.crewElement("output-file", crew.outputFile(name))}\n${crewFrames.crewElement("status", "message")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(prompts.MAIN_AGENT_MESSAGE_SUMMARY))}\n${crewFrames.crewElement("message", body)}\n</task-notification>`
+}
+
+function who(name: string, agentId: string): string {
+  return name == "" ? agentId : `${name} (id ${agentId})`
+}
+
+function endedWords(agentId: string): string {
+  const outcome = crew.outcomeOf(agentId)
+  const name = crew.seatOf(agentId)
+  const agent = crew.agentNamed(name)
+  if (outcome != null && outcome.status == "failed") {
+    return outcome.error == "" ? "failed" : `failed (${outcome.error})`
+  }
+  if (agent != null && agent.status != "") {
+    return agent.status
+  }
+  return outcome == null ? "completed" : outcome.status
+}
+
+function resumed(who: string, ended: string, outputFile: string): resultText.Pair {
+  return resultText.format(crewResultWords.RESUMED, [["who", who], ["ended", ended], ["outputFile", outputFile]])
+}
+
+function unresumed(who: string, ended: string, detail: resultText.Pair, launch: bool): resultText.Pair {
+  const failure = crewResult.nested(crewResultWords.NOT_RESUMED, [["who", who], ["ended", ended]], "words", detail)
+  return launch ? crewResult.join([failure, crewResultWords.RELAUNCH], "") : failure
+}
+
+function unknown(to: string): resultText.Pair {
+  let running: string[] = []
+  let finished: string[] = []
+  for (const agent of crew.everyAgent()) {
+    if (agent.name == to || agent.id == to || agent.name.toLowerCase() == to.toLowerCase()) {
+      return resultText.format(crewResultWords.KNOWN, [["to", to], ["id", agent.id], ["status", crew.busy(agent.name) ? "running" : endedWords(agent.id)]])
+    }
+    if (crew.busy(agent.name)) {
+      running.push(agent.name)
+    } else {
+      finished.push(agent.name)
+    }
+  }
+  if (running.length == 0 && finished.length == 0) {
+    return resultText.format(crewResultWords.NONE, [["to", to]])
+  }
+  const active = running.length == 0 ? crewResult.words("") : resultText.format(crewResultWords.RUNNING, [["names", running.join(", ")]])
+  const ended = finished.length == 0 ? crewResult.words("") : resultText.format(crewResultWords.FINISHED, [["names", finished.join(", ")]])
+  return { today: resultText.fill(crewResultWords.NO_NAME.today, [["to", to], ["running", active.today], ["finished", ended.today]]), text: resultText.fill(crewResultWords.NO_NAME.text, [["to", to], ["running", active.text], ["finished", ended.text]]) }
+}
+
+function leasesAsked(input: json.Value): string[] | null {
+  if (wirecore.at(input, "leases") == null) {
+    return null
+  }
+  let asked: string[] = []
+  for (const each of wirecore.list(input, "leases")) {
+    if ((each == null || each.kind != "string")) {
+      continue
+    }
+    asked.push(each.string)
+  }
+  return asked
+}
+
+function recordedSeat(record: string, to: string): crew.SeatMeta | null uses files, clock {
+  let found: crew.SeatMeta | null = null
+  for (const meta of crew.seatMetas(record)) {
+    if (meta.name == to || meta.agentId == to || meta.name.toLowerCase() == to.toLowerCase()) {
+      found = meta
+    }
+  }
+  if (found != null) {
+    return found
+  }
+  const launch = crewAddress.recordedLaunchNamed(record, to)
+  if (launch == null) {
+    return null
+  }
+  return { agentId: launch.agentId, name: launch.name, description: crew.brief(wirecore.text(launch.input, "description")), agentType: crewmate.MERCURY_CREW_AGENT_TYPE, selector: wirecore.text(launch.input, "model"), effort: wirecore.text(launch.input, "effort"), worktreePath: "", gitRoot: "", toolUseId: "", launchedAt: 0, running: false, status: "completed" }
+}
+
+function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
+  const record = crew.attached()
+  if (record == "") {
+    return null
+  }
+  const meta = recordedSeat(record, to)
+  return meta == null ? null : restoreSeat(record, meta, allowed)
+}
+
+function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
+  const name = meta.name
+  const turns = crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+  const owed = meta.unbegun
+  if (turns.length == 0 && owed == null) {
+    return null
+  }
+  const on = callModelRouter.open(meta.selector != "" ? meta.selector : crew.leadSelector(), meta.effort) catch (e: callModelRouter.Refused) {
+    return null
+  }
+  let report = ""
+  for (const turn of turns) {
+    if (turn.role == "assistant") {
+      const said = turn.parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join("")
+      if (said != "") {
+        report = said
+      }
+    }
+  }
+  crew.configure(name, {})
+  const outputSchema = meta.outputSchema ?? ""
+  if (outputSchema != "") {
+    const parsed = json.parse(outputSchema) catch {
+      return null
+    }
+    const bound = jsonSchemaEngine.compileJsonSchema(parsed)
+    if (!bound.ok) {
+      debugLog.logForDebugging(`resumeAgent: crewmate ${meta.agentId} is not restored: output_schema is not a valid JSON Schema: ${bound.error}`, "debug")
+      return null
+    }
+  }
+  const status = meta.status == "running" ? "stopped" : meta.status
+  crew.admit({
+    id: meta.agentId, name, stoppedByUser: meta.stoppedByUser, compactOnResume: meta.compactOnResume, boardBrief: meta.boardBrief, gitSnapshot: meta.gitSnapshot, description: meta.description, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
+    background: true, toolUseId: meta.toolUseId, began: meta.launchedAt, turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: "", resumed: owed?.resumed, leases: meta.leases, strictLeases: meta.strictLeases, launchName: meta.launchName, mergeBack: meta.mergeBack, reviewReceipt: meta.reviewReceipt
+  })
+  if (owed != null) {
+    crew.owes(name, owed)
+  }
+  crew.keep(name, on, meta.effort, allowed, turns)
+  const folder = meta.folder ?? meta.worktreePath
+  if (folder != "") {
+    filesCwd.seatIn(name, folder)
+    filesCwd.seatIn(meta.agentId, folder)
+  }
+  crew.penned(name, turns.length)
+  crew.linkOutput(name)
+  crew.landOutput(meta.agentId)
+  crew.settled(meta.agentId, { status: status == "failed" ? "failed" : status == "stopped" ? "stopped" : "completed", report, error: "", tokens: 0, costUSD: 0.0, unpriced: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
+  chat.talked(name, turns)
+  crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, meta.description, "", meta.launchedAt)
+  chat.crewed(crew.change(name, { ended: meta.endedAt, rested: meta.restedMs }))
+  return name
+}
+
+function validated(given: json.Value, _use: tool.Use): tool.Validation {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return { today: grepResultWords.FIELDS.today, text: grepResultWords.FIELDS.text }
+  }
+  if (input.to.trim() == "") {
+    return { today: crewResultWords.RESUME_TO_EMPTY.today, text: crewResultWords.RESUME_TO_EMPTY.text }
+  }
+  if (input.message.trim() == "") {
+    return { today: crewResultWords.RESUME_MESSAGE_EMPTY.today, text: crewResultWords.RESUME_MESSAGE_EMPTY.text }
+  }
+  const written = payloadContracts.writtenPayloads(wirecore.at(given, "payloads"), "payloads")
+  if (written.ok) return ""
+  const refusal = crewResult.reason(crewResultWords.NOT_SENT, written.reason, written.modelReason)
+  return { today: refusal.today, text: refusal.text }
+}
+
+const STOP_SETTLE_MS = 10000
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail crewResult.refusal(grepResultWords.FIELDS)
+  }
+  const to = input.to.trim()
+  const sent = payloadContracts.sentPayloads(wirecore.at(given, "payloads"), use.seat, "payloads")
+  if (!sent.ok) {
+    return answer(use, false, crewResult.reason(crewResultWords.NOT_SENT, sent.reason, sent.modelReason))
+  }
+  const own = use.seat == "" ? "" : crew.agentOf(use.seat)
+  if (own != "" && (to == own || to == use.seat)) {
+    return answer(use, false, resultText.format(crewResultWords.SELF, [["to", to]]))
+  }
+  if (to.toLowerCase() == boardStore.LEAD) {
+    return answer(use, false, crewResultWords.RESUME_MAIN)
+  }
+  const known = crew.addressed(to)
+  const name = crew.agentNamed(known) != null ? known : restored(to, use.allowed) ?? known
+  const agent = crew.agentNamed(name)
+  if (agent == null) {
+    return answer(use, false, unknown(to))
+  }
+  if (own != "" && agent.id == own) {
+    return answer(use, false, resultText.format(crewResultWords.SELF, [["to", to]]))
+  }
+  if (agent.stoppedByUser == true) {
+    const until = clock.awake() + STOP_SETTLE_MS
+    let ticket = crew.freeTicket(name)
+    while (ticket != 0 && clock.awake() < until) {
+      clock.wait(ticket, until - clock.awake())
+      ticket = crew.freeTicket(name)
+    }
+  }
+  const running = crew.busy(name)
+  if (use.seat != "" && (input.interrupt == true || input.model != null || input.effort != null)) {
+    return answer(use, false, crewResultWords.RESUME_LEAD_ONLY_OVERRIDES)
+  }
+  if (use.seat != "" && !running) {
+    return answer(use, false, crewResultWords.RESUME_LEAD_ONLY)
+  }
+  const named = who(name, agent.id)
+  if (running && input.interrupt != true) {
+    const receipt = boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "ask", input.message), mentions: [agent.id], payloads: sent.payloads.length == 0 ? null : sent.payloads }, false)
+    if (!receipt.ok) {
+      return answer(use, false, crewResult.nested(crewResultWords.NOT_POSTED, [["who", named]], "reason", crewResult.words(receipt.reason, receipt.modelReason)))
+    }
+    boardSeam.dispatchWakes()
+    let overrides: string[] = []
+    if (input.model != null) {
+      overrides.push(`model ${input.model}`)
+    }
+    if (input.effort != null) {
+      overrides.push(`effort ${input.effort}`)
+    }
+    let parts = [resultText.format(crewResultWords.POSTED, [["who", named]])]
+    if (receipt.note != "") {
+      parts.push(crewResult.words(" "))
+      parts.push(crewResult.words(receipt.note, receipt.modelNote))
+    }
+    if (overrides.length > 0) {
+      parts.push(resultText.format(overrides.length == 1 ? crewResultWords.OVERRIDES_ONE : crewResultWords.OVERRIDES_MANY, [["list", overrides.join(" and ")]]))
+    }
+    return answer(use, true, crewResult.join(parts, ""))
+  }
+  const refused = running ? null : launchAuthority.launchRefusal()
+  if (refused != null) {
+    return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(refused), false))
+  }
+  const cloudRecord = cloudSeat.cloudSeatRecordOf(agent.id)
+  if (cloudSeat.isCloudSeatRunning(agent.id) || (!running && cloudRecord != null)) {
+    const was = running ? "stopped" : endedWords(agent.id)
+    const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
+    try {
+      const outputFile = running || cloudRecord == null ? cloudGroup.interruptCloudCrewmate(agent.id, body, use.id, use.allowed) : cloudGroup.resumeCloudCrewmate(cloudRecord, body, use.id, use.allowed)
+      return answer(use, true, resumed(named, was, outputFile))
+    } catch (e: tools.Refused) {
+      return answer(use, false, unresumed(named, was, crewResult.words(e.why, e.modelWhy), false))
+    }
+  }
+  if (input.model != null || input.effort != null) {
+    const kept = crew.current(name)
+    if (kept != null) {
+      let resolved: engineDispatch.Dispatch = { model: kept.on.selector }
+      const modelWord = input.model
+      if (modelWord != null) {
+        resolved = crewmateModelWord.crewmateModelOverride(modelWord, crew.leadSelector()) catch (e: crewmateModelWord.ModelWordRefused) {
+          return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(e.message), true))
+        }
+      }
+      const level = input.effort
+      if (level != null && level != "max") {
+        const wanted = callModelRouter.resolve(resolved.model, "") catch (e: callModelRouter.Refused) {
+          return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(callModelRouter.words(e)), true))
+        }
+        const selectable = modelEffort.resolveEffortTruthIn(wanted.target, level, { thinkingEnabled: true }).selectable
+        if (!selectable.includes(level)) {
+          return answer(use, false, unresumed(named, endedWords(agent.id), resultText.format(crewResultWords.EFFORT, [["level", level], ["model", wanted.selector], ["available", selectable.length > 0 ? selectable.join(" | ") : "no effort control"], ["ladder", effortLadder.EFFORT_LEVELS.join(" | ")]]), true))
+        }
+      }
+      const on = callModelRouter.open(resolved.model, input.effort ?? kept.wanted) catch (e: callModelRouter.Refused) {
+        return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(callModelRouter.words(e)), true))
+      }
+      crew.switched(name, on, input.effort ?? kept.wanted)
+    }
+  }
+  const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
+  const notice = messageNoticeFor(agent.id, body)
+  boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "notice", prompts.resumeDirectWords(input.message)), taskId: agent.id, refs: [{ uri: `mercury://agent/${agent.id}`, digest: hash.sha256Hex(input.message) }] }, true)
+  if (running) {
+    crew.stopping(name, prompts.CREWMATE_CUT_BY_LEAD)
+    runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
+    crew.resumedBy(name, use.id)
+    crew.enqueue(name, notice)
+    crew.cut(name)
+    return answer(use, true, resumed(named, "stopped", crew.outputFile(name)))
+  }
+  const ended = endedWords(agent.id)
+  if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
+    return answer(use, false, unresumed(named, ended, crewResultWords.PAUSE_IN_FORCE, false))
+  }
+  const directory = continuationNote.directoryFactsOf(name, agent)
+  const current = crew.agentNamed(name)
+  if (directory.cwdFallback == "parent-checkout" && current != null) {
+    crew.admit({ ...current, worktreePath: "", worktreeBranch: "", gitRoot: "" })
+  }
+  const directoryNote = continuationNote.continuationDirectoryNote(directory, filesCwd.getCwd(""))
+  crew.revive(name)
+  runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
+  crew.resumedBy(name, use.id)
+  crew.begin(name, `${notice}${directoryNote.today}`, "main")
+  const turn = crewmateResultBlock.turnWait(name)
+  return answer(use, true, crewResult.join([resumed(named, ended, crew.outputFile(name)), directoryNote, turn == null ? resultText.data("") : crewmateResultBlock.turnWaitWords(crewResultWords.RESUMED_WAITS_TURN, turn)], ""))
+}

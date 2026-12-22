@@ -1,1 +1,0 @@
-export const VIDEO_PROMPT = `Generates a video via the configured billable provider, polling until completion and saving the MP4 inside the project (plus a 1s preview frame when ffmpeg is installed). Always asks permission naming endpoint, model, references, prompt and destination. Returns local paths, duration, vendor job id and metered usage (or vendor error text on failure).`

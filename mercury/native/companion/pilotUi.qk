@@ -1,0 +1,450 @@
+type Slide = { value: float, velocity: float, target: float }
+type Field = { text: string, caret: int, anchor: int, intent: "draft" | "retry" | "confirmed" | "retired", id: int, over: bool }
+type Submission = { id: int, text: string, stage: "sending" | "pending" | "refused" | "recovered" | "accepted" | "late", until: float }
+type Target = "off" | "stop" | "send" | "recover" | "repeat" | "bar"
+type Press = { start: canvas.Point, origin: canvas.Point, last: float, dragged: bool, target: Target, id: int }
+type Shortcut = { down: int, at: float, first: int, last: float, repeated: bool }
+type Input = { key: string, text?: string, shift?: bool }
+type Scene = {
+  display: window.Display, trigger: string, hint: string, home: canvas.Point, above: bool,
+  x: Slide, y: Slide, fold: Slide, glow: Slide, sent: Slide, notice: Slide, stopInk: Slide,
+  active: bool, access: bool, open: bool, field: Field, drafts: Field[],
+  newest: int, latest: int, until: float, outbox: Submission[], retry: canvas.Rect | null,
+  lines: companionWire.CompanionLine[], events: companionWire.FromBar[],
+  press: Press | null, pointer: canvas.Point | null, shortcut: Shortcut, keys: Map<int, bool>,
+  changed: bool, consumed: bool, lastTick: float
+}
+
+const BLANK: Field = { text: "", caret: 0, anchor: 0, intent: "draft", id: 0, over: false }
+const RESET: Shortcut = { down: -1, at: 0.0, first: -1, last: 0.0, repeated: false }
+
+function at(value: float): Slide {
+  return { value, target: value, velocity: 0.0 }
+}
+
+function clamp(value: float, low: float, high: float): float {
+  return Math.max(low, Math.min(value, high))
+}
+
+function glide(mut slide: Slide, dt: float, rate: float): bool {
+  const gap = slide.value - slide.target
+  if (Math.abs(gap) < 0.002 && Math.abs(slide.velocity) < 0.02) {
+    slide = at(slide.target)
+    return false
+  }
+  const fade = Math.exp(-rate * dt)
+  const f = rate * 0.72
+  const sin = Math.sin(f * dt)
+  const cos = Math.cos(f * dt)
+  const b = (slide.velocity + rate * gap) / f
+  const rel = gap * cos + b * sin
+  slide.value = slide.target + fade * rel
+  slide.velocity = fade * (f * (b * cos - gap * sin) - rate * rel)
+  return true
+}
+
+function dock(d: window.Display, edge: companionWire.CompanionEdge, fraction: float): canvas.Point {
+  const x = clamp(d.width * fraction, 236.0, d.width - 236.0) - 220.0
+  const y = clamp(d.height * fraction, 66.0, d.height - 52.0) - 22.0
+  switch (edge) {
+    case "left": return { x: 16.0, y }
+    case "right": return { x: d.width - 456.0, y }
+    case "top": return { x, y: 44.0 }
+    case "bottom": return { x, y: d.height - 74.0 }
+  }
+}
+
+function begin(pane: window.Pane, edge: companionWire.CompanionEdge, fraction: float, choice: string | null, access: bool): Scene {
+  const home = dock(pane.display, edge, fraction)
+  const mac = pane.platform == "macos"
+  const trigger = choice ?? (mac ? "option" : "ctrl")
+  const hint = trigger == "ctrl" ? (mac ? "⌃⌃" : "Ctrl Ctrl") : trigger == "option" && mac ? "⌥⌥" : ""
+  return { display: pane.display, trigger, hint, home, above: home.y > 316.0, x: at(home.x), y: at(home.y), fold: at(0.0), glow: at(0.0), sent: at(0.0), notice: at(0.0), stopInk: at(0.0), active: true, access, open: false, field: BLANK, drafts: [], newest: 0, latest: 0, until: 0.0, outbox: [], retry: null, lines: [], events: [], press: null, pointer: null, shortcut: RESET, keys: new Map(), changed: true, consumed: false, lastTick: 0.0 }
+}
+
+function adjacent(text: string, pos: int, direction: int): int {
+  let i = pos + direction
+  while (i > 0 && i < text.length && (text.charCodeAt(i) & 192) == 128) { i += direction }
+  return Math.max(0, Math.min(i, text.length))
+}
+
+function edit(mut field: Field, input: Input) {
+  let start = Math.min(field.anchor, field.caret)
+  let end = Math.max(field.anchor, field.caret)
+  const key = input.key
+  if (key == "all") {
+    field.anchor = 0
+    field.caret = field.text.length
+    return
+  }
+  if (key == "home" || key == "end" || key == "left" || key == "right") {
+    const collapse = input.shift != true && start != end
+    field.caret = key == "home" ? 0 : key == "end" ? field.text.length : collapse ? (key == "left" ? start : end) : adjacent(field.text, field.caret, key == "left" ? -1 : 1)
+    if (input.shift != true) { field.anchor = field.caret }
+    return
+  }
+  if (key == "long") { field.over = true; return }
+  if (key == "backspace" && start == end) { start = adjacent(field.text, start, -1) }
+  if (key == "delete" && start == end) { end = adjacent(field.text, end, 1) }
+  const inserted = input.text ?? ""
+  if (key != "backspace" && key != "delete" && inserted == "") { return }
+  field.over = field.text.length - (end - start) + inserted.length > companionWire.COMPANION_MAX_TEXT_BYTES
+  if (field.over || (start == end && inserted == "")) { return }
+  field.intent = "draft"
+  field.text = field.text.slice(0, start) + inserted + field.text.slice(end)
+  field.caret = start + inserted.length
+  field.anchor = field.caret
+}
+
+function notice(s: Scene): Submission | null {
+  for (const stage of ["refused", "pending", "late"]) {
+    for (const line of s.outbox) {
+      if (line.stage == stage) { return line }
+    }
+  }
+  return null
+}
+
+function sent(s: Scene): Submission | null {
+  const retry = notice(s)
+  for (const line of s.outbox) {
+    if ((line.stage == "sending" || line.stage == "accepted") && line.id == s.latest) { return line }
+    if (line.stage == "late" && line.id != retry?.id) { return line }
+  }
+  return null
+}
+
+function open(mut s: Scene, retry: bool) {
+  if (s.open && !retry) { return }
+  let next: Field | null = null
+  for (let i = 0; i < s.outbox.length; i += 1) {
+    const line = s.outbox[i]
+    if (line.stage == "refused") {
+      s.outbox[i].stage = "recovered"
+      next = { text: line.text, anchor: line.text.length, caret: line.text.length, intent: "retry", id: line.id, over: false }
+      break
+    }
+  }
+  if (next == null && s.drafts.length > 0) {
+    next = s.drafts[0]
+    s.drafts = s.drafts.slice(1)
+  }
+  if (next != null) {
+    if (s.field.text != "") { s.drafts.push(s.field) }
+    s.field = next
+    s.retry = null
+  }
+  s.open = true
+}
+
+function submit(mut s: Scene, now: float) {
+  if (s.field.text.trim() == "" || s.field.intent == "retired") { return }
+  if (s.field.intent == "confirmed") {
+    s.field = BLANK
+    s.open = false
+    return
+  }
+  let id = s.field.id
+  if (s.field.intent == "retry") {
+    let found = false
+    for (let i = 0; i < s.outbox.length; i += 1) {
+      if (s.outbox[i].id == id && s.outbox[i].stage == "recovered") {
+        s.outbox[i].stage = "sending"
+        found = true
+      }
+    }
+    if (!found) { s.field.intent = "retired"; return }
+  } else {
+    const previous = s.newest
+    s.outbox = s.outbox.filter(line => line.id == previous)
+    s.newest += 1
+    id = s.newest
+    s.outbox.push({ id, text: s.field.text, stage: "sending", until: 0.0 })
+  }
+  s.latest = id
+  s.until = now + 2.2
+  s.events.push({ type: "send", id, text: s.field.text })
+  s.field = BLANK
+  s.sent = at(0.0)
+  s.open = false
+}
+
+function receipt(mut s: Scene, id: int, state: string, now: float) {
+  for (let i = 0; i < s.outbox.length; i += 1) {
+    const line = s.outbox[i]
+    if (line.id != id || line.stage == "accepted" || line.stage == "late") { continue }
+    const waiting = line.stage == "sending" || line.stage == "pending"
+    if (state == "pending" && line.stage == "sending") { s.outbox[i].stage = "pending" }
+    if (state == "refused" && waiting) {
+      s.outbox[i].stage = "refused"
+      if (i == 0 && s.outbox.length == 2) { s.outbox.reverse() }
+    }
+    if (state == "accepted") {
+      if (line.stage == "recovered") {
+        if (s.field.intent == "retry" && s.field.id == id) { s.field.intent = "confirmed" }
+        for (let j = 0; j < s.drafts.length; j += 1) {
+          if (s.drafts[j].intent == "retry" && s.drafts[j].id == id) { s.drafts[j].intent = "confirmed" }
+        }
+      }
+      if (waiting && id == s.latest) {
+        s.outbox[i].stage = "accepted"
+        s.until = now + 1.8
+      } else {
+        s.outbox[i].stage = "late"
+        s.outbox[i].until = now + 1.8
+      }
+    }
+    return
+  }
+}
+
+function shortcut(mut s: Scene, which: string, key: int, down: bool, now: float) {
+  if (s.trigger != which || which == "none") { s.shortcut = RESET; return }
+  const old = s.shortcut
+  if (down) {
+    if (old.down >= 0) { s.shortcut.repeated = true; return }
+    s.shortcut.down = key
+    s.shortcut.at = now
+    return
+  }
+  s.shortcut = RESET
+  if (old.repeated || old.down != key || now - old.at > 0.25) { return }
+  if (old.first == key && now - old.last <= 0.36) {
+    if (s.open) { s.open = false } else { open(s, false) }
+    s.changed = true
+    return
+  }
+  s.shortcut.first = key
+  s.shortcut.last = now
+}
+
+function leave(mut s: Scene) {
+  s.changed = s.changed || s.open || s.press != null
+  s.open = false
+  s.press = null
+  s.shortcut = RESET
+}
+
+function key(mut s: Scene, code: int, down: bool, repeated: bool, modifier: string | null, input: Input, now: float): bool {
+  if (!s.active || !s.access) { return false }
+  const owner = s.keys.get(code)
+  if (modifier == s.trigger && modifier != "none" || owner == true) { s.consumed = true }
+  if (!down) {
+    s.keys.delete(code)
+    if (modifier != null && owner != null) { shortcut(s, modifier, code, false, now) }
+    return owner == true
+  }
+  const repeat = repeated || owner != null
+  if (repeat && modifier != null) { s.shortcut = RESET }
+  if (repeat && owner != true) { return false }
+  const taken = repeat || (s.open && input.key != "leave")
+  if (taken) { s.consumed = true }
+  if (!repeat) { s.keys.set(code, taken) }
+  if (modifier != null) {
+    if (!repeat) { shortcut(s, modifier, code, true, now) }
+    return taken
+  }
+  s.shortcut = RESET
+  if (!s.open) { return taken }
+  if (repeat && !["text", "left", "right", "home", "end", "delete", "backspace"].includes(input.key)) { return true }
+  s.changed = true
+  if (input.key == "leave") { leave(s) }
+  else if (input.key == "close") { s.open = false }
+  else if (input.key == "send") { submit(s, now) }
+  else { edit(s.field, input) }
+  return taken
+}
+
+function hit(s: Scene, at: canvas.Point): Target | null {
+  const area = s.retry
+  if (area != null) {
+    const radius = area.height * 0.5
+    const dx = at.x - clamp(at.x, area.x + radius, area.x + area.width - radius)
+    if (Math.hypot(dx, at.y - area.y - radius) <= radius) {
+      const line = notice(s)
+      return line?.stage == "refused" ? "recover" : line?.stage == "pending" ? "repeat" : null
+    }
+  }
+  const x = at.x - s.x.value
+  const y = at.y - s.y.value
+  const extra = Math.max(0.0, s.fold.value)
+  const top = s.above ? -extra : 0.0
+  const dx = x - clamp(x, 22.0, 418.0)
+  const dy = y - clamp(y, top + 22.0, top + 22.0 + extra)
+  if (dx * dx + dy * dy > 484.0) { return null }
+  if (x >= 6.0 && x <= 50.0 && y >= 6.0 && y <= 38.0) { return "off" }
+  if (x >= 358.0 && y >= 0.0 && y < 44.0) { return "stop" }
+  if (s.open && Math.hypot(x - 336.0, y - 22.0) <= 17.0) { return "send" }
+  return "bar"
+}
+
+function covers(s: Scene, x: float, y: float): bool {
+  const d = s.display
+  return hit(s, { x: (x - d.x) / d.unit, y: (y - d.y) / d.unit }) != null
+}
+
+function rounded(mut rows: canvas.Rect[], left: float, right: float, top: float, bottom: float, radius: float) {
+  for (let y = Math.floor(top - radius); y < bottom + radius; y += 1.0) {
+    const dy = y + 0.5 - clamp(y + 0.5, top, bottom)
+    if (Math.abs(dy) > radius) { continue }
+    const reach = Math.sqrt(radius * radius - dy * dy)
+    const x = Math.floor(left - reach)
+    const width = Math.ceil(right + reach) - x
+    const last = rows.length - 1
+    if (last >= 0 && rows[last].x == x && rows[last].width == width && rows[last].y + rows[last].height == y) {
+      rows[last].height += 1.0
+    } else {
+      rows.push({ x, y, width, height: 1.0 })
+    }
+  }
+}
+
+function region(s: Scene): canvas.Rect[] {
+  let rows: canvas.Rect[] = []
+  if (!s.active || !s.access) { return rows }
+  const area = s.retry
+  const stage = notice(s)?.stage
+  if (area != null && (stage == "refused" || stage == "pending")) {
+    const radius = area.height * 0.5
+    rounded(rows, area.x + radius, area.x + area.width - radius, area.y + radius, area.y + radius, radius)
+  }
+  const extra = Math.max(0.0, s.fold.value)
+  const top = s.y.value + (s.above ? -extra : 0.0) + 22.0
+  rounded(rows, s.x.value + 22.0, s.x.value + 418.0, top, top + extra, 22.0)
+  return rows
+}
+
+function release(mut s: Scene, press: Press, now: float) {
+  if (!press.dragged) {
+    const line = notice(s)
+    switch (press.target) {
+      case "off": s.events.push({ type: "off" })
+      case "stop": s.stopInk.target = 0.0
+      case "send": submit(s, now)
+      case "bar": open(s, false)
+      case "recover": if (line != null && line.stage == "refused" && line.id == press.id) { open(s, true) }
+      case "repeat": if (line != null && line.stage == "pending" && line.id == press.id) { s.events.push({ type: "send", id: line.id, text: line.text }) }
+    }
+    return
+  }
+  const x = s.x.value + s.x.velocity * 0.09
+  const y = s.y.value + s.y.velocity * 0.09
+  const w = s.display.width
+  const h = s.display.height
+  const right = w - x - 440.0
+  const bottom = h - y - 44.0
+  const gap = Math.min(Math.min(x, right), Math.min(y, bottom))
+  const edge: companionWire.CompanionEdge = x == gap ? "left" : right == gap ? "right" : y == gap ? "top" : "bottom"
+  const fraction = canvas.clamp(edge == "left" || edge == "right" ? (y + 22.0) / h : (x + 220.0) / w)
+  s.home = dock(s.display, edge, fraction)
+  s.above = s.home.y > 316.0
+  s.x.target = s.home.x
+  s.y.target = s.home.y
+  s.events.push({ type: "rest", rest: { edge, fraction } })
+}
+
+function near(s: Scene, p: canvas.Point): bool {
+  return Math.abs(p.x - s.x.value - 220.0) < 290.0 && Math.abs(p.y - s.y.value - 22.0) < 92.0
+}
+
+function pointer(mut s: Scene, kind: string, x: float, y: float, now: float): bool {
+  if (!s.active || !s.access) { return false }
+  const d = s.display
+  const p: canvas.Point = { x: (x - d.x) / d.unit, y: (y - d.y) / d.unit }
+  if (kind != "move") { s.shortcut = RESET }
+  if (kind == "leave") { leave(s); return false }
+  if (kind == "down") {
+    const target = hit(s, p)
+    if (target == null) { leave(s); return false }
+    s.consumed = true
+    if (target == "stop") {
+      s.events.push({ type: "stop" })
+      s.stopInk.target = 1.0
+    }
+    s.press = { target, start: p, origin: { x: s.x.value, y: s.y.value }, last: now, dragged: false, id: notice(s)?.id ?? 0 }
+    s.changed = true
+    return true
+  }
+  const press = s.press
+  s.pointer = p
+  s.changed = s.changed || press != null || near(s, p) != (s.glow.target == 1.0)
+  if (press == null) {
+    if (kind == "move" && hit(s, p) != null) { s.consumed = true }
+    return false
+  }
+  s.consumed = true
+  if (kind == "up") {
+    s.press = null
+    if (press.target != "off" || hit(s, p) == "off") { release(s, press, now) }
+    return true
+  }
+  const dx = p.x - press.start.x
+  const dy = p.y - press.start.y
+  if (press.target == "bar" && (press.dragged || Math.hypot(dx, dy) > 3.0)) {
+    const dt = Math.max(0.001, now - press.last)
+    const left = clamp(press.origin.x + dx, 0.0, d.width - 440.0)
+    const top = clamp(press.origin.y + dy, 0.0, d.height - 44.0)
+    s.x.velocity = clamp((left - s.x.value) / dt, -2000.0, 2000.0)
+    s.y.velocity = clamp((top - s.y.value) / dt, -2000.0, 2000.0)
+    s.x.value = left
+    s.y.value = top
+    s.press = { ...press, last: now, dragged: true }
+  }
+  return true
+}
+
+function request(mut s: Scene, frame: companionWire.ToBar, now: float): bool {
+  s.changed = true
+  switch (frame.type) {
+    case "lines": s.lines = frame.items.slice(Math.max(0, frame.items.length - 4))
+    case "avoid": {
+      if (s.press == null) {
+        const x = (frame.x - s.display.x) / s.display.unit
+        const y = (frame.y - s.display.y) / s.display.unit
+        const top = s.home.y - (s.home.y > 316.0 ? s.fold.target : 0.0)
+        const overlap = x >= s.home.x - 8.0 && x <= s.home.x + 448.0 && y >= top - 8.0 && y <= top + 52.0 + s.fold.target
+        s.y.target = overlap ? (s.home.y > s.display.height * 0.5 ? 44.0 : s.display.height - 74.0) : s.home.y
+        s.above = s.y.target > 316.0
+      }
+    }
+    case "held": {
+      s.active = frame.active
+      if (s.active) { s.stopInk.target = 0.0 } else { leave(s) }
+    }
+    case "stopped": s.stopInk.target = frame.applied ? 1.0 : 0.0
+    case "pending", "accepted", "refused": receipt(s, frame.id, frame.type, now)
+    case "close", "ended", "hello": return false
+  }
+  return true
+}
+
+function advance(mut s: Scene, now: float, height: float): float | null {
+  const dt = clamp(now - s.lastTick, 0.0, 0.032)
+  s.lastTick = now
+  s.fold.target = !s.access ? 28.0 : s.open ? height : 0.0
+  const p = s.pointer
+  s.glow.target = s.open || (p != null && near(s, p)) || s.press != null ? 1.0 : 0.0
+  const upper = notice(s)?.id
+  const lowerHidden = s.sent.value == 0.0
+  const upperHidden = s.notice.value == 0.0
+  s.outbox = s.outbox.filter(line => line.stage != "late" || now < line.until || !(line.id == upper ? upperHidden : lowerHidden))
+  const bottom = sent(s)
+  const top = notice(s)
+  const sentUntil = bottom == null ? 0.0 : bottom.stage == "late" ? bottom.until : s.open ? 0.0 : s.until
+  const noticeUntil = top == null ? 0.0 : top.stage == "late" ? top.until : -1.0
+  s.sent.target = now < sentUntil ? 1.0 : 0.0
+  s.notice.target = now < noticeUntil || noticeUntil < 0.0 ? 1.0 : 0.0
+  let moving = glide(s.notice, dt, 30.0)
+  moving = glide(s.glow, dt, 19.0) || moving
+  moving = glide(s.fold, dt, 32.0) || moving
+  moving = glide(s.sent, dt, 34.0) || moving
+  moving = glide(s.stopInk, dt, 30.0) || moving
+  if (s.press?.dragged != true) {
+    moving = glide(s.x, dt, 20.0) || moving
+    moving = glide(s.y, dt, 20.0) || moving
+  }
+  if (moving) { return now + 1.0 / 120.0 }
+  if (sentUntil > now && noticeUntil > now) { return Math.min(sentUntil, noticeUntil) }
+  if (sentUntil > now || noticeUntil > now) { return Math.max(sentUntil, noticeUntil) }
+  return null
+}

@@ -1,0 +1,21 @@
+function choose(model: string): route.Target | null {
+  const id = model.trim()
+  return id == "" ? null : { family: "openai-compat", wire: "completions", host: "", port: 0, path: "", model: id, auth: "bearer", variant: "" }
+}
+
+function logins(): string[][] {
+  let rows: string[][] = []
+  for (const host of keyHost.keyHosts()) {
+    rows.push([`compat-${host.id}`, route.origin(host.baseUrl)?.host ?? ""])
+  }
+  return rows
+}
+
+function login(name: string): string | null {
+  return keyHost.keyHostById(name) != null ? `compat-${name}` : null
+}
+
+function account(target: route.Target): string | null {
+  const name = target.endpoint
+  return name == null ? null : `compat-${name}`
+}

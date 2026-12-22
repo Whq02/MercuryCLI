@@ -1,0 +1,23 @@
+const BLANKS = regex.compile("\\s+", "")
+const ROADS_WORDS = "Use /jev on or /jev off for the official road; /jev or on (or /jev openrouter on) for the OpenRouter road. Bare /jev opens the card \u{2014} both roads' spend and allowance live there."
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets {
+  const words = regex.split(BLANKS, args.trim()).filter(word => word != "").join(" ")
+  if (words == "") {
+    Jev.opened()
+    chat.popup({ ...settingsPopup.request(Jev.JEV_POPUP_VIEW, Jev.popupLine(), Jev.JEV_POPUP_HINT, Jev.JEV_POPUP_WIDTH, Jev.JEV_POPUP_ROWS), bodyOwnsEscape: true })
+    return "done"
+  }
+  if (words == "on" || words == "off") {
+    return processSlashCommand.painted("jev", args, jevSetting.jevReceiptWords(jevSetting.setJevEnabled(words == "on", "official")), chatting)
+  }
+  if (words == "or on" || words == "or off" || words == "openrouter on" || words == "openrouter off") {
+    return processSlashCommand.painted("jev", args, jevSetting.jevReceiptWords(jevSetting.setJevEnabled(words.endsWith("on"), "openrouter")), chatting)
+  }
+  return processSlashCommand.painted("jev", args, ROADS_WORDS, chatting)
+}
+
+function obey(verb: string) uses files, shell, screen, clock, secrets {
+  Jev.obey(verb)
+  chat.repaint(clock.now())
+}

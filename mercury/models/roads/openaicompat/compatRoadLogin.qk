@@ -1,0 +1,54 @@
+type Stored = { ok: bool, stored: bool, receipt: string }
+
+type Road = { lane: string, keyOf: string, keyPage: string, receiptTail: string, setAside?: string, listed?: string }
+
+type Checked = { note: string, refused: int }
+
+function safe(message: string, key: string): string {
+  return message.split(key).join("[redacted]")
+}
+
+function unverified(got: fetchDeadline.Answered, body: json.Value, key: string, expected: string): string {
+  if (got.status == 0) {
+    return safe(got.error, key)
+  }
+  const error = wirecore.at(body, "error")
+  for (const message of [wirecore.text(error, "message"), wirecore.text(body, "error"), wirecore.text(body, "message"), wirecore.text(body, "detail")]) {
+    const words = strings.collapseWhitespace(strings.stripTerminalControls(safe(message, key)))
+    if (words != "") {
+      return `HTTP ${got.status}: ${truncate.truncate(words, 240, true)}`
+    }
+  }
+  return got.status >= 200 && got.status < 300 ? `HTTP ${got.status} without ${expected}` : `HTTP ${got.status}`
+}
+
+function check(road: Road, key: string): Checked uses files, shell, network, secrets {
+  const listed = compatRoadCatalogue.fetchLiveWith(road.lane, key)
+  if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
+    return { note: "", refused: listed.status }
+  }
+  if (listed.models.length == 0 && listed.error != "") {
+    return { note: `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error, key)})`, refused: 0 }
+  }
+  const count = listed.models.length
+  const setAside = road.setAside ?? ""
+  return { note: `${count} ${road.listed ?? "chat"} ${count == 1 ? "model" : "models"} listed${setAside != "" && listed.tally > 0 ? ` (${listed.tally} ${setAside} set aside)` : ""}`, refused: 0 }
+}
+
+function compatRoadKeyLogin(road: Road, typed: string): Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: `Paste a non-empty ${road.keyOf} API key.` }
+  }
+  const checked = check(road, key)
+  if (checked.refused > 0) {
+    return { ok: false, stored: false, receipt: `${road.keyOf} refused this key (HTTP ${checked.refused}) \u{2014} nothing stored; ${road.keyPage} and paste again.` }
+  }
+  const trouble = signin.kept(road.lane, key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  const ambient = signin.shadowOf(route.lane(road.lane)?.envKeys ?? [])
+  const shadow = ambient != "" ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
+  return { ok: true, stored: true, receipt: `${road.keyOf} API key stored (auth-scoped, mode 600)${itemGap.GAP}${checked.note}. ${road.receiptTail}${shadow}` }
+}

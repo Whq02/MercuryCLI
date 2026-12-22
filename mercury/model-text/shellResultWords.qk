@@ -1,0 +1,113 @@
+const EMPTY_COMMAND: resultText.Pair = { today: "Nothing to run: the command is empty. Pass the command to execute.", text: "The command is empty. Supply a command." }
+
+const NO_OUTPUT: resultText.Pair = { today: "(The {tool} tool completed successfully with no output)", text: "({tool} finished with no output.)" }
+
+const OUTPUT_REMOVED: resultText.Pair = { today: "The output of this command is not available: its file was removed during the command.", text: "The output of this command is not available: its file was removed during the command." }
+
+const FAILED: resultText.Pair = { today: "Shell command failed", text: "Shell command failed." }
+
+const EXIT: resultText.Pair = { today: "Shell command failed (exit code {code})", text: "Shell command failed. Exit code: {code}." }
+
+const NOT_STARTED: resultText.Pair = { today: "the shell did not start", text: "The shell did not start." }
+
+const TIMEOUT: resultText.Pair = { today: "The timeout asked for ({asked}) is above the cap ({cap}), so {cap} applied; a command that needs longer runs with run_in_background.", text: "The requested timeout ({asked}) is above the maximum. The system used {cap}. For more time use `run_in_background`." }
+
+const SLEEP: resultText.Pair = { today: "A command whose first word is `sleep` is killed at its timeout instead of moving to the background; to wait longer, pass a larger `timeout` or use the Sleep tool.", text: "A command that starts with `sleep` stops at the timeout. It does not move to the background. For more time set a higher `timeout` or use `Sleep`." }
+
+const USER_MOVED: resultText.Pair = { today: "The operator moved this command to the background as task {id}; it is still running, and its output arrives as a notification when it completes. Output: {path}.", text: "The operator moved this command to background task {id}. It still runs. A message gives the output when it ends. Output: {path}." }
+
+const BACKGROUND: resultText.Pair = { today: "Running in the background (ID: {id}). Output: {path}.", text: "Background task: {id}. Output: {path}." }
+
+const PID: resultText.Pair = { today: " Process id {pid}.", text: " Process ID: {pid}." }
+
+const TIME_RUN: resultText.Pair = { today: "Command timed out after {limit} and was moved to the background with ID: {id}; it was not stopped.", text: "The command reached the timeout ({limit}). It continues as background task {id}." }
+
+const NOT_YET: resultText.Pair = { today: "It has printed nothing yet; its output goes to {path}.", text: "No output at this time. Output goes to {path}." }
+
+const TAIL: resultText.Pair = { today: "The end of its output so far is above; the rest goes to {path}.", text: "The last output is above. More output goes to {path}." }
+
+const SO_FAR: resultText.Pair = { today: "Its output so far is above; the rest goes to {path}.", text: "Output to date is above. More output goes to {path}." }
+
+const HARD_LIMIT: resultText.Pair = { today: "It is still running under an absolute deadline of {multiplier}× the timeout ({deadline} from now), after which it will be killed.", text: "The command stops at {multiplier}× the timeout ({deadline} from now)." }
+
+const STOP_NOW: resultText.Pair = { today: " TaskStop with task_id \"{id}\" ends it now, with the processes under it.", text: " Use `TaskStop` with `task_id` \"{id}\" to stop it and its child processes now." }
+
+const STOP: resultText.Pair = { today: " TaskStop with task_id \"{id}\" ends it.", text: " Use `TaskStop` with `task_id` \"{id}\" to stop it." }
+
+const TURN_END: resultText.Pair = { today: " This run ends when your turn ends (unless a crewmate is still running) and stops it then.", text: " The run and command stop with your turn unless a crewmate still runs." }
+
+const SEAT_END: resultText.Pair = { today: " It is stopped when you finish.", text: " It stops when you finish." }
+
+const NOTICE: resultText.Pair = { today: " When it ends, a notice reaches you after your next tool result, or in a new turn once yours is over.", text: " When it ends, a message follows the next tool result or starts a new turn after this one ends." }
+
+const NEXT: resultText.Pair = { today: " Next time, pass a larger `timeout` if it needs longer, or `run_in_background` for a command meant to keep running.", text: " Next time set a higher `timeout` or use `run_in_background` to continue in the background." }
+
+const WAIT: resultText.Pair = { today: " If you need its result, wait for it before you finish: Sleep returns as soon as this command ends (its seconds are the ceiling), and the notice with its exit code follows.", text: " If you need the result, wait before you finish. `Sleep` returns when the command ends or the time in seconds ends. A message gives the exit code." }
+
+const WAIT_NO_SLEEP: resultText.Pair = { today: " If you need its result, wait for it before you finish; the notice with its exit code follows when it ends.", text: " If you need the result, wait before you finish. A message gives the exit code when it ends." }
+
+const SERVICE: resultText.Pair = { today: " A process that must stay up after this run (a server something checks once the run has ended) is a Service with lifecycle project, not a background shell.", text: " For a process or server that must continue after the run, use `Service` with `lifecycle: project`, not a background shell." }
+
+const TURN: resultText.Pair = { today: " This run ends when your turn ends (unless a crewmate is still running) and stops this command then, so its notice reaches you only while you are still working.", text: " The run and command stop with your turn unless a crewmate still runs. You get the message only while you work." }
+
+const SEAT: resultText.Pair = { today: " It is stopped when you finish, so its notice reaches you only while you are still working.", text: " It stops when you finish. You get the message only while you work." }
+
+const CONTINUE: resultText.Pair = { today: " When it ends, a notice with its exit code reaches you after your next tool result, or in a new turn once yours is over; do not poll it.", text: " When it ends, the exit code follows the next tool result or starts a new turn after this one. Do not use a loop to read the status." }
+
+const PS_UNAVAILABLE: resultText.Pair = { today: "PowerShell is unavailable on this system. Install PowerShell 7 (pwsh) to enable PowerShell commands.", text: "PowerShell is not available. Install PowerShell 7 (`pwsh`) to run PowerShell commands." }
+
+const PS_START: resultText.Pair = { today: "The PowerShell command failed to execute: {message}", text: "PowerShell did not run the command: {message}" }
+
+const PS_SLEEP: resultText.Pair = { today: "A standalone Start-Sleep of {seconds}s was blocked.", text: "A separate `Start-Sleep` of {seconds} seconds is blocked." }
+
+const PS_CHAIN: resultText.Pair = { today: "A leading Start-Sleep of {seconds}s (followed by \"{remainder}\") was blocked.", text: "A first `Start-Sleep` of {seconds} seconds before \"{remainder}\" is blocked." }
+
+const PS_HINT: resultText.Pair = { today: "Blocked: use the Monitor tool with an until-loop to wait for a condition (Monitor runs bash), or run_in_background to wait on a command you already started. Do not chain shorter sleeps to defeat this block.", text: "Use `Monitor` with an `until` loop in Bash to wait for a condition. For a command you started, use `run_in_background`. Do not use shorter waits in sequence instead." }
+
+const PS_CUT: resultText.Pair = { today: "The command was cut short before it finished.", text: "The command stopped before completion." }
+
+const PS_MOVED: resultText.Pair = { today: "You moved this command to the background (ID: {id}). Output: {path}.", text: "You moved this command to background task {id}. Output: {path}." }
+
+const COPY_FAILED: resultText.Pair = { today: "[the full output could not be kept for reading ({why}); only the excerpt above is shown — send the output to a file to read all of it]", text: "[Only the excerpt above is available. The system did not save all output ({why}). Send output to a file to read all of it.]" }
+
+const ERROR_COPY_FAILED: resultText.Pair = { today: "[the full error output could not be kept for reading ({why})]", text: "[The system did not save all error output ({why}).]" }
+
+const SAVED: resultText.Pair = { today: "Full output saved to: {path} ({road})", text: "Full output: {path} ({road})" }
+
+const BUDGET: resultText.Pair = { today: "[max_output_chars clamped to {effective} chars (the {bound})]", text: "[`max_output_chars` set to {effective} characters ({bound}).]" }
+
+const ENV: resultText.Pair = { today: "[session env scrubbed: {names} — Mercury's own stamps, not the operator's; inherit_session_env: true keeps them]", text: "[Removed session variables: {names}. These belong to Mercury, not the operator. Use `inherit_session_env: true` to keep them.]" }
+
+const ENV_SHORT: resultText.Pair = { today: "[session env scrubbed: {names}]", text: "[Removed session variables: {names}.]" }
+
+const PERSISTED: resultText.Pair = { today: "Output of {size}, too large to carry whole. Full output saved to: {path} ({road})", text: "Output ({size}) exceeds the result limit. Full output saved to {path} ({road})" }
+
+const PREVIEW: resultText.Pair = { today: "Preview (head + tail, ~{chars} chars):", text: "First and last parts (about {chars} characters):" }
+
+const TOO_LONG: resultText.Pair = { today: "Command timed out after {limit}.", text: "The command reached the timeout ({limit})." }
+
+const OUTPUT_LOST: resultText.Pair = { today: "<{count} characters of task output were lost: the output file was unwritable ({error})>", text: "<{count} characters of task output are missing. The output file did not accept the write ({error}).>" }
+
+const TOO_LARGE: resultText.Pair = { today: "Background command killed: its output file exceeded the {display} output limit.", text: "The background command stopped. Its output file was larger than {display}." }
+
+const DEADLINE: resultText.Pair = { today: "Background command killed: the absolute deadline elapsed ({multiplier}x the original {limit} timeout — auto-backgrounding preserves the task's time bound). For a service-style command that should run indefinitely, background it explicitly instead.", text: "The background command stopped at {multiplier} times its original timeout ({limit}). To run without this timeout, start the command in the background." }
+
+const MISSING_CWD: resultText.Pair = { today: "Path \"{folder}\" does not exist", text: "Path not found: \"{folder}\"" }
+
+const LOST_CWD: resultText.Pair = { today: "The working directory {why}, and the original startup directory is gone too. Restart Mercury from an existing directory.", text: "The working directory {why}. The initial directory is also not available. Start Mercury again from an available directory." }
+
+const MOVED: resultText.Pair = { today: "", text: "Working directory: {folder}" }
+
+const UNREAD: resultText.Pair = { today: "The shell ended before it read this command, so nothing ran. A file the shell reads when it starts can end it or hand it to another program: BASH_ENV names such a file.", text: "The shell stopped before it read this command. Nothing ran. A startup file in `BASH_ENV` can stop the shell or start a different program." }
+
+const MATCH_NONE: resultText.Pair = { today: "no matches found (exit code {code})", text: "No matches (exit code {code})." }
+
+const FIND_SKIPPED: resultText.Pair = { today: "some directories were inaccessible (exit code {code})", text: "One or more directories are not available (exit code {code})." }
+
+const DIFFER: resultText.Pair = { today: "files differ (exit code {code})", text: "The files are different (exit code {code})." }
+
+const PROCESS_NONE: resultText.Pair = { today: "no process matched (exit code {code})", text: "No matching process (exit code {code})." }
+
+const FALSE: resultText.Pair = { today: "condition is false (exit code {code})", text: "The condition is false (exit code {code})." }
+
+const NAME_NONE: resultText.Pair = { today: "a name was not found (exit code {code})", text: "Name not found (exit code {code})." }

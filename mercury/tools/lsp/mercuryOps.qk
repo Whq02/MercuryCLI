@@ -1,0 +1,34 @@
+const BRIDGE_OPERATIONS = ["diagnostics", "rename", "codeActions", "typeDefinition", "serverStatus", "workspaceDiagnostics", "pathRename", "formatDocument", "formatRange", "organizeImports", "rawRequest", "moveSymbol"]
+
+function runMercuryLspOp(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
+  lspServerManager.revalidateOpenDocuments(w)
+  const op = env.operation
+  if (op == "rawRequest") {
+    return rawRequest.opRawRequest(w, env)
+  }
+  if (op == "diagnostics") {
+    return opsDiagnostics.opDiagnostics(w, env)
+  }
+  if (op == "rename") {
+    return opsRename.opRename(w, env, useId)
+  }
+  if (op == "typeDefinition") {
+    return typeDefinition.opTypeDefinition(w, env)
+  }
+  if (op == "serverStatus") {
+    return serverStatus.opServerStatus(w, env)
+  }
+  if (op == "workspaceDiagnostics") {
+    return workspaceDiagnostics.opWorkspaceDiagnostics(w, env)
+  }
+  if (op == "codeActions") {
+    return opsCodeActions.opCodeActions(w, env, "", useId)
+  }
+  if (op == "pathRename") {
+    return pathRename.opPathRename(w, env, useId)
+  }
+  if (op == "moveSymbol") {
+    return moveSymbol.opMoveSymbol(w, env, useId)
+  }
+  return opsFormat.opFormatFamily(w, env, op, useId)
+}

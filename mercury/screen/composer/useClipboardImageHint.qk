@@ -1,0 +1,24 @@
+const FOCUS_DEBOUNCE_MS = 1000
+const HINT_COOLDOWN_MS = 30000
+const HINT_TIMEOUT_MS = 8000
+
+type Hint = { dueAt: int, lastShown: int }
+
+function idle(): Hint {
+  return { dueAt: 0, lastShown: 0 }
+}
+
+function focused(h: Hint, wasFocused: bool, isFocused: bool, now: int): Hint {
+  if (wasFocused || !isFocused) {
+    return h
+  }
+  return { ...h, dueAt: now + FOCUS_DEBOUNCE_MS }
+}
+
+function due(h: Hint, now: int): bool {
+  return h.dueAt > 0 && now >= h.dueAt && (h.lastShown == 0 || now - h.lastShown >= HINT_COOLDOWN_MS)
+}
+
+function hintText(system: string): string {
+  return `clipboard holds an image \u{2014} ${shortcutFormat.getShortcutDisplay("chat:imagePaste", "Chat", "ctrl+v", system)} attaches it`
+}

@@ -1,0 +1,186 @@
+const OPENROUTER_CONNECT_CANCELLED_RECEIPT = "OpenRouter connect cancelled \u{2014} nothing stored."
+const OPENROUTER_CONNECT_STOPPED_RECEIPT = "OpenRouter connect cancelled \u{2014} if the key exchange was already completing, the minted key still lands; /accounts shows and removes it."
+const OPENROUTER_BROWSER_WORDS = "A browser window should be opening. Authorize Mercury and the loopback listener completes automatically."
+const OPENROUTER_HEADLESS_WORDS = "Open this URL on any signed-in browser; OpenRouter displays an authorization code \u{2014} paste it below."
+const OPENROUTER_EXCHANGING_WORDS = "Exchanging the authorization code \u{2014} OpenRouter mints the key\u{2026}"
+const OPENROUTER_VISIT_WORDS = "If nothing opened, visit:"
+const OPENROUTER_URL_WORDS = "URL:"
+const OPENROUTER_WAIT_MS = 600000
+
+type Caught = { code: string, fd: int }
+
+function storeOpenrouterApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty OpenRouter API key." }
+  }
+  const probe = openrouterUsageState.probeOpenrouterKey(key)
+  if (probe.state == "refused") {
+    return { ok: false, stored: false, receipt: `OpenRouter refused this key (HTTP ${probe.status}: ${probe.message}) \u{2014} nothing stored; keys are made at ${providerPages.OPENROUTER_KEYS}, paste again.` }
+  }
+  const trouble = signin.kept("openrouter", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  openrouterAccounts.forgetOpenrouterKeyRefusal()
+  let keyNote = ""
+  switch (probe.state) {
+    case "accepted":
+      const label = probe.usage.label
+      keyNote = ` The key endpoint confirmed it${label != null ? ` (${label})` : ""}.`
+    case "unreachable":
+      keyNote = ` UNVERIFIED \u{2014} the key endpoint could not confirm it (${probe.message}); the first turn proves it.`
+  }
+  const snapshot = openrouterCatalogue.refreshOpenrouterCatalogue("stored", true, clock.now())
+  const failed = snapshot?.lastError ?? ""
+  const listed = snapshot == null ? 0 : snapshot.models.length
+  const catalogueNote = failed != "" ? ` The live catalogue did not answer (${failed}) \u{2014} the key is stored; /model retries readiness.` : listed > 0 ? ` Live catalogue: ${listed} model(s) \u{2014} the OpenRouter rows join /model now.` : ""
+  return { ok: true, stored: true, receipt: `OpenRouter API key stored (auth-scoped, mode 600). Requests bill OpenRouter credits.${keyNote}${catalogueNote}` }
+}
+
+function openrouterConnectFailedReceipt(why: string): string {
+  return `OpenRouter connect failed: ${why} \u{2014} retry from /logins.`
+}
+
+function finishOpenrouterConnect(keySource: string, label: string): string uses files, shell, network, secrets, clock {
+  const snapshot = openrouterCatalogue.refreshOpenrouterCatalogue(keySource, true, clock.now())
+  const failed = snapshot?.lastError ?? ""
+  const listed = snapshot == null ? 0 : snapshot.models.length
+  const note = failed != "" ? `${itemGap.GAP}catalogue: unavailable (${failed})` : listed > 0 ? `${itemGap.GAP}live catalogue: ${listed} model(s)` : ""
+  return `OpenRouter connected: ${label}${note}. The catalogue rows join /model; /accounts manages the credential.`
+}
+
+function pastedCode(pasted: string): string {
+  const trimmed = pasted.trim()
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    const mark = trimmed.indexOf("?")
+    if (mark < 0) {
+      return ""
+    }
+    return authCodeListener.query(trimmed.slice(mark + 1)).get("code") ?? ""
+  }
+  return trimmed
+}
+
+function connectLines(title: string, mode: string, note: string, address: string): string[] {
+  let lines = [title, mode == "browser" ? OPENROUTER_BROWSER_WORDS : OPENROUTER_HEADLESS_WORDS]
+  if (note != "") {
+    lines.push(note)
+  }
+  lines.push(mode == "browser" ? OPENROUTER_VISIT_WORDS : OPENROUTER_URL_WORDS)
+  lines.push(address)
+  return lines
+}
+
+function caught(mut slot: signInResultSlot.Slot, listener: int, limitMs: int): Caught | null uses network, clock, random {
+  const until = clock.awake() + limitMs
+  while (clock.awake() < until) {
+    const told = SignInFlow.asked()
+    if (told.cancel) {
+      return null
+    }
+    if (told.line != "") {
+      return { code: pastedCode(told.line), fd: -1 }
+    }
+    if (listener < 0) {
+      clock.sleep(250)
+      continue
+    }
+    let fd = -1
+    try {
+      fd = network.accept(listener, 250)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      return null
+    }
+    const answer = signInResultSlot.handle(slot, fd, false)
+    if (answer.kind == "served") {
+      continue
+    }
+    if (answer.kind == "refused") {
+      signInResultSlot.refusedPage(slot, fd, answer.word, answer.query, { stillWaiting: true, reasonDetail: null, nextStep: null })
+      continue
+    }
+    return { code: answer.code, fd }
+  }
+  return null
+}
+
+door function runOpenrouterConnect(mode: string): int uses files, screen, shell, network, random, clock, secrets {
+  const verifier = crypto.generateCodeVerifier()
+  const challenge = crypto.generateCodeChallenge(verifier)
+  const title = `Connect OpenRouter (${mode == "browser" ? "browser sign-in" : "headless code"})`
+  let listener = -1
+  let note = ""
+  let address = openrouterAccounts.buildOpenrouterAuthorizeUrl(challenge, 0)
+  if (mode == "browser") {
+    const opened = authCodeListener.start()
+    listener = opened.fd
+    if (listener < 0) {
+      note = "loopback listener unavailable (no free port on 127.0.0.1) \u{2014} finish by pasting the redirected URL"
+    }
+    address = openrouterAccounts.buildOpenrouterAuthorizeUrl(challenge, listener < 0 ? openrouterAccounts.OPENROUTER_REDIRECT_PORT : opened.port)
+  }
+  SignInFlow.offer(address)
+  SignInFlow.waited("waiting", "", address, 0, note)
+  if (!SignInFlow.show(connectLines(title, mode, note, address))) {
+    for (const line of connectLines(title, mode, note, address)) {
+      SignInFlow.say(line)
+    }
+  }
+  authCodeListener.openBrowser(address)
+  let slot = signInResultSlot.provider("OpenRouter", "/auth/callback", null, true)
+  while (true) {
+    const got = caught(slot, listener, OPENROUTER_WAIT_MS)
+    if (got == null) {
+      if (listener >= 0) {
+        signInResultSlot.finished(slot, listener)
+      }
+      return SignInFlow.asked().cancel ? 1 : SignInFlow.landed(openrouterConnectFailedReceipt("no authorization code arrived in 10 minutes"), false)
+    }
+    if (got.code == "") {
+      if (listener >= 0) {
+        signInResultSlot.finished(slot, listener)
+      }
+      return SignInFlow.landed(openrouterConnectFailedReceipt("no authorization code found in the pasted value"), false)
+    }
+    SignInFlow.show([title, OPENROUTER_EXCHANGING_WORDS])
+    const token = jobs.kept(spawn openrouterAccounts.exchangeOpenrouterCode(got.code, verifier))
+    slot = signInResultSlot.duringExchange(slot, listener, token)
+    const job: Job<openrouterAccounts.Exchanged> | null = jobs.taken(token)
+    if (job == null) {
+      signInResultSlot.complete(slot, listener, got.fd, { outcome: "late", saved: false })
+      return 1
+    }
+    const exchanged = (await job) catch (e: Fault) {
+      const why = `${e.what} at ${e.at}`
+      signInResultSlot.complete(slot, listener, got.fd, signInResultSlot.failureOf(why, false))
+      return SignInFlow.landed(openrouterConnectFailedReceipt(why), false)
+    }
+    if (exchanged.error != "") {
+      if (got.fd >= 0) {
+        signInResultSlot.settled(slot, got.fd, signInResultSlot.failureOf(exchanged.error, true))
+        note = `a loopback code was refused (${exchanged.error}) \u{2014} still listening; the paste route also completes the sign-in`
+        SignInFlow.show(connectLines(title, mode, note, address))
+        continue
+      }
+      if (listener >= 0) {
+        signInResultSlot.finished(slot, listener)
+      }
+      return SignInFlow.landed(openrouterConnectFailedReceipt(exchanged.error), false)
+    }
+    const trouble = openrouterAccounts.writeMintedOpenrouterKey(exchanged.key, clock.now())
+    const cancelled = SignInFlow.asked().cancel
+    const verdict: signInResultSlot.Verdict = trouble != "" ? { outcome: "unsaved" } : cancelled ? { outcome: "late", saved: true } : { outcome: "connected", accountLabel: "OAuth-minted key", planBadge: null, credentialsSaved: true }
+    signInResultSlot.complete(slot, listener, got.fd, verdict)
+    if (trouble != "") {
+      return SignInFlow.landed(openrouterConnectFailedReceipt(trouble), false)
+    }
+    signInLedger.recordSignIn("openrouter", "oauth")
+    if (cancelled) {
+      return 0
+    }
+    return SignInFlow.landed(finishOpenrouterConnect("oauth", openrouterAccounts.OAUTH_KEY_LABEL), true)
+  }
+}

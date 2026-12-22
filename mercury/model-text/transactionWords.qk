@@ -1,0 +1,7 @@
+const DESCRIPTION = { today: "Shows or closes the project record. Mercury records changes and checks as they happen. Use status to see the record, or finish to save it with your verdict and any unresolved work.", text: "Show or close the project record. Mercury records changes and checks as they occur. Use status to see the record or finish to save it with your verdict and unresolved work." }
+
+const FIELD_OP = { today: "status: show the record · finish: close and save it", text: "status: show record. finish: save on close." }
+
+const FIELD_VERDICT = { today: "finish, required: \"completed\", \"failed\" or \"abandoned\"", text: "finish requires completed, failed or abandoned." }
+
+const FIELD_UNRESOLVED = { today: "finish: real remaining doubt, kept word for word on the record", text: "finish: unresolved doubt recorded exactly." }

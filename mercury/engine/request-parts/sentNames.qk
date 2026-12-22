@@ -1,0 +1,13 @@
+const SENDABLE = regex.compile("^[a-zA-Z0-9_-]{1,128}$", "")
+const LONGEST = 64
+
+function sendable(name: string): string {
+  return name == "" || regex.test(SENDABLE, name) ? name : normalization.normalizeNameForMCP(name).slice(0, LONGEST)
+}
+
+function named(history: dialog.Turn[]): dialog.Turn[] {
+  if (!history.some(turn => turn.parts.some(part => part.kind == "call" && sendable(part.name) != part.name))) {
+    return history
+  }
+  return history.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind == "call" ? { ...part, name: sendable(part.name) } : part) }))
+}

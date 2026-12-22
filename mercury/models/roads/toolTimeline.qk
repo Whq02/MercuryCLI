@@ -1,0 +1,47 @@
+function inlineChanges(model: string, wire: deferralWire.DeferralWireVerdict): bool uses files, shell {
+  if (wire.form == "openai-native") return openaiHost.nativeOpenaiPromptHost(route.bases())
+  return wire.form == "block" && wire.why == "first-party-contract" && factsCapabilities.modelSupportsMidConversationSystem(model)
+}
+
+function applied(initial: dialog.Tool[], steps: dialog.ToolStep[]): Map<string, dialog.Tool> {
+  let active: Map<string, dialog.Tool> = new Map()
+  for (const tool of initial) active.set(tool.name, tool)
+  for (const step of steps) dialog.applyToolStep(active, step)
+  return active
+}
+
+function through(messages: dialog.Turn[], initial: dialog.Tool[], steps: dialog.ToolStep[], live: dialog.Tool[], grouped: bool): dialog.ToolStep[] {
+  let beforeReply = 0
+  let paused = false
+  for (const turn of messages) {
+    if (turn.role == "assistant" && turn.parts.length > 0 && turn.apiError != true) {
+      beforeReply += 1
+      paused = turn.stop == "pause_turn"
+    }
+  }
+  const previous = steps.filter(step => step.beforeReply < beforeReply)
+  const last = messages.at(-1)
+  if (last == null || last.role != "user" || paused) return previous
+  let active = applied(initial, previous)
+  let additions: dialog.Tool[] = []
+  for (const tool of live) {
+    const old = active.get(tool.name)
+    active.delete(tool.name)
+    if (old == null || old.schema != tool.schema || old.description != tool.description || (old.strict == true) != (tool.strict == true)) {
+      additions.push({ ...tool, deferred: false })
+    }
+  }
+  if (additions.length == 0 && active.size == 0) return previous
+  const removals = [...active.keys()]
+  const removalNotice = grouped && removals.length > 0 ? attachmentText.reminder(turnAttachments.deferredToolsBody([], removals, "openai-native")) : null
+  return [...previous, { beforeReply, additions, removals, removalNotice }]
+}
+
+function recorded(fields: json.Value): dialog.ToolStep[] {
+  const steps = wirecore.at(fields, "toolSteps")
+  if (steps == null || steps.kind != "list") return []
+  const parsed = json.parse<dialog.ToolStep[]>(json.stringify(steps)) catch {
+    return []
+  }
+  return parsed
+}

@@ -1,0 +1,5171 @@
+== a01_store_index_value_grows
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  xs[0] = grow(xs)
+  screen.print(show(xs))
+  return 0
+}
+== a02_store_index_compound_grows
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  xs[0] += grow(xs)
+  screen.print(show(xs))
+  return 0
+}
+== a03_store_index_increment
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  xs[grow(xs) - 1] = 5
+  screen.print(show(xs))
+  return 0
+}
+== a04_store_field_of_item_value_grows
+type P = { n: int }
+function more(mut ps: P[]): int {
+  ps.push({ n: 5 })
+  ps.push({ n: 6 })
+  ps.push({ n: 7 })
+  ps.push({ n: 8 })
+  return ps.length
+}
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }]
+  ps[0].n = more(ps)
+  screen.print(String(ps[0].n) + " " + String(ps.length))
+  return 0
+}
+== a05_store_field_value_changes_record
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+type T = { xs: int[], n: int }
+function fill(mut t: T): int {
+  t.xs.push(3)
+  t.xs.push(4)
+  t.xs.push(5)
+  t.xs.push(6)
+  t.n = 1
+  return 40
+}
+
+function main(): int uses screen {
+  let t: T = { xs: [1, 2], n: 0 }
+  t.xs[1] = fill(t)
+  screen.print(show(t.xs) + String(t.n))
+  return 0
+}
+== a06_store_map_index_value_grows
+function many(mut m: Map<string, int>): int {
+  for (let i = 0; i < 40; i += 1) {
+    m.set("k" + String(i), i)
+  }
+  return 77
+}
+
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  m["a"] = many(m)
+  const v = m.get("a")
+  screen.print((v == null ? "none" : String(v)) + " " + String(m.size))
+  return 0
+}
+== a07_argument_taken_at_its_turn
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function first(xs: int[], n: int): int {
+  return xs.length * 100 + n
+}
+
+function main(): int uses screen {
+  let xs = [1]
+  screen.print(String(first(xs, grow(xs))))
+  return 0
+}
+== a08_argument_record_taken_at_its_turn
+type P = { n: int }
+function bump(mut p: P): int {
+  p.n = p.n + 10
+  return p.n
+}
+function pair(p: P, n: int): int {
+  return p.n * 100 + n
+}
+
+function main(): int uses screen {
+  let p: P = { n: 1 }
+  screen.print(String(pair(p, bump(p))))
+  return 0
+}
+== a09_receiver_after_arguments_grow
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  screen.print(String(xs.indexOf(grow(xs))))
+  return 0
+}
+== a10_receiver_after_arguments_replace
+function fresh(mut xs: int[]): int {
+  xs = [4, 5, 6]
+  return 6
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  screen.print(String(xs.indexOf(fresh(xs))))
+  return 0
+}
+== a11_receiver_text_after_arguments
+function longer(mut s: string): int {
+  s = s + "cdef"
+  return s.length
+}
+
+function main(): int uses screen {
+  let s = "ab"
+  screen.print(s.slice(0, longer(s)))
+  return 0
+}
+== a12_path_read_after_index_grow
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  screen.print(String(xs[grow(xs) - 1]))
+  return 0
+}
+== a13_path_read_after_index_replace
+function fresh(mut xs: int[]): int {
+  xs = [4, 5, 6]
+  return 2
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  screen.print(String(xs[fresh(xs)]))
+  return 0
+}
+== a14_text_index_after_change
+function longer(mut s: string): int {
+  s = s + "cdef"
+  return 4
+}
+
+function main(): int uses screen {
+  let s = "ab"
+  screen.print(s[longer(s)])
+  return 0
+}
+== a15_operands_left_to_right
+function twice(mut n: int): int {
+  n = n * 2
+  return n
+}
+
+function main(): int uses screen {
+  let n = 1
+  const v = n + twice(n) + n
+  screen.print(String(v))
+  return 0
+}
+== a16_operands_text_left_to_right
+function add(mut s: string): string {
+  s = s + "b"
+  return "-"
+}
+
+function main(): int uses screen {
+  let s = "a"
+  const v = s + add(s) + s
+  screen.print(v)
+  return 0
+}
+== a17_list_literal_items_at_their_turn
+function more(mut xs: int[]): int[] {
+  xs.push(2)
+  return xs
+}
+
+function main(): int uses screen {
+  let xs = [1]
+  const both = [xs, more(xs)]
+  screen.print(String(both[0].length) + " " + String(both[1].length))
+  return 0
+}
+== a18_record_literal_fields_at_their_turn
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+type R = { a: int[], n: int, b: int[] }
+
+function main(): int uses screen {
+  let xs = [1]
+  const r: R = { a: xs, n: grow(xs), b: xs }
+  screen.print(String(r.a.length) + " " + String(r.n) + " " + String(r.b.length))
+  return 0
+}
+== a19_compound_reads_target_once
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function next(mut i: int): int {
+  i += 1
+  return i
+}
+
+function main(): int uses screen {
+  let xs = [10, 20, 30]
+  let i = 0
+  xs[next(i)] += 5
+  screen.print(show(xs) + String(i))
+  return 0
+}
+== a20_compound_value_changes_target
+function twice(mut n: int): int {
+  n = n * 2
+  return n
+}
+
+function main(): int uses screen {
+  let n = 5
+  n += twice(n)
+  screen.print(String(n))
+  return 0
+}
+== a21_compound_text_value_changes_target
+function add(mut s: string): string {
+  s = s + "b"
+  return "c"
+}
+
+function main(): int uses screen {
+  let s = "a"
+  s += add(s)
+  screen.print(s)
+  return 0
+}
+== a22_and_or_short
+function hit(mut n: int): bool {
+  n += 1
+  return true
+}
+
+function main(): int uses screen {
+  let n = 0
+  const a = false && hit(n)
+  const b = true || hit(n)
+  const c = true && hit(n)
+  const d = false || hit(n)
+  screen.print(String(a) + String(b) + String(c) + String(d) + String(n))
+  return 0
+}
+== a23_ternary_one_side
+function hit(mut n: int): int {
+  n += 1
+  return n
+}
+
+function main(): int uses screen {
+  let n = 0
+  const a = n == 0 ? hit(n) : hit(n) + hit(n)
+  screen.print(String(a) + " " + String(n))
+  return 0
+}
+== a24_push_value_grows_receiver
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs = [1]
+  xs.push(grow(xs))
+  screen.print(show(xs))
+  return 0
+}
+== a25_set_value_changes_map
+function put(mut m: Map<string, int>): int {
+  m.set("b", 1)
+  return 2
+}
+
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", put(m))
+  screen.print(m.keys().join(","))
+  return 0
+}
+== a26_store_into_field_of_grown_record_list
+type Row = { n: int }
+type T = { rows: Row[] }
+function add(mut t: T): Row {
+  t.rows.push({ n: 2 })
+  t.rows.push({ n: 3 })
+  t.rows.push({ n: 4 })
+  t.rows.push({ n: 5 })
+  return { n: 9 }
+}
+
+function main(): int uses screen {
+  let t: T = { rows: [{ n: 1 }] }
+  t.rows[0] = add(t)
+  screen.print(String(t.rows[0].n) + " " + String(t.rows.length))
+  return 0
+}
+== a27_store_index_value_pops
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function last(mut xs: int[]): int {
+  const v = xs.pop()
+  return v == null ? 0 : v
+}
+
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  xs[0] = last(xs)
+  screen.print(show(xs))
+  return 0
+}
+== a28_store_whole_then_index
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function swap(mut xs: int[]): int {
+  xs = [5, 6, 7]
+  return 0
+}
+
+function main(): int uses screen {
+  let xs = [1, 2]
+  xs[1] = swap(xs)
+  screen.print(show(xs))
+  return 0
+}
+== a29_call_arguments_left_to_right
+function hit(mut n: int): int {
+  n += 1
+  return n
+}
+function three(a: int, b: int, c: int): int {
+  return a * 100 + b * 10 + c
+}
+
+function main(): int uses screen {
+  let n = 0
+  screen.print(String(three(hit(n), hit(n), hit(n))))
+  return 0
+}
+== a30_index_then_value_order
+function grow(mut xs: int[]): int {
+  xs.push(7)
+  xs.push(8)
+  xs.push(9)
+  xs.push(10)
+  xs.push(11)
+  return xs.length
+}
+
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function hit(mut n: int): int {
+  n += 1
+  return n
+}
+
+function main(): int uses screen {
+  let xs = [0, 0, 0]
+  let n = 0
+  xs[hit(n)] = hit(n)
+  screen.print(show(xs))
+  return 0
+}
+== b01_null_equals
+function main(): int uses screen {
+  const a: string | null = null
+  const b: string | null = "x"
+  screen.print(String(a == null) + String(b == null) + String(a != null) + String(b != null))
+  return 0
+}
+== b02_map_get_absent
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  const v = m.get("b")
+  screen.print(v == null ? "none" : String(v))
+  return 0
+}
+== b03_pop_empty
+function main(): int uses screen {
+  let xs: int[] = []
+  const v = xs.pop()
+  screen.print(v == null ? "none" : String(v))
+  return 0
+}
+== b04_null_in_template
+function main(): int uses screen {
+  const a: string | null = null
+  screen.print(`a=${a}`)
+  return 0
+}
+== b13_plain_text_in_condition
+function main(): int uses screen {
+  const s = ""
+  const t = "a"
+  screen.print((s ? "1" : "0") + (t ? "1" : "0"))
+  return 0
+}
+== b14_field_absent_reads_null
+type P = { n: int, next: P | null }
+
+function main(): int uses screen {
+  const p: P = { n: 1 }
+  screen.print(p.next == null ? "none" : "some")
+  return 0
+}
+== b15_null_narrow_after_return
+function len(s: string | null): int {
+  if (s == null) {
+    return 0
+  }
+  return s.length
+}
+
+function main(): int uses screen {
+  screen.print(String(len(null)) + String(len("abc")))
+  return 0
+}
+== b16_null_equals_null_values
+function main(): int uses screen {
+  const a: int | null = null
+  const b: int | null = null
+  const c: int | null = 3
+  screen.print(String(a == b) + String(a == c) + String(c == 3))
+  return 0
+}
+== b17_map_get_then_field
+type P = { n: int }
+
+function main(): int uses screen {
+  let m: Map<string, P> = new Map()
+  m.set("a", { n: 4 })
+  const p = m.get("a")
+  if (p != null) {
+    screen.print(String(p.n))
+  }
+  return 0
+}
+== b18_return_nothing_gives_null
+function pick(n: int): string | null {
+  if (n == 1) {
+    return "one"
+  }
+  return null
+}
+
+function main(): int uses screen {
+  const v = pick(1)
+  const w = pick(2)
+  screen.print((v == null ? "none" : v) + (w == null ? "none" : w))
+  return 0
+}
+== b20_optional_list_empty_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someList(0)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b21_optional_list_full_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someList(2)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b22_optional_list_null_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someList(0 - 1)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b23_optional_text_empty_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someText(0)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b24_optional_text_full_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someText(2)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b25_optional_int_zero_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someInt(0)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b26_optional_int_five_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someInt(5)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b27_optional_int_null_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someInt(0 - 1)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b28_optional_bool_false_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someBool(0)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b29_optional_bool_true_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someBool(1)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b30_optional_map_empty_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someMap(0)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b31_optional_map_full_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someMap(1)
+  if (v) {
+    screen.print("true")
+  } else {
+    screen.print("false")
+  }
+  return 0
+}
+== b32_not_of_optional_list_empty
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someList(0)
+  screen.print(String(!v))
+  return 0
+}
+== b33_not_of_optional_int_zero
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const v = someInt(0)
+  const w = someInt(3)
+  screen.print(String(!v) + String(!w))
+  return 0
+}
+== b34_while_optional_list
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  let v = someList(2)
+  let n = 0
+  while (v) {
+    n += 1
+    v = n < 3 ? someList(0) : null
+  }
+  screen.print(String(n))
+  return 0
+}
+== b35_and_of_optional_values_in_condition
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const a = someList(0)
+  const b = someText(1)
+  if (a && b) {
+    screen.print("both")
+  } else {
+    screen.print("not both")
+  }
+  if (a || b) {
+    screen.print("one")
+  } else {
+    screen.print("none")
+  }
+  return 0
+}
+== b36_ternary_on_optional_list
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const a = someList(0)
+  screen.print(a ? "yes" : "no")
+  return 0
+}
+== b37_optional_record_in_condition
+type P = { n: int }
+function find(n: int): P | null {
+  if (n == 0) {
+    return null
+  }
+  return { n: 0 }
+}
+
+function main(): int uses screen {
+  const p = find(1)
+  const q = find(0)
+  screen.print((p ? "yes" : "no") + (q ? "yes" : "no"))
+  return 0
+}
+== b38_parse_int_unchecked_stops
+function main(args: string[]): int uses screen {
+  const n = parseInt(args[0])
+  screen.print(String(n + 1))
+  return 0
+}
+== b39_map_get_unchecked
+function main(args: string[]): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  const v = m.get(args[0])
+  screen.print(String(v == null))
+  return 0
+}
+== b40_equal_optional_text_and_text
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const a = someText(1)
+  const b = someText(0 - 1)
+  screen.print(String(a == "x") + String(b == "x") + String(a != "x") + String(b != "x") + String(b == null))
+  return 0
+}
+== b41_equal_optional_int_and_int
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const a = someInt(0)
+  const b = someInt(0 - 1)
+  screen.print(String(a == 0) + String(b == 0) + String(a != 0) + String(b != 0))
+  return 0
+}
+== b42_equal_optional_bool_and_bool
+function someList(n: int): int[] | null {
+  if (n < 0) {
+    return null
+  }
+  let xs: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    xs.push(i)
+  }
+  return xs
+}
+function someText(n: int): string | null {
+  if (n < 0) {
+    return null
+  }
+  let s = ""
+  for (let i = 0; i < n; i += 1) {
+    s = s + "x"
+  }
+  return s
+}
+function someInt(n: int): int | null {
+  if (n < 0) {
+    return null
+  }
+  return n
+}
+function someBool(n: int): bool | null {
+  if (n < 0) {
+    return null
+  }
+  return n > 0
+}
+function someMap(n: int): Map<string, int> | null {
+  if (n < 0) {
+    return null
+  }
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < n; i += 1) {
+    m.set(String(i), i)
+  }
+  return m
+}
+
+function main(): int uses screen {
+  const a = someBool(0)
+  const b = someBool(0 - 1)
+  screen.print(String(a == false) + String(b == false) + String(a == true) + String(b != false))
+  return 0
+}
+== c01_wrap_add
+function main(): int uses screen {
+  const big = 9223372036854775807
+  screen.print(String(big + 1))
+  return 0
+}
+== c02_wrap_mul
+function main(): int uses screen {
+  const big = 4611686018427387904
+  screen.print(String(big * 2) + " " + String(big * 4) + " " + String(3037000500 * 3037000500))
+  return 0
+}
+== c03_min_literal
+function main(): int uses screen {
+  const m = 0 - 9223372036854775807 - 1
+  screen.print(String(m) + " " + String(0 - m) + " " + String(m - 1))
+  return 0
+}
+== c04_div_truncates
+function main(): int uses screen {
+  screen.print(String(7 / 2) + " " + String((0 - 7) / 2) + " " + String(7 / (0 - 2)) + " " + String((0 - 7) / (0 - 2)))
+  return 0
+}
+== c05_mod_sign
+function main(): int uses screen {
+  screen.print(String(7 % 3) + " " + String((0 - 7) % 3) + " " + String(7 % (0 - 3)) + " " + String((0 - 7) % (0 - 3)))
+  return 0
+}
+== c06_min_div_minus_one
+function main(): int uses screen {
+  const m = 0 - 9223372036854775807 - 1
+  const d = 0 - 1
+  screen.print(String(m / d))
+  return 0
+}
+== c07_min_mod_minus_one
+function main(): int uses screen {
+  const m = 0 - 9223372036854775807 - 1
+  const d = 0 - 1
+  screen.print(String(m % d))
+  return 0
+}
+== c08_shift_left
+function main(): int uses screen {
+  screen.print(String(1 << 3) + " " + String(1 << 62) + " " + String(1 << 63) + " " + String(3 << 63))
+  return 0
+}
+== c09_shift_left_by_64
+function main(): int uses screen {
+  const n = 64
+  screen.print(String(1 << n) + " " + String(1 << (n + 1)) + " " + String(5 << (n * 2)))
+  return 0
+}
+== c10_shift_right_negative_value
+function main(): int uses screen {
+  const m = 0 - 16
+  screen.print(String(m >> 2) + " " + String(m >> 63) + " " + String(16 >> 2))
+  return 0
+}
+== c11_shift_right_by_64
+function main(): int uses screen {
+  const n = 64
+  const m = 0 - 16
+  screen.print(String(16 >> n) + " " + String(m >> n) + " " + String(16 >> (n + 2)))
+  return 0
+}
+== c12_shift_by_negative
+function main(): int uses screen {
+  const n = 0 - 1
+  screen.print(String(1 << n) + " " + String(8 >> n))
+  return 0
+}
+== c13_bit_ops
+function main(): int uses screen {
+  const m = 0 - 1
+  screen.print(String(12 & 10) + " " + String(12 | 10) + " " + String(12 ^ 10) + " " + String(m & 255) + " " + String(m ^ 255))
+  return 0
+}
+== c14_hex_literals
+function main(): int uses screen {
+  screen.print(String(0xff) + " " + String(0xffffffffffffffff) + " " + String(0x8000000000000000) + " " + String(0x7fffffffffffffff))
+  return 0
+}
+== c15_underscore_literal
+function main(): int uses screen {
+  screen.print(String(1_000_000) + " " + String(0xff_ff))
+  return 0
+}
+== c16_compare_signed
+function main(): int uses screen {
+  const m = 0 - 9223372036854775807 - 1
+  const big = 9223372036854775807
+  screen.print(String(m < big) + String(m < 0) + String(big > 0) + String(m <= m) + String(0 - 1 < 0) + String(0 - 2000 < 0 - 1999))
+  return 0
+}
+== c17_negative_small_edges
+function main(): int uses screen {
+  let out = ""
+  for (let i = 0 - 1030; i < 0 - 1020; i += 1) {
+    out = out + String(i) + (i < 0 - 1024 ? "<" : ">=") + " "
+  }
+  screen.print(out)
+  return 0
+}
+== c18_equal_large
+function main(): int uses screen {
+  const a = 9223372036854775807
+  const b = 9223372036854775806 + 1
+  const c = 0 - 5000
+  const d = 0 - 2500 - 2500
+  screen.print(String(a == b) + String(c == d) + String(a != b) + String(c != d))
+  return 0
+}
+== c19_division_by_zero_stops
+function main(args: string[]): int uses screen {
+  const z = args.length - 2
+  screen.print(String(5 / z))
+  return 0
+}
+== c20_modulo_by_zero_stops
+function main(args: string[]): int uses screen {
+  const z = args.length - 2
+  screen.print(String(5 % z))
+  return 0
+}
+== c21_parse_int_forms
+function main(): int uses screen {
+  let out = ""
+  for (const s of ["12", "-12", "+12", "0x1f", "0X1F", "-0x10", " 12", "12 ", "", "-", "1_000", "12a", "0x", "007", "00", "-0", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "99999999999999999999", "0xffffffffffffffff", "0x10000000000000000", "1e3", "１２"]) {
+    const v = parseInt(s)
+    out = out + (v == null ? "null" : String(v)) + "|"
+  }
+  screen.print(out)
+  return 0
+}
+== c22_string_of_int_forms
+function main(): int uses screen {
+  const m = 0 - 9223372036854775807 - 1
+  screen.print(String(0) + " " + String(0 - 0) + " " + String(m) + " " + String(1000000000000))
+  return 0
+}
+== c23_unary_minus
+function main(): int uses screen {
+  const a = 5
+  screen.print(String(-a) + " " + String(- -a) + " " + String(-a * -a) + " " + String(3 - -a))
+  return 0
+}
+== c24_precedence
+function main(): int uses screen {
+  screen.print(String(1 + 2 * 3) + " " + String(1 << 2 + 1) + " " + String(1 | 2 ^ 3 & 4) + " " + String(10 - 4 - 3) + " " + String(100 / 10 / 5) + " " + String(2 * 3 % 4))
+  return 0
+}
+== c25_compare_chain_bool
+function main(): int uses screen {
+  screen.print(String(1 < 2 == true) + String(2 > 1 != false) + String(!(1 == 2)))
+  return 0
+}
+== c26_int_as_map_key_large
+function main(): int uses screen {
+  let m: Map<int, string> = new Map()
+  m.set(0 - 2000, "a")
+  m.set(9223372036854775807, "b")
+  m.set(0, "c")
+  const a = m.get(0 - 1000 - 1000)
+  const b = m.get(9223372036854775806 + 1)
+  screen.print((a == null ? "none" : a) + (b == null ? "none" : b) + String(m.has(0)) + String(m.has(1)))
+  return 0
+}
+== c27_step_minus_and_times
+function main(): int uses screen {
+  let n = 10
+  n -= 3
+  n *= 4
+  n++
+  screen.print(String(n))
+  return 0
+}
+== d01_length_bytes
+function main(): int uses screen {
+  screen.print(String("abc".length) + " " + String("é".length) + " " + String("日本".length) + " " + String("".length))
+  return 0
+}
+== d02_index_one_byte
+function main(): int uses screen {
+  const s = "aé"
+  screen.print(String(s[0] == "a") + " " + String(s[1].length) + " " + String(s[1].charCodeAt(0)))
+  return 0
+}
+== d03_char_code_at
+function main(): int uses screen {
+  const s = "Aé"
+  screen.print(String(s.charCodeAt(0)) + " " + String(s.charCodeAt(1)) + " " + String(s.charCodeAt(2)))
+  return 0
+}
+== d04_char_code_at_outside_stops
+function main(args: string[]): int uses screen {
+  const s = "abc"
+  screen.print(String(s.charCodeAt(args.length + 1)))
+  return 0
+}
+== d05_index_outside_stops
+function main(args: string[]): int uses screen {
+  const s = "abc"
+  screen.print(s[args.length + 1])
+  return 0
+}
+== d06_slice_forms
+function main(): int uses screen {
+  const s = "abcdef"
+  screen.print(s.slice(1, 3) + "|" + s.slice(0, 0) + "|" + s.slice(4, 100) + "|" + s.slice(3, 1) + "|" + s.slice(0 - 2, 6) + "|" + s.slice(0 - 100, 2) + "|" + s.slice(2, 0 - 1) + "|" + s.slice(100, 200) + "|")
+  return 0
+}
+== d07_starts_ends
+function main(): int uses screen {
+  const s = "abcdef"
+  screen.print(String(s.startsWith("abc")) + String(s.startsWith("")) + String(s.startsWith("abcdefg")) + String(s.endsWith("def")) + String(s.endsWith("")) + String(s.endsWith("xabcdef")) + String("".startsWith("")))
+  return 0
+}
+== d08_index_of_text
+function main(): int uses screen {
+  const s = "abcabc"
+  screen.print(String(s.indexOf("c")) + " " + String(s.indexOf("ca")) + " " + String(s.indexOf("x")) + " " + String(s.indexOf("")) + " " + String("".indexOf("")) + " " + String("".indexOf("a")) + " " + String(s.indexOf("abcabcabc")))
+  return 0
+}
+== d09_split_forms
+function main(): int uses screen {
+  let out = ""
+  for (const p of "a,b,,c".split(",")) {
+    out = out + "[" + p + "]"
+  }
+  out = out + " "
+  for (const p of "abc".split("")) {
+    out = out + "[" + p + "]"
+  }
+  out = out + " "
+  for (const p of "".split(",")) {
+    out = out + "[" + p + "]"
+  }
+  out = out + " "
+  for (const p of "a--b-".split("--")) {
+    out = out + "[" + p + "]"
+  }
+  out = out + " " + String("".split("").length) + " " + String(",".split(",").length) + " " + String("aaa".split("aa").length)
+  screen.print(out)
+  return 0
+}
+== d10_split_empty_separator_wide_text
+function main(): int uses screen {
+  const parts = "é日".split("")
+  screen.print(String(parts.length) + " " + String(parts[0].length))
+  return 0
+}
+== d11_join_forms
+function main(): int uses screen {
+  const empty: string[] = []
+  screen.print(["a", "b", "c"].join("-") + "|" + ["a"].join("-") + "|" + empty.join("-") + "|" + ["a", "", "b"].join("") + "|" + ["", ""].join(","))
+  return 0
+}
+== d12_compare_text_bytes
+function main(): int uses screen {
+  screen.print(String("a" < "b") + String("B" < "a") + String("ab" < "abc") + String("" < "a") + String("é" > "z") + String("abc" == "abc") + String("abc" != "abd") + String("a" <= "a") + String("b" >= "c"))
+  return 0
+}
+== d13_escapes
+function main(): int uses screen {
+  const s = "a\n\t\r\0\\\"\'\x41\x7f\xff"
+  let out = ""
+  for (let i = 0; i < s.length; i += 1) {
+    out = out + String(s.charCodeAt(i)) + " "
+  }
+  screen.print(out)
+  return 0
+}
+== d14_escape_backtick_dollar
+function main(): int uses screen {
+  const s = `a\`b\$c`
+  const t = "x${1}y"
+  screen.print(s + " " + t + " " + String(t.length))
+  return 0
+}
+== d15_single_quotes
+function main(): int uses screen {
+  const s = 'a"b'
+  screen.print(s + String(s.length))
+  return 0
+}
+== d16_template_values
+function main(): int uses screen {
+  const n = 5
+  const b = true
+  const s = "x"
+  const m = 0 - 3
+  screen.print(`${n} ${b} ${s} ${m} ${n + 1} ${n > 2 ? "big" : "small"}`)
+  return 0
+}
+== d17_template_nested
+function main(): int uses screen {
+  const xs = ["a", "b"]
+  screen.print(`<${xs.join(`${"-"}`)}> ${`in ${xs.length}`}`)
+  return 0
+}
+== d18_template_only_expr
+function main(): int uses screen {
+  const n = 12
+  screen.print(`${n}`.length == 2 ? "two" : "other")
+  return 0
+}
+== d19_template_brace_text
+function main(): int uses screen {
+  const n = 1
+  screen.print(`{${n}} $ {} $n }`)
+  return 0
+}
+== d20_from_char_code
+function main(): int uses screen {
+  const a = String.fromCharCode(65)
+  const b = String.fromCharCode(233)
+  const c = String.fromCharCode(256 + 66)
+  const d = String.fromCharCode(0)
+  screen.print(a + " " + String(b.length) + " " + String(b.charCodeAt(0)) + " " + String(c.length) + " " + String(c.charCodeAt(0)) + " " + String(d.length))
+  return 0
+}
+== d21_text_grows_in_loop_kept_copy
+function main(): int uses screen {
+  let s = ""
+  let kept: string[] = []
+  for (let i = 0; i < 100; i += 1) {
+    s += "x"
+    if (i % 25 == 0) {
+      kept.push(s)
+    }
+  }
+  screen.print(String(s.length) + " " + String(kept[0].length) + " " + String(kept[1].length) + " " + String(kept[3].length))
+  return 0
+}
+== d22_two_texts_from_one
+function main(): int uses screen {
+  let base = ""
+  for (let i = 0; i < 70; i += 1) {
+    base = base + "b"
+  }
+  const one = base + "1"
+  const two = base + "2"
+  const three = one + "3"
+  screen.print(one.slice(69, 71) + " " + two.slice(69, 71) + " " + three.slice(69, 72) + " " + String(base.length))
+  return 0
+}
+== d23_text_plus_number
+function main(): int uses screen {
+  const n = 5
+  screen.print("n=" + n)
+  return 0
+}
+== d24_number_plus_text
+function main(): int uses screen {
+  const n = 5
+  screen.print(n + "=n")
+  return 0
+}
+== d25_empty_text_plus_number
+function main(): int uses screen {
+  const n = 5
+  const s = "" + n
+  screen.print(s + "!")
+  return 0
+}
+== d26_text_plus_bool
+function main(): int uses screen {
+  const b = true
+  screen.print("b=" + b)
+  return 0
+}
+== d27_string_of_bool
+function main(): int uses screen {
+  screen.print(String(true) + String(false) + String(1 == 1))
+  return 0
+}
+== d28_text_equality_built
+function main(): int uses screen {
+  const a = "ab" + "cd"
+  const b = "abcd"
+  let c = ""
+  for (const p of ["a", "b", "c", "d"]) {
+    c = c + p
+  }
+  screen.print(String(a == b) + String(b == c) + String(a.slice(0, 2) == "ab"))
+  return 0
+}
+== d29_long_text_compare
+function main(): int uses screen {
+  let a = ""
+  let b = ""
+  for (let i = 0; i < 20; i += 1) {
+    a = a + "0123456789"
+    b = b + "0123456789"
+  }
+  const c = b + "x"
+  screen.print(String(a == b) + String(a < c) + String(c > a) + String(a.slice(0, 199) + "8" < a))
+  return 0
+}
+== d30_text_with_zero_byte
+function main(): int uses screen {
+  const s = "a\0b"
+  screen.print(String(s.length) + " " + String(s == "a\0b") + " " + String(s.indexOf("b")) + " " + String("a\0b" < "a\0c"))
+  return 0
+}
+== e01_for_of_item_field_change
+type P = { n: int }
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }, { n: 2 }]
+  let sum = 0
+  for (const p of ps) {
+    p.n = p.n + 10
+    sum += p.n
+  }
+  screen.print(String(ps[0].n) + " " + String(ps[1].n) + " " + String(sum))
+  return 0
+}
+== e02_for_of_item_list_push
+function main(): int uses screen {
+  let rows: int[][] = [[1], [2]]
+  let sum = 0
+  for (const row of rows) {
+    row.push(9)
+    sum += row.length
+  }
+  screen.print(String(rows[0].length) + " " + String(rows[1].length) + " " + String(sum))
+  return 0
+}
+== e03_for_of_item_handed_to_changer
+type P = { n: int }
+function bump(p: P) {
+  p.n = p.n + 10
+}
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }, { n: 2 }]
+  let sum = 0
+  for (const p of ps) {
+    bump(p)
+    sum += p.n
+  }
+  screen.print(String(ps[0].n) + " " + String(ps[1].n) + " " + String(sum))
+  return 0
+}
+== e04_for_of_list_grows_in_loop
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let seen = 0
+  for (const x of xs) {
+    seen += 1
+    if (x < 3) {
+      xs.push(x + 10)
+    }
+  }
+  screen.print(String(seen) + " " + String(xs.length))
+  return 0
+}
+== e05_for_of_list_shrinks_in_loop
+function main(): int uses screen {
+  let xs = [1, 2, 3, 4]
+  let seen = 0
+  for (const x of xs) {
+    seen += x
+    xs.pop()
+  }
+  screen.print(String(seen) + " " + String(xs.length))
+  return 0
+}
+== e06_for_of_list_replaced_in_loop
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let seen = 0
+  for (const x of xs) {
+    seen += x
+    xs = [9]
+  }
+  screen.print(String(seen) + " " + String(xs.length))
+  return 0
+}
+== e07_for_of_item_changed_in_list_during_loop
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let seen = 0
+  for (const x of xs) {
+    seen += x
+    xs[2] = 100
+  }
+  screen.print(String(seen))
+  return 0
+}
+== e08_for_index_list_grows
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let seen = 0
+  for (let i = 0; i < xs.length; i += 1) {
+    seen += 1
+    if (xs[i] < 3) {
+      xs.push(xs[i] + 10)
+    }
+  }
+  screen.print(String(seen) + " " + String(xs.length))
+  return 0
+}
+== e09_copy_then_change
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let ys = xs
+  ys.push(4)
+  xs[0] = 9
+  screen.print(show(xs) + "| " + show(ys))
+  return 0
+}
+== e10_copy_nested_then_change_inner
+function main(): int uses screen {
+  let rows: int[][] = [[1], [2]]
+  let other = rows
+  other[0].push(5)
+  rows[1].push(6)
+  screen.print(String(rows[0].length) + String(rows[1].length) + String(other[0].length) + String(other[1].length))
+  return 0
+}
+== e11_push_itself
+function main(): int uses screen {
+  let rows: int[][] = [[1]]
+  rows.push(rows[0])
+  rows[0].push(2)
+  screen.print(String(rows[0].length) + String(rows[1].length))
+  return 0
+}
+== e12_item_bound_then_changed
+type P = { n: int }
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }]
+  let p = ps[0]
+  p.n = 5
+  screen.print(String(ps[0].n) + String(p.n))
+  ps[0].n = 7
+  screen.print(String(ps[0].n) + String(p.n))
+  return 0
+}
+== e13_item_handed_to_changer_after_copy
+type P = { n: int }
+function bump(p: P) {
+  p.n = p.n + 10
+}
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }]
+  let qs = ps
+  bump(ps[0])
+  screen.print(String(ps[0].n) + " " + String(qs[0].n))
+  return 0
+}
+== e14_field_handed_to_changer_after_copy
+type P = { n: int }
+type T = { sub: P }
+function bump(p: P) {
+  p.n = p.n + 10
+}
+
+function main(): int uses screen {
+  let t: T = { sub: { n: 1 } }
+  let u = t
+  bump(t.sub)
+  screen.print(String(t.sub.n) + " " + String(u.sub.n))
+  return 0
+}
+== e15_mut_list_item_after_copy
+function add(mut rows: int[][]) {
+  rows[0].push(2)
+}
+
+function main(): int uses screen {
+  let rows: int[][] = [[1]]
+  let other = rows
+  const first = rows[0]
+  add(rows)
+  screen.print(String(rows[0].length) + String(other[0].length) + String(first.length))
+  return 0
+}
+== e16_slice_forms
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  const xs = [1, 2, 3, 4, 5]
+  screen.print(show(xs.slice(1, 3)) + "|" + show(xs.slice(0, 0)) + "|" + show(xs.slice(3, 100)) + "|" + show(xs.slice(3, 1)) + "|" + show(xs.slice(0 - 2, 5)) + "|" + show(xs.slice(1, 0 - 1)) + "|" + show(xs.slice(0 - 100, 1)))
+  return 0
+}
+== e17_slice_is_a_copy
+type P = { n: int }
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }, { n: 2 }]
+  let part = ps.slice(0, 1)
+  part[0].n = 9
+  ps[1].n = 8
+  screen.print(String(ps[0].n) + String(part[0].n) + String(ps[1].n))
+  return 0
+}
+== e18_pop_gives_last
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  const a = xs.pop()
+  const b = xs.pop()
+  screen.print((a == null ? "none" : String(a)) + (b == null ? "none" : String(b)) + String(xs.length))
+  return 0
+}
+== e19_pop_of_copy
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let ys = xs
+  ys.pop()
+  screen.print(String(xs.length) + String(ys.length))
+  return 0
+}
+== e20_index_of_items
+function main(): int uses screen {
+  const xs = [5, 6, 7, 6]
+  const ss = ["a", "bc", ""]
+  const bs = [true, false]
+  screen.print(String(xs.indexOf(6)) + String(xs.indexOf(9)) + String(ss.indexOf("bc")) + String(ss.indexOf("")) + String(ss.indexOf("b")) + String(bs.indexOf(false)))
+  return 0
+}
+== e21_index_of_large_numbers
+function main(): int uses screen {
+  const xs = [0 - 5000, 9223372036854775807, 0]
+  screen.print(String(xs.indexOf(0 - 2500 - 2500)) + String(xs.indexOf(9223372036854775806 + 1)) + String(xs.indexOf(0)))
+  return 0
+}
+== e22_list_equal_same_items
+function main(): int uses screen {
+  const a = [1, 2, 3]
+  const b = [1, 2, 3]
+  screen.print(String(a == b) + String(a != b))
+  return 0
+}
+== e23_list_equal_same_length_other_items
+function main(): int uses screen {
+  const a = [1, 2, 3]
+  const b = [1, 2, 4]
+  screen.print(String(a == b) + String(a != b))
+  return 0
+}
+== e24_list_equal_other_length
+function main(): int uses screen {
+  const a = [1, 2, 3]
+  const b = [1, 2]
+  screen.print(String(a == b) + String(a != b))
+  return 0
+}
+== e25_list_of_text_equal
+function main(): int uses screen {
+  const a = ["a", "b"]
+  const b = ["a", "c"]
+  const c = ["a", "b"]
+  screen.print(String(a == b) + String(a == c))
+  return 0
+}
+== e26_empty_lists_equal
+function main(): int uses screen {
+  const a: int[] = []
+  const b: int[] = []
+  screen.print(String(a == b))
+  return 0
+}
+== e27_index_outside_stops
+function main(args: string[]): int uses screen {
+  const xs = [1, 2, 3]
+  screen.print(String(xs[args.length + 1]))
+  return 0
+}
+== e28_index_negative_stops
+function main(args: string[]): int uses screen {
+  const xs = [1, 2, 3]
+  screen.print(String(xs[args.length - 3]))
+  return 0
+}
+== e29_store_outside_stops
+function main(args: string[]): int uses screen {
+  let xs = [1, 2, 3]
+  xs[args.length + 1] = 5
+  screen.print(String(xs.length))
+  return 0
+}
+== e30_store_at_length_stops
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  xs[xs.length] = 5
+  screen.print(String(xs.length))
+  return 0
+}
+== e31_length_after_push_many
+function main(): int uses screen {
+  let xs: int[] = []
+  for (let i = 0; i < 1000; i += 1) {
+    xs.push(i * i)
+  }
+  screen.print(String(xs.length) + " " + String(xs[999]) + " " + String(xs[0]))
+  return 0
+}
+== e32_nested_store
+function main(): int uses screen {
+  let grid: int[][] = [[0, 0], [0, 0]]
+  grid[1][0] = 5
+  grid[0][1] += 2
+  screen.print(String(grid[0][0]) + String(grid[0][1]) + String(grid[1][0]) + String(grid[1][1]))
+  return 0
+}
+== e33_list_of_lists_copy_row
+function main(): int uses screen {
+  let grid: int[][] = [[1, 2], [3, 4]]
+  grid[0] = grid[1]
+  grid[0][0] = 9
+  screen.print(String(grid[0][0]) + String(grid[1][0]))
+  return 0
+}
+== e34_list_in_record_copy
+type T = { xs: int[] }
+
+function main(): int uses screen {
+  let a: T = { xs: [1] }
+  let b = a
+  b.xs.push(2)
+  a.xs.push(3)
+  a.xs.push(4)
+  screen.print(String(a.xs.length) + String(b.xs.length))
+  return 0
+}
+== e35_returned_list_is_own
+type T = { xs: int[] }
+function items(t: T): int[] {
+  return t.xs
+}
+
+function main(): int uses screen {
+  let t: T = { xs: [1] }
+  let got = items(t)
+  got.push(2)
+  screen.print(String(t.xs.length) + String(got.length))
+  return 0
+}
+== e36_push_returns_nothing_chain
+function show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) {
+    out = out + String(x) + " "
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let xs: int[] = []
+  xs.push(1)
+  xs.push(2)
+  xs.push(xs.length)
+  xs.push(xs[0] + xs[1] + xs[2])
+  screen.print(show(xs))
+  return 0
+}
+== e37_join_numbers
+function main(): int uses screen {
+  const xs = [1, 2, 3]
+  screen.print(xs.join(","))
+  return 0
+}
+== e38_join_bools
+function main(): int uses screen {
+  const xs = [true, false]
+  screen.print(xs.join(","))
+  return 0
+}
+== e39_list_literal_trailing_comma
+function main(): int uses screen {
+  const xs = [
+    1,
+    2,
+  ]
+  screen.print(String(xs.length))
+  return 0
+}
+== e40_store_item_from_same_list
+type P = { n: int }
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }, { n: 2 }]
+  ps[0] = ps[1]
+  ps[0].n = 9
+  screen.print(String(ps[0].n) + String(ps[1].n))
+  return 0
+}
+== e41_for_of_text
+function main(): int uses screen {
+  let out = ""
+  for (const c of "aé") {
+    out = out + String(c.length) + " "
+  }
+  screen.print(out)
+  return 0
+}
+== e42_for_of_call_result
+function make(mut n: int): int[] {
+  n += 1
+  return [1, 2, 3]
+}
+
+function main(): int uses screen {
+  let n = 0
+  let out = ""
+  for (const x of make(n)) {
+    out = out + String(x)
+  }
+  screen.print(out + " " + String(n))
+  return 0
+}
+== e43_for_of_nested_same_list
+function main(): int uses screen {
+  const xs = [1, 2]
+  let out = ""
+  for (const a of xs) {
+    for (const b of xs) {
+      out = out + String(a * 10 + b) + " "
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== e44_for_of_break_continue
+function main(): int uses screen {
+  let out = ""
+  for (const x of [1, 2, 3, 4, 5]) {
+    if (x == 2) {
+      continue
+    }
+    if (x == 5) {
+      break
+    }
+    out = out + String(x)
+  }
+  screen.print(out)
+  return 0
+}
+== e45_for_of_item_of_field_list_change
+type P = { n: int }
+type T = { ps: P[] }
+
+function main(): int uses screen {
+  let t: T = { ps: [{ n: 1 }] }
+  let sum = 0
+  for (const p of t.ps) {
+    p.n = 50
+    sum += p.n
+  }
+  screen.print(String(t.ps[0].n) + " " + String(sum))
+  return 0
+}
+== e46_for_of_item_change_after_list_copy
+type P = { n: int }
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }]
+  let qs = ps
+  let sum = 0
+  for (const p of ps) {
+    p.n = 50
+    sum += p.n
+  }
+  screen.print(String(ps[0].n) + " " + String(qs[0].n) + " " + String(sum))
+  return 0
+}
+== e47_for_of_map_keys_item
+type P = { n: int }
+
+function main(): int uses screen {
+  let m: Map<string, P> = new Map()
+  m.set("a", { n: 1 })
+  let sum = 0
+  for (const k of m.keys()) {
+    const p = m.get(k)
+    if (p == null) {
+      continue
+    }
+    p.n = 9
+    sum += p.n
+  }
+  const q = m.get("a")
+  screen.print((q == null ? "none" : String(q.n)) + " " + String(sum))
+  return 0
+}
+== f01_set_get_has_size
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  m.set("b", 2)
+  m.set("a", 3)
+  const a = m.get("a")
+  screen.print((a == null ? "none" : String(a)) + String(m.has("b")) + String(m.has("c")) + String(m.size))
+  return 0
+}
+== f02_keys_in_order
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  for (const k of ["b", "a", "10", "9", "c", "007", "-1", "4294967295"]) {
+    m.set(k, 1)
+  }
+  screen.print(m.keys().join(","))
+  return 0
+}
+== f03_delete_then_keys
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  for (const k of ["a", "b", "c", "d"]) {
+    m.set(k, 1)
+  }
+  m.delete("b")
+  m.set("b", 2)
+  m.delete("x")
+  screen.print(m.keys().join(",") + " " + String(m.size))
+  return 0
+}
+== f04_delete_gives_bool
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  const had = m.delete("a")
+  const again = m.delete("a")
+  screen.print(String(had) + String(again))
+  return 0
+}
+== f05_delete_in_condition
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  if (m.delete("a")) {
+    screen.print("was there")
+  } else {
+    screen.print("was not there")
+  }
+  return 0
+}
+== f06_map_copy_then_change
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  let n = m
+  n.set("b", 2)
+  m.set("c", 3)
+  m.set("d", 4)
+  screen.print(m.keys().join(",") + " " + n.keys().join(","))
+  return 0
+}
+== f07_map_value_record_change
+type P = { n: int }
+
+function main(): int uses screen {
+  let m: Map<string, P> = new Map()
+  m.set("a", { n: 1 })
+  const p = m.get("a")
+  if (p != null) {
+    p.n = 5
+    const q = m.get("a")
+    if (q != null) {
+      screen.print(String(q.n) + String(p.n))
+    }
+  }
+  return 0
+}
+== f08_map_index_read
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  screen.print(String(m["a"]))
+  return 0
+}
+== f09_map_index_missing_stops
+function main(args: string[]): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  screen.print(String(m[args[0]]))
+  return 0
+}
+== f10_map_index_store_new_key
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m["a"] = 1
+  m["a"] += 4
+  m["b"] = 2
+  screen.print(m.keys().join(",") + String(m["a"]))
+  return 0
+}
+== f11_map_index_compound_missing_key
+function main(args: string[]): int uses screen {
+  let m: Map<string, int> = new Map()
+  m[args[0]] += 4
+  screen.print(String(m.size))
+  return 0
+}
+== f12_map_index_field_store
+type P = { n: int }
+
+function main(): int uses screen {
+  let m: Map<string, P> = new Map()
+  m.set("a", { n: 1 })
+  m["a"].n = 6
+  screen.print(String(m["a"].n))
+  return 0
+}
+== f13_map_int_keys
+function main(): int uses screen {
+  let m: Map<int, string> = new Map()
+  m.set(3, "c")
+  m.set(1, "a")
+  m.set(0 - 1, "z")
+  let out = ""
+  for (const k of m.keys()) {
+    out = out + String(k) + ","
+  }
+  const v = m.get(1)
+  screen.print(out + (v == null ? "none" : v))
+  return 0
+}
+== f14_map_many_keys
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  for (let i = 0; i < 500; i += 1) {
+    m.set("k" + String(i), i)
+  }
+  for (let i = 0; i < 500; i += 2) {
+    m.delete("k" + String(i))
+  }
+  const a = m.get("k499")
+  const b = m.get("k498")
+  screen.print(String(m.size) + " " + (a == null ? "none" : String(a)) + " " + (b == null ? "none" : String(b)) + " " + m.keys()[0])
+  return 0
+}
+== f15_map_equal
+function main(): int uses screen {
+  let a: Map<string, int> = new Map()
+  let b: Map<string, int> = new Map()
+  a.set("x", 1)
+  b.set("x", 2)
+  screen.print(String(a == b))
+  return 0
+}
+== f16_map_equal_same
+function main(): int uses screen {
+  let a: Map<string, int> = new Map()
+  let b: Map<string, int> = new Map()
+  a.set("x", 1)
+  a.set("y", 2)
+  b.set("y", 2)
+  b.set("x", 1)
+  screen.print(String(a == b))
+  return 0
+}
+== f17_map_of_lists_push
+function main(): int uses screen {
+  let m: Map<string, int[]> = new Map()
+  m.set("a", [1])
+  const xs = m.get("a")
+  if (xs != null) {
+    xs.push(2)
+  }
+  const ys = m.get("a")
+  screen.print(ys == null ? "none" : String(ys.length))
+  return 0
+}
+== f18_map_index_list_push
+function main(): int uses screen {
+  let m: Map<string, int[]> = new Map()
+  m.set("a", [1])
+  m["a"].push(2)
+  screen.print(String(m["a"].length))
+  return 0
+}
+== f19_map_keys_is_a_copy
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  let ks = m.keys()
+  ks.push("z")
+  m.set("b", 2)
+  screen.print(String(ks.length) + String(m.size))
+  return 0
+}
+== f20_map_set_same_key_keeps_place
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  m.set("b", 2)
+  m.set("a", 3)
+  screen.print(m.keys().join(","))
+  return 0
+}
+== f21_map_empty_text_key
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("", 1)
+  screen.print(String(m.has("")) + String(m.size) + String(m.keys()[0].length))
+  return 0
+}
+== f22_for_of_keys_while_changed
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  m.set("b", 2)
+  let n = 0
+  for (const k of m.keys()) {
+    n += 1
+    m.set(k + k, 0)
+    m.delete("b")
+  }
+  screen.print(String(n) + " " + m.keys().join(","))
+  return 0
+}
+== f23_map_in_record_copy
+type T = { m: Map<string, int> }
+
+function main(): int uses screen {
+  let a: T = { m: new Map() }
+  a.m.set("x", 1)
+  let b = a
+  b.m.set("y", 2)
+  screen.print(String(a.m.size) + String(b.m.size))
+  return 0
+}
+== f24_map_value_null_or_absent
+function main(): int uses screen {
+  let m: Map<string, string | null> = new Map()
+  m.set("a", null)
+  screen.print(String(m.has("a")) + String(m.get("a") == null) + String(m.has("b")) + String(m.size))
+  return 0
+}
+== g01_record_copy_then_change
+type P = { n: int, name: string }
+
+function main(): int uses screen {
+  let a: P = { n: 1, name: "a" }
+  let b = a
+  b.n = 2
+  a.name = "c"
+  screen.print(String(a.n) + a.name + String(b.n) + b.name)
+  return 0
+}
+== g02_record_nested_copy_then_change
+type P = { n: int }
+type T = { p: P, xs: int[] }
+
+function main(): int uses screen {
+  let a: T = { p: { n: 1 }, xs: [1] }
+  let b = a
+  b.p.n = 2
+  b.xs.push(2)
+  let c = b
+  c.p.n = 3
+  screen.print(String(a.p.n) + String(b.p.n) + String(c.p.n) + String(a.xs.length) + String(b.xs.length) + String(c.xs.length))
+  return 0
+}
+== g03_record_equal_same
+type P = { n: int, name: string }
+
+function main(): int uses screen {
+  const a: P = { n: 1, name: "a" }
+  const b: P = { n: 1, name: "a" }
+  screen.print(String(a == b) + String(a != b))
+  return 0
+}
+== g04_record_equal_other_field
+type P = { n: int, name: string }
+
+function main(): int uses screen {
+  const a: P = { n: 1, name: "a" }
+  const b: P = { n: 2, name: "a" }
+  screen.print(String(a == b) + String(a != b))
+  return 0
+}
+== g05_record_equal_field_order
+type P = { n: int, name: string }
+
+function main(): int uses screen {
+  const a: P = { n: 1, name: "a" }
+  const b: P = { name: "a", n: 1 }
+  screen.print(String(a == b))
+  return 0
+}
+== g06_record_equal_field_left_out
+type P = { n: int, next: P | null }
+
+function main(): int uses screen {
+  const a: P = { n: 1 }
+  const b: P = { n: 1, next: null }
+  screen.print(String(a == b))
+  return 0
+}
+== g07_record_field_left_out_then_set
+type P = { n: int, next: P | null }
+
+function main(): int uses screen {
+  let a: P = { n: 1 }
+  let b = a
+  a.next = { n: 2 }
+  const got = a.next
+  screen.print(String(b.next == null) + (got == null ? "none" : String(got.n)))
+  return 0
+}
+== g08_store_field_value_adds_fields
+type P = { a: int, b: int | null, c: int | null, d: int | null, e: int | null, f: int | null, g: int | null, h: int | null, i: int | null }
+function fill(mut p: P): int {
+  p.b = 2
+  p.c = 3
+  p.d = 4
+  p.e = 5
+  p.f = 6
+  p.g = 7
+  p.h = 8
+  p.i = 9
+  return 100
+}
+
+function main(): int uses screen {
+  let p: P = { a: 1 }
+  p.a = fill(p)
+  screen.print(String(p.a) + " " + String(p.b == null) + String(p.c == null))
+  return 0
+}
+== g09_union_switch_kind
+const CHECKED_RECURSION = true
+type Expr =
+  | { kind: "num", value: int }
+  | { kind: "neg", inner: Expr }
+  | { kind: "add", left: Expr, right: Expr }
+function value(e: Expr): int {
+  switch (e.kind) {
+    case "num":
+      return e.value
+    case "neg":
+      return 0 - value(e.inner)
+    case "add":
+      return value(e.left) + value(e.right)
+  }
+  return 0
+}
+
+function main(): int uses screen {
+  const es: Expr[] = [{ kind: "num", value: 4 }, { kind: "neg", inner: { kind: "num", value: 3 } }, { kind: "add", left: { kind: "num", value: 1 }, right: { kind: "num", value: 2 } }]
+  let out = ""
+  for (const e of es) {
+    out = out + String(value(e)) + " "
+  }
+  screen.print(out)
+  return 0
+}
+== g10_record_returned_is_own
+type P = { n: int }
+type T = { p: P }
+function inner(t: T): P {
+  return t.p
+}
+
+function main(): int uses screen {
+  let t: T = { p: { n: 1 } }
+  let got = inner(t)
+  got.n = 5
+  screen.print(String(t.p.n) + String(got.n))
+  return 0
+}
+== g11_record_field_change_infers_mut
+type P = { n: int }
+function bump(p: P) {
+  p.n = p.n + 10
+}
+
+function main(): int uses screen {
+  let p: P = { n: 1 }
+  bump(p)
+  bump(p)
+  screen.print(String(p.n))
+  return 0
+}
+== g12_record_field_change_through_two_calls
+type P = { n: int }
+function bump(p: P) {
+  p.n = p.n + 10
+}
+function outer(p: P) {
+  bump(p)
+}
+
+function main(): int uses screen {
+  let p: P = { n: 1 }
+  outer(p)
+  screen.print(String(p.n))
+  return 0
+}
+== g13_parameter_replaced_whole_is_own
+function own(n: int, s: string, xs: int[]): int {
+  n = n + 5
+  s = s + "b"
+  xs = [1, 2, 3]
+  return n + s.length + xs.length
+}
+
+function main(): int uses screen {
+  let n = 1
+  let s = "a"
+  let xs = [1]
+  screen.print(String(own(n, s, xs)) + String(n) + s + String(xs.length))
+  return 0
+}
+== g14_same_value_to_mut_and_plain
+function both(mut a: int[], b: int[]): int {
+  a.push(2)
+  a.push(3)
+  return a.length * 10 + b.length
+}
+
+function main(): int uses screen {
+  let xs = [1]
+  screen.print(String(both(xs, xs)))
+  return 0
+}
+== g15_record_literal_order_of_fields
+type P = { a: int, b: int }
+function hit(mut n: int): int {
+  n += 1
+  return n
+}
+
+function main(): int uses screen {
+  let n = 0
+  const p: P = { b: hit(n), a: hit(n) }
+  screen.print(String(p.a) + String(p.b))
+  return 0
+}
+== g16_record_in_list_field_store
+type P = { n: int, tags: string[] }
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1, tags: ["x"] }]
+  ps[0].tags.push("y")
+  ps[0].n += 1
+  const q = ps[0]
+  ps[0].tags.push("z")
+  screen.print(String(ps[0].n) + String(ps[0].tags.length) + String(q.tags.length))
+  return 0
+}
+== g17_field_named_length_and_size
+type R = { length: int, size: int }
+
+function main(): int uses screen {
+  const r: R = { length: 5, size: 7 }
+  screen.print(String(r.length) + String(r.size))
+  return 0
+}
+== g18_field_named_length_store
+type R = { length: int, size: int }
+
+function main(): int uses screen {
+  let r: R = { length: 5, size: 7 }
+  r.length = 6
+  r.size += 1
+  screen.print(String(r.length) + String(r.size))
+  return 0
+}
+== g19_list_length_store_cuts
+function main(): int uses screen {
+  let xs = [1, 2, 3, 4]
+  xs.length = 2
+  screen.print(String(xs.length))
+  return 0
+}
+== g20_label_compare
+type Token = { kind: "num" | "id", text: string }
+
+function main(): int uses screen {
+  const t: Token = { kind: "num", text: "5" }
+  screen.print(String(t.kind == "num") + String("num" == t.kind) + String(t.kind != "id"))
+  return 0
+}
+== g21_bool_values
+function main(): int uses screen {
+  const a = 1 < 2
+  const b = !a
+  const c = a == true
+  const d = b == false
+  const e = a != b
+  screen.print(String(a) + String(b) + String(c) + String(d) + String(e) + String(a && b) + String(a || b))
+  return 0
+}
+== g22_bool_as_field_and_item
+type R = { on: bool }
+
+function main(): int uses screen {
+  let fs = [true, false]
+  let r: R = { on: false }
+  fs[1] = !fs[1]
+  r.on = fs[0] && fs[1]
+  screen.print(String(fs[1]) + String(r.on) + String(fs.indexOf(true)))
+  return 0
+}
+== g23_value_stored_into_itself
+type T = { n: int, kids: T[] }
+
+function main(): int uses screen {
+  let t: T = { n: 1, kids: [] }
+  t.kids.push(t)
+  t.kids.push(t)
+  t.kids[0].n = 5
+  screen.print(String(t.n) + String(t.kids.length) + String(t.kids[0].kids.length) + String(t.kids[1].kids.length) + String(t.kids[1].n))
+  return 0
+}
+== g24_swap_through_locals
+function main(): int uses screen {
+  let xs = [[1], [2, 2]]
+  const a = xs[0]
+  xs[0] = xs[1]
+  xs[1] = a
+  screen.print(String(xs[0].length) + String(xs[1].length))
+  return 0
+}
+== g25_text_value_kept_after_change
+function main(): int uses screen {
+  let s = "abc"
+  const t = s
+  s += "def"
+  let u = s
+  u = u + "!"
+  screen.print(t + " " + s + " " + u)
+  return 0
+}
+== g26_long_text_value_kept_after_change
+function main(): int uses screen {
+  let s = ""
+  for (let i = 0; i < 100; i += 1) {
+    s += "x"
+  }
+  const t = s
+  s += "y"
+  const v = t + "z"
+  screen.print(String(t.length) + String(s.length) + String(v.length) + t.slice(99, 100) + s.slice(100, 101) + v.slice(100, 101))
+  return 0
+}
+== g27_long_text_slice_then_grow
+function main(): int uses screen {
+  let s = ""
+  for (let i = 0; i < 100; i += 1) {
+    s += "x"
+  }
+  const head = s.slice(0, 100)
+  const a = head + "a"
+  const b = s + "b"
+  const c = head + "c"
+  screen.print(a.slice(100, 101) + b.slice(100, 101) + c.slice(100, 101) + String(s.length))
+  return 0
+}
+== h01_switch_default_first
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3]) {
+    switch (n) {
+      default:
+        out = out + "d"
+      case 2:
+        out = out + "2"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h02_switch_default_middle
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3]) {
+    switch (n) {
+      case 1:
+        out = out + "1"
+      default:
+        out = out + "d"
+      case 3:
+        out = out + "3"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h03_switch_no_fallthrough
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3, 4]) {
+    switch (n) {
+      case 1:
+        out = out + "a"
+      case 2:
+        out = out + "b"
+      case 3:
+      case 4:
+        out = out + "c"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h04_switch_text
+function main(): int uses screen {
+  let out = ""
+  for (const s of ["a", "bb", "", "zz"]) {
+    switch (s) {
+      case "a":
+        out = out + "1"
+      case "bb":
+        out = out + "2"
+      case "":
+        out = out + "3"
+      default:
+        out = out + "?"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h05_switch_break_in_loop
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3]) {
+    switch (n) {
+      case 2:
+        if (out.length > 0) {
+          break
+        }
+        out = out + "x"
+      default:
+        out = out + String(n)
+    }
+    out = out + "."
+  }
+  screen.print(out)
+  return 0
+}
+== h06_switch_continue_in_loop
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3]) {
+    switch (n) {
+      case 2:
+        continue
+      default:
+        out = out + String(n)
+    }
+    out = out + "."
+  }
+  screen.print(out)
+  return 0
+}
+== h07_switch_case_value_computed
+function main(): int uses screen {
+  let out = ""
+  const two = 2
+  for (const n of [1, 2, 3]) {
+    switch (n) {
+      case two - 1:
+        out = out + "a"
+      case two:
+        out = out + "b"
+      case two * 2 - 1:
+        out = out + "c"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h08_switch_return_in_case
+function name(n: int): string {
+  switch (n) {
+    case 1:
+      return "one"
+    case 2:
+      return "two"
+  }
+  return "many"
+}
+
+function main(): int uses screen {
+  screen.print(name(1) + name(2) + name(9))
+  return 0
+}
+== h09_switch_evaluates_once
+function hit(mut n: int): int {
+  n += 1
+  return n
+}
+
+function main(): int uses screen {
+  let n = 0
+  switch (hit(n)) {
+    case 5:
+      screen.print("five")
+    case 1:
+      screen.print("one " + String(n))
+    default:
+      screen.print("other")
+  }
+  return 0
+}
+== h10_switch_duplicate_case_first_wins
+function main(): int uses screen {
+  const n = 1
+  const one = 1
+  switch (n) {
+    case one:
+      screen.print("first")
+    case one + 0:
+      screen.print("second")
+  }
+  return 0
+}
+== h11_switch_nested
+function main(): int uses screen {
+  let out = ""
+  for (const a of [1, 2]) {
+    switch (a) {
+      case 1:
+        switch (a + 1) {
+          case 2:
+            out = out + "in"
+          default:
+            out = out + "no"
+        }
+        out = out + "-after"
+      default:
+        out = out + "|d"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h12_switch_let_in_case
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2]) {
+    switch (n) {
+      case 1:
+        const a = "x"
+        out = out + a
+      case 2:
+        const a = "y"
+        out = out + a
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h13_while_break_continue
+function main(): int uses screen {
+  let i = 0
+  let out = ""
+  while (true) {
+    i += 1
+    if (i == 2) {
+      continue
+    }
+    if (i > 4) {
+      break
+    }
+    out = out + String(i)
+  }
+  screen.print(out)
+  return 0
+}
+== h14_for_step_continue
+function main(): int uses screen {
+  let out = ""
+  for (let i = 0; i < 5; i += 1) {
+    if (i % 2 == 0) {
+      continue
+    }
+    out = out + String(i)
+  }
+  screen.print(out)
+  return 0
+}
+== h15_for_bound_read_each_time
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let n = 0
+  for (let i = 0; i < xs.length; i += 1) {
+    n += 1
+    xs.pop()
+  }
+  screen.print(String(n))
+  return 0
+}
+== h16_for_step_forms
+function main(): int uses screen {
+  let out = ""
+  for (let i = 10; i > 0; i -= 3) {
+    out = out + String(i) + " "
+  }
+  for (let i = 1; i < 40; i *= 3) {
+    out = out + String(i) + " "
+  }
+  for (let i = 0; i < 2; i++) {
+    out = out + String(i) + " "
+  }
+  screen.print(out)
+  return 0
+}
+== h17_nested_loops_break_inner
+function main(): int uses screen {
+  let out = ""
+  for (let i = 0; i < 3; i += 1) {
+    for (let j = 0; j < 3; j += 1) {
+      if (j > i) {
+        break
+      }
+      out = out + String(i) + String(j) + " "
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h18_else_if_chain
+function main(): int uses screen {
+  let out = ""
+  for (const n of [0, 1, 2, 3]) {
+    if (n == 0) {
+      out = out + "a"
+    } else if (n == 1) {
+      out = out + "b"
+    } else if (n == 2) {
+      out = out + "c"
+    } else {
+      out = out + "d"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== h19_inner_let_same_name
+function main(): int uses screen {
+  let x = 1
+  if (x == 1) {
+    let x = 2
+    x += 1
+    screen.print(String(x))
+  }
+  screen.print(String(x))
+  return 0
+}
+== h20_let_in_loop_fresh_each_time
+function main(): int uses screen {
+  let total = 0
+  for (let i = 0; i < 3; i += 1) {
+    let acc: int[] = []
+    acc.push(i)
+    total += acc.length
+  }
+  screen.print(String(total))
+  return 0
+}
+== h21_return_then_value_on_next_line
+function f(n: int): int {
+  return n +
+    1
+}
+
+function main(): int uses screen {
+  screen.print(String(f(1)))
+  return 0
+}
+== h22_statement_continues_on_operator
+function main(): int uses screen {
+  const a = 1 +
+    2 *
+    3
+  const b = a
+    - 1
+  const c = [1, 2, 3]
+    .length
+  screen.print(String(a) + String(b) + String(c))
+  return 0
+}
+== h23_semicolons
+function main(): int uses screen {
+  let a = 1; let b = 2;
+  a += b; b += a;
+  screen.print(String(a) + String(b));
+  return 0
+}
+== h24_triple_equals
+function main(): int uses screen {
+  const a = 1
+  screen.print(String(a === 1) + String(a !== 1))
+  return 0
+}
+== h25_ternary_chain
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3]) {
+    out = out + (n == 1 ? "a" : n == 2 ? "b" : "c")
+  }
+  screen.print(out)
+  return 0
+}
+== h26_ternary_with_or
+function main(): int uses screen {
+  const a = false
+  const b = true
+  screen.print((a || b ? "x" : "y") + (a && b ? "x" : "y") + (!a ? "x" : "y"))
+  return 0
+}
+== h27_condition_text_compare_chain
+function main(): int uses screen {
+  const c = "5"
+  screen.print(String(c >= "0" && c <= "9") + String(c >= "a" && c <= "z" || c == "5"))
+  return 0
+}
+== h28_while_condition_side_effect
+function hit(mut n: int): int {
+  n += 1
+  return n
+}
+
+function main(): int uses screen {
+  let n = 0
+  let loops = 0
+  while (hit(n) < 4) {
+    loops += 1
+  }
+  screen.print(String(n) + String(loops))
+  return 0
+}
+== h29_empty_blocks
+function main(): int uses screen {
+  let n = 0
+  if (n == 0) {
+  } else {
+    n = 5
+  }
+  while (n > 0) {
+  }
+  screen.print(String(n))
+  return 0
+}
+== h30_const_changed_reads_as_let
+type P = { n: int }
+
+function main(): int uses screen {
+  const xs = [1]
+  xs.push(2)
+  const p: P = { n: 1 }
+  p.n = 2
+  screen.print(String(xs.length) + String(p.n))
+  return 0
+}
+== i01_recursion
+const CHECKED_RECURSION = true
+function fact(n: int): int {
+  if (n < 2) {
+    return 1
+  }
+  return n * fact(n - 1)
+}
+function fib(n: int): int {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2)
+}
+
+function main(): int uses screen {
+  screen.print(String(fact(10)) + " " + String(fib(15)))
+  return 0
+}
+== i02_mutual_recursion
+const CHECKED_RECURSION = true
+function even(n: int): bool {
+  return n == 0 ? true : odd(n - 1)
+}
+function odd(n: int): bool {
+  return n == 0 ? false : even(n - 1)
+}
+
+function main(): int uses screen {
+  screen.print(String(even(10)) + String(odd(7)) + String(even(3)))
+  return 0
+}
+== i03_deep_recursion_10000
+const CHECKED_RECURSION = true
+function down(n: int): int {
+  if (n == 0) {
+    return 0
+  }
+  return 1 + down(n - 1)
+}
+
+function main(): int uses screen {
+  screen.print(String(down(10000)))
+  return 0
+}
+== i04_deep_recursion_1000000
+const CHECKED_RECURSION = true
+function down(n: int): int {
+  if (n == 0) {
+    return 0
+  }
+  return 1 + down(n - 1)
+}
+
+function main(): int uses screen {
+  screen.print(String(down(1000000)))
+  return 0
+}
+== i05_deep_recursion_100000000
+const CHECKED_RECURSION = true
+function down(n: int): int {
+  if (n == 0) {
+    return 0
+  }
+  return 1 + down(n - 1)
+}
+
+function main(): int uses screen {
+  screen.print(String(down(100000000)))
+  return 0
+}
+== i06_top_const_number_text_list
+const LIMIT = 4096
+const NAME = "quick"
+const WORDS = ["a", "b"]
+
+function main(): int uses screen {
+  let out = ""
+  for (const w of WORDS) {
+    out = out + w
+  }
+  screen.print(String(LIMIT + 1) + NAME + out + String(WORDS.length))
+  return 0
+}
+== i07_top_const_made_by_call
+const TABLE = squares(5)
+function squares(n: int): int[] {
+  let out: int[] = []
+  for (let i = 0; i < n; i += 1) {
+    out.push(i * i)
+  }
+  return out
+}
+
+function main(): int uses screen {
+  let sum = 0
+  for (let i = 0; i < 3; i += 1) {
+    sum += TABLE[i] + TABLE.length
+  }
+  screen.print(String(sum))
+  return 0
+}
+== i08_top_const_reads_const
+const A = 2
+const B = A * 3 + A
+const C = "n" + NAME
+const NAME = "x"
+
+function main(): int uses screen {
+  screen.print(String(B) + C)
+  return 0
+}
+== i09_top_const_read_many_times_is_one_value
+const TABLE = ["x", "y"]
+
+function main(): int uses screen {
+  const a = TABLE
+  const b = TABLE
+  screen.print(String(a == b) + String(a.length))
+  return 0
+}
+== i10_local_shadows_top_const
+const LIMIT = 4096
+function other(): int {
+  return LIMIT
+}
+
+function main(): int uses screen {
+  const LIMIT = 5
+  screen.print(String(LIMIT) + String(other()))
+  return 0
+}
+== i11_parameter_shadows_function_name
+function twice(n: int): int {
+  return n * 2
+}
+function use(twice: int): int {
+  return twice + 1
+}
+
+function main(): int uses screen {
+  screen.print(String(twice(4)) + String(use(3)))
+  return 0
+}
+== i12_mut_int_text_bool
+function change(mut n: int, mut s: string, mut b: bool) {
+  n = n + 1
+  s = s + "b"
+  b = !b
+}
+
+function main(): int uses screen {
+  let n = 1
+  let s = "a"
+  let b = false
+  change(n, s, b)
+  screen.print(String(n) + s + String(b))
+  return 0
+}
+== i13_mut_passed_on
+function inner(mut xs: int[]) {
+  xs.push(1)
+}
+function outer(mut xs: int[]) {
+  inner(xs)
+  inner(xs)
+}
+
+function main(): int uses screen {
+  let xs: int[] = []
+  outer(xs)
+  screen.print(String(xs.length))
+  return 0
+}
+== i14_mut_replaced_whole
+type P = { n: int }
+function reset(mut xs: int[], mut p: P) {
+  xs = []
+  p = { n: 9 }
+}
+
+function main(): int uses screen {
+  let xs = [1, 2, 3]
+  let p: P = { n: 1 }
+  reset(xs, p)
+  screen.print(String(xs.length) + String(p.n))
+  return 0
+}
+== i15_mut_then_read_in_same_call
+function add(mut a: int, b: int): int {
+  a = a + 10
+  return a + b
+}
+
+function main(): int uses screen {
+  let n = 1
+  screen.print(String(add(n, n)))
+  screen.print(String(n))
+  return 0
+}
+== i16_function_without_result
+function note(mut xs: int[], n: int) {
+  if (n > 3) {
+    xs.push(n)
+    return
+  }
+  xs.push(0)
+  xs.push(0)
+}
+
+function main(): int uses screen {
+  let xs: int[] = []
+  note(xs, 5)
+  screen.print(String(xs.length))
+  return 0
+}
+== i17_result_used_as_statement
+function hit(mut n: int): int {
+  n += 1
+  return n
+}
+
+function main(): int uses screen {
+  let n = 0
+  hit(n)
+  hit(n)
+  screen.print(String(n))
+  return 0
+}
+== i18_many_parameters
+function many(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int): int {
+  return a - b + c - d + e - f + g - h + i - j * 2
+}
+
+function main(): int uses screen {
+  screen.print(String(many(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)))
+  return 0
+}
+== i19_arena_call
+function total(n: int): int {
+  let sum = 0
+  let parts: string[] = []
+  for (let i = 0; i < n; i += 1) {
+    parts.push(String(i))
+    sum += parts[i].length
+  }
+  return sum
+}
+
+function main(): int uses screen {
+  const n = arena total(100)
+  screen.print(String(n))
+  return 0
+}
+== i20_two_files
+function main(): int uses screen {
+  screen.print(String(other.twice(4)) + other.NAME + String(other.count([1, 2, 3])))
+  return 0
+}
+-- other.qk
+const NAME = "other"
+function twice(n: int): int {
+  return n * 2
+}
+function count(xs: int[]): int {
+  return xs.length + helper()
+}
+function helper(): int {
+  return 100
+}
+== i21_same_name_in_two_files
+function value(): int {
+  return 1
+}
+
+function main(): int uses screen {
+  screen.print(String(value()) + String(other.value()) + String(other.both()))
+  return 0
+}
+-- other.qk
+function value(): int {
+  return 2
+}
+function both(): int {
+  return value() * 10 + main.value()
+}
+== i22_local_named_as_file
+function main(): int uses screen {
+  const other = "abc"
+  screen.print(String(other.length))
+  return 0
+}
+-- other.qk
+function twice(n: int): int {
+  return n * 2
+}
+== i23_type_of_other_file
+function main(): int uses screen {
+  const p: other.P = other.make(3)
+  screen.print(String(p.n))
+  return 0
+}
+-- other.qk
+type P = { n: int }
+function make(n: int): P {
+  return { n: n }
+}
+== i24_function_named_as_method
+function push(n: int): int {
+  return n + 1
+}
+function get(n: int): int {
+  return n + 2
+}
+function length(n: int): int {
+  return n + 3
+}
+
+function main(): int uses screen {
+  screen.print(String(push(1)) + String(get(2)) + String(length(3)))
+  return 0
+}
+== i25_local_named_as_keyword_of_types
+function main(): int uses screen {
+  const type = "t"
+  const of = "o"
+  const string = "s"
+  const int = "i"
+  screen.print(type + of + string + int)
+  return 0
+}
+== i26_function_named_as_built_in
+function parseInt(s: string): int {
+  return s.length + 40
+}
+
+function main(): int uses screen {
+  screen.print(String(parseInt("5")))
+  return 0
+}
+== i28_unused_result_of_text_call
+function add(mut s: string): string {
+  s = s + "b"
+  return s
+}
+
+function main(): int uses screen {
+  let s = "a"
+  add(s)
+  screen.print(s)
+  return 0
+}
+== j01_main_gives_text
+function main(): string {
+  return "text"
+}
+== j02_main_gives_bool
+function main(): bool {
+  return true
+}
+== j03_main_gives_nothing
+function main() uses screen {
+  screen.print("x")
+}
+== j04_main_gives_list
+function main(): int[] {
+  return [1, 2]
+}
+== j05_main_gives_300
+function main(): int {
+  return 300
+}
+== j06_main_gives_minus_one
+function main(): int {
+  return 0 - 1
+}
+== j07_main_takes_int
+function main(n: int): int uses screen {
+  screen.print(String(n))
+  return 0
+}
+== j08_main_takes_two_texts
+function main(a: string, b: string): int uses screen {
+  screen.print(a + b)
+  return 0
+}
+== j09_main_reads_third_argument_stops
+function main(args: string[]): int uses screen {
+  screen.print(args[2])
+  return 0
+}
+== j10_main_arguments
+function main(args: string[]): int uses screen {
+  screen.print(String(args.length) + args[0] + args[1])
+  return 0
+}
+== j11_print_number
+function main(): int uses screen {
+  screen.print(5)
+  return 0
+}
+== j12_print_bool
+function main(): int uses screen {
+  screen.print(true)
+  return 0
+}
+== j13_print_null
+function pick(n: int): string | null {
+  return n == 0 ? null : "x"
+}
+
+function main(): int uses screen {
+  const v: string | null = pick(0)
+  screen.print(v)
+  return 0
+}
+== j14_print_empty_and_wide
+function main(): int uses screen {
+  screen.print("")
+  screen.print("é日本")
+  screen.print("a\nb")
+  return 0
+}
+== j15_error_goes_to_standard_error
+function main(): int uses screen {
+  screen.error("to error")
+  screen.print("to output")
+  return 0
+}
+== j16_read_missing_file
+function main(): int uses files, screen fails NotFound | Denied {
+  const text = files.read("none/none.txt")
+  screen.print("read " + String(text.length))
+  return 0
+}
+== j17_read_file
+function main(): int uses files, screen fails NotFound | Denied {
+  const text = files.read("main.qk")
+  screen.print(String(text.length) + text.slice(0, 8))
+  return 0
+}
+== j18_read_folder
+function main(): int uses files, screen fails NotFound | Denied {
+  const text = files.read(".")
+  screen.print("read " + String(text.length))
+  return 0
+}
+== j19_write_then_read
+function main(): int uses files, screen fails NotFound | Denied {
+  files.write("written.txt", "abc\n")
+  const text = files.read("written.txt")
+  screen.print(String(text.length))
+  return 0
+}
+== j20_write_into_missing_folder
+function main(): int uses files, screen fails NotFound | Denied {
+  files.write("none/none/x.txt", "abc")
+  screen.print("written")
+  return 0
+}
+== j21_stop_inside_called_function
+function third(xs: int[]): int {
+  return xs[2]
+}
+
+function main(): int uses screen {
+  screen.print(String(third([1, 2])))
+  return 0
+}
+== j22_memory_of_a_long_loop
+function main(): int uses screen {
+  let total = 0
+  for (let i = 0; i < 3000000; i += 1) {
+    const s = "item " + String(i)
+    total += s.length
+  }
+  screen.print(String(total))
+  return 0
+}
+== j23_text_of_ten_megabytes
+function main(): int uses screen {
+  let s = ""
+  for (let i = 0; i < 1000000; i += 1) {
+    s += "0123456789"
+  }
+  screen.print(String(s.length))
+  return 0
+}
+== j24_list_of_a_million
+function main(): int uses screen {
+  let xs: int[] = []
+  for (let i = 0; i < 1000000; i += 1) {
+    xs.push(i)
+  }
+  let sum = 0
+  for (const x of xs) {
+    sum += x
+  }
+  screen.print(String(sum))
+  return 0
+}
+== j25_print_many_lines
+function main(): int uses screen {
+  for (let i = 0; i < 2000; i += 1) {
+    screen.print("line " + String(i))
+  }
+  return 0
+}
+== k01_assign_divide
+function main(): int uses screen {
+  let n = 20
+  n /= 3
+  screen.print(String(n))
+  return 0
+}
+== k02_assign_remainder
+function main(): int uses screen {
+  let n = 20
+  n %= 3
+  screen.print(String(n))
+  return 0
+}
+== k03_assign_power
+function main(): int uses screen {
+  let n = 2
+  n **= 5
+  screen.print(String(n))
+  return 0
+}
+== k04_assign_and
+function main(): int uses screen {
+  let n = 12
+  n &= 10
+  screen.print(String(n))
+  return 0
+}
+== k05_assign_or
+function main(): int uses screen {
+  let n = 12
+  n |= 10
+  screen.print(String(n))
+  return 0
+}
+== k06_assign_xor
+function main(): int uses screen {
+  let n = 12
+  n ^= 10
+  screen.print(String(n))
+  return 0
+}
+== k07_assign_shift_left
+function main(): int uses screen {
+  let n = 3
+  n <<= 4
+  screen.print(String(n))
+  return 0
+}
+== k08_assign_shift_right
+function main(): int uses screen {
+  let n = 48
+  n >>= 2
+  screen.print(String(n))
+  return 0
+}
+== k09_assign_if_null
+function pick(n: int): string | null {
+  return n == 0 ? null : "x"
+}
+
+function main(): int uses screen {
+  let a = pick(0)
+  a ??= "d"
+  screen.print(a)
+  return 0
+}
+== k10_assign_or_and
+function main(): int uses screen {
+  let a = false
+  let b = true
+  a ||= true
+  b &&= false
+  screen.print(String(a) + String(b))
+  return 0
+}
+== k11_decrement
+function main(): int uses screen {
+  let n = 3
+  n--
+  screen.print(String(n))
+  return 0
+}
+== k12_do_while
+function main(): int uses screen {
+  let n = 0
+  do {
+    n += 1
+  } while (n < 3)
+  screen.print(String(n))
+  return 0
+}
+== k13_for_in_map
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  m.set("b", 2)
+  let out = ""
+  for (const key in m) {
+    out = out + key
+  }
+  screen.print(out)
+  return 0
+}
+== k14_for_of_map_pairs
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  m.set("b", 2)
+  let out = ""
+  for (const [key, value] of m) {
+    out = out + key + String(value)
+  }
+  screen.print(out)
+  return 0
+}
+== k15_if_one_statement
+function main(): int uses screen {
+  let n = 0
+  if (n == 0) n = 5
+  else n = 6
+  screen.print(String(n))
+  return 0
+}
+== k16_while_one_statement
+function main(): int uses screen {
+  let n = 0
+  while (n < 3) n += 1
+  screen.print(String(n))
+  return 0
+}
+== k17_loop_label
+function main(): int uses screen {
+  let out = ""
+  rows: for (const a of [1, 2, 3]) {
+    for (const b of [1, 2, 3]) {
+      if (b == 2) {
+        continue rows
+      }
+      if (a == 3) {
+        break rows
+      }
+      out = out + String(a) + String(b) + " "
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== k18_statement_ternary_and_or
+function main(): int uses screen {
+  let xs: int[] = []
+  xs.length == 0 ? xs.push(1) : xs.push(2)
+  xs.length == 1 && xs.push(3)
+  xs.length == 1 || xs.push(4)
+  screen.print(String(xs.length))
+  return 0
+}
+== k19_case_list
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3]) {
+    switch (n) {
+      case 1, 2:
+        out = out + "a"
+      default:
+        out = out + "b"
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== k20_case_block
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2]) {
+    switch (n) {
+      case 1: {
+        out = out + "a"
+      }
+      default: {
+        out = out + "b"
+      }
+    }
+  }
+  screen.print(out)
+  return 0
+}
+== k21_function_in_block
+function main(): int uses screen {
+  let n = 1
+  function add(k: int): int {
+    return n + k
+  }
+  screen.print(String(add(2)))
+  return 0
+}
+== k22_top_level_let
+let count = 0
+
+door function bump() {
+  count += 1
+}
+
+door function counted(): int {
+  return count
+}
+
+function main(): int uses screen {
+  bump()
+  bump()
+  screen.print(String(counted()))
+  return 0
+}
+== k23_interface_export_async
+interface P { n: int }
+
+export function make(n: int): P {
+  return { n: n }
+}
+
+async function main(): int uses screen {
+  screen.print(String(make(3).n))
+  return 0
+}
+== k24_power
+function main(): int uses screen {
+  screen.print(String(2 ** 10) + String((0 - 2) ** 3))
+  return 0
+}
+== k25_flip_bits
+function main(): int uses screen {
+  screen.print(String(~5))
+  return 0
+}
+== k26_optional_chain
+type P = { n: int }
+function find(n: int): P | null {
+  return n == 0 ? null : { n: n }
+}
+
+function main(): int uses screen {
+  const p = find(0)
+  const q = find(1)
+  screen.print(String(p?.n == null) + String(q?.n == 1))
+  return 0
+}
+== k27_fallback
+function pick(n: int): string | null {
+  return n == 0 ? null : "x"
+}
+
+function main(): int uses screen {
+  const a = pick(0) ?? "d"
+  const b = pick(1) ?? "d"
+  screen.print(a + b)
+  return 0
+}
+== k28_index_fallback
+function main(): int uses screen {
+  const xs = [1, 2]
+  screen.print(String(xs[5] ?? 9) + String(xs[1] ?? 9))
+  return 0
+}
+== k29_typeof
+function pick(n: int): int | string {
+  if (n == 0) {
+    return 5
+  }
+  return "x"
+}
+
+function main(): int uses screen {
+  const v: int | string = pick(1)
+  screen.print(typeof v)
+  return 0
+}
+== k30_arrow
+const CHECKED_RECURSION = true
+
+function main(): int uses screen {
+  const add = (a: int, b: int) => a + b
+  screen.print(String(add(1, 2)))
+  return 0
+}
+== k31_function_as_value
+const CHECKED_RECURSION = true
+function twice(n: int): int {
+  return n * 2
+}
+
+function main(): int uses screen {
+  const f = twice
+  screen.print(String(f(4)))
+  return 0
+}
+== k32_function_handed_on
+const CHECKED_RECURSION = true
+function twice(n: int): int {
+  return n * 2
+}
+function apply(f: (n: int) => int, v: int): int {
+  return f(v)
+}
+
+function main(): int uses screen {
+  screen.print(String(apply(twice, 4)))
+  return 0
+}
+== k33_spread_list
+function main(): int uses screen {
+  const xs = [1, 2]
+  const ys = [0, ...xs, 3]
+  screen.print(String(ys.length))
+  return 0
+}
+== k34_spread_record
+type P = { n: int, name: string }
+
+function main(): int uses screen {
+  const p: P = { n: 1, name: "a" }
+  const q: P = { ...p, n: 2 }
+  screen.print(String(q.n) + q.name)
+  return 0
+}
+== k35_new_map_of_pairs
+function main(): int uses screen {
+  const m: Map<string, int> = new Map([["a", 1], ["b", 2]])
+  screen.print(String(m.size))
+  return 0
+}
+== k36_new_map_with_types
+function main(): int uses screen {
+  let m = new Map<string, int>()
+  m.set("a", 1)
+  screen.print(String(m.size))
+  return 0
+}
+== k37_new_set
+function main(): int uses screen {
+  let s: Set<string> = new Set()
+  s.add("a")
+  s.add("a")
+  screen.print(String(s.size) + String(s.has("a")))
+  return 0
+}
+== k38_float
+function main(): int uses screen {
+  const a = 0.5
+  screen.print(String(a + a))
+  return 0
+}
+== k39_exponent_literal
+function main(): int uses screen {
+  const a = 1e3
+  screen.print(String(a))
+  return 0
+}
+== k40_octal_binary_literals
+function main(): int uses screen {
+  screen.print(String(0o17) + " " + String(0b101))
+  return 0
+}
+== k41_parse_int_radix
+function main(): int uses screen {
+  const a = parseInt("ff", 16)
+  screen.print(a == null ? "null" : String(a))
+  return 0
+}
+== k42_number_call
+function main(): int uses screen {
+  screen.print(String(Number("42") + 1))
+  return 0
+}
+== k43_math_max
+function main(): int uses screen {
+  screen.print(String(Math.max(1, 5, 3)) + String(Math.min(4, 2)))
+  return 0
+}
+== k44_from_char_code_many
+function main(): int uses screen {
+  const bytes = [72, 105]
+  screen.print(String.fromCharCode(...bytes))
+  return 0
+}
+== k45_from_code_point
+function main(): int uses screen {
+  screen.print(String(String.fromCodePoint(233).length))
+  return 0
+}
+== k46_text_methods_beyond
+function main(): int uses screen {
+  const s = " Abc "
+  screen.print(s.trim() + s.toUpperCase() + s.charAt(1) + String(s.includes("b")) + String(s.lastIndexOf(" ")) + s.repeat(2).slice(0, 3) + s.padStart(7, "*") + s.replace("b", "B"))
+  return 0
+}
+== k47_list_methods_beyond
+function main(): int uses screen {
+  const xs = [3, 1, 2]
+  screen.print(String(xs.includes(2)) + String(xs.concat([4]).length) + String(xs.sorted()[0]) + String(xs.map((x) => x * 2)[0]) + String(xs.filter((x) => x > 1).length) + String(xs.reverse()[0]))
+  return 0
+}
+== k48_slice_one_bound
+function main(): int uses screen {
+  const s = "abcdef"
+  const xs = [1, 2, 3]
+  screen.print(s.slice(2) + String(xs.slice(1).length))
+  return 0
+}
+== k49_join_no_separator
+function main(): int uses screen {
+  screen.print(["a", "b"].join())
+  return 0
+}
+== k50_index_of_from
+function main(): int uses screen {
+  screen.print(String("abcabc".indexOf("b", 2)) + String([1, 2, 1].indexOf(1, 1)))
+  return 0
+}
+== k51_push_many
+function main(): int uses screen {
+  let xs = [1]
+  xs.push(2, 3)
+  screen.print(String(xs.length))
+  return 0
+}
+== k52_values_entries
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("a", 1)
+  screen.print(String(m.values()[0]))
+  return 0
+}
+== k53_object_keys
+function main(): int uses screen {
+  let m: Map<string, int> = new Map()
+  m.set("b", 1)
+  m.set("10", 1)
+  m.set("9", 1)
+  screen.print(Object.keys(m).join(","))
+  return 0
+}
+== k54_catch
+function main(): int uses files, screen {
+  const text = files.read("none/none.txt") catch {
+    screen.print("caught")
+    return 3
+  }
+  screen.print(text)
+  return 0
+}
+== k55_fail
+type Bad = { why: string }
+
+function check(n: int): int fails Bad {
+  if (n > 2) {
+    fail Bad { why: "big" }
+  }
+  return n
+}
+
+function main(): int uses screen {
+  const n = check(5) catch {
+    screen.print("caught")
+    return 3
+  }
+  screen.print(String(n))
+  return 0
+}
+== k56_try_catch
+function main(): int uses files, screen {
+  let text = ""
+  try {
+    text = files.read("none/none.txt")
+  } catch (e: files.NotFound) {
+    text = "none"
+  }
+  screen.print(text)
+  return 0
+}
+== k59_record_shorthand
+type P = { n: int, name: string }
+
+function main(): int uses screen {
+  const n = 1
+  const name = "a"
+  const p: P = { n, name }
+  screen.print(String(p.n) + p.name)
+  return 0
+}
+== k60_quoted_field
+type P = { "type": string, n: int }
+
+function main(): int uses screen {
+  const p: P = { "type": "a", n: 1 }
+  screen.print(p.type + String(p.n))
+  return 0
+}
+== k61_take_record_apart
+type P = { n: int, name: string }
+
+function main(): int uses screen {
+  const p: P = { n: 1, name: "a" }
+  const { n, name } = p
+  screen.print(String(n) + name)
+  return 0
+}
+== k62_take_list_apart
+function main(): int uses screen {
+  const [a, b] = [1, 2]
+  screen.print(String(a + b))
+  return 0
+}
+== k63_inline_record_type
+function main(): int uses screen {
+  const p: { n: int, name: string } = { n: 1, name: "a" }
+  screen.print(String(p.n) + p.name)
+  return 0
+}
+== k64_inline_record_parameter
+function get(p: { n: int }): int {
+  return p.n
+}
+
+function main(): int uses screen {
+  screen.print(String(get({ n: 4 })))
+  return 0
+}
+== k65_number_type_and_boolean
+function main(): int uses screen {
+  const n: number = 5
+  const b: boolean = true
+  screen.print(String(n) + String(b))
+  return 0
+}
+== k66_undefined_and_none
+function pick(n: int): string | null {
+  return n == 0 ? null : "x"
+}
+
+function main(): int uses screen {
+  const a: string | null = pick(0)
+  screen.print(String(a == undefined) + String(a == none))
+  return 0
+}
+== k67_fn_keyword
+fn twice(n: int): int {
+  return n * 2
+}
+
+function main(): int uses screen {
+  screen.print(String(twice(2)))
+  return 0
+}
+== k68_void_result
+function note(mut xs: int[]): void {
+  xs.push(1)
+}
+
+function main(): int uses screen {
+  let xs: int[] = []
+  note(xs)
+  screen.print(String(xs.length))
+  return 0
+}
+== k69_array_type_spelling
+function main(): int uses screen {
+  const xs: Array<int> = [1, 2]
+  const m: Map<string, Array<Array<int>>> = new Map()
+  screen.print(String(xs.length) + String(m.size))
+  return 0
+}
+== k70_char_at_and_at
+function main(): int uses screen {
+  const s = "abc"
+  const c = s.at(0 - 1)
+  screen.print(s.charAt(5) + (c == null ? "none" : c))
+  return 0
+}
+== k71_template_escaped_dollar_brace
+function main(): int uses screen {
+  const n = 1
+  screen.print(`a\${n} ${n}`)
+  return 0
+}
+== k72_string_from_bytes
+function main(): int uses screen {
+  screen.print(String("ab".bytes()[1]))
+  return 0
+}
+== k73_text_plus_equals_literal
+function main(): int uses screen {
+  let s = "a"
+  s += "b"
+  s += `c${s.length}`
+  screen.print(s)
+  return 0
+}
+== k74_match
+type E = { kind: "a" | "b", n: int }
+
+function main(): int uses screen {
+  const e: E = { kind: "a", n: 1 }
+  const v = match (e.kind) {
+    "a" => 1,
+    "b" => 2
+  }
+  screen.print(String(v))
+  return 0
+}
+== k75_await_spawn
+function work(n: int): int {
+  return n * 2
+}
+
+function main(): int uses screen {
+  const job = spawn work(3)
+  const v = await job
+  screen.print(String(v))
+  return 0
+}
+== k76_needs_for_uses
+function say(s: string) needs screen {
+  screen.print(s)
+}
+
+function main(): int uses screen {
+  say("x")
+  return 0
+}
+== k77_unsigned_multiply_high
+function main(): int uses screen {
+  screen.print(String(umulh(0xffffffffffffffff, 2)))
+  return 0
+}
+== k78_is_array
+function pick(n: int): int[] | string {
+  if (n == 0) {
+    return "x"
+  }
+  return [1]
+}
+
+function main(): int uses screen {
+  const v: int[] | string = pick(1)
+  screen.print(String(Array.isArray(v)))
+  return 0
+}
+== k79_single_quoted_and_escapes_beyond
+function main(): int uses screen {
+  const s = 'it\'s'
+  screen.print(s)
+  return 0
+}
+== k80_chain_on_new_line
+function main(): int uses screen {
+  const s = "a,b"
+    .split(",")
+    .join("-")
+  screen.print(s)
+  return 0
+}
+== l01_escape_b_f_v
+function main(): int uses screen {
+  const s = "a\bb\fc\vd"
+  let out = ""
+  for (let i = 0; i < s.length; i += 1) {
+    out = out + String(s.charCodeAt(i)) + " "
+  }
+  screen.print(out)
+  return 0
+}
+== l02_escape_unicode
+function main(): int uses screen {
+  const s = "\u{41}\u{e9}"
+  screen.print(String(s.length) + " " + String(s.charCodeAt(0)))
+  return 0
+}
+== l04_text_plus_zero
+function main(): int uses screen {
+  const n = 0
+  screen.print("n=" + n)
+  return 0
+}
+== l05_text_plus_false
+function main(): int uses screen {
+  const b = false
+  screen.print("b=" + b + ".")
+  return 0
+}
+== l08_function_all_cases_return
+function name(n: int): string {
+  switch (n) {
+    case 1:
+      return "one"
+    default:
+      return "many"
+  }
+}
+
+function main(): int uses screen {
+  screen.print(name(2))
+  return 0
+}
+== l09_function_if_else_both_return
+function name(n: int): string {
+  if (n == 1) {
+    return "one"
+  } else {
+    return "many"
+  }
+}
+
+function main(): int uses screen {
+  screen.print(name(2))
+  return 0
+}
+== l10_template_with_line_break
+function main(): int uses screen {
+  const s = `a
+b`
+  screen.print(String(s.length))
+  return 0
+}
+== l13_top_const_copy_then_change
+type P = { n: int }
+const START: P = { n: 1 }
+const TABLE = [1, 2, 3]
+
+function main(): int uses screen {
+  let p = START
+  p.n = 5
+  let xs = TABLE
+  xs.push(4)
+  screen.print(String(START.n) + String(p.n) + String(TABLE.length) + String(xs.length))
+  return 0
+}
+== l17_record_to_wider_record
+type Wide = { a: int, b: int | null }
+type Narrow = { a: int }
+
+function main(): int uses screen {
+  const n: Narrow = { a: 1 }
+  const w: Wide = n
+  screen.print(String(w.b == null) + String(w.a))
+  return 0
+}
+== l22_method_with_wrong_count
+function main(): int uses screen {
+  const s = "abc"
+  screen.print(s.slice(1))
+  return 0
+}
+== l23_minus_minus_as_two_signs
+function main(): int uses screen {
+  const a = 5
+  const b = 2
+  screen.print(String(a - -b) + String(a - - b))
+  return 0
+}
+== l24_not_binds_before_equal
+function main(): int uses screen {
+  const a = true
+  const b = false
+  screen.print(String(!a == b) + String(!(a == b)))
+  return 0
+}
+== l25_minus_binds_before_times
+function main(): int uses screen {
+  const a = 3
+  screen.print(String(-a * 2) + String(-a + 2) + String(2 - a * 2))
+  return 0
+}
+== l26_shift_and_compare_binding
+function main(): int uses screen {
+  const a = 1
+  screen.print(String(a << 2 < 5) + String(a + 1 << 2) + String(8 >> 1 + 1))
+  return 0
+}
+== l27_bit_ops_and_compare_binding
+function main(): int uses screen {
+  const a = 6
+  screen.print(String((a & 3) == 2) + String((a | 1) == 7) + String((a ^ 6) == 0))
+  return 0
+}
+== l28_ternary_inside_arguments
+function pick(a: int, b: int): int {
+  return a + b
+}
+
+function main(): int uses screen {
+  const a = 2
+  screen.print(String(pick(a > 1 ? 10 : 20, a < 1 ? 1 : 2)))
+  return 0
+}
+== l29_ternary_binds_after_or
+function main(): int uses screen {
+  const a = false
+  const b = true
+  const v = a || b ? 1 : 2
+  const w = a && b ? 1 : 2
+  screen.print(String(v) + String(w))
+  return 0
+}
+== l30_nested_ternary_in_else
+function main(): int uses screen {
+  let out = ""
+  for (const n of [1, 2, 3]) {
+    out = out + String(n == 1 ? 10 : n == 2 ? 20 : 30) + " "
+  }
+  screen.print(out)
+  return 0
+}
+== l31_statement_on_next_line_starts_with_bracket
+function main(): int uses screen {
+  let xs = [1, 2]
+  const n = xs
+    [0]
+  screen.print(String(n))
+  return 0
+}
+== l32_statement_on_next_line_starts_with_paren
+function twice(n: int): int {
+  return n * 2
+}
+
+function main(): int uses screen {
+  const f = twice
+    (4)
+  screen.print(String(f))
+  return 0
+}
+== l33_return_then_bracket_on_next_line
+function first(xs: int[]): int {
+  const one = xs
+  return one
+    [0]
+}
+
+function main(): int uses screen {
+  screen.print(String(first([7, 8])))
+  return 0
+}
+== l34_return_then_minus_on_next_line
+function f(n: int): int {
+  return n
+    - 1
+}
+
+function main(): int uses screen {
+  screen.print(String(f(3)))
+  return 0
+}
+== l36_number_edge_literals
+function main(): int uses screen {
+  screen.print(String(9223372036854775807) + " " + String(0x7fffffffffffffff) + " " + String(0xFFFF_FFFF) + " " + String(0X10))
+  return 0
+}
+== l38_local_named_true_like_words
+function main(): int uses screen {
+  const nothing = 1
+  const truth = 2
+  const newer = 3
+  const nullable = 4
+  screen.print(String(nothing + truth + newer + nullable))
+  return 0
+}
+== l39_field_named_as_a_method
+type R = { push: int, get: int, keys: int, slice: int }
+
+function main(): int uses screen {
+  const r: R = { push: 1, get: 2, keys: 3, slice: 4 }
+  screen.print(String(r.push + r.get + r.keys + r.slice))
+  return 0
+}
+== l40_function_of_other_file_named_as_a_method
+function main(): int uses screen {
+  let xs = [1]
+  screen.print(String(other.push(xs)) + String(other.keys()) + String(xs.length))
+  return 0
+}
+-- other.qk
+function push(xs: int[]): int {
+  return xs.length + 10
+}
+function keys(): int {
+  return 7
+}
+== l41_local_list_named_as_other_file_with_method
+function main(): int uses screen {
+  let other = [1]
+  other.push(2)
+  screen.print(String(other.length))
+  return 0
+}
+-- other.qk
+function push(n: int): int {
+  return n
+}
+== l42_top_const_named_as_other_file
+const other = "abc"
+
+function main(): int uses screen {
+  screen.print(String(other.length) + String(other.twice(2)))
+  return 0
+}
+-- other.qk
+function twice(n: int): int {
+  return n * 2
+}
+== l43_const_made_again_each_read
+const TABLE = made()
+function made(): int[] {
+  return [1, 2]
+}
+
+function main(): int uses screen {
+  let a = TABLE
+  a.push(9)
+  const b = TABLE
+  screen.print(String(a.length) + String(b.length) + String(TABLE[0]))
+  return 0
+}
+== l45_index_of_in_text_of_later_match
+function main(): int uses screen {
+  const s = "aXbXc"
+  const at = s.indexOf("X")
+  const rest = s.slice(at + 1, s.length)
+  screen.print(String(at) + rest + String(rest.indexOf("X")) + String(rest.indexOf("c")) + String("abc".indexOf("abcd")))
+  return 0
+}
+== l46_split_then_index_and_join
+function main(): int uses screen {
+  const parts = "k=v=w".split("=")
+  screen.print(parts[0] + "|" + parts.slice(1, parts.length).join("=") + "|" + String(parts.length))
+  return 0
+}
+== l47_map_of_maps_copy
+function main(): int uses screen {
+  let outer: Map<string, Map<string, int>> = new Map()
+  let inner: Map<string, int> = new Map()
+  inner.set("x", 1)
+  outer.set("a", inner)
+  inner.set("y", 2)
+  const got = outer.get("a")
+  screen.print((got == null ? "none" : String(got.size)) + String(inner.size))
+  return 0
+}
+== l48_map_set_through_index_of_list
+function main(): int uses screen {
+  let ms: Map<string, int>[] = [new Map()]
+  let copy = ms
+  ms[0].set("a", 1)
+  screen.print(String(ms[0].size) + String(copy[0].size))
+  return 0
+}
+== l49_list_in_map_grown_through_get
+function main(): int uses screen {
+  let m: Map<string, int[]> = new Map()
+  m.set("a", [1])
+  let copy = m
+  const xs = m.get("a")
+  if (xs != null) {
+    xs.push(2)
+    m.set("a", xs)
+  }
+  const a = m.get("a")
+  const b = copy.get("a")
+  screen.print((a == null ? "none" : String(a.length)) + (b == null ? "none" : String(b.length)))
+  return 0
+}
+== l50_deep_copy_three_levels
+type Row = { cells: int[] }
+type T = { rows: Row[] }
+
+function main(): int uses screen {
+  let a: T = { rows: [{ cells: [1] }] }
+  let b = a
+  let c = b
+  a.rows[0].cells.push(2)
+  b.rows.push({ cells: [] })
+  c.rows[0].cells[0] = 9
+  screen.print(String(a.rows[0].cells.length) + String(a.rows.length) + String(a.rows[0].cells[0]) + String(b.rows[0].cells.length) + String(b.rows.length) + String(c.rows[0].cells[0]) + String(c.rows.length))
+  return 0
+}
+== l51_item_bound_then_list_changed
+function main(): int uses screen {
+  let rows: int[][] = [[1], [2]]
+  const first = rows[0]
+  rows[0].push(5)
+  rows[0] = [7, 7, 7]
+  screen.print(String(first.length) + String(rows[0].length))
+  return 0
+}
+== l52_argument_item_then_list_changed_by_later_argument
+function more(mut rows: int[][]): int {
+  rows[0].push(5)
+  rows[0].push(6)
+  return 0
+}
+function size(row: int[], n: int): int {
+  return row.length + n
+}
+
+function main(): int uses screen {
+  let rows: int[][] = [[1], [2]]
+  screen.print(String(size(rows[0], more(rows))))
+  return 0
+}
+== l53_returned_part_of_mut_parameter
+type T = { xs: int[] }
+function take(mut t: T): int[] {
+  const out = t.xs
+  t.xs.push(2)
+  return out
+}
+
+function main(): int uses screen {
+  let t: T = { xs: [1] }
+  const got = take(t)
+  screen.print(String(got.length) + String(t.xs.length))
+  return 0
+}
+== l54_loop_item_kept_then_list_changed
+function main(): int uses screen {
+  let rows: int[][] = [[1], [2]]
+  let kept: int[][] = []
+  for (const row of rows) {
+    kept.push(row)
+  }
+  rows[0].push(9)
+  kept[1].push(8)
+  screen.print(String(kept[0].length) + String(rows[0].length) + String(kept[1].length) + String(rows[1].length))
+  return 0
+}
+== l55_loop_over_list_changed_through_index
+type P = { n: int }
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }, { n: 2 }]
+  let sum = 0
+  for (const p of ps) {
+    ps[1].n = 50
+    sum += p.n
+  }
+  screen.print(String(sum))
+  return 0
+}
+== l56_loop_item_to_mut_parameter
+type P = { n: int }
+function change(mut p: P) {
+  p.n = 50
+}
+
+function main(): int uses screen {
+  let ps: P[] = [{ n: 1 }]
+  let sum = 0
+  for (const p of ps) {
+    change(p)
+    sum += p.n
+  }
+  screen.print(String(ps[0].n) + " " + String(sum))
+  return 0
+}

@@ -1,0 +1,62 @@
+type ContextFillSource = "usage" | "estimate"
+
+type LiveContextUsage = {
+  usedPct: int | null,
+  window: int,
+  compactAtPct: float | null,
+  usedTokens: int | null,
+  fillSource: ContextFillSource | null,
+  windowSource: factsCapabilities.ContextSource | null,
+  windowPinned: bool
+}
+
+function unread(): LiveContextUsage {
+  return { usedPct: null, window: 0, compactAtPct: null, usedTokens: null, fillSource: null, windowSource: null, windowPinned: false }
+}
+
+function measured(context: connectorTypes.ContextFactsV1): LiveContextUsage {
+  const focused = useDisplayedSessionModel.contextFillOf(context)
+  return {
+    usedPct: focused.usedPct,
+    window: focused.window,
+    compactAtPct: focused.compactAtPct,
+    usedTokens: focused.usedTokens,
+    fillSource: focused.fillSource,
+    windowSource: focused.windowSource,
+    windowPinned: focused.windowPinned
+  }
+}
+
+function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContextUsage uses files, shell {
+  const context = focusedConnector.usage().context
+  const observed = context != null && context.model == model && context.window > 0 ? context : null
+  if (observed != null && observed.usedPct != null && observed.fillSource == "usage") {
+    return measured(observed)
+  }
+  const fill = messageContextFill.messageContextFill(history)
+  if (observed != null && observed.usedPct != null && fill.source != "usage") {
+    return measured(observed)
+  }
+  if (model == "") {
+    return unread()
+  }
+  const resolution = factsCapabilities.resolveContextWindow(model)
+  const served = observed != null && observed.windowSource == "live-current" ? observed.window : null
+  const window = served ?? resolution.effectiveWindow
+  const source: factsCapabilities.ContextSource = served != null ? "live-current" : resolution.source
+  const pinned = source == "static-pin" && resolution.pinAwaitingLive
+  const hasResponse = history.some(turn => realConversation.modelReply(turn))
+  if (fill.source != "usage" && !hasResponse) {
+    return { ...unread(), window, windowSource: source, windowPinned: pinned }
+  }
+  const used = min(100, max(0, (fill.tokens * 100 + window / 2) / window))
+  return {
+    usedPct: used,
+    window,
+    compactAtPct: null,
+    usedTokens: fill.tokens,
+    fillSource: fill.source,
+    windowSource: source,
+    windowPinned: pinned
+  }
+}

@@ -1,0 +1,581 @@
+function secret(h: block, linux: number, op: number, dir: text, name: text, value: int): int {
+  switch (op) {
+    case rt_secrets.ROOT:
+      return root(h)
+    case rt_secrets.READ:
+      return read(h, linux, dir, name)
+    case rt_secrets.WRITE:
+      return write(h, linux, dir, name, value)
+    case rt_secrets.REMOVE:
+      return remove(h, linux, dir, name)
+  }
+  return env(h, name)
+}
+
+function root(h: block): text {
+  const key = rt_heap.scratch(h, 8)
+  store(key, 0x454d4f48)
+  const entry = lookup(h, key, 4, false)
+  if (entry == 0 || load8(entry + 5) != 47) {
+    return -2
+  }
+  return under(h, entry + 5, rt_bytes.strlen(entry + 5))
+}
+
+function under(h: block, home: block, size: number): text {
+  const path = rt_text.make(h, size + 21)
+  rt_bytes.copy(path + layout.TEXT, home, size)
+  store(path + layout.TEXT + size, 0x736b636975712e2f)
+  store(path + layout.TEXT + size + 8, 0x65732f7265766c69)
+  store(path + layout.TEXT + size + 13, 0x737465726365732f)
+  return path
+}
+
+function env(h: block, name: text): text {
+  const size = load(name + layout.LENGTH)
+  let entry = kept(h, name + layout.TEXT, size, true)
+  if (entry == 0) {
+    entry = take(h, name + layout.TEXT, size)
+  }
+  return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+}
+
+function names(h: block): list {
+  const found = rt_list.make(h, 1, 4)
+  const start = load(h + layout.ENVIRONMENT)
+  let at = start
+  while (start != 0 && load(start - 8) == start && load(at) != 0) {
+    at += 8
+  }
+  at += 8
+  while (start != 0 && load(start - 8) == start && load(at) != 0) {
+    const entry = load(at) + layout.TEXT
+    let size = 0
+    while (load8(entry + size) != 61 && load8(entry + size) != 0) {
+      size += 1
+    }
+    rt_list.push(h, found, rt_text.from(h, entry, size))
+    at += 8
+  }
+  return found
+}
+
+function handed(h: block, name: text): text {
+  const size = load(name + layout.LENGTH)
+  const entry = lookup(h, name + layout.TEXT, size, true)
+  return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+}
+
+function variable(h: block, name: text): text {
+  const size = load(name + layout.LENGTH)
+  const entry = current(h, name + layout.TEXT, size, false)
+  return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+}
+
+function asked(h: block): int {
+  const entry = current(h, literal("QUICKSILVER_MEMORY") + layout.TEXT, 18, false)
+  return entry == 0 ? 0 : entry + 19
+}
+
+function censusPath(h: block, into: block, room: number): int {
+  const entry = current(h, literal("QK_CENSUS") + layout.TEXT, 9, false)
+  if (entry == 0) {
+    return 0
+  }
+  let size = 0
+  while (size < room && load8(entry + 10 + size) != 0) {
+    store8(into + size, load8(entry + 10 + size))
+    size += 1
+  }
+  return size < room ? size : 0
+}
+
+function lookup(h: block, name: block, size: number, folded: bool): int {
+  const entry = kept(h, name, size, folded)
+  return entry == 0 ? current(h, name, size, folded) : entry
+}
+
+function current(h: block, name: block, size: number, folded: bool): int {
+  let at = load(h + layout.ENVIRONMENT)
+  while (at != 0 && load(at) != 0) {
+    if (named(load(at), name, size, folded)) {
+      return load(at)
+    }
+    at += 8
+  }
+  return 0
+}
+
+function kept(h: block, name: block, size: number, folded: bool): int {
+  const start = load(h + layout.ENVIRONMENT)
+  if (start == 0 || load(start - 8) != start) {
+    return 0
+  }
+  let at = start
+  while (load(at) != 0) {
+    at += 8
+  }
+  at += 8
+  while (load(at) != 0) {
+    if (named(load(at) + layout.TEXT, name, size, folded)) {
+      return load(at) + layout.TEXT
+    }
+    at += 8
+  }
+  return 0
+}
+
+function take(h: block, name: block, size: number): int {
+  const start = load(h + layout.ENVIRONMENT)
+  let count = 0
+  let found = false
+  while (start != 0 && load(start + count * 8) != 0) {
+    found = found || named(load(start + count * 8), name, size, true)
+    count += 1
+  }
+  if (!found) {
+    return 0
+  }
+  const owned = load(start - 8) == start
+  const held = owned ? counted(start, count + 1) : 0
+  const mine = owned ? counted(start, count + held + 2) : 0
+  const vector = rt_list.make(h, 1, count + held + mine + 4)
+  const data = load(vector + layout.DATA)
+  let live = 0
+  let copy = 0
+  for (let i = 0; i < count; i += 1) {
+    const entry = load(start + i * 8)
+    if (named(entry, name, size, true)) {
+      const length = rt_bytes.strlen(entry)
+      if (copy == 0) {
+        copy = rt_text.from(h, entry, length)
+      }
+      for (let k = 0; k < length; k += 1) {
+        store8(entry + k, 0)
+      }
+    } else {
+      store(data + live * 8, entry)
+      live += 1
+    }
+  }
+  store(data + live * 8, 0)
+  rt_bytes.copy(data + live * 8 + 8, start + count * 8 + 8, held * 8)
+  store(data + (live + held + 1) * 8, copy)
+  store(data + (live + held + 2) * 8, 0)
+  const kept = ours(h, data, live, live + held + 3, start, count + held + 2, mine)
+  store(vector + layout.LENGTH, kept + 1)
+  store(h + layout.ENVIRONMENT, data)
+  retire(h, start)
+  return copy + layout.TEXT
+}
+
+function named(entry: block, name: block, size: number, folded: bool): bool {
+  let i = 0
+  while (i < size && (folded ? fold(load8(entry + i)) : load8(entry + i)) == load8(name + i)) {
+    i += 1
+  }
+  return i == size && load8(entry + size) == 61
+}
+
+function fold(c: int): int {
+  return c >= 65 && c <= 90 ? c + 32 : c
+}
+
+function read(h: block, linux: number, dir: text, name: text): int {
+  const folder = opened(h, linux, dir, name)
+  if (folder < 0) {
+    return folder == -3 ? 0 : folder
+  }
+  tidy(h, linux, folder, false)
+  const fd = open(linux, folder, name, linux == 0 ? 0x1000104 : 0xa8800)
+  rt_os.close(folder)
+  if (fd < 0) {
+    return fd == -3 ? 0 : fd
+  }
+  const size = check(h, linux, fd, 0x8000)
+  const text = size < 0 ? size : size > rt_secrets.LARGEST ? -2 : contents(h, fd, size)
+  rt_os.close(fd)
+  return text
+}
+
+function write(h: block, linux: number, dir: text, name: text, value: int): int {
+  let folder = load(value + layout.LENGTH) > rt_secrets.LARGEST ? -2 : opened(h, linux, dir, name)
+  if (folder == -3) {
+    folder = make(h, linux, dir) < 0 ? -1 : opened(h, linux, dir, name)
+  }
+  if (folder < 0) {
+    return folder == -1 ? -1 : -2
+  }
+  tidy(h, linux, folder, false)
+  const done = replace(h, linux, folder, name, value)
+  rt_os.close(folder)
+  return done
+}
+
+function remove(h: block, linux: number, dir: text, name: text): int {
+  const folder = opened(h, linux, dir, name)
+  if (folder < 0) {
+    return folder == -3 ? 0 : folder
+  }
+  const gone = tidy(h, linux, folder, true) < 0 ? -1 : call(linux, 472, 0x230107, folder, name + layout.TEXT, 0, 0, 0)
+  const done = gone == -2 ? 0 : gone < 0 || flush(linux, folder) < 0 ? -2 : 0
+  rt_os.close(folder)
+  return done
+}
+
+function opened(h: block, linux: number, dir: text, name: text): int {
+  const size = load(name + layout.LENGTH)
+  const length = load(dir + layout.LENGTH)
+  if (size < 1 || size > 64 || length < 1 || load8(name + layout.TEXT) == 46 || load8(dir + layout.TEXT + length - 1) == 47 || rt_bytes.strlen(dir + layout.TEXT) != length) {
+    return -2
+  }
+  for (let i = 0; i < size; i += 1) {
+    const byte = load8(name + layout.TEXT + i)
+    if (byte == 0 || byte == 47) {
+      return -2
+    }
+  }
+  const fd = open(linux, linux == 0 ? -2 : -100, dir, linux == 0 ? 0x1000104 : 0xa8800)
+  if (fd < 0) {
+    return fd == -3 && rt_safeopen.vaulted(h) ? -1 : fd
+  }
+  const kind = check(h, linux, fd, 0x4000)
+  if (kind < 0 || !rt_safeopen.kept(h, linux, fd)) {
+    rt_os.close(fd)
+    return kind < 0 ? kind : -1
+  }
+  return fd
+}
+
+function open(linux: number, at: handle, path: text, flags: number): int {
+  const fd = call(linux, 463, 0x380101, at, path + layout.TEXT, flags, 384, 0)
+  if (fd >= 0) {
+    return fd
+  }
+  return fd == -2 ? -3 : fd == (linux == 0 ? -62 : -40) ? -1 : -2
+}
+
+function check(h: block, linux: number, fd: handle, kind: number): int {
+  const area = rt_heap.alloc(h, 264)
+  store(area + 144, 44)
+  const read = linux == 0 ? call(linux, 343, 0, fd, area, area + 152, area + 144, area) : rt_safeopen.metadata(fd, area + 256, 0x1000, 0x20b, area)
+  if (read < 0) {
+    return rt_heap.freed(h, area, -2)
+  }
+  const mode = load(area + (linux == 0 ? 4 : 28)) & 0xffff
+  const owner = load(area + (linux == 0 ? 16 : 20)) & 0xffffffff
+  if ((mode & 0xf000) != kind || ((mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0) || (linux == 0 && load(area + 144) > 44)) && !ownerless(h, linux, fd)) {
+    return rt_heap.freed(h, area, -1)
+  }
+  return rt_heap.freed(h, area, load(area + (linux == 0 ? 96 : 40)))
+}
+
+function ownerless(h: block, linux: number, fd: handle): bool {
+  const facts = rt_heap.alloc(h, 2168)
+  const read = call(linux, 346, 0x2c008a, fd, facts, 0, 0, 0)
+  const flags = load(facts + 64)
+  const kind = load(facts)
+  rt_heap.free(h, facts)
+  if (read < 0) {
+    return false
+  }
+  if (linux == 0) {
+    return (flags & 0x200000) != 0
+  }
+  return kind == 0x6a656a63 || kind == 0x65735546 || kind == 0x1021997 || kind == 0x4d44 || kind == 0x2011bab0
+}
+
+function contents(h: block, fd: handle, size: number): text {
+  const text = rt_text.make(h, size)
+  let got = 0
+  let part = 1
+  while (got < size && part > 0) {
+    part = rt_os.read(fd, text + layout.TEXT + got, size - got)
+    got += part > 0 ? part : 0
+  }
+  store(text + layout.LENGTH, got)
+  return part < 0 ? -2 : text
+}
+
+function make(h: block, linux: number, dir: text): int {
+  let cut = load(dir + layout.LENGTH) - 1
+  while (cut > 0 && load8(dir + layout.TEXT + cut) != 47) {
+    cut -= 1
+  }
+  const parent = rt_text.make(h, cut)
+  rt_bytes.copy(parent + layout.TEXT, dir + layout.TEXT, cut)
+  const sealed = rt_heap.alloc(h, 48)
+  store(sealed, 0x12cc16d)
+  store(sealed + 40, 0x20000)
+  mkdir(linux, parent + layout.TEXT, sealed)
+  const refused = linux == 0 && passes(h, parent + layout.TEXT)
+  if (!refused) {
+    mkdir(linux, dir + layout.TEXT, sealed)
+  }
+  rt_heap.free(h, sealed)
+  rt_heap.free(h, parent)
+  return refused ? -1 : 0
+}
+
+function mkdir(linux: number, path: block, sealed: block): number {
+  return linux == 0 ? syscall(292, path, 0xffffff9b, 0xffffff9b, 448, sealed, 0) : call(linux, 475, 0x220102, -100, path, 448, 0, 0)
+}
+
+function passes(h: block, path: block): bool {
+  const fd = syscall(463, -2, path, 0x1000004, 0, 0, 0)
+  if (fd < 0) {
+    return false
+  }
+  const area = rt_heap.alloc(h, 3272)
+  store(area + 144, 3116)
+  const read = syscall(343, fd, area, area + 152, area + 144, 0, 0)
+  rt_os.close(fd)
+  const size = load(area + 144)
+  let found = read < 0 || size > 3116
+  for (let at = area + 196; !found && at < area + 152 + size; at += 24) {
+    found = (load8(at + 16) & 0x60) != 0
+  }
+  rt_heap.free(h, area)
+  return found
+}
+
+function replace(h: block, linux: number, folder: handle, name: text, value: text): int {
+  const size = load(name + layout.LENGTH)
+  const temp = rt_text.make(h, size + 18)
+  const at = temp + layout.TEXT
+  if (rt_os.randomFill(at + size + 2, 8) < 0) {
+    return rt_heap.freed(h, temp, -2)
+  }
+  const noise = load(at + size + 2)
+  store8(at, 46)
+  rt_bytes.copy(at + 1, name + layout.TEXT, size)
+  store8(at + size + 1, 46)
+  for (let i = 0; i < 16; i += 1) {
+    const digit = (noise >> (4 * i)) & 15
+    store8(at + size + 2 + i, digit < 10 ? 48 + digit : 87 + digit)
+  }
+  const fd = lock(linux, folder, 1) < 0 ? -2 : open(linux, folder, temp, linux == 0 ? 0x1000b01 : 0xa80c1)
+  if (fd < 0) {
+    return rt_heap.freed(h, temp, -2)
+  }
+  const fresh = check(h, linux, fd, 0x8000)
+  const sent = fresh < 0 ? fresh : rt_stream.send(fd, value + layout.TEXT, load(value + layout.LENGTH))
+  const synced = sent < 0 ? sent : flush(linux, fd)
+  const closed = rt_os.close(fd)
+  const moved = synced < 0 || closed < 0 ? -1 : call(linux, 465, rt_safeopen.LINUX_RENAME_AT, folder, at, folder, name + layout.TEXT, 0)
+  if (moved < 0) {
+    call(linux, 472, 0x230107, folder, at, 0, 0, 0)
+    return rt_heap.freed(h, temp, fresh == -1 ? -1 : -2)
+  }
+  return rt_heap.freed(h, temp, flush(linux, folder) < 0 ? -2 : 0)
+}
+
+function tidy(h: block, linux: number, folder: handle, wait: bool): int {
+  const held = lock(linux, folder, wait ? 2 : 6)
+  if (held < 0) {
+    return held
+  }
+  const area = rt_heap.alloc(h, 4112)
+  let swept = false
+  let got = call(linux, 344, 0x3d00d9, folder, area + 16, 4096, area, 0)
+  while (got > 0) {
+    let record = area + 16
+    while (record < area + 16 + got) {
+      const entry = record + (linux == 0 ? 21 : 19)
+      swept = stale(entry) && call(linux, 472, 0x230107, folder, entry, 0, 0, 0) == 0 || swept
+      record += load(record + 16) & 0xffff
+    }
+    got = call(linux, 344, 0x3d00d9, folder, area + 16, 4096, area, 0)
+  }
+  rt_heap.free(h, area)
+  if (swept) {
+    flush(linux, folder)
+  }
+  lock(linux, folder, 8)
+  return 0
+}
+
+function stale(entry: block): bool {
+  const size = rt_bytes.strlen(entry)
+  if (size < 19 || size > 82 || load8(entry) != 46 || load8(entry + size - 17) != 46) {
+    return false
+  }
+  for (let at = entry + size - 16; at < entry + size; at += 1) {
+    const c = load8(at)
+    if ((c < 48 || c > 57) && (c < 97 || c > 102)) {
+      return false
+    }
+  }
+  return true
+}
+
+function nameSlot(h: block, path: block): int {
+  const size = rt_bytes.strlen(path)
+  let start = size
+  while (start > 0 && load8(path + start - 1) != 47) { start -= 1 }
+  const folder = start == 0 ? literal(".") : rt_text.from(h, path, start)
+  const canonical = rt_os.realpath(h, folder + layout.TEXT)
+  if (start != 0) { rt_heap.free(h, folder) }
+  if (canonical < 0) { return canonical }
+  const parent = foldName(0xcbf29ce484222325, canonical + layout.TEXT, load(canonical + layout.LENGTH))
+  rt_heap.free(h, canonical)
+  return foldName(parent * 1099511628211, path + start, size - start) & 0x3fffffffffffffff
+}
+
+function foldName(seed: int, bytes: block, length: number): int {
+  let value = seed
+  for (let i = 0; i < length; i += 1) {
+    value = (value ^ load8(bytes + i)) * 1099511628211
+  }
+  return value
+}
+
+function accountHome(h: block, linux: number, user: int): text {
+  const ask = rt_os.symbol(h, linux == 0 ? -2 : 0, literal("getpwuid_r") + layout.TEXT)
+  const room = rt_heap.alloc(h, 16640)
+  store(room, 0)
+  if (ask != 0) { rt_native.direct5(h, ask, user, room + 8, room + 256, 16384, room) }
+  const home = load(room) == 0 ? 0 : load(load(room) + (linux == 0 ? 48 : 32))
+  return rt_heap.freed(h, room, home == 0 || load8(home) != 47 ? rt_text.from(h, literal("/tmp") + layout.TEXT, 4) : rt_text.from(h, home, rt_bytes.strlen(home)))
+}
+
+function indexIn(h: block, folder: text, user: int): text {
+  return rt_text.joined(h, rt_text.joined(h, folder, literal("/.quicksilver-locks-")), rt_num.text(h, user))
+}
+
+function lockIndex(h: block, linux: number, shared: bool): int {
+  const locks = rt_fileops.locks(h)
+  const user = call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0)
+  if (load(locks + 8) == 0) { store(locks + 8, indexIn(h, accountHome(h, linux, user), user)) }
+  const path = shared ? indexIn(h, rt_text.from(h, literal("/tmp") + layout.TEXT, 4), user) : load(locks + 8)
+  const opened = call(linux, 463, 0x380101, linux == 0 ? -2 : -100, path + layout.TEXT, linux == 0 ? 0x1000306 : 0xa0842, 384, 0)
+  if (shared) { rt_heap.free(h, path) }
+  if (opened < 0) { return opened }
+  if (check(h, linux, opened, 0x8000) < 0) {
+    rt_os.close(opened)
+    return -13
+  }
+  return opened
+}
+
+function lock(linux: number, fd: handle, how: number): int {
+  let got = call(linux, 131, 0x200049, fd, how, 0, 0, 0)
+  while (got == -4) {
+    got = call(linux, 131, 0x200049, fd, how, 0, 0, 0)
+  }
+  return got
+}
+
+function flush(linux: number, fd: handle): number {
+  return linux == 0 && call(0, 92, 0, fd, 51, 0, 0, 0) == 0 ? 0 : call(linux, 95, 0x52004a, fd, 0, 0, 0, 0)
+}
+
+function call(linux: number, mac: int, packed: int, a: int, b: int, c: int, d: int, e: int): int {
+  return syscall(linux == 0 ? mac : packed, a, b, c, d, e, 0)
+}
+
+function all(h: block): text {
+  const start = load(h + layout.ENVIRONMENT)
+  let size = 0
+  let count = 0
+  while (start != 0 && load(start + count * 8) != 0) {
+    size += rt_bytes.strlen(load(start + count * 8)) + 1
+    count += 1
+  }
+  const packed = rt_text.make(h, size)
+  let at = packed + layout.TEXT
+  for (let i = 0; i < count; i += 1) {
+    const entry = load(start + i * 8)
+    const length = rt_bytes.strlen(entry)
+    rt_bytes.copy(at, entry, length)
+    store8(at + length, 0)
+    at += length + 1
+  }
+  return packed
+}
+
+function set(h: block, name: text, value: text): int {
+  const start = load(h + layout.ENVIRONMENT)
+  const size = load(name + layout.LENGTH)
+  let count = 0
+  while (start != 0 && load(start + count * 8) != 0) {
+    count += 1
+  }
+  const owned = start != 0 && load(start - 8) == start
+  const tail = owned ? counted(start, count + 1) : 0
+  const mine = owned ? counted(start, count + tail + 2) : 0
+  const made = rt_list.make(h, 1, count + tail + mine + 5)
+  const next = load(made + layout.DATA)
+  let at = 0
+  for (let i = 0; i < count; i += 1) {
+    const entry = load(start + i * 8)
+    if (!named(entry, name + layout.TEXT, size, false)) {
+      store(next + at * 8, entry)
+      at += 1
+    }
+  }
+  let entry = 0
+  if (value != 0) {
+    const length = load(value + layout.LENGTH)
+    entry = rt_text.make(h, size + 1 + length)
+    rt_bytes.copy(entry + layout.TEXT, name + layout.TEXT, size)
+    store8(entry + layout.TEXT + size, 61)
+    rt_bytes.copy(entry + layout.TEXT + size + 1, value + layout.TEXT, length)
+    store8(entry + layout.TEXT + size + 1 + length, 0)
+    store(next + at * 8, entry + layout.TEXT)
+    at += 1
+  }
+  store(next + at * 8, 0)
+  for (let i = 0; i < tail; i += 1) {
+    store(next + (at + 1 + i) * 8, load(start + (count + 1 + i) * 8))
+  }
+  store(next + (at + 1 + tail) * 8, 0)
+  let kept = ours(h, next, at, at + tail + 2, start, count + tail + 2, mine)
+  if (entry != 0) {
+    store(next + kept * 8, entry)
+    kept += 1
+    store(next + kept * 8, 0)
+  }
+  store(made + layout.LENGTH, kept + 1)
+  store(h + layout.ENVIRONMENT, next)
+  retire(h, start)
+  return 0
+}
+
+function counted(start: block, from: int): int {
+  let n = 0
+  while (load(start + (from + n) * 8) != 0) {
+    n += 1
+  }
+  return n
+}
+
+function ours(h: block, data: block, live: number, at: block, start: block, from: int, mine: int): int {
+  let kept = at
+  for (let i = 0; i < mine; i += 1) {
+    const own = load(start + (from + i) * 8)
+    if (listed(data, live, own + layout.TEXT)) {
+      store(data + kept * 8, own)
+      kept += 1
+    } else {
+      rt_heap.free(h, own)
+    }
+  }
+  store(data + kept * 8, 0)
+  return kept
+}
+
+function listed(data: block, count: number, entry: block): bool {
+  for (let i = 0; i < count; i += 1) {
+    if (load(data + i * 8) == entry) {
+      return true
+    }
+  }
+  return false
+}
+
+function retire(h: block, start: int) {
+  if (start != 0 && load(start - 8) == start) {
+    rt_heap.free(h, start - layout.ITEMS)
+  }
+}

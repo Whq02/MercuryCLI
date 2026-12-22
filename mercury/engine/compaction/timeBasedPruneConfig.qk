@@ -1,0 +1,12 @@
+const DEFAULT_THRESHOLD_MINUTES = 60
+const DEFAULT_KEEP_RECENT = 10
+
+type TimeBasedPruneConfig = { enabled: bool, thresholdMinutes: int, keepRecent: int }
+
+function getTimeBasedPruneConfig(): TimeBasedPruneConfig uses shell {
+  return {
+    enabled: envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_TIME_BASED_MC")) || derived.isMercurySubstrateProfileOn(),
+    thresholdMinutes: DEFAULT_THRESHOLD_MINUTES,
+    keepRecent: DEFAULT_KEEP_RECENT
+  }
+}

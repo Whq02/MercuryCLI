@@ -1,0 +1,87 @@
+const JEV_SPEND_UNREPORTED_WORDS = "session spend not reported"
+const JEV_NO_SESSION_WORDS = "no chat open"
+const JEV_SPEND_UNREPORTED_SHORT_WORDS = "spend not reported"
+const JEV_NO_SESSION_SHORT_WORDS = "no chat"
+
+type JevSessionFacts = { state: "reported", facts: connectorTypes.JevFactsV1 } | { state: "unknown" } | { state: "no-session" }
+
+function jevFactsOf(ledger: jevLedger.JevLedgerSnapshot, status: jevContract.JevStatus): connectorTypes.JevFactsV1 {
+  const wire = ledger.lastWire
+  return {
+    road: ledger.road,
+    lastCostUsd: ledger.lastCostUsd,
+    lastRequestId: ledger.lastRequestId,
+    lastFailure: wire == null ? null : { detail: wire.detail, status: wire.status, requestId: wire.requestId },
+    spendUsd: ledger.spendUsd,
+    calls: ledger.calls,
+    attempts: ledger.attempts,
+    inputTokens: ledger.inputTokens,
+    unconfirmedCharges: ledger.unconfirmedCharges,
+    holdUntilMs: ledger.holdUntil,
+    refusals: ledger.refusals,
+    lastAnsweredAtMs: ledger.lastAnsweredAt,
+    lastModel: ledger.lastModel,
+    status: { kind: status.kind, words: status.words }
+  }
+}
+
+function knownKind(kind: string): jevContract.JevStatusKind | null {
+  return match (kind) {
+    "ready" => "ready",
+    "off" => "off",
+    "no-key" => "no-key",
+    "invalid-key" => "invalid-key",
+    "allowance-hit" => "allowance-hit",
+    "pace-hit" => "pace-hit",
+    "ceiling-hit" => "ceiling-hit",
+    "subagent-budget-hit" => "subagent-budget-hit",
+    "subagent-pace-hit" => "subagent-pace-hit",
+    "rate-limited" => "rate-limited",
+    "provider-down" => "provider-down",
+    "provider-credit" => "provider-credit",
+    "provider-refused" => "provider-refused",
+    "in-flight-budget" => "in-flight-budget",
+    "key-limit" => "key-limit",
+    "model-not-served" => "model-not-served",
+    _ => null
+  }
+}
+
+function jevSessionFacts(): JevSessionFacts uses files, shell {
+  return jevSessionFactsOn(jevSetting.readJevSettings().road)
+}
+
+function jevSessionFactsOn(road: jevContract.JevRoad): JevSessionFacts {
+  if (!focusedConnector.hasFocusedSession()) {
+    return { state: "no-session" }
+  }
+  const facts = focusedConnector.usage().jev
+  if (facts == null || (facts?.road ?? "official") != road) {
+    return { state: "unknown" }
+  }
+  if (knownKind(facts.status.kind) == null) {
+    return { state: "unknown" }
+  }
+  return { state: "reported", facts }
+}
+
+function jevSessionStatus(session: JevSessionFacts, settings: jevSetting.JevSettings, key: jevKey.JevKeyPresence): jevContract.JevStatus {
+  const now = jevStatus.jevSharedStatus(settings, key)
+  if (now.kind != "ready" || session.state != "reported" || (session.facts.road ?? "official") != settings.road) {
+    return now
+  }
+  const kind = knownKind(session.facts.status.kind)
+  return kind == null || kind == "off" || kind == "no-key" ? now : { kind, words: session.facts.status.words }
+}
+
+function jevSessionAbsenceWords(session: JevSessionFacts): string {
+  return session.state == "no-session" ? JEV_NO_SESSION_WORDS : JEV_SPEND_UNREPORTED_WORDS
+}
+
+function jevSessionAbsenceShortWords(session: JevSessionFacts): string {
+  return session.state == "no-session" ? JEV_NO_SESSION_SHORT_WORDS : JEV_SPEND_UNREPORTED_SHORT_WORDS
+}
+
+function jevSessionFactsStamp(): string uses files, shell {
+  return json.stringify(jevSessionFacts())
+}

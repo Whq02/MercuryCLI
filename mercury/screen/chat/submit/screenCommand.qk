@@ -1,0 +1,10 @@
+const HELD_FOR_LANDING = ["general", "team", "whisper", "rename", "title", "crewmates", "context", "phone"]
+
+function needsBinding(name: string, text: string): bool {
+  if (HELD_FOR_LANDING.includes(name)) return true
+  const space = text.indexOf(" ")
+  if (space < 0) return false
+  const verb = text.slice(space + 1).trim()
+  if (name == "memory") return verb == "page"
+  return name == "model" && verb != "" && !modelCommand.COMMON_HELP_ARGS.includes(verb.toLowerCase())
+}

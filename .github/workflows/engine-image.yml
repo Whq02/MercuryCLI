@@ -43,6 +43,7 @@ jobs:
           echo "arches=$ARCHES" >> "$GITHUB_OUTPUT"
           echo "tag=cuda13-${UPSTREAM_SHA:0:7}" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "repository=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/quicksilver-llamacpp" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
@@ -53,17 +54,18 @@ jobs:
         id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
-          context: scripts/host
-          file: scripts/host/Dockerfile.llamacpp
+          context: vendor/host
+          file: vendor/host/Dockerfile.llamacpp
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/whq02/mercury-llamacpp:${{ steps.image.outputs.tag }}
-            ghcr.io/whq02/mercury-llamacpp:latest
+            ${{ steps.image.outputs.repository }}:${{ steps.image.outputs.tag }}
+            ${{ steps.image.outputs.repository }}:latest
           build-args: |
             LLAMA_CPP_SHA=${{ steps.image.outputs.sha }}
             CUDA_ARCHITECTURES=${{ steps.image.outputs.arches }}
             BUILD_DATE=${{ steps.image.outputs.date }}
+            REPOSITORY_URL=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=engine-image
           cache-to: type=gha,mode=max,scope=engine-image
           provenance: mode=min

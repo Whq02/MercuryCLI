@@ -1,0 +1,1130 @@
+type Cursor = { data: string, at: int }
+
+type Shape = { params: int[], results: int[] }
+
+type Module = { data: string, shapes: Shape[], imports: int[], names: string[], sigs: int[], starts: int[], ends: int[], globals: int, table: int[], exports: int[], error: string }
+
+type Binding = { space: string, path: string, state: string, host: string, doors: string, functions: int, globals: int }
+
+type Gen = {
+  b: Binding, mod: Module, out: string[], targets: string[], effects: bool[],
+  stack: string[], conds: string[], refs: string[],
+  kinds: int[], labels: string[], results: int[], temps: string[], heights: int[], opens: int[], targeted: bool[], elses: bool[], wasDead: bool[],
+  dead: bool, skip: int, depth: int, error: string
+}
+
+const INT_MIN = "(-9223372036854775807 - 1)"
+
+function bundled(): Binding[] {
+  return [{ space: "jqWasm", path: "vendor/json-query/dist/build/jq.wasm", state: "jq.Job", host: "jq.native", doors: "files, clock", functions: 0, globals: 0 }]
+}
+
+const WORD = "4294967295"
+
+function byte(mut c: Cursor): int {
+  const value = c.data.charCodeAt(c.at)
+  c.at += 1
+  return value
+}
+
+function unsigned(mut c: Cursor): int {
+  let value = 0
+  let shift = 0
+  let going = true
+  while (going) {
+    const b = byte(c)
+    value = value | ((b & 127) << shift)
+    shift += 7
+    going = b >= 128
+  }
+  return value
+}
+
+function signed(mut c: Cursor, bits: int): int {
+  let value = 0
+  let shift = 0
+  let b = 128
+  while (b >= 128) {
+    b = byte(c)
+    value = value | ((b & 127) << shift)
+    shift += 7
+  }
+  if (shift < 64 && (b & 64) != 0) {
+    value = value | (-1 << shift)
+  }
+  if (bits == 32) {
+    value = value & 4294967295
+  }
+  return value
+}
+
+function fixed(mut c: Cursor, size: int): int {
+  let value = 0
+  for (let k = 0; k < size; k += 1) {
+    value = value | (byte(c) << (8 * k))
+  }
+  return value
+}
+
+function number(value: int): string {
+  if (value == -9223372036854775807 - 1) {
+    return INT_MIN
+  }
+  if (value < 0) {
+    return `(${value})`
+  }
+  return `${value}`
+}
+
+function parse(data: string): Module {
+  let mod: Module = { data: data, shapes: [], imports: [], names: [], sigs: [], starts: [], ends: [], globals: 0, table: [], exports: [], error: "" }
+  if (data.length < 8 || data.slice(0, 4) != "\x00asm") {
+    mod.error = "not a WebAssembly module"
+    return mod
+  }
+  let c: Cursor = { data: data, at: 8 }
+  while (c.at < data.length && mod.error == "") {
+    const id = byte(c)
+    const size = unsigned(c)
+    const end = c.at + size
+    if (id == 1) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        byte(c)
+        let params: int[] = []
+        const p = unsigned(c)
+        for (let i = 0; i < p; i += 1) {
+          params.push(byte(c))
+        }
+        let results: int[] = []
+        const r = unsigned(c)
+        for (let i = 0; i < r; i += 1) {
+          results.push(byte(c))
+        }
+        mod.shapes.push({ params: params, results: results })
+      }
+    } else if (id == 2) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        const skip = unsigned(c)
+        c.at += skip
+        const length = unsigned(c)
+        const name = data.slice(c.at, c.at + length)
+        c.at += length
+        const kind = byte(c)
+        if (kind == 0) {
+          mod.imports.push(unsigned(c))
+          mod.names.push(name)
+        } else if (kind == 1) {
+          byte(c)
+          const flags = byte(c)
+          unsigned(c)
+          if ((flags & 1) != 0) {
+            unsigned(c)
+          }
+        } else if (kind == 2) {
+          const flags = byte(c)
+          unsigned(c)
+          if ((flags & 1) != 0) {
+            unsigned(c)
+          }
+        } else {
+          byte(c)
+          byte(c)
+          mod.globals += 1
+        }
+      }
+    } else if (id == 3) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        mod.sigs.push(unsigned(c))
+      }
+    } else if (id == 7) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        const skip = unsigned(c)
+        c.at += skip
+        const kind = byte(c)
+        const index = unsigned(c)
+        if (kind == 0) {
+          mod.exports.push(index)
+        }
+      }
+    } else if (id == 9) {
+      const count = unsigned(c)
+      for (let k = 0; k < count && mod.error == ""; k += 1) {
+        const flags = unsigned(c)
+        if (flags != 0) {
+          mod.error = "an element segment of a form this translation does not read"
+        } else {
+          while (byte(c) != 11) {
+          }
+          const items = unsigned(c)
+          for (let i = 0; i < items; i += 1) {
+            mod.table.push(unsigned(c))
+          }
+        }
+      }
+    } else if (id == 10) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        const length = unsigned(c)
+        mod.starts.push(c.at)
+        mod.ends.push(c.at + length)
+        c.at += length
+      }
+    }
+    c.at = end
+  }
+  return mod
+}
+
+type Translation = { mod: Module, binding: Binding }
+
+type Span = { first: int, end: int }
+
+function bodies(input: Translation, span: Span): string {
+  let lines: string[] = []
+  for (let k = span.first; k < span.end; k += 1) {
+    const one = body(input.mod, input.binding, k)
+    if (one.startsWith("!")) { return one }
+    lines.push(one)
+  }
+  return lines.join("")
+}
+
+function source(data: string, b: Binding): string {
+  const mod = parse(data)
+  if (mod.error != "") {
+    return `!${mod.error}`
+  }
+  let spans: Span[] = []
+  let first = 0
+  for (let k = 0; k < mod.sigs.length; k += 1) {
+    if (k + 1 == mod.sigs.length || mod.ends[k] - mod.starts[first] >= 8192) {
+      spans.push({ first: first, end: k + 1 })
+      first = k + 1
+    }
+  }
+  const input: Translation = { mod: mod, binding: b }
+  let parts: string[] = []
+  if (spans.length == 1) {
+    parts.push(bodies(input, spans[0]))
+  } else {
+    for (const span of spans) {
+      parts.push(arena bodies(input, span))
+    }
+  }
+  for (const part of parts) {
+    if (part.startsWith("!")) { return part }
+  }
+  let text = parts.join("")
+  for (let t = 0; t < mod.shapes.length; t += 1) {
+    text += dispatch(mod, b, t)
+  }
+  return text + exported(mod, b)
+}
+
+function signature(b: Binding, name: string, params: string[]): string {
+  let text = `function ${name}(mut mem: int[], mut s: ${b.state}`
+  for (const p of params) {
+    text += `, ${p}: int`
+  }
+  return text + `): int uses ${b.doors} fails wasm.Trap {\n`
+}
+
+function shapeOf(mod: Module, index: int): Shape {
+  if (index < mod.imports.length) {
+    return mod.shapes[mod.imports[index]]
+  }
+  return mod.shapes[mod.sigs[index - mod.imports.length]]
+}
+
+function exported(mod: Module, b: Binding): string {
+  let arms = ""
+  for (const index of mod.exports) {
+    if (index >= mod.imports.length) {
+      const shape = shapeOf(mod, index)
+      const machine = index + b.functions
+      arms += `  ${arms == "" ? "" : "} else "}if (f == ${machine}) {\n    r = f${index}(mem, s`
+      for (let i = 0; i < shape.params.length; i += 1) {
+        arms += `, a[${i}]`
+      }
+      arms += `)\n`
+    }
+  }
+  const refused = `fail wasm.Trap { reason: "a call of a function the module does not export" }`
+  let text = `function call(mut s: ${b.state}, f: int, a: int[]): int uses ${b.doors} fails wasm.Trap {\n`
+  if (arms == "") {
+    text += `  ${refused}\n}\n\n`
+  } else {
+    text += `  let mem = s.m.mem\n  s.m.mem = []\n  let r = 0\n${arms}  } else {\n    s.m.mem = mem\n    ${refused}\n  }\n  s.m.mem = mem\n  return r\n}\n\n`
+  }
+  text += `function host(mut mem: int[], mut s: ${b.state}, id: int, a: int[]): int uses ${b.doors} fails wasm.Trap {\n  s.m.mem = mem\n  mem = []\n  const r = ${b.host}(s, id, a)\n  mem = s.m.mem\n  s.m.mem = []\n  return r\n}\n\n`
+  return text + `function grown(mut mem: int[], mut s: ${b.state}, pages: int): int {\n  s.m.mem = mem\n  mem = []\n  const r = wasm.grow(s.m, pages)\n  mem = s.m.mem\n  s.m.mem = []\n  return r\n}\n\n`
+}
+
+function dispatch(mod: Module, b: Binding, t: int): string {
+  let found: int[] = []
+  for (const index of mod.table) {
+    const shape = shapeOf(mod, index)
+    if (same(shape, mod.shapes[t]) && found.indexOf(index) < 0) {
+      found.push(index)
+    }
+  }
+  let sorted: int[] = []
+  for (const index of found) {
+    sorted.push(index)
+    let at = sorted.length - 1
+    while (at > 0 && sorted[at - 1] > index) {
+      sorted[at] = sorted[at - 1]
+      at -= 1
+    }
+    sorted[at] = index
+  }
+  const used = sorted.length > 0
+  let params: string[] = [used ? "f" : "_f"]
+  let args = ""
+  for (let i = 0; i < mod.shapes[t].params.length; i += 1) {
+    params.push(used ? `a${i}` : `_a${i}`)
+    args += `, a${i}`
+  }
+  let text = signature(b, `d${t}`, params)
+  text += split(mod, b, sorted, 0, sorted.length, args, "  ")
+  return text + `  fail wasm.Trap { reason: "an indirect call of a function of another type" }\n}\n\n`
+}
+
+function split(mod: Module, b: Binding, sorted: int[], from: int, to: int, args: string, pad: string): string {
+  if (to - from <= 4) {
+    let text = ""
+    for (let k = from; k < to; k += 1) {
+      const machine = sorted[k] + b.functions
+      const call = callee(mod, sorted[k], args)
+      text += `${pad}if (f == ${machine}) {\n${pad}  return ${call}\n${pad}}\n`
+    }
+    return text
+  }
+  const middle = (from + to) / 2
+  const machine = sorted[middle] + b.functions
+  return `${pad}if (f < ${machine}) {\n` + split(mod, b, sorted, from, middle, args, pad + "  ") + `${pad}} else {\n` + split(mod, b, sorted, middle, to, args, pad + "  ") + `${pad}}\n`
+}
+
+function callee(mod: Module, index: int, args: string): string {
+  if (index < mod.imports.length) {
+    const listed = args.length > 2 ? args.slice(2, args.length) : ""
+    return `host(mem, s, ${index}, [${listed}])`
+  }
+  return `f${index}(mem, s${args})`
+}
+
+function same(a: Shape, b: Shape): bool {
+  if (a.params.length != b.params.length || a.results.length != b.results.length) {
+    return false
+  }
+  for (let i = 0; i < a.params.length; i += 1) {
+    if (a.params[i] != b.params[i]) {
+      return false
+    }
+  }
+  for (let i = 0; i < a.results.length; i += 1) {
+    if (a.results[i] != b.results[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function body(mod: Module, b: Binding, k: int): string {
+  const index = k + mod.imports.length
+  const shape = shapeOf(mod, index)
+  let c: Cursor = { data: mod.data, at: mod.starts[k] }
+  const end = mod.ends[k]
+  let locals = shape.params.length
+  const groups = unsigned(c)
+  for (let i = 0; i < groups; i += 1) {
+    locals += unsigned(c)
+    byte(c)
+  }
+  let g: Gen = { b: b, mod: mod, out: [], targets: [], effects: [], stack: [], conds: [], refs: [], kinds: [], labels: [], results: [], temps: [], heights: [], opens: [], targeted: [], elses: [], wasDead: [], dead: false, skip: 0, depth: 1, error: "" }
+  enter(g, 3, shape.results.length)
+  while (c.at < end && g.error == "") {
+    step(g, c)
+  }
+  if (g.error != "") {
+    return `!${g.error} in function ${index} at byte ${c.at}`
+  }
+  let read: Map<string, bool> = new Map()
+  for (let i = 0; i < g.out.length; i += 1) {
+    scan(read, g.out[i])
+  }
+  let params: string[] = []
+  for (let i = 0; i < shape.params.length; i += 1) {
+    params.push(read.has(`l${i}`) ? `l${i}` : `_l${i}`)
+  }
+  let text = signature(b, `f${index}`, params)
+  for (let i = shape.params.length; i < locals; i += 1) {
+    if (read.has(`l${i}`)) {
+      text += `  let l${i} = 0\n`
+    }
+  }
+  for (const name of read.keys()) {
+    if (!name.startsWith("l")) {
+      text += `  let ${name} = 0\n`
+    }
+  }
+  for (let i = 0; i < g.out.length; i += 1) {
+    const target = g.targets[i]
+    const one = g.out[i]
+    const at = indent(one)
+    if (target == "" || read.has(target) || target.startsWith("s.")) {
+      text += target == "" ? one : one.slice(0, at) + target + " = " + one.slice(at, one.length)
+      text += "\n"
+    } else if (g.effects[i]) {
+      text += one + "\n"
+    }
+  }
+  return text + "}\n\n"
+}
+
+function indent(line: string): int {
+  let n = 0
+  while (n < line.length && line.charCodeAt(n) == 32) {
+    n += 1
+  }
+  return n
+}
+
+function scan(mut read: Map<string, bool>, line: string) {
+  let i = 0
+  while (i < line.length) {
+    const ch = line.charCodeAt(i)
+    const before = i == 0 ? 32 : line.charCodeAt(i - 1)
+    const word = (before >= 48 && before <= 57) || (before >= 65 && before <= 90) || (before >= 97 && before <= 122) || before == 95 || before == 46
+    if ((ch == 108 || ch == 118 || ch == 114 || ch == 113 || ch == 104 || ch == 119) && !word) {
+      let j = i + 1
+      while (j < line.length && line.charCodeAt(j) >= 48 && line.charCodeAt(j) <= 57) {
+        j += 1
+      }
+      const after = j < line.length ? line.charCodeAt(j) : 32
+      const digits = j > i + 1
+      const scratch = ch == 113 || ch == 104 || ch == 119
+      if ((digits != scratch) && !((after >= 48 && after <= 57) || (after >= 65 && after <= 90) || (after >= 97 && after <= 122) || after == 95)) {
+        read.set(line.slice(i, j), true)
+      }
+      i = j
+    } else {
+      i += 1
+    }
+  }
+}
+
+function pad(g: Gen): string {
+  let text = ""
+  for (let i = 0; i < g.depth; i += 1) {
+    text += "  "
+  }
+  return text
+}
+
+function line(mut g: Gen, text: string) {
+  g.out.push(pad(g) + text)
+  g.targets.push("")
+  g.effects.push(false)
+}
+
+function assign(mut g: Gen, target: string, expr: string, effect: bool) {
+  g.out.push(pad(g) + expr)
+  g.targets.push(target)
+  g.effects.push(effect)
+}
+
+function slot(at: int): string {
+  return `v${at}`
+}
+
+function keep(mut g: Gen, name: string, skip: int) {
+  for (let i = 0; i < g.stack.length; i += 1) {
+    if (i != skip && holds(g.refs[i], name)) {
+      settle(g, i)
+    }
+  }
+}
+
+function push(mut g: Gen, expr: string, cond: string, refs: string) {
+  g.stack.push(expr)
+  g.conds.push(cond)
+  g.refs.push(refs)
+}
+
+function pop(mut g: Gen): string {
+  const top = g.stack.length - 1
+  if (top < 0) {
+    g.error = "the stack ran dry"
+    return "0"
+  }
+  const expr = g.stack[top]
+  g.stack = g.stack.slice(0, top)
+  g.conds = g.conds.slice(0, top)
+  g.refs = g.refs.slice(0, top)
+  return expr
+}
+
+function condition(mut g: Gen): string {
+  const top = g.stack.length - 1
+  if (top < 0) {
+    g.error = "the stack ran dry"
+    return "false"
+  }
+  const cond = g.conds[top]
+  const expr = pop(g)
+  return cond != "" ? cond : `${expr} != 0`
+}
+
+function simple(expr: string): bool {
+  if (expr.length == 0) {
+    return false
+  }
+  const first = expr.charCodeAt(0)
+  if (first == 118 || first == 108 || first == 114) {
+    for (let i = 1; i < expr.length; i += 1) {
+      const ch = expr.charCodeAt(i)
+      if (ch < 48 || ch > 57) {
+        return false
+      }
+    }
+    return expr.length > 1
+  }
+  for (let i = 0; i < expr.length; i += 1) {
+    const ch = expr.charCodeAt(i)
+    if (!((ch >= 48 && ch <= 57) || ch == 45 || ch == 40 || ch == 41 || ch == 32)) {
+      return false
+    }
+  }
+  return true
+}
+
+function settle(mut g: Gen, at: int) {
+  const expr = g.stack[at]
+  const name = slot(at)
+  if (expr != name && !(g.refs[at] == "" && simple(expr))) {
+    keep(g, name, at)
+    assign(g, name, expr, false)
+    g.stack[at] = name
+    g.conds[at] = ""
+    g.refs[at] = name
+  }
+}
+
+function settleAll(mut g: Gen) {
+  for (let i = 0; i < g.stack.length; i += 1) {
+    settle(g, i)
+  }
+}
+
+
+function holds(refs: string, name: string): bool {
+  const words = refs.split(" ")
+  for (const w of words) {
+    if (w == name) {
+      return true
+    }
+  }
+  return false
+}
+
+function joined(a: string, b: string): string {
+  if (a == "") {
+    return b
+  }
+  if (b == "") {
+    return a
+  }
+  return a + " " + b
+}
+
+function unary(mut g: Gen, made: string) {
+  const top = g.stack.length - 1
+  const refs = g.refs[top]
+  const a = pop(g)
+  push(g, fill(made, a, ""), "", refs)
+}
+
+function binary(mut g: Gen, made: string, test: bool) {
+  const top = g.stack.length - 1
+  if (top < 1) {
+    g.error = "the stack ran dry"
+    return
+  }
+  const refs = joined(g.refs[top - 1], g.refs[top])
+  const b = pop(g)
+  const a = pop(g)
+  const expr = fill(made, a, b)
+  if (test) {
+    push(g, `(${expr} ? 1 : 0)`, expr, refs)
+  } else {
+    push(g, expr, "", refs)
+  }
+}
+
+function fill(made: string, a: string, b: string): string {
+  let text = ""
+  for (let i = 0; i < made.length; i += 1) {
+    const ch = made.charCodeAt(i)
+    text += ch == 65 ? a : ch == 66 ? b : made.slice(i, i + 1)
+  }
+  return text
+}
+
+function helper(mut g: Gen, name: string, op: int, arity: int) {
+  if (arity == 1) {
+    const a = pop(g)
+    effect(g, `wasm.${name}(${op}, ${a})`, false)
+  } else {
+    const b = pop(g)
+    const a = pop(g)
+    effect(g, `wasm.${name}(${op}, ${a}, ${b})`, false)
+  }
+}
+
+function effect(mut g: Gen, expr: string, calls: bool) {
+  const name = slot(g.stack.length)
+  keep(g, name, -1)
+  assign(g, name, expr, calls)
+  push(g, name, "", name)
+}
+
+function enter(mut g: Gen, kind: int, results: int) {
+  g.kinds.push(kind)
+  const letter = kind == 1 ? "w" : "b"
+  const depth = g.kinds.length
+  const at = g.out.length
+  g.labels.push(`${letter}${depth}${at}`)
+  g.results.push(results)
+  g.temps.push(results > 0 ? `r${depth}` : "")
+  g.heights.push(g.stack.length)
+  g.opens.push(g.out.length)
+  g.targeted.push(false)
+  g.elses.push(false)
+  g.wasDead.push(false)
+}
+
+function leave(mut g: Gen) {
+  const top = g.kinds.length - 1
+  g.kinds = g.kinds.slice(0, top)
+  g.labels = g.labels.slice(0, top)
+  g.results = g.results.slice(0, top)
+  g.temps = g.temps.slice(0, top)
+  g.heights = g.heights.slice(0, top)
+  g.opens = g.opens.slice(0, top)
+  g.targeted = g.targeted.slice(0, top)
+  g.elses = g.elses.slice(0, top)
+  g.wasDead = g.wasDead.slice(0, top)
+}
+
+function blockType(mut g: Gen, mut c: Cursor): int {
+  const t = c.data.charCodeAt(c.at)
+  if (t == 64) {
+    c.at += 1
+    return 0
+  }
+  if (t == 127 || t == 126 || t == 125 || t == 124) {
+    c.at += 1
+    return 1
+  }
+  const index = signed(c, 64)
+  const shape = g.mod.shapes[index]
+  if (shape.params.length > 0 || shape.results.length > 1) {
+    g.error = "a block with parameters or several results"
+  }
+  return shape.results.length
+}
+
+function branch(mut g: Gen, depth: int) {
+  const at = g.kinds.length - 1 - depth
+  if (at < 0) {
+    g.error = "a branch past the function"
+    return
+  }
+  if (g.kinds[at] == 3) {
+    const value = g.stack.length > 0 ? g.stack[g.stack.length - 1] : "0"
+    line(g, g.results[at] > 0 ? `return ${value}` : "return 0")
+    return
+  }
+  if (g.kinds[at] == 1) {
+    g.targeted[at] = true
+    line(g, `continue ${g.labels[at]}`)
+    return
+  }
+  g.targeted[at] = true
+  if (g.results[at] > 0) {
+    keep(g, g.temps[at], g.stack.length - 1)
+    assign(g, g.temps[at], g.stack[g.stack.length - 1], false)
+  }
+  line(g, `break ${g.labels[at]}`)
+}
+
+function close(mut g: Gen) {
+  const top = g.kinds.length - 1
+  const kind = g.kinds[top]
+  const reached = !g.dead
+  if (kind == 3) {
+    if (reached) {
+      const value = g.results[top] > 0 ? pop(g) : "0"
+      line(g, `return ${value}`)
+    }
+    leave(g)
+    g.dead = true
+    return
+  }
+  if (reached && g.results[top] > 0) {
+    const value = pop(g)
+    keep(g, g.temps[top], -1)
+    assign(g, g.temps[top], value, false)
+  }
+  let falls = reached
+  if (kind == 2) {
+    g.depth -= 1
+    line(g, "}")
+    falls = falls || !g.elses[top] || !g.wasDead[top]
+  }
+  if (falls) {
+    line(g, "break")
+  }
+  g.depth -= 1
+  line(g, "}")
+  const open = g.opens[top]
+  if (g.targeted[top]) {
+    const at = indent(g.out[open])
+    const opening = g.out[open]
+    g.out[open] = opening.slice(0, at) + g.labels[top] + ": " + opening.slice(at, opening.length)
+  }
+  const after = falls || kind != 1 && g.targeted[top]
+  const temp = g.temps[top]
+  const height = g.heights[top]
+  const results = g.results[top]
+  leave(g)
+  g.stack = g.stack.slice(0, height)
+  g.conds = g.conds.slice(0, height)
+  g.refs = g.refs.slice(0, height)
+  if (results > 0) {
+    push(g, temp, "", temp)
+  }
+  g.dead = !after
+}
+
+function load(mut g: Gen, mut c: Cursor, bytes: int, extend: int, word32: bool) {
+  unsigned(c)
+  const offset = unsigned(c)
+  const base = pop(g)
+  const value = slot(g.stack.length)
+  keep(g, value, -1)
+  assign(g, value, `wasm.read(mem, ${offset == 0 ? base : `${base} + ${offset}`}, ${bytes})`, false)
+  if (extend > 0) {
+    const width = 64 - extend
+    const turned = word32 ? `((${value} << ${width}) >> ${width}) & ${WORD}` : `(${value} << ${width}) >> ${width}`
+    assign(g, value, turned, false)
+  }
+  push(g, value, "", value)
+}
+
+function store(mut g: Gen, mut c: Cursor, bytes: int) {
+  unsigned(c)
+  const offset = unsigned(c)
+  const value = pop(g)
+  const base = pop(g)
+  line(g, `wasm.poke(mem, ${offset == 0 ? base : `${base} + ${offset}`}, ${bytes}, ${value})`)
+}
+
+function args(mut g: Gen, count: int): string {
+  let list: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    list.push("")
+  }
+  for (let i = count - 1; i >= 0; i -= 1) {
+    list[i] = pop(g)
+  }
+  let text = ""
+  for (const a of list) {
+    text += `, ${a}`
+  }
+  return text
+}
+
+function invoke(mut g: Gen, expr: string, results: int) {
+  if (results > 0) {
+    effect(g, expr, true)
+  } else {
+    line(g, expr)
+  }
+}
+
+function skipped(mut g: Gen, mut c: Cursor, op: int) {
+  if (op == 2 || op == 3 || op == 4) {
+    blockType(g, c)
+    g.skip += 1
+  } else if (op == 11) {
+    if (g.skip > 0) {
+      g.skip -= 1
+    } else {
+      close(g)
+    }
+  } else if (op == 5 && g.skip == 0) {
+    otherwise(g)
+  } else {
+    immediates(c, op)
+  }
+}
+
+function immediates(mut c: Cursor, op: int) {
+  if (op == 12 || op == 13 || (op >= 32 && op <= 36) || op == 16) {
+    unsigned(c)
+  } else if (op == 14) {
+    const n = unsigned(c)
+    for (let i = 0; i <= n; i += 1) {
+      unsigned(c)
+    }
+  } else if (op == 17) {
+    unsigned(c)
+    unsigned(c)
+  } else if (op == 28) {
+    const n = unsigned(c)
+    c.at += n
+  } else if (op >= 40 && op <= 62) {
+    unsigned(c)
+    unsigned(c)
+  } else if (op == 63 || op == 64) {
+    byte(c)
+  } else if (op == 65) {
+    signed(c, 32)
+  } else if (op == 66) {
+    signed(c, 64)
+  } else if (op == 67) {
+    c.at += 4
+  } else if (op == 68) {
+    c.at += 8
+  } else if (op == 252) {
+    const sub = unsigned(c)
+    if (sub == 8) {
+      unsigned(c)
+      byte(c)
+    } else if (sub == 9) {
+      unsigned(c)
+    } else if (sub == 10) {
+      byte(c)
+      byte(c)
+    } else if (sub == 11) {
+      byte(c)
+    }
+  }
+}
+
+function otherwise(mut g: Gen) {
+  const top = g.kinds.length - 1
+  if (!g.dead && g.results[top] > 0) {
+    const value = pop(g)
+    keep(g, g.temps[top], -1)
+    assign(g, g.temps[top], value, false)
+  }
+  g.wasDead[top] = g.dead
+  g.stack = g.stack.slice(0, g.heights[top])
+  g.conds = g.conds.slice(0, g.heights[top])
+  g.refs = g.refs.slice(0, g.heights[top])
+  g.elses[top] = true
+  g.depth -= 1
+  line(g, "} else {")
+  g.depth += 1
+  g.dead = false
+}
+
+function step(mut g: Gen, mut c: Cursor) {
+  const op = byte(c)
+  if (g.dead) {
+    skipped(g, c, op)
+    return
+  }
+  if (op == 0) {
+    line(g, `fail wasm.Trap { reason: "unreachable" }`)
+    g.dead = true
+  } else if (op == 1) {
+  } else if (op == 2 || op == 3) {
+    const results = blockType(g, c)
+    settleAll(g)
+    enter(g, op == 2 ? 0 : 1, results)
+    line(g, "while (true) {")
+    g.depth += 1
+  } else if (op == 4) {
+    const results = blockType(g, c)
+    const cond = condition(g)
+    settleAll(g)
+    enter(g, 2, results)
+    line(g, "while (true) {")
+    g.depth += 1
+    line(g, `if (${cond}) {`)
+    g.depth += 1
+  } else if (op == 5) {
+    otherwise(g)
+  } else if (op == 11) {
+    close(g)
+  } else if (op == 12) {
+    branch(g, unsigned(c))
+    g.dead = true
+  } else if (op == 13) {
+    const depth = unsigned(c)
+    const cond = condition(g)
+    if (g.stack.length > 0) {
+      settle(g, g.stack.length - 1)
+    }
+    line(g, `if (${cond}) {`)
+    g.depth += 1
+    branch(g, depth)
+    g.depth -= 1
+    line(g, "}")
+  } else if (op == 14) {
+    const n = unsigned(c)
+    let depths: int[] = []
+    for (let i = 0; i <= n; i += 1) {
+      depths.push(unsigned(c))
+    }
+    const index = pop(g)
+    if (g.stack.length > 0) {
+      settle(g, g.stack.length - 1)
+    }
+    line(g, `switch (${index}) {`)
+    for (let i = 0; i < n; i += 1) {
+      line(g, `  case ${i}: {`)
+      g.depth += 2
+      branch(g, depths[i])
+      g.depth -= 2
+      line(g, "  }")
+    }
+    line(g, "  default: {")
+    g.depth += 2
+    branch(g, depths[n])
+    g.depth -= 2
+    line(g, "  }")
+    line(g, "}")
+    g.dead = true
+  } else if (op == 15) {
+    branch(g, g.kinds.length - 1)
+    g.dead = true
+  } else if (op == 16) {
+    const index = unsigned(c)
+    const shape = shapeOf(g.mod, index)
+    const list = args(g, shape.params.length)
+    invoke(g, callee(g.mod, index, list), shape.results.length)
+  } else if (op == 17) {
+    const t = unsigned(c)
+    byte(c)
+    const shape = g.mod.shapes[t]
+    const which = pop(g)
+    const list = args(g, shape.params.length)
+    invoke(g, `d${t}(mem, s, s.m.table[${which}]${list})`, shape.results.length)
+  } else if (op == 26) {
+    pop(g)
+  } else if (op == 27 || op == 28) {
+    if (op == 28) {
+      const n = unsigned(c)
+      c.at += n
+    }
+    const top = g.stack.length - 1
+    const refs = joined(g.refs[top - 2], joined(g.refs[top - 1], g.refs[top]))
+    const cond = condition(g)
+    const b = pop(g)
+    const a = pop(g)
+    push(g, `(${cond} ? ${a} : ${b})`, "", refs)
+  } else if (op == 32) {
+    const index = unsigned(c)
+    const name = `l${index}`
+    push(g, name, "", name)
+  } else if (op == 33 || op == 34) {
+    const index = unsigned(c)
+    const name = `l${index}`
+    keep(g, name, -1)
+    const value = pop(g)
+    const last = g.out.length - 1
+    if (value == slot(g.stack.length) && last >= 0 && g.targets[last] == value) {
+      g.targets[last] = name
+    } else {
+      assign(g, name, value, false)
+    }
+    if (op == 34) {
+      push(g, name, "", name)
+    }
+  } else if (op == 35) {
+    const index = unsigned(c) - g.mod.globals + g.b.globals
+    effect(g, `s.m.globals[${index}]`, false)
+  } else if (op == 36) {
+    const index = unsigned(c) - g.mod.globals + g.b.globals
+    const value = pop(g)
+    line(g, `s.m.globals[${index}] = ${value}`)
+  } else if (op >= 40 && op <= 53) {
+    memoryLoad(g, c, op)
+  } else if (op >= 54 && op <= 62) {
+    const sizes = [4, 8, 4, 8, 1, 2, 1, 2, 4]
+    store(g, c, sizes[op - 54])
+  } else if (op == 63) {
+    byte(c)
+    push(g, "s.m.pages", "", "")
+    settle(g, g.stack.length - 1)
+  } else if (op == 64) {
+    byte(c)
+    const pages = pop(g)
+    effect(g, `grown(mem, s, ${pages})`, true)
+  } else if (op == 65) {
+    push(g, number(signed(c, 32)), "", "")
+  } else if (op == 66) {
+    push(g, number(signed(c, 64)), "", "")
+  } else if (op == 67) {
+    push(g, number(fixed(c, 4)), "", "")
+  } else if (op == 68) {
+    push(g, number(fixed(c, 8)), "", "")
+  } else if (op == 252) {
+    prefixed(g, c)
+  } else {
+    numeric(g, op)
+  }
+}
+
+function memoryLoad(mut g: Gen, mut c: Cursor, op: int) {
+  if (op == 40 || op == 42) {
+    load(g, c, 4, 0, true)
+  } else if (op == 41 || op == 43) {
+    load(g, c, 8, 0, false)
+  } else if (op == 44) {
+    load(g, c, 1, 8, true)
+  } else if (op == 45) {
+    load(g, c, 1, 0, true)
+  } else if (op == 46) {
+    load(g, c, 2, 16, true)
+  } else if (op == 47) {
+    load(g, c, 2, 0, true)
+  } else if (op == 48) {
+    load(g, c, 1, 8, false)
+  } else if (op == 49) {
+    load(g, c, 1, 0, false)
+  } else if (op == 50) {
+    load(g, c, 2, 16, false)
+  } else if (op == 51) {
+    load(g, c, 2, 0, false)
+  } else if (op == 52) {
+    load(g, c, 4, 32, false)
+  } else {
+    load(g, c, 4, 0, false)
+  }
+}
+
+function prefixed(mut g: Gen, mut c: Cursor) {
+  const sub = unsigned(c)
+  if (sub <= 7) {
+    helper(g, "unary", 208 + sub, 1)
+  } else if (sub == 10) {
+    byte(c)
+    byte(c)
+    const count = pop(g)
+    const from = pop(g)
+    const to = pop(g)
+    line(g, `wasm.moved(mem, ${to}, ${from}, ${count})`)
+  } else if (sub == 11) {
+    byte(c)
+    const count = pop(g)
+    const value = pop(g)
+    const to = pop(g)
+    line(g, `wasm.spread(mem, ${to}, ${value}, ${count})`)
+  } else {
+    g.error = `an instruction this translation does not read: 0xfc ${sub}`
+  }
+}
+
+function numeric(mut g: Gen, op: int) {
+  const low = INT_MIN
+  if (op == 69 || op == 80) {
+    const top = g.stack.length - 1
+    const refs = g.refs[top]
+    const a = pop(g)
+    push(g, `(${a} == 0 ? 1 : 0)`, `${a} == 0`, refs)
+  } else if (op == 70 || op == 81) {
+    binary(g, "A == B", true)
+  } else if (op == 71 || op == 82) {
+    binary(g, "A != B", true)
+  } else if (op == 72) {
+    binary(g, "(A << 32) < (B << 32)", true)
+  } else if (op == 73) {
+    binary(g, "A < B", true)
+  } else if (op == 74) {
+    binary(g, "(A << 32) > (B << 32)", true)
+  } else if (op == 75) {
+    binary(g, "A > B", true)
+  } else if (op == 76) {
+    binary(g, "(A << 32) <= (B << 32)", true)
+  } else if (op == 77) {
+    binary(g, "A <= B", true)
+  } else if (op == 78) {
+    binary(g, "(A << 32) >= (B << 32)", true)
+  } else if (op == 79) {
+    binary(g, "A >= B", true)
+  } else if (op == 83) {
+    binary(g, "A < B", true)
+  } else if (op == 84) {
+    binary(g, `(A ^ ${low}) < (B ^ ${low})`, true)
+  } else if (op == 85) {
+    binary(g, "A > B", true)
+  } else if (op == 86) {
+    binary(g, `(A ^ ${low}) > (B ^ ${low})`, true)
+  } else if (op == 87) {
+    binary(g, "A <= B", true)
+  } else if (op == 88) {
+    binary(g, `(A ^ ${low}) <= (B ^ ${low})`, true)
+  } else if (op == 89) {
+    binary(g, "A >= B", true)
+  } else if (op == 90) {
+    binary(g, `(A ^ ${low}) >= (B ^ ${low})`, true)
+  } else if (op == 106) {
+    binary(g, `((A + B) & ${WORD})`, false)
+  } else if (op == 107) {
+    binary(g, `((A - B) & ${WORD})`, false)
+  } else if (op == 108) {
+    binary(g, `((A * B) & ${WORD})`, false)
+  } else if (op == 113 || op == 131) {
+    binary(g, "(A & B)", false)
+  } else if (op == 114 || op == 132) {
+    binary(g, "(A | B)", false)
+  } else if (op == 115 || op == 133) {
+    binary(g, "(A ^ B)", false)
+  } else if (op == 116) {
+    binary(g, `((A << (B & 31)) & ${WORD})`, false)
+  } else if (op == 117) {
+    binary(g, `((((A << 32) >> 32) >> (B & 31)) & ${WORD})`, false)
+  } else if (op == 118) {
+    binary(g, "(A >> (B & 31))", false)
+  } else if (op == 124) {
+    binary(g, "(A + B)", false)
+  } else if (op == 125) {
+    binary(g, "(A - B)", false)
+  } else if (op == 126) {
+    binary(g, "(A * B)", false)
+  } else if (op == 134) {
+    binary(g, "(A << (B & 63))", false)
+  } else if (op == 135) {
+    binary(g, "(A >> (B & 63))", false)
+  } else if (op == 167) {
+    unary(g, `(A & ${WORD})`)
+  } else if (op == 172 || op == 196) {
+    unary(g, "((A << 32) >> 32)")
+  } else if (op == 173 || op == 188 || op == 189 || op == 190 || op == 191) {
+    unary(g, "A")
+  } else if (op == 192) {
+    unary(g, `(((A << 56) >> 56) & ${WORD})`)
+  } else if (op == 193) {
+    unary(g, `(((A << 48) >> 48) & ${WORD})`)
+  } else if (op == 194) {
+    unary(g, "((A << 56) >> 56)")
+  } else if (op == 195) {
+    unary(g, "((A << 48) >> 48)")
+  } else if (op == 103 || op == 104 || op == 105 || op == 121 || op == 122 || op == 123 || (op >= 139 && op <= 145) || (op >= 153 && op <= 159) || (op >= 168 && op <= 187)) {
+    helper(g, "unary", op, 1)
+  } else if ((op >= 91 && op <= 102) || (op >= 109 && op <= 112) || op == 119 || op == 120 || (op >= 127 && op <= 130) || op == 136 || op == 137 || op == 138 || (op >= 146 && op <= 152) || (op >= 160 && op <= 166)) {
+    helper(g, "binary", op, 2)
+  } else {
+    g.error = `an instruction this translation does not read: ${op}`
+  }
+}

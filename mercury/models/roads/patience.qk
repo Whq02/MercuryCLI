@@ -1,0 +1,95 @@
+const STREAM_IDLE_FLOOR_SECONDS = 1
+
+type PatienceMode = "normal" | "patient" | "custom"
+
+type PatienceNumbers = { streamIdleMs: int, quietStreamIdleMs: int, recoveryBudgetMinutes: int }
+
+type Patience = { mode: PatienceMode, numbers: PatienceNumbers }
+
+const PATIENCE_NORMAL: PatienceNumbers = { streamIdleMs: 360000, quietStreamIdleMs: 900000, recoveryBudgetMinutes: 20 }
+const PATIENCE_PATIENT: PatienceNumbers = { streamIdleMs: 720000, quietStreamIdleMs: 1800000, recoveryBudgetMinutes: 40 }
+
+function positiveMs(value: json.Value): int | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value > 0 ? value * 1000 : null
+  }
+  if (value.kind == "decimal") {
+    const seconds = parseFloat(value.literal)
+    return seconds > 0.0 ? Math.round(seconds * 1000.0) : null
+  }
+  return null
+}
+
+function patienceOf(setting: json.Value): Patience {
+  if (setting != null && setting.kind == "string" && setting == "patient") {
+    return { mode: "patient", numbers: PATIENCE_PATIENT }
+  }
+  if (setting == null || setting.kind != "map") {
+    return { mode: "normal", numbers: PATIENCE_NORMAL }
+  }
+  const idle = positiveMs(wirecore.at(setting, "streamIdleSeconds"))
+  const quiet = positiveMs(wirecore.at(setting, "quietStreamIdleSeconds"))
+  const budget = wirecore.at(setting, "recoveryBudgetMinutes")
+  return {
+    mode: "custom",
+    numbers: {
+      streamIdleMs: idle != null && idle >= STREAM_IDLE_FLOOR_SECONDS * 1000 ? idle : PATIENCE_NORMAL.streamIdleMs,
+      quietStreamIdleMs: quiet != null && quiet >= STREAM_IDLE_FLOOR_SECONDS * 1000 ? quiet : PATIENCE_NORMAL.quietStreamIdleMs,
+      recoveryBudgetMinutes: budget != null && budget.kind == "int" && budget >= 0 ? budget : PATIENCE_NORMAL.recoveryBudgetMinutes
+    }
+  }
+}
+
+function currentPatience(): Patience uses files, shell {
+  return patienceOf(wirecore.at(settings.getInitialSettings(), "patience"))
+}
+
+function customPatienceSetting(numbers: PatienceNumbers): json.Value {
+  let setting: Map<string, json.Value> = new Map()
+  setting.set("streamIdleSeconds", (numbers.streamIdleMs + 500) / 1000)
+  setting.set("quietStreamIdleSeconds", (numbers.quietStreamIdleMs + 500) / 1000)
+  setting.set("recoveryBudgetMinutes", numbers.recoveryBudgetMinutes)
+  return setting
+}
+
+function patienceSeconds(ms: int, kind: "configured" | "elapsed"): string {
+  if (kind == "configured" && ms % (ms < 3600000 ? 1000 : 60000) != 0) {
+    return textFormat.formatTimeLimitWith(ms, true, "")
+  }
+  const s = max(0, (ms + 500) / 1000)
+  if (s < 60) {
+    return `${s} s`
+  }
+  const m = s / 60
+  if (m >= 60) {
+    const restM = m % 60
+    return restM == 0 ? `${m / 60}h` : `${m / 60}h ${restM}m`
+  }
+  const rest = s % 60
+  return rest == 0 ? `${m}m` : `${m}m ${rest}s`
+}
+
+function patienceWords(numbers: PatienceNumbers): string {
+  const budget = numbers.recoveryBudgetMinutes == 0 ? "no retry budget" : `retry budget ${patienceSeconds(numbers.recoveryBudgetMinutes * 60000, "configured")}`
+  return `idle ${patienceSeconds(numbers.streamIdleMs, "configured")} (silent ${patienceSeconds(numbers.quietStreamIdleMs, "configured")})${itemGap.GAP}${budget}`
+}
+
+function patienceEnvPins(): string[] uses shell {
+  let pins: string[] = []
+  const envs: flagNames.Flag[] = ["MERCURY_STREAM_IDLE_TIMEOUT_MS", "MERCURY_RECOVERY_BUDGET_MINUTES"]
+  for (const env of envs) {
+    const raw = flagRegistry.flagEnv(env)
+    if (raw == null || raw.trim() == "") {
+      continue
+    }
+    pins.push(`${env}=${raw.trim()}`)
+  }
+  return pins
+}
+
+function recoveryBudgetMinutesSetting(): int uses files, shell {
+  return currentPatience().numbers.recoveryBudgetMinutes
+}

@@ -1,0 +1,361 @@
+type Tool = {
+  name: string,
+  description: string,
+  schema: string,
+  eager?: bool,
+  deferred?: bool,
+  strict?: bool,
+  searchHint?: string,
+  searchGroup?: string,
+  searchGroupDescription?: string,
+}
+
+type StrictAsk = { name: string, schema: string }
+
+type Picture = { media: string, data: string }
+
+type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string, row?: string }
+
+type Block = { kind: "text", text: string, modelText?: string } | { kind: "image", media: string, data: string }
+
+type Lent = { base: string, from: int, count: int, head: string, tail: string }
+
+type Part =
+  | {
+    kind: "text",
+    id: string,
+    text: string,
+    modelText?: string,
+    meta?: bool,
+    attachment?: string,
+    fields?: json.Value,
+    asWritten?: bool,
+    row?: string,
+    rowAt?: int,
+    roadNote?: bool,
+    system?: bool,
+    virtual?: bool,
+    level?: "info" | "warning" | "error" | "suggestion" | "recovery",
+  }
+  | { kind: "thinking", id: string, binding: string, text: string }
+  | { kind: "call", id: string, name: string, text: string, providerId?: string, searchItem?: string, callNamespace?: string, extraContent?: string, providerText?: string, providerBinding?: string }
+  | { kind: "server", id: string, name: string, block: string }
+  | {
+    kind: "result",
+    id: string,
+    text: string,
+    failed: bool,
+    modelText?: string | Lent,
+    images?: Picture[],
+    references?: string[],
+    hooks?: HookRow[],
+    toolUseResult?: json.Value,
+    blocks?: Block[],
+    statesError?: bool,
+    shellRan?: bool,
+    effect?: ToolEffect,
+    row?: string,
+  }
+  | { kind: "image", media: string, data: string, row?: string, uri?: string, stored?: json.Value, pasteId?: int, sourcePath?: string }
+  | { kind: "document", media: string, data: string, row?: string, uri?: string }
+
+type ToolEffectOutcome = "succeeded" | "failed" | "no-change" | "indeterminate"
+
+type ToolEffect = { outcome: ToolEffectOutcome, operation: string, changedPaths: string[], evidence: string, startedAt: int, completedAt: int, check?: json.Value, details?: json.Value }
+
+type RequestGaugeFixed = { digest: string, tokens: int }
+
+type RequestGaugeDensity = { ratio: float, samples: int, residuals: int[] }
+
+type RequestGaugeSample = { eligible: bool, denominator: int, measured: int, reason: string }
+
+type RequestGaugeAnchor = { version: int, key: string, epoch: int, digest: string, sourceDigest: string, rawTokens: int, fixed: RequestGaugeFixed, density: RequestGaugeDensity, sample: RequestGaugeSample }
+
+type Turn = {
+  role: string,
+  parts: Part[],
+  id?: string,
+  model?: string,
+  stop?: string,
+  contextGauge?: RequestGaugeAnchor,
+  at?: int,
+  usage?: Usage,
+  origin?: json.Value,
+  apiError?: bool,
+  imageSidePx?: int,
+  error?: string,
+  row?: string,
+  inReplyTo?: json.Value,
+  thinkingPrefix?: string,
+  mediaRefusal?: mediaRefusal.MediaRefusal,
+  replyEffort?: string,
+  recoveryLine?: string,
+  recoveryDetail?: string,
+  sentOn?: string,
+}
+
+type ToolStep = { beforeReply: int, additions: Tool[], removals: string[], removalNotice?: string }
+
+function applyToolStep(mut active: Map<string, Tool>, step: ToolStep) {
+  for (const name of step.removals) active.delete(name)
+  for (const tool of step.additions) active.set(tool.name, tool)
+}
+
+type MessageEffortStep = { after: int, effort: string }
+
+type CacheControl = { type: string, ttl?: string }
+
+type TextBlockParam = { text: string, cacheControl: CacheControl | null, session?: bool }
+
+type CacheMarker = { turn: int, part: int, cacheControl: CacheControl }
+
+type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null, head?: CacheMarker | null }
+
+type ToolDeclaration = { toolUseId: string, tools: Tool[] }
+
+type Request = {
+  responseMedia?: string[],
+  model: string,
+  systemPrompt: string[],
+  history: Turn[],
+  tools: Tool[],
+  maxOutput: int,
+  effort: string,
+  effortAsked?: string,
+  seat?: string,
+  cacheKey?: string,
+  querySource?: string,
+  maxRetries?: int,
+  wireDump?: bool,
+  systemText?: SystemText,
+  chatSystem?: ChatSystem,
+  strictTool?: StrictAsk,
+  outputFormat?: string,
+  effortSteps?: MessageEffortStep[],
+  turnScope?: bool,
+  toolSteps?: ToolStep[],
+  toolRosterKey?: string,
+  admitted?: string[],
+  toolChoice?: string,
+  yieldAsk?: bool,
+  toolChoiceNone?: bool,
+  pdfSupported?: bool,
+  toolChoiceWire?: string,
+  enablePromptCaching?: bool,
+  skipCacheWrite?: bool,
+  prefix?: WirePrefix,
+  thinking?: string,
+  keepThinking?: bool,
+  betas?: string,
+  extra?: string,
+  extraHeaders?: Map<string, string>,
+  metadata?: string,
+  diagnostics?: string,
+  temperature?: int,
+  deferral?: string,
+  declarations?: ToolDeclaration[],
+  foldReloadNames?: string[],
+  workload?: string,
+  relayCall?: int,
+}
+
+type Usage = {
+  fresh: int,
+  output: int,
+  cached: int,
+  reasoning: int,
+  total: int,
+  written: int,
+  written5m?: int,
+  written1h?: int,
+  stated?: string,
+  statedCost?: string,
+  context?: int,
+}
+
+function inputTokens(usage: Usage): int {
+  return usage.fresh < 0 ? -1 : usage.fresh + max(0, usage.cached) + max(0, usage.written)
+}
+
+function freshTokens(input: int, cached: int, written: int): int {
+  return input < 0 ? -1 : max(0, input - max(0, cached) - max(0, written))
+}
+
+function addedCount(first: int, next: int): int {
+  return first < 0 && next < 0 ? -1 : max(0, first) + max(0, next)
+}
+
+function addUsage(first: Usage, next: Usage): Usage {
+  return {
+    fresh: addedCount(first.fresh, next.fresh),
+    cached: addedCount(first.cached, next.cached),
+    written: addedCount(first.written, next.written),
+    output: addedCount(first.output, next.output),
+    reasoning: addedCount(first.reasoning, next.reasoning),
+    total: addedCount(first.total, next.total),
+  }
+}
+
+type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h" }
+
+type ChatSystem = { system: string, turn: string }
+
+type StreamCut = { events: int, blocks: int, silentMs: int, words: string }
+
+type Fault = {
+  kind: string,
+  classification?: string,
+  message: string,
+  retryMs: int,
+  imageSidePx?: int,
+  status?: int,
+  code?: string,
+  cut?: StreamCut,
+  said?: string,
+  wire?: string,
+  headers?: Map<string, string>,
+  retryable?: bool,
+  statedReset?: bool,
+  inStream?: bool,
+  body?: string,
+  failover?: string,
+  forensics?: string,
+  error?: string,
+  busy?: BusySpent,
+  mediaRefusal?: mediaRefusal.MediaRefusal,
+  reason?: string,
+  offMachine?: string,
+}
+
+type BusySpent = { waits: int, busyMs: int }
+
+type Ending = { reason: string, detail: string, refused: bool, unknown: string[], said: bool, settled: bool }
+
+type InputTransformation = { type: string, path: string, reason: string }
+
+type Retry = { attempt: int, total: int, waitMs: int }
+
+type Event = {
+  kind: string,
+  index: int,
+  id: string,
+  name: string,
+  text: string,
+  usage: Usage | null,
+  fault: Fault | null,
+  retry?: Retry,
+}
+
+type ReplyPrice = { costUSD: float, unpriced: bool }
+
+type Refusal = { category: string, explanation: string }
+
+type Fallback = { from: string, to: string, category: string }
+
+type Reply = {
+  reasoningOnly?: bool,
+  recoveryLine?: string,
+  recoveryDetail?: string,
+  parts: Part[],
+  stop: string,
+  endedWith?: string,
+  usage: Usage,
+  fault: Fault | null,
+  served?: string,
+  id?: string,
+  headers?: Map<string, string>,
+  via?: int,
+  notes?: string[],
+  thinkingPrefix?: string,
+  transformations?: InputTransformation[],
+  ended?: Ending,
+  ingestMs?: int,
+  wireModel?: string,
+  sentOn?: string,
+  settledPrice?: ReplyPrice,
+  refusal?: Refusal,
+  fallback?: Fallback,
+}
+
+function instructions(r: Request): string {
+  return r.systemPrompt.join("\n\n")
+}
+
+function text(value: string): Part {
+  return { kind: "text", id: "", text: value }
+}
+
+function thinking(id: string, rawText: string): Part {
+  return { kind: "thinking", id: id, binding: "", text: rawText }
+}
+
+function server(id: string, name: string, rawBlock: string): Part {
+  return { kind: "server", id: id, name: name, block: rawBlock }
+}
+
+function call(id: string, name: string, arguments: string): Part {
+  return { kind: "call", id: id, name: name, text: arguments }
+}
+
+function result(id: string, value: string, failed: bool, modelText?: string | Lent): Part {
+  return { kind: "result", id, text: value, failed, modelText }
+}
+
+const LEND_FROM = 1024
+
+function lend(base: string, from: int, count: int, head: string, tail: string): string | Lent {
+  return count < LEND_FROM ? head + base.slice(from, from + count) + tail : { base, from, count, head, tail }
+}
+
+function words(model: string | Lent): string {
+  return typeof model == "string" ? model : model.head + model.base.slice(model.from, model.from + model.count) + model.tail
+}
+
+function said(text: string, model: string | Lent | null): string {
+  return model == null ? text : words(model)
+}
+
+function lean(part: Part): Part {
+  if (part.kind != "result") return part
+  const model = part.modelText
+  if (model == null || typeof model != "string") return part
+  return { ...part, modelText: shared(part.text, model) }
+}
+
+const PROBE = 64
+
+function shared(text: string, model: string | null): string | Lent | null {
+  if (model == null || model.length < LEND_FROM || text.length < LEND_FROM) return model
+  const middle = (model.length - PROBE) >> 1
+  const probe = model.slice(middle, middle + PROBE)
+  const found = text.slice(middle, middle + PROBE) == probe ? middle : text.indexOf(probe)
+  if (found < 0) return model
+  const shift = found - middle
+  let first = middle
+  while (first > 0 && first + shift > 0 && model.charCodeAt(first - 1) == text.charCodeAt(first - 1 + shift)) first -= 1
+  let last = middle + PROBE
+  while (last < model.length && last + shift < text.length && model.charCodeAt(last) == text.charCodeAt(last + shift)) last += 1
+  while (first < last && model.charCodeAt(first) >> 6 == 2) first += 1
+  while (last > first && last < model.length && model.charCodeAt(last) >> 6 == 2) last -= 1
+  return lend(text, first + shift, last - first, model.slice(0, first), model.slice(last))
+}
+
+function rowOf(part: Part): string | null {
+  return part.kind == "text" || part.kind == "result" || part.kind == "image" || part.kind == "document" ? part.row ?? null : null
+}
+
+function idOf(part: Part): string {
+  return part.kind == "image" || part.kind == "document" ? "" : part.id
+}
+
+function nameOf(part: Part): string {
+  return part.kind == "call" || part.kind == "server" ? part.name : ""
+}
+
+function textOf(part: Part): string {
+  return part.kind == "server" || part.kind == "image" || part.kind == "document" ? "" : part.text
+}
+
+function failedOf(part: Part): bool {
+  return part.kind == "result" && part.failed
+}

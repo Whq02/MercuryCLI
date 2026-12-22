@@ -1,0 +1,131 @@
+type ProviderFrontierFact = { modelId: string, displayName: string, observedAt?: string }
+
+function providerFrontierFact(route: string): ProviderFrontierFact | null uses files, shell, secrets {
+  switch (route) {
+    case "anthropic": {
+      const decision = frontierPolicy.frontierOperatorDecision()
+      if (decision.candidates.length == 0) {
+        return null
+      }
+      const id = decision.candidates[0].id
+      return { modelId: id, displayName: engineModel.getMarketingNameForModel(id) ?? id }
+    }
+    case "openai": {
+      let best: gptPins.GptDisplayPin | null = null
+      let bestMajor = -1
+      let bestMinor = -1
+      for (const pin of gptPins.GPT_DISPLAY_PINS) {
+        const identity = gptPins.parseGptModelId(pin.id)
+        if (identity == null) {
+          continue
+        }
+        if (best == null || identity.major > bestMajor || (identity.major == bestMajor && identity.minor > bestMinor)) {
+          best = pin
+          bestMajor = identity.major
+          bestMinor = identity.minor
+        }
+      }
+      if (best == null) {
+        return null
+      }
+      return { modelId: best.id, displayName: best.displayName, observedAt: best.observedAt }
+    }
+    case "huggingface": {
+      const pin = huggingfacePins.HUGGINGFACE_DISPLAY_PINS.at(0)
+      return pin == null ? null : { modelId: `huggingface/${pin.id}`, displayName: pin.displayName, observedAt: pin.observedAt }
+    }
+    case "xai", "meta", "mistral", "zai", "moonshot", "deepseek", "minimax", "cohere", "qwen", "nous": {
+      const row = compatRoadCatalogue.rows(route).rows.at(0)
+      return row == null ? null : { modelId: row.id, displayName: row.displayName }
+    }
+  }
+  return null
+}
+
+const OPENAI_SESSION_TIER = "sol"
+
+type GptRanked = { major: int, minor: int, variant: string, pin: gptPins.GptDisplayPin }
+
+function openaiSessionDefault(served: string[]): ProviderFrontierFact | null {
+  let general: GptRanked[] = []
+  for (const pin of gptPins.GPT_DISPLAY_PINS) {
+    const identity = gptPins.parseGptModelId(pin.id)
+    if (identity == null || pin.variantKind != null || pin.status == "deprecated" || !served.includes(pin.id)) {
+      continue
+    }
+    general.push({ major: identity.major, minor: identity.minor, variant: identity.variant, pin })
+  }
+  let newest: GptRanked | null = null
+  for (const row of general) {
+    if (newest == null || row.major > newest.major || (row.major == newest.major && row.minor > newest.minor)) {
+      newest = row
+    }
+  }
+  if (newest == null) {
+    return null
+  }
+  const major = newest.major
+  const minor = newest.minor
+  const release = general.filter(row => row.major == major && row.minor == minor)
+  const pick = release.find(row => row.variant == OPENAI_SESSION_TIER) ?? release[0]
+  return { modelId: pick.pin.id, displayName: pick.pin.displayName, observedAt: pick.pin.observedAt }
+}
+
+type GptRank = { id: string, major: int, minor: int }
+
+function newerThan(a: GptRank, b: GptRank): bool {
+  return a.major > b.major || (a.major == b.major && a.minor > b.minor)
+}
+
+function openaiServedIds(): string[] | null {
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account == null) {
+    return null
+  }
+  return openaiCatalogue.qualifiedGptCandidates(account.kind).map(candidate => candidate.canonicalId)
+}
+
+function openaiLightChoice(served: string[], ceiling: gptPins.GptModelIdentity | null): string | null {
+  if (ceiling == null) {
+    return null
+  }
+  let best: GptRank | null = null
+  for (const raw of served) {
+    const identity = gptPins.parseGptModelId(raw)
+    if (identity == null || identity.variant != "") {
+      continue
+    }
+    const below = identity.major < ceiling.major || (identity.major == ceiling.major && identity.minor < ceiling.minor)
+    if (!below) {
+      continue
+    }
+    const row: GptRank = { id: identity.canonicalId, major: identity.major, minor: identity.minor }
+    if (best == null || newerThan(row, best ?? row)) {
+      best = row
+    }
+  }
+  return best?.id
+}
+
+function providerLightFact(route: string): ProviderFrontierFact | null uses files, shell, secrets {
+  switch (route) {
+    case "anthropic": {
+      const modelId = engineModel.getDefaultSonnetModel()
+      return { modelId, displayName: engineModel.getMarketingNameForModel(modelId) ?? modelId }
+    }
+    case "openai": {
+      const frontier = providerFrontierFact("openai")
+      const ceiling = frontier == null ? null : gptPins.parseGptModelId(frontier.modelId)
+      const served = openaiServedIds()
+      if (ceiling == null || served == null) {
+        return null
+      }
+      const modelId = openaiLightChoice(served ?? [], ceiling)
+      if (modelId == null) {
+        return null
+      }
+      return { modelId: modelId ?? "", displayName: gptPins.gptDisplayName(modelId ?? "") ?? modelId ?? "" }
+    }
+  }
+  return null
+}

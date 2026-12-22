@@ -1,0 +1,14 @@
+function announceObservedPayloads(fromAgent: string, toAgent: string, postedBy: string | null, text: string, payloads: crewPayloads.CrewPayload[]): bool uses files, shell, random, clock, screen {
+  const poster = postedBy ?? fromAgent
+  const receivers = [fromAgent, toAgent].filter(agentId => agentId != poster)
+  const groups = crewPayloads.crewPayloadGroups(payloads)
+  let board = groups.length > 0
+  let index = 0
+  for (const group of groups) {
+    index += 1
+    if (!boardSeam.swarmPayloadNotice(poster, receivers, groups.length == 1 ? text : `${text} (${index} of ${groups.length})`, group)) {
+      board = false
+    }
+  }
+  return board
+}

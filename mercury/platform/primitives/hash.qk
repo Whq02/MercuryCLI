@@ -1,0 +1,167 @@
+function djb2Hash(str: string): int {
+  let value = 0
+  for (let i = 0; i < str.length; i += 1) {
+    value = (value * 31 + str.charCodeAt(i)) & 0xffffffff
+    if (value >= 0x80000000) {
+      value -= 0x100000000
+    }
+  }
+  return value
+}
+
+function hexOf(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let hex = ""
+  for (const b of bytes) {
+    hex += digits[(b >> 4) & 15]
+    hex += digits[b & 15]
+  }
+  return hex
+}
+
+const SHA256_PIECE = 65536
+
+function sha256Absorb(mid: shash256.Mid, data: string): shash256.Mid {
+  let state = mid
+  for (let at = 0; at < data.length; at += SHA256_PIECE) {
+    state = shash256.absorb(state, data.slice(at, at + SHA256_PIECE).bytes())
+  }
+  return state
+}
+
+function sha256Digest(data: string): int[] {
+  if (data.length <= SHA256_PIECE) {
+    return shash256.digest(data.bytes())
+  }
+  return shash256.finish(sha256Absorb(shash256.fresh(), data))
+}
+
+function sha256Hex(data: string): string {
+  return hexOf(sha256Digest(data))
+}
+
+function rotl32(x: int, n: int): int {
+  return ((x << n) | (x >> (32 - n))) & 0xffffffff
+}
+
+type Sha1State = { words: int[], rest: int[], length: int }
+
+function sha1Start(): Sha1State {
+  return { words: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], rest: [], length: 0 }
+}
+
+function sha1Absorb(mid: Sha1State, bytes: int[]): Sha1State {
+  const joined = mid.rest.length == 0 ? bytes : [...mid.rest, ...bytes]
+  const whole = joined.length >> 6 << 6
+  return { words: sha1Blocks(mid.words, joined, whole), rest: joined.slice(whole), length: mid.length + bytes.length }
+}
+
+function sha1Blocks(words: int[], padded: int[], end: int): int[] {
+  let h0 = words[0]
+  let h1 = words[1]
+  let h2 = words[2]
+  let h3 = words[3]
+  let h4 = words[4]
+  for (let chunk = 0; chunk < end; chunk += 64) {
+    let w: int[] = []
+    for (let i = 0; i < 16; i += 1) {
+      const at = chunk + i * 4
+      w.push((padded[at] << 24) | (padded[at + 1] << 16) | (padded[at + 2] << 8) | padded[at + 3])
+    }
+    for (let i = 16; i < 80; i += 1) {
+      w.push(rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1))
+    }
+    let a = h0
+    let b = h1
+    let c = h2
+    let d = h3
+    let e = h4
+    for (let i = 0; i < 80; i += 1) {
+      let f = 0
+      let k = 0
+      if (i < 20) {
+        f = (b & c) | ((b ^ 0xffffffff) & d)
+        k = 0x5a827999
+      } else if (i < 40) {
+        f = b ^ c ^ d
+        k = 0x6ed9eba1
+      } else if (i < 60) {
+        f = (b & c) | (b & d) | (c & d)
+        k = 0x8f1bbcdc
+      } else {
+        f = b ^ c ^ d
+        k = 0xca62c1d6
+      }
+      const temp = (rotl32(a, 5) + f + e + k + w[i]) & 0xffffffff
+      e = d
+      d = c
+      c = rotl32(b, 30)
+      b = a
+      a = temp
+    }
+    h0 = (h0 + a) & 0xffffffff
+    h1 = (h1 + b) & 0xffffffff
+    h2 = (h2 + c) & 0xffffffff
+    h3 = (h3 + d) & 0xffffffff
+    h4 = (h4 + e) & 0xffffffff
+  }
+  return [h0, h1, h2, h3, h4]
+}
+
+function sha1Finish(mid: Sha1State): int[] {
+  let padded = mid.rest.slice(0)
+  padded.push(0x80)
+  while (padded.length % 64 != 56) {
+    padded.push(0)
+  }
+  const bits = mid.length * 8
+  for (let shift = 56; shift >= 0; shift -= 8) {
+    padded.push((bits >> shift) & 0xff)
+  }
+  let out: int[] = []
+  for (const h of sha1Blocks(mid.words, padded, padded.length)) {
+    out.push((h >> 24) & 0xff)
+    out.push((h >> 16) & 0xff)
+    out.push((h >> 8) & 0xff)
+    out.push(h & 0xff)
+  }
+  return out
+}
+
+function sha1Digest(message: int[]): int[] {
+  return sha1Finish(sha1Absorb(sha1Start(), message))
+}
+
+function sha1Hex(data: string): string {
+  const digits = "0123456789abcdef"
+  let hex = ""
+  for (const b of sha1Digest(data.bytes())) {
+    hex += digits[b >> 4]
+    hex += digits[b & 15]
+  }
+  return hex
+}
+
+function sha512Hex(data: string): string {
+  return hexOf(shash512.digest(data.bytes()))
+}
+
+function sortKeysDeep(value: json.Value): json.Value {
+  if (value != null && value.kind == "list") {
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      out.push(sortKeysDeep(item))
+    }
+    return { kind: "list", list: out }
+  }
+  if (value != null && value.kind == "map") {
+    let keys = value.map.keys()
+    keys.sort()
+    let out: Map<string, json.Value> = new Map()
+    for (const key of keys) {
+      out.set(key, sortKeysDeep(value.map.get(key)))
+    }
+    return { kind: "map", map: out }
+  }
+  return value
+}

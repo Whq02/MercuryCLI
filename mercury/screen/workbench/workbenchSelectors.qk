@@ -1,0 +1,238 @@
+type ExecutionFact = { id: string, kind: string, label: string, state: string, startedAt?: int, updatedAt: int, metadata?: json.Value, outputRef?: string }
+
+type RichTaskFact = { id: string, taskType: string, description?: string, status?: string, agentId?: string, agentType?: string, model?: string, crewmateName?: string }
+
+type RunFacts = { objective?: string, lifecycle?: string, phase?: string, nextAction?: string, blocker?: string, changedPaths?: string[], totalChangedPaths?: int, verificationState?: string }
+
+type CrewmateMetaFact = { agentType?: string, worktreePath?: string, model?: string, effortOverride?: string }
+
+type ArtifactHeadFact = { id: string, kind: string, title: string, latestVersion: int, status: string, treeDigest?: string, openComments: int, updatedAt: int }
+
+type GitWorktreeLaneFact = { path: string, branch?: string, head?: string }
+
+type WorkbenchSourceInputs = {
+  now: int,
+  projectRoot: string,
+  sessionId: string | null,
+  sources: workbenchContracts.WorkbenchSources,
+  generation: workbenchContracts.WorkbenchGeneration,
+  executions: ExecutionFact[],
+  mainRun: RunFacts | null,
+  richTasks: Map<string, RichTaskFact>,
+  crewmateMeta: Map<string, CrewmateMetaFact>,
+  laneRuns: Map<string, RunFacts>,
+  artifacts: ArtifactHeadFact[],
+  gitWorktreeLanes: GitWorktreeLaneFact[]
+}
+
+type ThreadLike = { id: string, worktreePath: string, state: string }
+
+const EXECUTION_THREAD_KINDS = ["agent", "background-job"]
+
+const TERMINAL_STATES = ["succeeded", "failed", "stopped", "cancelled"]
+
+function threadKindOf(exec: ExecutionFact, rich: RichTaskFact | null): workbenchContracts.WorkbenchThreadKind {
+  const taskType = rich?.taskType ?? wirecore.text(exec.metadata ?? null, "taskType")
+  if (taskType == "local_agent" || taskType == "remote_agent") {
+    return "agent"
+  }
+  if (taskType == "local_bash" || taskType == "monitor_mcp") {
+    return "job"
+  }
+  return exec.kind == "agent" ? "agent" : "job"
+}
+
+function metaOf(inputs: WorkbenchSourceInputs, rich: RichTaskFact | null): CrewmateMetaFact | null {
+  const agentId = rich?.agentId ?? ""
+  return agentId == "" ? null : inputs.crewmateMeta.get(agentId)
+}
+
+function threadRowOf(inputs: WorkbenchSourceInputs, exec: ExecutionFact): workbenchContracts.WorkbenchThreadRow {
+  const rich = inputs.richTasks.get(exec.id)
+  const meta = metaOf(inputs, rich)
+  const run = inputs.laneRuns.get(exec.id)
+  const agentId = rich?.agentId ?? ""
+  let refs: string[] = []
+  const outputRef = exec.outputRef ?? ""
+  if (outputRef != "") {
+    refs.push(outputRef)
+  }
+  if (agentId != "") {
+    refs.push(`mercury://agent/${agentId}`)
+  }
+  let row: workbenchContracts.WorkbenchThreadRow = { id: exec.id, kind: threadKindOf(exec, rich), title: rich?.description ?? exec.label, parentId: "root", phase: run?.phase ?? exec.state, state: exec.state, updatedAt: exec.updatedAt, changedPaths: run?.changedPaths ?? [], refs }
+  if (agentId != "") {
+    row.agentId = agentId
+  }
+  const model = rich?.model ?? meta?.model ?? ""
+  if (model != "") {
+    row.model = model
+  }
+  const effort = meta?.effortOverride ?? ""
+  if (effort != "") {
+    row.effortOverride = effort
+  }
+  const worktree = meta?.worktreePath ?? ""
+  if (worktree != "") {
+    row.worktreePath = worktree
+    row.laneId = `wt:${worktree}`
+  }
+  const startedAt = exec.startedAt
+  if (startedAt != null) {
+    row.startedAt = startedAt
+  }
+  const total = run?.totalChangedPaths
+  if (total != null) {
+    row.totalChangedPaths = total
+  }
+  const verification = run?.verificationState ?? ""
+  if (verification != "") {
+    row.verification = verification
+  }
+  const blocker = run?.blocker ?? ""
+  if (blocker != "") {
+    row.blocker = blocker
+  }
+  return row
+}
+
+function deriveThreadRows(inputs: WorkbenchSourceInputs): workbenchContracts.WorkbenchThreadRow[] {
+  let rows: workbenchContracts.WorkbenchThreadRow[] = []
+  for (const exec of inputs.executions) {
+    if (EXECUTION_THREAD_KINDS.includes(exec.kind)) {
+      rows.push(threadRowOf(inputs, exec))
+    }
+  }
+  return rows.sort((a, b) => {
+    const at = TERMINAL_STATES.includes(a.state) ? 1 : 0
+    const bt = TERMINAL_STATES.includes(b.state) ? 1 : 0
+    return at != bt ? at - bt : b.updatedAt - a.updatedAt
+  })
+}
+
+function deriveRootRow(inputs: WorkbenchSourceInputs): workbenchContracts.WorkbenchThreadRow {
+  const run = inputs.mainRun
+  const sessionId = inputs.sessionId ?? ""
+  let row: workbenchContracts.WorkbenchThreadRow = { id: "root", kind: "root", title: run?.objective ?? "this session", phase: run?.phase ?? "idle", state: run?.lifecycle ?? "idle", updatedAt: inputs.now, changedPaths: run?.changedPaths ?? [], refs: sessionId != "" ? [`mercury://transcript/session/${sessionId}`, "mercury://run/current"] : ["mercury://run/current"] }
+  const total = run?.totalChangedPaths
+  if (total != null) {
+    row.totalChangedPaths = total
+  }
+  const verification = run?.verificationState ?? ""
+  if (verification != "") {
+    row.verification = verification
+  }
+  const blocker = run?.blocker ?? ""
+  if (blocker != "") {
+    row.blocker = blocker
+  }
+  return row
+}
+
+function laneDisplayName(goal: string, worktreePath: string, laneId: string): string {
+  if (goal.trim() != "") {
+    return goal
+  }
+  if (worktreePath != "") {
+    let trimmed = worktreePath
+    while (trimmed.endsWith("/") || trimmed.endsWith("\\")) {
+      trimmed = trimmed.slice(0, trimmed.length - 1)
+    }
+    const base = trimmed.split("\\").join("/").split("/").at(-1) ?? ""
+    if (base != "") {
+      return base
+    }
+  }
+  return laneId != "" ? laneId : "(lane)"
+}
+
+function deriveLaneRows(inputs: WorkbenchSourceInputs): workbenchContracts.WorkbenchLaneRow[] {
+  let rows: workbenchContracts.WorkbenchLaneRow[] = []
+  let seen: string[] = []
+  let threadLike: ThreadLike[] = []
+  for (const exec of inputs.executions) {
+    const worktree = metaOf(inputs, inputs.richTasks.get(exec.id))?.worktreePath ?? ""
+    if (worktree != "") {
+      threadLike.push({ id: exec.id, worktreePath: worktree, state: exec.state })
+    }
+  }
+  for (const t of threadLike) {
+    if (seen.includes(t.worktreePath)) {
+      continue
+    }
+    seen.push(t.worktreePath)
+    rows.push({ laneId: `wt:${t.worktreePath}`, displayName: laneDisplayName("", t.worktreePath, ""), source: "agent-worktree", status: t.state, worktreePath: t.worktreePath, ownerThreadId: t.id, refs: [] })
+  }
+  for (const wt of inputs.gitWorktreeLanes) {
+    if (seen.includes(wt.path)) {
+      continue
+    }
+    seen.push(wt.path)
+    let row: workbenchContracts.WorkbenchLaneRow = { laneId: `wt:${wt.path}`, displayName: laneDisplayName("", wt.path, ""), source: "worktree", status: "present", worktreePath: wt.path, refs: [] }
+    const branch = wt.branch
+    if (branch != null) {
+      row.branch = branch
+    }
+    const head = wt.head
+    if (head != null) {
+      row.headSha = head
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
+function deriveNextAction(reviewQueue: workbenchContracts.WorkbenchReviewItem[], threads: workbenchContracts.WorkbenchThreadRow[], mainRun: RunFacts | null): string | null {
+  if (reviewQueue.length > 0) {
+    return `review: ${reviewQueue[0].note}`
+  }
+  for (const t of threads) {
+    const blocker = t.blocker ?? ""
+    if (blocker != "" && t.state == "running") {
+      return `answer ${t.title}: ${blocker}`
+    }
+  }
+  for (const t of threads) {
+    if (t.phase == "handoff-ready") {
+      return `collect handoff from ${t.title}`
+    }
+  }
+  for (const t of threads) {
+    if (t.state == "failed") {
+      return `inspect failure: ${t.title}`
+    }
+  }
+  const next = mainRun?.nextAction ?? ""
+  return next != "" ? next : null
+}
+
+function staleOf(a: ArtifactHeadFact, generation: workbenchContracts.WorkbenchGeneration): bool | null {
+  const theirs = a.treeDigest
+  const ours = generation.treeDigest
+  return theirs == null || ours == null ? null : theirs != ours
+}
+
+function composeWorkbenchSnapshot(inputs: WorkbenchSourceInputs, priorVersion: int): workbenchContracts.WorkbenchSnapshot {
+  const root = deriveRootRow(inputs)
+  const threads = deriveThreadRows(inputs)
+  let artifactHeads: workbenchContracts.WorkbenchArtifactHead[] = []
+  let reviewQueue: workbenchContracts.WorkbenchReviewItem[] = []
+  for (const a of inputs.artifacts) {
+    let head: workbenchContracts.WorkbenchArtifactHead = { ref: `mercury://artifact/${a.id}`, kind: a.kind, title: a.title, status: a.status }
+    const stale = staleOf(a, inputs.generation)
+    if (stale != null) {
+      head.stale = stale
+    }
+    artifactHeads.push(head)
+    if (a.openComments > 0) {
+      reviewQueue.push({ ref: `mercury://artifact/${a.id}/comments`, note: `${a.title}: ${a.openComments} open comment${a.openComments == 1 ? "" : "s"}` })
+    }
+    if (a.status == "ready-for-review" && stale != true) {
+      reviewQueue.push({ ref: `mercury://artifact/${a.id}`, note: `${a.title} v${a.latestVersion} awaits review` })
+    }
+    if (a.status == "revision-requested") {
+      reviewQueue.push({ ref: `mercury://artifact/${a.id}`, note: `${a.title} v${a.latestVersion} needs revision` })
+    }
+  }
+  return { version: priorVersion + 1, refreshedAt: inputs.now, projectRoot: inputs.projectRoot, generation: inputs.generation, root, threads, lanes: deriveLaneRows(inputs), missions: [], artifactHeads, reviewQueue, nextAction: deriveNextAction(reviewQueue, threads, inputs.mainRun), sources: inputs.sources }
+}

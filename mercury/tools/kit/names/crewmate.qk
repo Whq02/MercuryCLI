@@ -1,0 +1,2 @@
+const CREWMATE_TOOL_NAME = "Crewmate"
+const MERCURY_CREW_AGENT_TYPE = "mercury-crew"

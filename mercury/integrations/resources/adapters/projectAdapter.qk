@@ -1,0 +1,155 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "project", describe: prompts.RESOURCE_PROJECT_DESCRIBE, resolve: (ref, ctx) => resolveProject(ref, ctx) }
+const CURRENT = "mercury://project/current"
+const DISABLED = "project intelligence is disabled (MERCURY_PROJECT_INTEL=0)"
+const CHILDREN: resourceContracts.ResourceChild[] = [
+  { ref: "mercury://project/current?child=modules", title: "modules", summary: "bounded topology: top-level dirs · languages · stack markers · scripts" },
+  { ref: "mercury://project/current?child=changes", title: "changes", summary: "current changed paths from the git owner (paged)" },
+  { ref: "mercury://project/current?child=knowledge", title: "knowledge", summary: "instructions, wiki index, local Projects knowledge presence" },
+  { ref: "mercury://project/current?child=checks", title: "checks", summary: "launch/test profile discovery (resolved on demand)" },
+  { ref: "mercury://project/current?child=context&q=<task>", title: "context", summary: "assemble + EXPLAIN the task-scoped working set (role · reason · freshness per item)" },
+  { ref: "mercury://project/current?child=impact&q=<path>", title: "impact", summary: "bounded impact projection: imports · importers · tests · change stats (established only)" },
+  { ref: "mercury://project/current?child=split&q=<taskA> || <taskB>", title: "split", summary: "advisory two-operator work split: per-stream files/tests + contested paths flagged" }
+]
+
+type ModuleBody = { generation: projectIntelContracts.SnapshotGeneration, topDirs: string[], languages: json.Value[], markers: string[], scripts: string[], bin: string[], testDirs: string[], truncated: bool }
+type ChangesBody = { generation: projectIntelContracts.SnapshotGeneration, changed: projectIntelContracts.ChangedPath[] }
+type KnowledgeBody = { generation: projectIntelContracts.SnapshotGeneration, instructions: projectIntelContracts.InstructionFacts, knowledge: projectIntelContracts.KnowledgeFacts }
+type CheckProfile = { id: string, source: launchProfiles.LaunchProfileSource, kind: launchProfiles.LaunchProfileKind, label: string }
+type ChecksBody = { generation: projectIntelContracts.SnapshotGeneration, profiles: CheckProfile[], skipped: launchProfiles.Skipped[], testDirs: string[], testFiles: int }
+
+function generationLine(g: projectIntelContracts.SnapshotGeneration): string {
+  const branch = g.branch ?? ""
+  return `generation ${g.treeDigest?.slice(0, 12) ?? "no-digest"} · HEAD ${g.headSha?.slice(0, 12) ?? "no-head"}${branch == "" ? "" : ` (${branch})`} · base build ${g.buildMs}ms`
+}
+
+function names(values: string[], fallback: string): string {
+  return values.length == 0 ? fallback : values.join(", ")
+}
+
+function present(yes: bool): string {
+  return yes ? "present" : "absent"
+}
+
+function languageCounts(surface: repoSurfaceMap.RepoSurfaceFacts): json.Value[] {
+  return surface.topLangs.map(item => entryCodec.list([item.lang, item.count]))
+}
+
+function snapshotValue(snap: projectIntelContracts.ProjectIntelSnapshot): json.Value {
+  const parsed = wirecore.parse(json.stringify(snap))
+  const facts = snap.surface
+  if (parsed == null || parsed.kind != "map" || facts == null) return parsed
+  let root = parsed.map
+  let surface = entryCodec.object(root.get("surface"))
+  if (surface == null) return parsed
+  surface.set("topLangs", entryCodec.list(languageCounts(facts)))
+  root.set("surface", entryCodec.value(surface))
+  return entryCodec.value(root)
+}
+
+function root(read: projectIntelContracts.SnapshotRead): resourceContracts.ResourceResult uses files {
+  const snap = read.snapshot
+  const facts = snap.git
+  const description = facts.state == "ok" ? `${facts.changed.length}${snap.caps.changedCap > 0 && facts.changedTruncated ? "+" : ""} changed path(s) · ahead ${facts.ahead} / behind ${facts.behind}` : `git: ${facts.note ?? "unavailable"}`
+  const surface = snap.surface
+  const title = paths.basename(filesPath.style(), snap.workspace)
+  const generation = generationLine(snap.generation)
+  let rows = [surface == null ? "(empty tree — nothing to map)" : repoSurfaceMap.renderRepoSurfaceMap(surface), "", `— git: ${description}`, `— freshness: ${read.from} · ${generation}`]
+  if (snap.caps.omissions.length > 0) rows.push(`— omissions: ${snap.caps.omissions.join(" · ")}`)
+  return resourceContracts.found({ ref: CURRENT, kind: "project", title: `project snapshot — ${title == "" ? snap.workspace : title}`, summary: `${generation} · ${read.from}`, version: snap.generation.treeDigest, mutable: true, children: CHILDREN, text: rows.join("\n"), structured: snapshotValue(snap) })
+}
+
+function modules(read: projectIntelContracts.SnapshotRead): resourceContracts.ResourceResult {
+  const surface = read.snapshot.surface
+  const ref = `${CURRENT}?child=modules`
+  if (surface == null) return resourceContracts.found({ ref, kind: "project", title: "modules", summary: `empty tree — nothing to map · ${read.from}`, mutable: true })
+  const langs = surface.topLangs.map(item => item.lang).join("/")
+  const languages = languageCounts(surface)
+  const body: ModuleBody = { generation: read.snapshot.generation, topDirs: surface.topDirs, languages, markers: surface.markerLabels, scripts: surface.pkg?.scripts ?? [], bin: surface.pkg?.bin ?? [], testDirs: surface.testDirs, truncated: surface.truncated }
+  return resourceContracts.found({ ref, kind: "project", title: "project modules", summary: `${surface.topDirs.length} top-level dir(s) · ${langs == "" ? "no languages detected" : langs} · ${read.from}`, mutable: true, structured: wirecore.parse(json.stringify(body)) })
+}
+
+function changes(read: projectIntelContracts.SnapshotRead, selectors: resourceContracts.Selectors): resourceContracts.ResourceResult {
+  const facts = read.snapshot.git
+  if (facts.state != "ok") return resourceContracts.missing("unavailable", facts.note ?? "git unavailable")
+  const cursor = selectors.cursor ?? 0
+  const limit = selectors.limit ?? 50
+  const changed = facts.changed.slice(cursor, cursor + limit)
+  const body: ChangesBody = { generation: read.snapshot.generation, changed }
+  const text = changed.map(c => `${c.kind == "untracked" ? "??" : c.kind == "unmerged" ? "UU" : " M"} ${c.path}`).join("\n")
+  return resourceContracts.found({ ref: `${CURRENT}?child=changes`, kind: "project", title: "changed paths", summary: `${facts.changed.length}${facts.changedTruncated ? "+" : ""} changed · ${read.from}`, mutable: true, text, structured: wirecore.parse(json.stringify(body)), page: { cursor, hasMore: cursor + limit < facts.changed.length, total: facts.changed.length } })
+}
+
+function knowledge(snap: projectIntelContracts.ProjectIntelSnapshot): resourceContracts.ResourceResult {
+  const i = snap.instructions
+  const rows = [`MERCURY.md: ${present(i.mercuryMd)}`, `AGENTS.md: ${present(i.agentsMd)}`, `project config homes: ${names(i.configHomes, "none")}`, `wiki index (docs/wiki/INDEX.md): ${present(snap.knowledge.wikiIndex)}`]
+  const body: KnowledgeBody = { generation: snap.generation, instructions: i, knowledge: snap.knowledge }
+  return resourceContracts.found({ ref: `${CURRENT}?child=knowledge`, kind: "project", title: "project knowledge surfaces", summary: rows.slice(0, 2).join(" · "), mutable: true, text: rows.join("\n"), structured: wirecore.parse(json.stringify(body)) })
+}
+
+function checks(cwd: string, snap: projectIntelContracts.ProjectIntelSnapshot): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  const discovery = launchProfiles.discoverLaunchProfiles(cwd)
+  const profiles: CheckProfile[] = discovery.profiles.map(p => ({ id: p.id, source: p.source, kind: p.kind, label: p.label }))
+  const testDirs: string[] = snap.surface?.testDirs ?? []
+  const body: ChecksBody = { generation: snap.generation, profiles, skipped: discovery.skipped, testDirs, testFiles: snap.surface?.testFiles ?? 0 }
+  return resourceContracts.found({ ref: `${CURRENT}?child=checks`, kind: "project", title: "project checks", summary: `${profiles.length} launch/test profile(s) · test dirs: ${names(testDirs, "none")}`, mutable: true, structured: wirecore.parse(json.stringify(body)) })
+}
+
+function context(cwd: string, task: string, from: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  if (task == "") return resourceContracts.missing("absent", "the context child needs a task: mercury://project/current?child=context&q=<task text>")
+  const marks = pins.getContextMarks(resolveOwner.processMainOwner())
+  const goal = mission.getActiveMission(processState.getSessionId())?.condition
+  const result = capsule.assembleContextCapsule({ workspace: cwd, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles: [], pins: marks.pins, drops: marks.drops, maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead: null, snapshotGiven: false })
+  if (result == null) return resourceContracts.missing("unavailable", DISABLED)
+  return resourceContracts.found({ ref: `${CURRENT}?child=context&q=${webUrl.encodeURIComponent(task.slice(0, 80))}`, kind: "project", title: "task-scoped working set", summary: `${result.items.length} item(s) · ${result.caps.omitted.count} omitted · assembled ${result.assembleMs}ms · ${from}`, version: result.digest, mutable: true, text: capsule.renderCapsule(result), structured: wirecore.parse(json.stringify(result)) })
+}
+
+function impactOf(cwd: string, target: string, from: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
+  if (target == "") return resourceContracts.missing("absent", "the impact child needs a path: ?child=impact&q=<workspace-relative path>")
+  const result = impact.projectImpact(cwd, target)
+  if (result == null) return resourceContracts.missing("absent", `'${target}' is not a file in this workspace (or the slice is disabled)`)
+  const e = result.established
+  const c = e.change
+  const stats = c == null ? "clean" : `+${c.added}/−${c.deleted}`
+  const pending = e.diagnostics.pendingCount
+  let rows = [`imports: ${names(e.imports, "none detected")}`, `imported by: ${names(e.importedBy, "none detected")}`, `tests: ${names(e.tests, "none detected")}`, `working-tree change: ${stats}`, `diagnostics: ${e.diagnostics.note}${pending == 0 ? "" : ` (${pending} pending)`}`]
+  for (const item of result.inferences) rows.push(`inference: ${item}`)
+  for (const item of result.caps.omissions) rows.push(`omission: ${item}`)
+  return resourceContracts.found({ ref: `${CURRENT}?child=impact&q=${webUrl.encodeURIComponent(target)}`, kind: "project", title: `impact — ${target}`, summary: `${e.importedBy.length} importer(s) · ${e.tests.length} test(s) · ${stats} · ${from}`, mutable: true, text: rows.join("\n"), structured: wirecore.parse(json.stringify(result)) })
+}
+
+function splitByTask(cwd: string, query: string, from: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
+  const tasks = query.split("||").map(t => t.trim()).filter(t => t != "")
+  if (tasks.length < 2) return resourceContracts.missing("absent", "the split child needs ≥2 tasks: ?child=split&q=<taskA> || <taskB>")
+  const result = split.suggestWorkSplit(cwd, tasks)
+  if (result == null) return resourceContracts.missing("unavailable", DISABLED)
+  let rows: string[] = []
+  for (const item of result.perTask) {
+    rows.push(`stream ${rows.length + 1} (${item.task.slice(0, 60)}…): ${names(item.files, "(no exact evidence)")} · tests: ${names(item.tests, "none")}`)
+  }
+  for (const c of result.contested) {
+    rows.push(`CONTESTED ${c.path} (streams ${c.tasks.map(n => `${n + 1}`).join("+")}): ${c.note}`)
+  }
+  if (result.contested.length == 0) rows.push("no contested paths — the streams are disjoint on current evidence")
+  rows.push("advisory: provision actual zones through the collaboration parcel/zone verbs")
+  return resourceContracts.found({ ref: `${CURRENT}?child=split`, kind: "project", title: "advisory work split", summary: `${result.perTask.length} streams · ${result.contested.length} contested path(s) · ${from}`, mutable: true, text: rows.join("\n"), structured: wirecore.parse(json.stringify(result)) })
+}
+
+function resolveProject(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
+  if (!projectIntelContracts.projectIntelEnabled()) return resourceContracts.missing("unavailable", DISABLED)
+  if (ref.id != "current" && ref.id != "") return resourceContracts.missing("absent", `unknown project resource '${ref.id}' — the current project is mercury://project/current`)
+  const read = projectSnapshot.getProjectSnapshot(ctx.cwd, null)
+  if (read == null) return resourceContracts.missing("unavailable", DISABLED)
+  const query = ref.selectors.q ?? ""
+  const child = ref.selectors.child ?? ""
+  switch (child) {
+    case "": return root(read)
+    case "modules": return modules(read)
+    case "changes": return changes(read, ref.selectors)
+    case "knowledge": return knowledge(read.snapshot)
+    case "checks": return checks(ctx.cwd, read.snapshot)
+    case "context": return context(ctx.cwd, query, read.from)
+    case "impact": return impactOf(ctx.cwd, query, read.from)
+    case "split": return splitByTask(ctx.cwd, query, read.from)
+  }
+  return resourceContracts.missing("absent", `unknown project child '${child}' — children: modules · changes · knowledge · checks · context · impact · split`)
+}

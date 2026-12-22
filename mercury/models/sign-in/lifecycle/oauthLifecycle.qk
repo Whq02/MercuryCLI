@@ -1,0 +1,411 @@
+const ACCESS = "claude-subscription"
+const REFRESH = "claude-subscription-refresh"
+const PREFERS_KEY = "anthropic-prefers-key"
+const PLAN = "claude-subscription-plan"
+const SCOPES = "claude-subscription-scopes"
+const SHARED = "claude-subscription-shared"
+const PLAN_FIELD = "oauthSubscriptionType"
+const TIER_FIELD = "oauthRateLimitTier"
+const SCOPES_FIELD = "oauthScopes"
+const PREFERS_FIELD = "anthropicPrefersKey"
+const REFRESH_SETTLE_MS = 30000
+const MAX_LOCK_RETRIES = 5
+const SHARED_LOCK_WAIT_MS = 1000
+const STILL_REFRESHING = "The Claude sign-in is still refreshing in another session."
+
+let expiresAt = 0
+let refreshedAt = 0
+let account = ""
+let refreshDead = false
+let writeBackNotice = ""
+
+door function heldAccount(): string {
+  return account
+}
+
+function accountUuid(): string uses files, shell {
+  const held = heldAccount()
+  if (held != "") {
+    return held
+  }
+  const info = globalConfig.getGlobalConfig().oauthAccount
+  return wirecore.text(info, "accountUuid")
+}
+
+function uuid(bytes: int[]): string {
+  return Uuid.formatted(bytes)
+}
+
+door function due(now: int): bool {
+  return oauthShapesScopes.isOAuthTokenExpired(expiresAt, now)
+}
+
+function kept(field: string): json.Value uses files, shell {
+  const raw = globalConfig.getGlobalConfigRaw() catch {
+    return null
+  }
+  return raw.get(field)
+}
+
+function keep(field: string, value: json.Value) uses files, shell, clock {
+  globalConfig.saveGlobalConfig(field, value) catch { }
+}
+
+function preferred(): bool uses files, shell {
+  const on = kept(PREFERS_FIELD)
+  return on != null && on.kind == "bool" && on.bool
+}
+
+door function envToken(): string | null uses secrets {
+  try {
+    const stated = (secrets.env("MERCURY_OAUTH_TOKEN") ?? "").trim()
+    if (stated != "") {
+      return stated
+    }
+  } catch {
+  }
+  return authFileDescriptor.getOAuthTokenFromFileDescriptor()
+}
+
+door function subscribed(): bool uses files, shell, secrets {
+  try {
+    return !credentialsAuth.environmentApiKeyHonoured() && (envToken() != null || secureStorage.get(ACCESS) != null) && !(preferred() && secureStorage.get("anthropic") != null)
+  } catch {
+    return false
+  }
+}
+
+door function signInExpired(now: int): bool uses secrets, files, shell {
+  try {
+    if (!subscribed() || envToken() != null) {
+      return false
+    }
+    const refresh = secureStorage.get(REFRESH)
+    if (refresh == "" || (refresh != null && refreshDead)) {
+      return true
+    }
+    return oauthShapesScopes.isOAuthTokenExpired(expiresAt, now) && refresh == null
+  } catch {
+    return false
+  }
+}
+
+function storedPlan(): string | null uses files, shell {
+  const plan = kept(PLAN_FIELD)
+  return plan != null && plan.kind == "string" && plan.string != "" ? plan.string : null
+}
+
+function keepPlan(plan: string) uses files, shell, clock {
+  keep(PLAN_FIELD, { kind: "string", string: plan })
+}
+
+function subscriptionType(): string | null uses files, shell, secrets {
+  return subscribed() && envToken() == null ? storedPlan() : null
+}
+
+function rateLimitTier(): string | null uses files, shell, secrets {
+  const tier = subscribed() && envToken() == null ? kept(TIER_FIELD) : null
+  return tier != null && tier.kind == "string" && tier.string != "" ? tier.string : null
+}
+
+function keepTier(tier: string) uses files, shell, clock {
+  if (tier != "") {
+    keep(TIER_FIELD, { kind: "string", string: tier })
+  }
+}
+
+function preferKey(on: bool) uses files, shell, clock {
+  keep(PREFERS_FIELD, on ? { kind: "bool", bool: true } : null)
+}
+
+function storable(tokens: oauthShapesTypes.OAuthTokens): bool {
+  return oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes) && tokens.refreshToken != ""
+}
+
+function noteGrant(tokens: oauthShapesTypes.OAuthTokens) uses files, shell, clock {
+  keep(SCOPES_FIELD, { kind: "string", string: tokens.scopes.join(" ") })
+  if (tokens.subscriptionType != "") {
+    keepPlan(tokens.subscriptionType)
+  }
+  keepTier(tokens.rateLimitTier)
+}
+
+door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
+  if (!storable(tokens)) {
+    return false
+  }
+  secureStorage.set(ACCESS, tokens.accessToken)
+  secureStorage.set(REFRESH, tokens.refreshToken)
+  secureStorage.remove(SHARED)
+  noteGrant(tokens)
+  landed(tokens.expiresAt, 0)
+  account = tokens.accountUuid
+  return true
+}
+
+door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  if (!storable(tokens)) {
+    return false
+  }
+  secureStorage.set(ACCESS, tokens.accessToken)
+  secureStorage.set(REFRESH, tokens.refreshToken)
+  secureStorage.set(SHARED, tokens.refreshToken)
+  landed(tokens.expiresAt, 0)
+  account = tokens.accountUuid
+  return true
+}
+
+door function forget() uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN, SCOPES, SHARED]) {
+    secureStorage.remove(name)
+  }
+  globalConfig.updateGlobalConfig(config => {
+    let next = config
+    for (const field of [PLAN_FIELD, SCOPES_FIELD, PREFERS_FIELD]) {
+      next.delete(field)
+    }
+    return next
+  }) catch { }
+  landed(0, 0)
+  account = ""
+}
+
+door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
+  const stated = envToken()
+  if (stated != null) {
+    return stated
+  }
+  try {
+    const token = secureStorage.get(ACCESS)
+    if (token == null) {
+      fail modelaccess.Unsigned { why: `Sign in to your Claude subscription with ${product.binaryName()} auth login anthropic.` }
+    }
+    return token
+  } catch (e: secrets.Exposed) {
+    fail modelaccess.Unsigned { why: prompts.STORE_EXPOSED }
+  } catch (e: secrets.Denied) {
+    fail modelaccess.Unsigned { why: prompts.STORE_UNREADABLE }
+  }
+}
+
+function grantedScopes(): string[] uses files, shell, secrets {
+  if (envToken() != null) {
+    return [oauth.INFERENCE_SCOPE]
+  }
+  const held = kept(SCOPES_FIELD)
+  return held != null && held.kind == "string" && held.string != "" ? held.string.split(" ") : []
+}
+
+function signed(): Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned {
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${accessToken()}`)
+  return headers
+}
+
+function refusal(message: string, why: string): string {
+  return `${message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: ${product.binaryName()} auth login anthropic.`
+}
+
+door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  const home = envUtils.getAuthConfigHomeDir()
+  if (home == "") {
+    return "Cannot update the sign-in store."
+  }
+  const path = paths.join(filesPath.style(), home, ".claude-refresh.lock")
+  try {
+    const token = secureStorage.get(REFRESH)
+    if (token == null || token == "") {
+      return "No Claude subscription refresh token is saved."
+    }
+    const access = secureStorage.get(ACCESS)
+    let attempt = 0
+    while (true) {
+      try {
+        const held = files.lock(path)
+        const result = refreshUnderLock(token, access, attempt == 0 ? now : clock.now())
+        files.unlock(held)
+        return result
+      } catch (e: files.Locked) {
+        if (attempt >= MAX_LOCK_RETRIES) {
+          return STILL_REFRESHING
+        }
+        attempt += 1
+        clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
+        if (secureStorage.get(REFRESH) != token || secureStorage.get(ACCESS) != access) {
+          return ""
+        }
+      }
+    }
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.NotFound) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+door function settledAt(): int {
+  return refreshedAt
+}
+
+door function landed(expires: int, now: int) {
+  expiresAt = expires
+  refreshedAt = now
+  refreshDead = false
+}
+
+door function refreshDied() {
+  refreshDead = true
+}
+
+door function expiry(): int {
+  return expiresAt
+}
+
+door function refreshUnderLock(token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets {
+  const settled = settledAt()
+  if (settled > 0 && now - settled < REFRESH_SETTLE_MS && settled - now < REFRESH_SETTLE_MS) {
+    return ""
+  }
+  try {
+    if (secureStorage.get(REFRESH) != token || secureStorage.get(ACCESS) != access) {
+      return ""
+    }
+    const seen = secureStorage.get(SHARED)
+    const home = seen == null ? null : theirStore.home()
+    return home == null || seen == null ? exchanged(token, access, now) : shared(home, seen, token, access, now)
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+door function shared(home: string, seen: string, token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
+  let dir = theirStore.lock(home, now)
+  for (let attempt = 0; dir == null && attempt < MAX_LOCK_RETRIES; attempt += 1) {
+    clock.sleep(SHARED_LOCK_WAIT_MS)
+    dir = theirStore.lock(home, clock.now())
+  }
+  if (dir == null) {
+    const theirs = newer(theirStore.read(home), home, seen, token)
+    if (theirs == null || oauthShapesScopes.isOAuthTokenExpired(theirs.expiresAt, clock.now())) {
+      return STILL_REFRESHING
+    }
+    follow(theirs)
+    landed(theirs.expiresAt, clock.now())
+    return ""
+  }
+  try {
+    const record = theirStore.read(home)
+    if (record == null || theirStore.pairOf(record) == null || strangers(home)) {
+      const mine = accountUuid()
+      if (record != null || mine == "" || theirStore.account(home) != mine) {
+        secureStorage.remove(SHARED)
+      }
+      return exchanged(token, access, now)
+    }
+    let mine = token
+    let held = access
+    const theirs = newer(record, home, seen, token)
+    if (theirs != null) {
+      follow(theirs)
+      if (!oauthShapesScopes.isOAuthTokenExpired(theirs.expiresAt, now)) {
+        landed(theirs.expiresAt, now)
+        return ""
+      }
+      mine = theirs.refreshToken
+      held = theirs.accessToken
+    }
+    const refused = exchanged(mine, held, now)
+    if (refused != "") {
+      return refused
+    }
+    const fresh = secureStorage.get(REFRESH) ?? ""
+    if (theirStore.write(home, record, theirStore.withPair(record, { accessToken: secureStorage.get(ACCESS) ?? "", refreshToken: fresh, expiresAt: expiry() }))) {
+      secureStorage.set(SHARED, fresh)
+    } else if (record.keychain && writeBackNotice == "") {
+      writeBackNotice = "pending"
+    }
+    return ""
+  } finally {
+    theirStore.unlock(dir)
+  }
+}
+
+door function takeWriteBackNotice(): bool {
+  if (writeBackNotice != "pending") return false
+  writeBackNotice = "shown"
+  return true
+}
+
+function strangers(home: string): bool uses files, shell {
+  const theirs = theirStore.account(home)
+  const mine = accountUuid()
+  return theirs != "" && mine != "" && theirs != mine
+}
+
+function newer(record: theirStore.Record | null, home: string, seen: string, token: string): theirStore.Pair | null uses files, shell {
+  const theirs = record == null ? null : theirStore.pairOf(record)
+  if (theirs == null || theirs.refreshToken == token || theirs.refreshToken == seen || strangers(home)) {
+    return null
+  }
+  return theirs
+}
+
+door function follow(theirs: theirStore.Pair) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  secureStorage.set(ACCESS, theirs.accessToken)
+  secureStorage.set(REFRESH, theirs.refreshToken)
+  secureStorage.set(SHARED, theirs.refreshToken)
+}
+
+door function exchanged(token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets {
+  try {
+    const refreshed = oauthRefresh.refreshOAuthToken(token, [], storedPlan())
+    if (secureStorage.get(REFRESH) != token || secureStorage.get(ACCESS) != access) {
+      return ""
+    }
+    const data = refreshed.exchanged
+    if (data == null) {
+      if (refreshed.invalidGrant) {
+        refreshDied()
+      }
+      return refreshed.error
+    }
+    const plan = refreshed.profile?.subscriptionType ?? ""
+    if (plan != "") {
+      keepPlan(plan)
+    }
+    keepTier(refreshed.profile?.rateLimitTier ?? "")
+    const granted = data.scope ?? ""
+    if (granted != "") {
+      keep(SCOPES_FIELD, { kind: "string", string: granted })
+    }
+    secureStorage.set(ACCESS, data.access_token)
+    const rotated = data.refresh_token
+    if (rotated != null && rotated != "") {
+      secureStorage.set(REFRESH, rotated)
+    }
+    landed(now + data.expires_in * 1000, now)
+    return ""
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+function checkAndRefreshOAuthTokenIfNeeded(now: int): string uses files, shell, clock, network, secrets {
+  return envToken() == null && due(now) ? refresh(now) : ""
+}
+
+function handleOAuth401Error(now: int): string uses files, shell, clock, network, secrets {
+  return envToken() == null ? refresh(now) : "No Claude subscription refresh token is saved."
+}
+
+function invalidateOnDiskChange() uses files, shell {
+  globalConfig.readGlobalConfigAgain()
+}

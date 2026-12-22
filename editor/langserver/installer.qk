@@ -1,0 +1,112 @@
+type Part = { name: string, bytes: string }
+
+type Outcome = { taken: int, refused: int }
+
+const NAMES: Map<string, string> = { code: "VS Code", "code-insiders": "VS Code Insiders", codium: "VSCodium", cursor: "Cursor", windsurf: "Windsurf" }
+const NEOVIM = carried("editor/langserver/neovim.lua")
+
+function install(): int uses files, shell, screen {
+  const server = shell.program()
+  const code = intoCode(server)
+  const neovim = intoNeovim(server)
+  if (code.taken + neovim.taken + code.refused + neovim.refused == 0) {
+    screen.error("No editor found. Put the command of your editor on PATH: code, code-insiders, codium, cursor, windsurf or nvim. Then run this again.")
+    return 1
+  }
+  return code.refused + neovim.refused > 0 ? 1 : 0
+}
+
+function intoCode(server: string): Outcome uses files, shell, screen {
+  const windows = files.system() == "windows"
+  const style: paths.Style = windows ? "windows" : "posix"
+  let candidates = vendors.editorCliCandidates().candidates
+  if (windows) {
+    candidates.push(paths.join(style, shell.env("LOCALAPPDATA") ?? "", "Programs\\Microsoft VS Code\\bin\\code.cmd"), paths.join(style, shell.env("ProgramFiles") ?? "", "Microsoft VS Code\\bin\\code.cmd"))
+  }
+  const world = which.lookupWorld("own")
+  const vsix = paths.join(style, (windows ? shell.env("TEMP") : shell.env("TMPDIR")) ?? "/tmp", `quicksilver-${shell.self()}.vsix`)
+  let tried: Set<string> = new Set()
+  let outcome: Outcome = { taken: 0, refused: 0 }
+  for (const candidate of candidates) {
+    const name = paths.basename(style, candidate).split(".")[0]
+    const program = which.resolveExecutable(candidate, world)
+    if (program == null || tried.has(name)) {
+      continue
+    }
+    tried.add(name)
+    const fault = given(program, vsix, server)
+    if (fault == "") {
+      outcome.taken += 1
+      screen.print(`Quicksilver is in ${NAMES[name] ?? name}. Open its windows again.`)
+    } else {
+      outcome.refused += 1
+      screen.error(`${NAMES[name] ?? name} did not take Quicksilver: ${fault}`)
+    }
+  }
+  files.remove(vsix) catch {}
+  return outcome
+}
+
+function given(program: string, vsix: string, server: string): string uses files, shell {
+  files.write(vsix, zip(extension(server))) catch {
+    return `quickls cannot write ${vsix}`
+  }
+  const ran = shell.run(spawnPlan.commandLineOf([program, "--install-extension", vsix, "--force"]), { timeout: 120000, env: shell.environ() }) catch (e) {
+    return `${e}`
+  }
+  const said = `${ran.stderr}${ran.stdout}`.trim()
+  return ran.code == 0 ? "" : said != "" ? said : ran.timedOut ? `${program} did not end in 2 minutes` : `${program} ended with code ${ran.code}`
+}
+
+function intoNeovim(server: string): Outcome uses files, shell, screen {
+  const windows = files.system() == "windows"
+  const style: paths.Style = windows ? "windows" : "posix"
+  const home = windows ? shell.env("LOCALAPPDATA") : shell.env("XDG_CONFIG_HOME") ?? paths.join(style, shell.env("HOME") ?? "/", ".config")
+  const config = paths.join(style, home ?? "", shell.env("NVIM_APPNAME") ?? "nvim")
+  const there = catch files.stat(config)
+  if (!there.ok && which.resolveExecutable("nvim", which.lookupWorld("own")) == null) {
+    return { taken: 0, refused: 0 }
+  }
+  const plugins = paths.join(style, config, "plugin")
+  const file = paths.join(style, plugins, "quicksilver.lua")
+  for (const folder of [paths.dirname(style, config), config, plugins]) {
+    files.mkdir(folder) catch {}
+  }
+  files.write(file, `vim.g.quickls = vim.g.quickls or ${json.stringify(server)}\n${NEOVIM}`) catch {
+    screen.error(`Neovim did not take Quicksilver. Give yourself write access to ${config}. Then run this again.`)
+    return { taken: 0, refused: 1 }
+  }
+  screen.print(`Quicksilver is in Neovim: ${file}`)
+  return { taken: 1, refused: 0 }
+}
+
+function extension(server: string): Part[] {
+  return [
+    { name: "extension/package.json", bytes: carried("editor/vscode/package.json") },
+    { name: "extension/extension.js", bytes: carried("editor/vscode/extension.js") },
+    { name: "extension/language-configuration.json", bytes: carried("editor/vscode/language-configuration.json") },
+    { name: "extension/syntaxes/quicksilver.tmLanguage.json", bytes: carried("editor/vscode/syntaxes/quicksilver.tmLanguage.json") },
+    { name: "extension/server.txt", bytes: server }
+  ]
+}
+
+function little(n: int, size: int): string {
+  let out = ""
+  for (let i = 0; i < size; i += 1) {
+    out += fromCharCode(n >> 8 * i & 255)
+  }
+  return out
+}
+
+function zip(parts: Part[]): string {
+  let body = ""
+  let index = ""
+  for (const { name, bytes } of parts) {
+    const size = little(bytes.length, 4)
+    const head = `${little(20, 2)}${little(0, 6)}${little(33, 2)}${little(wirecrc.sum(bytes.bytes(), 0, bytes.length), 4)}${size}${size}${little(name.length, 2)}${little(0, 2)}`
+    index += `PK\x01\x02${little(20, 2)}${head}${little(0, 10)}${little(body.length, 4)}${name}`
+    body += `PK\x03\x04${head}${name}${bytes}`
+  }
+  const count = little(parts.length, 2)
+  return `${body}${index}PK\x05\x06${little(0, 4)}${count}${count}${little(index.length, 4)}${little(body.length, 4)}${little(0, 2)}`
+}

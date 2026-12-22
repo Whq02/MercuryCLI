@@ -1,0 +1,170 @@
+const OWNER_CAP = 32
+
+type RegionSide = { text: string, line: int }
+
+type ConflictRegion = { id: string, path: string, start: int, end: int, startLine: int, endLine: int, raw: string, ours: RegionSide, theirs: RegionSide, base?: RegionSide }
+
+let regionsByOwner: Map<string, Map<string, Map<string, ConflictRegion[]>>> = new Map()
+
+door function filesFor(owner: string, root: string): Map<string, ConflictRegion[]> {
+  return (regionsByOwner.get(owner) ?? new Map()).get(root) ?? new Map()
+}
+
+door function keepFiles(owner: string, root: string, kept: Map<string, ConflictRegion[]>) {
+  if (!regionsByOwner.has(owner) && regionsByOwner.size >= OWNER_CAP) {
+    regionsByOwner.delete(regionsByOwner.keys()[0])
+  }
+  let roots = regionsByOwner.get(owner) ?? new Map()
+  roots.set(root, kept)
+  regionsByOwner.set(owner, roots)
+}
+
+function lineMarker(line: string): string {
+  if (line.length < 7) {
+    return ""
+  }
+  const c = line[0]
+  if (c != "<" && c != "|" && c != "=" && c != ">") {
+    return ""
+  }
+  let width = 0
+  while (width < line.length && line[width] == c) {
+    width += 1
+  }
+  if (width < 7 || (width < line.length && line[width] != " ")) {
+    return ""
+  }
+  return line.slice(0, width)
+}
+
+function parseRegions(file: string, text: string): ConflictRegion[] {
+  let lines: string[] = []
+  let from = 0
+  while (from < text.length) {
+    const lf = text.indexOf("\n", from)
+    const end = lf < 0 ? text.length : lf + 1
+    lines.push(text.slice(from, end))
+    from = end
+  }
+  let offsets: int[] = []
+  let offset = 0
+  for (const line of lines) {
+    offsets.push(offset)
+    offset += line.length
+  }
+  offsets.push(offset)
+  let out: ConflictRegion[] = []
+  let start = -1
+  let base = -1
+  let middle = -1
+  let width = 0
+  let malformed = false
+  for (let i = 0; i < lines.length; i += 1) {
+    let line = lines[i]
+    if (line.endsWith("\n")) {
+      line = line.slice(0, line.length - 1)
+    }
+    if (line.endsWith("\r")) {
+      line = line.slice(0, line.length - 1)
+    }
+    const chars = lineMarker(line)
+    if (chars == "") {
+      continue
+    }
+    if (start != -1 && chars.length != width) {
+      continue
+    }
+    if (chars[0] == "<") {
+      if (start != -1) {
+        malformed = true
+        continue
+      }
+      start = i
+      base = -1
+      middle = -1
+      width = chars.length
+      malformed = false
+      continue
+    }
+    if (start == -1) {
+      continue
+    }
+    if (chars[0] == "|") {
+      if (base != -1 || middle != -1) {
+        malformed = true
+      } else {
+        base = i
+      }
+    } else if (chars[0] == "=") {
+      if (middle != -1) {
+        malformed = true
+      } else {
+        middle = i
+      }
+    } else {
+      if (!malformed && middle != -1) {
+        let region: ConflictRegion = { id: "", path: file, start: offsets[start], end: offsets[i + 1], startLine: start + 1, endLine: i + 1, raw: text.slice(offsets[start], offsets[i + 1]), ours: { text: text.slice(offsets[start + 1], offsets[base == -1 ? middle : base]), line: start + 2 }, theirs: { text: text.slice(offsets[middle + 1], offsets[i]), line: middle + 2 } }
+        if (base != -1) {
+          region.base = { text: text.slice(offsets[base + 1], offsets[middle]), line: base + 2 }
+        }
+        out.push(region)
+      }
+      start = -1
+    }
+  }
+  return out
+}
+
+function freshRegionId(): string uses random {
+  const digits = "0123456789abcdef"
+  let id = "gr-"
+  for (const b of random.bytes(16)) {
+    id += digits[b >> 4]
+    id += digits[b & 15]
+  }
+  return id
+}
+
+function readConflictRegions(owner: string, root: string, file: string): ConflictRegion[] uses files, random {
+  let known = filesFor(owner, root)
+  const absolute = paths.join(filesPath.style(), root, file)
+  const info = files.lstat(absolute) catch {
+    known.delete(file)
+    keepFiles(owner, root, known)
+    return []
+  }
+  if (info.kind != "file") {
+    known.delete(file)
+    keepFiles(owner, root, known)
+    return []
+  }
+  const text = files.read(absolute) catch {
+    known.delete(file)
+    keepFiles(owner, root, known)
+    return []
+  }
+  const parsed = parseRegions(file, text)
+  const previous = known.get(file) ?? []
+  let remaining = previous.filter(old => previous.filter(r => r.raw == old.raw).length == parsed.filter(r => r.raw == old.raw).length || previous.filter(r => r.raw == old.raw).length == 1)
+  let regions: ConflictRegion[] = []
+  for (const region of parsed) {
+    let index = -1
+    for (let i = 0; i < remaining.length; i += 1) {
+      if (remaining[i].raw == region.raw) {
+        index = i
+        break
+      }
+    }
+    let id = ""
+    if (index != -1) {
+      id = remaining[index].id
+      remaining = [...remaining.slice(0, index), ...remaining.slice(index + 1)]
+    } else {
+      id = freshRegionId()
+    }
+    regions.push({ ...region, id })
+  }
+  known.set(file, regions)
+  keepFiles(owner, root, known)
+  return regions
+}

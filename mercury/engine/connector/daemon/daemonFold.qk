@@ -1,0 +1,79 @@
+type State = { live: json.Value, lingerUntilMs: int }
+
+const STAGES: foldStatus.FoldStage[] = ["session-memory", "micro-compaction", "summarising", "restoring"]
+const EXITS: foldStatus.FoldExit[] = ["landed", "cancelled", "failed"]
+
+function fresh(): State {
+  return { live: null, lingerUntilMs: 0 }
+}
+
+function field(status: json.Value, key: string): json.Value {
+  const fields = entryCodec.object(status)
+  return fields == null ? null : fields.get(key) ?? null
+}
+
+function intField(status: json.Value, key: string): int | null {
+  const value = field(status, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function status(record: json.Value): foldStatus.FoldStatus | null {
+  const startedAtMs = intField(record, "startedAtMs")
+  if (startedAtMs == null) {
+    return null
+  }
+  const stages = field(record, "stages")
+  const names = stages != null && stages.kind == "list" ? stages.map(stage => entryCodec.str(stage)) : []
+  const fill = field(record, "fill")
+  const retrying = intField(record, "retrying")
+  const of = intField(record, "of")
+  return {
+    trigger: entryCodec.str(field(record, "trigger")) == "manual" ? "manual" : "auto",
+    startedAtMs,
+    stages: STAGES.filter(stage => names.includes(stage)),
+    stage: STAGES.find(stage => stage == entryCodec.str(field(record, "stage"))) ?? null,
+    fill: fill == null ? null : parseFloat(json.stringify(fill)),
+    summaryTokens: intField(record, "summaryTokens") ?? 0,
+    summaryCapTokens: intField(record, "summaryCapTokens") ?? 0,
+    attempt: intField(record, "attempt") ?? 1,
+    wait: retrying == null || of == null ? null : { attempt: retrying, total: of },
+    exit: EXITS.find(exit => exit == entryCodec.str(field(record, "exit"))) ?? null,
+    endedAtMs: intField(record, "endedAtMs"),
+    reason: entryCodec.str(field(record, "reason")) ?? ""
+  }
+}
+
+function exited(status: json.Value): bool {
+  return field(status, "exit") != null
+}
+
+function stillRuns(s: State): bool {
+  return s.live == null || !exited(s.live)
+}
+
+function dropRunningAtIdle(mut s: State): bool {
+  const live = s.live
+  if (live == null || exited(live)) {
+    return false
+  }
+  s.live = null
+  return true
+}
+
+function setLiveFold(mut s: State, next: json.Value, now: int): bool {
+  if (json.stringify(s.live) == json.stringify(next)) {
+    return false
+  }
+  s.lingerUntilMs = exited(next) ? (intField(next, "endedAtMs") ?? intField(next, "startedAtMs") ?? now) + foldStatus.FOLD_EXIT_LINGER_MS : 0
+  const wasRunning = stillRuns(s)
+  s.live = next
+  return wasRunning != stillRuns(s)
+}
+
+function fold(s: State, now: int): json.Value {
+  const record = s.live
+  if (record != null && exited(record) && s.lingerUntilMs > 0 && now >= s.lingerUntilMs) {
+    return null
+  }
+  return record
+}

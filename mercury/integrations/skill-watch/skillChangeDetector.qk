@@ -1,0 +1,191 @@
+const DEBOUNCE_MS = 300
+const STALE_MS = 5000
+
+type Arm = { root: string, recursive: bool }
+type Heard = { arm: int, gone: bool, changes: rt_fileops.Change[] }
+type Detector = { cwd: string, arms: Arm[], roots: string[], print: string, pendingAt: clock.Awake | null, era: int }
+
+let eras = 0
+let heard: Map<int, Heard[]> = new Map()
+
+door function begin(): int {
+  eras += 1
+  heard.set(eras, [])
+  return eras
+}
+
+door function end(era: int) {
+  heard.delete(era)
+}
+
+door function current(era: int): bool {
+  return heard.has(era)
+}
+
+door function hear(era: int, arm: int, gone: bool, changes: rt_fileops.Change[]) {
+  const was = heard.get(era)
+  if (was == null) {
+    return
+  }
+  heard.set(era, was.concat([{ arm, gone, changes }]))
+  loadSkillsDir.skillsMoved()
+}
+
+door function taken(era: int): Heard[] {
+  const all = heard.get(era)
+  if (all == null) {
+    return []
+  }
+  heard.set(era, [])
+  return all
+}
+
+door function listen(detector: Detector): int {
+  if ((heard.get(detector.era) ?? []).length > 0) {
+    return 0
+  }
+  return loadSkillsDir.listenForSkills()
+}
+
+function waitFor(detector: Detector): int uses clock {
+  const pending = detector.pendingAt
+  return pending == null ? STALE_MS : max(1, pending - clock.awake())
+}
+
+function onTheWay(root: string, sought: string[], name: string): bool uses files {
+  const path = loadSkillsDir.joined(root, name)
+  return name == "" || sought.some(dir => dir == path || dir.startsWith(path + "/") || dir.startsWith(path + "\\"))
+}
+
+function told(changes: rt_fileops.Change[], root: string, sought: string[] | null): rt_fileops.Change[] uses files {
+  if (sought == null) {
+    return changes.filter(change => change.name == "" || change.event == "rename" || change.name.toLowerCase().endsWith("skill.md"))
+  }
+  const wanted = sought
+  return changes.filter(change => onTheWay(root, wanted, change.name))
+}
+
+function waiter(era: int, index: int, watched: watchRoot.WatchedRoot, sought: string[] | null): int uses files, clock {
+  while (current(era)) {
+    const read = watchRoot.readWatch(watched, STALE_MS) catch {
+      hear(era, index, true, [])
+      return 0
+    }
+    const changes = told(read.changes, watched.root, sought)
+    if (read.gone || changes.length > 0) {
+      hear(era, index, read.gone, changes)
+    }
+    if (read.gone) {
+      return 0
+    }
+  }
+  watchRoot.stopWatch(watched)
+  return 0
+}
+
+door function follow(era: int, index: int, watched: watchRoot.WatchedRoot, sought: string[] | null) uses files, clock {
+  jobs.kept(spawn waiter(era, index, watched, sought))
+}
+
+function roots(cwd: string): string[] uses files, shell {
+  const all = loadSkillsDir.getUserSkillDirs().concat(projectConfig.skillDirsIn(cwd), loadSkillsDir.getProjectSkillDirs(cwd))
+  let unique: string[] = []
+  for (const dir of all) {
+    if (!unique.includes(dir)) {
+      unique.push(dir)
+    }
+  }
+  return unique
+}
+
+function planned(dirs: string[]): Arm[] uses files {
+  let wanted: Arm[] = []
+  for (const dir of dirs) {
+    const recursive = folders.exists(dir)
+    const root = recursive ? dir : nearestExistingAncestor(dir)
+    if (!wanted.some(entry => entry.root == root && entry.recursive == recursive)) {
+      wanted.push({ root, recursive })
+    }
+  }
+  return wanted
+}
+
+function arm(era: int, dirs: string[]): Arm[] uses files, clock {
+  let active: Arm[] = []
+  for (const entry of planned(dirs)) {
+    const watched = (entry.recursive ? watchRoot.watchDirectory(entry.root, true) : watchRoot.watchArrival(entry.root)) catch {
+      continue
+    }
+    follow(era, active.length, watched, entry.recursive ? null : dirs)
+    active.push(entry)
+  }
+  return active
+}
+
+function open(cwd: string): Detector uses files, shell, clock {
+  loadSkillsDir.watchingSkills(cwd, 1)
+  const dirs = roots(cwd)
+  const era = begin()
+  return { cwd, arms: arm(era, dirs), roots: dirs, print: loadSkillsDir.fingerprint(dirs), pendingAt: null, era }
+}
+
+function close(detector: Detector) uses files, shell {
+  loadSkillsDir.watchingSkills(detector.cwd, -1)
+  end(detector.era)
+}
+
+function changed(mut detector: Detector): bool uses files, shell, clock {
+  let rearm = false
+  let arrived = false
+  for (const read of taken(detector.era)) {
+    const entry = detector.arms[read.arm]
+    if (read.gone || read.changes.length > 0 && !folders.exists(entry.root)) {
+      rearm = true
+      continue
+    }
+    for (const change of read.changes) {
+      if (!entry.recursive) {
+        arrived = true
+      } else {
+        if (change.name == "") {
+          rearm = true
+        }
+        detector.pendingAt = clock.awake() + DEBOUNCE_MS
+      }
+    }
+  }
+  const pending = detector.pendingAt
+  if (!rearm && !arrived && (pending == null || clock.awake() < pending)) {
+    return false
+  }
+  const dirs = roots(detector.cwd)
+  if (arrived && planned(dirs) != detector.arms) {
+    rearm = true
+  }
+  if (!rearm && (pending == null || clock.awake() < pending)) {
+    return false
+  }
+  const print = loadSkillsDir.fingerprint(dirs)
+  const different = detector.print != print
+  if (rearm || dirs != detector.roots || different && detector.arms.some(entry => !entry.recursive)) {
+    end(detector.era)
+    detector.era = begin()
+    detector.roots = dirs
+    detector.arms = arm(detector.era, dirs)
+  }
+  detector.pendingAt = null
+  detector.print = print
+  if (different) {
+    loadSkillsDir.clearSkillCaches()
+  }
+  return different
+}
+
+function nearestExistingAncestor(root: string): string uses files {
+  const style = gitRoot.style()
+  let dir = paths.dirname(style, root)
+  while (dir != paths.dirname(style, dir) && !folders.exists(dir)) {
+    dir = paths.dirname(style, dir)
+  }
+  return dir
+}

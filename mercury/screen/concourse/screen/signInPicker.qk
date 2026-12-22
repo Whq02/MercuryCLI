@@ -1,0 +1,13 @@
+type SignInPickerV1 = { kind: "default" } | { kind: "session", sessionId: string, title: string }
+
+let pendingSignInPicker: SignInPickerV1 | null = null
+
+door function armSignInPickerReturn(picker: SignInPickerV1) {
+  pendingSignInPicker = picker
+}
+
+door function consumeSignInPickerReturn(): SignInPickerV1 | null {
+  const picker = pendingSignInPicker
+  pendingSignInPicker = null
+  return picker
+}

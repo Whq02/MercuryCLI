@@ -1,0 +1,32 @@
+let running = ""
+
+door function holdRunning(words: string) {
+  running = words
+}
+
+door function stillRunning(): string {
+  return running
+}
+
+function armed() uses files, shell {
+  const counts = exitCommand.liveWorkAtExit()
+  const sessions = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
+  let parts: string[] = []
+  if (counts.total > 0) {
+    parts.push(taskRegistry.liveWorkWords(counts))
+  }
+  if (sessions > 0) {
+    parts.push(`${sessions} working ${sessions == 1 ? "session" : "sessions"}`)
+  }
+  holdRunning(parts.length == 0 ? "" : `${parts.join(" and ")} still running`)
+}
+
+function exitChordNoticeText(keyName: string): string {
+  const line = `${keyName == "Ctrl-D" ? "ctrl+d" : "ctrl+c"} again to quit`
+  const work = stillRunning()
+  return work == "" ? line : `${work}${itemGap.GAP}${line}`
+}
+
+function ExitChordNotice(keyName: string): string {
+  return style.paint(exitChordNoticeText(keyName), ThemedText.dim())
+}

@@ -1,0 +1,210 @@
+const WORKTREE_TIP_SECONDS = 15
+const LINES_TICK_MS = 1000
+const DAEMON_VERSION_KEY = "daemon-version"
+const DAEMON_START_WAIT_KEY = "daemon-start-wait"
+const TRANSCRIPT_STORE_KEY = "transcript-store"
+const RESUME_HOP_KEY = "resume-hop"
+const LOST_LINE_KEY = "lost-line"
+
+cache(64) let painted: Map<string, string> = new Map()
+let lostPaintedAt = 0
+
+door function paintedAs(key: string): string {
+  return painted.get(key) ?? ""
+}
+
+door function paintedNow(key: string, text: string) {
+  painted.set(key, text)
+}
+
+door function lostLineSeen(atMs: int): bool {
+  if (atMs <= lostPaintedAt) {
+    return false
+  }
+  lostPaintedAt = atMs
+  return true
+}
+
+door function useChatBootStart(): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn discovering())
+}
+
+function discovering(): int uses files, shell, network, clock, random, screen, secrets {
+  localDiscovery.refreshLocalDiscovery(false, clock.now())
+  agyModel.refreshAgyModelOptions()
+  return 0
+}
+
+door function useChatBootLines(): int uses files, shell, screen, clock, random, secrets {
+  return jobs.kept(spawn watchingLines(chat.visit()))
+}
+
+function watchingLines(mine: int): int uses files, shell, screen, clock, random, secrets {
+  while (chat.stays(mine)) {
+    const ticket = chat.listenForNotices()
+    handshake.wakeOnVerdict(ticket)
+    ensureDaemon.wakeOnWait(ticket)
+    storeHealth.wakeOnHealth(ticket)
+    localDiscovery.wakeOnKeyHint(ticket)
+    const now = clock.now()
+    const handshake = handshake.lastDaemonHandshake()
+    const version = handshake == null ? null : handshake.line
+    let changed = paint(DAEMON_VERSION_KEY, version, line => versionNotice(line), now)
+    const wait = ensureDaemon.currentDaemonStartWait()
+    changed = paint(DAEMON_START_WAIT_KEY, wait == null ? null : wait.line, line => ({ key: DAEMON_START_WAIT_KEY, text: line, priority: "immediate", timeoutMs: notificationQueue.STANDS }), now) || changed
+    changed = paint(TRANSCRIPT_STORE_KEY, transcriptStoreSentence(), sentence => ({ key: TRANSCRIPT_STORE_KEY, text: sentence, priority: "high", timeoutMs: 3600000 }), now) || changed
+    changed = noRunnerLine(now) || changed
+    changed = lostLine(now) || changed
+    for (const server of localDiscovery.getCachedLocalDiscovery()?.locked ?? []) {
+      const hint = localDiscovery.firstKeyHint(server)
+      if (hint == null) continue
+      chat.toast({ key: `local-key-${localApiKey.addressOf(server.root)}`, text: hint, priority: "high", timeoutMs: 15000 }, now)
+      changed = true
+    }
+    if (changed) {
+      chat.repaint(now)
+    }
+    clock.wait(ticket, wait != null ? LINES_TICK_MS : clock.NO_DEADLINE)
+  }
+  return 0
+}
+
+function versionNotice(line: string): notificationQueue.Notification {
+  const words = notificationQueue.splitWayOut(line)
+  return { key: DAEMON_VERSION_KEY, text: words.text, wayOut: words.wayOut, priority: "high", color: "warning", timeoutMs: 60000 }
+}
+
+function paint(key: string, line: string | null, notice: (line: string) => notificationQueue.Notification, now: int): bool {
+  const was = paintedAs(key)
+  if (line == null) {
+    if (was == "") {
+      return false
+    }
+    paintedNow(key, "")
+    chat.untoast(key, now)
+    return true
+  }
+  if (line == was) {
+    return false
+  }
+  paintedNow(key, line)
+  chat.toast(notice(line), now)
+  return true
+}
+
+function transcriptStoreSentence(): string | null uses files, shell {
+  const health = storeHealth.transcriptStoreHealth()
+  if (health.failing) {
+    return health.sentence ?? ""
+  }
+  const id = focusedConnector.focusedSessionId()
+  return id == "" ? null : daemonConnector.transcriptStoreFailing(id)
+}
+
+function noRunnerLine(now: int): bool uses files, shell, screen, clock {
+  const id = focusedConnector.focusedSessionId()
+  const refusal = id == "" ? null : daemonConnector.admissionRefusal(id)
+  if (refusal == null || refusal == paintedAs(RESUME_HOP_KEY)) {
+    return false
+  }
+  paintedNow(RESUME_HOP_KEY, refusal)
+  const title = daemonConnector.seatOf(id)?.record.title ?? ""
+  const segments = hopIntoSession.composeNoRunnerLine(title == "" ? id.slice(0, 8) : title, refusal).split(itemGap.GAP)
+  chat.toast({ key: RESUME_HOP_KEY, text: segments.join(itemGap.GAP), block: segments.map(segment => color.paint(segment, useMercuryTokens.tokens().failure)), priority: "high", timeoutMs: chat.RECEIPT * 2 }, now)
+  return true
+}
+
+function lostLine(now: int): bool uses screen, clock {
+  const id = focusedConnector.focusedSessionId()
+  const lost = id == "" ? null : daemonConnector.lostLineOf(id)
+  if (lost == null || !lostLineSeen(lost.atMs)) {
+    return false
+  }
+  chat.toast({ key: LOST_LINE_KEY, text: lost.text, priority: "high", color: "error", timeoutMs: chat.RECEIPT * 2 }, now)
+  return true
+}
+
+function useChatBootNotices(now: int) uses files, shell, screen, network, clock, random, secrets {
+  let rows: string[] = []
+  for (const line of extensionTransfer.takeNotice()) {
+    rows = rows.concat(wrap.lines(line, max(1, screen.columns() - 4)))
+  }
+  for (let i = 0; i < rows.length; i += Notifications.NOTICE_BLOCK_MAX_ROWS) {
+    const block = rows.slice(i, i + Notifications.NOTICE_BLOCK_MAX_ROWS)
+    chat.toast({ key: `extension-move-${i}`, text: block.join(itemGap.GAP), block, priority: "high", color: "warning", timeoutMs: 15000 }, now)
+  }
+  const shellRoad = windowsShellRoad.windowsShellRoadNotice()
+  if (shellRoad != null) {
+    chat.toast({ key: "shell-road", text: `${shellRoad}${itemGap.GAP}/health`, priority: "high", timeoutMs: 60000 }, now)
+  }
+  const terminal = terminalProfile.unrecognisedTerminalNotice()
+  if (terminal != null) {
+    chat.toast({ key: "terminal-profile", text: terminal, priority: "high", timeoutMs: 60000 }, now)
+  }
+  crashNotice(now)
+  resumeFoldNotice(now)
+  worktreeTip(now)
+}
+
+function crashNotice(now: int) uses files, shell, screen, network, clock, random, secrets {
+  const unnoticed = crashReport.unnoticedCrashReports() catch {
+    return
+  }
+  if (unnoticed.length == 0) {
+    return
+  }
+  const newest = unnoticed[0]
+  const more = unnoticed.length - 1
+  const startedAt = operatorCaller.processTable()?.get(shell.self())?.startedAt
+  const resolved = crashReport.resolveCrashTranscript(newest, { projectDirOf: sessionStoragePortable.getProjectDir, currentCwd: filesCwd.getCwd(""), excludeSessionIds: [processState.getSessionId()], clearedAt: clearedSessions.clearedSessionAt, notAfterMs: startedAt, sessionsDir: null })
+  const backInside = resolved != null && resolved.sessionId == focusedConnector.conversationIdHere()
+  if (resolved != null && !backInside) {
+    const staged: crashResume.CrashResumeStaged = { origin: newest.origin, component: newest.component, message: newest.message, sessionId: resolved.sessionId, cwd: newest.cwd, transcriptPath: resolved.transcriptPath, moreCount: more }
+    if (chat.surface(CrashResumeDialog.opened(staged))) {
+      crashReport.markCrashReportsNoticed()
+    }
+    return
+  }
+  let identity: string[] = []
+  const sessionId = newest.sessionId
+  if (sessionId != null) {
+    identity.push(`session ${sessionId.slice(0, 8)}`)
+  }
+  const cwd = newest.cwd
+  if (cwd != null) {
+    const base = paths.basename(filesPath.style(), cwd)
+    identity.push(`in ${base == "" ? cwd : base}`)
+  }
+  const component = newest.component
+  const wayBack = backInside ? " \u{2014} this is that session, back in" : " \u{2014} its transcript is gone, so no re-entry is offered"
+  chat.toast({ key: "crash-reports", text: `a previous session crashed (${newest.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${newest.message.slice(0, 80)})${identity.length > 0 ? `${itemGap.GAP}${identity.join(" ")}` : ""}${wayBack}${more > 0 ? ` +${more} more` : ""}${itemGap.GAP}reports in ${crashReport.crashReportDirDisplay()}`, priority: "high", timeoutMs: 60000 }, now)
+  crashReport.markCrashReportsNoticed()
+}
+
+function resumeFoldNotice(now: int) {
+  const notice = runCoordinator.takeResumeFoldNotice()
+  if (notice == null) {
+    return
+  }
+  if (notice.interruptedTools > 0) {
+    chat.toast({ key: "resume-run-fold", text: `${notice.interruptedTools} tool call(s) interrupted \u{2014} /run for details`, priority: "high", timeoutMs: 60000 }, now)
+  }
+  const blocker = notice.blocker
+  if (blocker == null) {
+    return
+  }
+  chat.toast({ key: "resume-run-blocker", text: `${blocker.description} \u{2014} ${blocker.resumeCondition}`, priority: "high", timeoutMs: 60000 }, now)
+}
+
+function worktreeTip(now: int) {
+  const worktree = session.getCurrentWorktreeSession()
+  const took = worktree?.creationDurationMs
+  if (worktree == null || took == null || worktree.usedSparsePaths == true) {
+    return
+  }
+  const seconds = Math.round(took / 1000)
+  if (seconds < WORKTREE_TIP_SECONDS) {
+    return
+  }
+  chat.toast({ key: "worktree-tip", text: `worktree creation took ${seconds}s \u{2014} large repositories benefit from the sparse-paths setting, e.g. { "worktree": { "sparsePaths": ["src/"] } }`, priority: "low", timeoutMs: 20000 }, now)
+}

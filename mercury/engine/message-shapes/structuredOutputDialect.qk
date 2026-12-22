@@ -1,0 +1,19 @@
+function stripExplicitNulls(value: json.Value): json.Value {
+  if (value == null) {
+    return value
+  }
+  if (value.kind == "list") {
+    return { kind: "list", list: value.list.map(stripExplicitNulls) }
+  }
+  if (value.kind != "map") {
+    return value
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, held] of value.map) {
+    if (held == null) {
+      continue
+    }
+    out.set(key, stripExplicitNulls(held))
+  }
+  return { kind: "map", map: out }
+}

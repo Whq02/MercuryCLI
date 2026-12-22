@@ -1,0 +1,92 @@
+type Write = { path: string[], value: json.Value, prune: bool, source: configUndo.ConfigUndoSource }
+
+function writeSource(mut s: Config.ConfigState, source: configUndo.ConfigUndoSource, path: string[], value: json.Value) {
+  const before = settings.valueAt(s.config, path)
+  for (const leaf of configUndo.configUndoLeaves(source, before, value, path, true)) {
+    s.undo.push(leaf)
+  }
+  let config = s.config
+  settings.setAt(config, path, value, false)
+  s.config = config
+  s.writes.push({ path, value, prune: false, source })
+  s.dirty = true
+}
+
+function writeGlobal(mut s: Config.ConfigState, key: string, value: json.Value) {
+  writeSource(s, "global", [key], value)
+}
+
+function recordToggle(mut s: Config.ConfigState, key: string, text: string) {
+  s.dirty = true
+  if (s.changes.has(key)) {
+    s.changes.delete(key)
+  } else {
+    s.changes.set(key, text)
+  }
+}
+
+function recordSet(mut s: Config.ConfigState, key: string, text: string) {
+  s.dirty = true
+  s.changes.delete(key)
+  s.changes.set(key, text)
+}
+
+function writeFailed(error: string): string {
+  return `that change did not save \u{2014} user settings write failed: ${error}`
+}
+
+function effect(write: Write) uses files, shell, screen, memory, clock, random {
+  const path = write.path
+  const value = write.value
+  if (path.length == 2 && path[0] == "memory" && path[1] == "pinnedLimit") {
+    mnemeMaintenance.runDueMaintenance("operator", true)
+  }
+  if (path.length == 2 && path[0] == "view" && path[1] == "zen") {
+    chat.zen(value != null && value.kind == "bool" && value.bool)
+  }
+  if (path.length == 1 && path[0] == "mouseCapture") {
+    chat.capture(value != null && value.kind == "bool" && !value.bool ? "off" : "on")
+  }
+  if (path.length == 1 && path[0] == "editorMode") {
+    chat.vimmed(value != null && value.kind == "string" && value.string == "vim")
+  }
+  if (path.length == 1 && path[0] == "copyOnSelect") {
+    derived.noteCopyOnSelect(value == null || value.kind != "bool" || value.bool)
+  }
+  if (path.length == 2 && path[0] == "engine" && path[1] == "memoryLimit") {
+    memoryLimit.apply()
+  }
+  if (path.length == 2 && path[0] == "briefs" && path[1] == "profile") {
+    profile.setSessionInstructionProfile(value != null && value.kind == "string" && value.string == "native" ? "native" : null)
+    instructionFiles.clearInstructionFileCaches()
+  }
+  if (path.length == 2 && path[0] == "localModelWindows") {
+    localWindow.readLocalWindowSettings()
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  if (path.length == 1 && path[0] == "theme") {
+    useMercuryTokens.chooseTheme(value != null && value.kind == "string" ? value.string : "")
+  }
+}
+
+function applied(writes: Write[]): string uses files, shell, screen, memory, clock, random, network, secrets {
+  let failure = ""
+  for (const write of writes) {
+    const error = write.source == "global" ? globalConfig.updateGlobalConfig(config => {
+      let next = config
+      settings.setAt(next, write.path, write.value, write.prune)
+      return next
+    }) : write.source == "localSettings" ? settings.updateSettingsByOperator("localSettings", settings.patchAt(write.path, write.value)) : settings.updateSettingsAt(write.path, write.value)
+    if (error != "") {
+      failure = writeFailed(error)
+      break
+    }
+    effect(write)
+  }
+  if (writes.some(write => write.path.at(0) == "customApiKeyResponses")) {
+    credentialsAuth.noteEnvironmentApiKeyChoice()
+    signInLedger.noteCredentialChange()
+    useApiKeyVerification.startReverify(false)
+  }
+  return failure
+}

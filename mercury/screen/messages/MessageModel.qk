@@ -1,0 +1,18 @@
+function MessageModel(model: string): string {
+  return model == "" || model == usageRollup.SYNTHETIC_MODEL ? "" : model
+}
+
+function transcriptHeader(stamp: string, model: string, width: int): string {
+  let parts: string[] = []
+  if (stamp != "") {
+    parts.push(ThemedText.dimColor(stamp))
+  }
+  if (model != "") {
+    parts.push(ThemedText.dimColor(model) + repeat(" ", 8).join(""))
+  }
+  if (parts.length == 0) {
+    return ""
+  }
+  const line = parts.join(" ")
+  return repeat(" ", max(0, width - wrap.width(line))).join("") + line
+}

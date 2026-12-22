@@ -1,0 +1,8 @@
+function noted(model: string, reply: dialog.Reply, sentOn: string | null) uses files, shell, screen, clock, random {
+  const record = runnerPorts.state().record
+  if (record == "" || !sessionCost.replyCounted(sessionCost.replyUsage(reply.usage, 0))) {
+    return
+  }
+  const billed: dialog.Turn = { role: "assistant", parts: [], at: clock.now(), id: reply.id ?? uuid.randomUUID(), model: reply.served ?? model, sentOn, usage: reply.usage }
+  transcriptsWriter.keep(record, `{"kind":"spend","reply":${crewmateTranscriptReader.row(billed)}}`)
+}

@@ -1,0 +1,204 @@
+type Origin = { files: schema.Source[], starts: int[], carried: Map<string, string>, stamp: int }
+type Trace = { active: bool, stamp: int, sites: int[], marks: int[], guards: int[] }
+type ObjectFile = { active: bool, stamp: int, base: int, relocation: int[], literals: string[], header: int[], mark: int, table: int, callbacks: bool, start: int, iat: int, slots: int }
+
+function trace(active: bool, stamp: int): Trace {
+  return { active: active, stamp: stamp, sites: [], marks: [], guards: [] }
+}
+
+function empty(active: bool, stamp: int): ObjectFile {
+  return { active: active, stamp: stamp, base: 0, relocation: [], literals: [], header: [], mark: -1, table: -1, callbacks: false, start: 0, iat: 0, slots: 0 }
+}
+
+function guard(mut a: schema.Code, test: int, patch: int, operand: int, adjacent: int) {
+  const site = test >> 32
+  if ((test & 127) == opcode.BINARY && site != 0 && a.patches.length == patch + 1) {
+    const limit = site < 0 && (operand & 255) == opcode.CONST && a.patches[patch] >> 32 == adjacent ? operand >> 32 : 0
+    a.trace.guards.push(site < 0 ? -site : site)
+    a.trace.guards.push(patch)
+    a.trace.guards.push(limit)
+  }
+}
+
+function guards(mut object: ObjectFile, a: schema.Code, arm: bool) {
+  for (let i = 0; i < a.trace.guards.length; i += 3) {
+    const patch = a.patches[a.trace.guards[i + 1]]
+    const kind = patch & 7
+    const at = (patch >> 32) - (arm ? 0 : 1)
+    if (at < 0 || at >= object.base) { continue }
+    const byte = (a.words[at >> 2] >> (8 * (at & 3))) & 255
+    if (arm) {
+      if (kind != assembly.BRANCH19 || (a.words[at >> 2] & 0xff000010) != 0x54000000 || (byte & 15) < 10 || (byte & 15) > 13) { continue }
+    } else if ((kind != assembly.REL32 && kind != assembly.REL8) || (byte & 15) < 12 || (byte >> 4) != (kind == assembly.REL8 ? 7 : 8)) {
+      continue
+    }
+    object.relocation.push(at)
+    object.relocation.push(-2 - byte)
+    object.relocation.push(a.trace.guards[i])
+    const limit = a.trace.guards[i + 2]
+    if (limit <= 0 || limit >= 4096) { continue }
+    const immediate = arm ? at - 4 : at - (kind == assembly.REL8 ? 0 : 1) - (limit < 128 ? 1 : 4)
+    if (immediate < 0) { continue }
+    const bits = assembly.fetch(a, immediate)
+    if (arm ? (bits & 0xfffffc1f) != (0xf100001f | (limit << 10)) : (bits & (limit < 128 ? 255 : 0xffffffff)) != limit) { continue }
+    object.relocation.push(immediate)
+    object.relocation.push(-258 - limit)
+    object.relocation.push(a.trace.guards[i])
+  }
+}
+
+function wide(stamp: int, arm: bool): bool {
+  if (!arm) { return stamp > 0xffffffff || stamp < -0x80000000 }
+  for (let i = 0; i < 64; i += 16) {
+    const half = stamp >> i & 65535
+    if (half == 0 || half == 65535) { return false }
+  }
+  return true
+}
+
+function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target: schema.Target, plan: pe.Plan | null, bound: stackUse.Bound) {
+  if (a.trace.marks.length != (scheduled ? 1 : 0) || a.texts.length == 0) { return }
+  if (scheduled) {
+    if (!wide(a.trace.stamp, target.chip == "arm64")) { return }
+    object.mark = a.trace.marks[0]
+  }
+  const first = a.pooled.length - a.texts.length
+  let order: Map<int, int> = new Map()
+  for (let i = first; i < a.pooled.length; i += 1) { order.set(a.pooled[i], i - first) }
+  const faults = a.names.get(places.key())
+  const callback = a.names.get(callbackAbi.ROOT)
+  let site = 0
+  for (const patch of a.patches) {
+    const label = patch >> 3 & 0x1fffffff
+    const index = order.get(label)
+    if (callback != null && label == callback) {
+      object.relocation.push(patch >> 32)
+      object.relocation.push(-1)
+      object.relocation.push(0)
+    } else if (index != null) {
+      if ((patch & 7) != (target.chip == "arm64" ? assembly.PAGE : assembly.REL32)) { return }
+      const table = faults != null && label == faults
+      if (!table && site >= a.trace.sites.length) { return }
+      object.relocation.push(patch >> 32)
+      object.relocation.push(index)
+      object.relocation.push(table ? 0 : a.trace.sites[site])
+      if (table) { object.table = index } else { site += 1 }
+    }
+  }
+  if (site != a.trace.sites.length) { return }
+  object.header.push(bound.native)
+  object.header.push(bound.job)
+  object.header.push(bound.checked)
+  if (plan != null) {
+    object.header.push(plan.slots)
+    object.header.push(plan.table)
+    object.header.push(plan.runs)
+    for (const byte of plan.bytes) { object.header.push(byte) }
+  }
+  object.start = target.start
+  object.iat = target.iat
+  object.slots = target.slots
+  object.callbacks = callback != null
+  object.literals = a.texts
+  object.base = a.labels[a.pooled[first]]
+  guards(object, a, target.chip == "arm64")
+}
+
+function restore(mut a: schema.Code, mark: int, stamp: int, arm: bool) {
+  if (!arm) {
+    assembly.put(a, mark, stamp)
+    assembly.put(a, mark + 4, stamp >> 32)
+    return
+  }
+  const reg = assembly.fetch(a, mark) & 31
+  for (let i = 0; i < 4; i += 1) {
+    const half = stamp >> (16 * i) & 65535
+    assembly.put(a, mark + 4 * i, (i == 0 ? 0xd2800000 : 0xf2800000) | (i << 21) | (half << 5) | reg)
+  }
+}
+
+function prefix(code: string): int[] {
+  let words: int[] = []
+  bytebuf.packText(words, code)
+  words.pop()
+  words.pop()
+  return words
+}
+
+function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp: int, chosen: schema.Target): schema.Image | null {
+  if (object.header.length < 3) { return null }
+  let target = chosen
+  target.start = object.start
+  target.iat = object.iat
+  target.slots = object.slots
+  const arm = target.chip == "arm64"
+  const blank: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+  let a = assembly.begin(blank, 0, false)
+  a.words = words
+  a.size = object.base
+  if (object.mark >= 0) {
+    if (!wide(stamp, arm)) { return null }
+    restore(a, object.mark, stamp, arm)
+  }
+  let root = 0
+  if (object.callbacks) { root = assembly.named(a, callbackAbi.ROOT) }
+  const faults = assembly.named(a, places.key())
+  const fingerprint = String(stamp)
+  for (let i = 0; i < object.relocation.length; i += 3) {
+    const at = object.relocation[i]
+    const index = object.relocation[i + 1]
+    const source = object.relocation[i + 2]
+    if (index < -1) {
+      const change = changes.get(-source)
+      if (index < -258) {
+        const original = -258 - index
+        const value = change == null || change == "" ? original : parseInt(change)
+        if (value == null || value <= 0 || value >= 4096 || (value < 128) != (original < 128)) { return null }
+        const mask = arm ? 0x3ffc00 : original < 128 ? 255 : 0xffffffff
+        const bits = arm ? value << 10 : value
+        assembly.put(a, at, (assembly.fetch(a, at) & (0xffffffff ^ mask)) | bits)
+        continue
+      }
+      const shift = (at & 3) << 3
+      const original = -2 - index
+      const byte = change == "" ? original ^ (arm ? 6 : 2) : original
+      a.words[at >> 2] = (a.words[at >> 2] & (0xffffffff ^ (255 << shift))) | (byte << shift)
+      continue
+    }
+    let label = root
+    if (index >= 0) {
+      if (index == object.table) {
+        label = faults
+      } else {
+        const change = source > 0 ? changes.get(source) : null
+        const text = change != null ? change : source == -1 ? fingerprint : object.literals[index]
+        label = assembly.literal(a, text)
+      }
+    }
+    if (arm) {
+      assembly.put(a, at, assembly.fetch(a, at) & 0x9f00001f)
+      assembly.put(a, at + 4, assembly.fetch(a, at + 4) & 0xffc003ff)
+    }
+    assembly.patch(a, arm ? assembly.PAGE : assembly.REL32, at, label)
+  }
+  if (object.table >= 0) {
+    const table = object.literals[object.table]
+    a.labels[faults] = a.extent
+    a.pooled.push(faults)
+    a.texts.push(table)
+  }
+  assembly.link(a, target)
+  if (a.error != "") { return null }
+  if (object.table >= 0) {
+    const start = a.labels[faults] + layout.TEXT
+    assembly.put(a, start, start)
+    assembly.put(a, start + 4, start >> 32)
+  }
+  let plan: pe.Plan | null = null
+  if (object.header.length > 3) {
+    const values = object.header.slice(3, object.header.length)
+    plan = { bytes: values.slice(3, values.length), iat: object.iat, slots: values[0], lazy: object.slots, table: values[1], runs: values[2], start: object.start, error: "" }
+  }
+  const image = targets.finish(a, target, plan, false)
+  return image
+}

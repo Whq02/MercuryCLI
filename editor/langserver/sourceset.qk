@@ -1,0 +1,289 @@
+type Reading = { text: string, names: string[], leads: bool, slips: string[] }
+
+type Disk = { size: int, modified: int, text: string }
+
+type Program = { edition: int, paths: string[] }
+
+type Tree = { root: string, target: schema.Target, walked: int, took: int, whole: bool, edition: int, named: Map<string, string[]>, open: Map<string, string>, disk: Map<string, Disk>, read: Map<string, Reading>, programs: Map<string, Program> }
+
+type Due = { path: string, text: string }
+
+type Scope = { names: string[], held: Map<string, int> }
+
+const MOST = 2000000
+const REST = 20
+
+type Walk = { named: Map<string, string[]>, whole: bool }
+
+function tree(root: string, target: schema.Target): Tree {
+  return { root, target, walked: -1, took: 0, whole: true, edition: 0, named: new Map(), open: new Map(), disk: new Map(), read: new Map(), programs: new Map() }
+}
+
+function open(mut w: Tree, texts: Map<string, string>) uses files, clock {
+  w.open = texts
+  const began = clock.ticks()
+  if (w.walked >= 0 && began - w.walked < w.took * REST) {
+    return
+  }
+  const seen = walk(w.root)
+  let named = seen.named
+  w.whole = seen.whole
+  for (const path of texts.keys()) {
+    const alike = named.get(inputs.stem(path)) ?? []
+    if (inside(path, w.root) && !alike.includes(path)) {
+      named.set(inputs.stem(path), [...alike, path])
+    }
+  }
+  w.walked = clock.ticks()
+  w.took = w.walked - began
+  if (named != w.named) {
+    w.named = named
+    w.edition += 1
+  }
+}
+
+function inside(path: string, root: string): bool {
+  return root == "." || path.startsWith(root.endsWith("/") ? root : `${root}/`)
+}
+
+function walk(root: string): Walk uses files {
+  let named: Map<string, string[]> = new Map()
+  let folders = [root]
+  let seen = 0
+  for (let i = 0; i < folders.length; i += 1) {
+    if (seen >= MOST) {
+      return { named, whole: false }
+    }
+    const folder = folders[i] == "." ? "" : folders[i].endsWith("/") ? folders[i] : `${folders[i]}/`
+    const entries = files.list(folders[i]) catch {
+      continue
+    }
+    seen += entries.length
+    for (const entry of entries) {
+      const name = inputs.stem(entry.name)
+      if (entry.name.startsWith(".") || entry.name == "node_modules") {
+        continue
+      }
+      if (entry.kind == "folder") {
+        folders.push(folder + entry.name)
+      } else if (entry.kind == "file" && name != "") {
+        named.set(name, [...(named.get(name) ?? []), folder + entry.name])
+      }
+    }
+  }
+  return { named, whole: true }
+}
+
+function text(mut w: Tree, path: string): string uses files {
+  const typed = w.open.get(path)
+  if (typed != null) {
+    return typed
+  }
+  const held = w.disk.get(path)
+  try {
+    const facts = files.stat(path)
+    if (held != null && held.size == facts.size && held.modified == facts.modified) {
+      return held.text
+    }
+    const read = files.read(path)
+    w.disk.set(path, { size: facts.size, modified: facts.modified, text: read })
+    return read
+  } catch (e: NotFound | Denied) {
+    w.disk.delete(path)
+    w.walked = -1
+    return ""
+  }
+}
+
+function refresh(mut w: Tree, paths: string[]) uses files {
+  let due: Due[] = []
+  for (const path of paths) {
+    const now = text(w, path)
+    if (w.read.get(path)?.text != now) {
+      due.push({ path, text: now })
+    }
+  }
+  const target = w.target
+  let made: Reading[] = []
+  for (const each of due) {
+    made.push(arena read(target, each))
+  }
+  for (let i = 0; i < due.length; i += 1) {
+    const held = w.read.get(due[i].path)
+    if (held == null || held.leads != made[i].leads || held.names != made[i].names) {
+      w.edition += 1
+    }
+    w.read.set(due[i].path, made[i])
+  }
+}
+
+function program(mut w: Tree, path: string): string[] uses files {
+  const held = w.programs.get(path)
+  refresh(w, held == null ? [path] : held.paths)
+  if (held != null && held.edition == w.edition) {
+    return held.paths
+  }
+  const paths = closure(w, path).sort()
+  w.programs.set(path, { edition: w.edition, paths })
+  return paths
+}
+
+function texts(w: Tree, paths: string[]): Map<string, string> {
+  let given: Map<string, string> = new Map()
+  for (const path of paths) {
+    given.set(path, w.read[path].text)
+  }
+  return given
+}
+
+function closure(mut w: Tree, path: string): string[] uses files {
+  const homes: Set<string> = new Set((w.named.get("rt_job") ?? []).map(folder))
+  const kept: Set<string> = new Set(inputs.catalogue())
+  let order = [path]
+  let taken: Set<string> = new Set([inputs.stem(path)])
+  let whole: Set<string> = new Set()
+  for (let next = 0; next < order.length;) {
+    const level = order.slice(next)
+    next = order.length
+    refresh(w, level)
+    for (const each of level) {
+      const home = folder(each)
+      if (homes.has(home) && !whole.has(home)) {
+        whole.add(home)
+        for (const name of kept) {
+          if (!taken.has(name) && (w.named.get(name) ?? []).includes(`${home}${name}.qk`)) {
+            taken.add(name)
+            order.push(`${home}${name}.qk`)
+          }
+        }
+      }
+      for (const written of w.read[each].names) {
+        const name = w.named.has(written) ? written : written.toLowerCase()
+        const places = w.named.get(name)
+        if (places == null || taken.has(name) || kept.has(name) && homes.has(folder(places[0]))) {
+          continue
+        }
+        taken.add(name)
+        order.push(nearest(w, places, path))
+      }
+    }
+  }
+  return order
+}
+
+function folder(path: string): string {
+  return path.slice(0, path.lastIndexOf("/") + 1)
+}
+
+function nearest(mut w: Tree, places: string[], path: string): string uses files {
+  if (places.length == 1) {
+    return places[0]
+  }
+  refresh(w, places)
+  let best = places[0]
+  let most = -1
+  for (const each of places) {
+    let shared = 0
+    while (shared < each.length && shared < path.length && each[shared] == path[shared]) {
+      shared += 1
+    }
+    const near = w.read[each].leads ? shared : shared + 65536
+    if (near > most) {
+      most = near
+      best = each
+    }
+  }
+  return best
+}
+
+function read(target: schema.Target, due: Due): Reading {
+  const t = parsed(target, due.path, due.text)
+  let found: Set<string> = new Set()
+  let leads = false
+  for (const root of t.roots) {
+    leads = leads || t.nodes[root].tag == tag.FN && t.nodes[root].text == "main"
+    let scope: Scope = { names: [], held: new Map() }
+    gather(t, root, scope, found)
+  }
+  for (const node of t.nodes) {
+    if (node.tag == tag.TYPE_NAME || node.tag == tag.CALL || node.tag == tag.RECORD_LIT || node.tag == tag.MAP_LIT) {
+      spaces(node.text, found)
+    }
+  }
+  return { text: due.text, names: found.keys(), leads, slips: t.slips }
+}
+
+function parsed(target: schema.Target, path: string, text: string): schema.Tree {
+  let t = schema.empty([{ name: inputs.stem(path), path, text, supplied: true }], target)
+  t.whole = true
+  let b = bindings.empty()
+  lexer.begin(t, 0)
+  if (t.error == "") {
+    declparse.file(t, b, 0)
+  }
+  lexer.finish(t)
+  if (t.error != "" && !t.slips.includes(t.error)) {
+    t.slips.push(t.error)
+  }
+  return t
+}
+
+function spaces(text: string, mut found: Set<string>) {
+  let start = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if (!probe.word(text.charCodeAt(i))) {
+      if (i > start && text[i] == ".") {
+        found.add(text.slice(start, i))
+      }
+      start = i + 1
+    }
+  }
+}
+
+function enter(mut scope: Scope, name: string) {
+  scope.names.push(name)
+  scope.held.set(name, (scope.held.get(name) ?? 0) + 1)
+}
+
+function leave(mut scope: Scope, size: int) {
+  while (scope.names.length > size) {
+    const name = scope.names.pop() ?? ""
+    scope.held[name] -= 1
+  }
+}
+
+function gather(t: schema.Tree, id: int, mut scope: Scope, mut found: Set<string>) {
+  if (id < 0) {
+    return
+  }
+  const node = t.nodes[id]
+  const kids = node.kids
+  const size = scope.names.length
+  if ((node.tag == tag.MEMBER || node.tag == tag.OPTIONAL_MEMBER) && t.nodes[kids[0]].tag == tag.NAME) {
+    if ((scope.held.get(t.nodes[kids[0]].text) ?? 0) == 0) {
+      found.add(t.nodes[kids[0]].text)
+    }
+    return
+  }
+  if (node.tag == tag.FOR_OF) {
+    gather(t, kids[0], scope, found)
+    enter(scope, node.text)
+    if (kids.length > 2) {
+      enter(scope, t.nodes[kids[2]].text)
+    }
+    gather(t, kids[1], scope, found)
+    leave(scope, size)
+    return
+  }
+  if (node.tag == tag.CATCH) {
+    enter(scope, node.text)
+  }
+  for (const kid of kids) {
+    gather(t, kid, scope, found)
+  }
+  if (node.tag == tag.PARAM || node.tag == tag.MUT_PARAM || node.tag == tag.CONST_DECL || node.tag == tag.LET_DECL) {
+    enter(scope, node.text)
+  } else if (node.tag == tag.FN || node.tag == tag.ARROW || node.tag == tag.BLOCK || node.tag == tag.FOR_STMT || node.tag == tag.CATCH || node.tag == tag.MATCH_ARM) {
+    leave(scope, size)
+  }
+}

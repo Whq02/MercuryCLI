@@ -1,0 +1,3 @@
+function storeCerebrasApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  return compatRoadLogin.compatRoadKeyLogin({ lane: "cerebras", keyOf: "Cerebras", keyPage: `create a key at ${providerPages.CEREBRAS_CONSOLE}`, receiptTail: `Text models only. Trial and paid accounts have different context and rate limits; account spend is shown at ${providerPages.CEREBRAS_CONSOLE}, Analytics \u{2192} Cost.`, setAside: "non-chat rows" }, key)
+}

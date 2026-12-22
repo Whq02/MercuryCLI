@@ -1,0 +1,78 @@
+const DISPLAY_LINE_CAP = 25
+
+type Folded = { text: string, hidden: int }
+
+const JSON_PASS_MAX_CHARS = 10000
+const SPACE = regex.compile("\\s+", "")
+const MARKER = regex.compile("\\[[0-9]+ bytes truncated from the middle \u{2014} the head and the tail of the output are shown; the complete output is saved at [^\\]]+\\]", "")
+
+function formatLine(line: string): string {
+  const trimmed = line.trim()
+  if (trimmed == "" || !"{[\"-0123456789tfn".includes(trimmed.slice(0, 1))) {
+    return line
+  }
+  const value = json.parse(trimmed) catch {
+    return line
+  }
+  const source = regex.replace(SPACE, trimmed.replaceAll("\\/", "/"), "")
+  if (source != regex.replace(SPACE, json.stringify(value), "")) {
+    return line
+  }
+  return json.stringify(value, 2)
+}
+
+function overJsonLimit(text: string): bool {
+  let units = 0
+  for (const char of text) {
+    units += char.codePointAt(0) >= 0x10000 ? 2 : 1
+    if (units > JSON_PASS_MAX_CHARS) {
+      return true
+    }
+  }
+  return false
+}
+
+function formatted(text: string): string {
+  if (text.length > JSON_PASS_MAX_CHARS && overJsonLimit(text)) {
+    return text
+  }
+  return text.split("\n").map(line => formatLine(line)).join("\n")
+}
+
+function foldKeepingMarker(text: string): Folded {
+  const found = regex.find(MARKER, text, 0)
+  if (found == null) {
+    return truncateForDisplay(text)
+  }
+  const marker = text.slice(found.start, found.end)
+  const shown = truncateForDisplay(text.slice(0, found.start) + text.slice(found.end))
+  const body = shown.text.trimEnd()
+  if (body.includes(marker)) {
+    return { text: body, hidden: shown.hidden }
+  }
+  return { text: body + "\n" + marker, hidden: max(0, shown.hidden - 1) }
+}
+
+function truncateForDisplay(content: string): Folded {
+  const lines = content.split("\n")
+  if (lines.length <= DISPLAY_LINE_CAP) {
+    return { text: content, hidden: 0 }
+  }
+  return { text: lines.slice(0, DISPLAY_LINE_CAP).join("\n"), hidden: lines.length - DISPLAY_LINE_CAP }
+}
+
+function OutputLine(content: string, verbose: bool, ink: int, width: int): string[] {
+  let text = wrap.plain(formatted(content.trim()))
+  let hidden = 0
+  if (!verbose) {
+    const folded = foldKeepingMarker(text)
+    text = folded.text
+    hidden = folded.hidden
+  }
+  const painted = ink < 0 ? text : color.paint(text, ink)
+  let out = MessageResponse.MessageResponse(painted, width, 0)
+  if (hidden > 0) {
+    out.push(`    ${ThemedText.dimColor(`\u{2026} +${hidden} lines`)}`)
+  }
+  return out
+}

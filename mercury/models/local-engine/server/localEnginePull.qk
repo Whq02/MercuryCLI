@@ -1,0 +1,262 @@
+type GgufPullOutcome = { path: string, bytes: int, downloaded: bool }
+
+failure GgufPullError { message: string, stopped: bool }
+
+const FLUSH_BYTES = 4194304
+const MAX_REDIRECTS = 20
+
+function sizeOf(path: string): int uses files {
+  try {
+    return files.stat(path).size
+  } catch (e: files.NotFound | files.Denied) {
+    return 0
+  }
+}
+
+function sha256OfFile(path: string): string uses files fails files.NotFound | files.Denied {
+  return files.digest(path)
+}
+
+function placeSnapshot(blob: string, snapshotFile: string) uses files fails files.NotFound | files.Denied {
+  folders.make(paths.dirname(filesPath.style(), snapshotFile))
+  let placed = -1
+  try {
+    placed = files.stat(snapshotFile).size
+  } catch (e: files.NotFound | files.Denied) {
+    placed = -1
+  }
+  if (placed == files.stat(blob).size) {
+    return
+  }
+  try {
+    files.remove(snapshotFile)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  try {
+    files.link(blob, snapshotFile)
+    return
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  try {
+    files.symlink(paths.relative(filesPath.style(), paths.dirname(filesPath.style(), snapshotFile), blob) ?? blob, snapshotFile)
+    return
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  files.copy(blob, snapshotFile)
+}
+
+function ggufLaunchFile(root: string, gguf: hfCache.GgufSource): string | null uses files, shell fails files.NotFound | files.Denied {
+  if (!hfCache.ggufOnDisk(root, gguf).complete) {
+    return null
+  }
+  const at = hfCache.ggufPaths(root, gguf)
+  placeSnapshot(at.blob, at.snapshotFile)
+  return at.snapshotFile
+}
+
+function ggufDownloadUrl(gguf: hfCache.GgufSource): string uses shell {
+  return `${hfCache.hubEndpoint()}/${gguf.repo}/resolve/${gguf.revision}/${gguf.file.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")}`
+}
+
+function originOf(url: string): string {
+  const scheme = url.indexOf("://")
+  const end = url.indexOf("/", scheme + 3)
+  return end < 0 ? url : url.slice(0, end)
+}
+
+function settle(at: hfCache.GgufPaths, gguf: hfCache.GgufSource, downloaded: bool): GgufPullOutcome uses files fails GgufPullError {
+  try {
+    placeSnapshot(at.blob, at.snapshotFile)
+  } catch (e: files.NotFound | files.Denied) {
+    fail GgufPullError { message: `the path llama.cpp opens could not be made (${at.snapshotFile})`, stopped: false }
+  }
+  return { path: at.snapshotFile, bytes: gguf.bytes, downloaded }
+}
+
+function pullGguf(root: string, gguf: hfCache.GgufSource, onStart: (have: int) => void uses screen): GgufPullOutcome uses files, shell, network, clock, random, screen fails GgufPullError {
+  const at = hfCache.ggufPaths(root, gguf)
+  try {
+    folders.make(paths.dirname(filesPath.style(), at.blob))
+    folders.make(at.snapshotDir)
+  } catch (e: files.NotFound | files.Denied) {
+    fail GgufPullError { message: `${at.base} could not be made`, stopped: false }
+  }
+  if (hfCache.ggufOnDisk(root, gguf).complete) {
+    return settle(at, gguf, false)
+  }
+  const lockPath = `${at.incomplete}.lock`
+  const owner = `pull ${uuid.randomUUID()}`
+  const lock = pidLock.acquirePidLock(lockPath, owner, "assume-alive")
+  if (!lock.held) {
+    const by = lock.by
+    fail GgufPullError { message: by != null ? `another pull of ${gguf.repo} is downloading it (pid ${by.pid}); this one leaves its download alone` : `the download lock ${lockPath} could not be taken`, stopped: false }
+  }
+  try {
+    if (hfCache.ggufOnDisk(root, gguf).complete) {
+      return settle(at, gguf, false)
+    }
+    downloadGguf(at, gguf, onStart)
+    return settle(at, gguf, true)
+  } finally {
+    pidLock.noteLockRelease(`pull lock ${lockPath}`, pidLock.releasePidLock(lockPath, owner))
+  }
+}
+
+function stopAsked(): bool uses shell {
+  return shell.asked() != null
+}
+
+function downloadGguf(at: hfCache.GgufPaths, gguf: hfCache.GgufSource, onStart: (have: int) => void uses screen) uses files, shell, network, screen fails GgufPullError {
+  let have = sizeOf(at.incomplete)
+  if (have > gguf.bytes) {
+    try {
+      files.remove(at.incomplete)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    have = 0
+  }
+  if (have < gguf.bytes) {
+    const token = shell.env("HF_TOKEN") ?? ""
+    let url = ggufDownloadUrl(gguf)
+    const first = originOf(url)
+    let h: network.Held | null = null
+    let firstBody = ""
+    let host = ""
+    for (let hop = 0; ; hop += 1) {
+      let headers: Map<string, string> = new Map()
+      headers.set("user-agent", localEngineIdentity.engineUserAgent())
+      if (have > 0) {
+        headers.set("range", `bytes=${have}-`)
+      }
+      if (token != "" && originOf(url) == first) {
+        headers.set("authorization", `Bearer ${token}`)
+      }
+      try {
+        const target = network.target(url)
+        host = target.host
+        let opened = network.dial(target, { method: "GET", url, headers }, false)
+        while (!opened.ended && network.code(opened) == 0) {
+          firstBody = network.said(opened, host)
+          if (firstBody != "") {
+            break
+          }
+        }
+        const status = network.code(opened)
+        const next = network.heads(opened).get("location")
+        if (next != null && status >= 301 && status <= 308 && status != 304) {
+          network.release(opened)
+          if (hop == MAX_REDIRECTS) {
+            fail GgufPullError { message: `Hugging Face did not answer: ${originOf(url)} redirected more than ${MAX_REDIRECTS} times`, stopped: false }
+          }
+          firstBody = ""
+          url = network.toward(url, next)
+          continue
+        }
+        h = opened
+      } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+        if (stopAsked()) {
+          fail GgufPullError { message: "the download stopped; it resumes next time", stopped: true }
+        }
+        fail GgufPullError { message: `Hugging Face did not answer: ${e}`, stopped: false }
+      }
+      break
+    }
+    const answered = h
+    if (answered == null) {
+      fail GgufPullError { message: "Hugging Face sent no body", stopped: false }
+    }
+    let held: network.Held = answered
+    const status = network.code(held)
+    if (status == 401 || status == 403) {
+      network.release(held)
+      fail GgufPullError { message: `${gguf.repo} is gated or needs a token; Hugging Face answered ${status}`, stopped: false }
+    }
+    if (status == 200 && have > 0) {
+      try {
+        files.remove(at.incomplete)
+      } catch (e: files.NotFound | files.Denied) {
+      }
+      have = 0
+    } else if (status != 200 && status != 206) {
+      network.release(held)
+      fail GgufPullError { message: `Hugging Face answered ${status} for ${gguf.repo}/${gguf.file}`, stopped: false }
+    }
+    onStart(have)
+    if (have == 0) {
+      try {
+        files.write(at.incomplete, "")
+      } catch (e: files.NotFound | files.Denied) {
+        network.release(held)
+        fail GgufPullError { message: `${at.incomplete} could not be written`, stopped: false }
+      }
+    }
+    let pending: string[] = []
+    let pendingBytes = firstBody.length
+    if (firstBody != "") {
+      pending.push(firstBody)
+      have += firstBody.length
+    }
+    let broke = ""
+    let stopped = false
+    try {
+      while (!held.ended) {
+        const got = network.said(held, host)
+        if (got != "") {
+          pending.push(got)
+          pendingBytes += got.length
+          have += got.length
+        }
+        if (pendingBytes >= FLUSH_BYTES) {
+          files.append(at.incomplete, pending.join(""))
+          pending = []
+          pendingBytes = 0
+        }
+        if (stopAsked()) {
+          stopped = true
+          break
+        }
+      }
+    } catch (e: network.TimedOut | network.Untrusted | network.Closed) {
+      broke = `${e}`
+    } catch (e: files.NotFound | files.Denied) {
+      broke = `${at.incomplete} could not be written`
+    }
+    network.release(held)
+    try {
+      if (pending.length > 0) {
+        files.append(at.incomplete, pending.join(""))
+      }
+    } catch (e: files.NotFound | files.Denied) {
+      if (broke == "") {
+        broke = `${at.incomplete} could not be written`
+      }
+    }
+    if (stopped) {
+      fail GgufPullError { message: "the download stopped; it resumes next time", stopped: true }
+    }
+    if (broke != "") {
+      fail GgufPullError { message: `the download broke off at ${have} of ${gguf.bytes} bytes: ${broke}`, stopped: false }
+    }
+    if (have != gguf.bytes) {
+      fail GgufPullError { message: `the download ended at ${have} of ${gguf.bytes} bytes`, stopped: false }
+    }
+  }
+  let digest = ""
+  try {
+    digest = sha256OfFile(at.incomplete)
+  } catch (e: files.NotFound | files.Denied) {
+    fail GgufPullError { message: `${at.incomplete} could not be read back`, stopped: false }
+  }
+  if (digest != gguf.sha256) {
+    try {
+      files.remove(at.incomplete)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    fail GgufPullError { message: `${gguf.file} did not match its pinned sha256 (${digest.slice(0, 12)}\u{2026} instead of ${gguf.sha256.slice(0, 12)}\u{2026}); the download was discarded`, stopped: false }
+  }
+  try {
+    files.rename(at.incomplete, at.blob)
+  } catch (e: files.NotFound | files.Denied) {
+    fail GgufPullError { message: `${at.incomplete} could not be moved to ${at.blob}`, stopped: false }
+  }
+}

@@ -1,0 +1,532 @@
+type Unit = { at: int, end: int }
+
+
+function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>, target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
+  let spaces: Map<string, string> = new Map()
+  for (const each of targets.all()) {
+    for (const rest of ["", "path"]) {
+      spaces.set(`rt_${each.system}${rest}`, each.system == target.system ? `rt_os${rest}` : "")
+    }
+  }
+  let units: Map<string, Unit> = new Map()
+  let at = from
+  for (const name of catalogue()) {
+    let size = 0
+    while (at < to && data.charCodeAt(at) >= 48 && data.charCodeAt(at) <= 57) {
+      size = size * 10 + data.charCodeAt(at) - 48
+      at += 1
+    }
+    if (at >= to || data.charCodeAt(at) != 58 || size < 0 || size > to - at - 1) {
+      t.error = "runtime catalogue does not match the compiler"
+      return
+    }
+    at += 1
+    units.set(name, { at: at, end: at + size })
+    const system = spaces.get(name)
+    const space = system == null ? name : system
+    if (space != "") {
+      let text = ""
+      if (space.startsWith("rt_")) {
+        const face = t.index.faces.get(space)
+        text = face == null ? data.slice(at, at + size) : face
+      }
+      add(t, { name: space, path: `compiler/${name}.qk`, text: text, supplied: false })
+    }
+    at += size
+  }
+  if (at != to) {
+    t.error = "runtime catalogue has extra units"
+    return
+  }
+  let kept: Map<string, string> = new Map()
+  let texts: string[] = [door]
+  for (const path of paths) {
+    const name = stem(path)
+    if (name == "") {
+      t.error = `${path}: rename it to end in .qk or leave it out`
+      return
+    }
+    const unit = units.get(name)
+    const privileged = name == "layout" || name == "shell" || name == "faults" || name.startsWith("rt_")
+    if (unit == null && privileged) {
+      t.error = `${path}: rt_ names belong to the runtime; rename the file`
+      return
+    }
+    const held = given.get(path)
+    const text = held != null ? held : files.read(path)
+    texts.push(text)
+    if (unit != null && text.length == unit.end - unit.at && !data.startsWith("QRT2") && text == data.slice(unit.at, unit.end)) {
+      kept.set(name, text)
+    } else if (!privileged) {
+      add(t, { name: name, path: path, text: text, supplied: true })
+    } else {
+      t.error = `${path}: differs from the trusted compiler/${name}.qk; rename it or rebuild quick from the matching source tree`
+    }
+    if (t.error != "") {
+      return
+    }
+  }
+  if (kept.size == units.size) {
+    const runtime = layout.read("0 files.runtime(): string")
+    t.doors.names.set(runtime.name, runtime)
+    t.doors.names.set("#" + runtime.name, runtime)
+    const image = target.system == "macos" ? layout.read("0 shell.image(string): int raise rt_shellfail.starting call rt_os.generated") : doortable.find(t.doors, "shell.start")
+    t.doors.names.set("shell.image", image)
+    t.doors.names.set("#shell.image", image)
+    const own = layout.read("0 files.image(string, int[], int): void call rt_files.words")
+    t.doors.names.set(own.name, own)
+    t.doors.names.set("#" + own.name, own)
+    const scheduler = layout.read("0 shell.scheduler(bool): int call rt_os.scheduler")
+    t.doors.names.set(scheduler.name, scheduler)
+    t.doors.names.set("#" + scheduler.name, scheduler)
+  }
+  let opened = false
+  let asked = false
+  for (const name of door.split(". ")) {
+    opened = opened || listed(name) && supplied(t, name) < 0
+    asked = asked || name == "models" && supplied(t, name) < 0
+  }
+  let packed: Unit[] = []
+  if (pack < data.length) {
+    packed = carried(data, pack)
+  }
+  const stands = pack < data.length ? listing(data, packed, library().length) : []
+  const named = library().length + 1 + stands.length
+  const assets = pack < data.length ? listing(data, packed, named) : []
+  let held = given
+  if (pack < data.length && packed.length != named + 1 + assets.length) {
+    t.error = "the carried library does not match the compiler"
+    return
+  }
+  for (let i = 0; i < assets.length; i += 1) {
+    if (!held.has(assets[i])) {
+      held.set(assets[i], data.slice(packed[named + 1 + i].at, packed[named + 1 + i].end))
+    }
+  }
+  if (opened || asked) {
+    settle(t, texts, data, pack, true)
+  }
+  if (asked && t.error == "") {
+    join(t, texts, data, pack, true, "models", packed.length == 0 ? models() : stands, library().length + 1)
+  }
+  if (t.error != "") {
+    return
+  }
+  let faced: string[] = []
+  for (const file of t.files) {
+    if (!file.supplied && !file.name.startsWith("rt_") && !kept.has(file.name) && t.index.faces.has(file.name)) {
+      faced.push(file.name)
+    }
+  }
+  let wanted: Map<string, bool> = new Map()
+  const helpers = units.get("spelt")
+  if (helpers != null && faced.indexOf("spelt") >= 0) {
+    wanted.set("spelt", true)
+    texts.push(data.slice(helpers.at, helpers.end))
+  }
+  for (let q = 0; q < texts.length && wanted.size < faced.length; q += 1) {
+    const pieces = texts[q].split(".")
+    for (const name of faced) {
+      const unit = units.get(name)
+      if (unit == null || wanted.has(name) || !names(pieces, name)) {
+        continue
+      }
+      wanted.set(name, true)
+      texts.push(data.slice(unit.at, unit.end))
+    }
+  }
+  translate(t, given)
+  if (t.error != "") {
+    return
+  }
+  for (let i = 0; i < t.files.length; i += 1) {
+    const file = t.files[i]
+    t.spaces.set(file.name, i)
+    const unit = units.get(file.name)
+    if (unit != null && !file.supplied && !file.name.startsWith("rt_")) {
+      const known = kept.get(file.name)
+      const face = t.index.faces.get(file.name)
+      if (known != null) {
+        t.files[i].text = known
+      } else if (face != null && !wanted.has(file.name)) {
+        t.files[i].text = face
+      } else {
+        t.files[i].text = data.slice(unit.at, unit.end)
+      }
+    }
+    carry(t, t.files[i].text, held)
+  }
+}
+
+function listing(data: string, packed: Unit[], at: int): string[] {
+  return at < packed.length ? lines(data.slice(packed[at].at, packed[at].end)) : []
+}
+
+function carry(mut t: schema.Tree, text: string, given: Map<string, string>) uses files fails NotFound | Denied {
+  const call = "carried(\""
+  let rest = text
+  let at = rest.indexOf(call)
+  while (at >= 0) {
+    rest = rest.slice(at + call.length, rest.length)
+    const end = rest.indexOf("\"")
+    if (end < 0) {
+      return
+    }
+    const path = placed(t, rest.slice(0, end))
+    rest = rest.slice(end + 1, rest.length)
+    let k = 0
+    while (k < rest.length && rest.charCodeAt(k) == 32) {
+      k += 1
+    }
+    let here = true
+    if (k < rest.length && rest.charCodeAt(k) == 44) {
+      k += 1
+      while (k < rest.length && rest.charCodeAt(k) == 32) {
+        k += 1
+      }
+      if (k < rest.length && rest.charCodeAt(k) == 34) {
+        const named = rest.slice(k + 1, rest.length)
+        const close = named.indexOf("\"")
+        here = close >= 0 && built(t, named.slice(0, close))
+      }
+    }
+    if (here && !t.carried.has(path)) {
+      const held = given.get(path)
+      t.carried.set(path, held != null ? held : files.read(path))
+    }
+    at = rest.indexOf(call)
+  }
+}
+
+function placed(t: schema.Tree, path: string): string {
+  return path.split("{target}").join(t.target.name)
+}
+
+function built(t: schema.Tree, targets: string): bool {
+  return (" " + targets + " ").indexOf(" " + t.target.name + " ") >= 0
+}
+
+function settle(mut t: schema.Tree, mut texts: string[], data: string, pack: int, adding: bool) uses files fails NotFound | Denied {
+  join(t, texts, data, pack, adding, "network", library(), 0)
+}
+
+function join(mut t: schema.Tree, mut texts: string[], data: string, pack: int, adding: bool, door: string, paths: string[], from: int) uses files fails NotFound | Denied {
+  const units = carried(data, pack)
+  for (let i = 0; i < paths.length; i += 1) {
+    const path = paths[i]
+    const text = units.length == 0 ? files.read(path) : data.slice(units[from + i].at, units[from + i].end)
+    const name = stem(path)
+    const mine = supplied(t, name)
+    if (mine >= 0 && t.files[mine].text != text) {
+      t.error = `${t.files[mine].path}: namespace ${name} is also ${path}, which ${door} stands on; rename the file`
+      return
+    }
+    if (mine < 0 && adding) {
+      texts.push(text)
+      add(t, { name: name, path: path, text: text, supplied: false })
+    }
+  }
+}
+
+function listed(name: string): bool {
+  for (const path of library()) {
+    if (stem(path) == name) {
+      return true
+    }
+  }
+  return false
+}
+
+function carried(data: string, pack: int): Unit[] {
+  let found: Unit[] = []
+  let at = pack
+  while (at < data.length) {
+    let size = 0
+    let digits = 0
+    while (at < data.length && digits < 12 && data.charCodeAt(at) >= 48 && data.charCodeAt(at) <= 57) {
+      size = size * 10 + data.charCodeAt(at) - 48
+      at += 1
+      digits += 1
+    }
+    if (digits == 0 || at >= data.length || data.charCodeAt(at) != 58 || size > data.length - at - 1) {
+      return []
+    }
+    found.push({ at: at + 1, end: at + 1 + size })
+    at += size + 1
+  }
+  return found
+}
+
+function translate(mut t: schema.Tree, given: Map<string, string>) uses files fails NotFound | Denied {
+  for (const b of wasmsource.bundled()) {
+    const mark = b.space + "."
+    let named = false
+    for (const file of t.files) {
+      named = named || file.supplied && file.name != b.space && file.text.indexOf(mark) >= 0
+    }
+    if (named && supplied(t, b.space) < 0) {
+      const held = given.get(b.path)
+      const data = held != null ? held : files.read(b.path)
+      const text = wasmsource.source(data, b)
+      if (text.startsWith("!")) {
+        const why = text.slice(1, text.length)
+        t.error = `${b.path}: ${why}`
+        return
+      }
+      t.carried.set(b.path, data)
+      add(t, { name: b.space, path: b.path, text: text, supplied: true })
+    }
+  }
+}
+
+function supplied(t: schema.Tree, name: string): int {
+  for (let i = 0; i < t.files.length; i += 1) {
+    if (t.files[i].supplied && t.files[i].name == name) {
+      return i
+    }
+  }
+  return -1
+}
+
+function packed(runtime: bool): string uses files fails NotFound | Denied {
+  let chunks: string[] = []
+  if (runtime) {
+    for (const each of catalogue()) {
+      chunk(chunks, files.read(`compiler/${each}.qk`))
+    }
+    return chunks.join("")
+  }
+  let assets: string[] = []
+  for (const path of library()) {
+    const text = files.read(path)
+    chunk(chunks, text)
+    carries(assets, text)
+  }
+  chunk(chunks, models().join("\n"))
+  for (const path of models()) {
+    const text = files.read(path)
+    chunk(chunks, text)
+    carries(assets, text)
+  }
+  chunk(chunks, assets.join("\n"))
+  for (const path of assets) {
+    chunk(chunks, files.read(path))
+  }
+  return chunks.join("")
+}
+
+function chunk(mut chunks: string[], text: string) {
+  chunks.push(String(text.length) + ":")
+  chunks.push(text)
+}
+
+function carries(mut assets: string[], text: string) {
+  const pieces = text.split("carried(\"")
+  for (let i = 1; i < pieces.length; i += 1) {
+    const path = pieces[i].slice(0, pieces[i].indexOf("\""))
+    if (path.indexOf("{target}") < 0 && assets.indexOf(path) < 0) {
+      assets.push(path)
+    }
+  }
+}
+
+function add(mut t: schema.Tree, source: schema.Source) {
+  let at = t.files.length
+  while (at > 0 && t.files[at - 1].name > source.name) {
+    at -= 1
+  }
+  if (at > 0 && t.files[at - 1].name == source.name) {
+    if (t.files[at - 1].supplied) {
+      t.error = `${source.path}: namespace ${source.name} is also ${t.files[at - 1].path}; rename one of them`
+    } else {
+      t.files[at - 1] = source
+    }
+    return
+  }
+  t.files.push(source)
+  for (let i = t.files.length - 1; i > at; i -= 1) {
+    t.files[i] = t.files[i - 1]
+  }
+  t.files[at] = source
+}
+
+function library(): string[] {
+  return ["library/network.qk", "library/linecut.qk", "library/contentCoding.qk", "library/brotli.qk", "library/zstd.qk", "library/zlib.qk", "library/wirebase64.qk", "mercury/transport/loophttp.qk", "secure/aesblock.qk", "secure/aesgcm.qk", "secure/bigfield.qk", "secure/certchain.qk", "secure/certnames.qk", "secure/certpolicy.qk", "secure/certtime.qk", "secure/chacha.qk", "secure/chachapoly.qk", "secure/clientcert.qk", "secure/der.qk", "secure/events.qk", "secure/ghash.qk", "secure/httpagent.qk", "secure/httpwire.qk", "secure/keccak.qk", "secure/mlkem768.qk", "secure/p256.qk", "secure/p256sign.qk", "secure/p256verify.qk", "secure/p384verify.qk", "secure/poly1305.qk", "secure/rsapkcs.qk", "secure/rsapss.qk", "secure/secureio.qk", "secure/shash256.qk", "secure/shash384.qk", "secure/shkdf.qk", "secure/shmac.qk", "secure/sysroots.qk", "secure/tlsalerts.qk", "secure/tlshandshake.qk", "secure/tlshello.qk", "secure/tlsrecord.qk", "secure/tlsschedule.qk", "secure/tunnel.qk", "secure/x25519.qk", "secure/x509.qk"]
+}
+
+function models(): string[] {
+  return [
+    "library/models.qk",
+    "mercury/dialog.qk",
+    "mercury/wires/wirecore.qk",
+    "mercury/route.qk",
+    "mercury/modelaccess.qk",
+    "mercury/transport/driver.qk",
+    "mercury/wires/connectwire.qk",
+    "mercury/models/roads/anthropic/anthropicClient.qk",
+    "mercury/engine/request-parts/mediaRefusal.qk",
+    "mercury/routetable.qk",
+    "mercury/models/roads/lane.qk",
+    "mercury/models/roads/laneList.qk",
+    "mercury/models/facts/providerPages.qk",
+    "mercury/models/facts/pins/modelIds.qk",
+    "mercury/transport/percent.qk",
+    "mercury/models/facts/pins/familyPins.qk",
+    "mercury/prompts.qk",
+    "mercury/transport/websocket.qk",
+    "mercury/transport/jsonlines.qk",
+    "mercury/transport/awsevents.qk",
+    "mercury/wires/anthropic.qk",
+    "mercury/wires/responses.qk",
+    "mercury/wires/completions.qk",
+    "mercury/wires/generatecontent.qk",
+    "mercury/wires/interactions.qk",
+    "mercury/wires/ollamachat.qk",
+    "mercury/wires/kirowire.qk",
+    "mercury/wires/duowire.qk",
+    "mercury/models/sign-in/slot/cursor/cursorTurn.qk",
+    "mercury/engine/requests/wireDumpReader.qk",
+    "mercury/models/roads/openai/streamCutForensics.qk",
+    "mercury/transport/relayStream.qk",
+    "mercury/models/agent-host/remote/relayArm.qk",
+    "mercury/models/roads/openai/openaiClient.qk",
+    "mercury/models/roads/openrouter/openrouterCache.qk",
+    "mercury/engine/messages/apiPlan.qk",
+    "mercury/models/roads/requestHeaders.qk",
+    "mercury/models/roads/openaicompat/compatRefusalText.qk",
+    "mercury/models/roads/openaicompat/compatRedirect.qk",
+    "mercury/transport/wirefault.qk",
+    "mercury/models/roads/openaicompat/compatRefusals.qk",
+    "mercury/transport/protobuf.qk",
+    "mercury/models/roads/gemini/geminiCodec.qk",
+    "library/regex.qk",
+    "mercury/families/anthropicfamily.qk",
+    "mercury/families/openaifamily.qk",
+    "mercury/families/openaicompatfamily.qk",
+    "mercury/families/geminifamily.qk",
+    "mercury/families/localfamily.qk",
+    "mercury/families/qwenfamily.qk",
+    "mercury/families/devinfamily.qk",
+    "mercury/families/bedrockfamily.qk",
+    "mercury/models/facts/pins/gptPins.qk",
+    "mercury/model-text/skillScheduleWords.qk",
+    "mercury/model-text/skillUpdateConfigWords.qk",
+    "mercury/model-text/skillKeybindingsHelpWords.qk",
+    "mercury/model-text/skillDebugWords.qk",
+    "mercury/model-text/skillSkillifyWords.qk",
+    "mercury/model-text/skillMercuryDocsWords.qk",
+    "mercury/model-text/skillLoopWords.qk",
+    "mercury/transport/shaone.qk",
+    "mercury/transport/wirecrc.qk",
+    "mercury/platform/primitives/hash.qk",
+    "mercury/models/roads/anthropic/messageEffort.qk",
+    "mercury/engine/context-window/fingerprint.qk",
+    "mercury/models/roads/attributionHeader.qk",
+    "mercury/engine/context-window/roughTokenEstimation.qk",
+    "mercury/wires/pdfBlock.qk",
+    "mercury/engine/message-shapes/toolSchemaDialect.qk",
+    "mercury/engine/message-shapes/structuredOutputDialect.qk",
+    "mercury/models/roads/temporaryStreamError.qk",
+    "mercury/models/roads/gemini/geminiImplicitCache.qk",
+    "mercury/models/roads/gemini/geminiInteractionsUsage.qk",
+    "mercury/models/sign-in/slot/cursor/cursorHistory.qk",
+    "mercury/models/sign-in/slot/cursor/cursorDispatch.qk",
+    "mercury/models/sign-in/slot/cursor/cursorFrames.qk",
+    "mercury/models/sign-in/slot/slotKeeper.qk",
+    "mercury/models/roads/fetchDeadline.qk",
+    "mercury/models/sign-in/slot/cursor/cursorProto.qk",
+    "mercury/platform/primitives/uuid.qk",
+    "mercury/models/sign-in/slot/cursor/cursorIdentity.qk",
+    "library/jsonvalue.qk",
+    "mercury/models/agent-host/relayWire.qk",
+    "mercury/engine/requests/apiErrorPrefix.qk",
+    "mercury/models/facts/pins/routePins.qk",
+    "mercury/engine/messages/apiFilters.qk",
+    "mercury/engine/message-shapes/resultPairing.qk",
+    "mercury/engine/message-shapes/turnCut.qk",
+    "mercury/engine/message-shapes/imageRequestFit.qk",
+    "library/utf8.qk",
+    "mercury/models/roads/zai/zaiClient.qk",
+    "library/regexprog.qk",
+    "library/regexback.qk",
+    "library/regexparse.qk",
+    "library/regexscan.qk",
+    "mercury/models/facts/builtInModelTable.qk",
+    "mercury/models/hosts/keyHost.qk",
+    "mercury/models/facts/pins/devinPins.qk",
+    "secure/shash512.qk",
+    "library/dates.qk",
+    "mercury/engine/message-shapes/messageTags.qk",
+    "mercury/engine/requests/retryAfter.qk",
+    "library/regexunicode.qk",
+    "mercury/models/facts/pins/keyHostPins.qk",
+    "library/webdate.qk",
+    "mercury/models/facts/pins/fallbackPins.qk",
+    "mercury/model-text/attachmentWords.qk",
+    "mercury/model-text/bashWords.qk",
+    "mercury/model-text/changeSetWords.qk",
+    "mercury/model-text/crewBoardWords.qk",
+    "mercury/model-text/editWords.qk",
+    "mercury/model-text/globWords.qk",
+    "mercury/model-text/grepWords.qk",
+    "mercury/model-text/readWords.qk",
+    "mercury/model-text/loadedToolWords.qk",
+    "mercury/model-text/toolSearchWords.qk",
+    "mercury/model-text/writeWords.qk"
+  ]
+}
+
+function component(path: string): string {
+  const name = stem(path)
+  for (const source of models()) {
+    if (stem(source) == name && (path == source || path == "./" + source || path.endsWith("/" + source))) { return "models. " }
+  }
+  return ""
+}
+
+function lines(text: string): string[] {
+  let found: string[] = []
+  for (const line of text.split("\n")) {
+    if (line != "") {
+      found.push(line)
+    }
+  }
+  return found
+}
+
+function catalogue(): string[] {
+  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_epoch", "rt_fail", "rt_fileops", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_simulation", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_real", "rt_resolv", "rt_record", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "rt_utf8", "math", "json", "spelt", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_secrets", "faults", "rt_arena", "rt_constants", "rt_fault", "rt_own", "rt_native", "rt_segment"]
+}
+
+function stem(path: string): string {
+  let start = 0
+  for (let i = 0; i < path.length; i += 1) {
+    const c = path.charCodeAt(i)
+    if (c == 47 || c == 92) {
+      start = i + 1
+    }
+  }
+  if (path.length - start < 4 || !path.endsWith(".qk")) {
+    return ""
+  }
+  return path.slice(start, path.length - 3)
+}
+
+function names(pieces: string[], name: string): bool {
+  for (let i = 0; i + 1 < pieces.length; i += 1) {
+    const piece = pieces[i]
+    let end = piece.length
+    while (end > 0 && (piece.charCodeAt(end - 1) <= 32 || piece.charCodeAt(end - 1) == 63)) {
+      end -= 1
+    }
+    let k = name.length
+    while (k > 0 && end > 0 && (piece.charCodeAt(end - 1) == name.charCodeAt(k - 1) || piece.charCodeAt(end - 1) + 32 == name.charCodeAt(k - 1))) {
+      k -= 1
+      end -= 1
+    }
+    if (k == 0) {
+      return true
+    }
+  }
+  return false
+}

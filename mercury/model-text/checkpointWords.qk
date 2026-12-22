@@ -1,0 +1,3 @@
+const DESCRIPTION = { today: "Marks the current conversation state for a later rewind before an exploratory detour (echoing goal back at rewind). Only one checkpoint may be active at a time; ending a run with one active emits a settle warning. Context-only: files, git state and the operator's visible transcript are untouched.", text: "Save the conversation state before exploration. Rewind repeats the goal. Only one checkpoint can be active. A run that ends with an active checkpoint gives a warning. Only context changes, not files, git state or the visible transcript." }
+
+const FIELD_GOAL = { today: "What the exploration sets out to learn or attempt; echoed back at the rewind.", text: "Exploration goal to repeat at rewind." }

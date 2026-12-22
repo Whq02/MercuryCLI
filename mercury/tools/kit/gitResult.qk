@@ -1,0 +1,148 @@
+function gitCwdMissing(cwd: string, folder: string, session: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitCwdMissing, [["cwd", cwd], ["folder", folder], ["session", session]])
+}
+
+function gitCwdNotFolder(cwd: string, folder: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitCwdNotFolder, [["cwd", cwd], ["folder", folder]])
+}
+
+function gitDashed(field: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitDashed, [["field", field]])
+}
+
+function gitNeedsPlanId(op: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitNeedsPlanId, [["op", op]])
+}
+
+function gitBinaryAtRef(path: string, ref: string, bytes: int): resultText.Pair {
+  return resultText.format(gitResultWords.gitBinaryAtRef, [["path", path], ["ref", ref], ["bytes", `${bytes}`]])
+}
+
+function gitMoreAtRef(count: int, ref: string, path: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitMoreAtRef, [["count", `${count}`], ["ref", ref], ["path", path]])
+}
+
+function gitFullAtRef(ref: string, path: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitFullAtRef, [["ref", ref], ["path", path]])
+}
+
+function gitRepositoryBelow(root: string, folder: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitRepositoryBelow, [["root", root], ["folder", folder]])
+}
+
+function repoFolderNone(folder: string): resultText.Pair {
+  return resultText.format(gitResultWords.repoFolderNone, [["folder", folder]])
+}
+
+function repoFolderMany(folder: string, count: int, named: string): resultText.Pair {
+  return resultText.format(gitResultWords.repoFolderMany, [["folder", folder], ["count", `${count}`], ["named", named]])
+}
+
+function gitReviewContextUnavailable(note: string, remedy: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitReviewContextUnavailable, [["note", note], ["remedy", remedy]])
+}
+
+function gitReviewRecordUnavailable(note: string, remedy: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitReviewRecordUnavailable, [["note", note], ["remedy", remedy]])
+}
+
+function gitNoLiveWatch(run: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitNoLiveWatch, [["run", run]])
+}
+
+function gitCommandFailed(command: string, what: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitCommandFailed, [["command", command], ["what", what]])
+}
+
+function gitNoCommit(sha: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitNoCommit, [["sha", sha]])
+}
+
+function gitNoMergeBase(a: string, b: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitNoMergeBase, [["a", a], ["b", b]])
+}
+
+function gitStagesFailed(code: int): resultText.Pair {
+  return resultText.format(gitResultWords.gitStagesFailed, [["code", `${code}`]])
+}
+
+function gitRefNotCommit(ref: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitRefNotCommit, [["ref", ref]])
+}
+
+function gitPathNotAtRef(path: string, ref: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitPathNotAtRef, [["path", path], ["ref", ref]])
+}
+
+function gitNotATree(spec: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitNotATree, [["spec", spec]])
+}
+
+function gitCannotCompare(base: string, head: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitCannotCompare, [["base", base], ["head", head]])
+}
+
+function gitNoCommitIdentity(missing: string): resultText.Pair {
+  return resultText.format(gitResultWords.gitNoCommitIdentity, [["missing", missing]])
+}
+
+function worktreeAlreadyEntered(path: string): resultText.Pair {
+  return resultText.format(gitResultWords.worktreeAlreadyEntered, [["path", path]])
+}
+
+function worktreeUnverified(path: string): resultText.Pair {
+  return resultText.format(gitResultWords.worktreeUnverified, [["path", path]])
+}
+
+function join(a: resultText.Pair, separator: string, b: resultText.Pair): resultText.Pair {
+  return resultText.join([a, b], separator)
+}
+
+function refused(note: resultText.Pair): tools.Refused {
+  return { why: note.today, modelWhy: note.text }
+}
+
+function unavailable(note: resultText.Pair): gitShapes.GitUnavailable {
+  return { state: "unavailable", note: note.today, modelNote: note.text }
+}
+
+function unavailableText(problem: gitShapes.GitUnavailable | null): resultText.Pair {
+  if (problem == null) return resultText.data("")
+  return { today: problem.note, text: problem.modelNote ?? problem.note }
+}
+
+function repoHostOff(flag: string | null): resultText.Pair {
+  const set = (flag ?? "").trim()
+  return resultText.format(gitResultWords.HOST_OFF, [["value", set != "" ? set : "0"]])
+}
+
+function gitPrDiffHead(total: int, shown: int, bounded: bool): resultText.Pair {
+  const head = `PR diff: ${total} changed file(s)${total > shown ? ` (showing ${shown})` : ""} \u{2014} `
+  let row = resultText.append(resultText.data(head), gitResultWords.PR_DETAIL)
+  if (bounded) row = join(row, " \u{b7} ", gitResultWords.PR_BOUNDED)
+  return row
+}
+
+function worktreeEntered(path: string, branch: string, prepareFailure: string): resultText.Pair {
+  const location = branch == "" ? path : `${path} on branch ${branch}`
+  let notes = [resultText.format(gitResultWords.ENTERED, [["location", location]])]
+  if (prepareFailure != "") notes.push(resultText.format(gitResultWords.PREPARE, [["error", prepareFailure]]))
+  notes.push(gitResultWords.WORKING)
+  return resultText.join(notes, " ")
+}
+
+function worktreeKept(path: string, branch: string, originalCwd: string, tmux: string): resultText.Pair {
+  const location = branch == "" ? path : `${path} on branch ${branch}`
+  const head = resultText.format(gitResultWords.KEPT, [["location", location], ["cwd", originalCwd]])
+  return tmux == "" ? head : join(head, " ", resultText.format(gitResultWords.TMUX, [["tmux", tmux]]))
+}
+
+function worktreeRemoved(path: string, branch: string, discarded: string[], originalCwd: string): resultText.Pair {
+  const location = branch == "" ? path : `${path} (branch ${branch})`
+  const pair = discarded.length == 0 ? gitResultWords.REMOVED : gitResultWords.DISCARDED
+  return resultText.format(pair, [["location", location], ["lost", discarded.join(" and ")], ["cwd", originalCwd]])
+}
+
+function worktreeHasWork(parts: string[]): resultText.Pair {
+  return resultText.format(gitResultWords.HAS_WORK, [["parts", parts.join(" and ")]])
+}

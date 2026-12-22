@@ -1,0 +1,246 @@
+const FORK_WAIT_MS = 200
+function normalizeSkillName(raw: string): string {
+  const trimmed = raw.trim()
+  return trimmed.startsWith("/") ? trimmed.slice(1) : trimmed
+}
+
+function editDistance(a: string, b: string): int {
+  const m = a.length
+  const n = b.length
+  if (m == 0) {
+    return n
+  }
+  if (n == 0) {
+    return m
+  }
+  let prev: int[] = []
+  for (let i = 0; i <= n; i += 1) {
+    prev.push(i)
+  }
+  for (let i = 1; i <= m; i += 1) {
+    let curr: int[] = [i]
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] == b[j - 1] ? 0 : 1
+      curr.push(math.min(math.min(prev[j] + 1, curr[j - 1] + 1), prev[j - 1] + cost))
+    }
+    prev = curr
+  }
+  return prev[n]
+}
+
+type Scored = { candidate: string, affix: bool, distance: int }
+
+function nearestSkillNames(name: string, skills: loadSkillsDir.Skill[]): string[] {
+  const target = name.toLowerCase()
+  let scored: Scored[] = []
+  for (const skill of skills) {
+    if (skill.disableModelInvocation) {
+      continue
+    }
+    const candidate = loadSkillsDir.userFacingName(skill)
+    const lower = candidate.toLowerCase()
+    const affix = lower.startsWith(target) || target.startsWith(lower) || lower.includes(target) || target.includes(lower)
+    const distance = editDistance(target, lower)
+    const threshold = math.max(2, math.max(lower.length, target.length) / 3)
+    if (affix || distance <= threshold) {
+      scored.push({ candidate, affix, distance })
+    }
+  }
+  const sorted = scored.sorted((a, b) => a.affix != b.affix ? (a.affix ? -1 : 1) : a.distance - b.distance)
+  return sorted.slice(0, 5).map(entry => entry.candidate)
+}
+
+function unknownSkillMessage(name: string, skills: loadSkillsDir.Skill[]): string {
+  const total = skills.filter(skill => !skill.disableModelInvocation).length
+  return prompts.unknownSkill(name, nearestSkillNames(name, skills), total)
+}
+
+type ForkResult = { said: string, agentId: string }
+
+function executeFork(command: loadSkillsDir.Skill, name: string, commandName: string, args: string, use: tool.Use): ForkResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const refused = launchAuthority.launchRefusal()
+  if (refused != null) {
+    fail tools.Refused { why: refused }
+  }
+  let skillContent = ""
+  try {
+    skillContent = loadSkillsDir.getPromptForCommand(command, args, use)
+  } catch (e: promptShellExecution.MalformedCommand) {
+    fail tools.Refused { why: prompts.skillFailed(name, e.message) }
+  } catch (e: bundledSkills.NotYet) {
+    fail tools.Refused { why: prompts.unknownSkill(name, [], 0) }
+  }
+  const leadModel = use.model
+  const own = crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
+  const asked = command.model ?? (use.id == "" && use.target.family != "local" ? use.model : "")
+  const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : use.target.family == "local" ? localfamily.name(use.target) : leadModel, command.effort ?? crewmateDefaults.defaultCrewmateEffort()) catch (e: callModelRouter.Refused) {
+    fail tools.Refused { why: callModelRouter.words(e) }
+  }
+  const agentId = taskBase.generateTaskId("a")
+  crew.configure(agentId, command.effort == null ? {} : { effort: command.effort })
+  crew.admit({
+    id: agentId, name: agentId, description: commandName, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "",
+    background: false, toolUseId: use.id, began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: true, status: "running", stopReason: "", fork: true, allowedTools: command.allowedTools
+  })
+  crew.keep(agentId, on, command.effort ?? crewmateDefaults.defaultCrewmateEffort(), use.allowed, [])
+  crew.forkStarted(agentId, skillContent)
+  let cut = false
+  while (true) {
+    const result = crew.forkResult(agentId)
+    if (result != null) {
+      const why = crew.blamed(agentId)
+      crew.forkDropped(agentId)
+      processState.clearInvokedSkillsForAgent(agentId)
+      if (cut) {
+        fail tools.Refused { why: prompts.skillInterrupted(name) }
+      }
+      if (why != "") {
+        fail tools.Refused { why: prompts.skillFailed(name, why) }
+      }
+      const said = result != "" ? result : "Skill execution completed."
+      return { said, agentId }
+    }
+    if (!cut && crew.halted(use.seat)) {
+      cut = true
+      crew.halt(agentId)
+    }
+    clock.sleep(FORK_WAIT_MS)
+  }
+  fail tools.Refused { why: prompts.skillInterrupted(name) }
+}
+
+function runForkedSkill(command: loadSkillsDir.Skill, name: string, commandName: string, args: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const result = executeFork(command, name, commandName, args, use)
+  const said = result.said
+  const agentId = result.agentId
+  let shown: Map<string, json.Value> = new Map()
+  shown.set("success", { kind: "bool", bool: true })
+  shown.set("commandName", { kind: "string", string: commandName })
+  shown.set("status", { kind: "string", string: "forked" })
+  shown.set("agentId", { kind: "string", string: agentId })
+  shown.set("result", { kind: "string", string: said })
+  return { ...tool.answer(use, prompts.skillForked(commandName, said)), toolUseResult: { kind: "map", map: shown } }
+}
+
+function findCommand(name: string, skills: loadSkillsDir.Skill[]): loadSkillsDir.Skill | null {
+  for (const skill of skills) {
+    if (skill.name == name || loadSkillsDir.userFacingName(skill) == name || skill.aliases.includes(name)) {
+      return skill
+    }
+  }
+  return null
+}
+
+const READ_ONLY_SKILL_TOOLS = ["Read", "Grep", "Glob"]
+
+function skillHasOnlySafeProperties(skill: loadSkillsDir.Skill): bool {
+  if (skill.allowedTools.length > 0 && !skill.allowedTools.every(entry => READ_ONLY_SKILL_TOOLS.includes(entry))) {
+    return false
+  }
+  const hooks = skill.hooks
+  return hooks == null || (hooks.kind == "map" && hooks.map.size == 0) || (hooks.kind == "list" && hooks.list.length == 0)
+}
+
+function ruleMatchesSkill(ruleContent: string, commandName: string): bool {
+  const content = ruleContent.startsWith("/") ? ruleContent.slice(1) : ruleContent
+  if (content == commandName) {
+    return true
+  }
+  return content.endsWith("*") && content.length > 1 && commandName.startsWith(content.slice(0, content.length - 1))
+}
+
+function validateInput(given: json.Value, use: tool.Use): string uses files, shell {
+  const raw = wirecore.text(given, "skill")
+  const name = normalizeSkillName(raw)
+  if (name == "") {
+    return prompts.skillNameRequired(raw)
+  }
+  const skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
+  const command = findCommand(name, skills)
+  if (command == null) {
+    return unknownSkillMessage(name, skills)
+  }
+  if (command.disableModelInvocation) {
+    return prompts.skillNoModelInvocation(name)
+  }
+  if (use.seat != "" && command.context == "fork") {
+    return prompts.FORK_CONTEXT_REFUSAL
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell {
+  const name = normalizeSkillName(wirecore.text(given, "skill"))
+  const command = findCommand(name, loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd()))
+  let namesToCheck = [name]
+  if (command != null) {
+    for (const candidate of [command.name, loadSkillsDir.userFacingName(command)].concat(command.aliases)) {
+      if (!namesToCheck.includes(candidate)) {
+        namesToCheck.push(candidate)
+      }
+    }
+  }
+  const denyRules = rules.getRuleByContentsForToolName(context, "Skill", "deny")
+  for (const candidate of namesToCheck) {
+    for (const [ruleContent, rule] of denyRules) {
+      if (ruleMatchesSkill(ruleContent, candidate)) {
+        return { behavior: "deny", message: ruleReason.ruleSentence(`The ${name} skill`, "deny", rule), decisionReason: { type: "rule", rule } }
+      }
+    }
+  }
+  const allowRules = rules.getRuleByContentsForToolName(context, "Skill", "allow")
+  for (const candidate of namesToCheck) {
+    for (const [ruleContent, rule] of allowRules) {
+      if (ruleMatchesSkill(ruleContent, candidate)) {
+        return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "rule", rule } }
+      }
+    }
+  }
+  if (command != null && skillHasOnlySafeProperties(command)) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const suggestions = shellRuleMatching.suggestionForExactCommand("Skill", name).concat([{ type: "addRules", rules: [{ toolName: "Skill", ruleContent: `${name}*` }], behavior: "allow", destination: "localSettings" }])
+  return { behavior: "ask", message: prompts.skillPermission(name), suggestions }
+}
+
+function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const name = normalizeSkillName(wirecore.text(given, "skill"))
+  const args = wirecore.text(given, "args")
+  const skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
+  const command = findCommand(name, skills)
+  if (command == null) {
+    fail tools.Refused { why: unknownSkillMessage(name, skills) }
+  }
+  const commandName = loadSkillsDir.userFacingName(command)
+  if (command.context == "fork") {
+    return runForkedSkill(command, name, commandName, args, use)
+  }
+  try {
+    const effect = skillTurn.resolve(command, use.model)
+    const expansion = loadSkillsDir.getPromptForCommand(command, args, use)
+    skillTurn.grant(use.seat, effect)
+    if (command.hooks != null && command.skillRoot != "") {
+      sessionHooks.registerSkillHooks(hookFire.scopeOf(use.seat), command.hooks, command.name, command.skillRoot)
+    }
+    processState.addInvokedSkill(command.name, command.source != "" ? command.source : command.name, expansion, use.seat == "" ? null : crew.agentOf(use.seat))
+    skillUsage.recordSkillUsage(name)
+    toolHooks.pend(use.seat, [{ ...dialog.text(expansion), meta: true }])
+    let shown: Map<string, json.Value> = new Map()
+    shown.set("success", { kind: "bool", bool: true })
+    shown.set("commandName", { kind: "string", string: commandName })
+    if (command.allowedTools.length > 0) {
+      shown.set("allowedTools", { kind: "list", list: command.allowedTools.map(entry => ({ kind: "string", string: entry })) })
+    }
+    const model = effect.model?.selector
+    if (model != null) {
+      shown.set("model", { kind: "string", string: model })
+    }
+    return { ...tool.answer(use, prompts.skillLaunching(commandName)), toolUseResult: { kind: "map", map: shown } }
+  } catch (e: promptShellExecution.MalformedCommand) {
+    fail tools.Refused { why: prompts.skillFailed(name, `${factories.formatCommandInputTags(command.name, args)}\n${factories.tagged(messageTags.LOCAL_COMMAND_STDERR_TAG, `Error: ${e.message}`)}`) }
+  } catch (e: bundledSkills.NotYet) {
+    fail tools.Refused { why: prompts.unknownSkill(name, [], 0) }
+  } catch (e: Interrupted) {
+    fail tools.Refused { why: prompts.skillInterrupted(name) }
+  }
+}

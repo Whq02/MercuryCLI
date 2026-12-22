@@ -1,0 +1,238 @@
+const KEEP_PRIOR_THINKING: fallbackPins.Observation<string[]> = {
+  source: "https://platform.claude.com/docs/en/build-with-claude/context-editing",
+  observedAt: "2026-12-19",
+  value: ["claude-haiku-4-5", "claude-haiku-4-5-20251001"]
+}
+
+const DISPLAY_NAMES: fallbackPins.Observation<Map<string, string>> = {
+  source: "src/models/catalogue/engineModel.ts",
+  observedAt: "2026-12-19",
+  value: {
+    "claude-fable-5": "Fable 5",
+    "claude-fable-5-1": "Fable 5.1",
+    "claude-fable-5-2": "Fable 5.2",
+    "claude-mythos-5": "Mythos 5",
+    "claude-mythos-5-1": "Mythos 5.1",
+    "claude-mythos-5-2": "Mythos 5.2",
+    "claude-opus-5-6": "Opus 5.6",
+    "claude-opus-5-5": "Opus 5.5",
+    "claude-opus-5": "Opus 5",
+    "claude-opus-4-8": "Opus 4.8",
+    "claude-opus-4-7": "Opus 4.7",
+    "claude-opus-4-6": "Opus 4.6",
+    "claude-opus-4-5-20251101": "Opus 4.5",
+    "claude-opus-4-1-20250805": "Opus 4.1",
+    "claude-sonnet-5-6": "Sonnet 5.6",
+    "claude-sonnet-5-5": "Sonnet 5.5",
+    "claude-sonnet-5": "Sonnet 5",
+    "claude-sonnet-4-6": "Sonnet 4.6",
+    "claude-sonnet-4-5-20250929": "Sonnet 4.5",
+    "claude-haiku-5-5": "Haiku 5.5",
+    "claude-haiku-4-5-20251001": "Haiku 4.5",
+    "claude-opus-4-5": "Opus 4.5",
+    "claude-opus-4-1": "Opus 4.1",
+    "claude-sonnet-4-5": "Sonnet 4.5",
+    "claude-haiku-4-5": "Haiku 4.5"
+  }
+}
+
+const GPT_PINS: fallbackPins.Observation<Map<string, string>> = {
+  source: "src/models/catalogue/engineModel.ts",
+  observedAt: "2026-12-19",
+  value: {
+    "gpt-5.5-cyber-preview": "GPT-5.5 Cyber",
+    "gpt-5.4-nano": "GPT-5.4 nano"
+  }
+}
+
+const ALIASES: fallbackPins.Observation<Map<string, string>> = {
+  source: "src/models/catalogue/engineModel.ts",
+  observedAt: "2026-12-19",
+  value: {
+    haiku55: "claude-haiku-5-5",
+    fable51: "claude-fable-5-1",
+    fable52: "claude-fable-5-2",
+    mythos: "claude-mythos-5-2",
+    sonnet5: "claude-sonnet-5",
+    sonnet55: "claude-sonnet-5-5",
+    sonnet56: "claude-sonnet-5-6",
+    opus5: "claude-opus-5",
+    opus55: "claude-opus-5-5",
+    opus56: "claude-opus-5-6",
+    best: "claude-fable-5-2"
+  }
+}
+
+const RETIRED_OPUS_IDS: fallbackPins.Observation<string[]> = {
+  source: "src/models/catalogue/engineModel.ts",
+  observedAt: "2026-12-22",
+  value: ["claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-0", "claude-opus-4-1"]
+}
+
+const DEPRECATION_TABLE: fallbackPins.Observation<deprecation.DeprecationEntry[]> = {
+  source: "src/models/facts/deprecation.ts",
+  observedAt: "2026-12-19",
+  value: [
+    { match: "claude-3-opus", name: "Claude 3 Opus", date: "January 5, 2026" },
+    { match: "claude-3-7-sonnet", name: "Claude 3.7 Sonnet", date: "February 19, 2026" },
+    { match: "claude-3-5-haiku", name: "Claude 3.5 Haiku", date: "February 19, 2026" },
+    { match: "claude-opus-4-20250514", name: "Claude Opus 4", date: "June 15, 2026" },
+    { match: "claude-sonnet-4-20250514", name: "Claude Sonnet 4", date: "June 15, 2026" },
+    { match: "claude-opus-4-1", name: "Claude Opus 4.1", date: "August 5, 2026" },
+    { match: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", date: "November 30, 2026" },
+    { match: "claude-3-5-sonnet", name: "Claude 3.5 Sonnet", date: "October 28, 2025" },
+    { match: "claude-3-haiku", name: "Claude 3 Haiku", date: "April 20, 2026" },
+    { match: "claude-opus-4-5", name: "Claude Opus 4.5", date: "January 22, 2027" }
+  ]
+}
+
+const FAMILY_PROBES: fallbackPins.Observation<modelEffort.FamilyProbe[]> = {
+  source: "src/models/effort/effort.ts",
+  observedAt: "2026-12-19",
+  value: [
+    { display: "Opus 4.5+", probes: ["claude-opus-4-5"] },
+    { display: "Opus 4.7+", probes: ["claude-opus-4-7"] },
+    { display: "Sonnet 4.6+", probes: ["claude-sonnet-4-6"] },
+    { display: "Sonnet 5", probes: ["claude-sonnet-5"] },
+    { display: "Fable", probes: ["claude-fable-5", "claude-fable-5-1", "claude-fable-5-2"] },
+    { display: "GPT", probes: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"] }
+  ]
+}
+
+const THINKING_READ_BY_ALL: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/anthropic/thinkingBinding.ts",
+  observedAt: "2026-12-19",
+  value: ["claude-opus-4-6", "claude-opus-4-5", "claude-opus-4-1", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5"]
+}
+
+const THINKING_READ_BY: fallbackPins.Observation<Map<string, string[]>> = {
+  source: "src/models/roads/anthropic/thinkingBinding.ts",
+  observedAt: "2026-12-19",
+  value: {
+    "claude-fable-5-2": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-opus-5-5", "claude-fable-5", "claude-fable-5-1"],
+    "claude-fable-5-1": ["claude-opus-5", "claude-opus-5-5", "claude-fable-5"],
+    "claude-fable-5": ["claude-opus-5"],
+    "claude-opus-5-5": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5"],
+    "claude-opus-5": [],
+    "claude-sonnet-5-5": ["claude-haiku-5-5"],
+    "claude-haiku-5-5": []
+  }
+}
+
+const GEMINI_AI_PLAN_MODELS: fallbackPins.Observation<geminiAiPlanModels.GeminiAiPlanModel[]> = {
+  source: "src/models/roads/gemini/geminiAiPlanModels.ts",
+  observedAt: "2026-12-19",
+  value: [
+    { id: "gemini-4-neon", name: "Gemini 4 Neon", levels: ["low", "medium", "high", "xhigh"] },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", levels: ["low", "medium", "high", "xhigh"] },
+    { id: "gemini-4-carbon", name: "Gemini 4 Carbon", levels: ["low", "medium", "high"] },
+    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", levels: ["minimal", "low", "medium", "high"] }
+  ]
+}
+
+const GEMINI_AI_PLAN_CONTEXT_TOKENS: fallbackPins.Observation<int> = {
+  source: "src/models/roads/gemini/geminiAiPlanModels.ts",
+  observedAt: "2026-12-19",
+  value: 1048576
+}
+
+const GEMINI_AI_PLAN_OUTPUT_TOKENS: fallbackPins.Observation<int> = {
+  source: "src/models/roads/gemini/geminiAiPlanModels.ts",
+  observedAt: "2026-12-19",
+  value: 65536
+}
+
+const GEMINI_REASONING_EFFORTS: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/gemini/geminiCallModel.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high"]
+}
+
+const GEMINI_TIER_SUFFIXES: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/gemini/geminiCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high", "xhigh"]
+}
+
+const DEVIN_IMAGE_BLIND_UIDS: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/devin/devinCodec.ts",
+  observedAt: "2026-12-19",
+  value: ["swe-1-6", "swe-1-6-fast"]
+}
+
+const NOUS_PORTAL_RECOMMENDED: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/nous/nousCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "google/gemini-4-argon", "deepseek/deepseek-v4.1-flash-1017"]
+}
+
+const DEPRECATED_GPT_IDS: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/openai/openaiAdapter.ts",
+  observedAt: "2026-12-19",
+  value: ["gpt-5.3-chat-latest", "gpt-5.2-chat-latest", "gpt-5.2-codex", "gpt-5.1-codex", "gpt-5.1-codex-max", "gpt-5.1-codex-mini", "gpt-5-codex", "gpt-5.1-chat-latest", "gpt-5-chat-latest"]
+}
+
+const ORCAROUTER_DISPLAY_PINS: fallbackPins.Observation<string[][]> = {
+  source: "src/models/roads/orcarouter/orcarouterCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: [
+    ["orcarouter/auto", "OrcaRouter Auto"],
+    ["openai/gpt-4o-mini", "openai/gpt-4o-mini"],
+    ["anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-4.6"],
+    ["google/gemini-2.5-flash", "google/gemini-2.5-flash"]
+  ]
+}
+
+const ORCAROUTER_EFFORTS: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/orcarouter/orcarouterCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["minimal", "low", "medium", "high", "xhigh", "max"]
+}
+
+const QWEN_CODING_PLAN_FALLBACK_MODEL: fallbackPins.Observation<string> = {
+  source: "src/models/roads/qwen/qwenLogin.ts",
+  observedAt: "2026-12-19",
+  value: "qwen3.5-plus"
+}
+
+const MELIOUS_EFFORTS: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/melious/meliousCatalogue.ts",
+  observedAt: "2026-12-19",
+  value: ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+}
+
+const ANTHROPIC_EFFORTS: fallbackPins.Observation<string[]> = {
+  source: "src/models/sign-in/slot/kiro/management.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high", "xhigh", "max"]
+}
+
+const REASONING_EFFORTS: fallbackPins.Observation<string[]> = {
+  source: "src/models/sign-in/slot/kiro/management.ts",
+  observedAt: "2026-12-19",
+  value: ["none", "low", "medium", "high", "xhigh", "max"]
+}
+
+const FIRST_PARTY_WIRE_EFFORTS: fallbackPins.Observation<string[]> = {
+  source: "src/models/roads/anthropic/requestParams.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high", "xhigh", "max"]
+}
+
+const EFFORT_SUFFIX_ORDER: fallbackPins.Observation<string[]> = {
+  source: "src/models/facts/liveModelName.ts",
+  observedAt: "2026-12-19",
+  value: ["low", "medium", "high", "xhigh", "max"]
+}
+
+const DEVIN_OUTPUT_TOKENS: fallbackPins.Observation<int> = {
+  source: "src/models/roads/devin/devinCallModel.ts",
+  observedAt: "2026-12-19",
+  value: 64000
+}
+
+const ZAI_MAX_OUTPUT_TOKENS: fallbackPins.Observation<int> = {
+  source: "src/models/roads/zai/zaiCallModel.ts",
+  observedAt: "2026-12-19",
+  value: 131072
+}

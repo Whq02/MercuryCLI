@@ -1,0 +1,69 @@
+const PREFIX = "@arena-pair:"
+const START = "rt_arena.run"
+
+function map(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
+  const items = t.nodes[id].kids[0]
+  const body = t.nodes[id].kids[1]
+  if (t.nodes[items].tag != tag.NAME || t.forms[t.nodes[items].ty] != typekey.LIST || ast.forOfSecond(t, id) >= 0 || t.nodes[body].kids.length != 1) { return false }
+  const statement = t.nodes[body].kids[0]
+  if (t.nodes[statement].tag != tag.CALL_STMT || t.nodes[statement].kids.length != 1) { return false }
+  const push = t.nodes[statement].kids[0]
+  if (t.nodes[push].target != builtin.PUSH || t.nodes[push].kids.length != 2) { return false }
+  const result = t.nodes[t.nodes[push].kids[0]].kids[0]
+  const scope = t.nodes[push].kids[1]
+  const reads = t.nodes[scope].target == arenas.READS
+  if (t.nodes[scope].text != arenas.WORD || !reads && t.nodes[scope].target != arenas.RUNTIME || t.nodes[result].tag != tag.NAME) { return false }
+  const call = t.nodes[scope].kids[0]
+  if (t.nodes[call].kids.length != 3) { return false }
+  const shared = t.nodes[call].kids[1]
+  const item = t.nodes[call].kids[2]
+  if (t.nodes[item].tag != tag.NAME || t.nodes[item].ref != id || t.nodes[shared].tag != tag.NAME || t.nodes[shared].ref == id) { return false }
+  if (t.nodes[shared].ref == t.nodes[result].ref || t.nodes[items].ref == t.nodes[result].ref || t.nodes[result].ref == id) { return false }
+  if ((t.nodes[shared].m & 15) != 0 || (t.nodes[item].m & 15) != 0 || (t.nodes[scope].m & 15) != 0 || (t.nodes[call].m & 15) != 0) { return false }
+  if (t.nodes[result].ref < 0 || (t.nodes[t.nodes[result].ref].tag != tag.LET_DECL && t.nodes[t.nodes[result].ref].tag != tag.CONST_DECL) || closures.shared(t, t.nodes[result].ref)) { return false }
+  const turns = reads ? ilist.label(p) : -1
+  const done = reads ? ilist.label(p) : -1
+  if (reads) {
+    ilist.heap(p)
+    ilist.call(p, "rt_arena.apart", 1)
+    ilist.zero(p, turns)
+  }
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, result, -1)
+  emitexpr.value(t, b, p, shared)
+  emitexpr.value(t, b, p, items)
+  ilist.func(p, PREFIX + t.nodes[call].target + (reads ? arenas.HERE : ""))
+  ilist.func(p, START)
+  ilist.number(p, (typekey.heap(t.nodes[call].ty) ? 1 : 0) + (typekey.heap(t.nodes[shared].ty) ? 2 : 0) + (reads ? 4 : 0))
+  ilist.call(p, "rt_arena.batch", 7)
+  ilist.drop(p)
+  if (reads) {
+    ilist.jump(p, done)
+    ilist.here(p, turns)
+    emitloop.iterate(t, b, p, id)
+    ilist.here(p, done)
+  }
+  return true
+}
+
+function pair(name: string): schema.Piece {
+  let p = lower.piece(name, 1, 1)
+  for (let i = 0; i < 2; i += 1) {
+    ilist.load(p, 0)
+    ilist.number(p, i * 8 + 16)
+    ilist.binary(p, "+")
+    ilist.read(p)
+  }
+  ilist.call(p, name.slice(PREFIX.length, name.length), 2)
+  ilist.finish(p)
+  return p
+}
+
+function register(mut a: schema.Code, program: schema.Program) {
+  for (const f of program.functions) {
+    if (f.name == START) {
+      assembly.named(a, START)
+      return
+    }
+  }
+}

@@ -1,0 +1,220 @@
+type Section = { name: string, kinds: string[], content: dialog.Block[] }
+
+type WorkingRef = { ref: string, path: string, reason: string }
+
+function reminder(body: string): string {
+  return text.wrapInSystemReminder(body)
+}
+
+function changedLists(groups: string[][][]): string | null {
+  let pieces: string[] = []
+  for (const group of groups) {
+    const items = group[0]
+    if (items.length > 0) {
+      pieces.push(group[1][0] + items.join(group[2][0]))
+    }
+  }
+  return pieces.length == 0 ? null : reminder(pieces.join("\n\n"))
+}
+
+function deferredToolsDelta(addedLines: string[], removedNames: string[]): string | null {
+  return changedLists([[addedLines, [`${discoveryWords.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD.text}\n`], ["\n"]], [removedNames, [`${discoveryWords.DEFERRED_TOOLS_REMOVED_HEAD.text}\n`], ["\n"]]])
+}
+
+function harnessMapDelta(added: string[], removed: string[]): string | null {
+  return changedLists([[added, [`${discoveryWords.HARNESS_MAP_ADDED_HEAD.text}\n`], ["\n"]], [removed, [`${discoveryWords.HARNESS_MAP_REMOVED_HEAD.text}\n`], ["\n"]]])
+}
+
+function mcpInstructionsDelta(addedBlocks: string[], removedNames: string[]): string | null {
+  return changedLists([[addedBlocks, [`${discoveryWords.MCP_INSTRUCTIONS_HEAD.text}\n\n`], ["\n\n"]], [removedNames, [`${discoveryWords.MCP_INSTRUCTIONS_REMOVED_HEAD.text}\n`], ["\n"]]])
+}
+
+function capsuleBlocks(markdown: string, digest: string, delta: string, workingSet: WorkingRef[], sections: Section[]): dialog.Block[] {
+  let blocks: dialog.Block[] = []
+  let out = `<system-reminder>\n${text.withoutReminderEdges(markdown == "" ? prompts.WORKING_SET_HEADING : markdown)}`
+  if (markdown != "") {
+    out += `\n\n${attachmentWords.WORKING_SET.text}`
+  }
+  if (workingSet.length > 0) {
+    let lines: string[] = []
+    for (const item of workingSet) {
+      lines.push(text.withoutReminderEdges(`- ${item.ref} — ${item.reason}`))
+    }
+    out += `\n\n${lines.join("\n")}`
+  }
+  for (const section of sections) {
+    out += `\n\n## ${text.withoutReminderEdges(section.name)}`
+    for (const body of section.content) {
+      if (body.kind == "text") {
+        out += `\n\n${text.withoutReminderEdges(body.text)}`
+      } else {
+        if (out != "") blocks.push({ kind: "text", text: out })
+        blocks.push(body)
+        out = ""
+      }
+    }
+  }
+  out += `\n\n${prompts.capsuleDigestLine(text.withoutReminderEdges(digest))}`
+  if (delta != "") {
+    out += `\n${attachmentNotes.workingSetDeltaLine(text.withoutReminderEdges(delta))}`
+  }
+  blocks.push({ kind: "text", text: `${out}\n</system-reminder>` })
+  return blocks
+}
+
+function capsule(markdown: string, digest: string, delta: string, workingSet: WorkingRef[], sections: Section[]): string {
+  return capsuleBlocks(markdown, digest, delta, workingSet, sections).map(block => block.kind == "text" ? block.text : "").join("")
+}
+
+function lastNamed(words: string, workingSet: WorkingRef[]): string | null {
+  let named: string | null = null
+  let latest = -1
+  for (const item of workingSet) {
+    const at = words.lastIndexOf(json.stringify(item.path))
+    if (at > latest) {
+      named = item.path
+      latest = at
+    }
+  }
+  return named
+}
+
+function expandCapsule(part: dialog.Part): dialog.Part[] {
+  if (part.kind != "text" || part.attachment != "context_capsule" || part.fields == null) return [part]
+  const fields = part.fields
+  const sections = sectionsOf(fields)
+  if (!sections.some(section => section.content.some(block => block.kind == "image"))) return [part]
+  const workingSet = workingSetOf(fields)
+  let parts: dialog.Part[] = []
+  let sourcePath: string | null = null
+  for (const block of capsuleBlocks(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSet, sections)) {
+    if (block.kind == "text") {
+      parts.push({ ...part, text: block.text })
+      sourcePath = lastNamed(block.text, workingSet)
+    } else {
+      parts.push({ kind: "image", media: block.media, data: block.data, sourcePath })
+    }
+  }
+  return parts
+}
+
+function droppedMention(fields: json.Value): string {
+  const filename = wirecore.text(fields, "filename")
+  const unread = wirecore.text(fields, "unread")
+  const modelReason = wirecore.text(fields, "modelReason")
+  const reason = modelReason == "" ? wirecore.text(fields, "reason") : modelReason
+  return reminder(unread == "" ? attachmentNotes.droppedImageMention(filename, reason) : attachmentNotes.droppedUnreadMention(filename, reason, unread == "retry", namesRead.READ_TOOL_NAME))
+}
+
+function pdfReference(fields: json.Value): string {
+  return reminder(attachmentNotes.mentionedPdf(wirecore.text(fields, "filename"), wirecore.number(fields, "pageCount"), textFormat.formatFileSize(wirecore.number(fields, "fileSize")), namesRead.READ_TOOL_NAME))
+}
+
+function workingSetOf(value: json.Value): WorkingRef[] {
+  let out: WorkingRef[] = []
+  for (const each of wirecore.list(value, "workingSet")) {
+    out.push({ ref: wirecore.text(each, "ref"), path: wirecore.text(each, "path"), reason: wirecore.text(each, "reason") })
+  }
+  return out
+}
+
+function sectionsOf(value: json.Value): Section[] {
+  let out: Section[] = []
+  for (const each of wirecore.list(value, "sections")) {
+    let content: dialog.Block[] = []
+    for (const block of wirecore.list(each, "content")) {
+      if (wirecore.text(block, "type") == "text") {
+        content.push({ kind: "text", text: wirecore.text(block, "text") })
+      } else if (wirecore.text(block, "type") == "image") {
+        const source = wirecore.at(block, "source")
+        content.push({ kind: "image", media: wirecore.text(source, "media_type"), data: wirecore.text(source, "data") })
+      }
+    }
+    out.push({ name: wirecore.text(each, "name"), kinds: jsonvalue.strings(wirecore.at(each, "kinds")), content })
+  }
+  return out
+}
+
+function attachmentPart(kind: string, fields: json.Value): string | null {
+  if (wirecore.text(fields, "capsuleReceipt") != "") {
+    return null
+  }
+  switch (kind) {
+    case "user_context":
+      const body = wirecore.text(fields, "body")
+      return body == "" ? null : body
+    case "skill_listing":
+      const truncation = wirecore.at(fields, "truncation")
+      const listed = prompts.skillListing(wirecore.text(fields, "content"), wirecore.number(truncation, "nameOnly"), wirecore.number(truncation, "withheld"), jsonvalue.strings(wirecore.at(fields, "removedNames")))
+      return listed == "" ? null : reminder(listed)
+    case "deferred_tools_delta":
+      const given = wirecore.text(fields, "body")
+      return given != "" ? reminder(given) : deferredToolsDelta(jsonvalue.strings(wirecore.at(fields, "addedLines")), jsonvalue.strings(wirecore.at(fields, "removedNames")))
+    case "mcp_instructions_delta":
+      return mcpInstructionsDelta(jsonvalue.strings(wirecore.at(fields, "addedBlocks")), jsonvalue.strings(wirecore.at(fields, "removedNames")))
+    case "context_capsule":
+      if (wirecore.at(fields, "sections") == null) {
+        const delta = wirecore.text(fields, "delta")
+        return reminder(`${wirecore.text(fields, "markdown")}\n\n${attachmentWords.WORKING_SET.text}\n${prompts.capsuleDigestLine(wirecore.text(fields, "digest"))}${delta == "" ? "" : `\n${attachmentNotes.workingSetDeltaLine(delta)}`}`)
+      }
+      return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sectionsOf(fields))
+    case "critical_system_reminder":
+      return reminder(wirecore.text(fields, "content"))
+    case "diagnostics":
+      const found: diagnosticTracking.DiagnosticFile[] = json.parse(json.stringify(wirecore.at(fields, "files"))) catch (e) {
+        return null
+      }
+      const silent = wirecore.text(fields, "silent")
+      if (silent != "") return reminder(resultText.fill(discoveryWords.DIAGNOSTICS_SILENT.text, [["server", silent]]))
+      return found.length == 0 ? null : reminder(resultText.fill(discoveryWords.DIAGNOSTICS.text, [["summary", diagnosticTracking.formatDiagnosticsSummary(found)]]))
+    case "hook":
+      const outcome = wirecore.text(fields, "outcome")
+      const event = wirecore.text(fields, "event")
+      if (outcome == "context") {
+        return prompts.hookContextNotice(wirecore.text(fields, "name"), event, wirecore.text(fields, "words"))
+      }
+      return outcome == "block" && event == "tool.after" ? prompts.hookObjected(wirecore.text(fields, "name"), event, wirecore.text(fields, "words")) : null
+    case "harness_map_delta":
+      return harnessMapDelta(jsonvalue.strings(wirecore.at(fields, "added")), jsonvalue.strings(wirecore.at(fields, "removed")))
+    case "mcp_servers_failed":
+      return reminder(wirecore.text(fields, "body"))
+    case "date_change":
+      return reminder(prompts.dateChange(wirecore.text(fields, "newDate")))
+    case "images_left_out":
+      return ""
+    case "pdf_reference":
+      return pdfReference(fields)
+    case "dropped_image_file":
+      return droppedMention(fields)
+    case "samples_road":
+      const on = wirecore.at(fields, "on")
+      return reminder(on != null && on.kind == "bool" && on.bool ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF)
+    case "mission_status":
+      return reminder(wirecore.text(fields, "text"))
+    case "task_reminder":
+      let listed: string[] = []
+      const items = wirecore.at(fields, "content")
+      if (items != null && items.kind == "list") {
+        for (const item of items.list) {
+          listed.push(prompts.taskReminderLine(wirecore.text(item, "id"), wirecore.text(item, "status"), wirecore.text(item, "subject")))
+        }
+      }
+      return reminder(reminders.taskReminder(namesTaskCreate.TASK_CREATE_TOOL_NAME, namesTaskUpdate.TASK_UPDATE_TOOL_NAME, listed))
+    case "usage_limit_notice":
+      const pct = wirecore.at(fields, "pct")
+      return reminder(limitWarning.usageWarningNoticeText(wirecore.text(fields, "text"), pct != null && pct.kind == "int" ? pct.int : 0))
+    case "mode_pack":
+      return wirecore.text(fields, "mode") == "apollo" ? reminder(wirecore.text(fields, "text")) : null
+    case "mode_pack_exit":
+      const ended = wirecore.text(fields, "reason")
+      return wirecore.text(fields, "mode") == "apollo" ? reminder(prompts.exitedApollo(ended == "" ? null : ended)) : null
+    case "edited_text_file":
+      return reminder(attachmentNotes.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
+    case "nested_memory":
+      const guide: instructionContracts.InstructionSourceEntry = json.parse(json.stringify(wirecore.at(fields, "content"))) catch (e) {
+        return null
+      }
+      return reminder(attachedText.attachedInstructionText(guide))
+  }
+  return null
+}

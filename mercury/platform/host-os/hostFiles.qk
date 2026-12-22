@@ -1,0 +1,23 @@
+function userConfigRoot(): string uses files, shell {
+  const style = filesPath.style()
+  const home = filesPath.homedir()
+  if (files.system() == "windows") {
+    const roaming = shell.env("APPDATA") ?? ""
+    return roaming != "" ? roaming : paths.join(style, paths.join(style, home, "AppData"), "Roaming")
+  }
+  if (files.system() == "macos") {
+    return paths.join(style, paths.join(style, home, "Library"), "Application Support")
+  }
+  const xdg = shell.env("XDG_CONFIG_HOME") ?? ""
+  return xdg != "" ? xdg : paths.join(style, home, ".config")
+}
+
+function xdgAndRoamingConfigRoots(): string[] uses files, shell {
+  const xdg = shell.env("XDG_CONFIG_HOME") ?? ""
+  let roots = [xdg != "" ? xdg : paths.join(filesPath.style(), filesPath.homedir(), ".config")]
+  const roaming = shell.env("APPDATA") ?? ""
+  if (files.system() == "windows" && roaming != "") {
+    roots.push(roaming)
+  }
+  return roots
+}

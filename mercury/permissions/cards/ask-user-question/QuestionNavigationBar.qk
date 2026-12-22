@@ -1,0 +1,59 @@
+const CHIP_OVERHEAD = 4
+
+function headerOf(q: interviewContracts.InterviewQuestion, i: int): string {
+  return q.header != "" ? q.header : `Q${i + 1}`
+}
+
+function chipTexts(questions: interviewContracts.InterviewQuestion[], current: int, available: int): string[] {
+  let headers: string[] = []
+  for (let i = 0; i < questions.length; i += 1) {
+    headers.push(headerOf(questions[i], i))
+  }
+  if (available <= 0) {
+    let shortest: string[] = []
+    for (let i = 0; i < headers.length; i += 1) {
+      shortest.push(i == current ? headers[i].slice(0, 3) : "")
+    }
+    return shortest
+  }
+  let ideal = 0
+  for (const h of headers) {
+    ideal += CHIP_OVERHEAD + wrap.width(h)
+  }
+  if (ideal <= available) {
+    return headers
+  }
+  const currentHeader = current < headers.length ? headers[current] : ""
+  const currentWidth = min(CHIP_OVERHEAD + wrap.width(currentHeader), available / 2)
+  const others = max(questions.length - 1, 1)
+  const perOther = max(6, (available - currentWidth) / others)
+  let out: string[] = []
+  for (let i = 0; i < headers.length; i += 1) {
+    out.push(glyphs.truncateToWidth(headers[i], (i == current ? currentWidth : perOther) - CHIP_OVERHEAD))
+  }
+  return out
+}
+
+function QuestionNavigationBar(questions: interviewContracts.InterviewQuestion[], current: int, answers: Map<string, string>, hideSubmitTab: bool, columns: int): string {
+  const theme = useMercuryTokens.theme()
+  const leftArrow = "\u{2190} "
+  const rightArrow = " \u{2192}"
+  const submitText = hideSubmitTab ? "" : ` ${glyphs.GLYPH.check} Submit `
+  const labels = chipTexts(questions, current, columns - wrap.width(leftArrow) - wrap.width(rightArrow) - wrap.width(submitText))
+  const hideArrows = questions.length == 1 && hideSubmitTab
+  const onSubmit = current == questions.length
+  const chip: style.Style = { ...color.ink(theme.inverseText), bg: { kind: "rgb", value: theme.permission } }
+  let out = hideArrows ? "" : (current == 0 ? color.paint(leftArrow, theme.inactive) : leftArrow)
+  for (let i = 0; i < questions.length; i += 1) {
+    const q = questions[i]
+    const label = ` ${answers.has(q.text) ? "\u{2612}" : "\u{2610}"} ${labels[i] != "" ? labels[i] : headerOf(q, i)} `
+    out += i == current ? style.paint(label, chip) : label
+  }
+  if (!hideSubmitTab) {
+    out += onSubmit ? style.paint(submitText, chip) : submitText
+  }
+  if (!hideArrows) {
+    out += onSubmit ? color.paint(rightArrow, theme.inactive) : rightArrow
+  }
+  return out
+}

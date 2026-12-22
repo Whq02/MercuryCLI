@@ -1,0 +1,32 @@
+type TranscriptStoreHealth = { failing: bool, sentence: string | null }
+
+failure StoreUnwritable { words: string }
+
+let storeHealth: TranscriptStoreHealth = { failing: false, sentence: null }
+
+let healthWatchers: int[] = []
+
+door function setStoreHealth(next: TranscriptStoreHealth) {
+  const moved = next.failing != storeHealth.failing || next.sentence != storeHealth.sentence
+  storeHealth = next
+  if (moved) {
+    for (const ticket of healthWatchers) {
+      jobs.wake(ticket)
+    }
+    healthWatchers = []
+    runnerRows.factsMoved()
+  }
+}
+
+door function wakeOnHealth(ticket: int) {
+  healthWatchers.push(ticket)
+}
+
+door function transcriptStoreHealth(): TranscriptStoreHealth {
+  return storeHealth
+}
+
+function describeTranscriptStoreFailure(filePath: string, raw: string): string uses files {
+  const repair = raw == diskRoom.FULL ? "Delete files that you do not need" : `Repair the folder ${paths.dirname(filesPath.style(), filePath)}`
+  return `Mercury cannot save this session: ${raw}. ${repair}${processState.getIsSessionOneShotHeadless() ? ", or use --ephemeral, which keeps no session" : ""}.`
+}

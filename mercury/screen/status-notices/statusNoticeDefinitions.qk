@@ -1,0 +1,149 @@
+type StatusNoticeType = "warning" | "info"
+
+type StatusNoticeContext = { memoryFiles: instructionContracts.InstructionSourceEntry[], model: string }
+
+type NoticePiece = { text: string, tone: "warning" | "bold" | "dim" | "plain" }
+
+type NoticeLine = { pieces: NoticePiece[], indent: int, middle: bool }
+
+type StatusNoticeDefinition = {
+  id: string,
+  type: StatusNoticeType,
+  isActive: (context: StatusNoticeContext) => bool uses files, shell, secrets fails files.Denied,
+  render: (context: StatusNoticeContext) => NoticeLine[] uses files, shell, secrets fails files.Denied
+}
+
+type PinnedOverLimit = { pinned: int, used: int, limit: int }
+
+function line(pieces: NoticePiece[]): NoticeLine {
+  return { pieces, indent: 0, middle: false }
+}
+
+function warning(text: string): NoticePiece {
+  return { text, tone: "warning" }
+}
+
+const GAP: NoticeLine = { pieces: [], indent: 0, middle: false }
+
+function shortenInstructionFilePath(filePath: string): string uses files, shell {
+  const cwd = filesCwd.getCwd("")
+  return filePath.startsWith(cwd) ? paths.relative(gitRoot.style(), cwd, filePath) ?? filePath : filePath
+}
+
+function describeTokenSource(source: string): string uses files, shell, secrets {
+  return source == "claude.ai" ? `your ${credentialsAuth.getSubscriptionName()} login` : source
+}
+
+function largeInstructionFiles(context: StatusNoticeContext): instructionContracts.InstructionSourceEntry[] uses files, shell {
+  return instructionFiles.getLargeInstructionFiles(context.memoryFiles, context.model)
+}
+
+const largeInstructionFilesNotice: StatusNoticeDefinition = {
+  id: "large-memory-files",
+  type: "warning",
+  isActive: (context: StatusNoticeContext) => largeInstructionFiles(context).length > 0,
+  render: (context: StatusNoticeContext) => largeInstructionFiles(context).map(file => ({
+    pieces: [
+      warning(`${glyphs.GLYPH.warn} Large memory file slows every session: `),
+      { text: shortenInstructionFilePath(file.path), tone: "bold" },
+      warning(` (${textFormat.formatNumber(file.content.length)} chars > ${textFormat.formatNumber(instructionFiles.MAX_INSTRUCTION_FILE_CHARACTER_COUNT)}) `),
+      { text: "See /memory", tone: "dim" }
+    ],
+    indent: 0,
+    middle: true
+  }))
+}
+
+const claudeAiExternalTokenNotice: StatusNoticeDefinition = {
+  id: "claude-ai-external-token",
+  type: "warning",
+  isActive: (_context: StatusNoticeContext) => {
+    if (!credentialsAuth.isClaudeAISubscriber()) {
+      return false
+    }
+    const tokenSource = credentialsAuth.getAuthTokenSource()
+    return tokenSource == "ANTHROPIC_AUTH_TOKEN" || tokenSource == "credentials.keyCommand"
+  },
+  render: (_context: StatusNoticeContext) => [GAP, line([warning(`${glyphs.GLYPH.warn} ${credentialsAuth.getAuthTokenSource()} is being used instead of your ${credentialsAuth.getSubscriptionName()} subscription token. Unset it, or run \`${product.binaryName()} /logout\` and sign in again.`)])]
+}
+
+const apiKeyConflictNotice: StatusNoticeDefinition = {
+  id: "api-key-conflict",
+  type: "warning",
+  isActive: (_context: StatusNoticeContext) => {
+    if (credentialsAuth.managedKey() == null) {
+      return false
+    }
+    const source = credentialsAuth.getAnthropicApiKeyWithSource(false).source
+    return (source == "ANTHROPIC_API_KEY" && credentialsAuth.chosenEnvironmentApiKey() == null) || source == "credentials.keyCommand"
+  },
+  render: (_context: StatusNoticeContext) => [GAP, line([warning(`${glyphs.GLYPH.warn} ${credentialsAuth.getAnthropicApiKeyWithSource(false).source} is being used instead of Mercury's own login key. Unset it, or run \`${product.binaryName()} /logout\` and log in again.`)])]
+}
+
+const bothAuthMethodsNotice: StatusNoticeDefinition = {
+  id: "both-auth-methods",
+  type: "warning",
+  isActive: (_context: StatusNoticeContext) => {
+    const tokenSource = credentialsAuth.getAuthTokenSource()
+    const apiKeySource = credentialsAuth.getAnthropicApiKeyWithSource(false).source
+    if (tokenSource == "none" || apiKeySource == "none") {
+      return false
+    }
+    return !(tokenSource == "credentials.keyCommand" && apiKeySource == "credentials.keyCommand")
+  },
+  render: (_context: StatusNoticeContext) => {
+    const tokenSource = credentialsAuth.getAuthTokenSource()
+    const apiKeySource = credentialsAuth.getAnthropicApiKeyWithSource(false).source
+    const bin = product.binaryName()
+    const describedToken = describeTokenSource(tokenSource)
+    const tokenRemedy = apiKeySource == "ANTHROPIC_API_KEY" ? `unset ANTHROPIC_API_KEY, or run \`${bin} /logout\`, decline the API-key approval, and log in again` : apiKeySource == "credentials.keyCommand" ? "unset the credentials.keyCommand setting" : `run \`${bin} /logout\``
+    const keyRemedy = tokenSource == "claude.ai" ? `run \`${bin} /logout\` to sign out of ${describedToken}` : `unset ${tokenSource}`
+    return [
+      GAP,
+      line([warning(`${glyphs.GLYPH.warn} Both an auth token (${describedToken}) and an API key (${apiKeySource}) are set \u{2014} one silently outranks the other.`)]),
+      { pieces: [{ text: `Trying to use ${describedToken}? ${tokenRemedy}.`, tone: "plain" }], indent: 3, middle: false },
+      { pieces: [{ text: `Trying to use the API key (${apiKeySource})? ${keyRemedy}.`, tone: "plain" }], indent: 3, middle: false }
+    ]
+  }
+}
+
+let pinnedRead = false
+let pinnedOverLimitAtStart: PinnedOverLimit | null = null
+
+door function pinnedOverLimit(): PinnedOverLimit | null uses files, shell {
+  if (pinnedRead) {
+    return pinnedOverLimitAtStart
+  }
+  let read: PinnedOverLimit | null = null
+  if (mnemePaths.isMnemeEnabled() && flagRegistry.flagEnv("MERCURY_ENTRYPOINT") != "headless") {
+    const dir = mnemePaths.mnemeLibraryDir()
+    const status = dir == null ? null : mnemeFrontPage.readPinnedStatus(dir)
+    read = status != null && status.over ? { pinned: status.pinned, used: status.used, limit: status.limit } : null
+  }
+  pinnedRead = true
+  pinnedOverLimitAtStart = read
+  return read
+}
+
+function pinnedOverLimitLine(status: PinnedOverLimit): string {
+  return `Pinned memory: ${status.pinned} rule${status.pinned == 1 ? "" : "s"}, ${mnemeUsage.formatTextSize(status.used)} of the ${mnemeUsage.formatTextSize(status.limit)} limit \u{2014} all still loaded. Trim in /memory or raise the limit in /config.`
+}
+
+const pinnedOverLimitNotice: StatusNoticeDefinition = {
+  id: "pinned-over-limit",
+  type: "info",
+  isActive: (_context: StatusNoticeContext) => pinnedOverLimit() != null,
+  render: (_context: StatusNoticeContext) => {
+    const status = pinnedOverLimit()
+    if (status == null) {
+      return []
+    }
+    return [line([{ text: `${glyphs.GLYPH.info} ${pinnedOverLimitLine(status)}`, tone: "dim" }])]
+  }
+}
+
+const DEFINITIONS: StatusNoticeDefinition[] = [largeInstructionFilesNotice, pinnedOverLimitNotice, claudeAiExternalTokenNotice, apiKeyConflictNotice, bothAuthMethodsNotice]
+
+function getActiveNotices(context: StatusNoticeContext): StatusNoticeDefinition[] uses files, shell, secrets fails files.Denied {
+  return DEFINITIONS.filter(notice => notice.isActive(context))
+}

@@ -1,0 +1,13 @@
+function choose(model: string): route.Target | null {
+  const lowered = model.toLowerCase()
+  const id = lowered.startsWith("models/") ? lowered.slice(7, lowered.length) : lowered
+  const pin = familyPins.GEMINI.value.find(row => row.models.includes(id))
+  const variant = pin?.variant ?? familyPins.GEMINI_UNLISTED.value
+  const interactions = routePins.GEMINI_KEY_INTERACTIONS_MODELS.value.includes(id)
+  const path = interactions ? "/v1beta/interactions" : `/v1beta/models/${id}:streamGenerateContent?alt=sse`
+  return { family: "gemini", wire: interactions ? "interactions" : "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path, model: id, auth: "x-goog-api-key", variant, thinkingBudgets: familyPins.thinkingBudgets(id) }
+}
+
+function account(_target: route.Target): string | null {
+  return "gemini"
+}

@@ -1,0 +1,63 @@
+type CrewSeat = {
+  seatName?: string,
+  sentOn?: string, billingSources?: crewBilling.Source[],
+  pause?: crewmatePause.Pause,
+  unread?: int,
+  asks?: int,
+  window?: int,
+  name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", doing: string, tokens: int, tools: int, task: string, last: string, began: int, since: int, ended: int, rested?: int,
+  selector: string, input: int, output: int, spent: int, costUSD: float, unpriced: int, phase: crewmateWait.CrewmateWaitV1 | null, reason: string, wait: string, next: string, description: string, recent?: renderToolActivity.ToolActivity[], lastDoing?: string, toolUseId?: string
+}
+
+type RunKind = "shell" | "monitor" | "run"
+
+type RunRow = { id: string, title: string, status: string, kind: RunKind, startedAtMs: int }
+
+type CrewRow = { id: string, label: string, status: string, facts: crewFacts.CrewmateFacts }
+
+type CrewEntry = { kind: "task", row: CrewRow }
+
+type GlanceReads = {
+  sessionModel: string,
+  usage: providerUsage.ActiveSourceUsage,
+  focusedSpendUSD: float,
+  focusedUnpriced: int,
+  ctx: contextUsageLive.LiveContextUsage,
+  chip: healthCertCore.CertChip,
+  nowMs: int
+}
+
+type LanesRowSpec =
+  | {
+    kind: "rail", key: string, glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
+    verb?: string, verbColor?: int, verbPulse?: bool, marked?: bool, directActivate?: bool, tint?: int, row?: helmFocus.HelmRow
+  }
+  | { kind: "text", key: string, text: string, color: int }
+  | { kind: "card", key: string, lines: string[] | null, row?: helmFocus.HelmRow }
+  | { kind: "more", key: string, n: int, row?: helmFocus.HelmRow }
+
+type LanesSectionSpec = { key: string, glyph: string, label: string, count?: string, open?: string, rows: LanesRowSpec[], marginAlways?: bool }
+
+type LanesInput = {
+  width: int,
+  mergedVitals: bool,
+  availRows: int,
+  activity: helmDensity.ActivityState,
+  cursorRow: helmFocus.HelmRow | null,
+  crew: CrewSeat[],
+  viewingCrewmateTaskId: string | null,
+  mainChatTaskId: string | null,
+  tasks: RunRow[],
+  roster: connectorTypes.WorkRowV1[],
+  lastSentPrompt: string | null,
+  recent: transcriptEntries.SessionListing[] | null,
+  filesOff: bool,
+  filesFolder: string,
+  missionCondition: string | null,
+  wakeGlance: saturn.SaturnWakeGlanceV1 | null,
+  phone: phoneDoorGlance.PhoneReach | null,
+  glance: GlanceReads | null,
+  nowMs: int,
+  tok: mercuryTokens.Tokens,
+  accent: int
+}

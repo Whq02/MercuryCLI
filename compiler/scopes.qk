@@ -1,0 +1,279 @@
+function empty(t: schema.Tree, id: int, file: int): schema.Scope {
+  return { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, rounds: 0, settled: 0, switches: 0, lifts: [] }
+}
+
+function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
+  let s = empty(t, id, syntax.unit(t, t.nodes[id].tok))
+  ast.locate(t, id, 0)
+  if (ast.isDoor(t, id)) {
+    const held = t.memories.get(s.module)
+    if (held != null) {
+      for (const root of held) {
+        add(t, s, ast.key(t, root), root)
+      }
+    }
+  }
+  for (const p of t.nodes[t.nodes[id].kids[0]].kids) {
+    bind(t, b, s, p, t.nodes[p].ty)
+    if (t.nodes[p].tag == tag.MUT_PARAM && t.nodes[p].ty == typekey.STRING) {
+      ast.convert(t, p, builtin.SHARED)
+    }
+    if (t.shared.size > 0 && t.nodes[p].tag == tag.PARAM && t.nodes[p].ref < 0 && t.shared.has(t.nodes[p].tok)) {
+      t.nodes[p].target = closures.CELL
+      t.sharing = true
+    }
+  }
+  return s
+}
+
+function bind(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: int) {
+  const name = t.nodes[id].text
+  if (reserved(name)) {
+    diag.reject(t, b, id, "rename " + name + ": it is a reserved word")
+    return
+  }
+  const kind = t.nodes[id].tag
+  if ((t.nodes[id].m & 16) == 0 && kind != tag.CATCH && !(kind == tag.FOR_OF && name == "_") && !((kind == tag.PARAM || kind == tag.MUT_PARAM) && name.startsWith("_"))) {
+    b.locals.push(id)
+  }
+  add(t, s, ast.key(t, id), id)
+  t.nodes[id].ty = ty
+  ast.locate(t, id, ast.home(t, s.fn))
+  ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
+}
+
+function step(t: schema.Tree, mut s: schema.Scope) {
+  if (s.rounds == 0) {
+    s.settled = t.writes
+  }
+}
+
+function read(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  t.nodes[id].m = t.nodes[id].m | 16
+  while (b.locals.length > 0 && ((t.nodes[b.locals[b.locals.length - 1]].m & 16) != 0)) {
+    b.locals.pop()
+  }
+}
+
+function add(mut t: schema.Tree, mut s: schema.Scope, word: int, decl: int) {
+  const at = s.top * 2
+  if (at < t.chain.length) {
+    t.chain[at] = word
+    t.chain[at + 1] = decl
+  } else {
+    t.chain.push(word)
+    t.chain.push(decl)
+  }
+  while (t.heads.length <= word) {
+    t.heads.push(-1)
+  }
+  if (word >= 0) {
+    t.heads[word] = s.top
+  }
+  s.top += 1
+}
+
+function local(t: schema.Tree, s: schema.Scope, word: int): int {
+  let at = word < 0 || word >= t.heads.length ? -1 : t.heads[word]
+  if (at >= s.top || at >= 0 && t.chain[at * 2] != word) {
+    at = s.top - 1
+    while (at >= 0 && t.chain[at * 2] != word) {
+      at -= 1
+    }
+  }
+  return at < 0 ? -1 : t.chain[at * 2 + 1]
+}
+
+function reserved(word: string): bool {
+  switch (word.length) {
+    case 2:
+      return word == "if"
+    case 3:
+      return word == "let" || word == "mut" || word == "for" || word == "new" || word == "try"
+    case 4:
+      return word == "else" || word == "case" || word == "true" || word == "none" || word == "null" || word == "fail"
+    case 5:
+      return word == "const" || word == "while" || word == "break" || word == "false" || word == "fails" || word == "spawn" || word == "await" || word == "arena"
+    case 6:
+      return word == "switch" || word == "return"
+    case 7:
+      return word == "default"
+    case 8:
+      return word == "function" || word == "continue"
+  }
+  return false
+}
+
+function branch(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
+  narrows(t, b, s, condition, positive)
+  if (t.heeding) {
+    vows.learned(t, s, condition, positive)
+  }
+}
+
+function narrows(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
+  const kind = t.nodes[condition].tag
+  const text = t.nodes[condition].text
+  if (kind == tag.UNARY && text == "!") {
+    narrows(t, b, s, t.nodes[condition].kids[0], !positive)
+  } else if ((t.nodes[condition].m & 15) == builtin.TESTED) {
+    if (positive) {
+      nulls.tested(t, s, condition)
+    }
+  } else if (kind == tag.MEMBER && text == "ok") {
+    outcomes.guard(t, b, s, condition, positive)
+  } else if (kind == tag.CALL) {
+    if (t.nodes[condition].target == builtin.ARRAY_TEST && t.nodes[condition].kids.length == 2) {
+      tagged.refine(t, b, s, t.nodes[condition].kids[1], builtin.ARRAY_TEST, positive)
+    } else if (positive) {
+      guarded(t, b, s, condition)
+    } else if (t.nodes[condition].target == builtin.NAN) {
+      nulls.tested(t, s, t.nodes[condition].kids[1])
+    }
+  } else if (kind == tag.BINARY) {
+    const left = t.nodes[condition].kids[0]
+    const right = t.nodes[condition].kids[1]
+    if ((text == "==" || text == "!=") && (t.nodes[left].tag == tag.BOOL_LIT || t.nodes[right].tag == tag.BOOL_LIT)) {
+      const side = t.nodes[left].tag == tag.BOOL_LIT ? left : right
+      outcomes.guard(t, b, s, side == left ? right : left, (t.nodes[side].text == "true") == (positive == (text == "==")))
+    } else if (text == "in") {
+      const ty = t.nodes[right].ty
+      if (positive && t.forms[ty] == typekey.MAP && typekey.labels(t, b, typekey.key(t, ty)).length > 0) {
+        narrowed(t, s, left, typekey.key(t, ty))
+      }
+    } else if (text == "is") {
+      if (positive && t.nodes[condition].target != "") {
+        narrowed(t, s, left, typekey.find(t, t.nodes[condition].target))
+      }
+    } else if (positive ? text == "&&" : text == "||") {
+      narrows(t, b, s, left, positive)
+      narrows(t, b, s, right, positive)
+    } else if (positive ? text == "||" : text == "&&") {
+      const base = s.narrow
+      narrows(t, b, s, left, positive)
+      const one = s.narrow
+      s.narrow = base
+      narrows(t, b, s, right, positive)
+      const other = s.narrow
+      s.narrow = base
+      either(t, b, s, one, other)
+    } else if (text == "==" || text == "!=") {
+      const equal = (text == "==") == positive
+      if (t.nodes[condition].target == builtin.SHAPED) {
+        const decl = t.nodes[t.nodes[left].kids[0]].ref
+        const one = t.nodes[t.nodes[condition].ref].ty
+        if (equal) {
+          s.narrow.set(decl, one)
+        } else {
+          const now = s.narrow.get(decl)
+          let rest: string[] = []
+          for (const key of syntax.members(t.types[now == null ? t.nodes[decl].ty : now])) {
+            if (key != t.types[one]) {
+              rest.push(key)
+            }
+          }
+          if (rest.length > 0) {
+            s.narrow.set(decl, typekey.id(t, b, rest.join(" or ")))
+          }
+        }
+      }
+      if (t.nodes[right].tag == tag.STRING_LIT) {
+        spelled(t, b, s, left, right, equal)
+      }
+      if (t.nodes[left].tag == tag.STRING_LIT) {
+        spelled(t, b, s, right, left, equal)
+      }
+      if (!equal && t.nodes[left].tag == tag.NONE_LIT) {
+        nulls.tested(t, s, right)
+      } else if (!equal && t.nodes[right].tag == tag.NONE_LIT) {
+        nulls.tested(t, s, left)
+      } else if (equal && present(t, right)) {
+        nulls.matched(t, s, left)
+      } else if (equal && present(t, left)) {
+        nulls.matched(t, s, right)
+      }
+    }
+  }
+}
+
+function kept(before: Map<int, int>, entered: Map<int, int>, left: Map<int, int>): Map<int, int> {
+  if (before.size == 0) {
+    return before
+  }
+  let lost: int[] = []
+  for (const key of before.keys()) {
+    const was = entered.get(key)
+    const now = left.get(key)
+    if (was == null ? now != null : now == null || now != was) {
+      lost.push(key)
+    }
+  }
+  if (lost.length == 0) {
+    return before
+  }
+  let out = before
+  for (const key of lost) {
+    out.delete(key)
+  }
+  return out
+}
+
+function present(t: schema.Tree, id: int): bool {
+  const ty = t.nodes[id].ty
+  return ty != 0 && ty != typekey.NONE && t.forms[ty] != typekey.OPTIONAL
+}
+
+function guarded(t: schema.Tree, b: schema.Table, mut s: schema.Scope, call: int) {
+  const fn = bindings.found(b, t.nodes[call].target)
+  const guard = fn < 0 ? -1 : ast.fnGuard(t, fn)
+  if (guard < 0) {
+    return
+  }
+  const name = syntax.guard(t, t.nodes[t.nodes[fn].kids[1]].tok)
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  const args = ast.tail(t, call, 1)
+  for (let i = 0; i < params.length; i += 1) {
+    if (t.nodes[params[i]].text == name) {
+      narrowed(t, s, args[i], t.nodes[guard].ty)
+      return
+    }
+  }
+}
+
+function narrowed(t: schema.Tree, mut s: schema.Scope, subject: int, ty: int) {
+  const decl = t.nodes[subject].tag == tag.NAME ? local(t, s, ast.key(t, subject)) : -1
+  if (decl >= 0) {
+    s.narrow.set(decl, ty)
+  }
+}
+
+function either(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, one: Map<int, int>, other: Map<int, int>) {
+  for (const key of one.keys()) {
+    const mine = one.get(key)
+    const theirs = other.get(key)
+    if (mine != null && theirs != null && tagged.masked(t, key)) {
+      s.narrow.set(key, mine | theirs)
+    } else if (mine != null && theirs != null && (mine == theirs || typekey.quoted(t, mine) && typekey.quoted(t, theirs))) {
+      s.narrow.set(key, mine == theirs ? mine : typekey.joined(t, b, mine, theirs))
+    }
+  }
+}
+
+function spelled(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, text: int, equal: bool) {
+  tagged.tested(t, b, s, subject, text, equal)
+  if (!equal || t.nodes[subject].tag != tag.NAME) {
+    return
+  }
+  const decl = local(t, s, ast.key(t, subject))
+  if (decl < 0) {
+    return
+  }
+  const narrowed = s.narrow.get(decl)
+  if (t.plains[narrowed == null ? t.nodes[decl].ty : narrowed] == typekey.STRING) {
+    s.narrow.set(decl, typekey.labelled(t, b, [t.nodes[text].text]))
+  }
+}
+
+function held(t: schema.Tree, b: schema.Table, declared: int, narrowed: int): bool {
+  return narrowed != typekey.base(t, declared) && t.types[declared].indexOf(" or ") < 0 && t.forms[t.plains[typekey.base(t, declared)]] == typekey.NAMED && tagged.boxed(t, b, t.types[typekey.base(t, declared)]).length == 0
+}

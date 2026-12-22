@@ -1,0 +1,147 @@
+type ProsePart = { text: string, gap: string }
+
+const DEFAULT_MAX_WORDS = 115
+
+const ABBREVIATION = regex.compile("(?:^|[\\s(])(?:e\\.g|i\\.e|etc|vs|cf|Mr|Mrs|Ms|Dr|Prof|St|No|Inc|Ltd|Co|Jr|Sr|[A-Z])\\.$", "")
+const SENTENCE_END = regex.compile("[.!?\u{2026}]+[\"'\u{201d}\u{2019})\\]]*(\\s+)(?=[^\\sa-z])|[\u{3002}\u{ff01}\u{ff1f}]+[\"'\u{201d}\u{2019}\u{300d}\u{300f})\\]]*(\\s*)(?=\\S)", "")
+const CLAUSE_BREAK = regex.compile("([;:,]\\s+|\\s+[\u{2014}\u{2013}-]\\s+)", "")
+const PARAGRAPH_BREAK = regex.compile("(\\s*\\n\\s*)", "")
+const BLANKS = regex.compile("(\\s+)", "")
+const NOT_LETTER_OR_DIGIT = regex.compile("[^\\p{L}\\p{N}]+", "")
+const WHITESPACE = regex.compile("\\s+", "")
+
+function lettersAndDigits(text: string): string {
+  return regex.replace(NOT_LETTER_OR_DIGIT, unicodeNormalize.normalize(text, "NFKC"), " ").trim().toLowerCase()
+}
+
+function splitKeeping(re: regex.Regex, text: string): string[] {
+  let out: string[] = []
+  let at = 0
+  for (const m of regex.all(re, text)) {
+    out.push(text.slice(at, m.start))
+    out.push(regex.group(m, text, 1) ?? "")
+    at = m.end
+  }
+  out.push(text.slice(at))
+  return out
+}
+
+function wordCount(text: string): int {
+  const trimmed = text.trim()
+  return trimmed == "" ? 0 : regex.split(WHITESPACE, trimmed).length
+}
+
+function sentencesOf(paragraph: string): ProsePart[] {
+  let parts: ProsePart[] = []
+  let from = 0
+  for (const m of regex.all(SENTENCE_END, paragraph)) {
+    const gap = regex.group(m, paragraph, 1) ?? regex.group(m, paragraph, 2) ?? ""
+    const end = m.end - gap.length
+    if (regex.test(ABBREVIATION, paragraph.slice(from, end))) {
+      continue
+    }
+    parts.push({ text: paragraph.slice(from, end), gap })
+    from = end + gap.length
+  }
+  if (from < paragraph.length) {
+    parts.push({ text: paragraph.slice(from), gap: "" })
+  }
+  return parts
+}
+
+function proseParts(text: string, limit: int): ProsePart[] {
+  let parts: ProsePart[] = []
+  const paragraphs = splitKeeping(PARAGRAPH_BREAK, text)
+  for (let index = 0; index < paragraphs.length; index += 2) {
+    const paragraph = paragraphs[index]
+    const breakAfter = index + 1 < paragraphs.length ? paragraphs[index + 1] : ""
+    if (paragraph == "") {
+      if (parts.length > 0) {
+        parts[parts.length - 1].gap += breakAfter
+      }
+      continue
+    }
+    let held: ProsePart | null = null
+    for (const sentence of sentencesOf(paragraph)) {
+      const kept = held
+      if (kept != null && wordCount(kept.text + kept.gap + sentence.text) <= limit) {
+        held = { text: kept.text + kept.gap + sentence.text, gap: sentence.gap }
+        continue
+      }
+      if (kept != null) {
+        parts.push(kept)
+      }
+      held = sentence
+    }
+    const last = held
+    if (last == null) {
+      continue
+    }
+    parts.push({ text: last.text, gap: last.gap + breakAfter })
+  }
+  return parts
+}
+
+function splitByTokens(tokens: string[], maxWords: int, trailingGap: string): ProsePart[] {
+  let out: ProsePart[] = []
+  let heldText = ""
+  let heldGap = ""
+  for (let i = 0; i < tokens.length; i += 2) {
+    const piece = tokens[i]
+    const gap = i + 1 < tokens.length ? tokens[i + 1] : ""
+    if (piece == "") {
+      if (out.length > 0) {
+        out[out.length - 1].gap += gap
+      } else {
+        heldGap += gap
+      }
+      continue
+    }
+    const candidate = heldText == "" ? piece : `${heldText}${heldGap}${piece}`
+    if (heldText != "" && wordCount(candidate) <= maxWords) {
+      heldText = candidate
+      heldGap = gap
+      continue
+    }
+    if (heldText != "") {
+      out.push({ text: heldText, gap: heldGap })
+    }
+    heldText = piece
+    heldGap = gap
+  }
+  if (heldText != "") {
+    out.push({ text: heldText, gap: heldGap + trailingGap })
+  } else if (out.length > 0) {
+    out[out.length - 1].gap += trailingGap
+  }
+  return out
+}
+
+function splitLongPart(part: ProsePart, maxWords: int): ProsePart[] {
+  let out: ProsePart[] = []
+  for (const clause of splitByTokens(splitKeeping(CLAUSE_BREAK, part.text), maxWords, part.gap)) {
+    if (wordCount(clause.text) <= maxWords) {
+      out.push(clause)
+      continue
+    }
+    for (const piece of splitByTokens(splitKeeping(BLANKS, clause.text), maxWords, clause.gap)) {
+      out.push(piece)
+    }
+  }
+  return out
+}
+
+function splitForScribbr(text: string, maxWords: int): ProsePart[] {
+  const limit = max(1, maxWords)
+  let out: ProsePart[] = []
+  for (const part of proseParts(text, limit)) {
+    if (wordCount(part.text) <= limit) {
+      out.push(part)
+      continue
+    }
+    for (const piece of splitLongPart(part, limit)) {
+      out.push(piece)
+    }
+  }
+  return out
+}

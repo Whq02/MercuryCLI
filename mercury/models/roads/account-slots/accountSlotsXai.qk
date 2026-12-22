@@ -1,0 +1,3 @@
+function xaiManagementSlots(): accountSlots.AccountSlot[] uses secrets, files, shell {
+  return accountSlotsKeyLane.usageOnlySlots("xai", "management", "Management key", "XAI_MANAGEMENT_API_KEY", "xai-management", "stored management key (auth-scoped)", "xai-management-key")
+}

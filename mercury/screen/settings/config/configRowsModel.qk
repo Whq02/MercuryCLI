@@ -1,0 +1,119 @@
+function configModelRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  let items: configItems.SettingsItem[] = []
+  items.push({ ...configItems.item("model", "Model (main loop)", "model provider main loop", "info", kit.facts.pointer), setByYou: settings.valueAt(kit.config, ["engine", "model"]) != null })
+  const localMain = localOf(kit.facts)
+  const windowRow = configRowFacts.localModelWindowRow(localMain, kit.facts.route == "" ? "unrecognised" : kit.facts.route, kit.config)
+  const windowTone = windowRow.overFit ? tokens.failureText : windowRow.tight ? tokens.warning : tokens.textSecondary
+  items.push({ ...configItems.item("localModelWindow", "Local model window", "local model window context num_ctx ollama lm studio served window", "enum", windowRow.applies && !windowRow.overFit && !windowRow.tight ? windowRow.valueText : color.paint(windowRow.valueText, windowTone)), setByYou: windowRow.setByYou, warning: windowRow.note, changes: windowRow.applies })
+  const helper = helperModel.settingOf(settings.valueAt(kit.config, ["helperModel"]))
+  const choices = kit.facts.helperChoices
+  const chosen = choices.find(choice => choice.size == helper.size) ?? choices[0]
+  const on = helper.size != "off" && chosen.available
+  const pending = on && helper.size != "session" && !kit.facts.helperServed
+  const offered = choices.filter(choice => choice.size != "off").map(choice => helperModel.helperChoiceWords(choice)).join(itemGap.GAP)
+  items.push({ ...configItems.item("helperModel", "Helper model", "helper model local small jobs titles summaries judge compaction engine llama.cpp", "enum", color.paint(helperModel.helperChoiceWords(chosen), helper.size == "off" ? tokens.textSecondary : chosen.available ? tokens.success : tokens.warning)), warning: on ? `${pending ? `starts with the next small job${itemGap.GAP}${chosen.memory ?? ""}${itemGap.GAP}` : ""}${helperModel.helperJobsWords(helper.compaction)}` : `a local model for Mercury's own small jobs whatever the main model${itemGap.GAP}${offered}`, setByYou: helper.size != "off" })
+  const reason = helperModel.HELPER_JOB_WORDS.compactionReason
+  items.push({ ...configItems.item("helperModelCompaction", "Helper model for compaction", "helper model compaction opt-in small model can drop details", "boolean", color.paint(helper.compaction ? `on${itemGap.GAP}${reason}` : `off${itemGap.GAP}${reason}`, helper.compaction ? tokens.warning : tokens.textSecondary)), warning: on ? null : "applies once a helper model is chosen", setByYou: helper.compaction })
+  for (const row of kit.facts.providers) {
+    items.push(configItems.item(row.id, row.label, `${row.label} provider signed in`, "info", color.paint(row.valueText, row.credentialed ? tokens.success : tokens.textSecondary)))
+  }
+  return items.concat(Advisor.advisorConfigItems(kit))
+}
+
+function helperValue(size: helperModel.HelperModelSetting, compaction: bool): json.Value {
+  let value: Map<string, json.Value> = new Map()
+  value.set("size", size)
+  value.set("compaction", compaction)
+  return value
+}
+
+function keepLocalWindow(mut s: Config.ConfigState, model: string, setting: localWindow.LocalWindowSetting | null) {
+  const record = localCatalogue.localRecordFor(model)
+  if (record == null) {
+    return
+  }
+  const windows = settings.valueAt(s.config, ["localModelWindows"])
+  const legacy = windows != null && windows.kind == "map" && windows.map.has(localWindow.localSettingBeforeEndpoints(record))
+  const path = ["localModelWindows", localWindow.localWindowSettingKey(record)]
+  const value: json.Value = setting != null ? localWindow.settingValue(setting) : legacy ? "auto" : null
+  let config = s.config
+  settings.setAt(config, path, value, false)
+  s.config = config
+  s.writes.push({ path, value, prune: false, source: "global" })
+}
+
+function localOf(facts: configItems.ConfigFacts): localDiscovery.LocalModelRecord | null {
+  return facts.route == "local" ? localCatalogue.localRecordFor(facts.model) : null
+}
+
+function keyListed(responses: json.Value, list: string, tail: string): bool {
+  const listed = settings.valueAt(responses != null && responses.kind == "map" ? responses.map : new Map(), [list])
+  return listed != null && listed.kind == "list" && listed.list.some(one => (one != null && one.kind == "string") && one.string == tail)
+}
+
+function configApiKeyRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tail = kit.facts.apiKeyTail
+  if (tail == null) {
+    return []
+  }
+  const approved = keyListed(settings.valueAt(kit.config, ["customApiKeyResponses"]), "approved", tail)
+  return [configItems.item("customApiKey", "Use custom API key", "", "boolean", configItems.boolValue(approved, kit.tokens))]
+}
+
+function responsesWith(responses: json.Value, tail: string, approve: bool): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const list of ["approved", "rejected"]) {
+    const had = settings.valueAt(responses != null && responses.kind == "map" ? responses.map : new Map(), [list])
+    let kept: json.Value[] = []
+    for (const one of had != null && had.kind == "list" ? had.list : []) {
+      if ((one == null || one.kind != "string") || one.string == tail) {
+        continue
+      }
+      kept.push(one)
+    }
+    if ((list == "approved") == approve) {
+      kept.push(tail)
+    }
+    out.set(list, kept)
+  }
+  return out
+}
+
+function changeModel(id: string, direction: int, mut s: Config.ConfigState): bool {
+  switch (id) {
+    case "localModelWindow":
+      const record = localOf(s.facts)
+      if (record == null) {
+        return true
+      }
+      const next = localWindow.nextLocalWindowSetting(configRowFacts.storedWindowSetting(s.config, record), direction)
+      const windows = settings.valueAt(s.config, ["localModelWindows"])
+      const legacy = windows != null && windows.kind == "map" && windows.map.has(localWindow.localSettingBeforeEndpoints(record))
+      useConfigWrites.writeSource(s, "global", ["localModelWindows", localWindow.localWindowSettingKey(record)], next != null ? localWindow.settingValue(next) : legacy ? "auto" : null)
+      useConfigWrites.recordSet(s, "localModelWindow", `set the local model window for ${record.id} to ${localWindow.localWindowSettingWords(next)}`)
+      return true
+    case "helperModel":
+      const helper = helperModel.settingOf(settings.valueAt(s.config, ["helperModel"]))
+      const size = helperModel.nextHelperModelSetting(helper.size, direction, s.facts.helperChoices)
+      useConfigWrites.writeGlobal(s, "helperModel", helperValue(size, helper.compaction))
+      useConfigWrites.recordSet(s, "helperModel", `set the helper model to ${s.facts.helperChoices.find(choice => choice.size == size)?.label ?? size}`)
+      return true
+    case "helperModelCompaction":
+      const was = helperModel.settingOf(settings.valueAt(s.config, ["helperModel"]))
+      useConfigWrites.writeGlobal(s, "helperModel", helperValue(was.size, !was.compaction))
+      useConfigWrites.recordToggle(s, "helperModelCompaction", `set the helper model for compaction to ${was.compaction ? "off" : "on"}`)
+      return true
+    case "customApiKey":
+      const tail = s.facts.apiKeyTail
+      if (tail == null) {
+        return true
+      }
+      const responses = settings.valueAt(s.config, ["customApiKeyResponses"])
+      const approved = keyListed(responses, "approved", tail)
+      useConfigWrites.writeGlobal(s, "customApiKeyResponses", responsesWith(responses, tail, !approved))
+      useConfigWrites.recordToggle(s, "customApiKey", `set custom API key to ${approved ? "off" : "on"}`)
+      return true
+  }
+  return false
+}

@@ -1,0 +1,23 @@
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+
+function openaiHost(bases: Map<string, string>): "first-party" | "loopback" | "gateway" {
+  for (const key of ["MERCURY_OPENAI_API_BASE", "MERCURY_OPENAI_CHATGPT_BASE"]) {
+    const base = (bases.get(key) ?? "").trim()
+    if (base == "") {
+      continue
+    }
+    const at = route.origin(base)
+    if (at == null) {
+      return "gateway"
+    }
+    if (at.host == "api.openai.com" || at.host == "chatgpt.com") {
+      continue
+    }
+    return LOOPBACK_HOSTS.includes(at.host) ? "loopback" : "gateway"
+  }
+  return "first-party"
+}
+
+function nativeOpenaiPromptHost(bases: Map<string, string>): bool {
+  return openaiHost(bases) != "gateway"
+}

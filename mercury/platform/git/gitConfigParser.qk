@@ -1,0 +1,164 @@
+function blank(c: string): bool {
+  return c == " " || c == "\t"
+}
+
+function matchesSectionHeader(line: string, section: string, subsection: string | null): bool {
+  let index = 1
+  let name = ""
+  while (index < line.length) {
+    const c = line[index]
+    if (c == "]" || c == "\"" || blank(c)) {
+      break
+    }
+    name += c
+    index += 1
+  }
+  if (name.toLowerCase() != section.toLowerCase()) {
+    return false
+  }
+  if (subsection == null) {
+    return line.charAt(index) == "]"
+  }
+  while (index < line.length && blank(line[index])) {
+    index += 1
+  }
+  if (line.charAt(index) != "\"") {
+    return false
+  }
+  index += 1
+  let parsed = ""
+  while (index < line.length) {
+    const c = line[index]
+    if (c == "\\") {
+      if (index + 1 >= line.length) {
+        return false
+      }
+      parsed += line[index + 1]
+      index += 2
+      continue
+    }
+    if (c == "\"") {
+      break
+    }
+    parsed += c
+    index += 1
+  }
+  if (line.charAt(index) != "\"" || line.charAt(index + 1) != "]") {
+    return false
+  }
+  return parsed == subsection
+}
+
+function parseValueText(text: string): string {
+  let value = ""
+  let inQuotes = false
+  let index = 0
+  while (index < text.length) {
+    const c = text[index]
+    if (!inQuotes && (c == "#" || c == ";")) {
+      break
+    }
+    if (c == "\"") {
+      inQuotes = !inQuotes
+      index += 1
+      continue
+    }
+    if (c == "\\" && index + 1 < text.length) {
+      const next = text[index + 1]
+      if (inQuotes) {
+        value += next == "n" ? "\n" : next == "t" ? "\t" : next == "b" ? "\b" : next
+        index += 2
+        continue
+      }
+      if (next == "\\") {
+        value += "\\"
+        index += 2
+        continue
+      }
+    }
+    value += c
+    index += 1
+  }
+  if (!inQuotes) {
+    let end = value.length
+    while (end > 0 && blank(value[end - 1])) {
+      end -= 1
+    }
+    value = value.slice(0, end)
+  }
+  return value
+}
+
+function keyChar(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45
+}
+
+function parseKeyValueLine(line: string, key: string): string | null {
+  let index = 0
+  while (index < line.length && keyChar(line.charCodeAt(index))) {
+    index += 1
+  }
+  if (index == 0 || line.slice(0, index).toLowerCase() != key.toLowerCase()) {
+    return null
+  }
+  while (index < line.length && blank(line[index])) {
+    index += 1
+  }
+  if (line.charAt(index) != "=") {
+    return null
+  }
+  index += 1
+  while (index < line.length && blank(line[index])) {
+    index += 1
+  }
+  return parseValueText(line.slice(index))
+}
+
+function parseGitConfigString(content: string, section: string, subsection: string | null, key: string): string | null {
+  const lines = content.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  let inSection = false
+  let found: string | null = null
+  let i = 0
+  while (i < lines.length) {
+    let trimmed = lines[i].trimStart()
+    if (trimmed == "" || trimmed.startsWith("#") || trimmed.startsWith(";")) {
+      i += 1
+      continue
+    }
+    if (trimmed.startsWith("[")) {
+      inSection = matchesSectionHeader(trimmed, section, subsection)
+      i += 1
+      continue
+    }
+    if (!inSection) {
+      i += 1
+      continue
+    }
+    while (trimmed.endsWith("\\") && i + 1 < lines.length) {
+      let backslashes = 0
+      let j = trimmed.length - 1
+      while (j >= 0 && trimmed[j] == "\\") {
+        backslashes += 1
+        j -= 1
+      }
+      if (backslashes % 2 == 0) {
+        break
+      }
+      i += 1
+      trimmed = trimmed.slice(0, trimmed.length - 1) + lines[i]
+    }
+    const parsed = parseKeyValueLine(trimmed, key)
+    if (parsed != null) {
+      found = parsed
+    }
+    i += 1
+  }
+  return found
+}
+
+function parseGitConfigValue(gitDir: string, section: string, subsection: string | null, key: string): string | null uses files {
+  const content = files.read(paths.join(gitRoot.style(), gitDir, "config")) catch {
+    return null
+  }
+  return parseGitConfigString(content, section, subsection, key)
+}

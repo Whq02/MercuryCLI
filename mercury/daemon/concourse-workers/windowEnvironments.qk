@@ -1,0 +1,129 @@
+type Held = { by: string, env: Map<string, string> }
+
+const ADDRESSES = ["ANTHROPIC_BASE_URL", "DASHSCOPE_BASE_URL", "HF_ENDPOINT", "OLLAMA_HOST", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+
+let held: Map<string, Held> = new Map()
+
+function ofThisWindow(): Map<string, string> uses files, shell {
+  return envStamps.scrubSessionEnvStamps(hostEnv.windowOwn()).env
+}
+
+function sent(env: Map<string, string>): json.Value {
+  let vars: Map<string, json.Value> = new Map()
+  for (const [name, value] of env) {
+    vars.set(name, jsonvalue.text(value))
+  }
+  return { kind: "map", map: vars }
+}
+
+function tell(mut ask: Map<string, json.Value>) uses files, shell {
+  ask.set("environment", sent(ofThisWindow()))
+  ask.set("environmentOf", jsonvalue.text(`operator:${shell.self()}`))
+  lastGoodSettings.tell(ask)
+}
+
+function heard(sessionId: string, ask: Map<string, json.Value>) uses files, shell {
+  lastGoodSettings.heard(sessionId, ask)
+  const env = parsed(ask.get("environment"))
+  if (sessionId == "" || env == null) {
+    return
+  }
+  keep(sessionId, protocol.text(ask, "environmentOf"), env)
+}
+
+function accountNames(): string[] {
+  let names = credentialEnvSpellings.keyNames().concat(ADDRESSES)
+  for (const signIn of signInList.SIGN_INS) {
+    names.push(...(signIn.plainEnv ?? []))
+  }
+  return names
+}
+
+function accountsOf(env: Map<string, string>): string {
+  const names = accountNames()
+  let found: string[] = []
+  for (const [name, value] of env) {
+    const upper = name.toUpperCase()
+    if (value != "" && (names.includes(upper) || upper.startsWith("MERCURY_") && ["_KEY", "_TOKEN", "_URL", "_REGION"].some(end => upper.endsWith(end)))) {
+      found.push(`${upper}=${value}`)
+    }
+  }
+  return found.sorted().join("\0")
+}
+
+function hasOtherAccounts(env: Map<string, string>): bool uses files, shell {
+  return accountsOf(env) != accountsOf(ofThisWindow())
+}
+
+function runnerEnvironment(sessionId: string | null): Map<string, string> | null uses files, shell {
+  const env = sessionId == null ? null : heldFor(sessionId)
+  return env != null && hasOtherAccounts(env) ? env : null
+}
+
+function parsed(value: json.Value): Map<string, string> | null uses files {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const windows = files.system() == "windows"
+  let env: Map<string, string> = new Map()
+  let names: string[] = []
+  for (const [name, each] of value.map) {
+    if (each == null || each.kind != "string") {
+      return null
+    }
+    const key = windows ? name.toUpperCase() : name
+    if (name == "" || name.includes("=") || name.includes("\0") || each.string.includes("\0") || names.includes(key)) {
+      continue
+    }
+    names.push(key)
+    env.set(name, each.string)
+  }
+  return env
+}
+
+door function kept(sessionId: string, by: string, env: Map<string, string>, live: string[]) {
+  let next: Map<string, Held> = new Map()
+  for (const [id, carried] of held) {
+    if (live.includes(id)) {
+      next.set(id, carried)
+    }
+  }
+  next.set(sessionId, { by, env })
+  held = next
+}
+
+function keep(sessionId: string, by: string, env: Map<string, string>) uses files, shell {
+  kept(sessionId, by, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
+}
+
+door function heldFor(sessionId: string): Map<string, string> | null {
+  return held.get(sessionId)?.env
+}
+
+door function toldFor(sessionId: string): Held | null {
+  return held.get(sessionId)
+}
+
+function zoneOf(sessionId: string): localtime.Zone uses files, shell {
+  return localtime.under(heldFor(sessionId)?.get("TZ"))
+}
+
+door function isOf(sessionId: string, by: string): bool {
+  return held.get(sessionId)?.by == by
+}
+
+function handOn(short: string, sessionId: string) {
+  const env = heldFor(sessionId)
+  if (env == null) {
+    return
+  }
+  runnerConnection.notify(short, sessionVerbs.runnerName("windowEnvironment"), { kind: "map", map: { session_id: jsonvalue.text(sessionId), environment: sent(env) } })
+}
+
+function handOnTo(short: string) uses files, shell {
+  const rec = concourseStore.readSessionWorkers().get(short)
+  if (rec == null || rec.endedAt != null) {
+    return
+  }
+  handOn(short, rec.sessionId)
+}

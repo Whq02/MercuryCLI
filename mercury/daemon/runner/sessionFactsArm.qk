@@ -1,0 +1,333 @@
+function valueOf(text: string): json.Value {
+  try {
+    return json.parse(text)
+  } catch {
+    return null
+  }
+}
+
+function observedAnthropic(mut out: Map<string, json.Value>, now: int) uses files, shell, secrets {
+  const verdict = anthropicLimits.anthropicLimitVerdict(now)
+  const observed = verdict.observedAtMs
+  const raw = anthropicLimits.getRawUtilization()
+  if (observed == null && raw.size == 0) return
+  const owner = anthropicLimits.anthropicUsageOwner()
+  if (observed != null) {
+    const limits = anthropicLimits.getCurrentLimits()
+    let fact: Map<string, json.Value> = { owner, status: limits.status, observedAtMs: observed }
+    if (verdict.resetsAtMs != null) fact.set("resetsAtMs", verdict.resetsAtMs)
+    if (limits.rateLimitType != null) fact.set("claim", limits.rateLimitType)
+    if (limits.utilization != null) fact.set("utilization", valueOf(json.stringify(limits.utilization)))
+    if (limits.isUsingOverage) fact.set("onExtraUsage", true)
+    if (limits.overageStatus != null) fact.set("overageStatus", limits.overageStatus)
+    out.set("anthropicWindow", entryCodec.value(fact))
+  }
+  let windows: Map<string, json.Value> = { owner }
+  let newest = 0
+  for (const [claim, key] of [["five_hour", "fiveHour"], ["seven_day", "sevenDay"], ["seven_day_fable", "sevenDayFable"], ["seven_day_opus", "sevenDayOpus"], ["seven_day_sonnet", "sevenDaySonnet"]]) {
+    const v = raw.get(claim)
+    if (v == null || v.observedAtMs == null) continue
+    newest = max(newest, v.observedAtMs)
+    windows.set(key, valueOf(json.stringify({ utilization: v.utilization, resetsAt: Math.round(v.resets_at), observedAtMs: v.observedAtMs, source: v.source })))
+  }
+  if (newest > 0) {
+    windows.set("windowsAtMs", newest)
+    out.set("anthropicObserved", entryCodec.value(windows))
+  }
+}
+
+type CommittedFill = {
+  record: string,
+  at: string,
+  model: string,
+  fill: messageContextFill.ContextFill,
+  hasResponse: bool,
+}
+
+let latestFill: CommittedFill | null = null
+
+function extent(record: string): string uses files {
+  const stat = files.stat(record) catch {
+    return ""
+  }
+  return `${stat.device}:${stat.inode}:${stat.size}`
+}
+
+function measure(record: string, at: string, model: string, history: dialog.Turn[], kept: bool): CommittedFill {
+  return { record, at, model, fill: contextTokenCount.contextFill(history, model, kept), hasResponse: history.some(turn => turn.role == "assistant") }
+}
+
+door function committed(record: string, history: dialog.Turn[], through: int) uses files {
+  const prior = latestFill
+  if (prior == null || prior.record != record || record == "") {
+    return
+  }
+  const turns = through == history.length ? history : history.slice(0, through)
+  latestFill = measure(record, extent(record), prior.model, turns, true)
+}
+
+door function atRecord(record: string, model: string): CommittedFill uses files, clock {
+  const at = record == "" ? "" : extent(record)
+  const prior = latestFill
+  if (prior != null && at != "" && prior.record == record && prior.at == at && prior.model == model) {
+    return prior
+  }
+  const held = record != "" && resumeSnapshot.holds(record)
+  const history: dialog.Turn[] = record == "" ? [] : transcriptReader.history(record)
+  const reading = measure(record, at, model, history, false)
+  if (!held) resumeSnapshot.released(record)
+  latestFill = reading
+  return reading
+}
+
+function usageFacts(record: string, model: string): json.Value uses files, shell, clock, secrets, screen, random {
+  const reading = atRecord(record, model)
+  const fill = contextWindowContextFill.displayedFill(model, reading.fill, reading.hasResponse)
+  let context: Map<string, json.Value> = new Map()
+  context.set("model", jsonvalue.text(model))
+  const filled = valueOf(json.stringify(fill))
+  if (filled != null && filled.kind == "map") {
+    for (const [key, value] of filled.map) {
+      context.set(key, value)
+    }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("totalCostUSD", valueOf(`${processState.getTotalCostUSD()}`))
+  out.set("totalAPIDurationMs", jsonvalue.number(processState.getTotalAPIDuration()))
+  out.set("totalDurationMs", jsonvalue.number(processState.getTotalDuration()))
+  out.set("totalLinesAdded", jsonvalue.number(processState.getTotalLinesAdded()))
+  out.set("totalLinesRemoved", jsonvalue.number(processState.getTotalLinesRemoved()))
+  out.set("totalInputTokens", jsonvalue.number(processState.getTotalInputTokens()))
+  out.set("totalOutputTokens", jsonvalue.number(processState.getTotalOutputTokens()))
+  out.set("totalCacheReadInputTokens", jsonvalue.number(processState.getTotalCacheReadInputTokens()))
+  out.set("totalCacheCreationInputTokens", jsonvalue.number(processState.getTotalCacheCreationInputTokens()))
+  out.set("hasUnknownModelCost", { kind: "bool", bool: processState.hasUnknownModelCost() })
+  out.set("unpricedTurns", jsonvalue.number(processState.getTotalUnpricedTurns()))
+  out.set("modelSpend", valueOf(json.stringify(modelSpendFacts.sessionModelSpendRows())))
+  out.set("context", { kind: "map", map: context })
+  const now = clock.now()
+  const warning = limitWarning.providerLimitWarning(model, now)
+  out.set("limitWarning", warning == null ? null : valueOf(json.stringify(warning)))
+  observedAnthropic(out, now)
+  const observed = openaiLimitState.openaiObservedUsage()
+  if (observed.windowsAtMs != null || observed.primary != null || observed.secondary != null || observed.credits != null) {
+    out.set("openaiObserved", valueOf(json.stringify(observed)))
+  }
+  const openaiWindow = openaiWindowFact.openaiWindowFact(now)
+  if (openaiWindow != null) {
+    out.set("openaiWindow", valueOf(json.stringify(openaiWindow)))
+  }
+  for (const family of ["gemini", "openrouter", "huggingface"]) {
+    const window = laneWindowFact.laneWindowFact(family, now) catch {
+      continue
+    }
+    if (window == null) {
+      continue
+    }
+    out.set(`${family}Window`, valueOf(json.stringify(window)))
+  }
+  out.set("jev", jevFacts(now))
+  return { kind: "map", map: out }
+}
+
+function jevFacts(now: int): json.Value uses files, shell, secrets {
+  const settings = jevSetting.readJevSettings()
+  const ledger = jevLedger.jevLedgerSnapshot(now, settings.road)
+  return valueOf(json.stringify(jevSessionFacts.jevFactsOf(ledger, jevStatus.resolveJevStatus(settings, jevKey.jevKeyRead(settings.road), ledger, now, null))))
+}
+
+function missionFacts(): json.Value uses files, shell, random, clock {
+  const listed = tasks.listSessionMission() catch {
+    return { kind: "list", list: [] }
+  }
+  let rows: json.Value[] = []
+  for (const task of listed) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("id", jsonvalue.text(task.id))
+    row.set("subject", jsonvalue.text(textSegments.sliceHeadAtGrapheme(task.subject, 120)))
+    const active = task.activeForm
+    if (active != null) {
+      row.set("activeForm", jsonvalue.text(textSegments.sliceHeadAtGrapheme(active, 120)))
+    }
+    row.set("status", jsonvalue.text(task.status))
+    if (task.blocks.length > 0) {
+      row.set("blocks", { kind: "list", list: task.blocks.map(id => jsonvalue.text(id)) })
+    }
+    if (task.blockedBy.length > 0) {
+      row.set("blockedBy", { kind: "list", list: task.blockedBy.map(id => jsonvalue.text(id)) })
+    }
+    rows.push({ kind: "map", map: row })
+  }
+  return { kind: "list", list: rows }
+}
+
+function truth(on: bool): json.Value {
+  return { kind: "bool", bool: on }
+}
+
+function heldAnthropicCredential(): bool uses secrets, files, shell {
+  try {
+    return signin.credential("anthropic") != ""
+  } catch (e: modelaccess.Unsigned) {
+    return false
+  }
+}
+
+function identityFacts(): json.Value uses files, shell, secrets {
+  const subscribed = oauthLifecycle.subscribed()
+  const account = globalConfig.getGlobalConfig().oauthAccount
+  const organization = wirecore.text(account, "organizationRole")
+  const workspace = wirecore.text(account, "workspaceRole")
+  const consoleBilling = flagRegistry.flagEnabled("MERCURY_COST_WARNINGS") && !subscribed && heldAnthropicCredential() && organization != "" && workspace != "" && (organization == "admin" || organization == "billing" || workspace == "workspace_admin" || workspace == "workspace_billing")
+  const plan = oauthLifecycle.subscriptionType()
+  const claudeAiBilling = subscribed && (plan == "max" || plan == "pro" || organization == "admin" || organization == "billing" || organization == "owner" || organization == "primary_owner")
+  const email = subscribed ? wirecore.text(account, "emailAddress").trim() : ""
+  return { kind: "map", map: { firstPartyApi: truth(!subscribed), consoleBilling: truth(consoleBilling), claudeAiBilling: truth(claudeAiBilling), accountEmail: email == "" ? null : jsonvalue.text(email) } }
+}
+
+function mcpRoster(): json.Value[] {
+  let rows: json.Value[] = []
+  let seen: string[] = []
+  for (const conn of mcpClient.connections()) {
+    if (seen.includes(conn.name)) {
+      continue
+    }
+    seen.push(conn.name)
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", jsonvalue.text(conn.name))
+    row.set("type", jsonvalue.text(conn.type))
+    if (conn.config.type == "claudeai-proxy") row.set("proxy", true)
+    const error = conn.error
+    if (conn.type == "failed" && error != null && error != "") {
+      row.set("error", jsonvalue.text(error))
+    }
+    row.set("toolCount", jsonvalue.number(mcpClient.toolsOf(conn.name).length))
+    rows.push({ kind: "map", map: row })
+  }
+  return rows
+}
+
+function pendingNotice(notice: systemNotice.Notice, sentAt: int): json.Value {
+  return entryCodec.value({ text: notice.text, sentAt })
+}
+
+function answerSessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets {
+  while (runnerPorts.state().settling) {
+    pace.beat(5, "the runner's settling ends on its own time")
+  }
+  mcpClient.awaitLaunch(true)
+  const live = runnerPorts.state()
+  let queue: json.Value[] = []
+  let pending: json.Value[] = []
+  for (const waiting of shellTaskState.held("")) {
+    pending.push(pendingNotice(waiting.notice, waiting.at))
+  }
+  for (const item of live.queue) {
+    if (item.kind == "notification") {
+      for (const notice of item.notices) pending.push(pendingNotice(notice, item.at))
+    }
+    if (item.kind != "input") continue
+    let row: Map<string, json.Value> = new Map()
+    if (item.id != "") {
+      row.set("uuid", jsonvalue.text(item.id))
+    }
+    row.set("value", jsonvalue.text(item.input.text))
+    row.set("mode", jsonvalue.text(item.input.mode))
+    if (item.priority != "") {
+      row.set("priority", jsonvalue.text(item.priority))
+    }
+    queue.push({ kind: "map", map: row })
+  }
+  for (const cmd of commandQueue.queuedOperatorLines()) {
+    let row: Map<string, json.Value> = new Map()
+    const uuid = cmd.uuid
+    if (uuid != null) {
+      row.set("uuid", jsonvalue.text(uuid))
+    }
+    const sentAt = cmd.sentAt
+    if (sentAt != null) row.set("sentAt", jsonvalue.number(sentAt))
+    row.set("value", jsonvalue.text(cmd.value.text))
+    row.set("mode", jsonvalue.text(cmd.value.mode))
+    row.set("priority", jsonvalue.text(cmd.priority ?? "next"))
+    queue.push({ kind: "map", map: row })
+  }
+  const override = processState.getEngineModelOverride()
+  let out: Map<string, json.Value> = new Map()
+  out.set("model", { kind: "map", map: { effective: jsonvalue.text(live.selector), setting: override == null ? null : jsonvalue.text(override) } })
+  factsCapabilities.noteStatedContextWindow(live.selector)
+  out.set("usage", usageFacts(live.record, live.selector))
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  const catalogue = openaiCatalogue.catalogueForSessionFacts(account)
+  if (catalogue != null && catalogue.models.length > 0 && catalogue.fetchedAtMs > 0) {
+    out.set("openaiCatalogue", valueOf(json.stringify({ sourceKind: catalogue.sourceKind, models: catalogue.models, fetchedAtMs: catalogue.fetchedAtMs })))
+  }
+  out.set("identity", identityFacts())
+  out.set("skills", { kind: "list", list: loadSkillsDir.skillsRosterOf(filesCwd.getOriginalCwd()) })
+  out.set("mcp", { kind: "list", list: mcpRoster() })
+  out.set("permissionMode", jsonvalue.text(live.mode))
+  if (processState.isSessionPersistenceDisabled()) {
+    out.set("recordsOff", { kind: "bool", bool: true })
+  }
+  const target = live.target
+  if (target != null) {
+    const sent = seatProjections.effortSentOf(modelEffort.resolveEffortTruth(target, live.effort))
+    out.set("effortSent", sent == null ? null : jsonvalue.text(sent))
+  }
+  out.set("box", valueOf(json.stringify(boxLock.boxReading())))
+  const cwd = processState.getOriginalCwd()
+  out.set("workspace", { kind: "map", map: { cwd: jsonvalue.text(filesCwd.getCwd("")), originalCwd: jsonvalue.text(cwd), projectRoot: jsonvalue.text(cwd) } })
+  for (const cmd of commandQueue.getCommandQueue()) {
+    const value = cmd.value
+    if (value.kind == "notice" && cmd.agentId == null && cmd.isMeta != true) {
+      pending.push(pendingNotice(value, cmd.sentAt ?? clock.now()))
+    }
+  }
+  if (pending.length > 0) out.set("pendingNotices", entryCodec.list(pending))
+  out.set("queue", { kind: "list", list: queue })
+  if (live.recoveredCommandIds.length > 0) out.set("recoveredCommandIds", entryCodec.list(live.recoveredCommandIds.map(id => jsonvalue.text(id))))
+  out.set("work", valueOf(json.stringify(workRoster.projectWorkRoster())))
+  out.set("samples", valueOf(json.stringify(sampleFacts.sampleRowsOf(processState.getSessionId()))))
+  const machines = workRoster.machinesFact()
+  if (machines != null) {
+    out.set("machines", valueOf(json.stringify(machines)))
+  }
+  const gate = pauseGate.state()
+  out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked) } })
+  out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))
+  out.set("mission", missionFacts())
+  out.set("advisor", valueOf(json.stringify(advisorSettings.advisorFacts())))
+  const card = mission.missionCardView(processState.getSessionId())
+  if (card != null) {
+    out.set("missionCard", valueOf(json.stringify(card)))
+  }
+  const kit = sessionKitPin.sessionKitOf()
+  if (kit != null) {
+    out.set("kit", valueOf(json.stringify(kit)))
+  }
+  const edits = sessionScheduleBridge.takePendingScheduleEdits()
+  if (edits.length > 0) {
+    out.set("pendingScheduleEdits", valueOf(json.stringify(edits)))
+  }
+  out.set("streamIdleTimeoutMs", jsonvalue.number(streamIdleBudget.streamIdleTimeoutMsForRoute(routeLaw.declaredRouteOf(live.selector), null)))
+  const checkpoints = fileHistory.fileHistoryState()
+  let fileCheckpoints: Map<string, json.Value> = new Map()
+  fileCheckpoints.set("capture", { kind: "bool", bool: fileHistory.fileHistoryEnabled() })
+  fileCheckpoints.set("source", jsonvalue.text(fileHistory.fileCheckpointSource()))
+  fileCheckpoints.set("restorable", { kind: "list", list: checkpoints.snapshots.map(snapshot => jsonvalue.text(snapshot.messageId)) })
+  fileCheckpoints.set("files", { kind: "list", list: checkpoints.trackedFiles.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0).map(path => jsonvalue.text(path)) })
+  const undo = checkpoints.rewindUndo
+  if (undo != null) {
+    fileCheckpoints.set("undo", jsonvalue.text(undo.messageId))
+  }
+  out.set("fileCheckpoints", { kind: "map", map: fileCheckpoints })
+  const store = storeHealth.transcriptStoreHealth()
+  if (store.failing) {
+    out.set("transcriptStoreFailing", jsonvalue.text(store.sentence ?? ""))
+  }
+  const tree = artifactIdentity.runningBuildTree()
+  if (tree != null) {
+    out.set("buildTree", jsonvalue.text(tree))
+  }
+  sessionScheduleBridge.markScheduleSeatObserved()
+  return seatWire.sessionFactsToWire({ kind: "map", map: out })
+}

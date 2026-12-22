@@ -1,0 +1,117 @@
+let settling = -1
+
+function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const state = AccountView.opened(AccountView.gathered(chatting.target.model, now))
+  if (!chat.modal({ kind: "accounts", accounts: state })) {
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  settle(state, now)
+  return "done"
+}
+
+function settle(s: AccountView.State, now: int) uses files, shell, network, clock, random, screen, secrets {
+  let families: string[] = []
+  for (const group of s.facts.groups) {
+    if (group.slots.some(slot => slot.active && slot.signedIn)) {
+      families.push(group.family)
+    }
+  }
+  begin(AccountView.scopeDirs(s.facts), families, s.facts.model, now)
+}
+
+door function begin(dirs: string[], families: string[], model: string, now: int) uses files, shell, network, clock, random, screen, secrets {
+  settling = jobs.kept(spawn settled(dirs, families, model, now))
+}
+
+function settled(dirs: string[], families: string[], model: string, now: int): Map<string, accountIdentity.ScopeIdentityState> uses files, shell, network, clock, random, screen, secrets {
+  for (const family of families) {
+    providerUsage.refreshFamilyUsage(family, model, "open")
+  }
+  let found: Map<string, accountIdentity.ScopeIdentityState> = new Map()
+  for (const dir of dirs) {
+    found.set(dir, accountIdentity.resolveLiveScopeIdentity(dir, now))
+  }
+  return found
+}
+
+door function endedToken(): int {
+  if (settling < 0 || !jobs.ended(settling)) {
+    return -1
+  }
+  const token = settling
+  settling = -1
+  return token
+}
+
+door function taken(): Map<string, accountIdentity.ScopeIdentityState> | null uses files, shell, network, clock, random, screen, secrets {
+  const token = endedToken()
+  if (token < 0) {
+    return null
+  }
+  const job: Job<Map<string, accountIdentity.ScopeIdentityState>> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  return await job
+}
+
+function tick(now: int) uses files, shell, network, clock, random, screen, secrets {
+  const found = taken()
+  if (found == null) {
+    return
+  }
+  const open = chat.openModal()
+  if (open == null || open.kind != "accounts") {
+    return
+  }
+  chat.modal({ kind: "accounts", accounts: AccountView.settled(open.accounts, found, AccountView.gathered(open.accounts.facts.model, now)) })
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const open = chat.openModal()
+  if (open == null || open.kind != "accounts") {
+    return "done"
+  }
+  const now = clock.now()
+  const s = open.accounts
+  if (order == "rescan") {
+    accountIdentity.forgetScopeIdentity(null)
+    const next = AccountView.rescanned(s, AccountView.gathered(s.facts.model, now), new Map(), "rescanned accounts (identities re-verify live)")
+    chat.modal({ kind: "accounts", accounts: next })
+    settle(next, now)
+    return "done"
+  }
+  if (order.startsWith("remove:")) {
+    const id = order.slice(7)
+    let slot: accountSlots.AccountSlot | null = null
+    for (const group of s.facts.groups) {
+      for (const candidate of group.slots) {
+        if (candidate.id == id) {
+          slot = candidate
+        }
+      }
+    }
+    if (slot == null) {
+      return "done"
+    }
+    const outcome = accountSlotsRemoval.executeSlotRemoval(slot)
+    if (!outcome.mutated) {
+      chat.modal({ kind: "accounts", accounts: { ...s, list: useInteractiveList.noted(s.list, outcome.note, false) } })
+      return "done"
+    }
+    let identities = s.identities
+    identities.delete(id)
+    const next = AccountView.rescanned(s, AccountView.gathered(s.facts.model, now), identities, outcome.note)
+    chat.modal({ kind: "accounts", accounts: next })
+    settle(next, now)
+  }
+  return "done"
+}
+
+function reroute(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  const cut = order.indexOf("\n")
+  chat.note(order.slice(cut + 1))
+  return processSlashCommand.processSlashCommand(`/logins ${order.slice("reroute ".length, cut)}`, chatting)
+}

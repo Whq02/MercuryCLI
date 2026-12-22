@@ -1,0 +1,230 @@
+const DOOR_FAILURES = ["faults.NotFound", "faults.Denied", "faults.Locked", "faults.Exists", "faults.Missing", "faults.Unreachable", "faults.TimedOut", "faults.Closed", "faults.Untrusted", "faults.Taken", "faults.Status", "shell.NotStarted", "json.BadJson", "json.Mismatch", "rt_secrets.Exposed", "rt_secrets.Denied"]
+
+function origin(mut p: schema.Piece) {
+  if (p.name.startsWith("rt_")) { return }
+  for (let i = p.ops.length - 1; i >= 0; i -= 1) {
+    const op = p.ops[i]
+    if ((op & 127) == opcode.LINE) {
+      ilist.heap(p)
+      ilist.data(p, ilist.text(p, op) + ":" + String(ilist.value(p, op)))
+      ilist.call(p, "rt_fault.origin", 2)
+      ilist.drop(p)
+      return
+    }
+  }
+}
+
+function tickets(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): int {
+  if (t.nodes[id].tag != tag.LIST_LIT || t.nodes[id].text != "await") { return -1 }
+  const first = p.slots
+  p.slots += t.nodes[id].kids.length
+  let slot = first
+  for (const item of t.nodes[id].kids) {
+    if (t.nodes[item].tag == tag.UNARY && t.nodes[item].text == "await" && t.nodes[item].target != builtin.SURE) {
+      const operand = t.nodes[item].kids[0]
+      emitexpr.value(t, b, p, operand)
+      holds.keep(t, p, operand)
+      holds.store(p, slot)
+      ilist.load(p, slot)
+      ilist.call(p, "rt_job.observed", 1)
+      ilist.drop(p)
+    }
+    slot += 1
+  }
+  return first
+}
+
+function ready(t: schema.Tree, mut p: schema.Piece, item: int, first: int, i: int): bool {
+  if (first < 0 || t.nodes[item].tag != tag.UNARY || t.nodes[item].text != "await" || t.nodes[item].target == builtin.SURE) { return false }
+  ilist.load(p, first + i)
+  awaited(t, p, item)
+  return true
+}
+
+function awaited(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (p.blind > 0) {
+    p.ops.push(opcode.AWAIT)
+  } else {
+    p.ops.push(opcode.AWAIT | p.texts.length << 8)
+    p.texts.push(`|${p.caught.join("|")}|`)
+  }
+  ilist.check(p, p.handler)
+  holds.lent(p, t.nodes[id].ty)
+}
+
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const operand = t.nodes[id].kids[0]
+  if (t.nodes[id].target == builtin.SURE) {
+    emitexpr.value(t, b, p, operand)
+    holds.keep(t, p, operand)
+    return
+  }
+  if (t.nodes[id].text == "await") {
+    emitexpr.value(t, b, p, operand)
+    awaited(t, p, id)
+    return
+  }
+  const actuals = ast.tail(t, operand, 1)
+  const target = t.nodes[operand].target
+  const params = t.nodes[t.nodes[t.nodes[operand].ref].kids[0]].kids
+  const kids = t.nodes[id].kids
+  const key = kids.length > 1 ? ilist.temp(p) : -1
+  if (key >= 0) {
+    ilist.heap(p)
+    ilist.number(p, mix(0, target))
+    ilist.call(p, "rt_codec.start", 2)
+    ilist.save(p, key)
+  }
+  for (let i = 0; i < actuals.length; i += 1) {
+    emitexpr.value(t, b, p, actuals[i])
+    holds.keep(t, p, actuals[i])
+    if (key >= 0) {
+      ilist.dup(p)
+      ilist.heap(p)
+      ilist.swap(p)
+      ilist.load(p, key)
+      ilist.swap(p)
+      ilist.number(p, typekey.heap(t.nodes[params[i]].ty) ? 1 : 0)
+      ilist.call(p, "rt_codec.put", 4)
+      ilist.drop(p)
+    }
+  }
+  if (key >= 0) {
+    emitexpr.value(t, b, p, kids[1])
+    ilist.heap(p)
+    ilist.load(p, key)
+    ilist.call(p, "rt_codec.bytes", 2)
+  }
+  ilist.op(p, key >= 0 ? opcode.NAMED : opcode.SPAWN, actuals.length, target)
+}
+
+function faults(t: schema.Tree, mut p: schema.Piece) {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.TYPE_DECL && t.nodes[root].text == "Fault" && bindings.moduleOf(t, root) == "rt_job") {
+      ilist.heap(p)
+      ilist.shape(p, ast.typeDeclArms(t, root)[0])
+      ilist.call(p, "rt_job.faults", 2)
+      ilist.drop(p)
+    }
+  }
+}
+
+function words(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
+  for (const key of DOOR_FAILURES) {
+    const decl = b.symbols.get(key)
+    if (decl == null) {
+      continue
+    }
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      if (t.nodes[arm].ty == 0) {
+        continue
+      }
+      let text = `${key}|${t.nodes[decl].text}`
+      for (const field of t.nodes[arm].kids) {
+        const ty = t.nodes[field].ty
+        const form = t.forms[ty]
+        text = `${text}|${t.nodes[field].text}=${form == typekey.INT || form == typekey.BOOL || typekey.moment(form) ? "i" : typekey.primitive(ty) && !typekey.real(form) ? "t" : "x"}`
+      }
+      ilist.heap(p)
+      ilist.shape(p, arm)
+      ilist.data(p, text)
+      ilist.call(p, "rt_job.words", 3)
+      ilist.drop(p)
+    }
+  }
+}
+
+function mix(state: int, text: string): int {
+  let bits = (state ^ text.length) * 0x100000001b3
+  for (let i = 0; i < text.length; i += 1) {
+    bits = (bits ^ text.charCodeAt(i)) * 0x100000001b3
+  }
+  return bits
+}
+
+function fingerprint(t: schema.Tree): int {
+  let bits = 0xcbf29ce484222325
+  for (const source of t.files) {
+    if (source.supplied) {
+      bits = mix(mix(bits, source.name), source.text)
+    }
+  }
+  return bits
+}
+
+function finish(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
+  const ok = ilist.label(p)
+  const quiet = ilist.label(p)
+  const result = ilist.temp(p)
+  const lost = ilist.temp(p)
+  ilist.heap(p)
+  ilist.call(p, "rt_job.outcome", 1)
+  ilist.save(p, result)
+  ilist.heap(p)
+  ilist.call(p, "rt_job.lost", 1)
+  ilist.save(p, lost)
+  ilist.heap(p)
+  ilist.call(p, "rt_job.finish", 1)
+  ilist.load(p, result)
+  ilist.zero(p, quiet)
+  ilist.drop(p)
+  interrupted(t, p, result)
+  ilist.load(p, result)
+  ilist.raise(p)
+  ilist.here(p, quiet)
+  ilist.load(p, lost)
+  ilist.zero(p, ok)
+  ilist.drop(p)
+  interrupted(t, p, lost)
+  for (const decl of failing(t, b)) {
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      const next = ilist.label(p)
+      ilist.load(p, lost)
+      ilist.read(p)
+      ilist.shape(p, arm)
+      ilist.binary(p, "==")
+      ilist.zero(p, next)
+      lower.record(t, p, arm, decl, lost, true, false)
+      ilist.here(p, next)
+    }
+  }
+  ilist.number(p, 1)
+  ilist.finish(p)
+  ilist.here(p, ok)
+  ilist.finish(p)
+}
+
+function interrupted(t: schema.Tree, mut p: schema.Piece, slot: int) {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.TYPE_DECL && t.nodes[root].text == "Interrupted" && bindings.moduleOf(t, root) == "rt_job") {
+      const other = ilist.label(p)
+      ilist.load(p, slot)
+      ilist.read(p)
+      ilist.shape(p, ast.typeDeclArms(t, root)[0])
+      ilist.binary(p, "==")
+      ilist.zero(p, other)
+      ilist.load(p, slot)
+      ilist.call(p, "rt_job.report", 1)
+      ilist.finish(p)
+      ilist.here(p, other)
+    }
+  }
+}
+
+function failing(t: schema.Tree, b: schema.Table): int[] {
+  let known: Map<int, bool> = new Map()
+  let decls: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "spawn") {
+      for (const key of jobtypes.failures(t.types[t.nodes[id].ty])) {
+        const decl = b.symbols.get(key)
+        if (decl == null || bindings.moduleOf(t, decl) == "rt_job" || known.has(decl)) {
+          continue
+        }
+        known.set(decl, true)
+        decls.push(decl)
+      }
+    }
+  }
+  return decls
+}

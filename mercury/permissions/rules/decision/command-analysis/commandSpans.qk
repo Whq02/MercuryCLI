@@ -1,0 +1,288 @@
+const NAMES_WHAT_THE_SHELL_RUNS = regex.compile("\\bBASH_COMMAND\\b|\\bPS4\\b|\\bBASH_XTRACEFD\\b", "")
+const RUNS_BESIDE_THE_FRAME = regex.compile("\\b(?:trap|enable)\\b", "")
+const MAY_TURN_VERBOSE_ON = regex.compile("\\b(?:set|shopt)\\b[^;&|\\n]*(?:\\s-[A-Za-z]*v|\\bverbose\\b|\\\$)", "")
+const A_PLAIN_COMMAND_WORD = regex.compile("^[\\w./+~@:-]+\$", "")
+const HOLDS_AN_EXPANSION = regex.compile("[\$`]", "")
+const RUNS_ITS_WORDS = regex.compile("^(?:eval|set|shopt|builtin|command|time|source|\\.|mapfile|readarray)\$", "")
+const RUNS_TEXT_THE_TREE_DOES_NOT_HOLD = regex.compile("^(?:(?:builtin|command|time)\\s+)*\\\\?(?:eval|source|\\.)(?:\\s|\$)", "")
+const NOT_WORDS = ["variable_assignment", "file_redirect", "herestring_redirect"]
+const QUOTED_WORDS = ["raw_string", "string"]
+
+type SpanName = { text: string, rest: string, ansiC: bool, node: bashParser.TsNode }
+
+type CommandSpan = { declaration: bool, start: int, end: int, text: string, node: bashParser.TsNode, name: SpanName | null }
+
+type ClosingStatement = { at: int, after: string, stage: string }
+
+type Quoted = { start: int, end: int }
+
+function spanOf(node: bashParser.TsNode): CommandSpan {
+  const name = exactWords.childOfKind(node, "command_name")
+  if (name == null) {
+    return { declaration: node.type == "declaration_command", start: node.startIndex, end: node.endIndex, text: node.text, node, name: null }
+  }
+  return { declaration: node.type == "declaration_command", start: node.startIndex, end: node.endIndex, text: node.text, node, name: { text: name.text, rest: node.text.slice(name.endIndex - node.startIndex), ansiC: name.children.length > 0 && name.children[0].type == "ansi_c_string", node: name } }
+}
+
+function exact(span: CommandSpan): reading.ParseForSecurityResult uses random {
+  return exactParse.parseForSecurityFromAst(span.text, { kind: "tree", root: span.node })
+}
+
+function nameWord(span: CommandSpan): string | null uses random {
+  const name = span.name
+  if (name == null) {
+    return null
+  }
+  const named = exactParse.parseForSecurityFromAst(name.text, { kind: "tree", root: { ...span.node, children: [name.node] } })
+  if (named.kind != "simple" || named.commands.length == 0 || named.commands[0].argv.length == 0) {
+    return null
+  }
+  return named.commands[0].argv[0]
+}
+
+function visitSpans(node: bashParser.TsNode, mut spans: CommandSpan[]) {
+  if (node.type == "command" || node.type == "declaration_command") {
+    spans.push(spanOf(node))
+  }
+  for (const child of node.children) {
+    visitSpans(child, spans)
+  }
+}
+
+function commandSpans(root: bashParser.TsNode | null, lastFirst: bool): CommandSpan[] {
+  let spans: CommandSpan[] = []
+  if (root == null) {
+    return spans
+  }
+  if (!lastFirst) {
+    visitSpans(root, spans)
+    return spans
+  }
+  let stack: bashParser.TsNode[] = [root]
+  while (stack.length > 0) {
+    const node = stack[stack.length - 1]
+    stack = stack.slice(0, stack.length - 1)
+    if (node.type == "command" || node.type == "declaration_command") {
+      spans.push(spanOf(node))
+    }
+    stack = stack.concat(node.children)
+  }
+  return spans
+}
+
+function preparedCommandSpans(command: string): CommandSpan[] | null {
+  const root = parser.preparedCommandRoot(command)
+  if (root == null || root.type == "ERROR") {
+    return null
+  }
+  return commandSpans(root, false)
+}
+
+function lastStageOf(node: bashParser.TsNode): bashParser.TsNode | null {
+  if (node.type == "command" || (node.type == "test_command" && node.children.length > 0 && node.children[0].type == "[")) {
+    return node
+  }
+  if (node.type == "pipeline") {
+    return node.children.length == 0 ? null : lastStageOf(node.children[node.children.length - 1])
+  }
+  if (node.type != "redirected_statement") {
+    return null
+  }
+  let piped: bashParser.TsNode[] = []
+  for (const child of node.children) {
+    if (child.type == "heredoc_redirect") {
+      piped = piped.concat(child.children.filter(inner => inner.type == "pipeline"))
+    }
+  }
+  if (piped.length > 0) {
+    return lastStageOf(piped[piped.length - 1])
+  }
+  return node.children.length == 0 ? null : lastStageOf(node.children[0])
+}
+
+function goesOnAfter(node: bashParser.TsNode): bashParser.TsNode[] {
+  if (node.type == "list") {
+    return node.children.slice(1)
+  }
+  if (node.type != "redirected_statement") {
+    return []
+  }
+  for (let i = node.children.length - 1; i >= 0; i -= 1) {
+    const heredoc = node.children[i]
+    if (heredoc.type != "heredoc_redirect") {
+      continue
+    }
+    for (let k = 0; k < heredoc.children.length; k += 1) {
+      if (heredoc.children[k].type == "&&" || heredoc.children[k].type == "||") {
+        return heredoc.children.slice(k, k + 2)
+      }
+    }
+    return []
+  }
+  return []
+}
+
+function placeIn(command: string, node: bashParser.TsNode): int {
+  if (command.endsWith(node.text)) {
+    return command.length - node.text.length
+  }
+  return node.text.startsWith(command) ? 0 : -1
+}
+
+function closingStatement(command: string, root: bashParser.TsNode | null): ClosingStatement | null {
+  if (root == null || root.type != "program") {
+    return null
+  }
+  const at = placeIn(command, root)
+  if (at < 0) {
+    return null
+  }
+  let current: bashParser.TsNode[] = []
+  for (let i = root.children.length - 1; i >= 0; i -= 1) {
+    if (current.length == 0 && root.children[i].type != ";" && root.children[i].type != "comment") {
+      current = [root.children[i]]
+    }
+  }
+  let after = ";"
+  let onward: bashParser.TsNode[] = current.length == 0 ? [] : goesOnAfter(current[0])
+  while (onward.length > 0) {
+    const operator = onward[0].type
+    if (operator != "&&" && operator != "||") {
+      return null
+    }
+    after = operator
+    current = onward.slice(1, 2)
+    onward = current.length == 0 ? current : goesOnAfter(current[0])
+  }
+  if (current.length == 0) {
+    return null
+  }
+  const stage = lastStageOf(current[0])
+  if (stage == null) {
+    return null
+  }
+  return { at: current[0].startIndex + at - root.startIndex, after, stage: stage.text }
+}
+
+function collectRuns(node: bashParser.TsNode, mut commands: bashParser.TsNode[], mut said: bashParser.TsNode[], mut own: string[]) {
+  if (node.type == "command") {
+    commands.push(node)
+    return
+  }
+  if (node.type == "comment") {
+    said.push(node)
+    return
+  }
+  if (node.type == "function_definition") {
+    const word = exactWords.childOfKind(node, "word")
+    own.push(word == null ? "" : word.text)
+  }
+  for (const child of node.children) {
+    collectRuns(child, commands, said, own)
+  }
+}
+
+function blanked(mut kept: string[], from: int, to: int) {
+  for (let i = from; i < to && i < kept.length; i += 1) {
+    if (i >= 0) {
+      kept[i] = " "
+    }
+  }
+}
+
+function whatTheShellMayRun(root: bashParser.TsNode): string | null {
+  let commands: bashParser.TsNode[] = []
+  let said: bashParser.TsNode[] = []
+  let own: string[] = []
+  collectRuns(root, commands, said, own)
+  if (own.includes("builtin")) {
+    return null
+  }
+  let kept = root.text.split("")
+  for (const node of said) {
+    blanked(kept, node.startIndex - root.startIndex, node.endIndex - root.startIndex)
+  }
+  for (const node of commands) {
+    const name = exactWords.childOfKind(node, "command_name")
+    if (name == null) {
+      continue
+    }
+    const runsItsWords = regex.test(RUNS_ITS_WORDS, name.text)
+    if (!regex.test(A_PLAIN_COMMAND_WORD, name.text) || name.text == "alias" || (runsItsWords && regex.test(HOLDS_AN_EXPANSION, node.text))) {
+      return root.text
+    }
+    if (!runsItsWords && !own.includes(name.text)) {
+      blanked(kept, name.endIndex - root.startIndex, node.endIndex - root.startIndex)
+    }
+  }
+  return kept.join("")
+}
+
+function readsTheStatusItIsHanded(node: bashParser.TsNode): bool {
+  if (node.type == "special_variable_name") {
+    return node.text == "?"
+  }
+  if (node.type == "expansion") {
+    return node.children.length > 1 && node.children[1].type == "!"
+  }
+  const name = node.type == "command" ? exactWords.childOfKind(node, "command_name") : null
+  return name != null && regex.test(RUNS_TEXT_THE_TREE_DOES_NOT_HOLD, node.text.slice(name.startIndex - node.startIndex))
+}
+
+function readsTheLastStatus(node: bashParser.TsNode, from: int, beyond: bool): bool {
+  if (!beyond && node.startIndex >= from && readsTheStatusItIsHanded(node)) {
+    return true
+  }
+  if (node.type != "function_definition") {
+    return node.children.some(child => readsTheLastStatus(child, from, beyond))
+  }
+  let body: bashParser.TsNode[] = node.children.filter(child => child.children.length > 0)
+  let first: bashParser.TsNode[] = body.length == 0 ? [] : [body[0]]
+  if (body.length > 0 && (body[0].type == "compound_statement" || body[0].type == "subshell")) {
+    first = body[0].children.filter(child => child.children.length > 0).slice(0, 1)
+  }
+  return (first.length > 0 && readsTheLastStatus(first[0], 0, false)) || node.children.some(child => readsTheLastStatus(child, 0, true))
+}
+
+function watchesItsShell(command: string, closing: ClosingStatement, root: bashParser.TsNode | null): bool {
+  if (root == null) {
+    return true
+  }
+  const at = placeIn(command, root)
+  if (at < 0 || regex.test(NAMES_WHAT_THE_SHELL_RUNS, command)) {
+    return true
+  }
+  const run = whatTheShellMayRun(root)
+  return run == null || regex.test(RUNS_BESIDE_THE_FRAME, run) || regex.test(MAY_TURN_VERBOSE_ON, run) || readsTheLastStatus(root, closing.at - at + root.startIndex, false)
+}
+
+function quotedIn(node: bashParser.TsNode, shift: int, wanted: (argv: string[]) => int[], mut found: Quoted[]) uses random {
+  if (node.type == "command") {
+    const words = node.children.filter(child => !NOT_WORDS.includes(child.type))
+    const read = exactParse.parseForSecurityFromAst(node.text, { kind: "tree", root: node })
+    if (read.kind == "simple" && read.commands.length == 1 && read.commands[0].argv.length == words.length) {
+      for (const index of wanted(read.commands[0].argv)) {
+        if (index >= 0 && index < words.length && QUOTED_WORDS.includes(words[index].type)) {
+          found.push({ start: words[index].startIndex + 1 + shift, end: words[index].endIndex - 1 + shift })
+        }
+      }
+    }
+  }
+  for (const child of node.children) {
+    quotedIn(child, shift, wanted, found)
+  }
+}
+
+function quotedArguments(command: string, wanted: (argv: string[]) => int[]): Quoted[] uses random {
+  const root = parser.preparedCommandRoot(command)
+  if (root == null) {
+    return []
+  }
+  const at = placeIn(command, root)
+  if (at < 0) {
+    return []
+  }
+  let found: Quoted[] = []
+  quotedIn(root, at - root.startIndex, wanted, found)
+  return found
+}

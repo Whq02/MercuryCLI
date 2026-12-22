@@ -1,0 +1,31 @@
+const LOADER_PATH = "LD_LIBRARY_PATH"
+const CARRIED = "MERCURY_NODE_LIBRARIES"
+
+function withoutEntry(value: string | null, entry: string): string | null {
+  let parts = (value ?? "").split(":")
+  let at = parts.length - 1
+  while (at >= 0 && parts[at] != entry) {
+    at -= 1
+  }
+  if (at == -1) {
+    return value
+  }
+  parts = [...parts.slice(0, at), ...parts.slice(at + 1)]
+  return parts.length == 0 ? null : parts.join(":")
+}
+
+function withoutNodeLibraries(env: Map<string, string>): Map<string, string> {
+  const carried = env.get(CARRIED)
+  if (carried == null) {
+    return env
+  }
+  let child = env
+  child.delete(CARRIED)
+  const kept = withoutEntry(child.get(LOADER_PATH), carried)
+  if (kept == null) {
+    child.delete(LOADER_PATH)
+  } else {
+    child.set(LOADER_PATH, kept)
+  }
+  return child
+}

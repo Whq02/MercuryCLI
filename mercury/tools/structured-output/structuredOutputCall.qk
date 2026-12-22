@@ -1,0 +1,106 @@
+const LOOSE = "{\"type\":\"object\"}"
+
+const DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES = 5
+
+let required: json.Value | null = null
+let supplied: json.Value | null = null
+let attempts = 0
+
+door function beginTurn(schema: json.Value | null) {
+  required = schema
+  supplied = null
+  attempts = 0
+}
+
+door function unmetAfter(parts: dialog.Part[]): int uses shell {
+  if (required == null || supplied != null) return 0
+  const calls = parts.filter(part => part.kind == "call")
+  attempts += calls.length == 0 ? 1 : calls.filter(part => dialog.nameOf(part) == StructuredOutputTool.TOOL.name).length
+  const limit = parseInt(flagRegistry.flagEnv("MERCURY_STRUCTURED_OUTPUT_RETRIES") ?? `${DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES}`)
+  return attempts > 0 && attempts >= limit ? attempts : 0
+}
+
+door function turnSchema(): json.Value | null {
+  return required
+}
+
+door function turnResult(): json.Value | null {
+  return supplied
+}
+
+door function recordResult(value: json.Value) {
+  if (required == null) {
+    return
+  }
+  supplied = value
+}
+
+function enabled(): bool {
+  return turnSchema() != null
+}
+
+function inForm(model: string): bool {
+  return toolRules.answersInForm(toolRules.routeOfModel(model))
+}
+
+door function formReminder(model: string): contextCapsule.Raw[] {
+  const schema = required
+  if (schema == null || !inForm(model)) {
+    return []
+  }
+  const content = `${structuredOutputWords.ANSWER_FORM.text}\n\n${json.stringify(schema)}`
+  return [{ type: "critical_system_reminder", text: attachmentText.reminder(content), fields: { kind: "map", map: { content: { kind: "string", string: content } } } }]
+}
+
+door function asked(request: dialog.Request): dialog.Request {
+  const schema = required
+  if (schema == null || attempts == 0 || !inForm(request.model)) {
+    return request
+  }
+  return { ...request, outputFormat: `{"type":"json_schema","schema":${json.stringify(schema)}}` }
+}
+
+type Checked = { value: json.Value, issues: string }
+
+function checked(schema: json.Value, given: json.Value): Checked {
+  const compiled = jsonSchemaEngine.compileJsonSchema(schema)
+  const value = schemaConform.conformToSchema(schema, given)
+  const issues = jsonSchemaEngine.check(compiled, value)
+  if (issues.length == 0) {
+    return { value, issues: "" }
+  }
+  const trimmed = schemaConform.conformToSchema(schema, nullOptionals.withoutNullOptionals(given, schema))
+  if (jsonSchemaEngine.check(compiled, trimmed).length == 0) {
+    return { value: trimmed, issues: "" }
+  }
+  return { value, issues: prompts.structuredSchemaMismatch(jsonSchemaEngine.formatSchemaIssues(issues)) }
+}
+
+door function answered(said: string): string {
+  const schema = required
+  if (schema == null) {
+    return ""
+  }
+  const given = json.parse(said) catch {
+    return supplied == null ? prompts.structuredSchemaMismatch("the answer is not JSON") : ""
+  }
+  const settled = checked(schema, given)
+  if (settled.issues == "") {
+    supplied = settled.value
+  }
+  return supplied == null ? settled.issues : ""
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part {
+  const contract = crew.contractOf(use.seat)
+  const required = use.seat == "" ? turnSchema() : null
+  const schema = json.parse(required != null ? json.stringify(required) : contract.schema) catch {
+    return dialog.result(use.id, prompts.STRUCTURED_OUTPUT_PROVIDED, false)
+  }
+  const settled = checked(schema, given)
+  if (settled.issues != "") {
+    return dialog.result(use.id, prompts.toolUseError(settled.issues), true)
+  }
+  if (required != null) recordResult(settled.value)
+  return { kind: "result", id: use.id, text: prompts.STRUCTURED_OUTPUT_PROVIDED, failed: false, toolUseResult: settled.value }
+}

@@ -1,0 +1,731 @@
+const RULE_DENIED = "denied by a rule"
+
+function displayPath(abs: string): string uses files, shell {
+  return filesPath.toRelativePath(abs, filesCwd.getOriginalCwd())
+}
+
+function planContext(use: tool.Use, cwd: string): changeSetPlan.PlanContext {
+  const seat = use.seat
+  return {
+    ownerKey: seat,
+    cwd,
+    hunkRead: (requested, canonical) => {
+      const read = fileStateCache.get(seat, requested)
+      return read != null ? read : fileStateCache.get(seat, canonical)
+    },
+    exactEdit: (target, edit) => {
+      const words = readKnowledge.noMatchWords(seat, target.canonicalPath, target.requestedPath, target.expectedAnchor ?? "", target.content, edit.old_string, edit.new_string)
+      const outcome = exactMatch.matchExactEdit(target.canonicalPath, target.content, { old_string: edit.old_string, new_string: edit.new_string, replace_all: edit.replace_all == true }, words, fileStateCache.get(seat, target.canonicalPath))
+      return { ok: outcome.ok, actual: outcome.actual, replacement: outcome.replacement, message: outcome.message, modelMessage: outcome.modelMessage }
+    },
+    readEvidence: target => {
+      const matched = target.matched
+      let touched: readThrough.LineRange[] | null = null
+      if (matched == null) {
+        touched = exactMatch.linesOfHunks(target.hunks)
+      } else {
+        let lines: readThrough.LineRange[] = []
+        for (const edit of matched) {
+          lines = lines.concat(readKnowledge.linesOfMatches(target.content, edit.actual, edit.replaceAll) ?? [])
+        }
+        touched = lines.length == 0 ? null : lines
+      }
+      let refused = resultText.data("")
+      for (const path of [target.canonicalPath, filesPath.expandPath(target.requestedPath, cwd)]) {
+        const verdict = readKnowledge.readKnowledgeRefusal(seat, path, target.requestedPath, target.content, target.expectedAnchor ?? "", touched, matched == null ? "read" : "current")
+        if (verdict.today == "") {
+          return { ok: true, message: "" }
+        }
+        if (refused.today == "") {
+          refused = verdict
+        }
+      }
+      return { ok: false, message: refused.today, modelMessage: refused.text }
+    },
+    scopeCheck: (canonicalPath, rules) => writeDenial(canonicalPath, rules, seat),
+    lastRead: (canonicalPath, requestedPath) => {
+      let entry = fileStateCache.get(seat, canonicalPath)
+      if (entry == null) {
+        entry = fileStateCache.get(seat, requestedPath)
+      }
+      if (entry == null || entry.isPartialView || (entry.offset != null && (entry.offset != 0 || entry.limit != null))) {
+        return null
+      }
+      return entry.content
+    },
+    seenLinesCheck: (canonicalPath, requestedPath, spans) => {
+      const requested = filesPath.expandPath(requestedPath, cwd)
+      let generation = seenLines.fileGeneration(canonicalPath)
+      if (generation == null) {
+        generation = seenLines.fileGeneration(requested)
+      }
+      if (generation == null) {
+        return { ok: true, message: "" }
+      }
+      let touched: seenLines.SeenRange[] = []
+      for (const span of spans) {
+        touched.push({ start: span.start, end: span.end })
+      }
+      let clipped = seenLines.clippedLinesRefusal(seat, canonicalPath, displayPath(canonicalPath), generation, touched)
+      if (clipped == null) {
+        clipped = seenLines.clippedLinesRefusal(seat, requested, displayPath(canonicalPath), generation, touched)
+      }
+      if (clipped != null) {
+        return { ok: false, message: clipped }
+      }
+      return { ok: true, message: "" }
+    }
+  }
+}
+
+function replacementLineCount(span: editHunks.HunkSpan): int {
+  if (span.replace == "") {
+    return 0
+  }
+  return (span.replace.endsWith("\n") ? span.replace.slice(0, span.replace.length - 1) : span.replace).split("\n").length
+}
+
+type OpResult = { op: ChangeSetTool.Op, result: resultText.Words, failed: bool, outcome?: dialog.ToolEffectOutcome, changedPaths?: string[] }
+
+type Road = { answer: OpResult | null, plan: changeSetContracts.ChangeSetPlan | null, bytes: Map<string, changeSetContracts.ChangeSetTargetBytes>, stalePaths?: string[] }
+
+function stillFree(path: string, cwd: string): bool uses files, shell {
+  return changeSetPlan.freeDestination(path, cwd) == path
+}
+
+function readOrNull(path: string): string | null uses files {
+  try {
+    return files.read(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function rederiveBytes(plan: changeSetContracts.ChangeSetPlan, cwd: string): Road uses files, shell {
+  let bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> = new Map()
+  let stalePaths: string[] = []
+  for (const t of plan.targets) {
+    if (t.fileOp == "create") {
+      if (!stillFree(t.canonicalPath, cwd)) {
+        stalePaths.push(t.canonicalPath)
+      } else {
+        bytes.set(t.canonicalPath, { canonicalPath: t.canonicalPath, originalBytes: "", plannedBytes: t.plannedContent })
+      }
+      continue
+    }
+    let raw: string | null = null
+    if (changeSetPlan.stillPlannedFile(t.canonicalPath)) {
+      raw = readOrNull(t.canonicalPath)
+    }
+    if (raw == null || hash.sha256Hex(raw) != t.originalDigest) {
+      stalePaths.push(t.canonicalPath)
+      continue
+    }
+    const moved = t.newPath
+    if (t.fileOp == "move" && moved != null && !stillFree(moved, cwd)) {
+      stalePaths.push(moved)
+      continue
+    }
+    bytes.set(t.canonicalPath, { canonicalPath: t.canonicalPath, originalBytes: raw, plannedBytes: t.diskContent ?? t.plannedContent })
+  }
+  if (stalePaths.length > 0) {
+    return { answer: { op: "apply", result: staleRefusalText(plan, stalePaths), failed: true }, plan: null, bytes: new Map(), stalePaths }
+  }
+  return { answer: null, plan, bytes }
+}
+
+function staleRefusalText(plan: changeSetContracts.ChangeSetPlan, stalePaths: string[]): resultText.Pair uses files, shell {
+  let lines: resultText.Words[] = [resultText.format(changeResultWords.STALE, [["id", `${plan.id}`], ["count", `${stalePaths.length}`]])]
+  for (const p of stalePaths) {
+    let created = false
+    let unanchored = false
+    for (const t of plan.targets) {
+      if (t.canonicalPath == p) {
+        created = created || t.fileOp == "create"
+        unanchored = unanchored || t.expectedAnchor == null
+      }
+    }
+    if (created) {
+      lines.push(resultText.format(changeResultWords.TAKEN, [["path", `${p}`]]))
+    } else if (unanchored) {
+      lines.push(resultText.format(changeResultWords.READ, [["path", `${displayPath(p)}`]]))
+    } else {
+      lines.push(resultText.format(changeResultWords.REFRESH, [["path", `${displayPath(p)}`], ["file", `${p}`]]))
+    }
+  }
+  lines.push(changeResultWords.AGAIN)
+  return resultText.compose(lines, "\n")
+}
+
+function targetLabel(t: changeSetContracts.ChangeSetTargetPlan): string uses files, shell {
+  if (t.fileOp == "create") {
+    return `${t.canonicalPath} (create, ${t.plannedByteLength} bytes)`
+  }
+  const moved = t.newPath
+  if (t.fileOp == "move" && moved != null) {
+    return `${displayPath(t.canonicalPath)} → ${displayPath(moved)} (move)`
+  }
+  if (t.fileOp == "delete") {
+    return `${displayPath(t.canonicalPath)} (delete)`
+  }
+  return displayPath(t.canonicalPath)
+}
+
+function recoveryNotes(plan: changeSetContracts.ChangeSetPlan): string[] {
+  let notes: string[] = []
+  for (const t of plan.targets) {
+    const note = t.staleRecovery
+    if (note == null) {
+      continue
+    }
+    notes.push(`note: ${note}`)
+  }
+  return notes
+}
+
+function displayPaths(list: string[]): string uses files, shell {
+  let shown: string[] = []
+  for (const p of list) {
+    shown.push(displayPath(p))
+  }
+  return shown.join(", ")
+}
+
+function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, clock, shell, screen, random, network {
+  const planned = changeSetPlan.planChangeSet(input.changes ?? [], planContext(use, cwd), clock.now())
+  const plan = planned.plan
+  const refusal = planned.refusal
+  if (plan == null || refusal != null) {
+    return { op: "preview", result: refusal == null ? "" : changeSetPlan.refusalWords(refusal), failed: true }
+  }
+  changeSetStore.rememberChangeSetPlan(use.seat, plan)
+  let lines: resultText.Words[] = [resultText.format(changeResultWords.PREVIEW, [["id", `${plan.id}`], ["digest", `${plan.digest.slice(0, 12)}`], ["count", `${plan.changedPaths.length}`], ["hunks", `${plan.totalHunks}`]])]
+  for (const t of plan.targets) {
+    if (t.changed) {
+      lines.push(`  ${targetLabel(t)}`)
+    }
+  }
+  if (plan.noChangePaths.length > 0) {
+    lines.push(resultText.format(changeResultWords.DONE, [["paths", `${displayPaths(plan.noChangePaths)}`]]))
+  }
+  for (const note of recoveryNotes(plan)) lines.push(note)
+  lines.push(resultText.format(changeResultWords.APPLY, [["id", `${plan.id}`], ["minutes", `${changeSetContracts.CHANGESET_PLAN_TTL_MS / 60000}`]]))
+  return { op: "preview", result: resultText.compose(lines, "\n"), failed: false }
+}
+
+function storedPlanRoad(input: ChangeSetTool.Input, owner: string, cwd: string): Road uses files, shell, clock {
+  const id = input.plan_id ?? ""
+  const stored = changeSetStore.getChangeSetPlan(owner, id)
+  if (stored == null) {
+    const message = changeSetStore.changeSetPlanEvicted(owner, id) ? resultText.format(changeResultWords.EXPIRED, [["id", `${id}`], ["max", `${changeSetContracts.CHANGESET_PLAN_RING}`]]) : resultText.format(changeResultWords.NO_PLAN, [["id", `${id}`]])
+    return { answer: { op: "apply", result: message, failed: true }, plan: null, bytes: new Map() }
+  }
+  if (stored.ownerKey != owner) {
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.OWNER, [["id", `${id}`]]), failed: true }, plan: null, bytes: new Map() }
+  }
+  if (stored.state == "discarded") {
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.DISCARDED, [["id", `${id}`]]), failed: true }, plan: null, bytes: new Map() }
+  }
+  if (changeSetStore.changeSetPlanExpired(stored, clock.now())) {
+    changeSetStore.setChangeSetPlanState(owner, id, "expired", null, null, null)
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.LIFETIME, [["id", `${id}`], ["minutes", `${changeSetContracts.CHANGESET_PLAN_TTL_MS / 60000}`]]), failed: true }, plan: null, bytes: new Map() }
+  }
+  if (stored.state == "applied") {
+    let drifted: string[] = []
+    for (const t of stored.targets) {
+      if (!t.changed) {
+        continue
+      }
+      const sourceGone = t.fileOp == "move" || t.fileOp == "delete"
+      const landed = readOrNull(t.newPath ?? t.canonicalPath)
+      const ok = (!sourceGone || changeSetPlan.kindOf(t.canonicalPath) == "") && (t.fileOp == "delete" || (landed != null && hash.sha256Hex(landed) == t.plannedDigest))
+      if (!ok) {
+        drifted.push(t.canonicalPath)
+      }
+    }
+    if (drifted.length > 0) {
+      return { answer: { op: "apply", result: resultText.format(changeResultWords.DRIFTED, [["id", `${id}`], ["count", `${drifted.length}`], ["paths", `${displayPaths(drifted)}`]]), failed: true }, plan: null, bytes: new Map() }
+    }
+    return { answer: { op: "apply", result: resultText.format(changeResultWords.REPLAY, [["id", `${id}`], ["paths", `${displayPaths(stored.changedPaths)}`]]), failed: false }, plan: null, bytes: new Map() }
+  }
+  if (stored.state == "stale" || stored.state == "failed" || stored.state == "cancelled" || stored.state == "indeterminate") {
+    const note = stored.note
+    const message = resultText.format(changeResultWords.REJECTED, [["id", id], ["state", stored.state], ["note", note != null && note != "" ? ` — ${note}` : ""]])
+    return { answer: { op: "apply", result: message, failed: true }, plan: null, bytes: new Map() }
+  }
+  const derived = rederiveBytes(stored, cwd)
+  if (derived.answer != null) {
+    changeSetStore.setChangeSetPlanState(owner, id, "stale", `drifted since preview: ${displayPaths(derived.stalePaths ?? [])}`, null, null)
+    return derived
+  }
+  return derived
+}
+
+function uncommittedAnswer(owner: string, plan: changeSetContracts.ChangeSetPlan, outcome: changeSetCommit.CommitOutcome): OpResult uses files, shell {
+  switch (outcome.kind) {
+    case "stale": {
+      changeSetStore.setChangeSetPlanState(owner, plan.id, "stale", `drifted at commit: ${displayPaths(outcome.stalePaths)}`, null, null)
+      return { op: "apply", result: staleRefusalText(plan, outcome.stalePaths), failed: true }
+    }
+    case "cancelled": {
+      changeSetStore.setChangeSetPlanState(owner, plan.id, "cancelled", "cancelled before commit", null, null)
+      return { op: "apply", result: changeResultWords.CANCEL, failed: true }
+    }
+    case "in-flight":
+      return { op: "apply", result: resultText.format(changeResultWords.BUSY, [["operation", `${outcome.operationId}`]]), failed: true }
+    case "failed-restored": {
+      changeSetStore.setChangeSetPlanState(owner, plan.id, "failed", outcome.reason, null, null)
+      return { op: "apply", result: resultText.format(changeResultWords.FAILED, [["reason", `${outcome.reason}`]]), failed: true }
+    }
+    case "indeterminate": {
+      changeSetStore.setChangeSetPlanState(owner, plan.id, "indeterminate", outcome.reason, null, null)
+      const first = resultText.format(changeResultWords.INDETERMINATE, [["reason", outcome.reason], ["paths", displayPaths(outcome.divergedPaths)]])
+      const landed = outcome.landedPaths.length > 0 ? resultText.format(changeResultWords.LANDED, [["paths", displayPaths(outcome.landedPaths)]]) : resultText.data("")
+      return { op: "apply", result: resultText.compose([first, landed, changeResultWords.RECOVERY]), failed: false, outcome: "indeterminate", changedPaths: outcome.landedPaths }
+    }
+    case "replayed":
+      return { op: "apply", result: resultText.format(changeResultWords.ALREADY, [["id", `${plan.id}`], ["paths", `${displayPaths(outcome.changedPaths)}`]]), failed: false }
+    case "committed":
+      return { op: "apply", result: "", failed: false }
+  }
+}
+
+function filesOf(t: changeSetContracts.ChangeSetTargetPlan, changes: changeSetContracts.ChangeSetMemberInput[], cwd: string): writtenFiles.File[] uses files, shell {
+  const member = changes.find(change => change.file_path == t.requestedPath)
+  const input = member == null ? null : wirecore.parse(json.stringify(member))
+  const file: writtenFiles.File = { path: filesPath.expandPath(t.requestedPath, cwd), input, lands: t.canonicalPath }
+  const moved = t.newPath
+  if (moved == null) {
+    return [file]
+  }
+  const asked = member?.new_path
+  return [file, { path: asked == null ? moved : filesPath.expandPath(asked, cwd), input, lands: moved }]
+}
+
+function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell {
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    return []
+  }
+  if (input.op != "apply") {
+    return []
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const plan = changeSetStore.getChangeSetPlan(seat, input.plan_id ?? "")
+  if (plan != null) {
+    return plan.targets.filter(t => t.changed).flatMap(t => filesOf(t, [], cwd))
+  }
+  let out: writtenFiles.File[] = []
+  for (const change of input.changes ?? []) {
+    const own = wirecore.parse(json.stringify(change))
+    for (const path of [change.file_path, change.new_path ?? change.file_path]) {
+      const full = filesPath.expandPath(path, cwd)
+      if (!out.some(file => file.path == full)) {
+        out.push({ path: full, input: own, lands: full })
+      }
+    }
+  }
+  return out
+}
+
+function commitTargetsOf(changedTargets: changeSetContracts.ChangeSetTargetPlan[], bytes: Map<string, changeSetContracts.ChangeSetTargetBytes>): changeSetCommit.CommitTarget[] {
+  let out: changeSetCommit.CommitTarget[] = []
+  for (const t of changedTargets) {
+    const b = bytes.get(t.canonicalPath)
+    if (b == null) {
+      continue
+    }
+    const moved = t.newPath
+    if (t.fileOp == "delete") {
+      out.push({ canonicalPath: t.canonicalPath, originalDigest: t.originalDigest, plannedDigest: t.plannedDigest, originalBytes: b.originalBytes, plannedBytes: "", kind: "delete" })
+    } else if (t.fileOp == "move" && moved != null) {
+      out.push({ canonicalPath: t.canonicalPath, originalDigest: t.originalDigest, plannedDigest: hash.sha256Hex(""), originalBytes: b.originalBytes, plannedBytes: "", kind: "delete" })
+      out.push({ canonicalPath: moved, originalDigest: hash.sha256Hex(""), plannedDigest: t.plannedDigest, originalBytes: "", plannedBytes: b.plannedBytes, kind: "create" })
+    } else {
+      out.push({ canonicalPath: t.canonicalPath, originalDigest: t.originalDigest, plannedDigest: t.plannedDigest, originalBytes: b.originalBytes, plannedBytes: b.plannedBytes, kind: t.fileOp == "create" ? "create" : "write" })
+    }
+  }
+  return out
+}
+
+function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
+  const owner = use.seat
+  let plan: changeSetContracts.ChangeSetPlan | null = null
+  let bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> = new Map()
+  const changes = input.changes
+  if (changes != null) {
+    const planned = changeSetPlan.planChangeSet(changes, planContext(use, cwd), clock.now())
+    const refusal = planned.refusal
+    if (planned.plan == null || refusal != null) {
+      return { op: "apply", result: refusal == null ? "" : changeSetPlan.refusalWords(refusal), failed: true }
+    }
+    plan = planned.plan
+    bytes = planned.bytes
+    if (plan != null) {
+      changeSetStore.rememberChangeSetPlan(owner, plan)
+    }
+  } else {
+    const road = storedPlanRoad(input, owner, cwd)
+    const answer = road.answer
+    if (answer != null) {
+      return answer
+    }
+    plan = road.plan
+    bytes = road.bytes
+  }
+  if (plan == null) {
+    return { op: "apply", result: "", failed: true }
+  }
+  let changedTargets: changeSetContracts.ChangeSetTargetPlan[] = []
+  for (const t of plan.targets) {
+    if (t.changed) {
+      changedTargets.push(t)
+    }
+  }
+  if (changedTargets.length == 0) {
+    changeSetStore.setChangeSetPlanState(owner, plan.id, "no-change", null, null, null)
+    return { op: "apply", result: resultText.format(changeResultWords.SATISFIED, [["id", `${plan.id}`], ["paths", `${displayPaths(plan.noChangePaths)}`]]), failed: false }
+  }
+  let denied: string[] = []
+  for (const path of plan.changedPaths) {
+    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path, seat: use.seat }, null, permissionDoor.toolPermissionContext(), null)
+    if (decision.behavior == "deny") {
+      denied.push(`  ${displayPath(path)} — ${filesystem.isLeaseDenial(decision) ? decision.message : RULE_DENIED}`)
+    }
+  }
+  if (denied.length > 0) {
+    return { op: "apply", result: resultText.format(changeResultWords.DENIED, [["count", `${denied.length}`], ["paths", `${denied.join("\n")}`]]), failed: true }
+  }
+  const cleared = toolHooks.clearance(use, changedTargets.flatMap(t => filesOf(t, input.changes ?? [], cwd)))
+  fileHistory.fileHistoryTrackEdits(plan.changedPaths, use.id)
+  let startedFrom: Map<string, string | null> = new Map()
+  for (const t of changedTargets) {
+    startedFrom.set(t.canonicalPath, t.fileOp == "create" ? null : seenLines.fileGeneration(t.canonicalPath))
+  }
+  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: owner, source: "changeset", planDigest: plan.digest, targets: commitTargetsOf(changedTargets, bytes), cleared })
+  if (outcome.kind != "committed") {
+    return uncommittedAnswer(owner, plan, outcome)
+  }
+  let listed: string[] = []
+  let parseErrors: string[] = []
+  let syncFailures: string[] = []
+  let writes: afterWrite.Write[] = []
+  let closes: string[] = []
+  for (const t of changedTargets) {
+    const moved = t.newPath
+    if (t.fileOp == "delete" || t.fileOp == "move") {
+      closes.push(t.canonicalPath)
+    }
+    if (t.fileOp != "delete") {
+      const original = bytes.get(t.canonicalPath)
+      const before = t.fileOp == "move" || t.fileOp == "create" || original == null ? null : t.encoding == "utf16le" ? readFileInRange.decodeUtf16le(original.originalBytes) : original.originalBytes
+      writes.push({ absolutePath: t.fileOp == "move" && moved != null ? moved : t.canonicalPath, newText: t.plannedContent, before })
+    }
+  }
+  const servers = lspActor.landed(writes, closes, owner)
+  let written = 0
+  for (const t of changedTargets) {
+    const moved = t.newPath
+    const landedPath = t.fileOp == "move" && moved != null ? moved : t.canonicalPath
+    if (t.fileOp == "delete") {
+      fileStateCache.delete(owner, t.canonicalPath)
+      seenLines.dropSeenLines(owner, t.canonicalPath)
+      listed.push(`  ${targetLabel(t)}`)
+      continue
+    }
+    if (t.fileOp == "move") {
+      fileStateCache.delete(owner, t.canonicalPath)
+    }
+    let modified = clock.now()
+    try {
+      modified = files.stat(landedPath).modified / 1000000
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    const landed = t.landedAnchor
+    fileStateCache.set(owner, landedPath, fileStateCache.held(t.plannedContent, modified, null, null, !(landed != null && landed.startsWith("fa:")) && t.plannedContent != "", false))
+    if (!target.isRemotePath(landedPath)) {
+      nestedInstructions.trigger(owner, landedPath)
+    }
+    const sync = written < servers.syncs.length ? servers.syncs[written] : null
+    if (sync != null && !sync.ok) {
+      syncFailures.push(`${displayPath(landedPath)}: ${sync.reason}`)
+    }
+    const problem = parseCheck.checkIntroducedParseError(landedPath, writes[written].before, t.plannedContent, written < servers.covered.length && servers.covered[written])
+    written += 1
+    if (problem != null) {
+      parseErrors.push(`${displayPath(landedPath)}: ${problem}`)
+    }
+    snapshotRing.rememberAnchoredSnapshot(owner, snapshotAnchor.mintFileAnchor(t.plannedContent), t.plannedContent, landedPath, clock.now())
+    listed.push(`  ${targetLabel(t)}${landed != null ? ` (anchor: ${landed})` : ""}`)
+    const generation = seenLines.fileGeneration(landedPath)
+    if (generation == null) {
+      continue
+    }
+    if (t.fileOp == "create") {
+      seenLines.recordWholeFileSeen(owner, landedPath, generation, t.plannedContent)
+      continue
+    }
+    seenLines.shiftSeenLinesAfterApply(owner, t.canonicalPath, startedFrom.get(t.canonicalPath) ?? null, generation, t.hunkSpans, replacementLineCount)
+    if (t.fileOp == "move") {
+      seenLines.moveSeenLines(owner, t.canonicalPath, landedPath, generation)
+    }
+  }
+  changeSetStore.setChangeSetPlanState(owner, plan.id, "applied", null, clock.now(), outcome.operationId)
+  const notes = recoveryNotes(plan)
+  const noteBlock = notes.length > 0 ? `\n${notes.join("\n")}` : ""
+  const noChangeNote = plan.noChangePaths.length > 0 ? `\nalready satisfied (not written): ${displayPaths(plan.noChangePaths)}` : ""
+  const parseNote = parseErrors.length > 0 ? `\n${parseErrors.join("\n")}` : ""
+  if (syncFailures.length > 0) {
+    let rows: string[] = []
+    for (const f of syncFailures) {
+      rows.push(`  ${f}`)
+    }
+    return { op: "apply", result: resultText.format(changeResultWords.SYNC, [["id", `${plan.id}`], ["count", `${changedTargets.length}`], ["rows", `${rows.join("\n")}`], ["noChange", `${noChangeNote}`], ["parse", `${parseNote}`]]), failed: false, outcome: "indeterminate", changedPaths: outcome.changedPaths }
+  }
+  return { op: "apply", result: resultText.format(changeResultWords.COMMITTED, [["id", `${plan.id}`], ["count", `${changedTargets.length}`], ["hunks", `${plan.totalHunks}`], ["paths", `${listed.join("\n")}`], ["notes", `${noteBlock}`], ["noChange", `${noChangeNote}`], ["parse", `${parseNote}`]]), failed: false, outcome: "succeeded", changedPaths: outcome.changedPaths }
+}
+
+function runStatus(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock {
+  const owner = use.seat
+  const id = input.plan_id ?? ""
+  const plan = changeSetStore.getChangeSetPlan(owner, id)
+  if (plan == null) {
+    return { op: "status", result: changeSetStore.changeSetPlanEvicted(owner, id) ? resultText.format(changeResultWords.OLD, [["id", `${id}`], ["max", `${changeSetContracts.CHANGESET_PLAN_RING}`]]) : resultText.format(changeResultWords.MISSING, [["id", `${id}`]]), failed: false }
+  }
+  const expired = plan.state == "prepared" && changeSetStore.changeSetPlanExpired(plan, clock.now())
+  if (expired) {
+    changeSetStore.setChangeSetPlanState(owner, id, "expired", null, null, null)
+  }
+  let lines: resultText.Words[] = [resultText.format(changeResultWords.STATUS, [["id", plan.id], ["state", expired ? "expired" : plan.state], ["count", `${plan.changedPaths.length}`], ["unchanged", `${plan.noChangePaths.length}`], ["hunks", `${plan.totalHunks}`]])]
+  for (const t of plan.targets) {
+    let fresh = false
+    if (t.fileOp == "create") {
+      fresh = stillFree(t.canonicalPath, cwd)
+    } else {
+      const raw = readOrNull(t.canonicalPath)
+      const moved = t.newPath
+      fresh = raw != null && hash.sha256Hex(raw) == t.originalDigest && (moved == null || stillFree(moved, cwd))
+    }
+    lines.push(resultText.compose([`  ${displayPath(t.canonicalPath)}: `, fresh ? changeResultWords.FRESH : changeResultWords.STALE_PATH, t.changed ? resultText.data("") : changeResultWords.UNCHANGED]))
+  }
+  const note = plan.note
+  if (note != null && note != "") {
+    lines.push(`note: ${note}`)
+  }
+  const operation = plan.operationId
+  if (operation != null && operation != "") {
+    lines.push(`operation: ${operation}`)
+  }
+  return { op: "status", result: resultText.compose(lines, "\n"), failed: false }
+}
+
+function runDiscard(input: ChangeSetTool.Input, use: tool.Use): OpResult {
+  const owner = use.seat
+  const id = input.plan_id ?? ""
+  const plan = changeSetStore.getChangeSetPlan(owner, id)
+  if (plan == null) {
+    return { op: "discard", result: resultText.format(changeResultWords.ABSENT, [["id", `${id}`]]), failed: false }
+  }
+  if (plan.state == "applied") {
+    return { op: "discard", result: resultText.format(changeResultWords.TOO_LATE, [["id", `${id}`]]), failed: true }
+  }
+  if (plan.state == "discarded") {
+    return { op: "discard", result: resultText.format(changeResultWords.GONE, [["id", `${id}`]]), failed: false }
+  }
+  changeSetStore.setChangeSetPlanState(owner, id, "discarded", "discarded by the caller", null, null)
+  return { op: "discard", result: resultText.format(changeResultWords.DISCARD, [["id", `${id}`]]), failed: false }
+}
+
+function validateInput(input: ChangeSetTool.Input, cwd: string): resultText.Pair uses files, shell {
+  let touched: string[] = []
+  for (const change of input.changes ?? []) {
+    touched.push(change.file_path)
+    const moved = change.new_path
+    if (change.op != "move" || moved == null || moved == "") {
+      continue
+    }
+    touched.push(moved)
+  }
+  for (const path of touched) {
+    const pathRefusal = filesPath.controlCharacterPathRefusal(path)
+    if (pathRefusal != null) {
+      return resultText.data(pathRefusal)
+    }
+    if (target.isRemotePath(path) || sqliteTargetPreview.isStructuredWriteTarget(path)) {
+      return resultText.format(changeResultWords.LOCAL, [["path", `${path}`]])
+    }
+    const memory = memoryFileDetection.memoryWriteRefusal(filesPath.expandPath(path, cwd))
+    if (memory == null) {
+      continue
+    }
+    return resultText.data(memory)
+  }
+  const changes = input.changes
+  const hasChanges = changes != null && changes.length > 0
+  const plan = input.plan_id
+  if (input.op == "preview") {
+    if (!hasChanges) {
+      return changeResultWords.PREVIEW_ONE
+    }
+    if (plan != null) {
+      return changeResultWords.PREVIEW_INPUT
+    }
+  }
+  if (input.op == "apply") {
+    const hasPlan = plan != null && plan.trim().length > 0
+    let present: string[] = []
+    if (hasChanges) {
+      present.push("changes")
+    }
+    if (hasPlan) {
+      present.push("plan_id")
+    }
+    if (present.length != 1) {
+      return resultText.append(changeResultWords.ONE, present.length == 0 ? changeResultWords.NONE : resultText.format(changeResultWords.SEVERAL, [["values", present.join(" and ")]]))
+    }
+  }
+  if (input.op == "status" || input.op == "discard") {
+    if (plan == null || plan == "") {
+      return resultText.format(changeResultWords.ID_REQUIRED, [["op", `${input.op}`]])
+    }
+    if (hasChanges) {
+      return resultText.format(changeResultWords.ID_ONLY, [["op", `${input.op}`]])
+    }
+  }
+  return resultText.data("")
+}
+
+function checkInput(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    return tool.validation(grepResultWords.FIELDS)
+  }
+  return tool.validation(validateInput(input, filesCwd.getCwd(use.seat)))
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: grepResultWords.FIELDS.today, modelWhy: grepResultWords.FIELDS.text }
+  }
+  const cwd = filesCwd.getCwd(use.seat)
+  const invalid = validateInput(input, cwd)
+  if (invalid.today != "") {
+    fail tools.Refused { why: invalid.today, modelWhy: invalid.text }
+  }
+  const startedAt = clock.now()
+  let done: OpResult = { op: input.op, result: "", failed: false }
+  switch (input.op) {
+    case "preview":
+      done = runPreview(input, use, cwd)
+    case "apply":
+      done = runApply(input, use, cwd)
+    case "status":
+      done = runStatus(input, use, cwd)
+    case "discard":
+      done = runDiscard(input, use)
+  }
+  const outcome: dialog.ToolEffectOutcome = done.outcome ?? (done.failed ? "failed" : "no-change")
+  const words = resultText.pair(done.result)
+  return { kind: "result", id: use.id, text: words.today, modelText: resultText.changed(words.today, words.text), failed: outcome == "failed", effect: { outcome, operation: input.op == "apply" ? "file.changeSet" : `changeset.${input.op}`, changedPaths: done.changedPaths ?? [], evidence: words.today.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
+}
+
+function writeDenial(path: string, rules: permissions.ToolPermissionContext, seat: string): string | null uses files, shell, clock, random, screen {
+  const memory = memoryFileDetection.memoryWriteRefusal(path)
+  if (memory != null) {
+    return memory
+  }
+  const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path, seat }, null, rules, null)
+  if (decision.behavior != "deny") {
+    return null
+  }
+  return filesystem.isLeaseDenial(decision) ? decision.message : RULE_DENIED
+}
+
+function createLabel(path: string, bytes: int): string {
+  return `${path} (create, ${bytes} bytes)`
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const cwd = filesCwd.getCwd(seat)
+  let creations: string[] = []
+  let remotePaths: string[] = []
+  let named: string[] = []
+  const changes = input.changes
+  for (const c of changes ?? []) {
+    if (c.op == "create") {
+      creations.push(createLabel(filesPath.expandPath(c.file_path, cwd), (c.content ?? "").length))
+    }
+    remotePaths.push(c.file_path)
+    named.push(filesPath.expandPath(c.file_path, cwd))
+    const moved = c.new_path
+    if (c.op != "move" || moved == null) {
+      continue
+    }
+    remotePaths.push(moved)
+    named.push(filesPath.expandPath(moved, cwd))
+  }
+  const planId = input.plan_id ?? ""
+  const plan = planId == "" ? null : changeSetStore.getChangeSetPlan(seat, planId)
+  if (plan != null) {
+    remotePaths = remotePaths.concat(plan.changedPaths)
+    for (const t of plan.targets) {
+      if (t.fileOp == "create") {
+        creations.push(targetLabel(t))
+      }
+    }
+  }
+  for (const path of remotePaths) {
+    const remote = filesystem.checkUncPathPermission(path, context, "edit")
+    if (remote == null || remote.behavior == "allow") {
+      continue
+    }
+    return remote
+  }
+  if (input.op != "apply") {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let writes: string[] = []
+  if (changes != null) {
+    writes = named
+  } else if (plan != null) {
+    writes = plan.changedPaths
+  }
+  let paths: string[] = []
+  for (const path of writes) {
+    if (!paths.includes(path)) {
+      paths.push(path)
+    }
+  }
+  if (paths.length == 0) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let every = paths
+  for (const path of remotePaths) {
+    if (!every.includes(path)) {
+      every.push(path)
+    }
+  }
+  let needsAsk = false
+  let safetyAsk: permissions.PermissionResult | null = null
+  for (const p of every) {
+    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path: p, seat }, null, context, null)
+    if (decision.behavior == "deny") {
+      const reason = decision.decisionReason
+      return { ...decision, message: reason != null && reason.type == "rule" ? ruleReason.refusalWithReason(`Editing ${p} is denied by ${ruleReason.ruleWords(reason.rule)} \u{2014} a denied path refuses the whole change set (zero writes).`, ruleReason.reasonForRule(context, reason.rule)) : `${decision.message} A denied path refuses the whole change set (zero writes).` }
+    }
+    if (decision.behavior != "allow") {
+      needsAsk = true
+    }
+    const why = decision.decisionReason
+    if (decision.behavior != "ask" || why == null || why.type != "safetyCheck" || safetyAsk != null) {
+      continue
+    }
+    safetyAsk = decision
+  }
+  if (needsAsk) {
+    const words = `Apply this change set (${paths.length} file${paths.length == 1 ? "" : "s"})? One decision covers every path; any denied path means zero writes.${safetyAsk == null ? "" : ` ${safetyAsk.message}`}${creations.length > 0 ? `\n${creations.join("\n")}` : ""}`
+    return safetyAsk == null ? { behavior: "ask", message: words } : { behavior: "ask", message: words, decisionReason: safetyAsk.decisionReason }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
+}

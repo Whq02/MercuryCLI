@@ -1,0 +1,58 @@
+let snapshot: cockpitTypes.Snapshot<healthCertCore.CertChip> | null = null
+let keptAt = 0
+
+function noChip(): healthCertCore.CertChip {
+  return { verdict: null, ageMs: null, ageLabel: "never", stale: false }
+}
+
+door function healthCertSnapshot(now: int): cockpitTypes.Snapshot<healthCertCore.CertChip> {
+  const held = snapshot
+  if (held == null) {
+    return { state: "unavailable", reason: "no certificate issued \u{2014} run /health", source: "health", data: noChip() }
+  }
+  const ageMs = held.data.ageMs
+  if (held.state != "live" || ageMs == null || ageMs < 0) {
+    return held
+  }
+  const aged = ageMs + max(0, now - keptAt)
+  return { ...held, data: { ...held.data, ageMs: aged, ageLabel: healthCertCore.formatAge(aged), stale: aged > healthCertCore.CERT_CHIP_STALE_MS } }
+}
+
+door function keep(read: cockpitTypes.Snapshot<healthCertCore.CertChip>, at: int) {
+  snapshot = read
+  keptAt = at
+}
+
+function readHealthCertSnapshot(): cockpitTypes.Snapshot<healthCertCore.CertChip> uses files, shell, clock {
+  if (!healthReport.healthCertEnabled()) {
+    return { state: "off", reason: "certificate surface gated off", source: "health", data: noChip() }
+  }
+  let text = ""
+  try {
+    text = files.read(healthReport.lastCertPath())
+  } catch (e: NotFound) {
+    return { state: "unavailable", reason: "no certificate issued \u{2014} run /health", source: "health", data: noChip() }
+  } catch {
+    return { state: "unavailable", reason: "certificate unreadable", source: "health", data: noChip() }
+  }
+  const chip = healthCertCore.chipFromLastCert(healthCertCore.decodeLastCertSummary(text), clock.now())
+  if (chip.verdict == null) {
+    return { state: "unavailable", reason: "no certificate issued \u{2014} run /health", source: "health", data: chip }
+  }
+  return { state: "live", source: "health", data: chip }
+}
+
+function certificateStamp(path: string): string uses files {
+  try {
+    const stat = files.stat(path)
+    return `${stat.modified}:${stat.size}`
+  } catch (e: NotFound) {
+    return "absent"
+  } catch {
+    return "unreadable"
+  }
+}
+
+function refreshHealthCertSnapshot() uses files, shell, clock {
+  keep(readHealthCertSnapshot(), clock.now())
+}

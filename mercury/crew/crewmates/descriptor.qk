@@ -1,0 +1,125 @@
+const MAX_DESCRIPTORS = 300
+
+type SessionDescriptorV1 = { schema: int, agentId: string, sessionId: string, missionRef?: string, worktreeRef?: string, revision: int, retiredAt?: int, updatedAt: int }
+
+type DescriptorFile = { descriptors: Map<string, SessionDescriptorV1> }
+
+type PublishArgs = { agentId: string, sessionId: string, missionRef?: string, worktreeRef?: string }
+
+type SessionLabels = { agentLabel: string, missionLabel?: string, worktreeLabel?: string }
+
+function storePath(): string uses files, shell {
+  return paths.join("posix", crewIdentity.crewStoreRoot(), `descriptors-${obligations.projectKey()}.json`)
+}
+
+function readStore(): DescriptorFile uses files, shell {
+  let out: DescriptorFile = { descriptors: new Map() }
+  const text = files.read(storePath()) catch {
+    return out
+  }
+  const descriptors = wirecore.at(wirecore.parse(text), "descriptors")
+  if (descriptors != null && descriptors.kind == "map") {
+    for (const [id, d] of descriptors.map) {
+      if (d == null || d.kind != "map" || !wirecore.isKind(wirecore.at(d, "agentId"), "string")) {
+        continue
+      }
+      const row: SessionDescriptorV1 = json.parse(json.stringify(d)) catch {
+        continue
+      }
+      out.descriptors.set(id, row)
+    }
+  }
+  return out
+}
+
+function writeStore(file: DescriptorFile) uses files, shell {
+  ledger.ensured(crewIdentity.crewStoreRoot())
+  files.write(storePath(), json.stringify({ descriptors: file.descriptors, _v: 1 }))
+}
+
+function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(crewIdentity.crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew session descriptors", storePath(), run)
+}
+
+function publishedLocked(args: PublishArgs): SessionDescriptorV1 uses files, shell, clock, random {
+  let current = readStore()
+  const existing = current.descriptors.get(args.sessionId)
+  if (existing != null && existing.retiredAt == null && existing.agentId == args.agentId && existing.missionRef == args.missionRef && existing.worktreeRef == args.worktreeRef) {
+    return existing
+  }
+  let published: SessionDescriptorV1 = { schema: 1, agentId: args.agentId, sessionId: args.sessionId, revision: (existing == null ? 0 : existing.revision) + 1, updatedAt: clock.now() }
+  const missionRef = args.missionRef
+  if (missionRef != null) {
+    published.missionRef = missionRef
+  }
+  const worktreeRef = args.worktreeRef
+  if (worktreeRef != null) {
+    published.worktreeRef = worktreeRef
+  }
+  current.descriptors.set(args.sessionId, published)
+  if (current.descriptors.size > MAX_DESCRIPTORS) {
+    const byAge = current.descriptors.values().sorted((a, b) => a.updatedAt - b.updatedAt)
+    let toDrop = byAge.length - MAX_DESCRIPTORS
+    let dropped: string[] = []
+    for (const d of byAge) {
+      if (!(toDrop > 0) || d.sessionId == args.sessionId || d.retiredAt == null) {
+        continue
+      }
+      dropped.push(d.sessionId)
+      toDrop -= 1
+    }
+    for (const d of byAge) {
+      if (toDrop > 0 && d.sessionId != args.sessionId && !dropped.includes(d.sessionId)) {
+        dropped.push(d.sessionId)
+        toDrop -= 1
+      }
+    }
+    let kept: Map<string, SessionDescriptorV1> = new Map()
+    for (const d of byAge) {
+      if (!dropped.includes(d.sessionId)) {
+        kept.set(d.sessionId, d)
+      }
+    }
+    kept.set(args.sessionId, published)
+    current.descriptors = kept
+  }
+  writeStore(current)
+  return published
+}
+
+function publishSessionDescriptor(args: PublishArgs): SessionDescriptorV1 uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(() => publishedLocked(args))
+}
+
+function retiredLocked(sessionId: string): bool uses files, shell, clock, random {
+  let current = readStore()
+  const d = current.descriptors.get(sessionId)
+  if (d == null || d.retiredAt != null) {
+    return false
+  }
+  current.descriptors.set(sessionId, { ...d, retiredAt: clock.now() })
+  writeStore(current)
+  return true
+}
+
+function retireSessionDescriptor(sessionId: string) uses files, shell, clock, random fails storeLock.LockBusy {
+  underLock(() => retiredLocked(sessionId))
+}
+
+function listSessionDescriptors(): SessionDescriptorV1[] uses files, shell {
+  return readStore().descriptors.values()
+}
+
+function renderSessionTitle(labels: SessionLabels): string {
+  let parts = [labels.agentLabel]
+  const mission = labels.missionLabel
+  if (mission != null) {
+    parts.push(mission)
+  }
+  const worktree = labels.worktreeLabel
+  if (worktree != null) {
+    parts.push(worktree)
+  }
+  return parts.filter(part => part != "").join(itemGap.GAP)
+}

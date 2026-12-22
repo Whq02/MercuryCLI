@@ -1,0 +1,7 @@
+:siteat
+ lineat !l G #58 + q !p @p !z ( @z b [ @z #1 + !z #1 | #0 ] ) @z @p - !n
+ #058d48 #3 mtbytes #c emit #838948 #3 mtbytes #1180 emit #e9 put @n #8 + emit
+ @l emit @n emit @p out @n copy out @n + G #8 + s
+;
+
+:site G #68 + q siteat ;

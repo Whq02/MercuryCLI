@@ -1,0 +1,1116 @@
+const MANIFEST = ".vendor-manifest.json"
+const RELEASE_HOSTS = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]
+const MOST_REDIRECTS = 10
+const DOWNLOAD_TIMEOUT_MS = 600000
+const DOWNLOAD_TRIES = 3
+const DOWNLOAD_PAUSE_MS = 1000
+const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
+const UNSAFE_PART = regex.compile("[. ]$", "")
+const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
+const CARRIED = ["bge-base-en", "node", "typescript", "languageservices", "js", "python", "debugpy", "pyright", "rope", "go", "bash", "php", "codelldb", "dotnet"]
+const LIBRARY_HOSTS = ["launchpad.net", "launchpadlibrarian.net", "raw.githubusercontent.com"]
+const LIBRARY_PACKS = ["node", "dotnet"]
+const LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
+const NODE_MEMBERS = ["bin/node", "LICENSE"]
+const NODE_MEMBERS_WINDOWS = ["node.exe", "LICENSE"]
+const INSTALL_WAIT_STEP_MS = 200
+const TAR_BLOCK = 512
+const EMPTY_TAR_BLOCK = "\x00".repeat(512)
+const TAR_CHUNK_BYTES = 4194304
+
+type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int, into?: string, only?: string[], member?: string, version?: string }
+
+type Pin = { key: string, title: string, version: string, repository: string, license: string, licenseFiles: string[], licenseText: string | null, hosts: string[], entry: string, assets: Asset[] }
+
+type OptionalAdapterPlan = { key: string, title: string, version: string, licenseFiles: string[], licenseText?: string, home: string, platform: string, destination: string, entry: string, hosts: string[], bytes: int, sha256: string, assets: Asset[] }
+
+type TreeEntry = { path: string, kind: string, sha256: string, mode: int }
+
+type TreeRecord = { entries: TreeEntry[], fileCount: int, treeDigest: string }
+
+type VendorManifest = { version: string, sha256: string, treeDigest: string, fileCount: int }
+
+type Pack = { entry: string, root: string, version: string }
+
+type Source = { kind: "origin" | "folder" | "url", at: string }
+
+type PackTiming = { transferUs: int, unpackUs: int, validateUs: int, publishUs: int }
+
+type Installed = { path: string, timing?: PackTiming }
+
+type TarMember = { raw: string, type: int, mode: int, parts: string[] }
+
+type ZipEntry = { path: string, mode: int, size: int, directory: bool, start: int, end: int, method: int }
+
+failure AdapterInstall { message: string }
+
+const PINS: Pin[] = [
+  { key: "bge-base-en", title: "BGE base English", version: "1.5-q8_0", repository: "https://huggingface.co/BAAI/bge-base-en-v1.5", license: "MIT", licenseFiles: [], licenseText: null, hosts: ["huggingface.co", "hf.co"], entry: "bge-base-en-v1.5-q8_0.gguf", assets: [
+    { platform: "any", archive: "bge-base-en-v1.5-q8_0.gguf", url: "https://huggingface.co/CompendiumLabs/bge-base-en-v1.5-gguf/resolve/main/bge-base-en-v1.5-q8_0.gguf", bytes: 117974304, sha256: "ad1afe72cd6654a558667a3db10878b049a75bfd72912e1dabb91310d671173c", sha512: "", unpack: "keep", strip: 0 },
+  ] },
+  vendoredPython.PACK,
+  { key: "node", title: "Node.js", version: "26.14.0", repository: "https://github.com/nodejs/node", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: ["nodejs.org", ...LIBRARY_HOSTS], entry: "bin/node", assets: [
+    { platform: "darwin-arm64", archive: "node-v26.14.0-darwin-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz", bytes: 58318372, sha256: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "darwin-x64", archive: "node-v26.14.0-darwin-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz", bytes: 59814130, sha256: "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "linux-x64", archive: "node-v26.14.0-linux-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz", bytes: 63855950, sha256: "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "linux-x64", archive: "libatomic1_12.3.0-1ubuntu1~22.04.3_amd64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_12.3.0-1ubuntu1~22.04.3_amd64.deb", bytes: 10470, sha256: "56573c81b5dd84817882400cfea49fe671f5e6cfdd0f88b5d3a894c08b150462", sha512: "", unpack: "deb", strip: 0, into: "lib/libatomic.so.1", member: "./usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0" },
+    { platform: "linux-x64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-x64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-arm64", archive: "node-v26.14.0-linux-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-arm64.tar.gz", bytes: 63136600, sha256: "206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "linux-arm64", archive: "libatomic1_12.3.0-1ubuntu1~22.04.3_arm64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_12.3.0-1ubuntu1~22.04.3_arm64.deb", bytes: 10718, sha256: "936154d57c566aebc0842cf0451b694539e61ca65617d707aa89b4db07285eb1", sha512: "", unpack: "deb", strip: 0, into: "lib/libatomic.so.1", member: "./usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0" },
+    { platform: "linux-arm64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-arm64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "win32-x64", archive: "node-v26.14.0-win-x64.zip", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip", bytes: 41097160, sha256: "3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c", sha512: "", unpack: "zip", strip: 1, only: NODE_MEMBERS_WINDOWS },
+    { platform: "win32-arm64", archive: "node-v26.14.0-win-arm64.zip", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-arm64.zip", bytes: 36824372, sha256: "0ac064b041fe012ca8f95ee97f021f1d9538bb01b891d069a26a1874d1a17c20", sha512: "", unpack: "zip", strip: 1, only: NODE_MEMBERS_WINDOWS }
+  ] },
+  { key: "typescript", title: "TypeScript", version: "7.1.2", repository: "https://github.com/microsoft/TypeScript", license: "Apache-2.0", licenseFiles: ["LICENSE", "NOTICE.txt"], licenseText: null, hosts: ["registry.npmjs.org"], entry: "lib/tsc", assets: [
+    { platform: "darwin-arm64", archive: "typescript-darwin-arm64-7.1.2.tgz", url: "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz", bytes: 10658185, sha256: "2b7fe05be9042551561fe37c9e5e9056d2dd44682593e236246a99c45698e673", sha512: "44e56087c76d8a9a1910f17ff624f42978e649862a12f264134959d38842397b8933b69a664fdcaa8ae48d34f14e0e5f94d3668139229c830a2eca3bc6ca9000", unpack: "tgz", strip: 1 },
+    { platform: "darwin-x64", archive: "typescript-darwin-x64-7.1.2.tgz", url: "https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.1.2.tgz", bytes: 11622209, sha256: "d1765962e9176fda231636bcf6e7b42ac0db538dcf52f01c93786a6cd27a1c60", sha512: "33a958a8ffd1464fd1eea842d7fd70e76f536bd8fec4f98f0b4ed556a25f7cf443712795ea06a916edf3ea4a63bfca6de43dee9238e89c6ece67eea569ae00f5", unpack: "tgz", strip: 1 },
+    { platform: "linux-x64", archive: "typescript-linux-x64-7.1.2.tgz", url: "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.1.2.tgz", bytes: 11185715, sha256: "aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866", sha512: "2d2bff26d3793961426e9b51381525aa019a605d5fee817c8c30afad988621440965911f09623a40f5735772ffa3c6add0f6af3d2ceb8d585f50f76926f83472", unpack: "tgz", strip: 1 },
+    { platform: "linux-arm64", archive: "typescript-linux-arm64-7.1.2.tgz", url: "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.1.2.tgz", bytes: 10239631, sha256: "4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea", sha512: "cead246047890b6dc37e01aa87c9aec4e2440213716d6a6c1e98f3d6249ec7bb0eee65f9b4666c2cf9881903bb22424f41834bc524115f8147a6f1f4f78b93d7", unpack: "tgz", strip: 1 },
+    { platform: "win32-x64", archive: "typescript-win32-x64-7.1.2.tgz", url: "https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.1.2.tgz", bytes: 11301666, sha256: "8b337c0f12bdd65c6377bee8a9457e0f9ad5684d738601af0557de550f4b6b66", sha512: "48d55d19a20eab526edc3c206c5a7a6603b798b8d1d8695abfc55991355c7e5df2ad55675395d72872c7cd236eb90ce1fde07bd80ffe7a4a9e277bebf287ef81", unpack: "tgz", strip: 1 },
+    { platform: "win32-arm64", archive: "typescript-win32-arm64-7.1.2.tgz", url: "https://registry.npmjs.org/@typescript/typescript-win32-arm64/-/typescript-win32-arm64-7.1.2.tgz", bytes: 10252489, sha256: "48b913856b0a9dc61c41e755db47c19b41d32b39eb07200617aee8ee173b4646", sha512: "ad7d38ca087227f8fe307793678b45f94106c49779a2edef37cfcc8443f51f2886c310f1f9d8ba016bfb8df429a415b92f7d5df5e22b68882423ae120f062214", unpack: "tgz", strip: 1 }
+  ] },
+  { key: "languageservices", title: "language services", version: "1.24.0", repository: "https://www.npmjs.com", license: "BSD-3-Clause AND ISC AND MIT", licenseFiles: ["node_modules/@vscode/l10n/LICENSE", "node_modules/ajv/LICENSE","node_modules/ajv-draft-04/LICENSE","node_modules/ajv-i18n/LICENSE","node_modules/fast-deep-equal/LICENSE","node_modules/fast-uri/LICENSE","node_modules/json-schema-traverse/LICENSE","node_modules/jsonc-parser/LICENSE.md","node_modules/picomatch/LICENSE","node_modules/prettier/LICENSE","node_modules/request-light/LICENSE.md","node_modules/require-from-string/license","node_modules/vscode-css-languageservice/LICENSE.md","node_modules/vscode-html-languageservice/LICENSE.md","node_modules/vscode-json-languageservice/LICENSE.md","node_modules/vscode-jsonrpc/License.txt","node_modules/vscode-languageserver/License.txt","node_modules/vscode-languageserver-protocol/License.txt","node_modules/vscode-languageserver-protocol/node_modules/vscode-languageserver-types/License.txt","node_modules/vscode-languageserver-textdocument/License.txt","node_modules/vscode-languageserver-types/License.txt","node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol/License.txt","node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol/node_modules/vscode-jsonrpc/License.txt","node_modules/vscode-uri/LICENSE.md","node_modules/yaml-language-server/LICENSE","node_modules/yaml-language-server/node_modules/yaml/LICENSE"], licenseText: "    MIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE\n", hosts: ["registry.npmjs.org"], entry: "node_modules/yaml-language-server/package.json", assets: [
+    { platform: "any", archive: "@vscode__l10n-0.0.18.tgz", url: "https://registry.npmjs.org/@vscode/l10n/-/l10n-0.0.18.tgz", bytes: 4548, sha256: "f1c2dc897488595f6bb42121869f525c6c6a5f7c8dca550754199c3251ed7c5c", sha512: "2984881d59ac9646820f2c34d77a69858f9def1d6a57c219ba961f7887f3340fa7b1a5876e7e6e3ee411bdd445b1af7317319eb9d3eea06a19d4ea788eb25721", unpack: "tgz", strip: 1, into: "node_modules/@vscode/l10n" },
+    { platform: "any", archive: "ajv-8.20.0.tgz", url: "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz", bytes: 217611, sha256: "b2f0b3a893bbb8cc5efb6814f08b1499e19e31d5dd73683f5893382f48f6e7b3", sha512: "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118", unpack: "tgz", strip: 1, into: "node_modules/ajv" },
+    { platform: "any", archive: "ajv-draft-04-1.0.0.tgz", url: "https://registry.npmjs.org/ajv-draft-04/-/ajv-draft-04-1.0.0.tgz", bytes: 8735, sha256: "b2328acf9b3a5b1b3a098789770c2dd34ed86b5913c904c056091ec10319c2e7", sha512: "9afd344deea79986d1a790c2c1c971b6def257f8e85c93c64bb9ccfbdec6771beeb6d08e7e02372b8536e736e8c9e5f43be9b223c11196ec507b9c258cc99523", unpack: "tgz", strip: 1, into: "node_modules/ajv-draft-04" },
+    { platform: "any", archive: "ajv-i18n-4.2.0.tgz", url: "https://registry.npmjs.org/ajv-i18n/-/ajv-i18n-4.2.0.tgz", bytes: 25980, sha256: "b84c90f14594a447bf59badc6a9b01e75049400186adec9c85b52e1709867239", sha512: "bff7a2d9490211eb8a35787c453a2216c51c96653e1b9ecb3b53a8db639a80d304348c3e61bf1e330bc7bbb567f5f9a48c9cafe97725849f136ee8a04a094f92", unpack: "tgz", strip: 1, into: "node_modules/ajv-i18n" },
+    { platform: "any", archive: "fast-deep-equal-3.1.3.tgz", url: "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz", bytes: 3656, sha256: "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f", sha512: "7f7a90f68432f63d808417bf1fd542f75c0b98a042094fe00ce9ca340606e61b303bb04b2a3d3d1dce4760dcfd70623efb19690c22200da8ad56cd3701347ce1", unpack: "tgz", strip: 1, into: "node_modules/fast-deep-equal" },
+    { platform: "any", archive: "fast-uri-3.1.9.tgz", url: "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz", bytes: 50086, sha256: "4f5a67f7b61110aae7b3ad38e806627f5712f4c150bd38eb804a562e69a9ee5e", sha512: "852ff45addd86b4e37a0a5ecd2c231acca4a4084d784c2c8ad500a2978b8828cc60bdbfb6115959d7219ce334f4ced3633d05dc4b096a8ad7245780dce257225", unpack: "tgz", strip: 1, into: "node_modules/fast-uri" },
+    { platform: "any", archive: "json-schema-traverse-1.0.0.tgz", url: "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz", bytes: 6074, sha256: "023222622df29fc274bde5d3590e47aa1d4a8e3c1d6e2aba029948ed79799b21", sha512: "34cf3f3fd9f75e35e12199f594b86415a0024ce5114178d6855e0103f4673aff31be0aadaa9017f483b89914314b1d51968e2dab37aa6f4b0e96bb9a3b2dddba", unpack: "tgz", strip: 1, into: "node_modules/json-schema-traverse" },
+    { platform: "any", archive: "jsonc-parser-3.3.1.tgz", url: "https://registry.npmjs.org/jsonc-parser/-/jsonc-parser-3.3.1.tgz", bytes: 27354, sha256: "4a0315b8671e7463bae7af7c142cdf19e9aa7ba39eb36dc2df383b8648e3cbc9", sha512: "1d4807eb92b27a3ad414fbc714f6ea398d2bb058a9dc1a39c1be2782f762d44a426165100c2e55f98ee6670b3e0cb92be0cfffcd02686a7bb548ffbcec3bf5a1", unpack: "tgz", strip: 1, into: "node_modules/jsonc-parser" },
+    { platform: "any", archive: "picomatch-4.0.7.tgz", url: "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz", bytes: 24326, sha256: "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8", sha512: "a9c26ef3c436216a89b030f9dbd24a31dc069bf76f2275b81ef427470887f49b62849bf318eb1c0ed1c4df1d6904a794393cac43c91598b9c9da426eef285c18", unpack: "tgz", strip: 1, into: "node_modules/picomatch" },
+    { platform: "any", archive: "prettier-3.9.10.tgz", url: "https://registry.npmjs.org/prettier/-/prettier-3.9.10.tgz", bytes: 2801570, sha256: "9dc72045591793dff972432fb78722f7ab91aaa90a7fa8c1261ede55969246b7", sha512: "b241874c7d586fd42f6930b88569d14f3118b42a40a45d143013f3fadff464fccff2285e7e8fdbb4a77e400ee9504d1f13003549b4bf36687211cb2d75738874", unpack: "tgz", strip: 1, into: "node_modules/prettier" },
+    { platform: "any", archive: "request-light-0.5.8.tgz", url: "https://registry.npmjs.org/request-light/-/request-light-0.5.8.tgz", bytes: 10534, sha256: "4b6d4b48fa05056435b300a4a5f904bacbe0e6ddfa28bb44b729eb64f24375b9", sha512: "dd98e087ef1be5f851241419a32fb36d52a901018bca46b430f816df3aee4c5e1d14527c16a71fbbd62c02f8bfaef75c6937961b73246d9bf858ac409fff382e", unpack: "tgz", strip: 1, into: "node_modules/request-light" },
+    { platform: "any", archive: "require-from-string-2.0.2.tgz", url: "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz", bytes: 1816, sha256: "cb694a4965908f7775a0c757f00cf4e624d193cd71d77988fbcca0f597b88d82", sha512: "5dfd2759ee91b1ece214cbbe029f5b8a251b9a996ae92f7fa7eef0ed85cffc904786b5030d48706bebc0372b9bbaa7d9593bde53ffc36151ac0c6ed128bfef13", unpack: "tgz", strip: 1, into: "node_modules/require-from-string" },
+    { platform: "any", archive: "vscode-css-languageservice-6.3.10.tgz", url: "https://registry.npmjs.org/vscode-css-languageservice/-/vscode-css-languageservice-6.3.10.tgz", bytes: 451792, sha256: "75dfff4a7b2a9b8df08c17d5444a8224a3701e29fc30c2539db12a7a9ffc9448", sha512: "7aae4df44af77c2e2f03dcddf44161c811bdd30b420ae5e0452a409dd68e817321d5681ea7994181121e0e08d9056f696bedf7db20bdfb8f5c64c5bc8dc2f730", unpack: "tgz", strip: 1, into: "node_modules/vscode-css-languageservice" },
+    { platform: "any", archive: "vscode-html-languageservice-5.6.2.tgz", url: "https://registry.npmjs.org/vscode-html-languageservice/-/vscode-html-languageservice-5.6.2.tgz", bytes: 279402, sha256: "a519e4029da8cf4d7d4cf6d882307038635f203c505862a4ef68f18fa194322a", sha512: "ba50ab4a71677d0d7a633bf09d852011b50497f646eeed9e576ed886f2ce6d21ca91bf1fc3567d720b275308d311e0c87490e84c34c3a71ba1430a1e9e82cd32", unpack: "tgz", strip: 1, into: "node_modules/vscode-html-languageservice" },
+    { platform: "any", archive: "vscode-json-languageservice-5.7.2.tgz", url: "https://registry.npmjs.org/vscode-json-languageservice/-/vscode-json-languageservice-5.7.2.tgz", bytes: 84771, sha256: "18dc41edc48bdcab2da866a5b5f53956ee722b66fffe9d89740d04ba7f505459", sha512: "5ad2910ed25f14498bae0b6ef8e0dec4e1e6ffafe4ad117493ab7ebaf90a20a5b5261f59232c59430249c01dea86b120bc0c5adfbcdb520faf9fe53250afd4db", unpack: "tgz", strip: 1, into: "node_modules/vscode-json-languageservice" },
+    { platform: "any", archive: "vscode-jsonrpc-9.0.2.tgz", url: "https://registry.npmjs.org/vscode-jsonrpc/-/vscode-jsonrpc-9.0.2.tgz", bytes: 37461, sha256: "146324fd6311a6b791f57d99906033778ea1d64cada1f5f71707df677e9f04dd", sha512: "49b41257dc917a6011c5e5f0e8b539b12e99ab47bdfc3802097e727a51f6eb76505ae91b4e4f0417c7e34ebaf577389ab1fe06c2525bbd3c059d3ae74055995d", unpack: "tgz", strip: 1, into: "node_modules/vscode-jsonrpc" },
+    { platform: "any", archive: "vscode-languageserver-9.0.1.tgz", url: "https://registry.npmjs.org/vscode-languageserver/-/vscode-languageserver-9.0.1.tgz", bytes: 32720, sha256: "6cd7f463ae7872e588a4dd5ed5149475fe32e53517509a81e715eb0540602412", sha512: "c280721773c3a641c552b7946bb1e8b3bfa951675e58c5d1776ebe657d80f1c171eaffc93d3b5de3fb8dd3f8c1e9740761a3a51db8a8d373531c2aab806e67ee", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver" },
+    { platform: "any", archive: "vscode-languageserver-protocol-3.18.3.tgz", url: "https://registry.npmjs.org/vscode-languageserver-protocol/-/vscode-languageserver-protocol-3.18.3.tgz", bytes: 64408, sha256: "7ea23f403fcd2678d8c220b749d225e59c03a14cd9269ce947304b5179e1769f", sha512: "0c5e3df96795e69cb8ccee618686e9eb48e3b0348ad2502a0343ae2812c1be9e36dc73d641c09b859cf7260c9f21ec2c133d9ff14f97ef9c4d2051dd897666db", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-protocol" },
+    { platform: "any", archive: "vscode-languageserver-types-3.18.3.tgz", url: "https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.18.3.tgz", bytes: 79475, sha256: "8f61029dba7382ef8edeb75022f085daba1e456602aec84899279dc01a26c1cf", sha512: "5c897327b429fe3cd223576ceff1703c05ab3de4d903ba40b655b885d27527ac575892fa751f506270e124e74bcdd2a1510e4c9ba9af50cc3edc370e4106ac3f", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-protocol/node_modules/vscode-languageserver-types" },
+    { platform: "any", archive: "vscode-languageserver-textdocument-1.0.14.tgz", url: "https://registry.npmjs.org/vscode-languageserver-textdocument/-/vscode-languageserver-textdocument-1.0.14.tgz", bytes: 8425, sha256: "7d060cfb6ecada7632b8f408bc2ed3dcae16713a0c99ca396cbe4fedbd91092b", sha512: "110caa24c8b9e761386537f8ea2cd0e058fa5eabaac42c924772796520f54a2b0c7fa45fa5e3961f118113c1abe95d3fdc61c819d0330e7f05f3ed674c60a7a1", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-textdocument" },
+    { platform: "any", archive: "vscode-languageserver-types-3.17.5.tgz", url: "https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.17.5.tgz", bytes: 71382, sha256: "d673f9e7f8bbe51351be51c58f32d4dcfa97a670ebb86bc633368394c609cac0", sha512: "2ddd557a536e5fda5d177f61d8781a79be611193366778d4aeb32059002ef368ccb59a7ba77bc94f70734e82ad648ecd810b2c6637b9a34cebc8eae142fcd002", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-types" },
+    { platform: "any", archive: "vscode-languageserver-protocol-3.17.5.tgz", url: "https://registry.npmjs.org/vscode-languageserver-protocol/-/vscode-languageserver-protocol-3.17.5.tgz", bytes: 59008, sha256: "7473eb2d2163f3f8bea09644f9d803789a195e596b65d3946c4157e583e3ccc8", sha512: "99bd5bbd124df125739c00d219633dbbf6f4ec7ec4720d08dce8170ee2dd9f7d3bae5fc9dc0f580fafde60eb2caa179c2f6ee12b520f640b1aaa1d348bf2658e", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol" },
+    { platform: "any", archive: "vscode-jsonrpc-8.2.0.tgz", url: "https://registry.npmjs.org/vscode-jsonrpc/-/vscode-jsonrpc-8.2.0.tgz", bytes: 35427, sha256: "3da44531c398f1545074cb728e359a822f35b9f8ac7171c847f42f0728b9c7cb", sha512: "0beaf478a25421f88321fc0986b89adf4f936163edb872571ed23b2746253a6280a3ba20c4fdb44f4cf107b1d9408161232be804fc16b248f1aef02d7e3c997c", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol/node_modules/vscode-jsonrpc" },
+    { platform: "any", archive: "vscode-uri-3.2.0.tgz", url: "https://registry.npmjs.org/vscode-uri/-/vscode-uri-3.2.0.tgz", bytes: 59281, sha256: "12fa4a47728ca404c3a679e351eda6c54030c8ed3dd9bc6762ab0be1bf04014b", sha512: "9b6817a376e7d06d644fd227ccc7f4edf4dba8c6c6b727248f76c7e64b4b3bed52b2ffb28804d9e1d870690bfd5195b1261e84f481469d0ca3816543595043ae", unpack: "tgz", strip: 1, into: "node_modules/vscode-uri" },
+    { platform: "any", archive: "yaml-language-server-1.24.0.tgz", url: "https://registry.npmjs.org/yaml-language-server/-/yaml-language-server-1.24.0.tgz", bytes: 646765, sha256: "11a321032012131f2ccdf7952dc347ce05291c66931a5de2f449b2dfc81f24b2", sha512: "f8719cc2ee0cec80be503843652713651f2ab25d8c323fd7d44e5ef3741c5b35a7da972d8f47eff071ddac71dc6dcd4a0770ae44f27881cd4d9b7e83d220aed2", unpack: "tgz", strip: 1, into: "node_modules/yaml-language-server" },
+    { platform: "any", archive: "yaml-2.8.3.tgz", url: "https://registry.npmjs.org/yaml/-/yaml-2.8.3.tgz", bytes: 111837, sha256: "9539805d7447def2bed5c5b4acacc283362c5e80abc5d93472b2f35f0cbf85ad", sha512: "02f6da08b38ed8eb70fe55b96e687d77f58475c0c5750a766766541f7a57f54da2872518d27bcbbfb27a4eb5a8c2495118f61b07f22e20c7d88316823e0e41a6", unpack: "tgz", strip: 1, into: "node_modules/yaml-language-server/node_modules/yaml" }
+  ] },
+  { key: "js", title: "js-debug", version: "1.140.0", repository: "https://github.com/microsoft/vscode-js-debug", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "src/dapDebugServer.js", assets: [
+    { platform: "any", archive: "js-debug-dap-v1.140.0.tar.gz", url: "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/js-debug-dap-v1.140.0.tar.gz", bytes: 1249709, sha256: "27dab92937ec1ab35821ae955aac867544fe06a1b6307229049f2d789af10968", sha512: "5edaf428da22fa7fdc50b68d71776da52b4e110ada6e39a9d9becae9ff8d9c905c8388c02a0657a6c0c941a5624a3a17da1bf59e2884fc0ae8a3e6d4131c8452", unpack: "tgz", strip: 1 }
+  ] },
+  { key: "debugpy", title: "debugpy", version: "1.8.22", repository: "https://github.com/microsoft/debugpy", license: "MIT", licenseFiles: ["debugpy-1.8.22.dist-info/licenses/LICENSE", "debugpy/ThirdPartyNotices.txt"], licenseText: null, hosts: ["files.pythonhosted.org"], entry: "debugpy/adapter/__main__.py", assets: [
+    { platform: "any", archive: "debugpy-1.8.22-py2.py3-none-any.whl", url: "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl", bytes: 5374857, sha256: "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947", sha512: "", unpack: "zip", strip: 0 }
+  ] },
+  { key: "pyright", title: "Pyright", version: "1.1.414", repository: "https://github.com/microsoft/pyright", license: "MIT", licenseFiles: ["LICENSE.txt"], licenseText: null, hosts: ["registry.npmjs.org"], entry: "langserver.index.js", assets: [
+    { platform: "any", archive: "pyright-1.1.414.tgz", url: "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz", bytes: 4226827, sha256: "bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42", sha512: "14f6596f9d637a90d7e1e3fb4c460378d16d984dd683092411c269bc7dff426512b23d04032dcb5eefb10784ff1560de8edb179427c5affadb5858f0bb0b97c3", unpack: "tgz", strip: 1 }
+  ] },
+  { key: "rope", title: "Rope", version: "1.16.0", repository: "https://github.com/python-rope/rope", license: "LGPL-3.0-or-later", licenseFiles: ["GPL-3.0.txt"], licenseText: null, hosts: ["files.pythonhosted.org", "raw.githubusercontent.com"], entry: "rope-1.16.0-py3-none-any.whl", assets: [
+    { platform: "any", archive: "rope-1.16.0-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/5d/fe/08acb6e60f9e70ba89efde702a5d3a5ebedd74a119b81ce85b63b3d6af41/rope-1.16.0-py3-none-any.whl", bytes: 209233, sha256: "b4345d9cd7726ca98615b3310daca411552b5b5f79a65f53eee98e31ca3c3f86", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "pytoolconfig-1.4.0-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/98/e9/6b397c02456939238f3b5199810b5b33466fc33a4200f1f2da35288e26b5/pytoolconfig-1.4.0-py3-none-any.whl", bytes: 18634, sha256: "00f8d2d013e6237887c8ccd38b37c07d2928c44dd125c9bdc7205c3f7819ab9d", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "packaging-26.4-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", bytes: 140049, sha256: "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "platformdirs-4.14.10-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl", bytes: 94491, sha256: "07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "GPL-3.0.txt", url: "https://raw.githubusercontent.com/coreutils/coreutils/v9.5/COPYING", bytes: 35149, sha256: "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986", sha512: "", unpack: "keep", strip: 0 }
+  ] },
+  { key: "go", title: "Delve", version: "1.28.0", repository: "https://github.com/go-delve/delve", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "dlv", assets: [
+    { platform: "darwin-arm64", archive: "dlv_1.28.0_darwin_arm64.tar.gz", url: "https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_darwin_arm64.tar.gz", bytes: 11353190, sha256: "3c9ce93f1d0d265251a20da0e6ecb9f5a36c62e0866d2957ed835f1e08565c6f", sha512: "", unpack: "tgz", strip: 0 },
+    { platform: "darwin-x64", archive: "dlv_1.28.0_darwin_amd64.tar.gz", url: "https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_darwin_amd64.tar.gz", bytes: 12726525, sha256: "a3add32045c66384ae174107d6e07127bb2f1a314ed91f1543c183f1339235ec", sha512: "", unpack: "tgz", strip: 0 },
+    { platform: "linux-arm64", archive: "dlv_1.28.0_linux_arm64.tar.gz", url: "https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_linux_arm64.tar.gz", bytes: 10998545, sha256: "8d122bb7b517088bd8557b85effd92d54cb151cf42067fd5b6dcfa998470d18a", sha512: "", unpack: "tgz", strip: 0 },
+    { platform: "linux-x64", archive: "dlv_1.28.0_linux_amd64.tar.gz", url: "https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_linux_amd64.tar.gz", bytes: 13034592, sha256: "e73b870f10846ac04b96539f81a51f3ff7e55afd24b0488ee9ffc3d82d5dc420", sha512: "", unpack: "tgz", strip: 0 },
+    { platform: "win32-x64", archive: "dlv_1.28.0_windows_amd64.zip", url: "https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_windows_amd64.zip", bytes: 12489377, sha256: "d08e8555482175234a65e0f43a680045827037082cf3e5619e6e665d2120ed14", sha512: "", unpack: "zip", strip: 0 }
+  ] },
+  { key: "bash", title: "Bash Debug", version: "0.3.9", repository: "https://github.com/rogalmic/vscode-bash-debug", license: "MIT AND GPL-2.0-or-later", licenseFiles: ["extension/LICENSE.txt", "extension/bashdb_dir/LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "extension/out/bashDebug.js", assets: [
+    { platform: "any", archive: "bash-debug-0.3.9.vsix", url: "https://github.com/rogalmic/vscode-bash-debug/releases/download/untagged-438733f35feb8659d939/bash-debug-0.3.9.vsix", bytes: 409815, sha256: "7605265eb3de643f0817d9b1870eec0d36a7de5a0d50628edb59937f1515fabc", sha512: "", unpack: "zip", strip: 0 }
+  ] },
+  { key: "dotnet", title: "NetCoreDbg", version: "3.2.0-1092", repository: "https://github.com/Samsung/netcoredbg", license: "MIT", licenseFiles: ["LICENSE"], licenseText: "MIT License\n\nCopyright (c) 2017 Samsung Electronics Co., LTD\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: [...RELEASE_HOSTS, ...LIBRARY_HOSTS], entry: "netcoredbg/netcoredbg", assets: [
+    { platform: "darwin-x64", archive: "netcoredbg-osx-amd64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-osx-amd64.tar.gz", bytes: 3479468, sha256: "49459b066836b6a452f418501d7ecab57bcd7e60d8464faac21ff70b496b8634", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
+    { platform: "linux-arm64", archive: "netcoredbg-linux-arm64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-linux-arm64.tar.gz", bytes: 3407437, sha256: "fc9efb691a53932a7fac4b9f67af68ad0c2a4cbe59cb2c1a3c44c64959df2ba4", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
+    { platform: "linux-arm64", archive: "libstdc++6_12.3.0-1ubuntu1~22.04.3_arm64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libstdc++6_12.3.0-1ubuntu1~22.04.3_arm64.deb", bytes: 660980, sha256: "59d244119e6129c7e9c0897491c0e210e925d15881b2dedcf8965ceb4fbf1aa3", sha512: "", unpack: "deb", strip: 0, into: "lib/libstdc++.so.6", member: "./usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.30" },
+    { platform: "linux-arm64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-arm64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-x64", archive: "netcoredbg-linux-amd64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-linux-amd64.tar.gz", bytes: 3496193, sha256: "3814341c028c81ff7eea03ac316ad92e9ad7d705d2a00e3e3df269cdc241c763", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
+    { platform: "linux-x64", archive: "libstdc++6_12.3.0-1ubuntu1~22.04.3_amd64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libstdc++6_12.3.0-1ubuntu1~22.04.3_amd64.deb", bytes: 698608, sha256: "29ef3d289b272704b75141906c8f683db0f2bdb0942061366691333bfb289bdc", sha512: "", unpack: "deb", strip: 0, into: "lib/libstdc++.so.6", member: "./usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30" },
+    { platform: "linux-x64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-x64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "win32-x64", archive: "netcoredbg-win64.zip", url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-win64.zip", bytes: 3524161, sha256: "3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a", sha512: "", unpack: "zip", strip: 0, only: ["netcoredbg/"] },
+    { platform: "darwin-arm64", archive: "netcoredbg-osx-arm64.zip", url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-osx-arm64.zip", bytes: 3389504, sha256: "f4fa33b3ff874910cc184b4bb3b9c56d0abdf5c6521cee0b144d7c6e4a6e59ea", sha512: "", unpack: "zip", strip: 0, only: ["netcoredbg/"] }
+  ] },
+  { key: "php", title: "PHP Debug", version: "1.40.2", repository: "https://github.com/xdebug/vscode-php-debug", license: "MIT", licenseFiles: ["extension/LICENSE.txt"], licenseText: null, hosts: RELEASE_HOSTS, entry: "extension/out/phpDebug.js", assets: [
+    { platform: "any", archive: "php-debug-1.40.2.vsix", url: "https://github.com/xdebug/vscode-php-debug/releases/download/v1.40.2/php-debug-1.40.2.vsix", bytes: 1797181, sha256: "17631993fe800083a2fc89a6782c8bf58a79603ad201ddff60d9b59ba2345d5f", sha512: "", unpack: "zip", strip: 0 }
+  ] },
+  { key: "codelldb", title: "CodeLLDB", version: "1.12.3", repository: "https://github.com/vadimcn/codelldb", license: "MIT", licenseFiles: ["extension/LICENSE"], licenseText: "The MIT License (MIT)\n\nCopyright (c) 2016 Vadim Chugunov\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: RELEASE_HOSTS, entry: "extension/adapter/codelldb", assets: [
+    { platform: "darwin-arm64", archive: "codelldb-darwin-arm64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-arm64.vsix", bytes: 45390048, sha256: "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "darwin-x64", archive: "codelldb-darwin-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix", bytes: 47735596, sha256: "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "linux-arm64", archive: "codelldb-linux-arm64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-arm64.vsix", bytes: 54544514, sha256: "0887f67d440554617894266f80706b700907c36b95e6e49d23b95a0e05318101", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "linux-x64", archive: "codelldb-linux-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-x64.vsix", bytes: 55571094, sha256: "1cd7f386598022b51a5b93b9ffa23e812b23f519cfe1833384ec4bef4bfd1be1", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "win32-x64", archive: "codelldb-win32-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-win32-x64.vsix", bytes: 50943475, sha256: "a916e509308dac817732f63ca604a8b93ed29cd16f38a2fa9f0b64ed58e8f51a", sha512: "", unpack: "zip", strip: 0 }
+  ] }
+]
+
+function platformForTarget(target: string): string {
+  const system = target.startsWith("windows-") ? "win32" : target.startsWith("macos-") ? "darwin" : "linux"
+  return `${system}-${target.endsWith("arm64") ? "arm64" : "x64"}`
+}
+
+function hostPlatform(): string uses files {
+  return platformForTarget(files.target())
+}
+
+function assetsFor(pin: Pin, platform: string): Asset[] {
+  const host = platform == "win32-arm64" && ["go", "codelldb", "dotnet"].includes(pin.key) ? "win32-x64" : platform
+  const selected = pin.assets.filter(a => a.platform == host)
+  return selected.length == 0 ? pin.assets.filter(a => a.platform == "any") : selected
+}
+
+let packDirectory: string | null = null
+let misses = 0
+
+door function packBin(): string uses files, shell {
+  const known = packDirectory
+  if (known != null) {
+    return known
+  }
+  const found = paths.dirname(filesPath.style(), installPath.installedProgram())
+  packDirectory = found
+  return found
+}
+
+function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  const platform = hostPlatform()
+  for (const pin of PINS) {
+    if (pin.key != key) {
+      continue
+    }
+    const assets = assetsFor(pin, platform)
+    if (assets.length == 0) {
+      return null
+    }
+    let bytes = 0
+    let digests: string[] = []
+    for (const a of assets) {
+      bytes += a.bytes
+      digests.push(a.sha256)
+    }
+    const windows = files.system() == "windows"
+    const version = assets[0].version ?? pin.version
+    const entry = windows && ["codelldb", "typescript", "go", "dotnet"].includes(key) ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : windows && key == "python" ? "python.exe" : pin.entry
+    const style = filesPath.style()
+    const licenseFiles = LIBRARY_PACKS.includes(key) && platform.startsWith("linux-") ? pin.licenseFiles.concat(LIBRARY_LICENSES) : pin.licenseFiles
+    const plan: OptionalAdapterPlan = { key, title: pin.title, version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "vendor"), key), `${version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
+    const bin = packBin()
+    const installed = paths.join(style, paths.join(style, paths.join(style, bin, "vendor"), key), paths.basename(style, plan.destination))
+    const carried = { ...plan, destination: installed }
+    return installedEntry(carried) != null || packsBeside(bin) ? carried : plan
+  }
+  return null
+}
+
+cache(8) let besideBinary: Map<string, bool> = new Map()
+
+door function knownBeside(bin: string): bool | null {
+  return besideBinary.get(bin)
+}
+
+door function keepBeside(bin: string, fits: bool) {
+  besideBinary.set(bin, fits)
+}
+
+function packsBeside(bin: string): bool uses files, shell {
+  const known = knownBeside(bin)
+  if (known != null) {
+    return known
+  }
+  const fits = settings.runnerHome() == null && writesHome.writable(paths.join(filesPath.style(), bin, "vendor"))
+  keepBeside(bin, fits)
+  return fits
+}
+
+let carriedBehind = false
+let carriedLeft = 0
+
+door function toolsLeft(): int {
+  return carriedLeft
+}
+
+door function noteToolsLeft(count: int) {
+  carriedLeft = count
+}
+
+door function layOutCarriedBehind() uses files, shell, network, clock {
+  if (!carriedBehind && settings.runnerHome() == null) {
+    carriedBehind = true
+    jobs.kept(spawn carriedLaidOut())
+  }
+}
+
+function carriedLaidOut(): int uses files, shell, network, clock {
+  const missing = missingPacks().map(plan => plan.key).sort((a, b) => a == "node" ? -1 : b == "node" ? 1 : 0)
+  for (let i = 0; i < missing.length; i += 1) {
+    noteToolsLeft(missing.length - i)
+    ensureCarried(missing[i]) catch (e: AdapterInstall) {}
+  }
+  noteToolsLeft(0)
+  return 0
+}
+
+function carriedPack(key: string): Pack | null uses files, shell {
+  const plan = CARRIED.includes(key) ? optionalAdapterPlan(key) : null
+  return plan == null ? null : { entry: paths.join(filesPath.style(), plan.destination, plan.entry), root: plan.destination, version: plan.version }
+}
+
+function isFile(path: string): bool uses files {
+  const seen = files.lstat(path) catch {
+    return false
+  }
+  return seen.kind == "file"
+}
+
+function readManifest(destination: string): VendorManifest | null uses files {
+  const raw = files.read(paths.join(filesPath.style(), destination, MANIFEST)) catch {
+    return null
+  }
+  return json.parse<VendorManifest>(raw) catch {
+    return null
+  }
+}
+
+function installedOptionalAdapter(key: string): string | null uses files, shell {
+  const plan = optionalAdapterPlan(key)
+  if (plan == null) {
+    return null
+  }
+  return installedEntry(plan)
+}
+
+cache(32) let checkedPacks: Map<string, string> = new Map()
+
+door function verifiedEntry(identity: string): string | null {
+  return checkedPacks.get(identity)
+}
+
+door function keepVerified(identity: string, entry: string) {
+  checkedPacks.set(identity, entry)
+}
+
+function installedEntry(plan: OptionalAdapterPlan): string | null uses files {
+  const identity = `${plan.destination}\n${plan.sha256}\n${plan.version}`
+  const known = verifiedEntry(identity)
+  if (known != null) {
+    return known
+  }
+  const manifest = readManifest(plan.destination)
+  if (manifest == null || manifest.sha256 != plan.sha256 || manifest.version != plan.version) {
+    return null
+  }
+  const seen = files.lstat(plan.destination) catch {
+    return null
+  }
+  if (seen.kind == "link") {
+    return null
+  }
+  const style = filesPath.style()
+  for (const file of [plan.entry, ...plan.licenseFiles]) {
+    if (!isFile(paths.join(style, plan.destination, file))) {
+      return null
+    }
+  }
+  const entry = paths.join(style, plan.destination, plan.entry)
+  keepVerified(identity, entry)
+  return entry
+}
+
+function realDirectory(directory: string) uses files fails AdapterInstall {
+  const seen = files.lstat(directory) catch {
+    return
+  }
+  if (seen.kind != "folder") {
+    fail AdapterInstall { message: prompts.ADAPTER_DIRECTORY_NOT_REAL }
+  }
+}
+
+function safeMember(name: string): string fails AdapterInstall {
+  let unsafe = name == "" || regex.test(UNSAFE_NAME, name) || name.startsWith("/")
+  for (const part of name.split("/")) {
+    if (part == ".." || regex.test(UNSAFE_PART, part) || regex.test(DEVICE_NAME, part)) {
+      unsafe = true
+    }
+  }
+  if (unsafe) {
+    fail AdapterInstall { message: prompts.adapterUnsafePath(json.stringify(name)) }
+  }
+  return name.startsWith("./") ? name.slice(2) : name
+}
+
+function treeWalk(root: string, dir: string, mut entries: TreeEntry[]) uses files fails AdapterInstall {
+  const style = filesPath.style()
+  const listed = files.list(dir) catch {
+    fail AdapterInstall { message: prompts.adapterUnreadableTree(dir) }
+  }
+  let names: string[] = []
+  for (const entry of listed) {
+    names.push(entry.name)
+  }
+  for (const name of names.sorted()) {
+    const path = paths.join(style, dir, name)
+    const rel = (paths.relative(style, root, path) ?? name).split("\\").join("/")
+    if (rel == MANIFEST) {
+      continue
+    }
+    safeMember(rel)
+    const seen = files.lstat(path) catch {
+      fail AdapterInstall { message: prompts.adapterUnreadableTree(rel) }
+    }
+    if (seen.kind == "link") {
+      fail AdapterInstall { message: prompts.adapterLinkEscapes(rel) }
+    } else if (seen.kind == "folder") {
+      treeWalk(root, path, entries)
+    } else if (seen.kind == "file") {
+      const sha256 = files.digest(path) catch {
+        fail AdapterInstall { message: prompts.adapterUnreadableTree(rel) }
+      }
+      entries.push({ path: rel, kind: "file", sha256, mode: seen.mode & 0o777 })
+    } else {
+      fail AdapterInstall { message: prompts.adapterUnsupportedType(rel) }
+    }
+  }
+}
+
+function treeRecord(root: string): TreeRecord uses files fails AdapterInstall {
+  let entries: TreeEntry[] = []
+  treeWalk(root, root, entries)
+  return { entries, fileCount: entries.length, treeDigest: hash.sha256Hex(json.stringify(entries)) }
+}
+
+function u16(data: string, at: int): int {
+  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
+}
+
+function u32(data: string, at: int): int {
+  return u16(data, at) | (u16(data, at + 2) << 16)
+}
+
+function zipEntries(bytes: string, asset: Asset): ZipEntry[] fails AdapterInstall {
+  let end = bytes.length - 22
+  const floor = math.max(0, bytes.length - 65557)
+  while (end >= floor && u32(bytes, end) != 0x06054b50) {
+    end -= 1
+  }
+  if (end < 0 || end < bytes.length - 65557) {
+    fail AdapterInstall { message: prompts.ADAPTER_ZIP_DIRECTORY }
+  }
+  const count = u16(bytes, end + 10)
+  const start = u32(bytes, end + 16)
+  if (count == 65535 || u16(bytes, end + 4) != 0 || u16(bytes, end + 6) != 0) {
+    fail AdapterInstall { message: prompts.ADAPTER_ZIP_MULTI }
+  }
+  let at = start
+  let entries: ZipEntry[] = []
+  let names = new Set<string>()
+  for (let i = 0; i < count; i += 1) {
+    if (u32(bytes, at) != 0x02014b50) {
+      fail AdapterInstall { message: prompts.ADAPTER_ZIP_ENTRY }
+    }
+    const flags = u16(bytes, at + 8)
+    const method = u16(bytes, at + 10)
+    const compressed = u32(bytes, at + 20)
+    const size = u32(bytes, at + 24)
+    const n = u16(bytes, at + 28)
+    const extra = u16(bytes, at + 30)
+    const comment = u16(bytes, at + 32)
+    const mode = (u32(bytes, at + 38) >> 16) & 0xffff
+    const offset = u32(bytes, at + 42)
+    const raw = bytes.slice(at + 46, at + 46 + n)
+    if (kept(raw, asset) == "") {
+      at += 46 + n + extra + comment
+      continue
+    }
+    const path = safeMember(raw)
+    let key = path.endsWith("/") ? path.slice(0, path.length - 1) : path
+    key = key.toLowerCase()
+    const typeBits = mode & 0o170000
+    if (names.has(key) || (flags & 1) != 0 || (method != 0 && method != 8) || (typeBits != 0 && typeBits != 0o040000 && typeBits != 0o100000)) {
+      fail AdapterInstall { message: prompts.adapterZipUnsafe(path) }
+    }
+    names.add(key)
+    if (u32(bytes, offset) != 0x04034b50) {
+      fail AdapterInstall { message: prompts.ADAPTER_ZIP_LOCAL }
+    }
+    const localN = u16(bytes, offset + 26)
+    const localExtra = u16(bytes, offset + 28)
+    const dataAt = offset + 30 + localN + localExtra
+    if (bytes.slice(offset + 30, offset + 30 + localN) != path || dataAt + compressed > start) {
+      fail AdapterInstall { message: prompts.ADAPTER_ZIP_IDENTITY }
+    }
+    entries.push({ path, mode, size, directory: path.endsWith("/"), start: dataAt, end: dataAt + compressed, method })
+    at += 46 + n + extra + comment
+  }
+  return entries
+}
+
+function kept(path: string, asset: Asset): string {
+  const rel = stripped(path, asset.strip)
+  if (rel == "" || rel == "/") {
+    return ""
+  }
+  if (asset.unpack == "python") {
+    return vendoredPython.member(rel, asset.platform.startsWith("win32-"))
+  }
+  const only = asset.only
+  if (only != null && !only.some(head => rel.startsWith(head))) {
+    return ""
+  }
+  const into = asset.into
+  return into != null ? `${into}/${rel}` : rel
+}
+
+function extractZip(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
+  const style = filesPath.style()
+  for (const entry of zipEntries(bytes, asset)) {
+    const rel = kept(entry.path, asset)
+    if (rel == "") {
+      continue
+    }
+    const path = paths.join(style, destination, rel)
+    if (entry.directory) {
+      folders.make(path)
+      continue
+    }
+    const raw = bytes.slice(entry.start, entry.end)
+    let pieces: string[] = []
+    if (entry.method == 8) {
+      pieces = zlib.inflateRawPieces(raw, entry.size) catch {
+        fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
+      }
+    } else {
+      if (raw.length != entry.size) {
+        fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
+      }
+      pieces.push(raw)
+    }
+    folders.make(paths.dirname(style, path))
+    writeParts(path, pieces, (entry.mode & 0o111) != 0 ? 0o755 : 0o644, prompts.adapterZipSize(entry.path))
+  }
+}
+
+function tarText(data: string, from: int, to: int): string {
+  const raw = data.slice(from, to)
+  const nul = raw.indexOf("\x00")
+  return nul >= 0 ? raw.slice(0, nul) : raw
+}
+
+function octal(text: string): int {
+  return int(text.trim(), 8) ?? 0
+}
+
+function stripped(path: string, strip: int): string {
+  if (strip <= 0) {
+    return path
+  }
+  const parts = path.split("/")
+  return parts.length > strip ? parts.slice(strip).join("/") : ""
+}
+
+function extractTarGz(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
+  let members: TarMember[] = []
+  let header = ""
+  let longName: string | null = null
+  let longParts: string[] = []
+  let current: TarMember | null = null
+  let parts: string[] = []
+  let reading = "header"
+  let named = ""
+  let need = 0
+  let pad = 0
+  zlib.gunzipTo(bytes, (piece: string) => {
+    let at = 0
+    while (reading != "end") {
+      if (reading != "header" && need == 0) {
+        const member = current
+        if (reading == "long") {
+          const long = longParts.join("")
+          longName = tarText(long, 0, long.length)
+          longParts = []
+        } else if (reading == "body" && member != null) {
+          members.push({ raw: member.raw, type: member.type, mode: member.mode, parts })
+          parts = []
+        }
+        current = null
+        reading = "header"
+        continue
+      }
+      if (at >= piece.length) {
+        break
+      }
+      if (need > 0) {
+        const take = math.min(need, piece.length - at)
+        if (reading == "body") {
+          parts.push(piece.slice(at, at + take))
+        } else if (reading == "long") {
+          longParts.push(piece.slice(at, at + take))
+        }
+        need -= take
+        at += take
+        continue
+      }
+      if (pad > 0) {
+        const skip = math.min(pad, piece.length - at)
+        pad -= skip
+        at += skip
+        continue
+      }
+      const take = math.min(TAR_BLOCK - header.length, piece.length - at)
+      header = header + piece.slice(at, at + take)
+      at += take
+      if (header.length < TAR_BLOCK) {
+        continue
+      }
+      const block = header
+      header = ""
+      if (block == EMPTY_TAR_BLOCK) {
+        reading = "end"
+        continue
+      }
+      const type = block.charCodeAt(156)
+      const size = octal(tarText(block, 124, 136))
+      named = tarText(block, 0, 100)
+      need = size
+      pad = (size + 511) / 512 * 512 - size
+      if (type == 76) {
+        reading = "long"
+        continue
+      }
+      const prefix = tarText(block, 345, 500)
+      const raw = longName ?? (prefix != "" ? `${prefix}/${named}` : named)
+      longName = null
+      if (kept(raw, asset) == "") {
+        reading = "skip"
+        continue
+      }
+      current = { raw, type, mode: (octal(tarText(block, 100, 108)) & 0o111) != 0 ? 0o755 : 0o644, parts: [] }
+      reading = "body"
+    }
+  }) catch {
+    fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
+  }
+  if (need > 0) {
+    fail AdapterInstall { message: prompts.adapterTarUnsafe(named) }
+  }
+  const style = filesPath.style()
+  let names = new Set<string>()
+  let made = new Set<string>()
+  for (const member of members) {
+    const path = safeMember(member.raw)
+    if ((member.type != 0 && member.type != 48 && member.type != 53) || names.has(path.toLowerCase())) {
+      fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
+    }
+    names.add(path.toLowerCase())
+    const rel = kept(path, asset)
+    if (rel == "") {
+      continue
+    }
+    const target = paths.join(style, destination, rel)
+    if (member.type == 53) {
+      folders.make(target)
+      made.add(target)
+      continue
+    }
+    const folder = paths.dirname(style, target)
+    if (!made.has(folder)) {
+      folders.make(folder)
+      made.add(folder)
+    }
+    writeParts(target, member.parts, member.mode, prompts.adapterTarUnsafe(path))
+  }
+}
+
+function writeParts(target: string, parts: string[], mode: int, collision: string) uses files fails AdapterInstall {
+  let chunk: string[] = []
+  let size = 0
+  let started = false
+  for (let i = 0; i <= parts.length; i += 1) {
+    if (i < parts.length) {
+      chunk.push(parts[i])
+      size += parts[i].length
+    }
+    if (size < TAR_CHUNK_BYTES && i < parts.length) {
+      continue
+    }
+    const text = chunk.join("")
+    if (started) {
+      files.append(target, text)
+    } else {
+      files.writeNew(target, text, mode) catch (e: files.Exists) {
+        fail AdapterInstall { message: collision }
+      }
+      started = true
+    }
+    chunk = []
+    size = 0
+  }
+}
+
+function arMember(bytes: string, name: string): string | null {
+  if (!bytes.startsWith("!<arch>\n")) {
+    return null
+  }
+  let at = 8
+  while (at + 60 <= bytes.length) {
+    const entry = bytes.slice(at, at + 16).trim()
+    const size = int(bytes.slice(at + 48, at + 58).trim(), 10) ?? -1
+    if (size < 0 || at + 60 + size > bytes.length) {
+      return null
+    }
+    if (entry == name || entry == `${name}/`) {
+      return bytes.slice(at + 60, at + 60 + size)
+    }
+    at += 60 + size + size % 2
+  }
+  return null
+}
+
+function tarMember(data: string, member: string): string | null {
+  let at = 0
+  while (at + 512 <= data.length) {
+    const name = tarText(data, at, at + 100)
+    if (name == "") {
+      return null
+    }
+    const size = octal(tarText(data, at + 124, at + 136))
+    const type = data.charCodeAt(at + 156)
+    if (size < 0 || at + 512 + size > data.length) {
+      return null
+    }
+    if ((type == 0 || type == 48) && name == member) {
+      return data.slice(at + 512, at + 512 + size)
+    }
+    at += 512 + (size + 511) / 512 * 512
+  }
+  return null
+}
+
+function extractDeb(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
+  const packed = arMember(bytes, "data.tar.zst")
+  const member = asset.member
+  const target = asset.into
+  if (packed == null || member == null || target == null) {
+    fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
+  }
+  const data = zstd.decompress(packed) catch {
+    fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
+  }
+  const body = tarMember(data, member)
+  if (body == null) {
+    fail AdapterInstall { message: prompts.adapterMissingEntry(member) }
+  }
+  const style = filesPath.style()
+  const path = paths.join(style, destination, target)
+  folders.make(paths.dirname(style, path))
+  files.writeNew(path, body, 0o644) catch (e: files.Exists) {
+    fail AdapterInstall { message: prompts.adapterTarUnsafe(member) }
+  }
+}
+
+function nodeLibraryPath(): string | null uses files, shell {
+  return libraryPath("node")
+}
+
+function libraryPath(key: string): string | null uses files, shell {
+  const pack = files.system() == "linux" ? carriedPack(key) : null
+  if (pack == null) {
+    return null
+  }
+  const held = shell.env("LD_LIBRARY_PATH") ?? ""
+  const own = paths.join(filesPath.style(), pack.root, "lib")
+  return held == "" ? own : `${own}:${held}`
+}
+
+function installedOptionalRoot(key: string): string | null uses files, shell {
+  const plan = optionalAdapterPlan(key)
+  return plan != null && installedOptionalAdapter(key) != null ? plan.destination : null
+}
+
+function releaseHost(url: string): string {
+  const scheme = url.startsWith("https://") ? 8 : url.startsWith("http://") ? 7 : 0
+  if (scheme == 0) {
+    return ""
+  }
+  const rest = url.slice(scheme)
+  const slash = rest.indexOf("/")
+  return slash < 0 ? rest : rest.slice(0, slash)
+}
+
+function headerValue(headers: Map<string, string>, name: string): string {
+  for (const [key, value] of headers) {
+    if (key.toLowerCase() == name) {
+      return value
+    }
+  }
+  return ""
+}
+
+function verified(asset: Asset, body: string, destination: string): string uses files fails AdapterInstall {
+  if (body.length != asset.bytes) {
+    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  }
+  files.writeNew(destination, body, 0o600) catch (e: files.Exists) {
+    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  }
+  if (files.digest(destination) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
+    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  }
+  return body
+}
+
+function archived(asset: Asset, hosts: string[], destination: string, source: Source): string uses files, shell, network, clock fails AdapterInstall {
+  if (source.kind == "folder") {
+    const body = files.read(paths.join(filesPath.style(), source.at, asset.archive)) catch {
+      fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, source.at) }
+    }
+    return verified(asset, body, destination)
+  }
+  if (source.kind == "url") {
+    const url = `${source.at.endsWith("/") ? source.at.slice(0, source.at.length - 1) : source.at}/${asset.archive}`
+    return downloadPinned(asset, url, [releaseHost(url)], destination)
+  }
+  return downloadPinned(asset, asset.url, hosts, destination)
+}
+
+door function missed(again: bool): int {
+  misses = again ? misses + 1 : 0
+  return misses
+}
+
+function answered(url: string): network.Response uses shell, network, clock fails AdapterInstall {
+  const host = releaseHost(url)
+  for (;;) {
+    let why = ""
+    try {
+      const got = network.request({ method: "GET", url, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: DOWNLOAD_TIMEOUT_MS })
+      if (got.status < 500) {
+        missed(false)
+        return got
+      }
+      why = prompts.adapterDownloadFailed(`HTTP ${got.status}`)
+    } catch (e: network.Unreachable) {
+      if (e.code != "ECONNRESET") {
+        fail AdapterInstall { message: prompts.adapterUnreached(host, e.code) }
+      }
+      why = prompts.adapterUnreached(host, e.code)
+    } catch (e: network.Untrusted) {
+      fail AdapterInstall { message: prompts.adapterUntrusted(host, e.reason) }
+    } catch (e: network.TimedOut | network.Closed) {
+      why = prompts.adapterSilent(host)
+    }
+    if (missed(true) >= DOWNLOAD_TRIES) {
+      fail AdapterInstall { message: why }
+    }
+    clock.sleep(DOWNLOAD_PAUSE_MS)
+  }
+}
+
+function downloadPinned(asset: Asset, from: string, hosts: string[], destination: string): string uses files, shell, network, clock fails AdapterInstall {
+  let url = from
+  for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
+    const got = answered(url)
+    const status = got.status
+    if (status >= 300 && status < 400) {
+      const next = headerValue(got.headers, "location")
+      if (next == "") {
+        fail AdapterInstall { message: prompts.adapterDownloadFailed(`HTTP ${status}`) }
+      }
+      url = next
+      continue
+    }
+    if (status < 200 || status >= 300) {
+      fail AdapterInstall { message: prompts.adapterDownloadFailed(`HTTP ${status}`) }
+    }
+    const host = releaseHost(url)
+    if (!hosts.some(each => host == each || host.endsWith(`.${each}`))) {
+      fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
+    }
+    const body = got.body
+    if (body.length > asset.bytes) {
+      fail AdapterInstall { message: prompts.adapterDownloadTooBig(asset.archive) }
+    }
+    return verified(asset, body, destination)
+  }
+  fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
+}
+
+function settledInstall(plan: OptionalAdapterPlan): string | null uses files, shell fails AdapterInstall {
+  const current = optionalAdapterPlan(plan.key)
+  if (current == null || json.stringify(current) != json.stringify(plan)) {
+    fail AdapterInstall { message: prompts.ADAPTER_RELEASE_MISMATCH }
+  }
+  const style = filesPath.style()
+  const parent = paths.dirname(style, plan.destination)
+  realDirectory(paths.dirname(style, parent))
+  realDirectory(parent)
+  realDirectory(plan.destination)
+  if (folders.exists(plan.destination)) {
+    const manifest = readManifest(plan.destination)
+    const tree = treeRecord(plan.destination)
+    if (manifest == null || manifest.sha256 != plan.sha256 || manifest.treeDigest != tree.treeDigest) {
+      fail AdapterInstall { message: prompts.ADAPTER_FILES_CHANGED }
+    }
+    return paths.join(style, plan.destination, plan.entry)
+  }
+  return null
+}
+
+function stagedPacksDir(): string uses files, shell {
+  const style = filesPath.style()
+  return paths.join(style, packBin(), "packs")
+}
+
+function beside(plan: OptionalAdapterPlan): Source uses files, shell {
+  const style = filesPath.style()
+  const folder = stagedPacksDir()
+  for (const asset of plan.assets) {
+    if (!isFile(paths.join(style, folder, asset.archive))) {
+      return { kind: "origin", at: "" }
+    }
+  }
+  return { kind: "folder", at: folder }
+}
+
+function fetchLine(key: string): string | null uses files, shell {
+  const plan = CARRIED.includes(key) ? optionalAdapterPlan(key) : null
+  if (plan == null || installedOptionalAdapter(key) != null || beside(plan).kind != "origin") {
+    return null
+  }
+  return prompts.packFetching(plan.title, plan.version, plan.bytes)
+}
+
+function ensureCarried(key: string): string uses files, shell, network, clock fails AdapterInstall {
+  const plan = optionalAdapterPlan(key)
+  if (plan == null || !CARRIED.includes(key)) {
+    fail AdapterInstall { message: prompts.adapterNoPack(key, hostPlatform()) }
+  }
+  const ready = installedOptionalAdapter(key)
+  if (ready != null) {
+    return ready
+  }
+  const laid = shell.run([shell.program(), "install", "--pack", key], { timeout: DOWNLOAD_TIMEOUT_MS, env: shell.environ() }) catch (e: shell.NotStarted | shell.TimedOut) {
+    fail AdapterInstall { message: prompts.ADAPTER_FETCH_FAILED }
+  }
+  const entry = installedOptionalAdapter(key)
+  if (entry == null) {
+    fail AdapterInstall { message: laid.stderr.trim() != "" ? laid.stderr.trim() : prompts.ADAPTER_FETCH_FAILED }
+  }
+  return entry
+}
+
+function layOutPack(key: string): string uses files, shell, network, clock fails AdapterInstall {
+  const plan = optionalAdapterPlan(key)
+  if (plan == null || !CARRIED.includes(key)) {
+    fail AdapterInstall { message: prompts.adapterNoPack(key, hostPlatform()) }
+  }
+  return ensureFrom(plan, beside(plan)).path
+}
+
+function sourceOf(from: string): Source {
+  return from == "@origin" ? { kind: "origin", at: "" } : from.startsWith("https://") || from.startsWith("http://") ? { kind: "url", at: from } : { kind: "folder", at: from }
+}
+
+function missingPacks(): OptionalAdapterPlan[] uses files, shell {
+  let out: OptionalAdapterPlan[] = []
+  for (const key of CARRIED) {
+    const plan = optionalAdapterPlan(key)
+    if (plan == null || installedEntry(plan) != null) {
+      continue
+    }
+    out.push(plan)
+  }
+  return out
+}
+
+function layOutFrom(plan: OptionalAdapterPlan, from: string): string uses files, shell, network, clock, memory {
+  const laid = ensureFrom(plan, sourceOf(from)) catch (e: AdapterInstall) {
+    return e.message
+  }
+  const timing = laid.timing
+  if (timing == null) {
+    return ""
+  }
+  startupProfiler.profileCheckpoint(`pack ${plan.key} transfer=${timing.transferUs}us unpack=${timing.unpackUs}us validation=${timing.validateUs}us publish=${timing.publishUs}us`)
+  return ""
+}
+
+function collect(folder: string): int uses files, shell, network, clock fails AdapterInstall {
+  const style = filesPath.style()
+  folders.make(folder) catch {}
+  let written = 0
+  for (const pin of PINS) {
+    if (!CARRIED.includes(pin.key)) {
+      continue
+    }
+    for (const asset of pin.assets) {
+      const path = paths.join(style, folder, asset.archive)
+      const held = files.digest(path) catch {
+        ""
+      }
+      if (held == asset.sha256) {
+        continue
+      }
+      files.remove(path) catch {}
+      downloadPinned(asset, asset.url, pin.hosts, path)
+      written += 1
+    }
+  }
+  return written
+}
+
+function openAsItsFolder(parent: string) uses files {
+  const around = files.stat(paths.dirname(filesPath.style(), parent)) catch {
+    return
+  }
+  files.chmod(parent, around.mode & 0o777) catch {}
+}
+
+function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
+  const key = plan.key
+  if (key == "node") {
+    const runtime = nodePolicy.evaluateNodeRuntime(plan.version)
+    if (runtime.verdict != "supported") {
+      fail AdapterInstall { message: runtime.detail }
+    }
+    compileCachePrune.pruneCompileCache()
+  }
+  const style = filesPath.style()
+  const parent = paths.dirname(style, plan.destination)
+  realDirectory(paths.dirname(style, parent))
+  realDirectory(parent)
+  folders.make(parent) catch {}
+  openAsItsFolder(parent)
+  realDirectory(parent)
+  const lockPath = paths.join(style, parent, ".install-lock")
+  for (;;) {
+    const ready = installedOptionalAdapter(key)
+    if (ready != null) {
+      return { path: ready }
+    }
+    try {
+      const lock = files.lock(lockPath)
+      const laid = catch laidUnder(plan, parent, source)
+      files.unlock(lock)
+      if (!laid.ok) {
+        fail laid.failure
+      }
+      return laid.value
+    } catch (e: files.Locked) {
+      clock.sleep(INSTALL_WAIT_STEP_MS)
+    } catch (e: files.NotFound | files.Denied) {
+      fail AdapterInstall { message: prompts.adapterUnreadableTree(parent) }
+    }
+  }
+}
+
+function laidUnder(plan: OptionalAdapterPlan, parent: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
+  const settled = settledInstall(plan)
+  if (settled != null) {
+    return { path: settled }
+  }
+  clearStages(parent)
+  return fetchInstall(plan, paths.join(filesPath.style(), parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`), source)
+}
+
+function clearStages(parent: string) uses files {
+  const entries = files.list(parent) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.kind == "folder" && entry.name.startsWith(".stage-")) {
+      folders.remove(paths.join(filesPath.style(), parent, entry.name)) catch {}
+    }
+  }
+}
+
+function copyKept(asset: Asset, folder: string, unpack: string) uses files fails AdapterInstall {
+  const style = filesPath.style()
+  const from = paths.join(style, folder, asset.archive)
+  const target = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
+  if (!isFile(from)) {
+    fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, folder) }
+  }
+  folders.make(paths.dirname(style, target))
+  const copied = files.copy(from, target)
+  if (copied.size != asset.bytes || files.digest(target) != asset.sha256) {
+    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  }
+  files.chmod(target, 0o644)
+}
+
+function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
+  const style = filesPath.style()
+  try {
+    files.mkdir(stage)
+    const unpack = paths.join(style, stage, "unpack")
+    files.mkdir(unpack)
+    const began = clock.ticks()
+    let transfer = 0
+    for (const asset of plan.assets) {
+      const archive = paths.join(style, stage, asset.archive)
+      const fetching = clock.ticks()
+      if (source.kind == "folder" && asset.unpack == "keep" && asset.sha512 == "") {
+        copyKept(asset, source.at, unpack)
+        transfer += clock.ticks() - fetching
+        continue
+      }
+      const bytes = archived(asset, plan.hosts, archive, source)
+      transfer += clock.ticks() - fetching
+      if (asset.unpack == "tgz" || asset.unpack == "python") {
+        extractTarGz(bytes, unpack, asset)
+      } else if (asset.unpack == "keep") {
+        const kept = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
+        folders.make(paths.dirname(style, kept))
+        files.writeNew(kept, bytes, 0o644) catch (e: files.Exists) {
+          fail AdapterInstall { message: prompts.adapterTarUnsafe(asset.archive) }
+        }
+      } else if (asset.unpack == "deb") {
+        extractDeb(bytes, unpack, asset)
+      } else {
+        extractZip(bytes, unpack, asset)
+      }
+    }
+    if (plan.key == "python") {
+      vendoredPython.writeLicences(unpack)
+    }
+    const licenseText = plan.licenseText
+    if (licenseText != null && plan.licenseFiles.length > 0) {
+      const target = paths.join(style, unpack, plan.licenseFiles[0])
+      files.writeNew(target, licenseText, 0o644) catch (e: files.Exists) {
+        fail AdapterInstall { message: prompts.adapterMissingEntry(plan.licenseFiles[0]) }
+      }
+    }
+    const checking = clock.ticks()
+    for (const file of [plan.entry, ...plan.licenseFiles]) {
+      if (!isFile(paths.join(style, unpack, file))) {
+        fail AdapterInstall { message: prompts.adapterMissingEntry(file) }
+      }
+    }
+    if (!plan.entry.endsWith(".js") && !plan.entry.endsWith(".gguf")) {
+      files.chmod(paths.join(style, unpack, plan.entry), 0o755)
+    }
+    const tree = treeRecord(unpack)
+    const publishing = clock.ticks()
+    const manifest: VendorManifest = { version: plan.version, sha256: plan.sha256, treeDigest: tree.treeDigest, fileCount: tree.fileCount }
+    files.write(paths.join(style, unpack, MANIFEST), `${json.stringify(manifest)}\n`)
+    files.rename(unpack, plan.destination)
+    folders.remove(stage) catch {}
+    return { path: paths.join(style, plan.destination, plan.entry), timing: { transferUs: transfer / 1000, unpackUs: (checking - began - transfer) / 1000, validateUs: (publishing - checking) / 1000, publishUs: (clock.ticks() - publishing) / 1000 } }
+  } catch (e: AdapterInstall) {
+    folders.remove(stage) catch {}
+    fail AdapterInstall { message: e.message }
+  } catch (e: files.NotFound | files.Denied) {
+    folders.remove(stage) catch {}
+    fail AdapterInstall { message: prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "") }
+  }
+}

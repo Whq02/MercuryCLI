@@ -1,0 +1,282 @@
+type Ask = { uses: string[], review: bool, seat: bool }
+
+type Uses = { path: string, rows: int[], homes: string[], shown: string[] }
+
+type Found = { rows: int[], homes: Map<string, int>, shown: Map<string, int>, told: Map<int, string>, doors: Map<string, string> }
+
+type Sites = { bound: Map<int, int>, made: Map<int, int>, plain: Map<int, int>, doors: Map<int, bool> }
+
+const ROW = 5
+
+function uses(t: schema.Tree, b: schema.Table, path: string): Uses {
+  let found: Found = { rows: [], homes: new Map(), shown: new Map(), told: new Map(), doors: new Map() }
+  let file = -1
+  for (let i = 0; i < t.starts.length && i < t.kept.length; i += 1) {
+    if (t.files[i].path == path) {
+      file = i
+    }
+  }
+  if (file < 0) {
+    return { path: path, rows: [], homes: [], shown: [] }
+  }
+  const known = sites(t, t.starts[file], t.starts[file] + t.files[file].text.length)
+  const tokens = t.kept[file]
+  for (let k = 0; k < tokens.length; k += 1) {
+    if (((tokens[k] >> 24) & 7) == tokenkind.ID) {
+      explain(t, b, found, known, file, k)
+    }
+  }
+  return { path: path, rows: found.rows, homes: found.homes.keys(), shown: found.shown.keys() }
+}
+
+function sites(t: schema.Tree, from: int, to: int): Sites {
+  let known: Sites = { bound: new Map(), made: new Map(), plain: new Map(), doors: new Map() }
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const site = t.nodes[id].tok >> 3
+    if (site < from || site >= to) {
+      continue
+    }
+    const kind = t.nodes[id].tag
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && ref < t.nodes.length && declares(t.nodes[ref].tag) && !known.bound.has(site)) {
+      known.bound.set(site, id)
+    }
+    if (declares(kind) && !known.made.has(site)) {
+      known.made.set(site, id)
+    }
+    if (kind == tag.DOOR) {
+      known.doors.set(site, true)
+    }
+    if (kind == tag.RECORD_LIT && ref >= 0 && t.nodes[ref].tag == tag.ARM) {
+      labels(t, known, id)
+    }
+    if (t.nodes[id].ty > 0 && (kind == tag.CALL || kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.NAME) && !known.plain.has(site)) {
+      known.plain.set(site, id)
+    }
+  }
+  return known
+}
+
+function labels(t: schema.Tree, mut known: Sites, literal: int) {
+  for (const entry of t.nodes[literal].kids) {
+    const field = records.find(t, t.nodes[t.nodes[literal].ref].kids, t.nodes[entry].text)
+    const site = t.nodes[entry].tok >> 3
+    if (field >= 0 && !known.made.has(site)) {
+      known.made.set(site, field)
+    }
+  }
+}
+
+function explain(t: schema.Tree, b: schema.Table, mut found: Found, known: Sites, file: int, k: int) {
+  const tokens = t.kept[file]
+  const site = tokens[k] >> 27
+  const name = t.words[tokens[k] & 16777215]
+  const at = site - t.starts[file]
+  const use = known.bound.get(site)
+  if (use != null && t.nodes[t.nodes[use].ref].text == name) {
+    point(t, found, at, name, t.nodes[use].ref, use)
+    return
+  }
+  const own = known.made.get(site)
+  if (own != null && t.nodes[own].text == name) {
+    point(t, found, at, name, own, -1)
+    return
+  }
+  const before = k > 1 && (tokens[k - 1] & 16777215) == lex.DOT && ((tokens[k - 2] >> 24) & 7) == tokenkind.ID ? t.words[tokens[k - 2] & 16777215] : ""
+  const next = k + 1 < tokens.length ? tokens[k + 1] & 16777215 : 0
+  const heads = before == "" && next == lex.DOT
+  const space = heads ? bindings.unit(t, name) : -1
+  if (space >= 0) {
+    row(t, found, at, name, space, 0, t.files[space].path)
+    return
+  }
+  const door = doortable.long(name)
+  if ((heads || known.doors.has(site)) && t.doors.spaces.has(door)) {
+    if (!found.doors.has(door)) {
+      found.doors.set(door, `${door}: ${operations(t, door).join(", ")}`)
+    }
+    row(t, found, at, name, -1, -1, found.doors[door])
+    return
+  }
+  if (next == lex.COLON) {
+    return
+  }
+  const decl = b.symbols.get(typekey.qualifiedName(t, b, t.files[file].name, before == "" ? name : syntax.named(before, name)))
+  if (decl != null) {
+    point(t, found, at, name, decl, -1)
+    return
+  }
+  const plain = known.plain.get(site)
+  if (plain == null) {
+    return
+  }
+  row(t, found, at, name, -1, -1, described(t, plain, name))
+}
+
+function point(t: schema.Tree, mut found: Found, at: int, name: string, target: int, use: int) {
+  const home = syntax.unit(t, t.nodes[target].tok)
+  const told = found.told.get(target)
+  const said = told == null ? shown(t, target, use) : told
+  if (told == null && rooted(t.nodes[target].tag)) {
+    found.told.set(target, said)
+  }
+  row(t, found, at, name, home, (t.nodes[target].tok >> 3) - t.starts[home], said)
+}
+
+function rooted(kind: int): bool {
+  return kind == tag.FN || kind == tag.GENERIC || kind == tag.TYPE_DECL || kind == tag.GLOBAL || kind == tag.MEMORY
+}
+
+function row(t: schema.Tree, mut found: Found, at: int, name: string, home: int, place: int, said: string) {
+  const reached = home >= 0 && t.files[home].supplied
+  const path = reached ? t.files[home].path : ""
+  const text = diag.spoken(t, said)
+  if (!found.homes.has(path)) {
+    found.homes.set(path, found.homes.size)
+  }
+  if (!found.shown.has(text)) {
+    found.shown.set(text, found.shown.size)
+  }
+  const spot = reached ? place : -1
+  found.rows.push(at)
+  found.rows.push(at + name.length)
+  found.rows.push(found.homes[path])
+  found.rows.push(spot)
+  found.rows.push(found.shown[text])
+}
+
+function described(t: schema.Tree, id: int, name: string): string {
+  const gives = t.types[t.nodes[id].ty]
+  if (t.nodes[id].tag != tag.CALL) {
+    return `${name}: ${gives}`
+  }
+  const door = doortable.called(t.doors, t.nodes[id].target)
+  const thrown = t.index.throws.get(door.raiser)
+  if (door.name != "") {
+    return `${door.name}(${door.takes.join(", ").split(layout.SHOWN).join("value")}): ${gives}${failing(thrown == null ? [] : thrown)}`
+  }
+  let takes: string[] = []
+  for (const kid of ast.tail(t, id, 1)) {
+    takes.push(t.types[t.nodes[kid].ty])
+  }
+  return `${name}(${takes.join(", ")}): ${gives}`
+}
+
+function operations(t: schema.Tree, door: string): string[] {
+  let listed: string[] = []
+  for (const key of t.doors.names.keys()) {
+    const rest = key.slice(door.length + 1, key.length)
+    if (key.startsWith(door + ".") && rest.indexOf(".") < 0) {
+      listed.push(rest)
+    }
+  }
+  return syntax.sorted(listed)
+}
+
+function failing(names: string[]): string {
+  return names.length == 0 ? "" : ` fails ${names.join(" | ")}`
+}
+
+function links(t: schema.Tree, parsed: int): string[] {
+  let seen: Map<int, bool> = new Map()
+  let found: string[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && ref < t.nodes.length && ref != id && (declares(t.nodes[ref].tag) || t.nodes[ref].tag == tag.GENERIC)) {
+      link(t, seen, found, id, syntax.unit(t, t.nodes[ref].tok), t.nodes[ref].text)
+    }
+    if (id < parsed && (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "")) {
+      const text = t.nodes[id].text
+      let start = 0
+      for (let i = 0; i <= text.length; i += 1) {
+        if (i == text.length || !word(text.charCodeAt(i))) {
+          const space = i > start && i + 1 < text.length && text.charCodeAt(i) == 46 && word(text.charCodeAt(i + 1)) ? t.spaces.get(text.slice(start, i)) : null
+          if (space != null) {
+            link(t, seen, found, id, space, text)
+          }
+          start = i + 1
+        }
+      }
+    }
+  }
+  return found
+}
+
+function link(t: schema.Tree, mut seen: Map<int, bool>, mut found: string[], id: int, to: int, name: string) {
+  const from = syntax.unit(t, t.nodes[id].tok)
+  const key = from * 1048576 + to
+  if (from != to && !seen.has(key)) {
+    seen.set(key, true)
+    found.push(String(from) + "\t" + t.files[from].path + "\t" + String(to) + "\t" + t.files[to].path + "\t" + String((t.nodes[id].tok >> 3) - t.starts[from]) + "\t" + name)
+  }
+}
+
+function word(c: int): bool {
+  return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95
+}
+
+function declares(kind: int): bool {
+  return kind == tag.FN || kind == tag.PARAM || kind == tag.MUT_PARAM || kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.GLOBAL || kind == tag.MEMORY || kind == tag.FIELD || kind == tag.FOR_OF || kind == tag.CATCH || kind == tag.TYPE_DECL
+}
+
+function shown(t: schema.Tree, target: int, use: int): string {
+  const node = t.nodes[target]
+  const inner = node.tag == tag.GENERIC ? node.kids[0] : target
+  if (t.nodes[inner].tag == tag.FN) {
+    return signature(t, inner)
+  }
+  if (t.nodes[inner].tag == tag.TYPE_DECL) {
+    return written(t, inner)
+  }
+  const read = use >= 0 ? t.nodes[use].ty : 0
+  const ty = read > 0 ? read : node.ty
+  const typed = ty > 0 ? `: ${t.types[ty]}` : ""
+  if (node.tag == tag.GLOBAL || node.tag == tag.MEMORY) {
+    const line = written(t, target)
+    return line.indexOf("\n") < 0 && line.length <= 160 ? line : `${node.tag == tag.GLOBAL ? "const" : "let"} ${node.text}${typed}`
+  }
+  const word = node.tag == tag.CONST_DECL || node.tag == tag.FOR_OF ? "const " : node.tag == tag.LET_DECL ? "let " : node.tag == tag.MUT_PARAM ? "mut " : ""
+  return `${word}${node.text}${typed}`
+}
+
+function signature(t: schema.Tree, fn: int): string {
+  const home = syntax.unit(t, t.nodes[fn].tok)
+  const text = t.files[home].text
+  const from = opening(text, (t.nodes[fn].tok >> 3) - t.starts[home])
+  const body = t.nodes[fn].kids[3]
+  const head = freshcheck.part(text, from, body < 0 ? text.length : (t.nodes[body].tok >> 3) - t.starts[home])
+  let more: string[] = []
+  for (const name of needs.failures(t, fn)) {
+    const plain = name.slice(name.indexOf(".") + 1, name.length)
+    if (!freshcheck.mentioned(head, plain) && more.indexOf(name) < 0) {
+      more.push(name)
+    }
+  }
+  return more.length == 0 ? head : freshcheck.mentioned(head, "fails") ? `${head} | ${more.join(" | ")}` : `${head}${failing(more)}`
+}
+
+function opening(text: string, at: int): int {
+  let first = at
+  while (first > 0 && text.charCodeAt(first - 1) != 10) {
+    first -= 1
+  }
+  return first
+}
+
+function written(t: schema.Tree, target: int): string {
+  const home = syntax.unit(t, t.nodes[target].tok)
+  const text = t.files[home].text
+  const at = (t.nodes[target].tok >> 3) - t.starts[home]
+  let end = at
+  for (const token of t.kept[home]) {
+    const start = (token >> 27) - t.starts[home]
+    if (start >= text.length || start > at && ((token >> 24) & 7) == tokenkind.ID && text.charCodeAt(start - 1) == 10) {
+      break
+    }
+    end = start + 1
+  }
+  while (end < text.length && text.charCodeAt(end) != 10) {
+    end += 1
+  }
+  return freshcheck.part(text, opening(text, at), end)
+}

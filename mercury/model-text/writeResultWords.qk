@@ -1,0 +1,107 @@
+const PATH_IS_DIRECTORY: resultText.Pair = { today: "The path is a directory, not a file: {path}", text: "Directory, not a file: {path}" }
+
+const WRITE_NO_CHANGE: resultText.Pair = { today: "No changes were made to {path}: the file content already matches what was provided, so nothing was written.", text: "The content of {path} already matches the input. No change. Nothing written." }
+
+const ZIP_NO_CENTRAL_DIRECTORY: resultText.Pair = { today: "{path} has no zip central directory, so it cannot be rewritten safely.", text: "No zip central directory in {path}. No archive rewrite without risk." }
+
+const ZIP_ZIP64: resultText.Pair = { today: "{path} is a Zip64 archive, which the entry writer does not rewrite.", text: "No support for the Zip64 archive {path} in the entry writer." }
+
+const ZIP_SPANS_DISKS: resultText.Pair = { today: "{path} spans more than one disk, which the entry writer does not rewrite.", text: "The archive {path} uses more than one disk. The entry writer does not rewrite it." }
+
+const ZIP_ENTRIES_UNREAD: resultText.Pair = { today: "{path} lists {listed} entries in its central directory but only {read} could be read, so it cannot be rewritten safely.", text: "The central directory of {path} lists {listed} entries. Mercury read only {read}. No archive rewrite without risk." }
+
+const ZIP_OUTSIDE_CENTRAL: resultText.Pair = { today: "{path} lists \"{name}\" outside its central directory, so it cannot be rewritten safely.", text: "The entry \"{name}\" in {path} is outside the central directory. No archive rewrite without risk." }
+
+const ZIP_NO_LOCAL_HEADER: resultText.Pair = { today: "{path} has no local header for \"{name}\", so it cannot be rewritten safely.", text: "No local header for \"{name}\" in {path}. No archive rewrite without risk." }
+
+const ZIP_NAME_TWICE: resultText.Pair = { today: "\"{name}\" appears more than once in {path}, so the entry writer cannot tell which to replace.", text: "More than one entry named \"{name}\" in {path}. The entry writer cannot select one for replacement." }
+
+const ZIP_NAME_TIMES: resultText.Pair = { today: "\"{name}\" appears {times} times in {path}, so the entry writer cannot tell which to replace.", text: "There are {times} entries named \"{name}\" in {path}. The entry writer cannot select one for replacement." }
+
+const ZIP_BYTES_PAST_END: resultText.Pair = { today: "The compressed bytes of \"{name}\" run past the end of the archive, so it cannot be rewritten safely.", text: "The compressed bytes of \"{name}\" extend beyond the archive end. No archive rewrite without risk." }
+
+const ZIP_DESCRIPTOR_PAST_END: resultText.Pair = { today: "The data descriptor of \"{name}\" runs past the end of the archive, so it cannot be rewritten safely.", text: "The data descriptor of \"{name}\" extends beyond the archive end. No archive rewrite without risk." }
+
+const ZIP_SYMLINK_ENTRY: resultText.Pair = { today: "\"{name}\" in {path} is a symbolic link entry; the entry writer never writes through a symlink.", text: "The entry \"{name}\" in {path} is a symbolic link. The entry writer never writes through a symbolic link." }
+
+const ZIP_DIRECTORY_ENTRY: resultText.Pair = { today: "\"{name}\" is a directory entry of {path}, not a file.", text: "The entry \"{name}\" in {path} is a directory, not a file." }
+
+const ZIP_ENCRYPTED_ENTRY: resultText.Pair = { today: "\"{name}\" in {path} is encrypted; the entry writer does not rewrite encrypted entries.", text: "The entry \"{name}\" in {path} is an encrypted entry. The entry writer does not replace encrypted entries." }
+
+const ZIP_SPECIAL_ENTRY: resultText.Pair = { today: "\"{name}\" in {path} is a {kind} (.{ext}); the text road does not overwrite it.", text: "The entry \"{name}\" in {path} is a {kind} (.{ext}). A text write does not replace it." }
+
+const ZIP_BINARY_ENTRY: resultText.Pair = { today: "\"{name}\" in {path} holds binary content; the text road does not overwrite it.", text: "The entry \"{name}\" in {path} has binary content. A text write does not replace it." }
+
+const ENTRY_CONTENT_TOO_LARGE: resultText.Pair = { today: "The entry content ({size}) exceeds the maximum allowed entry size ({most}).", text: "Entry content: {size}. Maximum entry size: {most}. The content exceeds this limit." }
+
+const SQLITE_READ_BACK_MISSING: resultText.Pair = { today: "The row of \"{table}\" could not be read back after the write.", text: "Cannot read the row of \"{table}\" after the write." }
+
+const SQLITE_ROW_NOT_DELETED: resultText.Pair = { today: "Row not found at {path}; nothing was deleted.", text: "No row at {path}. Nothing deleted." }
+
+const NO_SQLITE_DATABASE: resultText.Pair = { today: "There is no SQLite database at {path}: a row write never creates a database.", text: "No SQLite database at {path}. A row write never creates a database." }
+
+const NO_ARCHIVE_TO_EDIT: resultText.Pair = { today: "There is no archive at {path}: Write creates an archive with its first entry; Edit needs an existing one.", text: "No archive at {path}. Write creates the archive with its first entry. Edit requires an archive that already exists." }
+
+const CONTAINER_WITHOUT_ENTRY: resultText.Pair = { today: "{rawPath} names a container but no entry or row inside it: write archive.zip:path/inside.txt or db.sqlite:table/key.", text: "No entry or row in the container path {rawPath}. Use `archive.zip:path/inside.txt` or `db.sqlite:table/key`." }
+
+const ARCHIVE_NOT_WRITABLE: resultText.Pair = { today: "Writing inside a .{ext} archive is not supported: entries can be written inside .zip archives (archive.zip:path/inside.txt) and rows inside SQLite databases (db.sqlite:table/key).", text: "No support for writes inside a `.{ext}` archive. Write entries in `.zip` archives (`archive.zip:path/inside.txt`) or rows in a SQLite database (`db.sqlite:table/key`)." }
+
+const SQLITE_WRITE_NEEDS_ROW: resultText.Pair = { today: "Writes inside a SQLite database address one row: name it as {container}:{table}/<key> (or {table}/<column>=<value>). Read {container}:{table} for the table's rows.", text: "Address one SQLite row per write: `{container}:{table}/<key>` or `{table}/<column>=<value>`. Read `{container}:{table}` for the rows." }
+
+const SQLITE_NOT_TABLE_NAME: resultText.Pair = { today: "\"{table}\" is not a table name: a table is named with letters, digits and underscores only (db.sqlite:table or db.sqlite:table/key).", text: "Invalid table name \"{table}\". Use only letters, digits and underscores (`db.sqlite:table` or `db.sqlite:table/key`)." }
+
+const SQLITE_EMPTY_SELECTOR: resultText.Pair = { today: "The row selector after \"{table}/\" is empty: name the row as {table}/<key> or {table}/<column>=<value>.", text: "No row selector after \"{table}/\". Use `{table}/<key>` or `{table}/<column>=<value>`." }
+
+const SQLITE_SELECTOR_NEVER_SQL: resultText.Pair = { today: "The row selector \"{rest}\" is a key value, never SQL: quotes, SQL clauses, semicolons and control characters are refused.", text: "The row selector \"{rest}\" must be a key value, not SQL. No quotes, SQL clauses, semicolons or control characters." }
+
+const SQLITE_NOT_COLUMN_NAME: resultText.Pair = { today: "\"{column}\" is not a column name: a column is named with letters, digits and underscores only ({table}/<column>=<value>).", text: "Invalid column name \"{column}\". Use only letters, digits and underscores (`{table}/<column>=<value>`)." }
+
+const SQLITE_SELECTOR_NO_VALUE: resultText.Pair = { today: "The row selector \"{rest}\" names no value: write {table}/<key> or {table}/<column>=<value>.", text: "No value in row selector \"{rest}\". Use `{table}/<key>` or `{table}/<column>=<value>`." }
+
+const ZIP_NAME_CONTROL: resultText.Pair = { today: "The zip entry name \"{name}\" carries a control character.", text: "Control character in zip entry name \"{name}\"." }
+
+const ZIP_NAME_BACKSLASH: resultText.Pair = { today: "The zip entry name \"{name}\" uses a backslash: entry paths inside an archive are separated by \"/\".", text: "Backslash in zip entry name \"{name}\". Use `/` between archive path segments." }
+
+const ZIP_NAME_ABSOLUTE: resultText.Pair = { today: "The zip entry name \"{name}\" is absolute: an entry path is relative to the archive root.", text: "The zip entry name \"{name}\" is absolute. Use a path relative to the archive root." }
+
+const ZIP_NAME_DRIVE: resultText.Pair = { today: "The zip entry name \"{name}\" starts with a drive letter: an entry path is relative to the archive root.", text: "The zip entry name \"{name}\" starts with a drive letter. Use a path relative to the archive root." }
+
+const ZIP_NAME_DIRECTORY: resultText.Pair = { today: "The zip entry name \"{name}\" names a directory: write a file entry ({name}<file>).", text: "The zip entry name \"{name}\" specifies a directory. Write a file entry (`{name}<file>`)." }
+
+const ZIP_NAME_CLIMBS: resultText.Pair = { today: "The zip entry name \"{name}\" climbs out of the archive with \"..\".", text: "The zip entry name \"{name}\" goes outside the archive with `..`." }
+
+const ZIP_NAME_EMPTY_SEGMENT: resultText.Pair = { today: "The zip entry name \"{name}\" has an empty or \".\" segment.", text: "Empty or `.` segment in zip entry name \"{name}\"." }
+
+const ZIP_LONG: resultText.Pair = { today: "The zip entry name is longer than an archive can store (65535 bytes).", text: "The zip entry name exceeds the archive limit of 65535 bytes." }
+
+const DELETE: resultText.Pair = { today: "SQLite row deletion requires content \"DELETE\"; empty content never deletes a row.", text: "To delete a SQLite row, set `content` to \"DELETE\". Empty content never deletes a row." }
+
+const DELETE_WRITE: resultText.Pair = { today: "A SQLite row deletion uses Write with content \"DELETE\".", text: "To delete a SQLite row, use Write with content \"DELETE\"." }
+
+const UTF8: resultText.Pair = { today: "The result cannot be encoded as UTF-8. Supply valid text. Nothing was written.", text: "Cannot encode the result as UTF-8. Supply valid text. Nothing written." }
+
+const CHANGED: resultText.Pair = { today: "The file changed on disk after your last read — the change may be another session's work. Read it again before editing it.", text: "The file changed on disk after your last read. Another session possibly changed it. Read it again before you edit it." }
+
+const APPLIED: resultText.Pair = { today: "The change is applied and its lines count as read (a failed call would have errored); no Read is needed before the next edit.", text: "Change applied. The lines count as read. A failed tool call gives an error. No Read necessary before the next edit." }
+
+const CREATED: resultText.Pair = { today: "File created successfully at: {path}\n", text: "Created file: {path}\n" }
+
+const UPDATED: resultText.Pair = { today: "The file {path} has been updated successfully. ", text: "Updated file: {path}. " }
+
+const UNREAD: resultText.Pair = { today: "Read the file before overwriting it — it exists and was not read in this session, so it may be another session's work; a prior read of the current content is required.", text: "The file exists. This session did not read it. It can contain changes from another session. Read the current content before you replace the file." }
+
+const LINE: resultText.Pair = { today: "Line {ranges} was not read; Read(file_path: {quoted}, offset: {start}, limit: {limit}) shows it before replacement.", text: "Line {ranges} not read. Before replacement, use `Read(file_path: {quoted}, offset: {start}, limit: {limit})` to see it." }
+
+const LINES: resultText.Pair = { today: "Lines {ranges} were not read; Read(file_path: {quoted}, offset: {start}, limit: {limit}) shows them before replacement.", text: "Lines {ranges} not read. Before replacement, use `Read(file_path: {quoted}, offset: {start}, limit: {limit})` to see them." }
+
+const RANGES: resultText.Pair = { today: "Lines {ranges} were not read; Read(file_path: {quoted}, offset: {start}, limit: {limit}) shows the first range before replacement.", text: "Lines {ranges} not read. Before replacement, use `Read(file_path: {quoted}, offset: {start}, limit: {limit})` to see the first range." }
+
+const REGULAR: resultText.Pair = { today: "{path} is not a regular file, so it holds no {kind}.", text: "Not a regular file: {path}. No {kind}." }
+
+const DELETED: resultText.Pair = { today: "Deleted one SQLite row at {path}; the row is absent on read-back.", text: "Deleted one SQLite row at {path}. Read-back confirms that the row is absent." }
+
+const RELATED: resultText.Pair = { today: " {changed} through foreign keys or triggers.", text: " {changed} through foreign keys or triggers." }
+
+const OTHER: resultText.Pair = { today: " Another session of this project is live: {sessions}.", text: " Another session is active in this project: {sessions}." }
+
+const OTHERS: resultText.Pair = { today: " Other sessions of this project are live: {sessions}.", text: " Other sessions are active in this project: {sessions}." }

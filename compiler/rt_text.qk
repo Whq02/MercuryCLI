@@ -1,0 +1,399 @@
+function make(h: block, size: number): text {
+  const out: text = rt_heap.alloc(h, layout.TEXT + size + 1)
+  store(out + layout.SHAPE, h + layout.STRING_SHAPE)
+  store(out + layout.LENGTH, size)
+  return out
+}
+
+function from(h: block, ptr: block, size: number): text {
+  const out = make(h, size)
+  rt_bytes.copy(out + layout.TEXT, ptr, size)
+  return out
+}
+
+function join(h: block, left: text, right: text): text {
+  const a = load(left + layout.LENGTH)
+  const b = load(right + layout.LENGTH)
+  if (a == 0) {
+    return rt_share.gain(right)
+  }
+  if (b == 0) {
+    return rt_share.gain(left)
+  }
+  const out = make(h, a + b)
+  rt_bytes.copy(out + layout.TEXT, left + layout.TEXT, a)
+  rt_bytes.copy(out + layout.TEXT + a, right + layout.TEXT, b)
+  return out
+}
+
+function joined(h: block, left: text, right: text): text {
+  const out = join(h, left, right)
+  rt_share.lose(h, left)
+  rt_share.lose(h, right)
+  return out
+}
+
+function appended(h: block, text: text, piece: text): text {
+  const out = append(h, text, piece)
+  rt_share.lose(h, piece)
+  return out
+}
+
+function append(h: block, text: text, piece: text): text {
+  const size = load(text + layout.LENGTH)
+  const more = load(piece + layout.LENGTH)
+  if (more == 0) {
+    return text
+  }
+  const end = layout.TEXT + size
+  const room = end | 63
+  let out = text
+  if ((load(text + layout.SHAPE) | load(text + layout.SHARED)) != 0 || rt_arena.borrowed(h, text) || (room ^ (end + more | 63)) >= room) {
+    let block = 64
+    while (block <= end + more) {
+      block *= 2
+    }
+    out = rt_heap.alloc(h, block)
+    rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
+  }
+  rt_bytes.copy(out + end, piece + layout.TEXT, more)
+  store(out + layout.LENGTH, size + more)
+  store8(out + end + more, 0)
+  if (out != text) {
+    rt_share.lose(h, text)
+  }
+  return out
+}
+
+function compare(left: text, right: text): int {
+  if (left == right) {
+    return 0
+  }
+  const first = load8(left + layout.TEXT) - load8(right + layout.TEXT)
+  if (first != 0) {
+    return first
+  }
+  const a = load(left + layout.LENGTH)
+  const b = load(right + layout.LENGTH)
+  const order = rt_bytes.compare(left + layout.TEXT, right + layout.TEXT, a < b ? a : b)
+  return order != 0 ? order : a - b
+}
+
+function alike(left: text, right: text): int {
+  if (left == right) {
+    return 1
+  }
+  const size = load(left + layout.LENGTH)
+  if (size != load(right + layout.LENGTH)) {
+    return 0
+  }
+  let i = layout.TEXT
+  const end = i + size
+  while (i + 8 <= end) {
+    if (load(left + i) != load(right + i)) {
+      return 0
+    }
+    i += 8
+  }
+  return i == end || ((load(left + i) ^ load(right + i)) & ((1 << ((end - i) * 8)) - 1)) == 0 ? 1 : 0
+}
+
+function same(text: text, length: number, word: number): int {
+  if (load(text + layout.LENGTH) != length) {
+    return 0
+  }
+  const first = load(text + layout.TEXT)
+  return (length == 8 ? first : first & ((1 << (length * 8)) - 1)) == word ? 1 : 0
+}
+
+function differ(left: text, right: text): int {
+  return left == 0 || right == 0 ? left - right : compare(left, right)
+}
+
+function clip(index: number, size: number): number {
+  const at = index < 0 ? index + size : index
+  if (at < 0) {
+    return 0
+  }
+  return at < size ? at : size
+}
+
+function slice(h: block, text: text, start: number, end: number): text {
+  const size = load(text + layout.LENGTH)
+  const a = clip(start, size)
+  const b = clip(end, size)
+  if (a == 0 && b == size) { return rt_share.gain(text) }
+  return b <= a ? literal("") : from(h, text + layout.TEXT + a, b - a)
+}
+
+function codes(h: block, list: list, start: number, end: number): text {
+  const size = load(list + layout.LENGTH)
+  const a = clip(start, size)
+  const b = clip(end, size)
+  const out = make(h, b > a ? b - a : 0)
+  const data = load(list + layout.DATA) + a * 8
+  let i = 0
+  while (a + i < b) {
+    const value = load(data + i * 8)
+    if (value < 0 || value > 255) {
+      return rt_fail.stop(9)
+    }
+    store8(out + layout.TEXT + i, value)
+    i += 1
+  }
+  return out
+}
+
+function bytes(h: block, text: text, start: number, end: number): list {
+  const size = load(text + layout.LENGTH)
+  const a = clip(start, size)
+  const b = clip(end, size)
+  const count = b > a ? b - a : 0
+  const out = rt_list.make(h, 0, count)
+  expand(load(out + layout.DATA), text + layout.TEXT + a, count)
+  store(out + layout.LENGTH, count)
+  return out
+}
+
+function replaceCodes(list: list, text: text, count: number): int {
+  if (count <= 0) { return 1 }
+  if (load(list + layout.SHARED) != 0 || count > load(list + layout.LENGTH) || count > load(text + layout.LENGTH)) {
+    return 0
+  }
+  expand(load(list + layout.DATA), text + layout.TEXT, count)
+  return 1
+}
+
+function expand(data: block, from: block, count: number) {
+  let i = 0
+  while (i <= count - 8) {
+    const dst = data + i * 8
+    const ptr = from + i
+    const v = load(ptr)
+    store(dst, v & 255)
+    store(dst + 8, (v >> 8) & 255)
+    store(dst + 16, (v >> 16) & 255)
+    store(dst + 24, (v >> 24) & 255)
+    store(dst + 32, (v >> 32) & 255)
+    store(dst + 40, (v >> 40) & 255)
+    store(dst + 48, (v >> 48) & 255)
+    store(dst + 56, (v >> 56) & 255)
+    i += 8
+  }
+  while (i < count) {
+    store(data + i * 8, load8(from + i))
+    i += 1
+  }
+}
+
+function cased(h: block, text: text, first: number): text {
+  const size = load(text + layout.LENGTH)
+  let out = text
+  for (let i = 0; i < size; i += 1) {
+    const c = load8(text + layout.TEXT + i)
+    if (c >= first && c < first + 26) {
+      if (out == text) {
+        out = make(h, size)
+        rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
+      }
+      store8(out + layout.TEXT + i, c ^ 32)
+    }
+  }
+  return out == text ? rt_share.gain(text) : out
+}
+
+function trim(h: block, text: text, sides: int): text {
+  const base = text + layout.TEXT
+  const size = load(text + layout.LENGTH)
+  let end = size
+  let step = (sides & 2) != 0 ? blankBefore(base, base + end) : 0
+  while (step > 0) {
+    end -= step
+    step = blankBefore(base, base + end)
+  }
+  let start = 0
+  step = (sides & 1) != 0 ? blankAt(base + start, base + end) : 0
+  while (step > 0) {
+    start += step
+    step = blankAt(base + start, base + end)
+  }
+  return end - start == size ? rt_share.gain(text) : from(h, base + start, end - start)
+}
+
+function blankAt(at: block, end: block): int {
+  if (at >= end) {
+    return 0
+  }
+  const c = load8(at)
+  if (c == 32 || c >= 9 && c <= 13) {
+    return 1
+  }
+  if (c == 0xc2) {
+    return at + 1 < end && load8(at + 1) == 0xa0 ? 2 : 0
+  }
+  return at + 2 < end && blankThree(c, load8(at + 1), load8(at + 2)) ? 3 : 0
+}
+
+function blankBefore(start: block, at: block): int {
+  if (at <= start) {
+    return 0
+  }
+  const c = load8(at - 1)
+  if (c == 32 || c >= 9 && c <= 13) {
+    return 1
+  }
+  if (c == 0xa0 && at - 2 >= start && load8(at - 2) == 0xc2) {
+    return 2
+  }
+  return at - 3 >= start && blankThree(load8(at - 3), load8(at - 2), c) ? 3 : 0
+}
+
+function blankThree(a: int, b: int, c: int): bool {
+  if (a == 0xe2) {
+    return b == 0x80 && (c >= 0x80 && c <= 0x8a || c == 0xa8 || c == 0xa9 || c == 0xaf) || b == 0x81 && c == 0x9f
+  }
+  return a == 0xe1 && b == 0x9a && c == 0x80 || a == 0xe3 && b == 0x80 && c == 0x80 || a == 0xef && b == 0xbb && c == 0xbf
+}
+
+function quote(h: block, text: text): text {
+  const first = text + layout.TEXT
+  const end = first + load(text + layout.LENGTH)
+  let size = 2
+  for (let at = first; at < end; at += 1) {
+    const e = escape(load8(at))
+    size += e == 0 ? 1 : e == 120 ? 4 : 2
+  }
+  const out = make(h, size)
+  let to = out + layout.TEXT
+  store8(to, 34)
+  to += 1
+  for (let at = first; at < end; at += 1) {
+    const c = load8(at)
+    const e = escape(c)
+    if (e == 0) {
+      store8(to, c)
+      to += 1
+    } else {
+      store8(to, 92)
+      store8(to + 1, e)
+      to += 2
+      if (e == 120) {
+        const low = c & 15
+        store8(to, 48 + (c >> 4))
+        store8(to + 1, low < 10 ? 48 + low : 87 + low)
+        to += 2
+      }
+    }
+  }
+  store8(to, 34)
+  return out
+}
+
+function escape(c: int): int {
+  if (c == 34 || c == 92) {
+    return c
+  }
+  if (c == 10 || c == 9 || c == 13 || c == 0) {
+    return c == 10 ? 110 : c == 9 ? 116 : c == 13 ? 114 : 48
+  }
+  return c < 32 || c == 127 ? 120 : 0
+}
+
+function jsonRun(word: number): bool {
+  const below = word - 0x2020202020202020
+  const quote = (word ^ 0x2222222222222222) - 0x0101010101010101
+  const slash = (word ^ 0x5c5c5c5c5c5c5c5c) - 0x0101010101010101
+  return ((word | below | quote | slash) & -0x7f7f7f7f7f7f7f80) == 0
+}
+
+function jsonEscape(c: int): int {
+  if (c == 34 || c == 92) {
+    return c
+  }
+  return c == 10 ? 110 : c == 9 ? 116 : c == 13 ? 114 : c == 8 ? 98 : c == 12 ? 102 : 0
+}
+
+function jsonWidth(text: text, base: block, length: number): int {
+  let size = length + 2
+  let i = 0
+  while (i < length) {
+    if (i + 8 <= length && jsonRun(load(base + i))) {
+      i += 8
+      continue
+    }
+    const c = load8(base + i)
+    if (c >= 128) {
+      const rune = rt_utf8.decode(text, i)
+      if (rune < 0) {
+        size += 3 + rune
+      }
+      i += rune < 0 ? -rune : rune & 7
+    } else {
+      if (c < 32 || c == 34 || c == 92) {
+        size += jsonEscape(c) == 0 ? 5 : 1
+      }
+      i += 1
+    }
+  }
+  return size
+}
+
+function jsonToken(h: block, text: text): text {
+  const base = text + layout.TEXT
+  const length = load(text + layout.LENGTH)
+  const out = make(h, jsonWidth(text, base, length))
+  const dest = out + layout.TEXT
+  store8(dest, 34)
+  let at = dest + 1
+  let i = 0
+  while (i < length) {
+    if (i + 8 <= length) {
+      const word = load(base + i)
+      if (jsonRun(word)) {
+        store(at, word)
+        at += 8
+        i += 8
+        continue
+      }
+    }
+    const c = load8(base + i)
+    if (c >= 128) {
+      const rune = rt_utf8.decode(text, i)
+      if (rune < 0) {
+        store8(at, 239)
+        store8(at + 1, 191)
+        store8(at + 2, 189)
+        at += 3
+        i -= rune
+      } else {
+        const bytes = rune & 7
+        rt_bytes.copy(at, base + i, bytes)
+        at += bytes
+        i += bytes
+      }
+      continue
+    }
+    if (c < 32 || c == 34 || c == 92) {
+      store8(at, 92)
+      const escaped = jsonEscape(c)
+      if (escaped == 0) {
+        store8(at + 1, 117)
+        store8(at + 2, 48)
+        store8(at + 3, 48)
+        store8(at + 4, 48 + (c >> 4))
+        const digit = c & 15
+        store8(at + 5, digit < 10 ? 48 + digit : 87 + digit)
+        at += 6
+      } else {
+        store8(at + 1, escaped)
+        at += 2
+      }
+    } else {
+      store8(at, c)
+      at += 1
+    }
+    i += 1
+  }
+  store8(at, 34)
+  return out
+}

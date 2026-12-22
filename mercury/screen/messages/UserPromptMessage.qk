@@ -1,0 +1,25 @@
+const MAX_PROMPT_LENGTH = 10000
+const KEEP_EDGE_LENGTH = 2500
+
+function truncateLongPrompt(text: string): string {
+  if (text.length <= MAX_PROMPT_LENGTH) {
+    return text
+  }
+  const headEnd = utf8.start(text, KEEP_EDGE_LENGTH)
+  const tailStart = utf8.start(text, text.length - KEEP_EDGE_LENGTH)
+  let hiddenLines = 0
+  for (let i = headEnd; i < tailStart; i += 1) {
+    if (text.charCodeAt(i) == 10) {
+      hiddenLines += 1
+    }
+  }
+  return `${text.slice(0, headEnd)}\n\u{2026} +${hiddenLines} lines \u{2026}\n${text.slice(tailStart)}`
+}
+
+function UserPromptMessage(tok: mercuryTokens.Tokens, nameplate: string, text: string, width: int): string[] {
+  const shown = truncateLongPrompt(wrap.plain(text))
+  if (shown == "") {
+    return []
+  }
+  return HighlightedThinkingText.HighlightedThinkingText(tok, nameplate, shown, width)
+}

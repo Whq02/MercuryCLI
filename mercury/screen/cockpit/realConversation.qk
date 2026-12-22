@@ -1,0 +1,55 @@
+function noiseMarks(): string[] {
+  return [`<${messageTags.COMMAND_NAME_TAG}>`, `<${messageTags.COMMAND_MESSAGE_TAG}>`, `<${messageTags.LOCAL_COMMAND_STDOUT_TAG}`, `<${messageTags.LOCAL_COMMAND_STDERR_TAG}`, `<${messageTags.LOCAL_COMMAND_CAVEAT_TAG}>`]
+}
+
+const NO_RESPONSE_SENTINEL = "No response requested."
+
+function textOf(parts: dialog.Part[]): string {
+  let out = ""
+  for (const part of parts) {
+    if (part.kind == "text") {
+      out += (out != "" ? "\n" : "") + part.text
+    }
+  }
+  return out
+}
+
+function meta(parts: dialog.Part[]): bool {
+  return parts.length > 0 && parts.every(part => part.kind == "text" && (part.meta ?? false))
+}
+
+function isTranscriptFurnitureMessage(turn: dialog.Turn): bool {
+  if (turn.role == "system") {
+    return true
+  }
+  if (turn.role == "assistant") {
+    const only = turn.parts.length == 1 ? turn.parts[0] : null
+    return only != null && only.kind == "text" && only.text == NO_RESPONSE_SENTINEL
+  }
+  if (turn.role != "user") {
+    return false
+  }
+  if (meta(turn.parts)) {
+    return true
+  }
+  const text = textOf(turn.parts)
+  if (text.length == 0) {
+    return false
+  }
+  const head = text.trimStart()
+  return noiseMarks().some(mark => head.startsWith(mark))
+}
+
+function hasRealConversation(history: dialog.Turn[]): bool {
+  for (const turn of history) {
+    if (!isTranscriptFurnitureMessage(turn)) {
+      return true
+    }
+  }
+  return false
+}
+
+function modelReply(turn: dialog.Turn): bool {
+  const head = textOf(turn.parts).trimStart()
+  return turn.role == "assistant" && !isTranscriptFurnitureMessage(turn) && !noiseMarks().some(mark => head.startsWith(mark))
+}

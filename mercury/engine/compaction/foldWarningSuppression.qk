@@ -1,0 +1,13 @@
+let suppressed = false
+
+door function getSnapshot(): bool {
+  return suppressed
+}
+
+door function suppressFoldWarning() {
+  suppressed = true
+}
+
+door function clearFoldWarningSuppression() {
+  suppressed = false
+}

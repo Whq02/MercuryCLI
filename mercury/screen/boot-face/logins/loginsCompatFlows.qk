@@ -1,0 +1,243 @@
+type CompatFlow =
+  | { kind: "add", add: compatCardWords.AddEndpointState }
+  | { kind: "host", host: compatCardWords.HostCardState }
+  | { kind: "endpoint", name: string, step: "action" | "remove", removes: string }
+
+type CompatTurn = { flow: CompatFlow | null, draft: string, sel: int, work: "" | "read" | "write" | "store" | "remove", keyLeg: string, done: compatCardWords.HostCardDone | null }
+
+function standing(flow: CompatFlow, draft: string, sel: int): CompatTurn {
+  return { flow, draft, sel, work: "", keyLeg: "", done: null }
+}
+
+function left(): CompatTurn {
+  return { flow: null, draft: "", sel: 0, work: "", keyLeg: "", done: null }
+}
+
+function opened(value: string): CompatTurn uses files, shell, secrets {
+  if (value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
+    return standing({ kind: "add", add: compatCardWords.ADD_ENDPOINT_START }, "", 0)
+  }
+  const name = value.slice(7)
+  const host = compatCardWords.compatCardHostOf(name)
+  if (host == null) {
+    return endpointAt(name, "action")
+  }
+  const start = compatCardWords.hostCardStart(host)
+  const rows = compatCardWords.hostAddressRows(host)
+  return standing({ kind: "host", host: start.state }, start.draft, max(0, rows.findIndex(row => row[1] == start.state.address)))
+}
+
+function endpointAt(name: string, step: "action" | "remove"): CompatTurn uses files, shell, secrets {
+  return standing({ kind: "endpoint", name, step, removes: compatCardWords.endpointRemoveLine(name) }, "", 0)
+}
+
+function afterAdd(move: compatCardWords.AddEndpointMove): CompatTurn {
+  if (move.back) {
+    return left()
+  }
+  if (move.done != "") {
+    return { ...left(), done: { ok: move.ok, receipt: move.done } }
+  }
+  return { ...standing({ kind: "add", add: move.state }, move.draft, 0), work: move.next == "read" ? "read" : move.next == "write" ? "write" : "" }
+}
+
+function afterHost(move: compatCardWords.HostCardMove): CompatTurn {
+  if (move.back) {
+    return left()
+  }
+  const done = move.done
+  if (done != null) {
+    return { ...left(), done }
+  }
+  return { ...standing({ kind: "host", host: move.state }, move.draft, 0), work: move.next == "store" ? "store" : "" }
+}
+
+function worked(flow: CompatFlow, work: string): CompatTurn uses files, shell, network, clock, random, screen, secrets {
+  const turn = match (flow.kind) {
+    "add" => afterAdd(compatCardWords.addEndpointRun(flow.add, work)),
+    "host" => afterHost(compatCardWords.hostCardRun(flow.host)),
+    "endpoint" => ({ ...left(), done: compatCardWords.removeEndpoint(flow.name) })
+  }
+  if (turn.done != null) {
+    loginFamilyRows.refreshEndpoints()
+  }
+  return turn
+}
+
+door function begun(flow: CompatFlow, work: string): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn worked(flow, work))
+}
+
+door function stopped(token: int) {
+  jobs.cancel(token)
+}
+
+door function landed(token: int): CompatTurn | null uses files, shell, network, clock, random, screen, secrets {
+  if (!jobs.ended(token)) {
+    return null
+  }
+  const job: Job<CompatTurn> | null = jobs.taken(token)
+  if (job == null) {
+    return left()
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    return { ...left(), done: { ok: false, receipt: `the endpoint was not changed: ${e.what}` } }
+  }
+}
+
+function busy(flow: CompatFlow): bool {
+  return match (flow.kind) {
+    "add" => flow.add.step == "reading" || flow.add.step == "writing",
+    "host" => flow.host.step == "storing",
+    "endpoint" => false
+  }
+}
+
+function choices(flow: CompatFlow): string[][] {
+  switch (flow.kind) {
+    case "add":
+      return flow.add.step == "confirm" ? compatCardWords.UNNAMED_CONFIRM_ROWS : []
+    case "host":
+      return compatCardWords.hostCardPicksAddress(flow.host) ? compatCardWords.hostAddressRows(flow.host.host) : flow.host.step == "confirm" ? compatCardWords.UNNAMED_CONFIRM_ROWS : []
+    case "endpoint":
+      return flow.step == "remove" ? compatCardWords.ENDPOINT_REMOVE_ROWS : compatCardWords.ENDPOINT_ACTION_ROWS
+  }
+}
+
+function back(flow: CompatFlow): CompatTurn uses files, shell, secrets {
+  switch (flow.kind) {
+    case "add":
+      return afterAdd(compatCardWords.addEndpointBack(flow.add.step == "reading" ? { ...flow.add, step: "confirm" } : flow.add))
+    case "host":
+      return afterHost(compatCardWords.hostCardBack(flow.host))
+    case "endpoint":
+      return flow.step == "remove" ? endpointAt(flow.name, "action") : left()
+  }
+}
+
+function chosen(flow: CompatFlow, value: string): CompatTurn uses files, shell, secrets {
+  switch (flow.kind) {
+    case "add":
+      return afterAdd(compatCardWords.addEndpointConfirm(flow.add, value))
+    case "host":
+      return afterHost(flow.host.step == "confirm" ? compatCardWords.hostCardConfirm(flow.host, value) : compatCardWords.hostCardChoose(flow.host, value))
+    case "endpoint":
+      if (flow.step == "remove") {
+        return value == "remove" ? { ...standing(flow, "", 0), work: "remove" } : endpointAt(flow.name, "action")
+      }
+      return value == "remove" ? endpointAt(flow.name, "remove") : { ...left(), keyLeg: `compat/${flow.name}` }
+  }
+}
+
+function submitted(flow: CompatFlow, draft: string): CompatTurn uses files, shell, secrets {
+  switch (flow.kind) {
+    case "add":
+      return afterAdd(compatCardWords.addEndpointSubmit(flow.add, draft))
+    case "host": {
+      const guard = flow.host.step == "key" ? keyPasteGuards.keyPasteGuardNote(draft, `the key for ${flow.host.host.label}`, null) : null
+      return guard != null ? standing({ kind: "host", host: { ...flow.host, note: guard } }, draft, 0) : afterHost(compatCardWords.hostCardSubmit(flow.host, draft))
+    }
+    case "endpoint":
+      return standing(flow, draft, 0)
+  }
+}
+
+function press(flow: CompatFlow, draft: string, sel: int, key: keys.Key): CompatTurn uses files, shell, secrets {
+  if (key.name == "escape") {
+    return back(flow)
+  }
+  if (busy(flow)) {
+    return standing(flow, draft, sel)
+  }
+  const rows = choices(flow)
+  if (rows.length > 0) {
+    if (key.name == "enter") {
+      return chosen(flow, rows[max(0, min(sel, rows.length - 1))][1])
+    }
+    const step = key.name == "up" ? rows.length - 1 : key.name == "down" ? 1 : 0
+    return standing(flow, draft, (sel + step) % rows.length)
+  }
+  if (key.name == "enter") {
+    return submitted(flow, draft)
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    return standing(flow, draft.slice(0, grapheme.previous(draft, draft.length)), sel)
+  }
+  const typed = (key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt ? key.text.split("\n")[0] : ""
+  return standing(flow, draft + typed, sel)
+}
+
+function pageAsked(turn: CompatTurn): CompatTurn uses files, shell {
+  const flow = turn.flow
+  if (flow == null || flow.kind != "host") {
+    return turn
+  }
+  const page = compatCardWords.hostCardKeyPage(flow.host)
+  if (page == "") {
+    return turn
+  }
+  return { ...turn, flow: { kind: "host", host: { ...flow.host, page: hostBrowser.openBrowser(page) ? "opened" : "asked" } } }
+}
+
+function paneLines(flow: CompatFlow, draft: string, sel: int): string[] {
+  let lines: string[] = []
+  let prompt = ""
+  let note = ""
+  let masked = false
+  switch (flow.kind) {
+    case "add": {
+      for (const line of [compatCardWords.addEndpointHeading(flow.add), ...compatCardWords.addEndpointInfoLines(flow.add, draft)]) {
+        lines = [...lines, ...BootHealthScreen.wrapPlain(line, loginsFacts.DETAIL_W)]
+      }
+      prompt = compatCardWords.addEndpointPrompt(flow.add.step)
+      note = flow.add.note
+      masked = flow.add.step == "key"
+    }
+    case "host": {
+      for (const line of compatCardWords.hostCardLines(flow.host)) {
+        lines = [...lines, ...BootHealthScreen.wrapPlain(line, loginsFacts.DETAIL_W)]
+      }
+      prompt = compatCardWords.hostCardPrompt(flow.host)
+      note = flow.host.note
+      masked = flow.host.step == "key"
+    }
+    case "endpoint":
+      lines = flow.step == "remove" ? BootHealthScreen.wrapPlain(flow.removes, loginsFacts.DETAIL_W) : [`Endpoint ${flow.name}`]
+  }
+  const rows = choices(flow)
+  for (let i = 0; i < rows.length; i += 1) {
+    lines.push(`${i == sel ? "\u{276f}" : " "} ${rows[i][0]}`)
+  }
+  if (prompt != "") {
+    const typed = masked ? repeat("\u{2022}", min(draft.length, 24)).join("") : draft
+    lines = [...lines, ...loginsAnthropicLines.wrapHard(`${prompt}${typed}\u{258c}`, loginsFacts.DETAIL_W)]
+  }
+  if (note != "") {
+    lines = [...lines, "", ...BootHealthScreen.wrapPlain(note, loginsFacts.DETAIL_W)]
+  }
+  return lines
+}
+
+function reading(flow: CompatFlow): bool {
+  return flow.kind == "add" && flow.add.step == "reading"
+}
+
+function legend(flow: CompatFlow): string {
+  if (busy(flow)) {
+    return reading(flow) ? `checking\u{2026}${itemGap.GAP}esc back` : "checking\u{2026}"
+  }
+  if (choices(flow).length > 0) {
+    return `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc back`
+  }
+  return flow.kind == "host" && flow.host.step == "key" ? `\u{21b5} store key${itemGap.GAP}esc back` : `\u{21b5} next${itemGap.GAP}esc back`
+}
+
+function status(flow: CompatFlow): string {
+  return match (flow.kind) {
+    "add" => loginFamilyRows.ADD_ENDPOINT_TITLE,
+    "host" => loginFamilyRows.hostRowLabel(flow.host.host),
+    "endpoint" => `endpoint ${flow.name}`
+  }
+}

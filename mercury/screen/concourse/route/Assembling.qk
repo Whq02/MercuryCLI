@@ -1,0 +1,22 @@
+function ConcourseLockup(t: mercuryTokens.Tokens): string {
+  const title = "MERCURY \u{2014} SESSION MANAGER"
+  return t.focalRamp.length > 1 ? focalRamp.rampSegments(title, t.focalRamp, 0, 0).map(segment => color.bold(segment.text, segment.color)).join("") : color.bold(title, t.info)
+}
+
+function ConcourseAssemblingShell(chatPresent: bool, width: int, height: int, t: mercuryTokens.Tokens): string[] {
+  const body = [ConcourseLockup(t), color.paint("assembling the Session Manager\u{2026}", t.textSecondary), color.paint(chatPresent ? "esc focused chat" : "esc boot face", t.textMuted)]
+  const inner = body.reduce((widest, line) => max(widest, wrap.width(line)), 0) + 6
+  const left = " ".repeat(max(0, (width - inner - 1) / 2))
+  const side = color.paint("\u{2502}", t.info)
+  const rule = "\u{2500}".repeat(inner)
+  let rows = repeat("", max(0, (height - body.length - 3) / 2))
+  rows.push(left + color.paint(`\u{256d}${rule}\u{256e}`, t.info))
+  for (const line of ["", ...body, ""]) {
+    rows.push(left + side + compositor.fit(" ".repeat((inner - wrap.width(line)) / 2) + line, inner) + side)
+  }
+  rows.push(left + color.paint(`\u{2570}${rule}\u{256f}`, t.info))
+  while (rows.length < height) {
+    rows.push("")
+  }
+  return rows.slice(0, height)
+}

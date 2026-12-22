@@ -1,0 +1,150 @@
+door function accepts(path: string): bool uses files, shell {
+  const info = files.stat(path) catch { return false }
+  if (info.size < 56) { return false }
+  const ptr = system.mapFile(path, info.size)
+  if (ptr == 0) { return false }
+  const layers = system.word(ptr + 20, 4)
+  const width = system.word(ptr + 12, 4)
+  const count = system.word(ptr + 4, 4)
+  const multilingual = count == 51865 && width == 512 && layers == 6
+  const known = (width == 384 && layers == 4) || (width == 512 && layers == 6) || (width == 768 && layers == 12)
+  const accepted = system.word(ptr, 4) == 1734831468 && ((count == 51864 && known) || multilingual) && system.word(ptr + 44, 4) % 1000 == 9
+  system.unmap(ptr, info.size)
+  return accepted
+}
+
+failure ModelFault { reason: string }
+type Tensor = { data: int, rows: int, cols: int, raw: int, kind: int }
+type Model = { file: int, path: string, size: int, tensors: Map<string, Tensor>, vocabulary: string[], filters: int, dim: int, heads: int, layers: int, frames: int, text: int, classes: int, eot: int, sot: int, firstTime: int }
+
+let expanded: Map<int, int> = new Map()
+
+door function data(row: Tensor): int uses shell {
+  if (row.kind == 0) { return row.data }
+  const kept = expanded.get(row.raw)
+  if (kept != null) { return kept }
+  const out = expand(row)
+  expanded.set(row.raw, out)
+  return out
+}
+
+door function expand(row: Tensor): int uses shell {
+  const count = row.rows * row.cols
+  const out = system.memory(4 * count)
+  if (row.kind == 7) { system.expandQ5(row.raw, out, count) } else { system.expandHalf(row.raw, out, count) }
+  return out
+}
+
+door function shed() uses shell {
+  for (const address of expanded.values()) { system.release(address) }
+  expanded = new Map()
+}
+
+door function settle(model: Model) uses files, shell {
+  if (files.system() != "macos") { return }
+  const lib = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return }
+  const opening = system.find(lib, "open") catch (e: system.Missing) { return }
+  const mapping = system.find(lib, "mmap") catch (e: system.Missing) { return }
+  const closing = system.find(lib, "close") catch (e: system.Missing) { return }
+  const name = system.memory(model.path.length + 1)
+  system.write(name, model.path + "\x00")
+  const fd = system.call(opening, "pp>p", [name, 0]) & 4294967295
+  system.release(name)
+  if (fd >= 2147483648) { return }
+  system.call(mapping, "pppppp>p", [model.file, model.size, 1, 18, fd, 0])
+  system.call(closing, "p>p", [fd])
+}
+
+door function read(path: string, ptr: int, size: int): Model uses shell fails ModelFault {
+  if (size < 56 || system.word(ptr, 4) != 1734831468 || system.word(ptr + 44, 4) % 1000 != 9) {
+    fail ModelFault { reason: "expected a q5_1 whisper model" }
+  }
+  const classes = system.word(ptr + 4, 4)
+  const frames = system.word(ptr + 8, 4)
+  const dim = system.word(ptr + 12, 4)
+  const heads = system.word(ptr + 16, 4)
+  const layers = system.word(ptr + 20, 4)
+  const text = system.word(ptr + 24, 4)
+  if (system.word(ptr + 48, 4) != 80 || system.word(ptr + 52, 4) != 201 || dim != system.word(ptr + 28, 4) || heads != system.word(ptr + 32, 4) || layers != system.word(ptr + 36, 4) || heads * 64 != dim || frames != 1500 || (classes != 51864 && !(classes == 51865 && dim == 512 && layers == 6))) {
+    fail ModelFault { reason: "unrecognised whisper dimensions" }
+  }
+  let at = 56 + 80 * 201 * 4
+  if (size - at < 4) { fail ModelFault { reason: "truncated filters" } }
+  const tokens = system.word(ptr + at, 4)
+  at += 4
+  if (tokens != 50257) { fail ModelFault { reason: "unrecognised whisper vocabulary" } }
+  let vocabulary: string[] = []
+  for (let id = 0; id < tokens; id += 1) {
+    if (size - at < 4) { fail ModelFault { reason: "truncated vocabulary" } }
+    const len = system.word(ptr + at, 4)
+    at += 4
+    if (len > size - at) { fail ModelFault { reason: "truncated token" } }
+    vocabulary.push(system.read(ptr + at, len))
+    at += len
+  }
+  let tensors: Map<string, Tensor> = new Map()
+  try {
+    while (at < size) {
+      if (size - at < 12) { fail ModelFault { reason: "truncated tensor header" } }
+      const rank = system.word(ptr + at, 4)
+      const length = system.word(ptr + at + 4, 4)
+      const kind = system.word(ptr + at + 8, 4)
+      at += 12
+      if (rank < 1 || rank > 3 || (kind != 0 && kind != 1 && kind != 7) || rank * 4 + length > size - at) {
+        fail ModelFault { reason: `invalid tensor header at ${at}` }
+      }
+      let rows = 1
+      let cols = 1
+      for (let i = 0; i < rank; i += 1) {
+        const d = system.word(ptr + at, 4)
+        if (d == 0 || d > size / cols) { fail ModelFault { reason: "invalid tensor shape" } }
+        if (rank > 1 && i == rank - 1) { rows = d } else { cols *= d }
+        at += 4
+      }
+      const key = system.read(ptr + at, length)
+      at += length
+      const count = rows * cols
+      const extent = kind == 7 ? count / 32 * 24 : count * (kind == 1 ? 2 : 4)
+      if (extent > size - at || tensors.has(key) || (kind == 7 && cols % 32 != 0)) {
+        fail ModelFault { reason: `invalid tensor ${key}` }
+      }
+      tensors.set(key, { data: kind == 0 ? ptr + at : 0, rows, cols, raw: ptr + at, kind })
+      at += extent
+    }
+  } catch (e: ModelFault) {
+    shed()
+    fail e
+  }
+  const sot = classes == 51865 ? 50258 : 50257
+  return { file: ptr, path, size, tensors, vocabulary, filters: ptr + 56, dim, heads, layers, frames, text, classes, eot: sot - 1, sot, firstTime: classes - frames - 1 }
+}
+
+door function load(path: string): Model uses files, shell fails ModelFault {
+  const info = files.stat(path) catch { fail ModelFault { reason: `cannot read ${path}` } }
+  const size = info.size
+  const ptr = system.mapFile(path, size)
+  if (ptr == 0) { fail ModelFault { reason: `could not map ${path}` } }
+  return read(path, ptr, size) catch (e: ModelFault) {
+    system.unmap(ptr, size)
+    fail e
+  }
+}
+
+door function release(model: Model) uses shell {
+  shed()
+  system.unmap(model.file, model.size)
+}
+
+function weight(model: Model, key: string): int uses shell fails ModelFault {
+  const row = model.tensors.get(key)
+  if (row == null) { fail ModelFault { reason: `missing ${key}` } }
+  return data(row)
+}
+
+function isMultilingual(m: Model): bool {
+  return m.classes == 51865
+}
+
+function transcriptionToken(m: Model): int {
+  return isMultilingual(m) ? m.firstTime - 5 : m.sot
+}

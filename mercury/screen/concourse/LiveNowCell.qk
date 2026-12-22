@@ -1,0 +1,37 @@
+function leads(row: contracts.ConcourseRowV1, brief: bool, trail: bool, now: int, t: mercuryTokens.Tokens): string {
+  const next = row.scheduleNextFireMs
+  const hasNextFire = next != null && !brief
+  let out = ""
+  if (row.kind == "headless") {
+    out += color.paint(`headless${trail || hasNextFire ? itemGap.GAP : ""}`, t.textSecondary)
+  }
+  if (hasNextFire) {
+    out += color.paint(`next fire ${saturn.fireDeltaWords(next, now)}${trail ? itemGap.GAP : ""}`, t.textSecondary)
+  }
+  return out
+}
+
+function LiveNowCell(row: contracts.ConcourseRowV1, ask: string | null, brief: bool, width: int, now: int, t: mercuryTokens.Tokens): string uses files, shell {
+  const live = row.state == "working" || row.state == "needs-you" || row.state == "starting"
+  if (row.state == "queued") {
+    return glyphs.truncateToWidth(leads(row, brief, true, now, t) + color.paint(contracts.concourseWaitCopy(row.waitReason, row.waitDetail), t.textMuted), width)
+  }
+  if (ask != null && ask.length > 0) {
+    return glyphs.truncateToWidth(leads(row, brief, true, now, t) + color.paint(`${liveTiles.ASK_TILE_WAIT_WORDS}${itemGap.GAP}${liveTiles.askTileCopy(row.title, ask)}`, t.warning), width)
+  }
+  const label = row.nowLabel ?? ""
+  if (row.state == "needs-you") {
+    return glyphs.truncateToWidth(leads(row, brief, label != "", now, t) + color.paint(label, t.warning), width)
+  }
+  const tool = row.nowLive == true && label != "" && label != concourseSnapshot.MODEL_TURN_NOW_WORD
+  const tile: liveTiles.LiveTileNow = live && tool ? { kind: "tool", line: label } : liveTiles.useLiveTile(row.sessionId, row.workspaceDir, live && !brief, now)
+  if (tile.kind != "still") {
+    const lead = leads(row, brief, true, now, t)
+    const words = tile.kind == "tool" ? `running ${tile.line}` : tile.line
+    if (tile.kind == "streaming") {
+      return lead + color.paint(truncate.truncateStartToWidth(words, max(0, width - wrap.width(lead))), t.textMuted)
+    }
+    return glyphs.truncateToWidth(lead + color.paint(words, t.textMuted), width)
+  }
+  return glyphs.truncateToWidth(leads(row, brief, label != "", now, t) + color.paint(label, t.textMuted), width)
+}

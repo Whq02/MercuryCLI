@@ -1,0 +1,156 @@
+type Loaded = { broken: int, undecided: int, changed: int }
+
+type LoadOutcome = { loaded: Loaded | null, detail: string }
+
+let loading = -1
+
+const WAIT_KEY = "waiting-for-extensions"
+let settled = false
+let failed = false
+
+door function waiting(): bool {
+  return !settled
+}
+
+function cancelHeld(mut s: chat.Screen, now: int): bool {
+  if (s.extensionLines == null) return false
+  s.extensionLines = null
+  s.state.composer.notifications = notificationQueue.removeNotification(s.state.composer.notifications, WAIT_KEY, now)
+  return true
+}
+
+door function couldNotLoad(name: string): bool {
+  const loaded = activeExtensions.held()
+  if (loaded == null) return failed
+  const ext = extensionRoster.findEntry(loaded.roster.entries, name)
+  return ext != null && loaded.healthById.some(row => row.id == ext.id && row.health?.outcome == "broken")
+}
+
+function holdCommand(mut s: chat.Screen, line: chat.TypedLine): bool {
+  const name = submitLine.slashName(line.input.text)
+  if (!processSlashCommand.looksLikeCommand(name) || s.state.commands.some(each => each.name == name || each.aliases.includes(name) || commands.getCommandName(each) == name)) return false
+  const notes = s.state.composer.notifications
+  if (waiting()) {
+    s.extensionLines = (s.extensionLines ?? []).concat([line])
+    s.state.composer.notifications = notificationQueue.enqueueNotification(notes, { key: WAIT_KEY, text: `Loading extensions for /${name}${itemGap.GAP}esc cancels`, priority: "immediate", timeoutMs: notificationQueue.STANDS }, s.state.now)
+    return true
+  }
+  const extension = name.split(":")[0]
+  if (extension == name || !couldNotLoad(extension)) return false
+  s.state.composer.notifications = notificationQueue.enqueueNotification(notes, { key: "extension-command-failed", text: `/${name} did not run: ${extension} could not load`, wayOut: "/extensions", color: "warning", priority: "immediate" }, s.state.now)
+  return true
+}
+
+
+door function useExtensions() uses files, shell, clock, random, secrets {
+  failed = false
+  loading = jobs.kept(spawn loaded())
+}
+
+function loaded(): Loaded uses files, shell, clock, random, secrets {
+  const set = extensionBoot.ensureExtensionsLoaded()
+  extensionBoot.watchExtensionSwitches()
+  let broken = 0
+  for (const row of set.healthById) {
+    const health = row.health
+    if (health == null || health.outcome != "broken") {
+      continue
+    }
+    broken += 1
+  }
+  return { broken, undecided: set.roster.entries.filter(e => extensionRoster.trustStateOf(e) == "found").length, changed: set.roster.entries.filter(e => e.changedSinceApproval && e.switchedOn && e.blockedBy == null).length }
+}
+
+door function loadEnded(): int {
+  if (loading < 0 || !jobs.ended(loading)) {
+    return -1
+  }
+  const token = loading
+  loading = -1
+  settled = true
+  return token
+}
+
+door function loadFailed() {
+  failed = true
+}
+
+door function loadTaken(): LoadOutcome | null uses files, shell, clock, random {
+  const token = loadEnded()
+  if (token < 0) {
+    return null
+  }
+  const job: Job<Loaded> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return { loaded: await job, detail: "" }
+  } catch (e: Fault) {
+    return { loaded: null, detail: e.what }
+  }
+}
+
+let slashed = false
+
+let menuStamp: string | null = null
+
+door function slashBegan(typing: bool): bool {
+  const began = typing && !slashed
+  slashed = typing
+  return began
+}
+
+door function stampMoved(stamp: string): bool {
+  const moved = menuStamp != stamp
+  menuStamp = stamp
+  return moved
+}
+
+function chatStamp(): string uses files, shell {
+  const session = focusedConnector.focusedSessionId()
+  return `${session} ${session == "" ? "" : json.stringify(daemonConnector.stampedKit(session))}`
+}
+
+function menuRead(now: int) uses files, shell, screen, secrets {
+  stampMoved(chatStamp())
+  chat.extensionsLoaded(commands.menuCommands(filesCwd.getOriginalCwd()), now)
+}
+
+function menuTick(now: int) uses files, shell, screen, secrets, clock {
+  if (!slashBegan(chat.readAppState(state => state.composer.input.text.startsWith("/")) ?? false) || !stampMoved(chatStamp())) {
+    return
+  }
+  menuRead(now)
+  chat.repaint(now)
+}
+
+function tick(now: int) uses files, shell, clock, random, screen, secrets {
+  menuTick(now)
+  const outcome = loadTaken()
+  if (outcome == null) {
+    return
+  }
+  const loaded = outcome.loaded
+  if (loaded == null) loadFailed()
+  menuRead(now)
+  if (loaded == null) {
+    debugLog.logForDebugging(`extensions: the boot load failed: ${outcome.detail}`, "info")
+    extensionBoot.setExtensionsPending(false)
+    const words = notificationQueue.splitWayOut(`Extensions could not be loaded (${outcome.detail}) \u{2014} /extensions`)
+    chat.toast({ key: "extensions-load-failed", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
+    return
+  }
+  if (loaded.broken > 0) {
+    const words = notificationQueue.splitWayOut(`${loaded.broken} extension${loaded.broken == 1 ? " is" : "s are"} broken \u{2014} /extensions`)
+    chat.toast({ key: "extensions-broken", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
+  }
+  if (loaded.changed > 0) {
+    const words = notificationQueue.splitWayOut(`${loaded.changed} extension${loaded.changed == 1 ? " changed and is" : "s changed and are"} off until you approve ${loaded.changed == 1 ? "it" : "them"} \u{2014} /extensions`)
+    chat.toast({ key: "extensions-changed", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
+  }
+  if (loaded.undecided > 0) {
+    const words = notificationQueue.splitWayOut(`this project proposes ${loaded.undecided} extension${loaded.undecided == 1 ? "" : "s"} \u{2014} /extensions`)
+    chat.toast({ key: "extensions-proposed", text: words.text, wayOut: words.wayOut, priority: "low" }, now)
+  }
+}

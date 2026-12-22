@@ -1,0 +1,29 @@
+function lspEngineOperation(name: string, operation: string, paths: string[] | null, line: int | null, organizeImports: bool | null): string {
+  if (name == "LspRead") {
+    return operation == "diagnostics" && paths != null && paths.length > 0 ? "workspaceDiagnostics" : operation
+  }
+  if (name == "LspRename") {
+    return "rename"
+  }
+  if (name == "LspMoveSymbol") {
+    return "moveSymbol"
+  }
+  if (name == "LspMoveFile") {
+    return "pathRename"
+  }
+  if (name == "LspCodeAction") {
+    return "codeActions"
+  }
+  if (name == "LspFormat") {
+    return organizeImports == true ? "organizeImports" : line != null ? "formatRange" : "formatDocument"
+  }
+  return "rawRequest"
+}
+
+function lspWrites(name: string, apply: bool | null): bool {
+  return name == "LspRequest" || name != "LspRead" && apply == true
+}
+
+function isReadOnly(name: string, operation: string, apply: bool | null): bool {
+  return !lspWrites(name, apply) && !(name == "LspRead" && operation == "check")
+}

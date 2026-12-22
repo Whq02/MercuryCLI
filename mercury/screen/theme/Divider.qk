@@ -1,0 +1,15 @@
+const DEFAULT_RULE_CHAR = "\u{2500}"
+
+function rule(text: string, ink: int | null): string {
+  return ink == null ? style.paint(text, { ...style.plain(), dim: true }) : color.paint(text, ink)
+}
+
+function Divider(width: int, ink: int | null, char: string, padding: int, title: string): string {
+  const total = max(0, width - padding)
+  if (title == "") {
+    return rule(repeat(char, total).join(""), ink)
+  }
+  const remainder = max(0, total - wrap.width(wrap.plain(title)) - 2)
+  const left = remainder / 2
+  return rule(repeat(char, left).join(""), ink) + " " + style.paint(title, { ...style.plain(), dim: true }) + " " + rule(repeat(char, remainder - left).join(""), ink)
+}

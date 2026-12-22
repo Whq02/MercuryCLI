@@ -1,0 +1,830 @@
+src/models/catalogue/computedDefault.ts -> mercury/models/catalogue/computedDefault.qk
+src/models/catalogue/engineModel.ts -> mercury/models/catalogue/engineModel.qk
+src/models/catalogue/frontierPolicy.ts -> mercury/models/catalogue/frontierPolicy.qk
+src/models/catalogue/modelNameRoad.ts -> mercury/models/catalogue/modelNameRoad.qk
+src/models/catalogue/modelOptions.ts -> mercury/models/catalogue/modelOptions.qk (NotYet inside)
+src/models/catalogue/modelSpellingFold.ts -> mercury/models/catalogue/modelSpellingFold.qk
+src/models/catalogue/modelTransition.ts -> mercury/models/catalogue/modelTransition.qk
+src/models/effort/effortLadder.ts -> mercury/models/effort/effortLadder.qk
+src/models/effort/thinking.ts -> mercury/models/effort/thinking.qk
+src/models/facts/builtInModelTable.ts -> mercury/models/facts/builtInModelTable.qk
+src/models/facts/contextWindowUpgradeCheck.ts -> mercury/models/facts/contextWindowUpgradeCheck.qk (upgradeMessageWith takes the two accesses so a screen that reads its facts once calls it without the shell)
+src/models/facts/liveModelName.ts -> mercury/models/facts/liveModelName.qk
+src/models/facts/modelNameMatcher.ts -> mercury/models/facts/modelNameMatcher.qk
+src/models/facts/modelPickerFooter.ts -> mercury/models/facts/modelPickerFooter.qk
+src/models/facts/modelPickerGroups.ts -> mercury/models/facts/modelPickerGroups.qk
+src/models/facts/modelUseLedger.ts -> mercury/models/facts/modelUseLedger.qk
+src/models/facts/pins/bedrockPins.ts -> mercury/models/facts/pins/bedrockPins.qk
+src/models/facts/pins/cerebrasPins.ts -> mercury/models/facts/pins/cerebrasPins.qk
+src/models/facts/pins/coherePins.ts -> mercury/models/facts/pins/coherePins.qk
+src/models/facts/pins/deepseekPins.ts -> mercury/models/facts/pins/deepseekPins.qk
+src/models/facts/pins/fireworksPins.ts -> mercury/models/facts/pins/fireworksPins.qk (Kimi K3 and K2.5 image inputs: https://docs.fireworks.ai/guides/querying-vision-language-models, 2026-12-19)
+src/models/facts/pins/glmPins.ts -> mercury/models/facts/pins/glmPins.qk
+src/models/facts/pins/gptPins.ts -> mercury/models/facts/pins/gptPins.qk
+src/models/facts/pins/groqPins.ts -> mercury/models/facts/pins/groqPins.qk
+src/models/facts/pins/kimiPins.ts -> mercury/models/facts/pins/kimiPins.qk
+src/models/facts/pins/metaPins.ts -> mercury/models/facts/pins/metaPins.qk
+src/models/facts/pins/minimaxPins.ts -> mercury/models/facts/pins/minimaxPins.qk
+src/models/facts/pins/mistralPins.ts -> mercury/models/facts/pins/mistralPins.qk
+src/models/facts/pins/togetherPins.ts -> mercury/models/facts/pins/togetherPins.qk
+src/models/facts/pins/xaiPins.ts -> mercury/models/facts/pins/xaiPins.qk (Grok 4.3 fallback: none, low, medium. https://docs.grok.com/developers/model-capabilities/text/reasoning, 2026-12-19)
+src/models/facts/pins/zenPins.ts -> mercury/models/facts/pins/zenPins.qk
+src/models/facts/providers.ts -> mercury/models/facts/providers.qk
+src/models/local-server/localServerMemory.ts -> mercury/models/local-server/localServerMemory.qk
+src/models/roads/accountSlots.ts -> mercury/models/roads/accountSlots.qk
+src/models/roads/anthropic/anthropicCatalogue.ts -> mercury/models/roads/anthropic/anthropicCatalogue.qk
+src/models/roads/anthropic/anthropicClient.ts -> mercury/models/roads/anthropic/anthropicClient.qk
+src/models/roads/anthropic/anthropicLimits.ts -> mercury/models/roads/anthropic/anthropicLimits.qk
+src/models/roads/anthropic/anthropicUsageState.ts -> mercury/models/roads/anthropic/anthropicUsageState.qk
+src/models/roads/anthropic/cacheAndUsage.ts -> mercury/models/roads/anthropic/cacheAndUsage.qk
+src/models/roads/anthropic/messageParams.ts -> mercury/models/roads/anthropic/messageParams.qk
+src/models/roads/anthropic/requestParams.ts -> mercury/models/roads/anthropic/requestParams.qk
+src/models/roads/anthropic/stream-core/requestPlan.ts -> mercury/models/roads/anthropic/stream-core/requestPlan.qk (Mark the shared prefix before the instructions for each crewmate. d0446336d.)
+src/models/roads/anthropic/stream-core/streamEvents.ts -> removed: it fed the cache clock
+src/models/roads/anthropic/stream-core/wireParams.ts -> mercury/models/roads/anthropic/stream-core/wireParams.qk
+src/models/roads/anthropic/thinkingDisplay.ts -> mercury/models/roads/anthropic/thinkingDisplay.qk
+src/models/roads/attributionHeader.ts -> mercury/models/roads/attributionHeader.qk
+src/models/roads/bedrock/bedrockCatalogue.ts -> mercury/models/roads/bedrock/bedrockCatalogue.qk
+src/models/roads/betaHeaders.ts -> mercury/models/roads/betaHeaders.qk
+src/models/roads/callModelRouter.ts -> mercury/models/roads/callModelRouter.qk
+src/models/roads/catalogueBody.ts -> mercury/models/roads/catalogueBody.qk
+src/models/roads/catalogueEpoch.ts -> mercury/models/roads/catalogueEpoch.qk
+src/models/roads/catalogueGate.ts -> mercury/models/roads/catalogueGate.qk
+src/models/roads/cerebras/cerebrasAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/cerebras/cerebrasCatalogue.ts -> mercury/models/roads/cerebras/cerebrasCatalogue.qk
+src/models/roads/cohere/cohereAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/cohere/cohereCatalogue.ts -> mercury/models/roads/cohere/cohereCatalogue.qk
+src/models/roads/deepseek/deepseekAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/deepseek/deepseekCatalogue.ts -> mercury/models/roads/deepseek/deepseekCatalogue.qk
+src/models/roads/devin/devinCatalogue.ts -> mercury/models/roads/devin/devinCatalogue.qk (not yet seen on a stand-in: server.codeium.com takes no base override, so it wants the https loopback)
+src/models/roads/fetchDeadline.ts -> mercury/models/roads/fetchDeadline.qk
+src/models/roads/fireworks/fireworksAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/fireworks/fireworksCatalogue.ts -> mercury/models/roads/fireworks/fireworksCatalogue.qk
+src/models/roads/gemini/geminiCatalogue.ts -> mercury/models/roads/gemini/geminiCatalogue.qk (the API-key source whole; the Google sign-in's plan roster, the AI-plan rows and the plan's effort rows wait with geminiAccounts)
+src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/groq/groqCatalogue.ts -> mercury/models/roads/groq/groqCatalogue.qk
+src/models/roads/openaicompat/compatRoadAccounts.ts -> mercury/models/roads/openaicompat/compatRoadAccounts.qk
+src/models/roads/idSpaces.ts -> mercury/models/roads/idSpaces.qk
+src/models/roads/local/helperModel.ts -> mercury/models/roads/local/helperModel.qk (the session service owns the helper; live registrations are adopted, including a loading engine)
+src/models/roads/local/localCatalogue.ts -> mercury/models/roads/local/localCatalogue.qk
+src/models/roads/local/localDiscovery.ts -> mercury/models/roads/local/localDiscovery.qk
+src/models/roads/melious/meliousAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/melious/meliousCatalogue.ts -> mercury/models/roads/melious/meliousCatalogue.qk
+src/models/roads/meta/metaAccounts.ts -> mercury/models/roads/laneList.qk (folded: its key-road line; the Muse Code sign-in is accounts')
+src/models/roads/meta/metaCatalogue.ts -> mercury/models/roads/meta/metaCatalogue.qk
+src/models/roads/minimax/minimaxAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/minimax/minimaxCatalogue.ts -> mercury/models/roads/minimax/minimaxCatalogue.qk
+src/models/roads/mistral/mistralAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line) + mercury/models/roads/mistral/mistralAccounts.qk (admin key, key headers)
+src/models/roads/mistral/mistralCatalogue.ts -> mercury/models/roads/mistral/mistralCatalogue.qk
+src/models/roads/openai/openaiAccounts.ts -> mercury/models/roads/openai/openaiAccounts.qk (browser exchange and result: mercury/models/roads/openai/openaiLogin.qk, 8f454ec4a)
+src/models/roads/openai/openaiCatalogue.ts -> mercury/models/roads/openai/openaiCatalogue.qk
+src/models/roads/openai/openaiClient.ts -> mercury/models/roads/openai/openaiClient.qk (For ChatGPT, send one session ID and a separate thread ID for each crewmate. 18d180035.)
+src/models/roads/openai/openaiConversation.ts -> mercury/models/roads/openai/openaiConversation.qk (Keep the same thread ID when a crewmate resumes. dc4f53864.)
+src/models/roads/openai/openaiLimitState.ts -> mercury/models/roads/openai/openaiLimitState.qk
+src/models/roads/openai/openaiLogin.ts -> mercury/models/roads/openai/openaiLogin.qk
+src/models/roads/openai/openaiUsageState.ts -> mercury/models/roads/openai/openaiUsageState.qk
+src/models/roads/openaicompat/compatRoadCatalogue.ts -> mercury/models/roads/openaicompat/compatRoadCatalogue.qk
+src/models/roads/openaicompat/compatWire.ts -> mercury/models/roads/openaicompat/compatWire.qk
+src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (the context window, output cap and effort readers wait for the roads that read them)
+src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk
+src/models/roads/providerUsage.ts -> mercury/models/roads/providerUsage.qk
+src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk (Prompt cache writes: https://www.alibabacloud.com/help/en/model-studio/context-cache, 2026-12-19)
+src/models/roads/requestHeaders.ts -> mercury/models/roads/requestHeaders.qk
+src/models/roads/routeLaw.ts -> mercury/models/roads/routeLaw.qk
+src/models/roads/spendSpelling.ts -> mercury/models/roads/spendSpelling.qk
+
+src/models/roads/together/togetherAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
+src/models/roads/together/togetherCatalogue.ts -> mercury/models/roads/together/togetherCatalogue.qk
+src/models/roads/toolEconomy.ts -> mercury/models/roads/toolEconomy.qk and toolTimeline.qk (a fixed first roster and tool changes by response position)
+src/models/roads/transitionPreview.ts -> mercury/models/roads/transitionPreview.qk
+src/models/roads/usageFreshness.ts -> mercury/models/roads/usageFreshness.qk
+src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/laneList.qk (folded: its key-road line; the Grok sign-in is accounts')
+src/models/roads/xai/xaiCatalogue.ts -> mercury/models/roads/xai/xaiCatalogue.qk
+src/models/roads/zai/zaiAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line; the key plan is zaiCatalogue's)
+src/models/roads/zai/zaiCatalogue.ts -> mercury/models/roads/zai/zaiCatalogue.qk
+src/models/roads/zen/zenAccounts.ts -> mercury/models/roads/zen/zenAccounts.qk (its key line is in laneList.qk)
+src/models/roads/zen/zenCatalogue.ts -> mercury/models/roads/zen/zenCatalogue.qk
+src/models/sign-in/flow-cards/SignInFlow.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk
+src/models/sign-in/lifecycle/oauthLifecycle.ts -> mercury/models/sign-in/lifecycle/oauthLifecycle.qk
+src/models/sign-in/oauth-shapes/getOauthProfile.ts -> mercury/models/sign-in/oauth-shapes/getOauthProfile.qk
+src/models/sign-in/oauth/crypto.ts -> mercury/models/sign-in/oauth/crypto.qk
+src/models/sign-in/oauth/oauth.ts -> mercury/models/sign-in/oauth/oauth.qk
+src/models/usage/anthropicUsageFetch.ts -> mercury/models/usage/anthropicUsageFetch.qk
+src/models/usage/modelCost.ts -> mercury/models/usage/modelCost.qk (NotYet inside)
+src/models/hosts/keyHost.ts -> mercury/models/hosts/keyHost.qk
+src/models/hosts/all.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/abliteration.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/aiand.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/aimlapi.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/arkanecloud.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/baseten.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/bifrost.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/charm-hyper.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/chutes.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/cline-pass.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/commandcode.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/coralbricks.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/coreweave.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/deepinfra.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/gmi-cloud.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/helmcode.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/litellm.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/minimax-cn.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/minimax-code-cn.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/modular.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/nanogpt.ts -> mercury/models/hosts/keyHost.qk (folded; no prompt_caching helper, as today's: its prompt-caching page, read 2026-12-19, says the helper moves a chat request to pay-as-you-go billing past a subscription, and implicit caching needs no field)
+src/models/hosts/modal.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/novita.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/nvidia.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/ollama-cloud.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/qianfan.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/refuseless.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/sakana.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/sambanova.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/scaleway.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/siliconflow.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/siliconflow-cn.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/singularityapi-dev.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/singularityapi-tech.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/stepfun.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/synthetic.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/umans.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/venice.ts -> mercury/models/hosts/keyHost.qk (folded) (The usage row splits five-minute and one-hour writes. https://docs.venice.ai/guides/features/prompt-caching, 2026-12-19)
+src/models/hosts/vercel-ai-gateway.ts -> mercury/models/hosts/keyHost.qk (folded; sends caching auto and x-session-affinity as its automatic-caching page asks, read 2026-12-19, where today's sends neither)
+src/models/hosts/verda.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/wafer-serverless.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/xiaomi-token-plan-ams.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/xiaomi-token-plan-cn.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/xiaomi-token-plan-sgp.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/zenmux.ts -> mercury/models/hosts/keyHost.qk (folded; sends X-ZenMux-Prompt-Cache on as its prompt-cache page asks for Claude, read 2026-12-19, where today's sends none)
+src/models/hosts/zhipu-coding-plan.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/sign-in/flow-cards/loginFamilyRows.ts -> mercury/models/sign-in/flow-cards/loginFamilyRows.qk
+src/models/sign-in/flow-cards/loginsSearch.ts -> mercury/models/sign-in/flow-cards/loginsSearch.qk (the chat card's own search stays folded in SignInFlow.qk)
+src/models/sign-in/flow-cards/KeyCardTitle.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: keyCardTitle, a compact key card's title with its key page and esc back)
+src/models/sign-in/flow-cards/DeepseekConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the deepseek card, drawn by SignInFlow.qk's key card)
+src/models/sign-in/flow-cards/MinimaxConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the minimax card, drawn by SignInFlow.qk's key card)
+src/models/sign-in/flow-cards/MistralConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the mistral card, drawn by SignInFlow.qk's key card)
+src/models/sign-in/flow-cards/ZenConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the zen card, drawn by SignInFlow.qk's key card)
+src/models/sign-in/flow-cards/ZaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the plan pick, the plan's key leg, esc's receipt)
+src/models/sign-in/flow-cards/openaiLegs.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the subscription leg with d for the device code, the key leg on loginCards' openai card)
+src/models/sign-in/flow-cards/SignInCopyLine.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: c copies through signInCopy with today's acknowledgement and notes, c again lends the terminal for the address on one line, a code that did not copy hands the mouse back)
+src/models/sign-in/flow-cards/enterKeys.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: Enter or esc on the Anthropic card's success closes, Enter on its error retries)
+src/models/sign-in/flow-cards/SignInCardConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the slot level drawing slotCard's view, its answers, c for its page and the legend)
+src/models/sign-in/flow-cards/legCard.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: each family's legs from loginCards' picks and the sign-ins into it)
+src/models/sign-in/flow-cards/OpenaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the ChatGPT card, whole and compact, over openaiLogin's browser and device runs)
+src/models/sign-in/flow-cards/LoginAccountCard.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the account level, loginsFacts' detail lines or the compact heading, the arm's slots with removal through accountSlotsRemoval and s switching through slotSwitch; loginCommand.accounts reads them)
+src/models/sign-in/flow-cards/flowCards.tsx -> mercury/models/sign-in/flow-cards/flowCards.qk (signInCardFit and idleRowsOf, which the first run's sign-in step draws with; /logins' idle list and the Claude card's waiting, success and error folded in SignInFlow.qk; the long-lived token's card waits for the setup-token mode, commands/verbs/auth mint)
+src/models/sign-in/flow-cards/CompatConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the key host card with its address legs and the named endpoint's card, change the key or remove it; their runs in commands/logins/loginCommand.qk)
+src/models/sign-in/flow-cards/readiness.tsx -> mercury/models/sign-in/flow-cards/signInReadiness.qk (renamed: platform/health holds readiness)
+src/models/facts/loginWords.ts -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/sign-in/slot/list.ts -> mercury/models/sign-in/slot/signInList.qk
+src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/signInList.qk (folded)
+src/models/sign-in/slot/rows.ts -> mercury/models/sign-in/flow-cards/loginFamilyRows.qk (folded)
+src/models/sign-in/slot/signIn.ts -> mercury/models/sign-in/slot/slotSignIn.qk
+src/models/sign-in/slot/card.ts -> mercury/models/sign-in/slot/slotCard.qk
+src/models/sign-in/slot/run.ts -> mercury/models/sign-in/slot/slotRun.qk
+src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the browser's page is answered at the callback once the sign-in lands, without today's /done redirect)
+src/models/sign-in/slot/renewals.ts -> mercury/models/sign-in/slot/slotRenewals.qk
+src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for Cursor's own turn)
+src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for Cursor's own turn; bedrock-mantle signs in its shape hook)
+src/models/sign-in/slot/scrub.ts -> mercury/models/sign-in/slot/slotScrub.qk
+src/models/sign-in/slot/words.ts -> mercury/models/sign-in/slot/slotWords.qk
+src/models/sign-in/slot/refresh.ts -> mercury/models/sign-in/slot/slotRefresh.qk
+src/models/sign-in/slot/kilo/signIn.ts -> mercury/models/sign-in/slot/kilo/kiloSignIn.qk (Use reported cache hits and microdollars when present. https://kilo.ai/docs/gateway/usage-and-billing, 2026-12-19)
+src/models/sign-in/slot/qwen-portal/signIn.ts -> mercury/models/sign-in/slot/qwen-portal/qwenPortalSignIn.qk
+src/models/sign-in/credentials/credentialEnvSpellings.ts -> mercury/models/sign-in/credentials/credentialEnvSpellings.qk (key hosts' and sign-ins' own variables join when accounts ports them)
+src/models/usage/usageActivity.ts -> not carried: the usage card has no hourly chart
+src/models/usage/usageHistory.ts -> mercury/models/usage/usageHistory.qk
+src/models/usage/sessionCost.ts -> mercury/models/usage/sessionCost.qk (a Qwen model's price waits on modelCost's qwenPricing)
+src/models/usage/spendCredential.ts -> mercury/models/usage/spendCredential.qk (the credential a call was sent on is the family's sending slot at pricing time; today's SentCredential per call waits for the roads to say which secret went out)
+src/models/catalogue/modelOverrides.ts -> mercury/models/catalogue/modelOverrides.qk (NotYet inside)
+src/models/roads/provider-usage/spend.ts -> mercury/models/roads/provider-usage/providerUsageSpend.qk (NotYet inside)
+src/models/roads/openaicompat/compatRoadLogin.ts -> mercury/models/roads/openaicompat/compatRoadLogin.qk
+src/models/roads/openaicompat/CompatRoadConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
+src/models/roads/groq/groqLogin.ts -> mercury/models/roads/groq/groqLogin.qk
+src/models/roads/cerebras/cerebrasLogin.ts -> mercury/models/roads/cerebras/cerebrasLogin.qk
+src/models/roads/fireworks/fireworksLogin.ts -> mercury/models/roads/fireworks/fireworksLogin.qk
+src/models/roads/together/togetherLogin.ts -> mercury/models/roads/together/togetherLogin.qk
+src/models/roads/cohere/cohereLogin.ts -> mercury/models/roads/cohere/cohereLogin.qk
+src/models/roads/groq/GroqConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/roads/cerebras/CerebrasConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/roads/fireworks/FireworksConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/sign-in/flow-cards/TogetherConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/sign-in/flow-cards/CohereConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/sign-in/flow-cards/keyPage.ts -> mercury/models/sign-in/flow-cards/keyPage.qk (the chat card's key page stays folded in SignInFlow.qk)
+src/models/wallet/wallet.ts -> mercury/models/wallet/wallet.qk
+src/models/wallet/identityWords.ts -> mercury/models/wallet/identityWords.qk
+src/models/sign-in/accounts/sessionSignIn.ts -> mercury/models/sign-in/accounts/sessionSignIn.qk
+src/models/sign-in/accounts/sessionAccount.ts -> mercury/models/sign-in/accounts/sessionAccount.qk
+src/models/facts/chooseAModel.ts -> mercury/models/facts/chooseAModel.qk
+src/models/roads/deferralWire.ts -> mercury/models/roads/deferralWire.qk, mercury/models/roads/responseGroups.qk, mercury/model-text/responseGroupWords.qk (Responses tool search: 3b8d50c97, d129ed4c6, 727a37c30)
+src/models/facts/pins/huggingfacePins.ts -> mercury/models/facts/pins/huggingfacePins.qk
+src/models/facts/pins/qwenPins.ts -> mercury/models/facts/pins/qwenPins.qk
+src/models/facts/pins/qwenTemplate.ts -> mercury/models/facts/pins/qwenTemplate.qk
+src/models/facts/pins/geminiPins.ts -> mercury/models/facts/pins/geminiPins.qk
+src/models/roads/betas.ts -> mercury/models/roads/betas.qk
+src/models/roads/busyRetry.ts -> mercury/models/roads/busyRetry.qk (recovery detail and retry count: eee05c576; shared road policy: mercury/models/roads/retryRoad.qk)
+src/models/roads/anthropic/thinkingPolicy.ts -> mercury/models/roads/anthropic/thinkingPolicy.qk
+src/models/roads/anthropic/cacheDiagnostics.ts -> mercury/models/roads/anthropic/cacheDiagnostics.qk
+src/models/roads/anthropic/anthropicClientFactory.ts -> mercury/models/roads/anthropic/anthropicClientFactory.qk
+src/models/usage/usageRollup.ts -> mercury/models/usage/usageRollup.qk
+src/models/usage/useCostSummary.ts -> mercury/models/usage/useCostSummary.qk (NotYet inside)
+src/models/roads/melious/meliousLogin.ts -> mercury/models/roads/melious/meliousLogin.qk
+src/models/roads/melious/MeliousConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
+src/models/roads/melious/meliousCallModel.ts -> mercury/models/roads/melious/meliousCallModel.qk
+src/models/roads/melious/meliousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/xai/xaiCallModel.ts -> mercury/models/roads/xai/xaiCallModel.qk
+src/models/roads/xai/xaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/facts/seatSlots.ts -> mercury/models/facts/seatSlots.qk
+src/models/roads/deepseek/deepseekCallModel.ts -> mercury/models/roads/deepseek/deepseekCallModel.qk
+src/models/roads/deepseek/deepseekAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/local-fit/availableMemory.ts -> mercury/models/local-fit/availableMemory.qk
+src/models/roads/zai/zaiCallModel.ts -> mercury/models/roads/zai/zaiCallModel.qk (automatic cache reads and preserved thinking: https://docs.z.ai/guides/capabilities/cache and https://docs.z.ai/guides/capabilities/thinking-mode, 2026-12-19)
+src/models/roads/zai/zaiKeyPlan.ts -> mercury/models/roads/zai/zaiCatalogue.qk (folded)
+src/models/roads/zai/zaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/zai/zaiClient.ts -> mercury/models/roads/zai/zaiClient.qk (business codes and UTC+8 reset) and mercury/wires/completions.qk (stream). Z.AI 1113 is a billing wall, not a retry: https://docs.z.ai/api-reference/api-code, 2026-12-19.
+src/models/roads/zai/zaiCodec.ts -> mercury/wires/completions.qk (folded) (The reply accepts the object in https://docs.z.ai/openapi.json and the string in https://docs.z.ai/guides/capabilities/function-calling, 2026-12-19.)
+src/models/roads/mediaLimits.ts -> mercury/models/roads/mediaLimits.qk
+src/models/roads/zen/zenCallModel.ts -> mercury/models/roads/zen/zenCallModel.qk
+src/models/roads/zen/zenAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/mistral/mistralLogin.ts -> mercury/models/roads/mistral/mistralLogin.qk
+src/models/roads/mistral/mistralUsageState.ts -> mercury/models/roads/mistral/mistralUsageState.qk
+src/models/sign-in/account-ledger/signInLedger.ts -> mercury/models/sign-in/account-ledger/signInLedger.qk
+src/models/sign-in/account-ledger/credentialIdentity.ts -> mercury/models/sign-in/account-ledger/credentialIdentity.qk
+src/models/roads/deepseek/deepseekLogin.ts -> mercury/models/roads/deepseek/deepseekLogin.qk
+src/models/roads/deepseek/deepseekUsageState.ts -> mercury/models/roads/deepseek/deepseekUsageState.qk
+src/models/roads/zen/zenLogin.ts -> mercury/models/roads/zen/zenLogin.qk
+src/models/roads/zen/zenUsageState.ts -> mercury/models/roads/zen/zenUsageState.qk
+src/models/roads/minimax/minimaxLogin.ts -> mercury/models/roads/minimax/minimaxLogin.qk
+src/models/roads/minimax/minimaxUsageState.ts -> mercury/models/roads/minimax/minimaxUsageState.qk (M Plan used percentages, status and reset times: https://platform.minimax.io/docs/m-plan/usage-rules, 2026-12-19)
+src/models/catalogue/retainedModel.ts -> mercury/models/catalogue/retainedModel.qk
+src/models/roads/moonshot/moonshotCatalogue.ts -> mercury/models/roads/moonshot/moonshotCatalogue.qk
+src/models/roads/moonshot/moonshotCallModel.ts -> mercury/models/roads/moonshot/moonshotCallModel.qk
+src/models/roads/moonshot/moonshotAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/zai/zaiLogin.ts -> mercury/models/roads/zai/zaiLogin.qk
+src/models/roads/bedrock/bedrockLogin.ts -> mercury/models/roads/bedrock/bedrockLogin.qk
+src/models/roads/bedrock/bedrockAccounts.ts -> mercury/models/roads/bedrock/bedrockAccounts.qk
+src/models/roads/bedrock/BedrockConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (its region line under the key card)
+src/models/effort/effort.ts -> mercury/models/effort/modelEffort.qk
+src/models/roads/credentialWall.ts -> mercury/models/roads/credentialWall.qk
+src/models/roads/anthropicRefusal.ts -> mercury/models/roads/anthropicRefusal.qk
+src/models/roads/usageTiers.ts -> mercury/models/roads/usageTiers.qk
+src/models/roads/laneBillingState.ts -> mercury/models/roads/laneBillingState.qk
+src/models/roads/slotSwitch.ts -> mercury/models/roads/slotSwitch.qk
+src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropic/rateLimitMessages.qk
+src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
+src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/engine/requests/apiErrorRows.qk (folded: the fix words and their test)
+src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk
+src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk
+src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageState.qk
+src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogue.qk
+src/models/roads/nous/nousCallModel.ts -> mercury/models/roads/nous/nousCallModel.qk
+src/models/roads/nous/nousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openrouter/openrouterLogin.qk
+src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk
+src/models/roads/providerKeyCommand.ts -> mercury/models/roads/providerKeyCommand.qk
+src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/account-ledger/providerSecrets.qk (familyHoldsStoredKey; stored keys live behind the secrets door)
+src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk
+src/models/roads/huggingface/huggingfaceCallModel.ts -> mercury/models/roads/huggingface/huggingfaceCallModel.qk
+src/models/roads/huggingface/huggingfaceAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/emptyReply.ts -> mercury/models/roads/emptyReply.qk (markEmptyReply, emptyReplyKindOf and emptyReplyNoteOf wait for a reply field the roads set)
+src/models/facts/seatReceipts.ts -> mercury/models/facts/seatReceipts.qk
+src/models/facts/defaultProviderRung.ts -> mercury/models/facts/defaultProviderRung.qk
+src/models/roads/privacyLevel.ts -> mercury/models/roads/privacyLevel.qk
+src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (Qwen, Devin and configured endpoint readers: 1860f1f99)
+src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the providers half; resolve/listAvailable ride modelOptions)
+src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
+src/models/roads/signInRefusal.ts -> mercury/models/roads/signInRefusal.qk
+src/models/roads/openaicompat/compatAccounts.ts -> mercury/models/roads/openaicompat/compatAccounts.qk (endpoint ownership, host rental prices and stopped-box refusal)
+src/models/sign-in/slot/store.ts -> mercury/models/sign-in/slot/slotStore.qk (the token in the secrets store, the facts in .signin-<id>-auth.json)
+src/models/sign-in/slot/switch.ts -> mercury/models/sign-in/slot/slotStore.qk
+src/models/catalogue/modelFamilies.ts -> mercury/models/catalogue/modelFamilies.qk
+src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlist.qk
+src/models/facts/settingResolution.ts -> skipped (the allowlist calls engineModel.parseUserSpecifiedModel itself)
+src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk
+src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk
+src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (Replay the original tool call extra_content. https://docs.orcarouter.ai/advanced/tool-calling, 2026-12-20)
+src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneList.qk
+src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoads.qk
+src/models/roads/emptyStreamRetry.ts -> mercury/models/roads/emptyStreamRetry.qk
+src/models/roads/streamFaultPolicy.ts -> mercury/models/roads/streamFaultPolicy.qk (each road's policy, the arrival and the cut ladders; classifyStreamFault waits on the wires' fault kinds)
+src/models/roads/anthropic/stream-core/nonStreaming.ts -> removed: a failed stream is retried as a stream
+src/models/jev/jevContract.ts -> mercury/models/jev/jevContract.qk (the request and answer shapes live beside their one reader, jevClient.qk)
+src/models/jev/jevLedgerState.ts -> mercury/models/jev/jevLedgerState.qk
+src/models/jev/jevLedger.ts -> mercury/models/jev/jevLedger.qk
+src/models/jev/jevKey.ts -> mercury/models/jev/jevKey.qk (presence, the stored key and words over the secrets door; a store that cannot be read reads as no key)
+src/models/jev/jevSetting.ts -> mercury/models/jev/jevSetting.qk (a refused value fails Refused with today's words)
+src/models/jev/jevStatus.ts -> mercury/models/jev/jevStatus.qk (the crewmate is the asking seat)
+src/models/roads/toolCallGate.ts -> mercury/models/roads/toolCallGate.qk (the refusal words whole; gateToolCalls and repairToolInput wait for the zod-shaped tool schemas, a call's input being checked by tools.invoke here; settleMemoryWriteRefusals waits for the run's held memory writes)
+src/models/roads/anthropic/stream-core/watchStream.ts -> mercury/transport/driver.qk (the three waits: first byte, silent after headers, idle; the reply that stands after its last item is wires/anthropic.stands)
+src/models/roads/anthropic/stream-core/reissueRows.ts -> mercury/engine/requests/withRetry.qk (the reissue and one-shot notice words; streamCreation404Row waits)
+src/models/roads/anthropic/stream-core/keptReply.ts -> mercury/engine/requests/withRetry.qk (the kept reply's fault line; a cut reply that already continues a cut is still kept)
+src/models/roads/xai/xaiOauth.ts -> mercury/models/roads/xai/xaiOauth.qk (the tokens live in the secrets store, expiry and email in xai-auth.json)
+src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/xai/xaiAccounts.qk (the proxy's base and headers, the API and management bases and keys)
+src/models/roads/xai/xaiResponsesTransport.ts -> mercury/wires/responses.qk (family xai)
+src/models/sign-in/flow-cards/XaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device way, the API key and the management key step; the device card's check count waits)
+src/models/roads/xai/xaiUsageState.ts -> mercury/models/roads/xai/xaiUsageState.qk (the Grok subscription's pool and fetchXaiUsage, the management key's team read; refreshXaiUsage's cache for /usage waits)
+src/models/roads/provider-usage/xai.ts -> mercury/models/roads/provider-usage/providerUsageXai.qk (the subscription's view; the API key's figures wait with the management key)
+src/models/roads/anthropic/toolIds.ts -> mercury/wires/anthropic.qk (normalizeAnthropicToolIds)
+src/models/roads/openai/openaiSystemText.ts -> mercury/models/roads/openai/openaiSystemText.qk (For ChatGPT sign-in, the first `developer` message has the shared text. The session has no `prompt_cache_breakpoint`. A separate message has the crewmate environment. For an API key, GPT-6.2 and later use the first `developer` message even without a shared section.)
+src/models/roads/openai/openaiHost.ts -> mercury/models/roads/openai/openaiHost.qk
+src/models/roads/openai/openaiCacheBreakpoint.ts -> mercury/models/roads/openai/openaiCacheBreakpoint.qk
+src/models/catalogue/crewmateModel.ts -> mercury/models/catalogue/crewmateModel.qk (the parent's family read from route.pick)
+src/models/roads/openai/call-model/qualify.ts -> mercury/models/roads/openai/call-model/qualify.qk
+src/models/roads/openai/call-model/prepareTurn.ts -> mercury/models/roads/openai/call-model/prepareTurn.qk (the catalogue read, the candidate and the effort it serves; the degraded note as a road note, the effort-adjusted receipt, screenshot retiring and the image fit wait)
+src/models/roads/openai/call-model/turnEffort.ts -> mercury/models/roads/openai/openaiCatalogue.qk (resolveGptReasoningProfile; the remembered vocabulary and the receipt wait)
+src/models/catalogue/agentModelPicker.ts -> mercury/models/catalogue/agentModelPicker.qk
+src/models/roads/temporaryStreamError.ts -> mercury/models/roads/temporaryStreamError.qk
+src/models/roads/openai/qualificationStore.ts -> mercury/models/roads/openai/qualificationStore.qk
+src/models/roads/openai/call-model/faults.ts -> mercury/models/roads/openai/call-model/openaiFaults.qk (named apart from compiler/faults.qk; apiErrorMessage's row fields wait)
+src/models/roads/openai/call-model/faultReissue.ts -> mercury/models/roads/openai/call-model/faultReissue.qk (trimResumedTranscript runs once in withRetry.receive after the turn's own retries, as today's reissues the turn)
+src/models/roads/openai/openaiCallModel.ts -> mercury/models/roads/openai/openaiCallModel.qk (the words a spent fault ends in; the loop itself is engine/requests/withRetry.qk; the rejected request's capture file and its `(request captured: …)` words wait)
+src/models/roads/moonshot/moonshotAccounts.ts -> mercury/models/roads/moonshot/moonshotAccounts.qk (the tokens live in the secrets store; region, expiry and the served-model table in moonshot-auth.json; providerKeyCommand resolves a configured key)
+src/models/roads/moonshot/moonshotLogin.ts -> mercury/models/roads/moonshot/moonshotLogin.qk
+src/models/roads/moonshot/moonshotUsageState.ts -> mercury/models/roads/moonshot/moonshotUsageState.qk
+src/models/roads/provider-usage/moonshot.ts -> mercury/models/roads/provider-usage/providerUsageMoonshot.qk (the Kimi sign-in's view; the key's balance view stays in providerUsage.keyUsage)
+src/models/roads/account-slots/moonshot.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/sign-in/flow-cards/KimiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the region leg and the device card; folded)
+src/models/roads/nous/nousOauth.ts -> mercury/models/roads/nous/nousOauth.qk (the tokens live in the secrets store; expiry, scope, the inference base, the account id and a refusal in nous-auth.json; a dead grant drops the refresh token)
+src/models/roads/nous/nousClientContract.ts -> mercury/models/roads/nous/nousClientContract.qk
+src/models/roads/nous/nousAccounts.ts -> mercury/models/roads/nous/nousOauth.qk (wins, nousApiBase, nousSigninIdentity) and nousUsageState.qk (nousPortalBase, nousAccountIdentity); providerKeyCommand resolves a configured key
+src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk
+src/models/roads/provider-usage/nous.ts -> mercury/models/roads/provider-usage/providerUsageNous.qk
+src/models/sign-in/flow-cards/NousConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
+src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (the tokens live in the secrets store; expiry, scope, the client id, the identity and the registered client in .huggingface-auth.json; providerKeyCommand resolves a configured token; the expired-sign-in note on a key turn waits)
+src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk
+src/models/roads/huggingface/huggingfaceUsageState.ts -> mercury/models/roads/huggingface/huggingfaceUsageState.qk (account facts, rate headers and the credit wall)
+src/models/roads/provider-usage/huggingface.ts -> mercury/models/roads/provider-usage/providerUsageHuggingface.qk (plan and observed rate figures)
+src/models/roads/account-slots/huggingface.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/sign-in/flow-cards/HuggingfaceConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
+
+src/models/roads/meta/metaAccounts.ts -> mercury/models/roads/meta/metaAccounts.qk (the minted key and the account token live in the secrets store; the plan facts in .meta-auth.json; providerKeyCommand resolves a configured key)
+src/models/roads/meta/metaLogin.ts -> mercury/models/roads/meta/metaLogin.qk
+src/models/roads/meta/metaUsageState.ts -> mercury/models/roads/meta/metaUsageState.qk
+src/models/roads/provider-usage/meta.ts -> mercury/models/roads/provider-usage/providerUsageMeta.qk
+src/models/roads/account-slots/meta.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/sign-in/flow-cards/MetaConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card, the rows that follow what is stored, ↵ makes a stored source active; folded)
+src/models/roads/orcarouter/OrcarouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
+src/models/roads/orcarouter/orcarouterUsageState.ts -> mercury/models/roads/orcarouter/orcarouterUsageState.qk
+src/models/roads/openrouter/openrouterAccounts.ts -> mercury/models/roads/openrouter/openrouterAccounts.qk (the minted key lives in the secrets store, its facts in .openrouter-auth.json) (browser exchange and result: mercury/models/roads/openrouter/openrouterLogin.qk, 8f454ec4a)
+src/models/sign-in/flow-cards/OpenrouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the browser and headless cards; folded) and mercury/models/roads/openrouter/openrouterLogin.qk (the connect run)
+src/models/roads/account-slots/openrouter.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/roads/groq/groqAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/groq/groqCallModel.ts -> mercury/models/roads/groq/groqCallModel.qk (the blocked-key and rate-header faults; the list note rides dialog.Reply.notes)
+src/models/roads/groq/groqUsageState.ts -> mercury/models/roads/groq/groqUsageState.qk
+src/models/roads/cerebras/cerebrasAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/cerebras/cerebrasCallModel.ts -> mercury/models/roads/cerebras/cerebrasCallModel.qk (the list note rides dialog.Reply.notes)
+src/models/roads/cerebras/cerebrasUsageState.ts -> mercury/models/roads/cerebras/cerebrasUsageState.qk
+src/models/roads/fireworks/fireworksAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/fireworks/fireworksCallModel.ts -> mercury/models/roads/fireworks/fireworksCallModel.qk (the list note rides dialog.Reply.notes)
+src/models/roads/fireworks/fireworksUsageState.ts -> mercury/models/roads/fireworks/fireworksUsageState.qk
+src/models/roads/provider-usage/shared.ts -> mercury/models/roads/provider-usage/providerUsageShared.qk (usageWindowLabel and the credit and carry words were already in providerUsage.qk; laneCredentialedLive is compatRoadAccounts.keyed)
+src/models/jev/jevClient.ts -> mercury/models/jev/jevClient.qk (the key is read inside the one door call that sends it, so it never reaches a record)
+src/models/roads/melious/meliousUsageState.ts -> mercury/models/roads/melious/meliousUsageState.qk (the environment-impact fields today's keeps are read by nothing, so ours keeps none)
+src/models/roads/provider-usage/together.ts -> mercury/models/roads/provider-usage/providerUsageTogether.qk
+src/models/roads/provider-usage/deepseek.ts -> mercury/models/roads/provider-usage/providerUsageDeepseek.qk
+src/models/roads/provider-usage/mistral.ts -> mercury/models/roads/provider-usage/providerUsageMistral.qk
+src/models/roads/provider-usage/minimax.ts -> mercury/models/roads/provider-usage/providerUsageMinimax.qk (with the plan read after a turn that today's minimaxCallModel makes)
+src/models/roads/provider-usage/zen.ts -> mercury/models/roads/provider-usage/providerUsageZen.qk
+src/models/roads/cohere/cohereAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/cohere/cohereCallModel.ts -> mercury/models/roads/cohere/cohereCallModel.qk (response_format uses json_object on a request with an output format; the list note rides dialog.Reply.notes)
+src/models/roads/together/togetherAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/together/togetherCallModel.ts -> mercury/models/roads/together/togetherCallModel.qk (the list note rides dialog.Reply.notes)
+src/models/roads/meta/metaAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/meta/metaCallModel.ts -> mercury/models/roads/meta/metaCallModel.qk and mercury/wires/responses.qk (a client ToolSearch roster uses chat completions; hosted tool search uses Responses with deferred schemas, encrypted reasoning and replay of both search items; other turns use Chat Completions. https://dev.meta.ai/docs/tool-calling and https://dev.meta.ai/docs/protocols/responses, 2026-12-19)
+src/models/roads/minimax/minimaxAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/minimax/minimaxCallModel.ts -> mercury/models/roads/minimax/minimaxCallModel.qk (the after-turn plan read is providerUsageMinimax.minimaxSeen; the list note rides dialog.Reply.notes)
+src/models/roads/mistral/mistralAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/mistral/mistralCallModel.ts -> mercury/models/roads/mistral/mistralCallModel.qk (response_format uses json_object on a request with an output format; the retirement and list notes ride dialog.Reply.notes)
+src/models/roads/zai/zaiUsageState.ts -> mercury/models/roads/zai/zaiUsageState.qk
+src/models/roads/provider-usage/zai.ts -> mercury/models/roads/provider-usage/providerUsageZai.qk (zaiAccountFacts is zaiCatalogue.zaiPlan)
+src/models/roads/zen/zenResponsesTransport.ts -> mercury/models/roads/zen/zenResponsesTransport.qk (the system text: a developer message and the session reminder before the input on an after-input model, else instructions; the body and the replayed items are wires/responses.qk's proxy family)
+src/models/roads/toolRules.ts -> mercury/models/roads/toolRules.qk (settlesOnCall on a Gemini plan sign-in fails NotYet until the Gemini road's accounts are in; the named-choice verdict rides SettledChoice.why instead of a report callback)
+src/models/roads/anthropic/strictTools.ts -> mercury/models/roads/anthropic/strictTools.qk (an ask's held flag, sent counts and resend live in door memory keyed by seat and tool; strictReport reads them for the crewmate's result file)
+src/models/roads/anthropic/anthropicWire.ts -> mercury/wires/anthropic.qk (folded: the body these types describe is written there; output_config.format and tool_choice wait for a request that asks them)
+src/models/roads/anthropic/connectorText.ts -> mercury/wires/anthropic.qk (folded: a type in the block union the wire reads)
+src/models/roads/anthropic/anthropicBilling.ts -> mercury/screen/messages/AssistantTextMessage.qk (folded: ANTHROPIC_BILLING_PAGE)
+src/models/roads/anthropic/index.ts -> not needed: re-exports
+src/models/roads/anthropic/signInRoad.ts -> mercury/signin.qk (folded: a signed-in Claude road is the anthropicClient.Road of kind claude that signin.road gives when no key is typed)
+src/models/roads/anthropic/anthropicStream.ts -> mercury/transport/driver.qk (folded with mercury/wires/anthropic.qk: the SSE frames are read there and an error event is a fault)
+src/models/roads/anthropic/stream-core/requestFailed.ts -> mercury/engine/requests/withRetry.qk (folded: the refusal words from apiErrorRows.getAssistantMessageFromError, and a 429 reads the other families' catalogues first)
+src/models/roads/openrouter/openrouterAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/openrouter/openrouterCallModel.ts -> mercury/models/roads/openrouter/openrouterCallModel.qk (a refused key is marked by the /key read every response triggers) (Read typed stream errors. A 402 for an in-flight limit with Retry-After is a wait. https://openrouter.ai/docs/api/reference/errors-and-debugging, 2026-12-19)
+src/models/roads/openrouter/openrouterRoutingPolicy.ts -> mercury/models/roads/openrouter/openrouterRoutingPolicy.qk
+src/models/roads/openrouter/openrouterCache.ts -> mercury/models/roads/openrouter/openrouterCache.qk (the chat road's marks are set on the encoded body in transport/driver.qk)
+src/models/roads/openrouter/openrouterResponsesTransport.ts -> mercury/models/roads/openrouter/openrouterResponsesTransport.qk (system text), mercury/models/roads/openrouter/openrouterReplay.qk (single mixed-upstream replay) and mercury/wires/responses.qk (body and stream)
+src/models/roads/provider-usage/openrouter.ts -> mercury/models/roads/provider-usage/providerUsageOpenrouter.qk (a stated rate wall stands until a 2xx clears it; whether its reset has passed is the reader's to judge)
+src/models/roads/openai/call-model/faultRefusal.ts -> mercury/engine/requests/withRetry.qk (folded: usageLimitWords records the wall, reads the usage and the other families' lists, and adds the slot switch and the lane remedy as today's)
+src/models/roads/openai/call-model/turnSettled.ts -> mercury/engine/requests/withRetry.qk (folded: settledLane clears the source's wall, settles the lane's billing state and answers the sign-in ledger; the accepted effort is noted in retried)
+src/models/roads/openai/call-model/images.ts -> mercury/models/roads/openai/call-model/images.qk (a model whose live row states no image input gets the noimage road; the Computer tool's own check is the tools lane's)
+src/models/roads/anthropic/stream-core/settleCall.ts -> mercury/engine/requests/withRetry.qk (folded: a settled Claude turn answers the sign-in ledger and clears a stood model refusal; the one-shot answer's cost is sessionCost.recordReply's; the last main request id waits for its reader)
+src/models/roads/anthropic/anthropicAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: the provider row; a class's default model, effort and window are engineModel's and modelOptions')
+src/models/roads/openai/openaiAdapter.ts -> mercury/models/roads/openai/openaiAdapter.qk (DEPRECATED_GPT_IDS for the crew's dispatch; the provider row is modelRegistry's, the catalogue rows openaiCatalogue's)
+src/models/roads/anthropic/prefixRecordStore.ts -> mercury/models/roads/anthropic/prefixRecordStore.qk (sweepPrefixRecords takes the live session ids and the clock's now)
+src/models/sign-in/slot/github-copilot/signIn.ts -> mercury/models/sign-in/slot/github-copilot/githubCopilotSignIn.qk (the surface retry, another integration id on a refusal, is not built)
+src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidSignIn.qk
+src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk (Token Plan credits: mercury/models/roads/provider-usage/providerUsageMimo.qk uses the active plan base and key. https://mimo.mi.com/docs/en-US/api/asset/credits-get, 2026-12-19)
+src/models/sign-in/slot/otari/signIn.ts -> mercury/models/sign-in/slot/otari/otariSignIn.qk
+src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azureSignIn.qk (a deployment named for a model with extended prompt-cache retention sends prompt_cache_retention 24h, as Azure's prompt-caching page asks, updated 2026-11-06, read 2026-12-19; today's sends none, so on gpt-5.4 and older the cache lived minutes)
+src/models/roads/pdfBlock.ts -> mercury/wires/pdfBlock.qk (data only; the caller supplies PDF support)
+src/models/roads/requestGate.ts -> mercury/models/roads/requestGate.qk (the fates; the gate itself is the crew's)
+src/models/roads/lawfulPrefixChange.ts -> mercury/models/roads/lawfulPrefixChange.qk (requestDeliberateToolChange waits for the tool roster latch)
+src/models/roads/providerStatedWindow.ts -> mercury/models/roads/providerStatedWindow.qk (noted from a provider's overflow refusal in withRetry, which warns as today's in a chat; the scope keys on the model until familySpendCredential gives the credential)
+src/models/sign-in/slot/zai-coding-plan/signIn.ts -> mercury/models/sign-in/slot/zai-coding-plan/zaiCodingPlanSignIn.qk
+src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts -> mercury/models/sign-in/slot/cloudflare-ai-gateway/cloudflareAiGatewaySignIn.qk
+src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts -> mercury/models/sign-in/slot/cloudflare-workers-ai/cloudflareWorkersAiSignIn.qk (each session sends x-session-affinity, as the Workers AI prompt-caching page asks, read 2026-12-19; today's sends none)
+src/models/roads/chatToolCallSlots.ts -> mercury/wires/completions.qk (folded: take() places each tool-call delta as today's toolCallSlot does: by id, by its index unless a closed call under that index meets a new id, else onto the open last call)
+src/models/roads/disabledProviders.ts -> mercury/models/roads/disabledProviders.qk (isModelFromDisabledProvider and the health summary; the reading and the provider test were already modelOptions')
+src/models/roads/sseDecoder.ts -> secure/events.qk (folded: the network library reads server-sent events for every road)
+src/models/roads/callModelContract.ts -> not needed: the types of today's call-model generator; dialog.qk holds ours
+src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's and Gemini's walls; Hugging Face's fails NotYet until its rate headers are read)
+src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin-cli/devinCliSignIn.qk
+src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
+src/models/sign-in/slot/perplexity/signIn.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only (Perplexity signed in only for web search)
+src/models/sign-in/slot/snowflake/signIn.ts -> mercury/models/sign-in/slot/snowflake/snowflakeSignIn.qk (a Claude model's chat request carries cache_control on its first system text and its last message with text, as Snowflake's Cortex REST API page asks, read 2026-12-19; today's sends none, so Claude there never cached)
+src/models/sign-in/slot/snowflake/account.ts -> mercury/models/sign-in/slot/snowflake/snowflakeAccount.qk
+src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers)
+src/models/roads/cacheFieldRetry.ts -> mercury/models/roads/cacheFieldRetry.qk (prompt_cache_key on the chat-completions roads; the resend is in withRetry.passed, the field stays off for the session and address after a refusal)
+src/models/sign-in/slot/google-vertex/signIn.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexSignIn.qk
+src/models/sign-in/slot/google-vertex/adc.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk
+src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimate.qk (withRetry.passed settles a faulted stream that streamed something and sent no usage frame at the character estimate)
+src/models/roads/limitWarning.ts -> mercury/models/roads/limitWarning.qk (the facts, the words a model and a chat get, the emission key and the once-per-tier take; preferSessionLimitWarning waits for anthropicLimits' withdrawn-warning reads, the header warning's observedAtMs for anthropicWindowFact)
+src/models/roads/openai/openaiWindowFact.ts -> mercury/models/roads/openai/openaiWindowFact.qk
+src/models/roads/gemini/geminiUsageState.ts -> mercury/models/roads/gemini/geminiUsageState.qk (recorded and cleared by withRetry after a Gemini answer)
+src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk
+src/models/roads/bedrock/bedrockUsageState.ts -> mercury/models/roads/bedrock/bedrockUsageState.qk
+src/models/roads/inlineSchemaRefs.ts -> mercury/models/roads/inlineSchemaRefs.qk
+src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware lists are written out recipe by recipe in models/facts/pins/recipePins.qk; LLAMACPP_ENGINE_SHA stands there until local-engine's identity carries LLAMACPP_RELEASE; the prebuilt llama.cpp image is ghcr.io/<owner>/quicksilver-llamacpp:cuda13-<sha7> of the build's packaged repository, by tag until a published digest is pinned; a build with no GitHub remote names glm53-flash-gguf-b300 and nemotron35-super-gguf-rtx-pro-6000 missing in /llmhost's Choose quality)
+src/models/hosting/hfCli.ts -> mercury/models/hosting/hfCli.qk
+src/models/roads/providerIdentityLine.ts -> mercury/models/roads/providerIdentityLine.qk (providerIdentityLine, the sentence, the door account and shown words; familySpendCredential and credentialOfSentSecrets are q-models' spendCredential)
+src/models/usage/CostThresholdDialog.tsx -> mercury/models/usage/CostThresholdDialog.qk (with useChatDialogs' cost-threshold check: it opens over the composer after a turn once the session passes $5 on console billing)
+src/models/roads/gemini/geminiAccounts.ts -> mercury/models/roads/gemini/geminiAccounts.qk (tokens in the secrets store, the facts in .gemini-auth.json; the AI Ultra plan's sign-in, refresh and disconnect wait for geminiAiPlan's DPoP key;)
+src/models/roads/gemini/geminiLogin.ts -> mercury/models/roads/gemini/geminiLogin.qk (the plan receipt counts the roster's chat models from fetchAvailableModels until the catalogue reads the plan roster)
+src/models/roads/gemini/geminiPlanAccess.ts -> mercury/models/roads/gemini/geminiPlanAccess.qk
+src/models/roads/gemini/antigravityClientContract.ts -> mercury/models/roads/gemini/antigravityClientContract.qk
+src/models/roads/gemini/geminiRedirect.ts -> mercury/models/roads/gemini/geminiRedirect.qk
+src/models/sign-in/gemini-connect/geminiConnectGuide.ts -> mercury/models/sign-in/gemini-connect/geminiConnectGuide.qk (the AI Ultra rows wait with geminiAiPlan; the plan's active quota words wait for the plan's usage reader)
+src/models/sign-in/gemini-connect/clientSteps.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: step 5's client id and secret, the browser wait)
+src/models/sign-in/flow-cards/GeminiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the rows, the plan's terms gate, the key leg, the six steps; the agy row waits for agyConnectRow)
+src/models/roads/openaicompat/compatCallModel.ts -> mercury/models/roads/openaicompat/compatCallModel.qk (host wake before sending; self-hosted stream liveness remains on the stream silence watch)
+src/models/roads/openaicompat/compatCatalogue.ts -> mercury/models/roads/openaicompat/compatCatalogue.qk (sleeping rentals use the saved recipe; stopped boxes and ended rentals report their status)
+src/models/roads/openaicompat/compatProbe.ts -> mercury/models/roads/openaicompat/compatProbe.qk (self-hosted slot and health reads use the request’s endpoint, headers, model and pinned slot)
+src/models/roads/openaicompat/compatEffort.ts -> mercury/models/roads/openaicompat/compatEffort.qk
+src/models/roads/openaicompat/hostRequest.ts -> mercury/models/roads/openaicompat/hostRequest.qk
+src/models/roads/openaicompat/kimiReplay.ts -> mercury/models/roads/openaicompat/kimiReplay.qk (isKimiK3WireModel; the Kimi K3 provider-turn replay waits for the message record to carry it)
+src/models/roads/openaicompat/compatRefusals.ts -> mercury/models/roads/openaicompat/compatRefusals.qk
+src/models/roads/openaicompat/compatToolSchemas.ts -> mercury/models/roads/openaicompat/compatToolSchemas.qk
+src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each family's typed ids judged against its live list; a family's account label is its provider row's)
+src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json;)
+src/models/roads/devin/devinLogin.ts -> mercury/models/roads/devin/devinLogin.qk
+src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the browser and headless cards)
+src/models/hosting/store.ts -> mercury/models/hosting/hostStore.qk (the records, their folder and known-hosts files; watching the folder waits for the /llmhost dialog, which polls hostRecordsSnapshot; the host folder is under ~/.quicksilver, as the rest of ours)
+src/models/hosting/costs.ts -> mercury/models/hosting/hostCosts.qk
+src/models/hosting/jobCredentials.ts -> mercury/models/hosting/jobCredentials.qk (the dispatch credential's refresh waits for the worker)
+src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver is hostVendors.HostVendor)
+src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendors.qk (a vendor's client is a record and its calls go by its vendor; a vendor not built yet fails NotYet naming its file; the keys live in the secret store)
+src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (whole: the runner on shell.run, or shell.start with input written as the child takes it, Windows' own OpenSSH and PowerShell's error words; ssh and scp arguments, pinned pod host keys, aliases, key paths, box and GPU inspection; startHostEngine with the bank check and send, hostEngineScript, waitHostEngine, engineDeathAfterReady with today's cause, warning and token reads; tunnels held by a kept job per tunnel, stopped through door memory; restartHostScript and readHostEngine; the abort signal is a stopped() asked between steps)
+src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (preferences, defaultTune, tuneBudget, tunedRecipe, the Tune screen, confirmTunedRental, registeredModels and reconcileHostTune; reload in place and its claim set are still to come)
+src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (the default source and its words, the private repository download with its sign-in file placed and removed; choosing a source on the rent card is still to come)
+src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
+
+src/models/roads/anthropic/anthropicLogin.ts -> mercury/models/roads/anthropic/anthropicLogin.qk
+src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/models/roads/anthropic/anthropicWorkspace.qk
+src/models/sign-in/flow-cards/AnthropicKeyLeg.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the key, then the workspace ID when the key asks for one)
+src/models/sign-in/credentials/auth.ts -> mercury/models/sign-in/credentials/credentialsAuth.qk (the key's workspace: getAnthropicApiKeyWorkspaceId, anthropicApiKeyHeaders, its save; the rest of auth.ts is where signin.qk, modelaccess and oauthLifecycle hold it)
+src/models/catalogue/subModelSlots.ts -> mercury/models/catalogue/subModelSlots.qk
+src/models/hosting/recipesFile.ts -> mercury/models/hosting/recipesFile.qk (today's assets/host/recipes.json is carried from vendor/host/recipes.json without the two llama.cpp rows, which recipePins.qk adds with the packaged image; the refresh reads vendor/host/recipes.json of the packaged repository)
+src/models/hosting/notices.ts -> mercury/models/hosting/hostNotices.qk (a notice counts as delivered once it leaves the command queue)
+src/models/facts/pins/devinPins.ts -> mercury/models/facts/pins/devinPins.qk
+src/models/roads/devin/devinFrames.ts -> mercury/models/roads/devin/devinFrames.qk (the Connect errors; the frame writer and reader are wires/connectwire's frame and feed)
+src/models/roads/devin/devinCodec.ts -> mercury/models/roads/devin/devinCodec.qk (metadata, the unary request, the model list and the user status; the chat request and its replies are wires/connectwire's)
+src/models/roads/devin/devinClient.ts -> mercury/models/roads/devin/devinClient.qk (the unary call; the chat stream is transport/driver with wires/connectwire)
+src/models/roads/devin/devinProto.ts -> mercury/transport/protobuf.qk
+src/models/roads/openaicompat/compatResponsesTransport.ts -> mercury/models/roads/openaicompat/compatResponsesTransport.qk (the system text; the body and the replayed items are wires/responses.qk's proxy family)
+src/models/roads/openaicompat/compatLogin.ts -> mercury/models/roads/openaicompat/compatLogin.qk
+src/models/llm-host/index.ts -> mercury/models/llm-host/llmHost.qk (the road's ask and emit are function values the /llmhost dialog hands it; a stop is a null answer; a question may carry the wake count it was asked at, and the dialog answers WOKEN when the reads behind it change)
+src/models/sign-in/slot/kiro/signIn.ts -> mercury/models/sign-in/slot/kiro/kiroSignIn.qk
+src/models/sign-in/slot/kiro/addresses.ts -> mercury/models/sign-in/slot/kiro/kiroAddresses.qk
+src/models/sign-in/slot/kiro/identity.ts -> mercury/models/sign-in/slot/kiro/kiroIdentity.qk
+src/models/sign-in/slot/kiro/management.ts -> mercury/models/sign-in/slot/kiro/kiroManagement.qk
+src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/slotRoster.qk (each sign-in's flows by id, apart from signInList's data so the families and wires that read the list carry no flow)
+src/models/sign-in/flow-cards/compatCardWords.ts -> mercury/models/sign-in/flow-cards/compatCardWords.qk
+src/models/sign-in/flow-cards/CompatAddConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the add level; the first screen's Logins still names it waiting)
+src/models/hosting/vendors/http.ts -> mercury/models/hosting/vendors/hostHttp.qk (a vendor decodes the json.Value request returns itself, in place of a zod schema; a request runs to its 30 s deadline with no abort signal)
+src/models/roads/local/localCallModel.ts -> mercury/models/roads/local/localCallModel.qk (one served-window check at composition and one at dispatch; llama.cpp recovery on the shared retry road)
+src/models/roads/local/localAccounts.ts -> mercury/models/roads/local/localAccounts.qk
+src/models/roads/local/localApiKey.ts -> mercury/models/roads/local/localApiKey.qk (the stored key is the secret named local)
+src/models/local-engine/server/models.ts -> mercury/models/local-engine/server/localEngineModels.qk
+src/models/roads/qwen/qwenAccounts.ts -> mercury/models/roads/qwen/qwenAccounts.qk (the stored key and its endpoint are the secrets named qwen and qwen-base)
+src/models/roads/qwen/qwenCallModel.ts -> mercury/models/roads/qwen/qwenCallModel.qk (the list-unavailable road note waits for road notes)
+src/models/roads/qwen/qwenAdapter.ts -> mercury/families/qwenfamily.qk (folded: one family, the account qwen)
+src/models/advisor/index.ts -> not needed: a file's base name is its namespace
+src/models/advisor/advisorSettings.ts -> mercury/models/advisor/advisorSettings.qk (the chat's switch kept here, saved as the session's advisor-switch)
+src/models/advisor/advisorCall.ts -> mercury/models/advisor/advisorCall.qk (the request carries the advisor workload to the spend)
+src/models/advisor/advisorContext.ts -> mercury/models/advisor/advisorContext.qk
+src/models/advisor/advisorNote.ts -> mercury/models/advisor/advisorNote.qk (the cursor is a turn's record id, else its id, else its role and time)
+src/models/advisor/advisorProjection.ts -> mercury/models/advisor/advisorProjection.qk
+src/models/advisor/advisorQuiet.ts -> mercury/models/advisor/advisorQuiet.qk (the quiet row is a chat notice, held while a turn runs)
+src/models/advisor/advisorRoads.ts -> mercury/models/advisor/advisorRoads.qk (a due note is written by a kept job; notes reach the main chat with the turn's attachments)
+src/models/advisor/advisorSummarizer.ts -> mercury/models/advisor/advisorSummarizer.qk (no 60 s wall: a model request here carries no deadline)
+src/models/advisor/askAdvisor.ts -> mercury/models/advisor/askAdvisor.qk
+src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk
+src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor/cursorIdentity.qk
+src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
+src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)
+src/models/roads/devin/devinUsageState.ts -> mercury/models/roads/devin/devinUsageState.qk
+src/models/sign-in/slot/bedrock-mantle/signIn.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSignIn.qk
+src/models/sign-in/slot/bedrock-mantle/sigv4.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSigv4.qk
+src/models/sign-in/slot/bedrock-mantle/sts.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSts.qk
+src/models/sign-in/slot/bedrock-mantle/sso.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSso.qk
+src/models/sign-in/slot/bedrock-mantle/awsFiles.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleAwsFiles.qk
+src/models/roads/devin/devinCallModel.ts -> mercury/models/roads/devin/devinCallModel.qk (admission: the list read, today's refusals, the listed uid sent, the list note; the chat stream is transport/driver with wires/connectwire, whose output ceiling is 64000 where today's takes the listed model's, and which sends parallel tool calls on where today's turns them off for a model that lists none; not yet seen on a stand-in: server.codeium.com takes no base override)
+src/models/roads/devin/devinAdapter.ts -> mercury/models/roads/devin/devinAdapter.qk (the catalogue entries the crew's dispatch reads; the provider row is modelRegistry's)
+src/models/roads/local/localWindow.ts -> mercury/models/roads/local/localWindow.qk (the /config setting is read into the session when /model opens and before each turn)
+src/models/roads/local/ollamaChatTransport.ts -> mercury/wires/ollamachat.qk (fromChat: the body from the chat messages as today's ollamaChatBody; the stream is the wire's)
+src/models/roads/toolSchemaCache.ts -> mercury/models/roads/toolSchemaCache.qk (the conversation's definitions as first sent; the per-route schema cache is not needed: tools.catalogue builds each definition)
+src/models/roads/provider-usage/local.ts -> mercury/models/roads/provider-usage/providerUsageLocal.qk (the key is named by its source; a key command is not run for the view)
+src/models/roads/openrouter/openrouterReasoningDetails.ts -> mercury/wires/completions.qk (join, keep, detailJson: the details joined as today's and replayed on the assistant message; bound to the model, the endpoint and the key's fingerprint through the driver's binding, where today's also signs the content with an HMAC; not yet seen on a stand-in: the OpenRouter models tried take the responses road on both sides)
+src/models/roads/local/toolCallMarkup.ts -> mercury/models/roads/local/toolCallMarkup.qk
+src/models/roads/local/schemaTyping.ts -> mercury/models/roads/local/schemaTyping.qk
+src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a record and its shapes, policy and cluster failure are door memory by client; no recipes refresh, as recipesFile says; a reply that is not the shape read is HostVendorShapeError's words where today's shows zod's; a log read takes its 3 s deadline whole; Runpod's live API v2 docs answer 404 and 409 to a create that made nothing, so both are refusals here where today's reads them as maybe created)
+src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is not cut at the budget's end but the next try is not made; the dialog's stop is a function the reads ask; an exhausted read's counts are found by its message)
+src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpodOnly.qk
+src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (whole: the box store, boxFacts read from the inspected machine, discoverBox over SSH or on this computer with the host key's first contact, --replace, and the failure that keeps the saved box)
+src/models/local-engine/server/identity.ts -> mercury/models/local-engine/server/localEngineIdentity.qk (ENGINE_BUNDLE is not needed: the engine is this binary run with --local-engine)
+src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (whole: hostClusterRecord applies the cluster to a record; startHostCluster pins and starts each node in turn, not side by side; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
+src/models/hosting/volumes.ts -> mercury/models/hosting/hostVolumes.qk (a kept record that does not read stops with today's words, naming the record only; the creation lock is files.lock)
+src/models/local-fit/evaluate.ts -> mercury/models/local-fit/localFitEvaluate.qk
+src/models/local-fit/machine.ts -> mercury/models/local-fit/localFitMachine.qk
+src/models/local-fit/promptCache.ts -> mercury/models/local-fit/localFitPromptCache.qk
+src/models/local-fit/index.ts -> not needed: each local-fit file is named where it is used
+src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk
+src/models/hosting/bankManifest.ts -> mercury/models/hosting/bankManifest.qk
+src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (files.digest checks the open file with the system SHA-256 provider or the portable implementation; bankDownloadPlan is in bankPull.qk)
+src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (whole: parseBankSums, verifyBoxBank and sealDownloadedBank over the box's own shell)
+src/models/local-server/localServerTruth.ts -> mercury/models/local-server/localServerTruth.qk (a server on another host is read as discovery reads it, on loopback)
+src/models/local-server/localWindowFit.ts -> mercury/models/local-server/localWindowFit.qk
+src/models/local-server/acceleratorTruth.ts -> mercury/models/local-server/acceleratorTruth.qk
+src/models/hosting/boxRecipes.ts -> mercury/models/hosting/boxRecipes.qk
+src/models/hosting/keepSafe.ts -> mercury/models/hosting/keepSafe.qk
+src/models/hosting/vastVolumes.ts -> mercury/models/hosting/vastVolumes.qk
+src/models/hosting/privateRecipes.ts -> mercury/models/hosting/privateRecipes.qk
+src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk
+src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (whole: the watch and bank lists, requireHostJobOwner, queueHostSetup, queueHostWatch, queueHostBank, stopHostSetup, hostJobRunning, hostLogTail, watchRateWords, watchModel, sweepHostJobs and the daemon's sweep as a kept job that waits on files.watch of the pods folder)
+src/models/hosting/reliability.ts -> mercury/models/hosting/hostReliability.qk (a record that does not read is passed over without the debug log line)
+src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropic/boundPrefixRecord.qk
+src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (whole: the record, launchd, systemd user unit and Task Scheduler documents and commands, install, control and running)
+src/models/hosting/vendors/vast.ts -> mercury/models/hosting/vendors/vast.qk (whole: the client is a record and its calls take it first; an offer's placement is kept by the offer's own JSON in place of a WeakMap; a request's time limit is hostHttp's, so no signal is taken; the offer that is gone gives its replacement through offerGone, and createVastRental asks about it; checked against Vast.ai's live reference on 19 Dec 2026: every route and field is as today's; the reference gives create's env as a Docker-flag string where Vast.ai's own CLI and today's send an object, and ours sends the object)
+src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet inside: the search and its rows are here; reading a repository and deriving its recipe wait for ggufHeader.ts; the key read reports ok or absent, since ours keeps keys in the secret store)
+src/models/hosting/doorList.ts -> mercury/models/hosting/hostDoorList.qk (a machine read carries its pod as a field beside its vendor and state words)
+src/models/hosting/door.ts -> mercury/models/hosting/hostDoor.qk (NotYet inside: reading a Hugging Face repository waits; switching to a running machine is hostRoad.switchRunning; the vendor reads are kept jobs whose answers wake the question, as today's changed promise does)
+src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (the door's reads, keys and connect, renting with its confirm card, the paid list and pod controls, the stock watch with its ceiling, cancel and adopt of what it rented; still to come and named where they wait: the Bank's actions (fastLoad.ts), a Hugging Face repository picked by name, and choosing the weights on the confirm card)
+src/models/roads/local/toolDialect.ts -> mercury/models/roads/local/toolDialect.qk (the history is rendered from the chat turns before the wire maps them)
+src/models/local-engine/hfCache.ts -> mercury/models/local-engine/hfCache.qk
+src/models/roads/localPromptProfile.ts -> mercury/models/roads/localPromptProfile.qk
+src/models/roads/account-slots/gemini.ts -> mercury/models/roads/accountSlots.qk (folded)
+src/models/roads/openaicompat/compatSlots.ts -> mercury/models/roads/openaicompat/compatSlots.qk
+src/models/roads/openaicompat/compatPrefill.ts -> mercury/models/roads/openaicompat/compatPrefill.qk (read when the turn is admitted; the stream's first-byte and quiet windows take it from there)
+src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/openaicompat/compatPrefixCache.qk
+src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping, and Kiro's, Vertex's and Factory's Gemini turns ride the kirowire and generatecontent wires; Cursor's turn of its own is not built)
+src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
+src/models/sign-in/slot/feed.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only (only Perplexity fed it)
+src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect, renting (vendor, budget, models, shapes, tuned confirm, key, create, setup record), Machines I'm paying for and the machine controls (logs, resume, stop, terminate) are here; the read-failure rows, the stock watch, Vast.ai renting and choosing the weights wait)
+src/models/roads/homeLaneAdmission.ts -> mercury/models/roads/homeLaneAdmission.qk (asked before each request on the home lane, from withRetry.receive, and for a model that does not resolve, from callModelRouter.words)
+src/models/roads/catalogueAdmission.ts -> mercury/models/roads/catalogueAdmission.qk (the bearer door waits on anthropicCatalogue's third door)
+src/models/sign-in/slot/cursor/proto.ts -> mercury/models/sign-in/slot/cursor/cursorProto.qk
+src/models/sign-in/slot/cursor/frames.ts -> mercury/models/sign-in/slot/cursor/cursorFrames.qk
+src/models/sign-in/slot/cursor/models.ts -> mercury/models/sign-in/slot/cursor/cursorModels.qk
+src/models/sign-in/slot/gitlab-duo-agent/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentSignIn.qk
+src/models/sign-in/slot/gitlab-duo-agent/workflow.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentWorkflow.qk and mercury/wires/duowire.qk (workflow, checkpoint stream, approvals and tool responses on the same socket)
+src/models/roads/account-slots/compat.ts -> mercury/models/roads/account-slots/accountSlotsCompat.qk
+src/models/hosting/ggufHeader.ts -> mercury/models/hosting/ggufHeader.qk (today's assets/host/llamacpp-engine.json is carried from vendor/host/llamacpp-engine.json, without the image block that names today's registry)
+src/models/local-server/localServerKnobs.ts -> mercury/models/local-server/localServerKnobs.qk
+src/models/local-setup/setupTypes.ts -> mercury/models/local-setup/setupTypes.qk
+src/models/local-setup/setupIo.ts -> mercury/models/local-setup/setupIo.qk
+src/models/local-setup/setupDetect.ts -> mercury/models/local-setup/setupDetect.qk
+src/models/local-setup/setupInstall.ts -> mercury/models/local-setup/setupInstall.qk
+src/models/local-setup/setupStart.ts -> mercury/models/local-setup/setupStart.qk
+src/models/local-setup/setupPull.ts -> mercury/models/local-setup/setupPull.qk
+src/models/local-setup/setupWindow.ts -> mercury/models/local-setup/setupWindow.qk
+src/models/local-setup/setupChoose.ts -> mercury/models/local-setup/setupChoose.qk (the session's model is switched through the chat's order, as /model's picker switches it)
+src/models/local-setup/setupRoad.ts -> mercury/models/local-setup/setupRoad.qk
+src/models/roads/deferralProbe.ts -> mercury/models/roads/deferralProbe.qk (the Anthropic wire plan starts the probe on a gateway host's first use; no switch)
+src/models/hosting/vendors/lambda.ts -> mercury/models/hosting/vendors/lambda.qk (whole; the API base is cloud.lambda.com/api/v1 as the live docs at docs.lambda.com/api/cloud give it; seen renting on a stand-in)
+src/models/roads/anthropic/thinkingBinding.ts -> mercury/models/roads/anthropic/thinkingBinding.qk (dropped-thinking marks live for the process where today's also writes them as dropped_thinking rows; dead-thinking marks wait for the context plan's thinking clear; a fold is seen by its first row and a switch by its model, as ours writes no boundary or transition rows)
+src/models/roads/anthropic/prefixLedger.ts -> mercury/models/roads/anthropic/prefixLedger.qk (the record is written at once where today's writes it a tick later; the client-contract move a ledger names waits for engine/requests/clientContractLearned)
+src/models/roads/anthropic/prefixMessages.ts -> mercury/models/roads/anthropic/prefixMessages.qk (a message is recorded from the blocks wires/anthropic.qk writes)
+src/models/roads/anthropic/stream-core/callState.ts -> mercury/transport/driver.qk (folded: a call's state is the driver's Stream with wires/anthropic.qk's, and the request's is models/roads/anthropic/stream-core/wireParams.qk's Wire)
+src/models/roads/anthropic/stream-core/callLedger.ts -> mercury/wires/anthropic.qk (folded: the served model, a cut reply's unpriced output estimated from what streamed; the reply row is engine/loop/agentLoop.qk's, its kept partial text agentLoop's partial turn, the request failure's quota and sign-in reads engine/requests/withRetry.qk's settledLane)
+src/models/roads/anthropic/stream-core/passRetries.ts -> mercury/engine/requests/withRetry.qk (folded: passed reads the Anthropic usage before a second attempt or under a rejected limit, resends once without the thinking display or the strict flag, and tells the prefix ledger the request reached the wire; the first-byte budget is transport/driver.qk's, the client request id anthropicClientFactory.qk's)
+src/models/roads/anthropic/streamCore.ts -> mercury/engine/requests/withRetry.qk (folded: the call is withRetry.passed over engine/loop/turn/readStream.attempt and transport/driver.qk, the events wires/anthropic.qk, a cut tool call's note toolCallGate.qk, the empty-stream ladder emptyStreamRetry.qk, the one-shot answer and kept reply withRetry.qk, callUtilityModel and callWithModel engine/side-question/sideQuestion.qk; the max_tokens and context-window API error rows today's noToolReply withholds wait for engine/loop/turn/noToolReply.qk)
+src/models/sign-in/account-ledger/loginReceipt.ts -> mercury/models/sign-in/account-ledger/loginReceipt.qk
+src/models/sign-in/account-ledger/useSignInEpoch.ts -> not needed: the screen draws each frame and reads signInLedger.signInLedgerEpoch() where it needs it
+src/models/sign-in/credentials/loginShadow.ts -> mercury/models/sign-in/credentials/loginShadow.qk
+src/models/sign-in/credentials/authFileDescriptor.ts -> mercury/models/sign-in/credentials/authFileDescriptor.qk
+src/models/sign-in/signInCopy.ts -> mercury/models/sign-in/signInCopy.qk
+src/models/sign-in/oauth-shapes/scopes.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesScopes.qk
+src/models/sign-in/oauth-shapes/types.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesTypes.qk
+src/models/sign-in/oauth/auth-code-listener.ts -> mercury/models/sign-in/oauth/authCodeListener.qk
+src/models/roads/gemini/geminiImplicitCache.ts -> mercury/models/roads/gemini/geminiImplicitCache.qk
+src/models/roads/gemini/geminiInteractionsCodec.ts -> mercury/wires/interactions.qk (the request: one user step for the rows between model steps, the session reminder in the first user text, tool_search with the deferred tools sorted and marked, codeAssistSchema parameters with their keys sorted on the Gemini 4 models as today's prefix discipline sorts them, the fold's reload note, tool_choice and the thinking level in generation_config, a call from another model under the skip signature; result media nested into function_result waits)
+src/models/roads/qwen/qwenPricing.ts -> mercury/models/roads/qwen/qwenPricing.qk (the pay-as-you-go region is read by modelCost and handed in)
+src/models/local-engine/contracts.ts -> mercury/models/local-engine/localEngineContracts.qk
+src/models/hosting/vendors/vm.ts -> mercury/models/hosting/vendors/vm.qk (whole; VmPlacements is each vendor's placements map keyed by vm.placementKey)
+src/models/hosting/vendors/digitalocean.ts -> mercury/models/hosting/vendors/digitalocean.qk (whole; image slugs gpu-h100x1-base and gpu-h100x8-base as the live images table gives them)
+src/models/sign-in/account-ledger/scopeScan.ts -> mercury/models/sign-in/account-ledger/scopeScan.qk
+src/models/sign-in/account-ledger/scopedCredentialRead.ts -> mercury/models/sign-in/account-ledger/scopedCredentialRead.qk (the secrets door holds the session home's store; another config dir's store is not read)
+src/models/sign-in/account-ledger/accountIdentity.ts -> mercury/models/sign-in/account-ledger/accountIdentity.qk
+src/models/roads/gemini/geminiInteractionsUsage.ts -> mercury/models/roads/gemini/geminiInteractionsUsage.qk (the context input reaches requestGauge as usage.context)
+src/models/roads/qwen/QwenConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the Qwen card's words and its store)
+src/models/roads/local/localFetch.ts -> mercury/models/roads/local/localFetch.qk (loopback model requests skip remote proxies, honor local proxies and use normal routing on a redirect off this machine)
+src/models/hosting/vendors/hyperstack.ts -> mercury/models/hosting/vendors/hyperstack.qk (whole; base URL and the api_key header as the live API reference gives them)
+src/models/roads/local/localAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: the local provider's row, available when a local server is discovered; its models are localCatalogue's options)
+src/models/roads/openai/call-model/attempt.ts -> mercury/engine/requests/withRetry.qk (folded: an attempt is withRetry.passed over engine/loop/turn/readStream.attempt and transport/driver.qk; the gated calls engine/loop/turn/modelReply.qk's, a cut stream's kept reply and fault row withRetry.qk's, the leading notes withRetry.receive's, the stop and trailing notes models/roads/openai/call-model/attemptSettle.qk)
+src/models/roads/openai/call-model/attemptBlocks.ts -> mercury/transport/driver.qk (folded: the live blocks are the driver's events and the minted reply engine/loop/agentLoop.qk's turn; a road note is a roadNote text part)
+src/models/roads/openai/call-model/attemptEvents.ts -> mercury/models/roads/callModelRouter.qk (folded: the Responses road opens with the conversation headers of signin.qk's chatgpt road and streamWindows' first-byte and idle windows)
+src/models/roads/openai/call-model/attemptSettle.ts -> mercury/models/roads/openai/call-model/attemptSettle.qk (the finish's stop and trailing notes; the usage is wires/responses.qk's tally and its price sessionCost.recordReply's; replayed reasoning stays wires/responses.qk's thinking parts, so a refused call's reasoning is not cut from the replay)
+src/models/roads/openai/call-model/turnState.ts -> mercury/models/roads/openai/openaiCallModel.qk (folded: busyPrefix; the turn's state is engine/requests/withRetry.qk retried's)
+src/models/roads/openai/call-model/bridgeMessages.ts -> mercury/models/roads/openai/call-model/bridgeMessages.qk (the foreign replay-record note and the reconstruction log; the rows are wires/responses.qk's encode, and a record whose calls disagree with its content replays as its parts stand)
+src/models/roads/gemini/geminiInteractionsClient.ts -> mercury/wires/interactions.qk (the stream read: steps by their event index, a step opened by its first delta, tool search steps kept and replayed, a repeated call id or an unknown step refused) and mercury/transport/driver.qk (the request, its windows and faults)
+src/models/roads/gemini/geminiCodec.ts -> mercury/models/roads/gemini/geminiCodec.qk (the generateContent body itself is mercury/wires/generatecontent.qk)
+src/models/roads/gemini/geminiCallModel.ts -> mercury/models/roads/gemini/geminiCallModel.qk (the key, OAuth and plan roads; the AI plan road waits on geminiAiPlan)
+src/models/roads/gemini/geminiClient.ts -> mercury/wires/generatecontent.qk (the stream read) and mercury/transport/driver.qk (the request, plan failover, windows); MALFORMED_FUNCTION_CALL as a refused call waits on a refused call in the engine's turn
+src/models/hosting/vendors/verda.ts -> mercury/models/hosting/vendors/verda.qk (whole; the client-credentials token as the live API docs give it, refreshed before expiry)
+src/models/roads/gemini/geminiAiPlanModels.ts -> mercury/models/roads/gemini/geminiAiPlanModels.qk
+src/models/roads/gemini/geminiAiPlanDpop.ts -> mercury/models/roads/gemini/geminiAiPlanDpop.qk (ES256 through secure/p256sign)
+src/models/sign-in/oauth/client.ts -> mercury/models/sign-in/oauth/oauthClient.qk (refreshSignInGrant is the refresh's own: oauthRefresh.refreshOAuthToken)
+src/models/sign-in/oauth/refresh.ts -> mercury/models/sign-in/oauth/oauthRefresh.qk (NotYet inside: the background daemon's restart after a fresh sign-in waits for daemon/control/ownedDaemon's restartOwnedDaemonForFreshSignin; readStoredCredential is oauthLifecycle's secrets)
+src/models/sign-in/oauth/index.ts -> mercury/models/sign-in/oauth/oauthIndex.qk
+src/models/roads/bedrock/bedrockCallModel.ts -> mercury/models/roads/bedrock/bedrockCallModel.qk (its admission, the pin's extras, the stream_options field dropped once refused, and today's refusal classes with their remedies and notes; a refused key is not renewed from credentials.keyCommands.bedrock and sent again)
+src/models/roads/bedrock/bedrockAdapter.ts -> mercury/models/catalogue/modelOptions.qk (folded: the Amazon Bedrock rows are bedrockCatalogue.bedrockCatalogueRows there and in modelOverrides.qk; its status is providerUsability.qk's)
+src/models/hosting/vendors/huggingface.ts -> mercury/models/hosting/vendors/huggingface.qk (whole but one piece: a 401 marks the sign-in for /logins huggingface again, where today's first asks hostHuggingfaceDispatchCredential to refresh it; the endpoint's own key and answer check (endpointKey, endpointAnswers) wait for worker.ts)
+src/models/roads/gemini/geminiAiPlan.ts -> mercury/models/roads/gemini/geminiAiPlan.qk (the token road, the authorize address, the ID token check and the revoke; the sign-in that calls them waits in geminiAccounts' AI plan leg)
+src/models/roads/gemini/geminiAiPlanRefusals.ts -> mercury/models/roads/gemini/geminiAiPlanRefusals.qk
+src/models/roads/account-slots/shapes.ts -> mercury/models/roads/account-slots/accountSlotsShapes.qk (each slot's removal; AccountSlot itself is mercury/models/roads/accountSlots.qk's, with its scope and removal; the Gemini AI plan's route comes with that plan's slot)
+src/models/roads/account-slots/signin.ts -> mercury/models/roads/account-slots/accountSlotsSignin.qk
+src/models/roads/account-slots/mainLoopIdentity.ts -> mercury/models/roads/account-slots/mainLoopIdentity.qk
+src/models/roads/account-slots/anthropic.ts -> mercury/models/roads/account-slots/accountSlotsAnthropic.qk (the time-bound expiry of a sign-in without a refresh token is read where a clock is held: the accounts view)
+src/models/roads/account-slots/removal.ts -> mercury/models/roads/account-slots/accountSlotsRemoval.qk (executeSlotRemoval; the global sign-out and the account-file reads stay in commands/verbs/auth's logout)
+src/models/hosting/download.ts -> mercury/models/hosting/download.qk (whole: the remote download watch script and the failure words)
+src/models/roads/openai/openaiWire.ts -> mercury/wires/responses.qk (folded: the request is the body encode writes, the stream fold is feedFor, conclude and ended with the bare stream error and the cache-write usage, mapOpenaiHttpFailure is transport/wirefault.qk's with the usage-limit words of usageLimit, stripNullArgs' work is the tools' own reading of a null as absent; the input_transformations debug line and the rejected request's capture file wait)
+src/models/roads/openai/responsesBridge.ts -> mercury/wires/responses.qk (folded: encode maps the history, the strict tool forms, the web search tool and the developer prefix; a turn record is the reply's thinking parts bound to the model; the structured-output text.format waits for a request that asks it)
+src/models/hosting/wake.ts -> mercury/models/hosting/wake.qk (whole: sleepingHostReading, hostWaking gives the wait and its late words, hostAwake polls the waking server; compatCallModel and compatCatalogue call them)
+src/models/roads/gemini/geminiPlanQuota.ts -> mercury/models/roads/gemini/geminiPlanQuota.qk (watchGeminiPlanQuotaThroughTurns, the usage panel's re-read after a turn, waits on the panel's turn subscription)
+src/models/roads/documentCount.ts -> mercury/models/roads/documentCount.qk (the Anthropic and OpenAI counters wait on their roads' documentCount; the caller's asking() and abort signal belong to the relay that calls it)
+src/models/roads/gemini/documentCount.ts -> mercury/models/roads/gemini/geminiDocumentCount.qk
+src/models/local-engine/server/llama.ts -> mercury/models/local-engine/server/localEngineLlama.qk (the download's byte count is read from the part file as it grows)
+src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (getWorkload and runWithWorkload: the workload rides on dialog.Request.workload, which each caller sets, where today's carries it in the owner context)
+src/models/roads/openai/streamCutForensics.ts -> mercury/models/roads/openai/streamCutForensics.qk (the tally is transport/driver.qk's; the line is logged by attemptSettle.settledCut, and the detail waits for a fault row that carries error details)
+src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.qk (the receipt rides the seat receipts the focused chat draws)
+src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk (labelCallFor's pick on a road waits for providerFrontier labelModelOnRoute)
+src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)
+src/models/roads/openai/documentCount.ts -> mercury/models/roads/openai/openaiDocumentCount.qk (named apart from models/roads/documentCount.qk)
+src/models/sign-in/credentials/authPortable.ts -> mercury/models/sign-in/credentials/authPortable.qk (the async and sync removals are one function here)
+src/models/roads/primaryBackend.ts -> mercury/models/roads/primaryBackend.qk (a backend's readiness is primaryBackendReadiness(backend), read from modelRegistry's provider rows with today's words)
+src/models/roads/registerCapabilities.ts -> not needed: the capability facts call the roads by name, so nothing is registered to break an import cycle
+src/models/roads/gemini/geminiAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: Gemini's provider row, its account and no-account reason, as providerAdapter's 26 adapters are)
+src/models/roads/patience.ts -> mercury/models/roads/patience.qk
+src/models/sign-in/accounts/signInFreshness.ts -> mercury/models/sign-in/accounts/signInFreshness.qk
+src/models/local-engine/remembered.ts -> mercury/models/local-engine/localEngineRemembered.qk
+src/models/local-engine/refusal.ts -> mercury/models/local-engine/localEngineRefusal.qk
+src/models/hosting/boxExecution.ts -> mercury/models/hosting/boxExecution.qk (whole: shQuote, psQuote, boxJoin takes the os and two parts, boxAbsolutePath, runBoxScript, writeBoxFile)
+src/models/hosting/sshSend.ts -> mercury/models/hosting/sshSend.qk (whole: collectLocalBankFiles, sendSecretOverSsh, sendFilesOverSsh with the size probe, resume, printf batch for small files, streamed large files read a piece at a time, SHA256SUMS check and one resend; the abort signal is a stopped() asked between pieces)
+src/models/local-engine/server/pull.ts -> mercury/models/local-engine/server/localEnginePull.qk
+src/models/sign-in/lifecycle/lockedRefresh.ts -> mercury/models/sign-in/lifecycle/lockedRefresh.qk (the folder lock is the files door's own lock, released by the system when its holder dies, so it has no staleness of its own; one renewal at a time in a process waits on the lock instead of joining a promise)
+src/models/roads/providerDiscovery.ts -> mercury/models/roads/providerDiscovery.qk (refreshProviderDiscovery; the probes are read fresh in modelRegistry's rows, so nothing is cached; resolveZaiDispatch is laneList's and zaiCatalogue's)
+src/models/sign-in/agy-connect/agyConnectRow.ts -> mercury/models/sign-in/agy-connect/agyConnectRow.qk (the facts are read when /logins builds its Gemini rows and again when the row runs; the session is born through the daemon and the window hops to it)
+src/models/local-setup/ggufFault.ts -> mercury/models/local-setup/ggufFault.qk
+src/models/local-setup/ggufFit.ts -> mercury/models/local-setup/ggufFit.qk (the three cache ladders run as jobs side by side, as today's Promise.all)
+src/models/roads/gemini/geminiPrefix.ts -> mercury/models/roads/gemini/geminiPrefix.qk (the discipline is a bool on the target: its turn system text goes to the latest turn and its schema keys are sorted on the interactions wire; today's wirePrompt has no caller)
+src/models/hosting/keptWeights.ts -> mercury/models/hosting/keptWeights.qk (whole: keptWeightsPath, pinnedWeightManifest, weightManifestWords, today's weight check and fill script, terminateVerified, prepareKeptWeights with the failed-disk words and the prepare-only cleanup; the abort signal is a stopped() asked before the download)
+src/models/sign-in/slot/kiro/turn.ts -> mercury/wires/kirowire.qk (folded: the turn rides the kirowire wire at the runtime's root; the conversation id, the profile and Kiro's service headers are the kiro sign-in's shape, kiroSignIn.shape)
+src/models/sign-in/slot/kiro/request.ts -> mercury/wires/kirowire.qk (folded: the request's body; kiroSignIn.shape adds the conversation id and the profile in today's order)
+src/models/sign-in/slot/kiro/eventStream.ts -> mercury/transport/awsevents.qk (folded: the AWS event stream's frames)
+src/models/local-engine/server/serve.ts -> mercury/models/local-engine/server/localEngineServe.qk
+src/models/local-engine/server/main.ts -> mercury/models/local-engine/server/localEngineMain.qk
+src/models/sign-in/slot/factory-droid/gemini.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidGemini.qk (the turn rides the generatecontent wire at Factory's Gemini address; the session id is a fresh one each turn, the generatecontent body carrying no prompt cache key)
+src/models/local-setup/llamaEngine.ts -> mercury/models/local-setup/llamaEngine.qk
+src/models/local-setup/ggufModels.ts -> mercury/models/local-setup/ggufModels.qk (a GGUF recipe is built as a typed record where today's parses it through the recipe schema; the hub headers are read six at a time as jobs)
+src/models/local-setup/ggufServers.ts -> mercury/models/local-setup/ggufServers.qk
+src/models/local-setup/ggufServer.ts -> mercury/models/local-setup/ggufServer.qk (a start in flight is stopped through a stopAsked check where today's reads its abort signal)
+src/models/local-setup/ggufSizing.ts -> mercury/models/local-setup/ggufSizing.qk
+src/models/catalogue/providerFrontier.ts -> mercury/models/catalogue/providerFrontier.qk (the Anthropic bearer door's label candidates wait for anthropicCatalogue's bearer door)
+src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk
+src/models/roads/openai/call-model/resumeTrim.ts -> mercury/models/roads/openai/call-model/resumeTrim.qk (a conversation is keyed by its first timed turn; the prior 4xx is the in-process ledger's, and reading it off a reloaded record's error row waits for the turn to carry the row's error class; no unpaired surrogate reaches the wire, json.quote writes ill-formed UTF-8 as U+FFFD, so there is none to sanitize)
+src/models/local-engine/engine.ts -> mercury/models/local-engine/localEngine.qk (the engine is this binary run with --local-engine)
+src/models/local-engine/fit.ts -> mercury/models/local-engine/engineFit.qk
+src/models/local-engine/inventory.ts -> mercury/models/local-engine/engineInventory.qk
+src/models/local-engine/install.ts -> mercury/models/local-engine/engineInstall.qk
+src/models/local-engine/pull.ts -> mercury/models/local-engine/enginePull.qk
+src/models/local-engine/serve.ts -> mercury/models/local-engine/engineServe.qk (engineWillRun takes the row's port, which the picker's rows always carry from the remembered one)
+src/models/roads/gemini/geminiFiles.ts -> mercury/models/roads/gemini/geminiFiles.qk (the pin is made in prepared, before the body; a pinned part carries its uri, which the interactions wire puts first in its user_input step; pinnedSources waits with the result-media nesting)
+src/models/roads/local/engineLoading.ts -> mercury/models/roads/local/engineLoading.qk (reports engine loading while waiting for health, before the first model request)
+src/models/roads/anthropic/messageEffort.ts -> mercury/models/roads/anthropic/messageEffort.qk (a turn's replyEffort, set on the handoff's asks; a refused field is sent again at once from withRetry.passed)
+src/models/agent-host/relayWire.ts -> mercury/models/agent-host/relayWire.qk (a call carries ours' dialog.Request and its route.Target; a frame is a dialog.Event, the end with the finished dialog.Reply and its spend, or a failure; ours' engine takes no callbacks from a stream)
+src/models/agent-host/remote/relayArm.ts -> mercury/models/agent-host/remote/relayArm.qk (armed in main.qk before the command line is read, as today's init does)
+src/models/agent-host/local/relayStrike.ts -> mercury/models/agent-host/local/relayStrike.qk
+src/models/agent-host/remote/ownFilesOnly.ts -> not needed: a cloud runner is the one quicksilver binary Mercury sent; it loads no other code from the machine
+src/models/agent-host/remote/relayToolRows.ts -> not needed: ours' dialog.Request carries each tool's name, description and schema as data
+src/models/agent-host/local/relayedTools.ts -> not needed: the relay host sends the request's tools as they came and never builds a tool from them
+src/models/local-setup/ggufRecover.ts -> mercury/models/local-setup/ggufRecover.qk (a restart in flight is stopped through a stopAsked check where today's reads its abort signal)
+src/models/roads/openaicompat/compatRedirect.ts -> mercury/models/roads/openaicompat/compatRedirect.qk (the driver follows a guarded target's redirects)
+src/models/roads/openaicompat/compatRefusalText.ts -> mercury/models/roads/openaicompat/compatRefusalText.qk (the driver takes the sent key out of a guarded target's refusal)
+src/models/hosting/worker.ts -> mercury/models/hosting/worker.qk (whole: runHostJob for setup, watch and bank jobs, started as `quicksilver --mercury-host-job ID GENERATION`; the abort signal is the record watched by a kept job and asked between steps; Vast.ai's key attach goes through hostVendors.attachSshKey; the bank job pulls through bankPull.pullIntoBank and verifies)
+src/models/roads/account-slots/keyLane.ts -> mercury/models/roads/account-slots/accountSlotsKeyLane.qk (the lane's slot names and the usage-only keys, Mistral's Admin key; the env and stored key slots are accountSlots.keySlot over signin.slots, with the shadowed note)
+src/models/roads/account-slots/generic.ts -> mercury/models/roads/accountSlots.qk (folded: a family with no builder of its own is read from its store by slotsOfStore)
+src/models/roads/account-slots/openai.ts -> mercury/models/roads/account-slots/accountSlotsOpenai.qk (the subscription's credits ride the usage view, not the slot)
+src/models/roads/account-slots/xai.ts -> mercury/models/roads/account-slots/accountSlotsXai.qk (the Grok subscription and key slots are accountSlots.slotsOfStore's)
+src/models/roads/account-slots/zai.ts -> mercury/models/roads/account-slots/accountSlotsZai.qk
+src/models/roads/account-slots/devin.ts -> mercury/models/roads/account-slots/accountSlotsDevin.qk
+src/models/roads/account-slots/local.ts -> mercury/models/roads/account-slots/accountSlotsLocal.qk
+src/models/roads/openaicompat/chat-call-model/faults.ts -> mercury/models/roads/openaicompat/chat-call-model/compatFaults.qk (apiErrorMessage and overflowOf are the reply's fault in withRetry and compatChatCallModel.worded) (Z.AI plan limits: 1308–1311 and 1313–1321. https://docs.z.ai/api-reference/api-code, 2026-12-19)
+src/models/roads/openai/openaiSocketTransport.ts -> removed: the Responses road has one transport, HTTP
+src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (the reads take no abort signal: a list closed while one runs drops its answer)
+src/models/facts/modelLookup.ts -> mercury/models/facts/modelLookup.qk (the pages are providerModelPage(provider))
+src/models/local-server/localServerApply.ts -> mercury/models/local-server/localServerApply.qk
+src/models/local-setup/ggufFound.ts -> mercury/models/local-setup/ggufFound.qk (adoptGgufOnDisk is stopped through a stopped check where today's reads its abort signal)
+src/models/hosting/idle.ts -> mercury/models/hosting/hostIdle.qk (whole: the 2-hour idle end of a paused or unused rental, read failures told once an episode, the media host's activity refreshed first)
+src/models/agent-host/remote/relayClient.ts -> mercury/models/agent-host/remote/relayClient.qk (an armed runner's every model call goes whole to the relay from withRetry.receive, the reconnect ladder over it when the tunnel is down before a word arrives; the stream itself is transport/relayStream.qk, the driver's own source, so readStream shows the relayed events as any stream's; the spend the host sends is added to the runner's session cost)
+src/models/agent-host/local/relayServer.ts -> mercury/models/agent-host/local/relayServer.qk (the host runs the call through its own withRetry.receive, sign-in and retries included, and readStream hands each batch and each retry notice to the relay as it comes; the runner's target is matched against the policy's models as this computer resolves them, and this computer's target is the one called; one hold a relayed call, charged at the reply's priced usage or, cut or unreported, at what was held; the board's two paths go to the cloud door the host opens for a cloud seat)
+src/models/agent-host/local/relayMoney.ts -> mercury/models/agent-host/local/relayMoney.qk (promptReadUsd is not needed: a relayed call is one attempt, charged once when it ends)
+src/models/facts/aliases.ts -> mercury/models/facts/modelAliases.qk (CREWMATE_DISPATCH_MODELS has no reader in today's tree and is left out)
+src/models/facts/betasClearing.ts -> mercury/models/roads/betas.qk (folded: the betas are worked out on each call and nothing is kept, so a sign-in change has nothing to clear)
+src/models/facts/check1mAccess.ts -> mercury/models/facts/check1mAccess.qk
+src/models/facts/deadThinkingPlaceholder.ts -> mercury/prompts.qk (folded: DEAD_THINKING_PLACEHOLDER; its readers compare a text part with it)
+src/models/facts/providerRoute.ts -> mercury/route.qk (folded: a route is a target's family string; routeLaw names each)
+src/models/facts/tokenEstimation.ts -> mercury/models/facts/tokenEstimation.qk (the rough estimates are engine/context-window/roughTokenEstimation's; the count request is anthropicDocumentCount.countTokensAnswer; the create probe goes through withRetry.receive, which records its cost)
+src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineModel's default models call it; factsCapabilities.getCanonicalName keeps its own copy without the pins' overrides)
+src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
+src/models/facts/familyWords.ts -> mercury/models/facts/familyWords.qk
+src/models/catalogue/bareFamilyWords.ts -> mercury/models/catalogue/bareFamilyWords.qk (a family is a { word, route } record and its rows, state and pins are functions of it; engineModel reads the held head row without doors, through heldHeadId)
+src/models/hosting/bankPull.ts -> mercury/models/hosting/bankPull.qk (native range requests, per-pull progress over the selected files, a twelve-hour deadline and cancellation during a read)
+src/models/roads/validate-model/result.ts -> mercury/models/roads/validate-model/validateModelResult.qk (renamed twin: a namespace is the file's name and must be unique)
+src/models/roads/validate-model/catalogues.ts -> mercury/models/roads/validate-model/validateCatalogues.qk (renamed twin)
+src/models/roads/validate-model/credentials.ts -> mercury/models/roads/validate-model/validateCredentials.qk (renamed twin)
+src/models/roads/validate-model/onDemandCatalogues.ts -> mercury/models/roads/validate-model/validateOnDemandCatalogues.qk (renamed twin)
+src/models/roads/validateModel.ts -> mercury/models/roads/validateModel.qk (/model runs it before setting a model, as model.tsx does)
+src/models/agent-host/remote/relayBoard.ts -> mercury/models/agent-host/remote/relayBoard.qk (a cloud seat's board posts and reads over the relay's board paths, with the reconnect ladder; its CrewBoard is relayBoard.TOOL, its packets and brief as today's; the acknowledgement is sent before the turn goes on)
+src/models/hosting/compute/firstContact.ts -> mercury/models/hosting/compute/firstContact.qk (whole: watchHostKey gives the watch and savedAfter reads the key saved after it, in place of the closure today's returns; reachBox asks a stop function in place of an AbortSignal)
+src/models/effort/effortStamp.ts -> mercury/models/effort/effortStamp.qk
+src/models/usage/billing.ts -> mercury/models/usage/billing.qk
+src/models/jev/jevSessionFacts.ts -> mercury/models/jev/jevSessionFacts.qk (an unknown status kind from the session reads as unreported)
+src/models/hosting/boxEngine.ts -> mercury/models/hosting/boxEngine.qk (whole: the engine script for Ollama and llama-server on macOS, Linux and Windows, the pinned Ollama download or the llama.cpp build, startBoxEngine with the bank check, download and seal, Ollama's pull and the served context, boxEngineStatus with llama's slots and rate, stop, restart and logs; the abort signal is the road closing between steps)
+src/models/hosting/boxEngine.ts -> mercury/models/hosting/boxEngine.qk (part: the engine script for Ollama and llama-server on macOS, Linux and Windows, the pinned Ollama download or the llama.cpp build, the box's own HTTP read, startBoxEngine with the bank check, download and seal, the Ollama pull and the served context; status, stop, restart and logs are still to come)
+src/models/hosting/compute/admission.ts -> mercury/models/hosting/compute/computeAdmission.qk
+src/models/hosting/compute/ciBudget.ts -> mercury/models/hosting/compute/ciBudget.qk (a budget and a reservation are handles: open(vendor, usd) and reserve(budget, quote) give ints, and the budget's getters take the handle; withdrawing marks the budget and stops what is outstanding, where today's aborts its signal)
+src/models/hosting/compute/runtime.ts -> mercury/models/hosting/compute/computeRuntime.qk
+src/models/roads/localLiveness.ts -> mercury/models/roads/localLiveness.qk (the probe loop runs inside the driver between reads, from the Liveness on driver.Windows; the spinner's wait states, loading and its size, wait for a stream wait channel)
+src/models/hosting/compute/transport.ts -> mercury/models/hosting/compute/computeTransport.qk (a run is begun, stepped and settled, so a follower reads its output as it comes; a stop is a function asked between reads in place of an AbortSignal; the command's input and output files are opened by the same sh that holds the child to Mercury's pipe, the output file made private and new; on Windows the input is written to the child and the output gathered into the file)
+src/models/hosting/compute/sync.ts -> mercury/models/hosting/compute/runnerSync.qk (syncCommit takes the lease's target and folder and its stop function in place of the lease and its signal)
+src/models/hosting/compute/workspace.ts -> mercury/models/hosting/compute/runnerWorkspace.qk
+src/models/hosting/compute/vastNetworkWatch.ts -> mercury/models/hosting/compute/vastNetworkWatch.qk (the watch is a loop asked by a stop function between its 15 s sleeps, in place of an AbortSignal)
+src/models/hosting/compute/follow.ts -> mercury/models/hosting/compute/runnerFollow.qk (the follower is a loop over the ssh run read as it comes; the lines and streams modes, the frame parser, the reconnect ladder and every refusal as today's; the release of the follower lock is releaseRunnerFollower(id, owner) in place of the closure acquireRunnerFollower gave)
+src/models/roads/openaicompat/chat-call-model/lane.ts -> mercury/models/roads/laneRoad.qk (folded: CompatLaneProfile is LaneRoad; a model's images are compatProbe.compatModelImageReading and each lane's images; the dispatch id is the router's target.model; the operator's effort is compatChatCallModel.prepared's)
+src/models/roads/openaicompat/chat-call-model/prepare.ts -> mercury/models/roads/openaicompat/chat-call-model/prepare.qk (chatSystemOf; the tool plan, cache key and request are callModelRouter.routedCallModel's and wires/completions'; the local request is equal beside today's)
+src/models/roads/openaicompat/chat-call-model/attemptEvents.ts -> mercury/models/roads/callModelRouter.qk (streamWindows supplies the local promise or the self-hosted server's slot and probe schedule)
+src/models/roads/openaicompat/chat-call-model/attempt.ts -> mercury/transport/driver.qk and mercury/engine/requests/withRetry.qk (folded: one attempt is the driver's stream, its retry withRetry's; a provider-termination finish after visible text is worded as a fault after partial content, which the turn continues from, as today's)
+src/models/roads/openaicompat/chat-call-model/attemptBlocks.ts -> mercury/wires/completions.qk (folded: text, thinking and tool-call blocks from the stream)
+src/models/roads/openaicompat/chat-call-model/attemptSettle.ts -> mercury/wires/completions.qk (folded: usage, the stop reason and the provider-termination finishes)
+src/models/hosting/boxRegistration.ts -> mercury/models/hosting/boxRegistration.qk (whole: the tunnel kept as a login service on this computer, the wait for its answer, registerManagedLlmHost, stopBoxTunnel)
+src/models/sign-in/credentials/useApiKeyVerification.ts -> mercury/models/sign-in/credentials/useApiKeyVerification.qk (the hook's state is the module's held verdict; the chat checks without a probe at start and with one after /logins changes a credential, in a job)
+src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk (a date is past from its local midnight, as Date.parse reads it)
+src/models/facts/capabilities.ts -> mercury/models/facts/factsCapabilities.qk (the betas and --provider-preview's vetting are models/roads/betas.qk's, worked out on each call so nothing is cached; the effort views and GPT's live vocabulary are models/effort/modelEffort.qk's; haikuTakesToolReferences is engine/messages/toolSearch.qk's; the readers of resolveModelCapabilities, foldToolChoiceForModel, fineGrainedToolStreamingEnabled and toolDeferralEnabled call each check or flag where they stand; getMaxSupportedEffortLevel has no reader in today's tree; a window that only an account's catalogue states, a compatible endpoint's, OpenRouter's or Gemini's, is read where the account can be read, when a session opens its model, at each turn and with the session's facts, and held for the readers that cannot)
+src/models/facts/capabilityRegistry.ts -> mercury/models/facts/factsCapabilities.qk (folded: a Quicksilver file calls each road's facts by name, so no registry stands between them)
+src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk
+src/models/sign-in/slot/cursor/history.ts -> mercury/models/sign-in/slot/cursor/cursorHistory.qk (reads the compat chat request as JSON and the failed calls from the dialog's results; the turn that sends it waits for cursor/turn.ts)
+src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullBack.qk (a stop function in place of the signal; the inspection reads git one call after another)
+src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk
+src/models/hosting/boxRoad.ts -> mercury/models/hosting/boxRoad.qk (whole: the box list, adding one over SSH, the controls (start, restart, stop, logs, uninstall), the recipe, the weights folder and the confirm; /llmhost's "One of my computers" and a box row of the list start it, the row's answers given ahead as today's preset)
+src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullBack.qk (a stop function in place of the signal; the inspection reads git one call after another)
+src/models/local-setup/ggufRoad.ts -> mercury/models/local-setup/ggufRoad.qk (the checklist is run with an ask, an emit and a stopped check, as setupRoad's is, where today's yields its events and reads an abort signal)
+src/models/local-setup/index.ts -> not needed: re-exports
+src/models/sign-in/slot/keeper.ts -> mercury/models/sign-in/slot/slotKeeper.qk (a typed Keeper<T> per kind of value; daemon/phone-door holds the name keeper)
+src/models/roads/streamIdleBudget.ts -> mercury/models/roads/streamIdleBudget.qk (the idle watchdog and the stream activity relay are transport/driver.qk's Windows and its event loop; firstByteTimeoutLine takes the wait's fields; retryNoticeWait is withRetry.notice's; the status row's request-wait line is not joined yet: chat's live state carries no first-byte wait and screen/chat/SwitchboardTagBar.qk draws none)
+src/models/sign-in/slot/cursor/dispatch.ts -> mercury/models/sign-in/slot/cursor/cursorDispatch.qk (a Reader whose client messages queue in writes, for the turn to post)
+src/models/roads/openaicompat/compatRoadAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: a key lane's provider row, its no-api-key reason and no-account words; its catalogue entries are compatRoadCatalogue's rows in modelOptions)
+src/models/roads/openaicompat/compatChatClient.ts -> mercury/transport/driver.qk (stream reads, first byte, quiet and idle waits, active slot probes, and one deadline for the complete request; HTTP faults in wirefault and redirects in compatRedirect)
+src/models/roads/openaicompat/compatChatCallModel.ts -> mercury/models/roads/openaicompat/compatChatCallModel.qk (admission, request and fault words; onLane selects the shared retry policy in engine/requests/withRetry.qk)
+src/models/roads/openaicompat/compatAdapter.ts -> mercury/models/roads/openaicompat/compatAdapter.qk (the openai-compat provider row; a key command's key is the one it last gave, run on the turn or /model; its catalogue is modelOptions' compat rows)
+src/models/agent-host/local/payload.ts -> mercury/models/agent-host/local/payload.qk (the runner is this Mercury itself, built for the machine's system by the compiler Mercury carries from the source tree it was built in and sent as one file; no Node is fetched, pinned or sent, so the node rows and the carried libraries are gone; the runner proves its build during the cache check or upload, without another SSH connection)
+src/models/hosting/compute/lease.ts -> mercury/models/hosting/compute/runnerLease.qk (whole: a lease is plain data and its live half is asked by id, with stopped, stopReason, networkLimit, active, detach and release; the idle timer, the deadline and the caller's stop are one kept job that glances every 200 ms; onOperatorStop reads the record every 200 ms in place of a folder watch and gives a token offOperatorStop takes; a signal is a stop function)
+src/models/hosting/compute/rental.ts -> mercury/models/hosting/compute/rental.qk
+src/models/hosting/compute/events.ts -> mercury/models/hosting/compute/runnerEvents.qk (whole: the log tail is a private file of JSON rows, one a line, in place of SQLite, with the same 1,024 rows and 1 MiB kept, the same cursor and the same omitted rows; the writer is the runner's id, with append(id, line) and close(id))
+src/models/agent-host/local/relayMux.ts -> mercury/models/agent-host/local/relayMux.qk (the runner half is Mercury itself under --mercury-relay-mux, no script handed to Node; the host half joins each stream to the relay's own socket; the network door has no half close, so an end is always sent with its close)
+src/models/agent-host/local/runnerSession.ts -> mercury/models/agent-host/local/runnerSession.qk (the runner is started as the staged Mercury itself; ssh -G is read through a file so a long answer is whole; on a Windows host the relay goes through relayMux to the relay's own socket)
+src/models/roads/local/localWarm.ts -> mercury/models/roads/local/localWarm.qk (armed at the runner's boot, settled by its claim and its /model; the warm is the turn's own request with 'hi' and num_predict 1 through withRetry, run as a kept job that a starting turn and the twenty-minute limit cancel)
+src/models/roads/local/localTurn.ts -> mercury/models/roads/local/localWarm.qk (folded: localCallModel's admission tells the warm that a real turn takes the server)
+src/models/agent-host/local/cloudAgent.ts -> mercury/models/agent-host/local/cloudAgent.qk (the lease's signal is a stop function asked of runnerLease; the record and the warnings of a run live in door memory so a hook kept by the relay shares nothing that changes; commits are pulled back in the row that asks for them, before the next rows are read; not run yet: commands/cloud, its one caller, is not ported)
+src/models/hosting/compute/ci.ts -> mercury/models/hosting/compute/cloudCi.qk (a stop function in place of the signal; the CI record and the shard queue sit in door memory, so the shard workers run as jobs side by side; a network-watch warning is written before the next event, as the watch cannot write the log; attachCloudCi takes the stop and the write in place of io)
+src/models/sign-in/slot/cursor/turn.ts -> mercury/models/sign-in/slot/cursor/cursorTurn.qk (the stream is the driver's cursor wire; an HTTP refusal of the run is worded by the driver, not as Cursor answered HTTP …; the idle cut is the driver's)
+src/models/hosting/vendors/modal.ts -> mercury/models/hosting/vendors/modal.qk, mercury/models/hosting/vendors/modalCli.qk (Modal 1.7.0 and its pinned packages on bundled Python)
+src/models/hosting/compute/modalSandbox.py -> mercury/models/hosting/compute/modalSandbox.py (carried source, run with Modal’s Python client)
+src/models/hosting/modalVolumes.ts -> mercury/models/hosting/modalVolumes.qk
+src/models/roads/openai/openaiClient.ts -> mercury/wires/responses.qk and mercury/transport/driver.qk (the prepared effort goes to the wire without a second admission)
+src/models/roads/local/ollamaChatTransport.ts -> mercury/wires/ollamachat.qk (one projection of chat content, tool calls and data URLs for both paths)
+src/models/roads/devin/devinCallModel.ts -> mercury/families/devinfamily.qk (bind a named UID to Devin before model-list admission)
+src/models/roads/devin/devinClient.ts -> mercury/models/roads/devin/devinClient.qk and mercury/engine/loop/turn/readStream.qk (map HTTP failures and Connect errors before retry)
+src/models/roads/devin/devinFrames.ts -> mercury/wires/connectwire.qk and mercury/models/roads/devin/devinFrames.qk (read the end frame and the error code from the JSON map)
+src/models/roads/local/ollamaChatTransport.ts -> mercury/transport/jsonlines.qk (read a single reply or a stream of JSON lines, including the last line without a newline)
+src/models/roads/openai/openaiCatalogue.ts -> mercury/models/roads/openai/openaiCatalogue.qk and mercury/models/facts/pins/gptPins.qk (use the reported effort name before ranking alternatives)
+src/models/roads/openai/openaiClient.ts -> mercury/transport/driver.qk and mercury/transport/wirefault.qk (read the full error body and preserve plain error text)

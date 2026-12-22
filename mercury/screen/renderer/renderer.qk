@@ -1,0 +1,155 @@
+
+type Draw = { text: string, suffix: string, renderNs: int, diffNs: int, changedRows: int, full: bool, initial: bool }
+
+function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
+  clock.budget(16)
+  const draw = prepare(s, now)
+  if (draw == null) {
+    return
+  }
+  present(draw, now)
+  const asking = s.state.composer.permission
+  if (asking != null && asking.painted == null) {
+    s.state.composer.permission = { ...asking, painted: cardArrival.arrived() }
+  }
+  const hint = s.state.homeFacts.onboarding
+  if (hint == null || s.state.composer.submits != 0 || s.state.composer.input.text != "" || composer.covered(s.state.composer) || useCrewmateView.useComposerCrewmate(s.state) != null) {
+    return
+  }
+  projectOnboarding.noteProjectOnboardingShown(hint.cwd)
+}
+
+function present(draw: Draw, now: int) uses screen, clock {
+  const changed = draw.text
+  const diffed = clock.ticks()
+  const composed = diffed - draw.diffNs
+  const began = composed - draw.renderNs
+  const patches = draw.changedRows
+  const whole = draw.full
+  if (changed != "") {
+    drawPace.write(changed)
+  }
+  const written = clock.ticks()
+  motionGovernor.noteFrameCost((written - began) / 1000000, (written - diffed) / 1000000)
+  const total: float = written - began
+  const composing: float = composed - began
+  const diffing: float = diffed - composed
+  const writing: float = written - diffed
+  const at: float = written / 1000
+  fpsTracker.record(total / 1000000.0, at / 1000.0)
+  frameTrace.recordFrameTrace({ durationMs: total / 1000000.0, phases: { renderer: composing / 1000000.0, diff: diffing / 1000000.0, optimize: 0.0, write: writing / 1000000.0, patches, yoga: 0.0, commit: 0.0 }, flickers: whole && changed != "" ? [draw.initial ? "clear" : "resize"] : [], wireBytes: changed.length }, now)
+  if (draw.suffix != "") {
+    screen.write(draw.suffix)
+  }
+}
+
+function shrinkErase(previous: compositor.Frame, next: compositor.Frame): string uses shell {
+  return previous.width != 0 && (next.width < previous.width || next.height < previous.height) && shell.env("TERM_PROGRAM") == "Apple_Terminal" ? "\x1b[2J" : ""
+}
+
+function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock, files, shell {
+  const now = max(max(asked, clock.now()), s.painted)
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1 || s.away) {
+    return null
+  }
+  const last = s.previous
+  s.previous = terminalBidiFrame.standing(last, columns, rows)
+  s.state.now = now
+  s.state.zone = localtime.load()
+  if (s.state.busy) {
+    let live = s.state.live
+    streamToScreen.sampled(live, !s.state.motion.reducedMotion && live.retry == null && (live.mode == "responding" || live.mode == "tool-input"), now)
+    s.state.live = live
+  }
+  critterSleep.observe(s.state.busy, now)
+  useBlink.observe(s.state.pointer.focused, now)
+  s.state.composer = composer.parked(composerEffortNotice.useComposerEffortNotice(s.state.composer, s.state.effort, now), now)
+  s.state.composer.notifications = notificationQueue.settled(s.state.composer.notifications, now)
+  oasisBg.syncPainted(useMercuryTokens.themeName())
+  if (columns != s.state.columns) {
+    let resizing = s.state
+    useChatSearch.resized(resizing)
+    s.state = resizing
+  }
+  s.state.columns = columns
+  s.state.rows = rows
+  if (s.noted != "") {
+    s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "command", text: s.noted, priority: "immediate" }, now)
+    s.noted = ""
+  }
+  s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
+  if (columns != s.columns || rows != s.rows || s.state.history.length < s.turns) {
+    s.state.pointer.selection = selection.idle()
+  }
+  s.turns = s.state.history.length
+  if (s.state.composer.model && !mercuryModel.scoped(selectors.pickerAddress(s.state) ?? "")) {
+    s.state.composer = composer.modelled(s.state.composer, false)
+  }
+  if (s.state.composer.command && !CommandPopupSlot.scoped(selectors.pickerAddress(s.state) ?? "")) {
+    s.state.composer = composer.commandPopped(s.state.composer, false)
+  }
+  let placing = s.state
+  CrewmateTranscript.placed(placing)
+  s.state = placing
+  const began = clock.ticks()
+  let visible = s.state
+  for (const line of s.lines) {
+    if (line.landingId == null && !s.renewing) {
+      continue
+    }
+    visible.queued.push(operatorInput.line(line.input))
+  }
+  const shown = FullscreenLayout.screen(visible, columns, rows)
+  const composed = clock.ticks()
+  const whole = s.previous.width != shown.frame.width || s.previous.height != shown.frame.height
+  let patches = 0
+  for (let i = 0; i < shown.frame.rows.length; i += 1) {
+    if (whole || i >= s.previous.rows.length || s.previous.rows[i] != shown.frame.rows[i]) {
+      patches += 1
+    }
+  }
+  let changed = ""
+  if (patches > 0 || whole || s.previous.row != shown.frame.row || s.previous.column != shown.frame.column) {
+    const measured = widthProbe.readTerminalWidthMeasurements()
+    const before = terminalBidiFrame.terminalBidiFrame(s.previous)
+    const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
+    changed = shrinkErase(s.previous, shown.frame) + terminalBidiFrame.unmarked(before, after, last) + terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), s.previous, shown.frame)
+  }
+  const diffed = clock.ticks()
+  const initial = s.previous.width == 0
+  let suffix = ""
+  const shape = s.capture && s.pointerShape && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
+  if (shape != s.shape) {
+    suffix = suffix + (shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
+    s.shape = shape
+  }
+  s.previous = shown.frame
+  s.zones = shown.zones
+  s.pane = shown.pane
+  s.popup = shown.popup
+  if (shown.popup == null) {
+    PopupGutter.rest()
+  }
+  if (shown.unfit) {
+    keyCarry.keep([PopupGutter.OUTSIDE_PRESS])
+  }
+  s.slot = shown.slot
+  s.state.helm = helmFocus.publishHelmRows(s.state.helm, shown.helm)
+  s.state.messages.scroll = shown.pane.scroll
+  s.state.pointer.hold = shown.pane.hold
+  s.columns = columns
+  s.rows = rows
+  s.painted = now
+  const mark = useChatTitle.titleMark(useChatTitle.titleAnimating(s.state.busy, useChatTitle.focusedInputDialogOf(s.state)), s.state.pointer.focused, now)
+  if (mark != s.mark && terminalExperience.titles()) {
+    s.mark = mark
+    suffix = suffix + (osc.setTitle(mark, s.title))
+  }
+  const ring = terminalWrite.tabRing(s.state.busy)
+  if (ring != "") {
+    suffix = suffix + (ring)
+  }
+  return { text: changed, suffix, renderNs: composed - began, diffNs: diffed - composed, changedRows: patches, full: whole, initial }
+}

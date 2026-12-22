@@ -1,0 +1,78 @@
+const MCP_TOKEN_COUNT_THRESHOLD_FACTOR_TENTHS = 5
+const DEFAULT_MAX_MCP_OUTPUT_TOKENS = 25000
+const CHARS_PER_TOKEN = 4
+
+function getMaxMcpOutputTokens(): int uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_MCP_OUTPUT_TOKENS")
+  if (raw != null && raw != "") {
+    const parsed = mcpLimits.leadingInt(raw)
+    if (parsed != null && parsed > 0) {
+      return parsed
+    }
+  }
+  return DEFAULT_MAX_MCP_OUTPUT_TOKENS
+}
+
+function mcpContentNeedsTruncation(own: route.Target | null, content: mcpContentSize.McpResult): bool uses files, shell, network, clock, random, secrets, screen {
+  const maxTokens = getMaxMcpOutputTokens()
+  const estimate = mcpContentSize.getContentSizeEstimate(content)
+  if (estimate * 10 <= maxTokens * MCP_TOKEN_COUNT_THRESHOLD_FACTOR_TENTHS) {
+    return false
+  }
+  let parts: dialog.Part[] = []
+  const text = content.text
+  if (text != null) {
+    parts.push(dialog.text(text))
+  }
+  for (const block of content.blocks) {
+    match (block) {
+      { kind: "text", text: words } => parts.push(dialog.text(words))
+      { kind: "image", media, data } => parts.push({ kind: "image", media, data })
+    }
+  }
+  const count = tokenEstimation.countMessagesTokensWithAPI(own, storedKeys.historyWithoutKeys([{ role: "user", parts }], false), [], [])
+  return (count ?? estimate) > maxTokens
+}
+
+function fitMcpMediaContent(content: dialog.Block[]): dialog.Block[] uses shell {
+  const maxTokens = getMaxMcpOutputTokens()
+  let remaining = maxTokens * CHARS_PER_TOKEN
+  const imageCharge = mcpContentSize.IMAGE_TOKEN_ESTIMATE * CHARS_PER_TOKEN
+  let kept: dialog.Block[] = []
+  for (const block of content) {
+    match (block) {
+      { kind: "text", text } => {
+        if (remaining <= 0) {
+          break
+        }
+        const size = utf8.count(text)
+        if (size <= remaining) {
+          kept.push(block)
+          remaining -= size
+        } else {
+          kept.push({ kind: "text", text: cutOutput.cutForModel(text, remaining, 1.0, `exceeded the ${maxTokens}-token MCP output limit`) })
+          remaining = 0
+          break
+        }
+      }
+      { kind: "image", media, data } => {
+        if (remaining >= imageCharge) {
+          kept.push(block)
+          remaining -= imageCharge
+        } else if (remaining > 0) {
+          const bytes = remaining * 3 / 4
+          if (bytes <= 0) {
+            continue
+          }
+          try {
+            const smaller = imageResizer.compressImageBuffer(mcpResults.asText(mcpResults.decoded(data)), bytes, media)
+            kept.push({ kind: "image", media: smaller.mediaType, data: smaller.base64 })
+            remaining -= smaller.base64.length
+          } catch (e: imageResizer.ImageResizeError) {
+          }
+        }
+      }
+    }
+  }
+  return kept
+}

@@ -1,0 +1,1306 @@
+const VERSION = "2023-06-01"
+const SSE = "text/event-stream"
+const RELAY_GLANCE_MS = 100
+const TOTAL_TIMEOUT_MS = 50 * 60000
+const REQUEST_TIMED_OUT = "Request timed out."
+
+type Http = { tls: secureio.Connection | null, loop: loophttp.Connection | null, deadline: clock.Mark | null }
+type Probe = { http: Http, body: string[], retried: bool, slotsStatus: int | null }
+type LivenessReading = { state: string, answered: bool, words: string }
+type SelfHosted = {
+  server: string,
+  root: string,
+  path: string,
+  headers: Map<string, string>,
+  slot: int | null,
+  fenceMs: int,
+  probeMs: int,
+  stale: ((code: string) => bool),
+  failed: ((code: string, error: string, timedOut: bool) => LivenessReading),
+  answer: ((status: int, slots: json.Value) => LivenessReading),
+  first: ((model: string, firstMs: int, elapsedMs: int | null) => string),
+  quiet: ((model: string, silentMs: int, idleMs: int, silent: bool, extended: bool) => string)
+}
+type Silence = { plan: SelfHosted, probe: Probe | null, firstMs: int, since: clock.Mark, fenceAt: clock.Mark | null, due: clock.Mark, extended: bool }
+
+type Replay = { payload: string, words: string }
+
+sealed type CachePost = { startedAt: int, open: (ms: int) => Http uses clock, network }
+
+type PendingPost = { at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int, raw: bool }
+
+type Stream = {
+  pendingPost?: PendingPost,
+  cachePost?: CachePost,
+  done: bool,
+  target: route.Target,
+  http: Http,
+  silence: Silence | null,
+  socket: websocket.Socket | null,
+  head: bool,
+  headers: Map<string, string>,
+  whole: string[],
+  collectWhole: bool,
+  fault: dialog.Fault | null,
+  quietMs: int,
+  idleMs: int,
+  heard: bool,
+  events: int,
+  lines: jsonlines.State,
+  frames: awsevents.State,
+  anthropic: anthropic.Stream,
+  responses: responses.Stream,
+  completions: completions.Stream,
+  generatecontent: generatecontent.Stream,
+  interactions: interactions.Stream,
+  ollamachat: ollamachat.Stream,
+  connectwire: connectwire.Stream,
+  kirowire: kirowire.Stream,
+  duowire: duowire.Stream,
+  duoLive?: duowire.Live,
+  cursor: cursorTurn.Turn | null,
+  dump: wireDumpReader.WireReader | null,
+  rejection?: wireDumpReader.Rejected,
+  again: Again | null,
+  replay: { at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int } | null,
+  retryHistory?: ((payload: string, fault: dialog.Fault) => Replay | null),
+  via: int,
+  tally: streamCutForensics.Tally,
+  follow: Follow | null,
+  relay: relayStream.Reading | null,
+  liveness: Liveness | null,
+  sentAt: clock.Mark,
+  checkAt: clock.Mark,
+  retryAt: clock.Mark | null,
+  askedAt: clock.Mark | null,
+  firstByteAt: clock.Mark | null,
+  budgeted: bool
+}
+
+type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[], left?: string }
+
+type Again = { headers: Map<string, string>, payload: string, limitMs: int, rest: string[] }
+
+type Liveness = { probeUrl: string, headers: Map<string, string>, promiseMs: int, extendMs: int, recheckMs: int, retryGapMs: int, probeMs: int, capMs: int, idleMs: int, deadCode: string, capCode: string, dead: ((unansweredMs: int, phase: string) => string), cap: ((elapsedMs: int, phase: string) => string) }
+
+type Windows = { firstByteMs: int, quietMs: int, idleMs: int, liveness?: Liveness, selfHosted?: SelfHosted, budgetMs?: int }
+
+const LIVENESS_CAP_SLACK_MS = 60000
+
+type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, headers: Map<string, string>, system: string }
+
+function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs }, sender, road, bases, null)
+}
+
+type Shaped = { body: string, headers: Map<string, string>, refused: string }
+
+type Shaping = ((method: string, url: string, body: string) => Shaped uses clock, random)
+
+function openWith(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, wait, sender, road, bases, shaping)
+}
+
+function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses files, clock, network, random, secrets {
+  return localWith(r, target, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs })
+}
+
+function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream uses clock, random {
+  const now = clock.mark()
+  const ids = wirecore.callIds(r.history, uuid.randomUUID().slice(0, 8))
+  return {
+    done: false,
+    target: target,
+    http: { tls: null, loop: null, deadline: null },
+    silence: null,
+    socket: null,
+    head: false,
+    headers: new Map(),
+    whole: [],
+    collectWhole: false,
+    fault: null,
+    quietMs: wait.quietMs,
+    idleMs: wait.idleMs,
+    heard: false,
+    events: 0,
+    lines: jsonlines.start(),
+    frames: awsevents.start(),
+    anthropic: anthropic.start(ids),
+    responses: responses.start(ids),
+    completions: completions.start(ids),
+    generatecontent: generatecontent.start(),
+    interactions: interactions.startFor(r.maxOutput, wirecore.number(wirecore.parse(r.extra ?? ""), "promptTokens")),
+    ollamachat: ollamachat.start(ids),
+    connectwire: connectwire.start(),
+    kirowire: kirowire.start(),
+    duowire: duowire.start(),
+    cursor: null,
+    dump: null,
+    again: null,
+    replay: null,
+    via: 0,
+    tally: streamCutForensics.opened(now, 0),
+    follow: null,
+    relay: null,
+    liveness: wait.liveness ?? null,
+    sentAt: now,
+    checkAt: now + (wait.liveness?.promiseMs ?? 0),
+    retryAt: null,
+    askedAt: null,
+    firstByteAt: null,
+    budgeted: false
+  }
+}
+
+function relayed(r: dialog.Request, target: route.Target, link: relayArm.RelayLink, build: string | null, wait: Windows): Stream uses clock, network, random {
+  let s = blank(r, target, wait)
+  s.relay = relayStream.open(link, { build, target, request: r })
+  return s
+}
+
+function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stream uses files, clock, network, random, secrets {
+  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16), connectwire.VERSION) : connectwire.empty()
+  return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map(), null)
+}
+
+function requestBody(request: dialog.Request, target: route.Target, road: anthropicClient.Road, headers: Map<string, string>, mut wired: Map<string, string>, mut s: Stream): string uses network, random fails dialog.Fault {
+  switch (target.wire) {
+    case "anthropic":
+      wired.set("anthropic-version", VERSION)
+      wired.set("anthropic-dangerous-direct-browser-access", "true")
+      return anthropic.body(request, road)
+    case "responses":
+      openaiClient.headers(road, wired)
+      return responses.encode(request, target.variant, target.family)
+    case "completions":
+      const chat = completions.encode(request, target.variant, target.family, request.extra)
+      return (target.family == "openrouter" || (target.family == "orcarouter" && request.model.startsWith("anthropic/"))) ? openrouterCache.openrouterChatCache(chat, request.model, request.chatSystem?.system ?? "") : chat
+    case "generatecontent":
+      s.generatecontent = { ...s.generatecontent, requestId: uuid.randomUUID() }
+      return generatecontent.body(request, target.thinkingBudgets?.get(request.effort))
+    case "interactions":
+      return interactions.body(request)
+    case "ollamachat":
+      return ollamachat.body(request, target)
+    case "connectwire":
+      wired.set("content-type", "application/connect+proto")
+      wired.set("connect-protocol-version", "1")
+      wired.set("accept-encoding", "identity")
+      wired.set("connect-accept-encoding", "gzip")
+      wired.set("accept", "*/*")
+      return connectwire.body(request)
+    case "kirowire":
+      wired.set("content-type", "application/x-amz-json-1.0")
+      wired.set("x-amz-target", "AmazonCodeWhispererStreamingService.GenerateAssistantResponse")
+      return kirowire.body(request)
+    case "duowire":
+      return duowire.body(request, target.model)
+    case "cursor":
+      const encoded = completions.encode(request, target.variant, target.family, request.extra)
+      const chat = wirecore.parse(encoded)
+      if (chat == null) {
+        fail wirecore.fault("bad_request", "Cursor: invalid chat request")
+      }
+      const turned = cursorTurn.opened(request, chat, headers)
+      const declined = turned.fault
+      if (declined != null) {
+        fail declined
+      }
+      s.cursor = turned.turn
+      for (const [name, value] of turned.headers) {
+        wired.set(name, value)
+      }
+      return turned.payload
+  }
+  fail wirecore.fault("bad_request", `unknown model wire: ${target.wire}`)
+}
+
+function timedHttp(target: route.Target): bool {
+  return target.wire == "completions" || target.wire == "ollamachat" || target.wire == "responses"
+}
+
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
+  const live = wait.liveness
+  const plan = wait.selfHosted
+  const budget = live == null && plan == null ? wait.budgetMs ?? 0 : 0
+  const budgeted = budget > 0 && budget < wait.firstByteMs
+  const limitMs = live != null ? live.capMs + LIVENESS_CAP_SLACK_MS : plan != null ? TOTAL_TIMEOUT_MS : budgeted ? budget : wait.firstByteMs
+  let s = blank(r, target, wait)
+  s.budgeted = budgeted
+  if (budget > 0) {
+    s.idleMs = min(s.idleMs, budget)
+    s.quietMs = min(s.quietMs, budget)
+  }
+  if (plan != null) {
+    let bound = plan
+    const auth = headers.get("authorization")
+    if (auth != null) {
+      bound.headers.set("authorization", auth)
+    }
+    s.silence = silenceWatch(bound, wait.firstByteMs, s.sentAt)
+  }
+  if (live == null && timedHttp(target)) {
+    s.http.deadline = clock.mark() + TOTAL_TIMEOUT_MS
+  }
+  let request = r
+  request.model = target.model
+  request.history = target.wire == "anthropic" ? r.history : apiPlan.projectForFamily(kept(r.history, target))
+  let pictured = true
+  for (const turn of request.history) {
+    for (const part of turn.parts) {
+      if (part.kind == "image") {
+        pictured = pictured && turn.role == "user" && part.data != "" && accepts(target.wire, part.media) && wirebase64.valid(part.data)
+      } else if (part.kind == "result") {
+        for (const image of part.images ?? []) {
+          pictured = pictured && image.data != "" && accepts(target.wire, image.media) && wirebase64.valid(image.data)
+        }
+        for (const block of part.blocks ?? []) {
+          if (block.kind == "image") {
+            pictured = pictured && block.data != "" && accepts(target.wire, block.media) && wirebase64.valid(block.data)
+          }
+        }
+      }
+    }
+  }
+  let wired: Map<string, string> = new Map()
+  wired.set("content-type", "application/json")
+  if (media(target.wire) == SSE) {
+    wired.set("accept", target.wire == "anthropic" ? "application/json" : SSE)
+  } else if (target.wire == "ollamachat") {
+    wired.set("accept", media(target.wire))
+  }
+  if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "connectwire" || target.wire == "generatecontent" || target.wire == "interactions") {
+    wired.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  }
+  if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "generatecontent" || target.wire == "interactions" || target.wire == "connectwire") {
+    wired.set("accept-language", "*")
+    wired.set("sec-fetch-mode", "cors")
+  }
+  const extraHeaders = request.extraHeaders
+  if (extraHeaders != null) {
+    for (const name of extraHeaders.keys()) {
+      wired.set(name, extraHeaders.get(name) ?? "")
+    }
+  }
+  if (target.family == "openrouter") {
+    wired.set("HTTP-Referer", "https://mercury-cli.ai")
+    wired.set("X-Title", "Mercury CLI")
+  } else if (target.family == "orcarouter") {
+    wired.set("X-OrcaRouter-Include-Cost", "true")
+  }
+  if (!pictured) {
+    s.fault = wirecore.fault("bad_request", "an image in the request cannot be sent to this model")
+    return s
+  }
+  let body = requestBody(request, target, road, headers, wired, s) catch (problem: dialog.Fault) {
+    s.fault = problem
+    return s
+  }
+  const local = target.host == "127.0.0.1" && target.endpoint == null
+  const own = target.plain
+  const at = own != null ? { plain: own, host: target.host, port: target.port, path: target.path } : route.endpoint(openaiClient.host(road, target.host), target.wire == "anthropic" ? anthropicClient.path(target.path) : openaiClient.path(road, target.path), bases)
+  let slotHeaders: Map<string, string> = new Map()
+  if (shaping != null) {
+    const turned = shaping("POST", `https://${at.host}${at.path}`, body)
+    if (turned.refused != "") {
+      s.fault = { kind: "bad_request", message: turned.refused, retryMs: -1 }
+      return s
+    }
+    body = turned.body
+    slotHeaders = turned.headers
+  }
+  const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
+  s.tally = streamCutForensics.opened(clock.mark(), payload.length)
+  s.dump = wireDumpReader.openReader(target, r, local ? target.path : at.path, body)
+  if (target.wire == "responses" && r.relayCall == null) {
+    s.rejection = wireDumpReader.rejection(body, at, headers)
+  }
+  if (target.wire == "duowire") {
+    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local, true)
+    if (!socket.done) {
+      websocket.send(socket, body)
+    }
+    s.socket = socket
+  } else if (local) {
+    s.http.loop = loophttp.reach(target.host, target.port, "POST", target.path, wired, payload, limitMs)
+  } else {
+    let joined = headers
+    for (const name of wired.keys()) {
+      const value = wired.get(name)
+      if (value == null) {
+        continue
+      }
+      joined.set(name, value)
+    }
+    for (const [name, value] of slotHeaders) {
+      joined.set(name, value)
+    }
+    if (target.family == "anthropic" && target.wire == "anthropic" && shaping == null && request.relayCall == null && (request.seat ?? "") == "") {
+      const marker = request.prefix?.marker
+      const thinking = request.thinking ?? ""
+      if (marker != null && (request.outputFormat ?? "") == "" && (request.toolChoiceWire ?? "") == "" && (thinking == "" || wirecore.text(wirecore.parse(thinking), "type") != "enabled")) {
+        s.cachePost = cachePost(at, joined, payload, anthropic.tail(request, false).length, anthropic.tail(request, true))
+      }
+    }
+    post(s.http, at, joined, payload, limitMs)
+    if (target.wire == "responses" && target.family == "openrouter" && payload.includes('"encrypted_content"')) {
+      s.replay = { at, headers: joined, payload, limitMs }
+    }
+    const opening = s.cursor
+    if (opening != null) {
+      let turn = opening
+      cursorTurn.pump(turn, clock.mark())
+      s.cursor = turn
+    }
+    if (target.guarded == true || (target.family == "local" && timedHttp(target))) {
+      s.follow = { url: `${at.plain ? "http" : "https"}://${at.host}${(at.plain && at.port == 80) || (!at.plain && at.port == 443) ? "" : `:${at.port}`}${at.path}`, method: "POST", headers: joined, payload, limitMs: wait.firstByteMs, hops: 0, secrets: compatRefusalText.sentSecrets(joined) }
+    }
+    const failover = target.failover ?? []
+    if (failover.length > 0) {
+      s.again = { headers: joined, payload, limitMs, rest: failover }
+    }
+  }
+  return s
+}
+
+function cachePost(at: route.Origin, headers: Map<string, string>, body: string, endLength: int, suffix: string): CachePost uses clock {
+  return { startedAt: clock.now(), open: ms => {
+    let http: Http = { tls: null, loop: null, deadline: null }
+    post(http, at, headers, body.slice(0, body.length - endLength) + suffix, ms)
+    return http
+  } }
+}
+
+function acceptsGzip(at: route.Origin): bool {
+  if (at.plain || at.port != 443) return false
+  const query = at.path.indexOf("?")
+  const path = query < 0 ? at.path : at.path.slice(0, query)
+  return (at.host == "api.anthropic.com" && path == "/v1/messages") || (at.host == openaiClient.OPENAI_CHATGPT_HOST && path == openaiClient.OPENAI_CHATGPT_PATH)
+}
+
+function post(mut http: Http, at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
+  if (payload.length >= 1024 && acceptsGzip(at) && !headers.keys().some(key => key.toLowerCase() == "content-encoding")) {
+    let encoded = headers
+    encoded.set("Content-Encoding", "gzip")
+    sendAs(http, at, "POST", encoded, zlib.gzip(payload), limitMs)
+  } else {
+    sendAs(http, at, "POST", headers, payload, limitMs)
+  }
+}
+
+function sendAs(mut s: Http, at: route.Origin, method: string, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
+  const asked = network.uncoded(headers)
+  if (at.plain) {
+    s.loop = loophttp.reach(at.host, at.port, method, at.path, asked, payload, limitMs)
+  } else {
+    s.tls = secureio.requestAt(at.host, at.port, method, at.path, asked, payload, limitMs)
+  }
+}
+
+function redirected(mut s: Stream, p: Pull): bool uses clock, network, random {
+  const follow = s.follow
+  const location = p.headers.get("location")
+  if (follow == null || location == null || !compatRedirect.redirects(p.code)) {
+    return false
+  }
+  const step = compatRedirect.redirectStep(follow.url, p.code, location, follow.method, follow.headers, follow.hops)
+  const at = step.refused == "" ? route.address(step.url) : null
+  shut(s)
+  s.http.tls = null
+  s.http.loop = null
+  if (at == null) {
+    s.fault = wirefault.transport(step.refused != "" ? step.refused : `fetch failed: ${step.url} cannot be reached`)
+    return true
+  }
+  const payload = step.method == "GET" ? "" : follow.payload
+  const query = step.url.indexOf("?")
+  s.follow = { ...follow, url: step.url, method: step.method, headers: step.headers, payload, hops: follow.hops + 1, left: compatRefusals.loopbackHost(at.host) ? null : query < 0 ? step.url : step.url.slice(0, query) }
+  s.head = false
+  if (s.liveness != null && !compatRefusals.loopbackHost(at.host)) {
+    s.liveness = null
+    s.http.deadline = clock.mark() + TOTAL_TIMEOUT_MS
+  }
+  const live = s.liveness
+  const limitMs = live == null ? (s.silence == null ? follow.limitMs : TOTAL_TIMEOUT_MS) : live.capMs + LIVENESS_CAP_SLACK_MS
+  if (step.method == "POST") {
+    s.pendingPost = { at, headers: step.headers, payload, limitMs, raw: true }
+  } else {
+    sendAs(s.http, at, step.method, step.headers, payload, limitMs)
+  }
+  return true
+}
+
+function failsOver(mut s: Stream, code: int) : bool uses clock, network, random {
+  const again = s.again
+  if (again == null || again.rest.length == 0 || !(code == 0 || code == 408 || code == 429 || code >= 500)) {
+    return false
+  }
+  const at = route.address(again.rest[0])
+  if (at == null) {
+    return false
+  }
+  shut(s)
+  s.http.tls = null
+  s.http.loop = null
+  s.again = { ...again, rest: again.rest.slice(1) }
+  s.via += 1
+  s.head = false
+  s.pendingPost = { at, headers: again.headers, payload: again.payload, limitMs: again.limitMs, raw: false }
+  return true
+}
+
+function kept(history: dialog.Turn[], target: route.Target): dialog.Turn[] {
+  let turns: dialog.Turn[] = []
+  for (const turn of history) {
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "call" && part.providerBinding != null && part.providerBinding != binding(target)) {
+        parts.push({ ...part, providerText: null, providerBinding: null })
+      } else if (part.kind != "thinking" || part.binding == binding(target)) {
+        parts.push(part)
+      }
+    }
+    turns.push({ ...turn, parts: parts })
+  }
+  return turns
+}
+
+function binding(t: route.Target): string {
+  const account = t.account
+  return account == null ? `${t.wire}/${t.family}/${t.model}` : `${t.wire}/${t.family}/${t.model}@${t.host}:${t.port}${t.path}#${account}`
+}
+
+function media(wire: string): httpwire.BodyMode {
+  switch (wire) {
+    case "ollamachat":
+      return "application/x-ndjson"
+    case "connectwire":
+      return "application/connect+proto"
+    case "kirowire":
+      return "application/vnd.amazon.eventstream"
+    case "cursor":
+      return "application/connect+proto"
+  }
+  return "text/event-stream"
+}
+
+function accepts(wire: string, format: string): bool {
+  switch (wire) {
+    case "anthropic":
+    case "responses":
+    case "completions":
+    case "generatecontent":
+    case "interactions":
+    case "connectwire":
+    case "kirowire":
+    case "cursor":
+    case "ollamachat":
+      return format == "image/png" || format == "image/jpeg" || format == "image/gif" || format == "image/webp"
+  }
+  return false
+}
+
+function dispatchPending(mut s: Stream) uses clock, network {
+  const pending = s.pendingPost
+  if (pending == null) return
+  s.pendingPost = null
+  if (pending.raw) {
+    sendAs(s.http, pending.at, "POST", pending.headers, pending.payload, pending.limitMs)
+  } else {
+    post(s.http, pending.at, pending.headers, pending.payload, pending.limitMs)
+  }
+}
+
+function next(mut s: Stream): dialog.Event[] uses clock, network, random, secrets {
+  dispatchPending(s)
+  return within(s, 0)
+}
+
+function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, random, secrets {
+  if (s.done) {
+    return []
+  }
+  const refused = s.fault
+  if (refused != null) {
+    s.done = true
+    return [failure(refused)]
+  }
+  const socket = s.socket
+  if (socket != null) {
+    return listen(s, socket)
+  }
+  const relay = s.relay
+  if (relay != null) {
+    let reading = relay
+    const step = relayStream.next(reading, RELAY_GLANCE_MS)
+    s.relay = reading
+    s.head = s.head || reading.head
+    s.heard = s.heard || step.events.length > 0
+    s.events += step.events.length
+    streamCutForensics.heard(s.tally, step.events)
+    if (step.done) {
+      s.done = true
+      const fault = step.fault
+      if (fault != null) {
+        s.fault = fault
+        return [...step.events, failure(fault)]
+      }
+    }
+    return step.events
+  }
+  const live = s.liveness
+  const watch = s.silence
+  const p = pull(s, watch != null ? silenceGlance(watch, cap) : live == null ? cap : livenessGlance(s, live, cap))
+  const landed = !s.head && p.status != ""
+  if (landed) {
+    s.head = true
+    s.headers = p.headers
+    if (httpwire.successful(p.code)) {
+      s.rejection = null
+    }
+    s.tally.headersAt = clock.mark()
+    let tapped = s.dump
+    if (tapped != null) {
+      wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? "")
+      s.dump = tapped
+    }
+    if (redirected(s, p)) {
+      return []
+    }
+    const fault = wirefault.http(p.code, p.retry, clock.now())
+    if (fault != null && failsOver(s, p.code)) {
+      return []
+    }
+    if (fault != null) {
+      const refused = refusal(s, p, fault)
+      const replay = s.replay
+      const retryHistory = s.retryHistory
+      if (replay != null && retryHistory != null) {
+        const next = retryHistory(replay.payload, refused)
+        if (next != null) {
+          shut(s)
+          s.replay = null
+          s.http.tls = null
+          s.http.loop = null
+          s.head = false
+          s.tally = streamCutForensics.opened(clock.mark(), next.payload.length)
+          s.pendingPost = { at: replay.at, headers: replay.headers, payload: next.payload, limitMs: replay.limitMs, raw: false }
+          return [{ kind: "retry", index: 1, id: "", name: "", text: "", usage: null, fault: { ...refused, message: next.words, said: next.words }, retry: { attempt: 1, total: 1, waitMs: 0 } }]
+        }
+      }
+      return stop(s, refused)
+    }
+    if (!s.collectWhole) {
+      quieten(s, s.quietMs > 0 ? s.quietMs : s.idleMs)
+    }
+  }
+  s.events += p.messages.length
+  if (p.body.length > 0) {
+    s.tally.bytes += p.body.length
+    s.tally.lastByteAt = clock.mark()
+  }
+  if (s.head && !s.heard && !s.collectWhole && (p.body.length > 0 || p.messages.length > 0)) {
+    s.heard = true
+    quieten(s, s.idleMs)
+  }
+  if (!s.head && p.done && p.error != "" && p.fault != "timeout" && failsOver(s, 0)) {
+    return []
+  }
+  let out = deliver(s, p)
+  streamCutForensics.heard(s.tally, out)
+  const activity = p.body.length > 0 || p.messages.length > 0
+  if (watch != null && !p.done && !s.done) {
+    let timed = watch
+    if (activity || landed) {
+      heardFromServer(timed, clock.mark(), !activity && s.quietMs > 0 ? s.quietMs : s.idleMs, !activity)
+    } else {
+      const cut = silenceStep(timed, s.target.model, s.head, s.heard, s.idleMs, s.events)
+      if (cut != null) {
+        s.silence = timed
+        return [...out, ...stop(s, cut)]
+      }
+    }
+    s.silence = timed
+  }
+  if (live != null && activity) {
+    const now = clock.mark()
+    s.firstByteAt = s.firstByteAt ?? now
+    s.checkAt = now + live.idleMs
+    s.retryAt = null
+  } else if (live != null && !p.done && !s.done) {
+    const cut = livenessStep(s, live)
+    if (cut != null) {
+      return [...out, ...stop(s, cut)]
+    }
+  }
+  if (p.done && !s.done) {
+    s.done = true
+    if (p.error != "") {
+      const cut = wirefault.transport("cut_off")
+      const deadline = s.http.deadline
+      const silent = p.fault == "timeout" && (deadline == null || clock.mark() < deadline)
+      const code = !silent ? "read-failed" : s.heard ? "idle-timeout" : "silent-after-headers"
+      const unreached = wirefault.transport(p.error)
+      let fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : s.budgeted && p.fault == "timeout" ? { kind: "timeout", message: REQUEST_TIMED_OUT, retryMs: -1 } : p.system == "" ? unreached : { ...unreached, code: p.system }
+      if (s.target.wire == "responses" && s.target.family == "openai") {
+        fault.forensics = streamCutForensics.streamCutForensicsWords(streamCutForensics.composeStreamCutForensics(s.tally, clock.mark(), s.events, s.responses.items.filter(item => item.done).length, s.headers, p.system != "" ? `${p.error} (${p.system})` : p.error))
+      }
+      s.fault = fault
+      out.push(failure(fault))
+    }
+  }
+  return out
+}
+
+function answering(s: Stream): bool {
+  return s.tally.last != "" || s.anthropic.blocks.length > 0 || s.responses.items.length > 0
+}
+
+function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault uses clock, network {
+  let parts: string[] = [String.fromCharCode(...first.body)]
+  let done = first.done
+  while (!done) {
+    const p = pull(s, 0)
+    parts.push(String.fromCharCode(...p.body))
+    done = p.done
+  }
+  const follow = s.follow
+  const body = follow == null ? parts.join("") : compatRefusalText.withoutSentSecrets(parts.join(""), follow.secrets)
+  const request = s.rejection
+  if (request != null) {
+    s.rejection = { ...request, response: body }
+  }
+  let tapped = s.dump
+  if (tapped != null) {
+    wireDumpReader.takeWhole(tapped, body)
+    s.dump = tapped
+  }
+  const said = wirefault.said(body)
+  const answered: dialog.Fault = { kind: fault.kind, message: said == "" ? fault.message : `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status, wire: wirefault.sdkMessage(fault.status ?? 0, body), headers: first.headers, body: body }
+  const worded = s.target.family == "openrouter" ? wirefault.openrouterReset(answered, clock.now()) : answered
+  if (s.target.family == "openrouter") {
+    const wait = wirefault.openrouterWait(worded, body)
+    if (wait != null) return wait
+  }
+  if (s.target.wire == "responses") {
+    const mapped = wirefault.openai(worded, body)
+    return fault.status == 429 ? responses.usageLimit(body, first.headers, worded.retryMs, clock.now()) ?? mapped : mapped
+  }
+  if (s.target.wire == "cursor") {
+    return cursorFrames.httpFailure(worded, body)
+  }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "zhipu-coding-plan") {
+    return wirefault.compat(worded, body, "zai")
+  }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "singularityapi-dev") {
+    return wirefault.singularity(worded, body)
+  }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "cloudflare-ai-gateway") {
+    return wirefault.compat(worded, body, "ai-gateway")
+  }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "cloudflare-workers-ai") {
+    return wirefault.compat(worded, body, "workers-ai")
+  }
+  return s.target.wire == "completions" || s.target.family == "openai-compat" || s.target.family == "gemini" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
+}
+
+function dialWorkflow(live: duowire.Live, packet: string): websocket.Socket uses clock, network, random, secrets {
+  const at = live.at
+  let socket = websocket.dial(true, at.host, at.port, at.path, live.headers, "", live.timeout, null, true)
+  if (!socket.done && socket.status == 101) {
+    websocket.send(socket, packet)
+  }
+  return socket
+}
+
+function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random, secrets {
+  let socket = opened
+  if (!s.head) {
+    s.head = true
+    if (socket.status != 101) {
+      const retry = socket.headers.get("retry-after")
+      const answered = wirefault.http(socket.status, retry == null ? "" : retry, clock.now())
+      return stop(s, socket.status == 0 ? wirefault.transport(socket.error) : answered == null ? { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 } : answered)
+    }
+  }
+  let out: dialog.Event[] = []
+  for (const message of websocket.next(socket)) {
+    let d = s.duowire
+    out = [...out, ...duowire.feed(d, { event: "message", data: message, id: "" })]
+    s.duowire = d
+  }
+  streamCutForensics.heard(s.tally, out)
+  s.socket = socket
+  const live = s.duoLive
+  if (s.duowire.approval) {
+    if (live == null || live.approvals >= 3) {
+      return stop(s, { kind: "bad_request", code: "workflow-approval", message: "GitLab Duo Agent kept asking for an approval after Mercury gave it.", retryable: false, retryMs: -1 })
+    }
+    websocket.close(socket)
+    s.duoLive = { ...live, approvals: live.approvals + 1 }
+    s.duowire.approval = false
+    s.socket = dialWorkflow(live, duowire.approval(live.start))
+    s.head = false
+    return out
+  }
+  if (s.duowire.done) {
+    if (live != null && s.duowire.fault == null) {
+      const call = s.duowire.call
+      if (call != null && call.kind == "call") {
+        duowire.park(live, socket, call.id, s.duowire)
+        s.socket = null
+      }
+      s.duoLive = null
+    }
+    shut(s)
+    s.done = true
+  } else if (socket.done) {
+    s.done = true
+    if (socket.error != "") {
+      const fault = wirefault.transport("cut_off")
+      s.fault = fault
+      out.push(failure(fault))
+    }
+  }
+  return out
+}
+
+function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, random {
+  if (s.collectWhole) {
+    if (p.body.length > 0) {
+      s.whole.push(String.fromCharCode(...p.body))
+    }
+    if (!p.done || p.error != "") {
+      return []
+    }
+    const body = s.whole.join("")
+    s.whole = []
+    let whole = s.dump
+    if (whole != null) {
+      wireDumpReader.takeWhole(whole, body)
+      s.dump = whole
+    }
+    if (s.target.wire == "anthropic") {
+      let a = s.anthropic
+      const answered = anthropic.finite(a, body)
+      s.anthropic = a
+      return answered
+    }
+    let c = s.completions
+    const said = completions.finite(c, body, s.target.family)
+    s.completions = c
+    return said
+  }
+  const turning = s.cursor
+  if (turning != null) {
+    let turn = turning
+    const said = cursorTurn.read(turn, String.fromCharCode(...p.body), clock.mark())
+    s.cursor = turn
+    if (turn.finished && !s.done) {
+      shut(s)
+      s.done = true
+    }
+    return said
+  }
+  let found: events.Event[] | null = p.messages
+  switch (s.target.wire) {
+    case "connectwire":
+      let wire = s.connectwire
+      const said = connectwire.feed(wire, p.body)
+      s.connectwire = wire
+      return said
+    case "ollamachat":
+      if (s.ollamachat.shape.capture) {
+        let local = s.ollamachat
+        let capture = local.shape
+        ollamachat.countChunk(capture, p.body)
+        local.shape = capture
+        s.ollamachat = local
+      }
+      let lines = s.lines
+      const fed = jsonlines.feed(lines, p.body)
+      const rest = p.done && p.error == "" ? jsonlines.finish(lines) : []
+      s.lines = lines
+      found = fed == null || rest == null ? null : [...fed, ...rest]
+    case "kirowire":
+      let frames = s.frames
+      found = awsevents.feed(frames, p.body)
+      s.frames = frames
+  }
+  if (found == null) {
+    return stop(s, { kind: "protocol", message: "the provider sent a frame this wire cannot read", retryMs: -1 })
+  }
+  const tapped = s.dump
+  if (tapped != null) {
+    let reader = tapped
+    for (const e of found) {
+      wireDumpReader.takeEvent(reader, e.data)
+    }
+    s.dump = reader
+  }
+  let out: dialog.Event[] = []
+  for (const e of found) {
+    for (const x of feed(s, e)) {
+      out.push(x)
+    }
+  }
+  return out
+}
+
+function feed(mut s: Stream, e: events.Event): dialog.Event[] {
+  switch (s.target.wire) {
+    case "anthropic":
+      let a = s.anthropic
+      const fromA = anthropic.feed(a, e)
+      s.anthropic = a
+      return fromA
+    case "responses":
+      let o = s.responses
+      const fromO = responses.feedFor(o, e, s.target.family)
+      s.responses = o
+      return fromO
+    case "completions":
+      let c = s.completions
+      const fromC = completions.feedFor(c, e, s.target.family)
+      s.completions = c
+      return fromC
+    case "generatecontent":
+      let g = s.generatecontent
+      const fromG = generatecontent.feed(g, e)
+      s.generatecontent = g
+      return fromG
+    case "interactions":
+      let i = s.interactions
+      const fromI = interactions.feed(i, e)
+      s.interactions = i
+      return fromI
+    case "ollamachat":
+      let l = s.ollamachat
+      const fromL = ollamachat.feed(l, e)
+      s.ollamachat = l
+      return fromL
+    case "kirowire":
+      let k = s.kirowire
+      const fromK = kirowire.feed(k, e)
+      s.kirowire = k
+      return fromK
+  }
+  return []
+}
+
+function closeHttp(mut s: Http) uses network {
+  const tls = s.tls
+  if (tls != null) {
+    let c = tls
+    secureio.close(c)
+    s.tls = c
+  }
+  const loop = s.loop
+  if (loop == null) {
+    return
+  }
+  let c = loop
+  loophttp.close(c)
+  s.loop = c
+}
+
+function pull(mut s: Stream, cap: int): Pull uses clock, network {
+  const wire = s.target.wire
+  const mayReturnObject = wire == "completions" || wire == "anthropic"
+  const mode: httpwire.BodyMode = mayReturnObject ? "events-or-json" : media(wire)
+  const p = pullHttp(s.http, cap, mode)
+  if (httpwire.successful(p.code) && mayReturnObject && p.media == "application/json") {
+    s.collectWhole = true
+  }
+  return p
+}
+
+function pullHttp(mut s: Http, cap: int, expected?: httpwire.BodyMode): Pull uses clock, network {
+  const tls = s.tls
+  if (tls != null) {
+    let c = tls
+    c.deadline = s.deadline ?? c.deadline
+    if (c.http.expected == null && expected != null) {
+      c.http.expected = expected
+      c.stream = events.start("model")
+    }
+    const body = secureio.within(c, cap)
+    s.tls = c
+    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http, c.code)
+  }
+  const loop = s.loop
+  if (loop != null) {
+    let c = loop
+    c.deadline = s.deadline ?? c.deadline
+    if (c.http.expected == null && expected != null) {
+      c.http.expected = expected
+      c.stream = events.start("model")
+    }
+    const body = loophttp.within(c, cap)
+    s.loop = c
+    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http, c.code)
+  }
+  return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", headers: new Map(), system: "" }
+}
+
+function silenceWatch(plan: SelfHosted, firstMs: int, now: clock.Mark): Silence {
+  return { plan, probe: null, firstMs, since: now, fenceAt: null, due: now + firstMs, extended: false }
+}
+
+function silenceGlance(watch: Silence, cap: int): int uses clock {
+  const fenceAt = watch.fenceAt
+  const due = fenceAt != null && fenceAt < watch.due ? fenceAt : watch.due
+  const wait = watch.probe != null ? RELAY_GLANCE_MS : max(1, due - clock.mark())
+  return cap > 0 ? min(cap, wait) : wait
+}
+
+function stopProbe(mut watch: Silence) uses network {
+  const pending = watch.probe
+  if (pending == null) {
+    return
+  }
+  let http = pending.http
+  closeHttp(http)
+  watch.probe = null
+}
+
+function heardFromServer(mut watch: Silence, now: clock.Mark, idleMs: int, fence: bool) uses network {
+  stopProbe(watch)
+  watch.since = now
+  watch.extended = false
+  watch.due = now + idleMs
+  watch.fenceAt = fence && watch.plan.fenceMs > 0 ? now + watch.plan.fenceMs : null
+}
+
+function openProbe(plan: SelfHosted, slotsStatus: int | null, retried: bool): Probe | null uses clock, network {
+  const path = slotsStatus == null ? plan.path : "/health?include_slots=1"
+  const at = route.address(plan.root + path)
+  if (at == null) {
+    return null
+  }
+  let http: Http = { tls: null, loop: null, deadline: clock.mark() + plan.probeMs }
+  sendAs(http, at, "GET", plan.headers, "", plan.probeMs)
+  return { http, body: [], retried, slotsStatus }
+}
+
+function probeReading(mut watch: Silence): LivenessReading | null uses clock, network {
+  const plan = watch.plan
+  if (watch.probe == null) {
+    watch.probe = openProbe(plan, null, false)
+  }
+  const pending = watch.probe
+  if (pending == null) {
+    return { state: "unknown", answered: false, words: plan.server + " has no readable address" }
+  }
+  let active = pending
+  const p = pullHttp(active.http, 1)
+  const slots = plan.slot != null
+  const ok = httpwire.successful(p.code)
+  if (p.body.length > 0 && slots && ok) {
+    active.body.push(String.fromCharCode(...p.body))
+  }
+  if (!p.done && (p.code == 0 || (ok && slots))) {
+    watch.probe = active
+    return null
+  }
+  closeHttp(active.http)
+  watch.probe = null
+  const prior = active.slotsStatus
+  if (prior == null && (p.error != "" || p.code == 0)) {
+    if (!active.retried && plan.stale(p.system)) {
+      watch.probe = openProbe(plan, null, true)
+      return null
+    }
+    return plan.failed(p.system, p.error, p.fault == "timeout")
+  }
+  const body = ok && slots && p.error == "" ? wirecore.parse(active.body.join("")) : null
+  if (prior != null) {
+    const legacy = wirecore.at(body, "slots")
+    return plan.answer(prior, legacy != null && legacy.kind == "list" ? legacy : null)
+  }
+  if (slots && body == null) {
+    watch.probe = openProbe(plan, p.code, false)
+    if (watch.probe != null) {
+      return null
+    }
+  }
+  return plan.answer(p.code, body)
+}
+
+function silenceStep(mut watch: Silence, model: string, head: bool, heard: bool, idleMs: int, count: int): dialog.Fault | null uses clock, network {
+  const now = clock.mark()
+  const fenceAt = watch.fenceAt
+  const fence = fenceAt != null && now >= fenceAt
+  if (now < watch.due && !fence) {
+    return null
+  }
+  const reading = probeReading(watch)
+  if (reading == null) {
+    return null
+  }
+  const plan = watch.plan
+  const silentMs = now - watch.since
+  if (fence) {
+    watch.fenceAt = now + plan.fenceMs
+  }
+  if (reading.state == "working") {
+    if (now >= watch.due) {
+      watch.extended = true
+      watch.due = now + (head ? idleMs : watch.firstMs)
+    }
+    return null
+  }
+  if (now < watch.due && reading.state != "dead") {
+    return null
+  }
+  const note = reading.words == "" ? "" : " \u{2014} " + reading.words
+  if (!head) {
+    const words = plan.first(model, watch.firstMs, watch.extended ? silentMs : null) + note
+    return { kind: "timeout", code: "first-byte-timeout", retryable: true, message: words, said: words, retryMs: -1 }
+  }
+  const silent = !heard && ((reading.state == "dead" && fence) || watch.due - watch.since > idleMs && !watch.extended)
+  const detail = plan.quiet(model, silentMs, idleMs, silent, watch.extended)
+  const words = detail + note
+  return { kind: "cut_off", code: silent ? "silent-after-headers" : "idle-timeout", message: words, said: words, cut: { events: count, blocks: 0, silentMs, words }, retryable: true, retryMs: -1 }
+}
+
+function livenessGlance(s: Stream, live: Liveness, cap: int): int uses clock {
+  const now = clock.mark()
+  const wait = max(1, min((s.retryAt ?? s.checkAt) - now, live.capMs - (now - s.sentAt)))
+  return cap > 0 ? min(cap, wait) : wait
+}
+
+function livenessStep(mut s: Stream, live: Liveness): dialog.Fault | null uses clock, network {
+  const now = clock.mark()
+  const phase = s.firstByteAt != null ? "writing" : "ingesting"
+  if (now - s.sentAt >= live.capMs) {
+    const words = live.cap(now - s.sentAt, phase)
+    return { kind: "timeout", code: live.capCode, message: words, said: words, retryMs: -1, retryable: false }
+  }
+  const later = phase == "ingesting" ? live.extendMs : live.recheckMs
+  const retryAt = s.retryAt
+  if (retryAt != null) {
+    if (now < retryAt) {
+      return null
+    }
+    s.retryAt = null
+    if (!answers(live)) {
+      const end = clock.mark()
+      const words = live.dead(end - (s.askedAt ?? end), phase)
+      return { kind: "timeout", code: live.deadCode, message: words, said: words, retryMs: -1, retryable: false }
+    }
+    s.checkAt = clock.mark() + later
+    return null
+  }
+  if (now < s.checkAt) {
+    return null
+  }
+  s.askedAt = now
+  if (answers(live)) {
+    s.checkAt = clock.mark() + later
+  } else {
+    s.retryAt = clock.mark() + live.retryGapMs
+  }
+  return null
+}
+
+function answers(live: Liveness): bool uses clock, network {
+  const at = route.address(live.probeUrl)
+  if (at == null) {
+    return false
+  }
+  if (at.plain) {
+    let c = loophttp.reach(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs)
+    while (!c.done && c.http.code == 0) {
+      loophttp.next(c)
+    }
+    const code = c.http.code
+    loophttp.close(c)
+    return code > 0
+  }
+  let t = secureio.requestAt(at.host, at.port, "GET", at.path, live.headers, "", live.probeMs)
+  while (!t.done && t.http.code == 0) {
+    secureio.next(t)
+  }
+  const code = t.http.code
+  secureio.close(t)
+  return code > 0
+}
+
+function quieten(mut s: Stream, given: int) {
+  const live = s.liveness
+  const ms = s.silence != null ? TOTAL_TIMEOUT_MS : live == null ? given : live.capMs + LIVENESS_CAP_SLACK_MS
+  const tls = s.http.tls
+  if (tls != null) {
+    let c = tls
+    c.silence = ms
+    s.http.tls = c
+  }
+  const loop = s.http.loop
+  if (loop == null) {
+    return
+  }
+  let c = loop
+  c.idle = ms
+  s.http.loop = c
+}
+
+function view(body: int[], messages: events.Event[], status: string, done: bool, fault: string, error: string, http: httpwire.Response, system: string): Pull {
+  const retry = http.headers.get("retry-after")
+  return { body: body, messages: messages, status: status, media: http.media, done: done, fault: fault, error: error, code: http.code, retry: retry == null ? "" : retry, headers: http.headers, system }
+}
+
+function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses clock, network, random {
+  shut(s)
+  s.done = true
+  s.fault = fault
+  return [failure(fault)]
+}
+
+function failure(fault: dialog.Fault): dialog.Event {
+  return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
+}
+
+function offMachineWords(target: route.Target, left: string, fault: dialog.Fault): string {
+  const said = fault.said ?? fault.reason ?? fault.message
+  const status = fault.status
+  const why = status != null && said != `HTTP ${status}` ? `HTTP ${status}: ${said}` : said
+  const server = (target.plain ?? false) && target.port == 80 || !(target.plain ?? false) && target.port == 443 ? target.host : `${target.host}:${target.port}`
+  return `The local server at ${server} redirected this request off this machine to ${left}, where it failed: ${why.endsWith(".") ? why.slice(0, why.length - 1) : why}.`
+}
+
+function finish(mut s: Stream): dialog.Reply uses clock, network, random {
+  const relay = s.relay
+  if (relay != null) {
+    let reading = relay
+    relayStream.close(reading)
+    s.relay = reading
+    s.done = true
+    const relayed = reading.reply
+    if (relayed != null && s.fault == null) {
+      return relayed
+    }
+    return { parts: [], stop: "", usage: { fresh: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }, fault: s.fault ?? wirefault.transport("cut_off") }
+  }
+  if (!s.done) {
+    shut(s)
+    s.done = true
+    if (s.fault == null) {
+      s.fault = wirefault.transport("cut_off")
+    }
+  }
+  if (s.target.wire == "anthropic") {
+    let a = s.anthropic
+    const ended = s.fault
+    const blocks = a.blocks.length
+    if (anthropic.stands(a, ended == null ? "" : ended.code ?? ended.kind)) {
+      s.fault = null
+    } else if (ended != null) {
+      const cut = ended.cut
+      if (cut != null) {
+        s.fault = { ...ended, cut: { ...cut, blocks } }
+      }
+    }
+    s.anthropic = a
+  }
+  let reply = settle(s)
+  const fault = s.fault
+  const own = reply.fault
+  if (fault != null && (own == null || own.kind == "cut_off")) {
+    reply.fault = fault
+  }
+  const left = s.follow?.left
+  const failed = reply.fault
+  if (left != null && failed != null) {
+    reply.fault = { ...failed, offMachine: offMachineWords(s.target, left, failed) }
+  }
+  let parts: dialog.Part[] = []
+  for (const part of reply.parts) {
+    switch (part.kind) {
+      case "text":
+        parts.push(part)
+      case "thinking":
+        if (reply.fault == null) {
+          parts.push({ kind: "thinking", id: part.id, binding: binding(s.target), text: part.text })
+        }
+      case "call":
+        if (reply.fault == null) {
+          parts.push(s.target.wire == "completions" && completions.has(s.target.variant, "provider-calls") ? { ...part, providerText: part.text, providerBinding: binding(s.target) } : part)
+        }
+      default:
+        if (reply.fault == null) {
+          parts.push(part)
+        }
+    }
+  }
+  reply.parts = parts
+  reply.headers = s.headers
+  reply.via = s.via
+  const firstByteAt = s.firstByteAt
+  if (s.liveness != null && firstByteAt != null) {
+    reply.ingestMs = firstByteAt - s.sentAt
+  }
+  return reply
+}
+
+function settle(s: Stream): dialog.Reply uses network, random {
+  const turning = s.cursor
+  if (turning != null) {
+    let turn = turning
+    return cursorTurn.finish(turn, s.fault)
+  }
+  switch (s.target.wire) {
+    case "anthropic":
+      return anthropic.finish(s.anthropic)
+    case "responses":
+      return responses.finish(s.responses)
+    case "completions":
+      return completions.finish(s.completions)
+    case "generatecontent":
+      return generatecontent.finish(s.generatecontent)
+    case "interactions":
+      return interactions.finish(s.interactions)
+    case "ollamachat":
+      return ollamachat.finish(s.ollamachat)
+    case "connectwire":
+      return connectwire.finish(s.connectwire)
+    case "kirowire":
+      return kirowire.finish(s.kirowire, s.fault == null && awsevents.finish(s.frames))
+    case "duowire":
+      const socket = s.socket
+      return duowire.finish(s.duowire, socket == null ? 1006 : socket.code)
+  }
+  return { parts: [], stop: "", usage: wirecore.unknown(), fault: s.fault }
+}
+
+function close(mut s: Stream) uses clock, network, random {
+  shut(s)
+}
+
+function shut(mut s: Stream) uses clock, network, random {
+  const live = s.duoLive
+  if (live != null) {
+    s.duoLive = null
+    live.discard()
+  }
+  const relay = s.relay
+  if (relay != null) {
+    let reading = relay
+    relayStream.close(reading)
+    s.relay = reading
+  }
+  closeHttp(s.http)
+  const watch = s.silence
+  if (watch != null) {
+    let ended = watch
+    stopProbe(ended)
+    s.silence = null
+  }
+  const socket = s.socket
+  if (socket == null) {
+    return
+  }
+  let w = socket
+  websocket.close(w)
+  s.socket = w
+}

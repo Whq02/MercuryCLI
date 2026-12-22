@@ -1,0 +1,372 @@
+const FILE = 512
+const PAGE = 4096
+const NT = 16
+const BASE = 0x140000000
+const FRAGMENT = 0x80000
+
+type Plan = { bytes: int[], iat: int, slots: int, lazy: int, table: int, runs: int, start: int, error: string }
+
+function place(p: Plan, target: schema.Target): schema.Target {
+  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat, slots: p.lazy, debug: target.debug, limit: target.limit, own: target.own, proved: target.proved, alone: target.alone }
+}
+
+function rva(at: int): int {
+  return at < FILE ? at : at - FILE + PAGE
+}
+
+function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool): schema.Image {
+  if (p.error != "") {
+    return { words: [], size: 0, error: p.error }
+  }
+  const unwind = tables(a, target)
+  const sections = target.debug ? dwarf.sections(a, BASE + PAGE - FILE, target.chip, false) : []
+  const nt = direct ? 64 : NT
+  const size = a.size - FILE
+  const raw = direct || target.debug ? bytebuf.align(size, FILE) : size
+  while (a.words.length * 4 < FILE + raw) { a.words.push(0) }
+  a.size = FILE + raw
+  let out = p.bytes
+  let names = [0, 0, 0, 0]
+  let image = PAGE + bytebuf.align(size, PAGE)
+  for (let k = 0; k < sections.length; k += 1) {
+    const head = nt + 280 + 40 * k
+    const length = sections[k].bytes.length
+    text(out, head, `/${names.length}`)
+    put(out, head + 8, 4, length)
+    put(out, head + 12, 4, image)
+    put(out, head + 16, 4, bytebuf.align(length, FILE))
+    put(out, head + 20, 4, a.size)
+    put(out, head + 36, 4, 0x42000040)
+    bytebuf.text(names, `.${sections[k].name}`)
+    names.push(0)
+    for (const value of sections[k].bytes) { bytebuf.byte(a, value) }
+    while (a.size % FILE != 0) { bytebuf.byte(a, 0) }
+    image += bytebuf.align(length, PAGE)
+  }
+  const callbacks = a.names.has(callbackAbi.ROOT)
+  if (callbacks) {
+    const head = nt + 280 + 40 * sections.length
+    text(out, head, ".bss")
+    put(out, head + 8, 4, callbackAbi.BIND + 8)
+    put(out, head + 12, 4, image)
+    put(out, head + 36, 4, 0xc0000080)
+    callbackAbi.bind(a, target, image - PAGE + FILE)
+    image += PAGE
+  }
+  const symbols = target.debug ? a.size : 0
+  if (target.debug) {
+    bytebuf.put32(names, 0, names.length)
+    for (const value of names) { bytebuf.byte(a, value) }
+  }
+  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length + (callbacks ? 1 : 0), 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, layout.STACK_BYTES, 104, 8, layout.STACK_BYTES, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 160, 4, unwind[0], 164, 4, unwind[1], 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
+  text(out, 0, "MZ")
+  put(out, 60, 4, nt)
+  text(out, nt, "PE")
+  text(out, nt + 240, ".text")
+  for (let k = 0; k < fields.length; k += 3) {
+    put(out, nt + fields[k], fields[k + 1], fields[k + 2])
+  }
+  const error = bytebuf.front(a, out, targets.front(target))
+  return { words: a.words, size: a.size, error: error }
+}
+
+function tables(mut a: schema.Code, target: schema.Target): int[] {
+  const slot = a.names.get("rt_os.unwound")
+  if (slot == null || a.labels[slot] < 0) {
+    return [0, 0]
+  }
+  const handler = rva(a.labels[slot])
+  while (a.size % 4 != 0) { bytebuf.byte(a, 0) }
+  const end = rva(a.size)
+  if (target.chip != "arm64") {
+    for (const value of [PAGE, end, end + 12, 9, handler]) { quad(a, value) }
+    return [end, 12]
+  }
+  let starts = [PAGE]
+  let next = PAGE + FRAGMENT
+  while (next < end) {
+    if (called(a, next) || called(a, next - 4)) {
+      next += 4
+    } else {
+      starts.push(next)
+      next += FRAGMENT
+    }
+  }
+  starts.push(end)
+  const count = starts.length - 1
+  for (let k = 0; k < count; k += 1) {
+    for (const value of [(starts[k + 1] - starts[k]) / 4 | 0x8100000, 0xe3e3e401, handler]) { quad(a, value) }
+  }
+  for (let k = 0; k < count; k += 1) {
+    quad(a, starts[k])
+    quad(a, end + 12 * k)
+  }
+  return [end + 12 * count, 8 * count]
+}
+
+function called(a: schema.Code, at: int): bool {
+  return (a.words[(at - PAGE + FILE) >> 2] & 0xfffffc1f) == 0xd63f0000
+}
+
+function quad(mut a: schema.Code, value: int) {
+  for (let k = 0; k < 4; k += 1) {
+    bytebuf.byte(a, value >> (8 * k))
+  }
+}
+
+function plan(program: schema.Program, direct: bool, writing: bool, debug: bool): Plan {
+  let names = winapi.names()
+  let marks: bool[] = []
+  let error = ""
+  if (direct) {
+    names = [names[1], names[2], names[4]]
+    marks = [true, writing, writing]
+  } else {
+    error = used(program, names, marks)
+  }
+  let lazy = false
+  for (let k = 0; k < marks.length; k += 1) {
+    lazy = lazy || marks[k] && !direct && !winapi.eager(k)
+  }
+  if (lazy) {
+    for (const k of [1, winapi.LOAD, winapi.FIND, winapi.PROTECT]) { marks[k] = true }
+  }
+  let slots = 0
+  let runs: int[] = []
+  for (let k = 0; k < marks.length; k += 1) {
+    if (marks[k]) {
+      slots = k + 2
+    }
+    if (marks[k] && (direct || winapi.eager(k)) && (k == 0 || !marks[k - 1])) {
+      runs.push(k)
+    }
+  }
+  let ends = [direct || debug ? FILE : NT + 280 + 40, FILE]
+  let out: int[] = []
+  const iat = spot(ends, (lazy ? 16 : 8) * slots)
+  const lookup = direct ? spot(ends, 8 * slots) : iat
+  const table = spot(ends, 20 * runs.length + 20)
+  for (let k = 0; k < marks.length; k += 1) {
+    if (marks[k]) {
+      const at = spot(ends, bytebuf.align(names[k].length + 3, 2))
+      put(out, iat + 8 * k, 8, rva(at))
+      if (direct) { put(out, lookup + 8 * k, 8, rva(at)) }
+      if (lazy && !winapi.eager(k)) { put(out, iat + 8 * (slots + k), 4, rva(at) - rva(iat)) }
+      text(out, at + 2, names[k])
+    }
+  }
+  let libraries: Map<string, int> = new Map()
+  for (let k = 0; lazy && k < marks.length; k += 1) {
+    if (marks[k] && !winapi.eager(k)) {
+      const library = winapi.library(k)
+      const known = libraries.get(library)
+      const at = known == null ? spot(ends, library.length + 1) : known
+      libraries.set(library, at)
+      text(out, at, library)
+      put(out, iat + 8 * (slots + k) + 4, 4, rva(at) - rva(iat))
+    }
+  }
+  for (let r = 0; r < runs.length; r += 1) {
+    const library = winapi.library(runs[r])
+    const known = libraries.get(library)
+    const at = known == null ? spot(ends, library.length + 1) : known
+    libraries.set(library, at)
+    text(out, at, library)
+    if (direct) { put(out, table + 20 * r, 4, rva(lookup)) }
+    put(out, table + 20 * r + 12, 4, rva(at))
+    put(out, table + 20 * r + 16, 4, rva(iat) + 8 * runs[r])
+  }
+  bytebuf.pad(out, ends[1] > FILE ? ends[1] : ends[0])
+  return { bytes: out, iat: rva(iat), slots: slots, lazy: lazy ? slots : 0, table: rva(table), runs: runs.length, start: rva(bytebuf.align(ends[1], 8)), error: error }
+}
+
+function spot(mut ends: int[], size: int): int {
+  const k = ends[0] + size <= FILE ? 0 : 1
+  ends[k] += size
+  return ends[k] - size
+}
+
+function put(mut out: int[], at: int, width: int, value: int) {
+  bytebuf.pad(out, at + width)
+  for (let k = 0; k < width; k += 1) {
+    out[at + k] = (value >> (8 * k)) & 255
+  }
+}
+
+function text(mut out: int[], at: int, value: string) {
+  for (let k = 0; k < value.length; k += 1) {
+    put(out, at + k, 1, value.charCodeAt(k))
+  }
+}
+
+function used(program: schema.Program, names: string[], mut marks: bool[]): string {
+  let every = false
+  for (let k = 0; k < names.length; k += 1) {
+    marks.push(false)
+  }
+  for (const piece of program.functions) {
+    let depth: int[] = []
+    for (let at = 0; at < piece.ops.length; at += 1) {
+      const word = piece.ops[at]
+      if ((word & 127) == opcode.INTR && ilist.text(piece, word) == "syscall") {
+        if (depth.length == 0) {
+          depth = jobs.depths(piece)
+        }
+        let seen: Map<int, bool> = new Map()
+        let found: int[] = []
+        if (!trace(piece, depth, at, depth[at] - (word >> 32), seen, found)) {
+          found = [-1]
+        }
+        for (const index of found) {
+          if (index >= names.length || index >= 0 && names[index] == "") {
+            return `pe: winapi has no import at slot ${index}`
+          }
+          if (index < 0) {
+            every = true
+          } else {
+            marks[index] = true
+          }
+        }
+      }
+    }
+  }
+  for (let k = 0; k < names.length; k += 1) {
+    marks[k] = marks[k] || every && names[k] != ""
+    if (k > 0 && marks[k] && marks[k - 1] && winapi.library(k) != winapi.library(k - 1)) {
+      return `pe: winapi slot ${k} is in ${winapi.library(k)}, not ${winapi.library(k - 1)}; put "" before it`
+    }
+  }
+  return ""
+}
+
+function trace(p: schema.Piece, depth: int[], from: int, base: int, mut seen: Map<int, bool>, mut found: int[]): bool {
+  const ops = p.ops
+  for (let k = from - 1; k >= 0; k -= 1) {
+    const code = ops[k] & 127
+    if (depth[k] - taken(ops[k]) <= base) {
+      if (code != opcode.CONST || depth[k] != base) {
+        return false
+      }
+      found.push(ilist.value(p, ops[k]))
+      return true
+    }
+    if (code == opcode.LABEL) {
+      if (seen.has(k)) {
+        return true
+      }
+      seen.set(k, true)
+      for (let j = 0; j < ops.length; j += 1) {
+        const aim = ops[j] & 127
+        if (ops[j] >> 32 == ops[k] >> 32 && (aim == opcode.CHECK || (aim == opcode.JUMP || aim == opcode.ZERO) && !trace(p, depth, j + 1, base, seen, found))) {
+          return false
+        }
+      }
+      const last = k > 0 ? ops[k - 1] & 127 : opcode.LABEL
+      if (last == opcode.JUMP || last == opcode.RETURN || last == opcode.RAISE) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function taken(word: int): int {
+  switch (word & 127) {
+    case opcode.CONST:
+    case opcode.HEAP:
+    case opcode.DATA:
+    case opcode.SHAPE:
+    case opcode.LOAD:
+    case opcode.ADDR:
+    case opcode.DUP:
+    case opcode.LABEL:
+    case opcode.JUMP:
+    case opcode.CHECK:
+      return 0
+    case opcode.SAVE:
+    case opcode.DROP:
+    case opcode.ZERO:
+    case opcode.UNARY:
+    case opcode.READ:
+    case opcode.FLAG:
+      return 1
+    case opcode.PUT:
+    case opcode.SWAP:
+    case opcode.BINARY:
+      return 2
+    case opcode.CALL:
+    case opcode.INTR:
+      return word >> 32
+  }
+  return 0x7fffffff
+}
+
+function finish(mut a: schema.Code, arm: bool, send: int, status: int, writing: bool, message: int) {
+  if (arm) {
+    arm64.move(a, 0, status)
+    arm64.word(a, 0xf94002f0)
+    arm64.word(a, 0xd61f0200)
+  } else {
+    x64.constant(a, 1, status)
+    x64.out(a, 0x12414ff41)
+  }
+  if (!writing) { return }
+  const again = assembly.fresh(a, 1)
+  const fault = message == 0 ? send + 1 : assembly.fresh(a, 1)
+  assembly.place(a, send)
+  if (arm) {
+    arm64.word(a, 0xaa1e03f6)
+    arm64.word(a, 0xaa0303f3)
+    assembly.place(a, again)
+    arm64.word(a, 0xaa0103f4)
+    arm64.word(a, 0xaa0203f5)
+    arm64.move(a, 0, -10)
+    for (const op of [0x4b130000, 0xf94006f0, 0xd63f0200, 0xaa1403e1, 0xaa1503e2, 0xf9400af0, 0xd63f0200, 0xaa1303e3, 0xaa1503e2, 0x7100001f]) { arm64.word(a, op) }
+    arm64.fixup(a, assembly.BRANCH19, fault, 0x5400000d)
+    arm64.word(a, 0x8b204281)
+    arm64.word(a, 0xeb2042a2)
+    arm64.fixup(a, assembly.BRANCH19, again, 0x54000001)
+    assembly.place(a, send + 1)
+    arm64.word(a, 0xd65f02c0)
+    if (message != 0) {
+      assembly.place(a, fault)
+      arm64.word(a, 0xf100067f)
+      arm64.fixup(a, assembly.BRANCH19, send + 1, 0x54000001)
+      arm64.move(a, 0, -12)
+      arm64.word(a, 0xf94006f0)
+      arm64.word(a, 0xd63f0200)
+      arm64.locate(a, message, 1)
+      arm64.move(a, 2, elf.UNWRITTEN.length)
+      arm64.word(a, 0xf9400af0)
+      arm64.word(a, 0xd63f0200)
+      arm64.move(a, 0, 1)
+      arm64.word(a, 0xf94002f0)
+      arm64.word(a, 0xd61f0200)
+    }
+  } else {
+    x64.out(a, 0x128ec8348)
+    assembly.place(a, again)
+    x64.out(a, 0x1fffffff6b9d389)
+    x64.out(a, 0x1082454ff41f929)
+    x64.out(a, 0x1f28948c189)
+    x64.out(a, 0x1d88941)
+    x64.out(a, 0x1102454ff41)
+    x64.rel(a, 0x18e0fc085da89, fault)
+    x64.out(a, 0x1c60148c089)
+    x64.rel(a, 0x1850fc22948, again)
+    assembly.place(a, send + 1)
+    x64.out(a, 0x1c328c48348)
+    if (message != 0) {
+      assembly.place(a, fault)
+      x64.rel(a, 0x1850f01ff83, send + 1)
+      x64.out(a, 0x1fffffff4b9)
+      x64.out(a, 0x1082454ff41)
+      x64.out(a, 0x1c18948)
+      x64.rel(a, 0x1158d48, message)
+      x64.constant(a, 8, elf.UNWRITTEN.length)
+      x64.out(a, 0x1102454ff41)
+      x64.constant(a, 1, 1)
+      x64.out(a, 0x12414ff41)
+    }
+  }
+}

@@ -1,0 +1,75 @@
+failure TerminalUnread { note: string, modelNote?: string }
+
+const TERMINALS = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "org.alacritty", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "dev.warp.Warp-Stable", "dev.warp.Warp-Preview"]
+const LEADING_BLANK_LINES = regex.compile("^(?:[ \\t]*\\r?\\n)+", "")
+
+function isTerminalApplication(app: desktopDriver.DesktopApplication): bool uses files {
+  return files.system() == "macos" && TERMINALS.includes(app.identity)
+}
+
+function trimEnd(text: string): string {
+  let end = text.length
+  while (end > 0 && text.charCodeAt(end - 1) <= 32) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function terminalTextWords(app: desktopDriver.DesktopApplication, value: desktopDriver.DesktopFocusedText): resultText.Pair {
+  const range = value.visibleRange
+  const visible = range != null && range.location >= 0 && range.length >= 0 && range.location + range.length <= value.text.length
+  const selected = range != null && visible ? value.text.slice(range.location, range.location + range.length) : value.text
+  const text = trimEnd(regex.replace(LEADING_BLANK_LINES, selected.split("\n").map(line => trimEnd(line)).join("\n"), ""))
+  const cut = text.length > 15000
+  const title = value.title
+  const where = visible ? "visible range" : "whole AX value; visible range unavailable"
+  const notice = resultText.format(computerResultWords.TERMINAL_TEXT, [["name", app.name], ["id", app.identity], ["where", where]])
+  const contents = `\nfocus: ${value.role}${title != null && title != "" ? ` ${json.stringify(title)}` : ""}\n${text.slice(0, 15000)}`
+  return computerResult.join([notice, contents, cut ? "\n" : "", cut ? computerResultWords.TERMINAL_CUT : ""])
+}
+
+function readTerminalText(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree | null): resultText.Pair uses files, shell, clock, screen fails TerminalUnread {
+  let value: desktopDriver.DesktopFocusedText | null = null
+  const focusedText = driver.focusedText
+  if (focusedText != null) {
+    const answer = focusedText(app)
+    if (answer.state != "ok") {
+      fail TerminalUnread { note: answer.error.note }
+    }
+    value = answer.value
+  } else {
+    let read = tree
+    if (read == null) {
+      const answer = driver.accessibilityTree(app, { depth: 32, count: 2000, scope: "window" })
+      if (answer.state != "ok") {
+        fail TerminalUnread { note: answer.error.note }
+      }
+      read = answer.value
+    }
+    let areas: desktopDriver.DesktopTreeElement[] = []
+    for (const element of read.elements) {
+      if (!element.role.startsWith("AXTextArea") || element.value == null) {
+        continue
+      }
+      areas.push(element)
+    }
+    let area: desktopDriver.DesktopTreeElement | null = null
+    for (const element of areas) {
+      if (element.focused == true) {
+        area = element
+        break
+      }
+    }
+    if (area == null && areas.length == 1) {
+      area = areas[0]
+    }
+    if (area != null) {
+      value = { text: area.value ?? "", role: area.role, title: area.title }
+    }
+  }
+  const after = driver.frontmostApplication()
+  if (after.state != "ok" || !fastRoad.sameWindow(app, after.value)) {
+    fail TerminalUnread { note: computerResultWords.TERMINAL_CHANGED.today, modelNote: computerResultWords.TERMINAL_CHANGED.text }
+  }
+  return value != null ? terminalTextWords(app, value) : resultText.format(computerResultWords.NO_TERMINAL, [["name", app.name]])
+}

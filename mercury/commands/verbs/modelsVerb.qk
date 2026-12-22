@@ -1,0 +1,22 @@
+const MODELS: subcommands.Sub = {
+  name: "models",
+  args: "",
+  words: "List the models that your accounts can use, with their effort levels",
+  options: [{ flags: "--json", words: "Print JSON" }],
+  run: modelsCli,
+}
+
+function modelsCli(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  catalogueKeep.loadKept()
+  const reference = modelsAdapter.liveModelsReference(engineModel.getEngineModel())
+  if (!commandLine.on(given, "json")) {
+    screen.print(modelsAdapter.liveModelsReferenceText(reference))
+    return 0
+  }
+  const parsed = json.parse(json.stringify(reference)) catch {
+    screen.print(json.stringify(reference))
+    return 0
+  }
+  screen.print(slowOperations.jsonStringify(parsed, 2))
+  return 0
+}

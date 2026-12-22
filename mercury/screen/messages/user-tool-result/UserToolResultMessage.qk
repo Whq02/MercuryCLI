@@ -1,0 +1,22 @@
+function UserToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: dialog.Part, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  if (result.kind != "result" || call.kind != "call") {
+    return []
+  }
+  if (result.text.startsWith(prompts.CANCEL_MESSAGE)) {
+    return FallbackToolUseRejectedMessage.FallbackToolUseRejectedMessage(width)
+  }
+  if (result.text.startsWith(prompts.REJECT_MESSAGE) || result.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+    return UserToolRejectMessage.UserToolRejectMessage(call.name, toolViewsRegistry.parsed(call.text), verbose, width)
+  }
+  if (result.failed) {
+    return UserToolErrorMessage.UserToolErrorMessage(tok, call.name, result.text, verbose, isTranscriptMode, width)
+  }
+  return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result, verbose, isTranscriptMode, width)
+}
+
+function isResultTruncated(call: dialog.Part, result: dialog.Part): bool {
+  if (call.kind != "call" || result.kind != "result") {
+    return false
+  }
+  return result.failed || toolViewsRegistry.isResultTruncated(call.name, result.toolUseResult ?? null, result.text)
+}

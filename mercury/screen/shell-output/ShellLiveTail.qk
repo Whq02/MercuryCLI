@@ -1,0 +1,15 @@
+function ShellLiveTail(inputId: string, columns: int, rows: int, now: int, width: int): string[] {
+  if (inputId == "") {
+    return []
+  }
+  const shell = shellTaskState.runningFor(inputId)
+  if (shell == null) {
+    return []
+  }
+  const output = shellTaskState.viewOf(shell.id)?.tail ?? ""
+  const lines = liveShellTail.shellLiveTailLines(output, liveShellTail.shellLiveTailBudget(columns, rows))
+  const room = max(1, width - 4)
+  const body = lines.map(line => wrap.clip(line, room, "\u{2026}"))
+  body.push(ThemedText.dimColor(wrap.clip(`running${itemGap.GAP}${textFormat.formatDuration(max(0, now - shell.startTime), false)}`, room, "\u{2026}")))
+  return MessageResponse.MessageResponse(body.join("\n"), width, lines.length + 1)
+}

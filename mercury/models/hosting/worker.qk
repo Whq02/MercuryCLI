@@ -1,0 +1,1434 @@
+const PAUSE_MS = 5000
+const RECONNECTS = 5
+const WATCH_POLL_MS = 5000
+const WATCH_WINDOW_MS = 43200000
+const BANK_UPLOAD_VENDORS = ["vast", "lambda", "hyperstack", "verda", "digitalocean"]
+const STEP_LINE = regex.compile("MERCURY_STEP (.+)", "")
+const KEY_REFUSED = regex.compile("Permission denied \\(publickey\\)", "i")
+const HEALTH = "curl -fsS --max-time 10 http://127.0.0.1:30000/health && curl -fsS --max-time 10 http://127.0.0.1:30000/v1/models"
+
+failure HostPodMissing { message: string }
+
+failure HostLinkLost { message: string, engineLog: string }
+
+type SessionRestoreOutcome = { state: "restored" | "skipped" | "failed", detail: string }
+
+type RentingRow = { state: "found" | "absent" | "failed", modelKey: string, detail: string }
+
+type JobCtx = { id: string, generation: string, initial: hostStore.HostRecord, pause: int, vendor: hostVendors.HostVendorId }
+
+type WatchedSource = { source: weightsSource.WeightsSource | null, skip: string }
+
+type WatchRun = { created: runpod.HostPod | null, publicKey: string, keyPath: string, wait: int, refused: string }
+
+type Serving = { api: hostVendors.HostVendor, recipe: recipes.HostRecipe, endpointBase: string, loadedWeights: string | null, port: int | null, target: hostSsh.SshTarget | null, deadline: int, key: string | null }
+
+type Answer = { ok: bool, why: string }
+
+growing(jobSecrets, jobSecrets[]) with workerSecrets let jobSecrets: Map<string, string[]> = new Map()
+let runningJobs: Map<string, bool> = new Map()
+let jobTargets: Map<string, hostSsh.SshTarget> = new Map()
+let keyRefusals: Map<string, string> = new Map()
+
+door function addSecret(id: string, secret: string) {
+  if (secret == "") {
+    return
+  }
+  const held = jobSecrets.get(id) ?? []
+  if (!held.includes(secret)) {
+    jobSecrets.set(id, [...held, secret])
+  }
+}
+
+door function secretsOf(id: string): string[] {
+  return jobSecrets.get(id) ?? []
+}
+
+door function beginJob(id: string) {
+  runningJobs.set(id, true)
+}
+
+door function stopJob(id: string) {
+  if (runningJobs.has(id)) {
+    runningJobs.set(id, false)
+  }
+}
+
+door function jobStopped(id: string): bool {
+  return runningJobs.get(id) != true
+}
+
+door function endJob(id: string) {
+  runningJobs.delete(id)
+  watchRuns.delete(id)
+  neededInput.delete(id)
+  engineLogs.delete(id)
+  keyRefusals.delete(id)
+  jobTargets.delete(id)
+}
+
+door function jobOver(id: string): bool {
+  return !runningJobs.has(id)
+}
+
+door function keepTarget(id: string, target: hostSsh.SshTarget) {
+  jobTargets.set(id, target)
+}
+
+door function targetOf(id: string): hostSsh.SshTarget | null {
+  return jobTargets.get(id)
+}
+
+door function noteKeyRefusal(id: string, words: string) {
+  keyRefusals.set(id, words)
+}
+
+door function keyRefusalOf(id: string): string | null {
+  return keyRefusals.get(id)
+}
+
+door function launchStopWatch(id: string, generation: string, pause: int) uses files, shell, clock {
+  jobs.kept(spawn stopWatch(id, generation, pause))
+}
+
+door function launchLogTail(ctx: JobCtx, cluster: bool, recipe: recipes.HostRecipe, pause: int) uses files, shell, clock, random {
+  jobs.kept(spawn remoteLogTail(ctx, cluster, recipe, pause))
+}
+
+function stopWatch(id: string, generation: string, pause: int) uses files, shell, clock {
+  while (!jobOver(id)) {
+    const current: hostStore.HostRecord | null = hostStore.readHostRecord(id) catch {
+      null
+    }
+    if (current == null || current.generation != generation || current.jobState == "stopped") {
+      stopJob(id)
+      return
+    }
+    clock.sleep(pause)
+  }
+}
+
+function clean(id: string, text: string): string {
+  let out = text
+  for (const secret of secretsOf(id)) {
+    out = out.split(secret).join("[redacted]")
+  }
+  return out
+}
+
+function noteStep(ctx: JobCtx, step: string) uses files, shell, clock, random {
+  const record: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+    null
+  }
+  if (record == null || record.generation != ctx.generation || record.jobState == "stopped") {
+    stopJob(ctx.id)
+    return
+  }
+  if (record.step == step || record.jobState == "ready" || record.jobState == "paused" || record.jobState == "failed") {
+    return
+  }
+  const at = clock.now()
+  hostStore.patchHostRecord(ctx.id, row => ({ ...row, step, advancedAt: at, steps: [...(row.steps ?? []), { step, at }] })) catch {
+  }
+}
+
+function mark(ctx: JobCtx, step: string) uses files, shell, clock, random fails hostStore.HostFailed {
+  noteStep(ctx, step)
+  if (jobStopped(ctx.id)) {
+    fail hostStore.HostFailed { message: hostRetry.STOPPED }
+  }
+}
+
+function log(ctx: JobCtx, text: string) uses files, shell, clock, random {
+  const path = ctx.initial.log
+  if (path != null && text != "") {
+    files.append(path, `${clean(ctx.id, text)}\n`) catch {
+    }
+  }
+  for (const m of regex.all(STEP_LINE, text)) {
+    const step = (regex.group(m, text, 1) ?? "").trim()
+    noteStep(ctx, step == "downloading weights" || step.startsWith(`downloading weights${itemGap.GAP}`) ? `downloading weights on the machine${step.slice(19)}` : step)
+  }
+}
+
+function patch(id: string, change: (record: hostStore.HostRecord) => hostStore.HostRecord): hostStore.HostRecord | null uses files, shell, clock, random {
+  const done: hostStore.HostRecord | null = hostStore.patchHostRecord(id, change) catch {
+    null
+  }
+  return done
+}
+
+function readOnlyOf(ctx: JobCtx, label: string, timeoutMs: int, deadline: int | null): hostRetry.HostReadOnly {
+  const base: hostRetry.HostReadOnly = { label, pauseMs: ctx.pause, timeoutMs, mark: step => noteStep(ctx, step), stopped: () => jobStopped(ctx.id) }
+  return deadline == null ? base : { ...base, deadline }
+}
+
+function huggingfaceKey(ctx: JobCtx): string | null uses files, shell, secrets {
+  const key = jobCredentials.hostHuggingfaceCredential({ id: ctx.initial.id, huggingfaceCredential: ctx.initial.huggingfaceCredential }) catch (e: hostStore.HostFailed) {
+    noteKeyRefusal(ctx.id, e.message)
+    return null
+  }
+  return key
+}
+
+function modalKey(ctx: JobCtx): string | null uses files, shell {
+  const key = modal.readProxyBearer(ctx.id) catch (e: hostStore.HostFailed) {
+    noteKeyRefusal(ctx.id, e.message)
+    return null
+  }
+  return key
+}
+
+function readRentingSessionRow(record: hostStore.HostRecord): RentingRow uses files, shell {
+  const sessionId = record.sessionId ?? ""
+  if (sessionId == "") {
+    return { state: "absent", modelKey: "", detail: "" }
+  }
+  const snapshot = concourseStore.readSessionWorkersSnapshot()
+  if (snapshot.state == "unavailable") {
+    return { state: "failed", modelKey: "", detail: "session list could not be read" }
+  }
+  for (const key of snapshot.workers.keys()) {
+    const entry = snapshot.workers.get(key)
+    if (entry == null || entry.sessionId != sessionId || entry.endedAt != null) {
+      continue
+    }
+    return { state: "found", modelKey: entry.modelKey, detail: "" }
+  }
+  return { state: "absent", modelKey: "", detail: "" }
+}
+
+function rentingSessionModel(record: hostStore.HostRecord): string | null uses files, shell {
+  const row = readRentingSessionRow(record)
+  return row.state == "found" ? row.modelKey : null
+}
+
+function attemptSwitchRentingSession(record: hostStore.HostRecord, model: string): SessionRestoreOutcome uses files, shell, network, clock {
+  const sessionId = record.sessionId ?? ""
+  if (sessionId == "") {
+    return { state: "skipped", detail: "" }
+  }
+  const row = readRentingSessionRow(record)
+  if (row.state == "absent") {
+    return { state: "skipped", detail: "" }
+  }
+  if (row.state == "failed") {
+    return { state: "failed", detail: row.detail }
+  }
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", "sessionControl")
+  asked.set("action", "set-model")
+  asked.set("sessionId", sessionId)
+  asked.set("by", "llmhost")
+  asked.set("model", model)
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 30000 })
+  if (reply.ok) {
+    const outcome = protocol.text(reply.fields, "outcome")
+    return outcome == "applied" || outcome == "queued" ? { state: "restored", detail: "" } : { state: "skipped", detail: "" }
+  }
+  return { state: "failed", detail: reply.error.trim() != "" ? reply.error.trim() : reply.code != "" ? reply.code : "model switch rejected" }
+}
+
+function switchRentingSession(record: hostStore.HostRecord, model: string): bool uses files, shell, network, clock {
+  return attemptSwitchRentingSession(record, model).state == "restored"
+}
+
+function restoreRentingSessionOutcome(record: hostStore.HostRecord): SessionRestoreOutcome uses files, shell, network, clock {
+  const before = record.sessionModelBefore ?? ""
+  const now = record.sessionModel ?? ""
+  if ((record.sessionId ?? "") == "" || before == "" || now == "") {
+    return { state: "skipped", detail: "" }
+  }
+  const row = readRentingSessionRow(record)
+  if (row.state == "absent") {
+    return { state: "skipped", detail: "" }
+  }
+  if (row.state == "failed") {
+    return { state: "failed", detail: row.detail }
+  }
+  if (row.modelKey != now) {
+    return { state: "skipped", detail: "" }
+  }
+  return attemptSwitchRentingSession(record, before)
+}
+
+function inferredWeightsSource(record: hostStore.HostRecord, recipe: recipes.HostRecipe, vendor: hostVendors.HostVendorId): weightsSource.WeightsSource uses files, shell {
+  const volumeId = record.volumeId
+  if (volumeId != null) {
+    return { kind: "volume", volumeId }
+  }
+  const preference = vendor == "vast" || vendor == "lambda" ? keepSafe.bankUploadPreference(recipe) : null
+  return preference != null ? { kind: "bank", folder: preference.folder } : { kind: "huggingface" }
+}
+
+function watchedSourceFor(source: weightsSource.WeightsSource | null, hit: hostVendors.HostVendorId, managed: bool, volume: hostVolumes.KeptVolume | null): WatchedSource {
+  if (source == null) {
+    return { source: null, skip: "" }
+  }
+  if (source.kind == "volume") {
+    return volume != null ? { source: { kind: "volume", volumeId: volume.id }, skip: "" } : { source: null, skip: "your kept volume is not on that machine" }
+  }
+  if (managed && source.kind != "huggingface") {
+    return { source: null, skip: `${hostVendors.vendorLabel(hit)} endpoints cannot use ${source.kind == "bank" ? "your bank" : "a private repository"}` }
+  }
+  return { source, skip: "" }
+}
+
+function remoteLogTail(ctx: JobCtx, cluster: bool, recipe: recipes.HostRecipe, pause: int) uses files, shell, clock, random {
+  let offset = 0
+  while (!jobOver(ctx.id)) {
+    const current: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+      null
+    }
+    if (current == null || current.generation != ctx.generation || current.jobState == "stopped" || current.jobState == "ready" || current.jobState == "paused" || current.jobState == "failed") {
+      return
+    }
+    const target = targetOf(ctx.id)
+    if (target != null) {
+      const checking = current.volumeId != null && current.weightsCheck == null
+      if (!checking && !cluster) {
+        return
+      }
+      const args = hostSsh.sshArguments(target) catch {
+        return
+      }
+      const command = checking ? `tail -n 1 /workspace/mercury-host/${recipe.id}/weights-check.log 2>/dev/null || true` : `dd if=/workspace/mercury-host/${recipe.id}/engine.log bs=1 skip=${offset} count=8192 status=none`
+      const text: string | null = hostSsh.hostRun("ssh", [...args, command], 30000, null) catch {
+        null
+      }
+      if (text != null) {
+        if (!checking) {
+          offset += text.length
+        }
+        log(ctx, text)
+      }
+    }
+    clock.sleep(pause)
+  }
+}
+
+function bills(record: hostStore.HostRecord): string {
+  return `Mercury did not terminate the ${record.cluster != null ? "cluster" : "pod"}; it bills $${spendSpelling.fixed(record.price, 2)}/hr while it runs`
+}
+
+function hostWatchFailed(ctx: JobCtx, watch: WatchRun, message: string) uses files, shell, clock, random {
+  const current: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+    null
+  }
+  if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
+    return
+  }
+  const detail = clean(ctx.id, message)
+  const created = watch.created
+  const words = created != null ? `${created.id} was created but could not be recorded${itemGap.GAP}${detail}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for` : `stock watch stopped${itemGap.GAP}${detail}${detail.includes("no pod was created") ? "" : `${itemGap.GAP}no pod was created`}`
+  const failed = patch(ctx.id, row => ({ ...row, jobState: "failed", error: words }))
+  log(ctx, words)
+  if (failed == null) {
+    return
+  }
+  hostNotices.hostNotice(failed, "failed", `${failed.name}${itemGap.GAP}${words}`)
+}
+
+function hostPausedByEngineDeath(ctx: JobCtx, death: hostSsh.HostEngineDeath, failedSetup: hostStore.HostRecord) uses files, shell, clock, random {
+  const machine = llmhostWords.hostMachineName(ctx.vendor, ctx.id)
+  const words = `${machine}${itemGap.GAP}${clean(ctx.id, death.message)}${itemGap.GAP}paused, $${spendSpelling.fixed(failedSetup.price, 2)}/hr still billing${itemGap.GAP}Resume or Terminate in /llmhost`
+  log(ctx, words)
+  const at = death.facts.at
+  const step = `paused${itemGap.GAP}the engine died after setup`
+  const paused = patch(ctx.id, row => ({ ...row, jobState: "paused", step, error: words, engineDeath: death.facts, linkLost: null, advancedAt: at, steps: [...(failedSetup.steps ?? []), { step, at }] })) ?? failedSetup
+  hostNotices.hostNotice(paused, "paused", `${ctx.initial.name}${itemGap.GAP}${words}`)
+}
+
+function hostPausedByLinkLoss(ctx: JobCtx, lost: HostLinkLost, failedSetup: hostStore.HostRecord) uses files, shell, clock, random {
+  const words = `${clean(ctx.id, lost.message)}${itemGap.GAP}paused, $${spendSpelling.fixed(failedSetup.price, 2)}/hr still billing${itemGap.GAP}Resume or Terminate in /llmhost`
+  log(ctx, words)
+  const at = clock.now()
+  const step = `paused${itemGap.GAP}the link dropped after setup`
+  const paused = patch(ctx.id, row => ({ ...row, jobState: "paused", step, error: words, linkLost: true, advancedAt: at, steps: [...(failedSetup.steps ?? []), { step, at }] })) ?? failedSetup
+  hostNotices.hostNotice(paused, "paused", `${ctx.initial.name}${itemGap.GAP}${words}\n${lost.engineLog}`)
+}
+
+function hostSetupPaused(ctx: JobCtx, failedSetup: hostStore.HostRecord, detail: string, disk: string) uses files, shell, clock, random {
+  const cluster = ctx.initial.cluster
+  const machine = cluster != null ? `Runpod cluster ${ctx.id} (${ctx.initial.nodes?.length ?? cluster.compute.podCount} nodes)` : llmhostWords.hostMachineName(ctx.vendor, ctx.id)
+  const billing = failedSetup.status == "EXITED" ? `${machine}${ctx.vendor == "huggingface" ? `${itemGap.GAP}Paused${itemGap.GAP}no compute bills` : `${itemGap.GAP}stopped; disk still bills until Terminate`}` : failedSetup.status == "ERROR" ? `${machine}${itemGap.GAP}may still bill` : `${machine}${itemGap.GAP}$${spendSpelling.fixed(failedSetup.price, 2)}/hr still billing`
+  const resume = failedSetup.status == "RUNNING" || (ctx.vendor == "huggingface" && failedSetup.status == "EXITED")
+  const words = `setup paused${itemGap.GAP}${detail}${itemGap.GAP}${billing}${disk != "" ? `${itemGap.GAP}${disk}` : ""}${resume ? `${itemGap.GAP}Resume or Terminate in /llmhost` : `${itemGap.GAP}Terminate in /llmhost`}`
+  log(ctx, words)
+  const at = clock.now()
+  const was = failedSetup.step ?? "setup"
+  const step = `paused at ${was.endsWith(`${itemGap.GAP}retrying until it does`) ? was.slice(0, was.length - 26) : was}`
+  const paused = patch(ctx.id, row => ({ ...row, jobState: "paused", step, error: words, advancedAt: at, steps: [...(failedSetup.steps ?? []), { step, at }] })) ?? failedSetup
+  hostNotices.hostNotice(paused, "paused", `${ctx.initial.name}${itemGap.GAP}${words}`)
+}
+
+function hostSetupFailed(ctx: JobCtx, message: string, unconfirmed: bool) uses files, shell, clock, random {
+  const current: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+    null
+  }
+  if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
+    return
+  }
+  const retried = hostRetry.hostReadFailureWords(message)
+  const resource = ctx.initial.cluster != null ? "cluster" : "pod"
+  const billing = `Mercury did not terminate the ${resource}; it bills $${spendSpelling.fixed(current.price, 2)}/hr while it runs`
+  const wasReady = current.jobState == "ready"
+  const detail = clean(ctx.id, retried != null ? `${retried}${itemGap.GAP}setup paused${itemGap.GAP}${billing}${itemGap.GAP}Resume retries, Terminate stops the bill` : message)
+  const at = clock.now()
+  const record = patch(ctx.id, row => {
+    const failed: hostStore.HostRecord = { ...row, jobState: retried != null ? "paused" : "failed", error: detail }
+    const stepped: hostStore.HostRecord = retried != null || unconfirmed ? { ...failed, step: detail } : failed
+    return retried != null ? { ...stepped, advancedAt: at, steps: [...(current.steps ?? []), { step: detail, at }] } : stepped
+  }) ?? current
+  log(ctx, detail)
+  if (retried != null || unconfirmed) {
+    hostNotices.hostNotice(record, "failed", `${record.name}${itemGap.GAP}${detail}${unconfirmed ? `${itemGap.GAP}it may still bill` : ""}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for`)
+  } else if (wasReady) {
+    hostNotices.hostNotice(record, "failed", `${record.name}${itemGap.GAP}the tunnel to the ${resource} dropped after setup: ${detail}${itemGap.GAP}${billing}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume to reconnect, Terminate to stop the bill`)
+  } else {
+    hostNotices.hostNotice(record, "failed", `${record.name}${itemGap.GAP}setup stalled at ${record.step ?? ""}${itemGap.GAP}${detail}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`)
+  }
+}
+
+let engineLogs: Map<string, string> = new Map()
+let neededInput: Map<string, string> = new Map()
+
+door function keepEngineLog(id: string, words: string) {
+  engineLogs.set(id, words)
+}
+
+door function engineLogOf(id: string): string {
+  return engineLogs.get(id) ?? "engine log unread"
+}
+
+door function noteNeededInput(id: string, title: string) {
+  neededInput.set(id, title)
+}
+
+door function neededInputOf(id: string): string | null {
+  return neededInput.get(id)
+}
+
+function rentalOf(ctx: JobCtx, record: hostStore.HostRecord): hostReliability.HostRental {
+  const machineId = record.machineId
+  return machineId == null ? { vendor: ctx.vendor, id: record.id, name: record.name } : { vendor: ctx.vendor, id: record.id, name: record.name, machineId }
+}
+
+function pauseFor(ctx: JobCtx, ms: int) uses clock fails hostStore.HostFailed {
+  let left = ms
+  while (left > 0) {
+    if (jobStopped(ctx.id)) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    clock.sleep(min(250, left))
+    left -= 250
+  }
+}
+
+function engineLines(id: string, text: string): string {
+  const lines = clean(id, text).split("\n").map(line => line.trim()).filter(line => line != "" && !line.startsWith("MERCURY_"))
+  const kept = lines.slice(max(0, lines.length - 8))
+  return kept.length > 0 ? `Last engine lines:\n${kept.join("\n")}` : "engine log is empty"
+}
+
+function reconnect(ctx: JobCtx, s: Serving, record: hostStore.HostRecord, given: string) uses files, shell, network, clock, random fails hostStore.HostFailed | HostLinkLost | hostSsh.HostEngineDeath {
+  const target = s.target
+  const port = s.port
+  if ((s.api.capabilities.managed ?? false) || target == null || port == null) {
+    fail hostStore.HostFailed { message: `The ${hostVendors.vendorResourceWord(ctx.vendor)} no longer answers: ${given}` }
+  }
+  keepEngineLog(ctx.id, "engine log unread")
+  const death = catch hostSsh.engineDeathAfterReady(target, s.recipe, text => keepEngineLog(ctx.id, engineLines(ctx.id, text)))
+  if (death.ok && death.value != null) {
+    fail death.value
+  }
+  const rental = rentalOf(ctx, record)
+  const service: hostSsh.TunnelService = { port: 30000, path: "/v1/models", headers: new Map() }
+  let why = given
+  for (let attempt = 1; ; attempt += 1) {
+    const words = hostReliability.hostLinkAttemptWords(hostReliability.noteHostLink(rental, { outcome: "reconnecting", attempt, why }, clock.now()), RECONNECTS)
+    log(ctx, words)
+    patch(ctx.id, row => ({ ...row, step: words }))
+    const opened = catch hostSsh.openHostTunnel(ctx.id, target, port, service, () => jobStopped(ctx.id))
+    if (opened.ok) {
+      patch(ctx.id, row => ({ ...row, step: "ready" }))
+      log(ctx, hostReliability.hostLinkRecoveredWords(hostReliability.noteHostLink(rental, { outcome: "recovered", attempt }, clock.now()), port, clock.now()))
+      return
+    }
+    if (jobStopped(ctx.id)) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    why = itemGap.oneLine(clean(ctx.id, opened.failure.message)).slice(0, 200)
+    if (attempt >= RECONNECTS) {
+      fail HostLinkLost { message: hostReliability.hostLinkLossWords(hostReliability.noteHostLink(rental, { outcome: "lost", attempt, why }, clock.now()), clock.now()), engineLog: engineLogOf(ctx.id) }
+    }
+    pauseFor(ctx, min(60000, ctx.pause * (2 ** attempt)))
+  }
+}
+
+function answers(ctx: JobCtx, s: Serving): Answer uses files, shell, network, secrets fails hostStore.HostFailed {
+  const managed = ctx.vendor == "huggingface"
+  let headers: Map<string, string> = new Map()
+  if (managed) {
+    const key = huggingfaceKey(ctx)
+    if (key != null) {
+      addSecret(ctx.id, key)
+    }
+    headers.set("authorization", `Bearer ${key ?? "undefined"}`)
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline(hostVendors.vendorLabel(ctx.vendor), 10000, "GET", `${s.endpointBase}/models`, headers, "")
+  if (answer.status == 0) {
+    fail hostStore.HostFailed { message: answer.error != "" ? answer.error : "fetch failed" }
+  }
+  return { ok: answer.status >= 200 && answer.status < 300, why: `HTTP ${answer.status} from the ${managed ? "endpoint" : "tunnel"}` }
+}
+
+function retuning(ctx: JobCtx, record: hostStore.HostRecord | null): bool uses files, shell, network, clock, random, screen, secrets {
+  if (record == null || record.retuning == null) {
+    return false
+  }
+  if (hostTune.hostRetuneLive(record)) {
+    return true
+  }
+  const settled = hostTune.reconcileHostTune(ctx.id)
+  return settled != null && settled.retuning != null
+}
+
+function readRecord(id: string): hostStore.HostRecord | null uses files, shell {
+  const record: hostStore.HostRecord | null = hostStore.readHostRecord(id) catch {
+    null
+  }
+  return record
+}
+
+function serve(ctx: JobCtx, s: Serving) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed | HostLinkLost | hostSsh.HostEngineDeath | llmHost.HostRefused {
+  const recipe = s.recipe
+  const given = ctx.initial.provider
+  let provider = given ?? `pod-${ctx.id.toLowerCase().replaceAll("_", "-")}`.slice(0, 32)
+  const endpoints: compatEndpoints.CompatEndpoint[] = compatAccounts.configuredCompatEndpoints() catch {
+    []
+  }
+  if (given == null && endpoints.some(endpoint => endpoint.name == provider)) {
+    provider = `pod-${uuid.randomUUID().replaceAll("-", "").slice(0, 28)}`
+  }
+  const endpointKey = ctx.vendor == "huggingface" ? huggingfaceKey(ctx) : ctx.vendor == "modal" ? modalKey(ctx) : null
+  if (endpointKey != null) {
+    addSecret(ctx.id, endpointKey)
+  }
+  const id = ctx.id
+  const base = s.endpointBase
+  const engine = recipe.engine
+  const dialect: string = engine == "llamacpp" ? "llamacpp" : engine == "vllm" ? "vllm" : "sglang"
+  const model = recipe.model
+  const name = provider
+  const managedKey = ctx.vendor == "huggingface" || ctx.vendor == "modal"
+  const result = llmHost.runLlmHost(question => {
+    if (question.step == "servers") {
+      return given ?? "__add__"
+    }
+    if (question.step == "action") {
+      return "repoint"
+    }
+    if (question.step == "address") {
+      return base
+    }
+    if (question.step == "dialect") {
+      return dialect
+    }
+    if (question.step == "key") {
+      if (managedKey) {
+        return endpointKey
+      }
+      if (question.found == llmhostWords.LLM_HOST_WORDS.keyOptional) {
+        return ""
+      }
+    }
+    if (question.step == "model") {
+      const rows = question.rows ?? []
+      const found = rows.find(row => row.value == model || row.value.startsWith(`${model}:`))
+      return found != null ? found.value : rows.length == 1 ? rows[0].value : null
+    }
+    if (question.step == "name") {
+      return name
+    }
+    if (question.step == "confirm") {
+      return "run"
+    }
+    noteNeededInput(id, question.title)
+    return null
+  }, _event => {})
+  const needed = neededInputOf(id)
+  if (needed != null) {
+    fail hostStore.HostFailed { message: `Setup needs input at ${needed}. Resume from /llmhost.` }
+  }
+  if (result.registered == true) {
+    patch(id, row => ({ ...row, provider }))
+    llmHost.linkLlmHostPod(provider, id)
+  }
+  const served = result.model
+  if (!result.ok || result.registered != true || served == null) {
+    fail hostStore.HostFailed { message: result.words }
+  }
+  mark(ctx, "ready")
+  const loaded = s.loadedWeights
+  const record = patch(id, row => {
+    const ready: hostStore.HostRecord = { ...row, jobState: "ready", engineDeath: null, linkLost: null }
+    return loaded != null ? { ...ready, loadedWeights: loaded } : ready
+  })
+  if (record == null) {
+    return
+  }
+  const modelBefore = rentingSessionModel(record)
+  const switched = switchRentingSession(record, served)
+  hostNotices.hostNotice(record, "ready", llmhostWords.hostReadyWords(recipe.label, served, record.price, record.startedAt, switched, clock.now()))
+  if (switched && modelBefore != null && modelBefore != served && record.sessionModelBefore == null) {
+    patch(id, row => ({ ...row, sessionModelBefore: modelBefore, sessionModel: served }))
+  }
+  if (hostVendor.vendorInfo(ctx.vendor).sleepsAfterMinutes != null) {
+    return
+  }
+  while (!jobStopped(id)) {
+    pauseFor(ctx, ctx.pause)
+    const observed = readRecord(id)
+    if (retuning(ctx, observed)) {
+      continue
+    }
+    const answer = catch answers(ctx, s)
+    if (!answer.ok) {
+      const current = readRecord(id)
+      if ((current != null && hostTune.hostRetuneLive(current)) || current?.advancedAt != observed?.advancedAt) {
+        continue
+      }
+      reconnect(ctx, s, record, itemGap.oneLine(clean(id, answer.failure.message)).slice(0, 200))
+      continue
+    }
+    const after = readRecord(id)
+    if (after != null && hostTune.hostRetuneLive(after)) {
+      continue
+    }
+    if (!answer.value.ok) {
+      reconnect(ctx, s, record, answer.value.why)
+    }
+  }
+}
+
+let watchRuns: Map<string, WatchRun> = new Map()
+
+door function watchRunOf(id: string): WatchRun {
+  return watchRuns.get(id) ?? { created: null, publicKey: "", keyPath: "", wait: WATCH_POLL_MS, refused: "" }
+}
+
+door function keepWatchRun(id: string, run: WatchRun) {
+  watchRuns.set(id, run)
+}
+
+function rest(ctx: JobCtx, ms: int) uses files, shell, clock, random fails hostStore.HostFailed {
+  let left = ms
+  while (left > 0) {
+    pauseFor(ctx, min(left, 60000))
+    if (left > 60000) {
+      const at = clock.now()
+      patch(ctx.id, row => ({ ...row, advancedAt: at }))
+    }
+    left -= 60000
+  }
+}
+
+function unauthorized(failed: () => void fails hostVendors.VendorFailure): bool {
+  const status = hostVendors.failureStatus(failed)
+  return status == 401 || status == 403
+}
+
+function retryAfterOf(failed: () => void fails hostVendors.VendorFailure): int {
+  try {
+    failed()
+  } catch (e: runpod.RunpodHttpError) {
+    return e.retryAfterMs ?? 0
+  } catch {
+  }
+  return 0
+}
+
+function runpodRead(failed: () => void fails hostVendors.VendorFailure): bool {
+  try {
+    failed()
+  } catch (e: runpod.RunpodHttpError) {
+    return true
+  } catch {
+  }
+  return false
+}
+
+function mountOf(volume: hostVolumes.KeptVolume | null): runpod.HostVolumeMount | null {
+  if (volume == null) {
+    return null
+  }
+  const machineId = volume.machineId
+  return machineId == null ? { id: volume.id, kind: volume.kind, dataCenter: volume.dataCenter } : { id: volume.id, kind: volume.kind, dataCenter: volume.dataCenter, machineId }
+}
+
+failure WatchStage { stage: string, message: string }
+
+type WatchHit = { name: hostVendors.HostVendorId, offer: runpod.HostOffer }
+
+type WatchRead = { offer: runpod.HostOffer | null, hit: hostVendors.HostVendorId, volume: hostVolumes.KeptVolume | null, outside: string }
+
+function watchRead(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVendors.HostVendorId, hostVendors.HostVendor>, maxPrice: float, current: hostStore.HostRecord): WatchRead uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | WatchStage {
+  let failures: string[] = []
+  let hits: WatchHit[] = []
+  for (const name of clients.keys()) {
+    const client = clients.get(name)
+    if (client == null) {
+      continue
+    }
+    const read = catch hostVendors.watchOffer(client, recipe, maxPrice)
+    if (read.ok) {
+      const offer = read.value
+      if (offer != null) {
+        hits.push({ name, offer })
+      }
+    } else if (jobStopped(ctx.id) || clients.size == 1 || unauthorized(() => {
+      fail read.failure
+    })) {
+      fail read.failure
+    } else {
+      failures.push(`${hostVendors.vendorLabel(name)} read failed: ${clean(ctx.id, read.failure.message).slice(0, 120)}`)
+    }
+  }
+  if (hits.length == 0 && failures.length == clients.size) {
+    fail hostStore.HostFailed { message: failures.join(itemGap.GAP) }
+  }
+  if (failures.length > 0) {
+    log(ctx, failures.join(itemGap.GAP))
+  }
+  const sorted = hits.sort((a, b) => a.offer.price < b.offer.price ? -1 : a.offer.price > b.offer.price ? 1 : 0)
+  const best = sorted.length > 0 ? sorted[0] : null
+  let offer: runpod.HostOffer | null = best?.offer
+  const hit: hostVendors.HostVendorId = best?.name ?? "runpod"
+  let volume: hostVolumes.KeptVolume | null = null
+  let outside = ""
+  const wantsVolume = current.weightsSource == null || current.weightsSource?.kind == "volume"
+  const runpodClient = clients.get("runpod")
+  if (offer != null && hit == "runpod" && runpodClient != null && wantsVolume) {
+    const raw = runpodOnly.runpodOnly(runpodClient, "Fast-load weights disks")
+    const disk = catch hostVolumes.rentalVolume(raw, offer.recipe)
+    if (!disk.ok) {
+      fail WatchStage { stage: "weights disk not ready", message: disk.failure.message }
+    }
+    volume = disk.value
+    const kept = volume
+    const center = offer.dataCenter
+    if (kept != null && kept.kind == "network" && center != null && center != kept.dataCenter) {
+      outside = center
+      const listed = hostVendors.offers(runpodClient).filter(row => hostVolumes.matchesVolume(kept, row.recipe) && row.dataCenter == kept.dataCenter && runpod.cents(row.price) <= runpod.cents(maxPrice))
+      const cheapest = listed.sort((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0)
+      offer = cheapest.length > 0 ? cheapest[0] : null
+    }
+  }
+  const vastClient = clients.get("vast")?.vast
+  if (offer != null && hit == "vast" && vastClient != null && wantsVolume) {
+    const disk = catch vastVolumes.vastRentalVolume(vastClient, offer)
+    if (!disk.ok) {
+      if (jobStopped(ctx.id) || unauthorized(() => { fail disk.failure })) {
+        fail disk.failure
+      }
+      fail WatchStage { stage: "Vast.ai volume not ready", message: disk.failure.message }
+    }
+    volume = disk.value
+  }
+  return { offer, hit, volume, outside }
+}
+
+function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVendors.HostVendorId, hostVendors.HostVendor>, pollMs: int, maxPrice: float, model: string, current: hostStore.HostRecord): bool uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
+  let watch = watchRunOf(ctx.id)
+  let read: WatchRead = { offer: null, hit: "runpod", volume: null, outside: "" }
+  try {
+    read = watchRead(ctx, recipe, clients, maxPrice, current)
+  } catch (e: WatchStage) {
+    const stored = watchRunOf(ctx.id)
+    watch = { ...stored, wait: max(min(60000, stored.wait * 2), 0) }
+    keepWatchRun(ctx.id, watch)
+    const step = `${e.stage}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${clean(ctx.id, e.message).slice(0, 200)}`
+    log(ctx, step)
+    patch(ctx.id, row => ({ ...row, step }))
+    rest(ctx, watch.wait)
+    return false
+  } catch (e: hostVendors.VendorFailure) {
+    const failed = () => {
+      fail e
+    }
+    if (jobStopped(ctx.id) || unauthorized(failed)) {
+      fail e
+    }
+    const retry = retryAfterOf(failed)
+    const stored = watchRunOf(ctx.id)
+    watch = { ...stored, wait: max(min(60000, stored.wait * 2), retry) }
+    keepWatchRun(ctx.id, watch)
+    const step = `${runpodRead(failed) ? "Runpod read failed" : "provider read failed"}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${clean(ctx.id, e.message).slice(0, 200)}`
+    log(ctx, step)
+    patch(ctx.id, row => ({ ...row, step }))
+    rest(ctx, watch.wait)
+    return false
+  }
+  watch = { ...watchRunOf(ctx.id), wait: pollMs }
+  keepWatchRun(ctx.id, watch)
+  const runpodClient = clients.get("runpod")
+  let vendors: string[] = []
+  for (const name of clients.keys()) {
+    vendors.push(name)
+  }
+  const rateLimit = hostJobs.watchRateWords(pollMs, runpodClient == null ? null : hostVendors.rateLimitPolicy(runpodClient) ?? "", vendors)
+  const afterPoll = readRecord(ctx.id)
+  if (afterPoll == null || afterPoll.generation != ctx.generation || afterPoll.jobState == "stopped") {
+    return true
+  }
+  if (afterPoll.rateLimit != rateLimit) {
+    patch(ctx.id, row => ({ ...row, rateLimit }))
+  }
+  const volume = read.volume
+  const found = read.offer
+  if (found == null && read.outside != "" && volume != null) {
+    const step = `stock only in ${read.outside}${itemGap.GAP}weights disk ${volume.id} lives in ${volume.dataCenter}${itemGap.GAP}next read in ${seconds(pollMs * 12)} s`
+    log(ctx, step)
+    patch(ctx.id, row => ({ ...row, step }))
+    rest(ctx, pollMs * 12)
+    return false
+  }
+  if (found == null) {
+    rest(ctx, pollMs)
+    return false
+  }
+  const offer = found
+  const hit = read.hit
+  const api = clients.get(hit)
+  if (api == null) {
+    rest(ctx, pollMs)
+    return false
+  }
+  const managed = api.capabilities.managed ?? false
+  const center = offer.dataCenter
+  const shapeWords = `${hostCluster.hostShape(offer.recipe)}${itemGap.GAP}$${spendSpelling.fixed(offer.price, 2)}/hr${center != null && center != "" ? ` in ${center}` : ""}${hit != "runpod" || clients.size > 1 ? `${itemGap.GAP}${hostVendors.vendorLabel(hit)}` : ""}`
+  const watched = watchedSourceFor(afterPoll.weightsSource, hit, managed, volume)
+  if (watched.skip != "") {
+    const step = `stock at ${hostVendors.vendorLabel(hit)} (${shapeWords}) but ${watched.skip}${itemGap.GAP}no ${hostCluster.hostResourceKind(offer.recipe)} was created${itemGap.GAP}still watching`
+    log(ctx, step)
+    patch(ctx.id, row => ({ ...row, step }))
+    rest(ctx, pollMs * 12)
+    return false
+  }
+  const mount = afterPoll.weightsSource == null || watched.source?.kind == "volume" ? volume : null
+  const podName = `mercury-${uuid.randomUUID().slice(0, 12)}`
+  const creatingStep = `creating ${podName}${itemGap.GAP}${shapeWords}`
+  const marked = patch(ctx.id, row => ({ ...row, creating: podName, step: creatingStep }))
+  if (marked == null || marked.generation != ctx.generation || marked.jobState == "stopped") {
+    return true
+  }
+  if (!managed && watch.publicKey == "") {
+    const key = hostSsh.ensureHostKey()
+    watch = { ...watchRunOf(ctx.id), publicKey: key.publicKey, keyPath: key.path }
+    keepWatchRun(ctx.id, watch)
+  }
+  const made = catch hostCluster.createHostResource(api, offer, watch.publicKey, podName, mountOf(mount))
+  if (!made.ok) {
+    const failed = () => {
+      fail made.failure
+    }
+    const refusal = hostCluster.hostCreateRefusal(offer.recipe, failed)
+    if (refusal == null) {
+      const words = `${podName} may exist: ${hostVendors.vendorLabel(hit)} gave no clear answer to the create${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for${itemGap.GAP}the watch stopped so it cannot rent twice${itemGap.GAP}${clean(ctx.id, made.failure.message)}`
+      log(ctx, words)
+      const stopped = patch(ctx.id, row => ({ ...row, jobState: "failed", error: words, step: words }))
+      if (stopped != null) {
+        hostNotices.hostNotice(stopped, "failed", `${stopped.name}${itemGap.GAP}${words}`)
+      }
+      return true
+    }
+    patch(ctx.id, row => ({ ...row, creating: null }))
+    if (refusal.status != 400 && refusal.status != 429) {
+      fail made.failure
+    }
+    const detail = refusal.detail != "" ? `${itemGap.GAP}${refusal.detail}` : ""
+    const refused = `${hostVendors.vendorLabel(hit)} could not place ${shapeWords}${detail}`
+    keepWatchRun(ctx.id, { ...watchRunOf(ctx.id), refused })
+    const step = `${hostVendors.vendorLabel(hit)} could not place ${shapeWords}${itemGap.GAP}no ${hostCluster.hostResourceKind(offer.recipe)} was created${itemGap.GAP}still watching${detail}`
+    log(ctx, step)
+    patch(ctx.id, row => ({ ...row, step }))
+    rest(ctx, max(pollMs, retryAfterOf(failed)))
+    return false
+  }
+  const pod = made.value
+  watch = { ...watchRunOf(ctx.id), created: pod }
+  keepWatchRun(ctx.id, watch)
+  const rentedWords = `Rented ${model}${itemGap.GAP}${shapeWords}${itemGap.GAP}setting up`
+  log(ctx, rentedWords)
+  let next: hostStore.HostRecord = hostCluster.hostClusterRecord({ vendor: hit, id: pod.id, name: pod.name, recipe: offer.recipe.id, recipeRow: offer.recipe, price: offer.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, watchedFrom: ctx.id }, pod)
+  const machine = hostReliability.hostMachineOf(hit, offer.machineId)
+  if (machine != null) {
+    next = { ...next, machineId: machine }
+  }
+  next = { ...next, sessionId: afterPoll.sessionId, workspace: afterPoll.workspace, huggingfaceCredential: afterPoll.huggingfaceCredential }
+  if (!managed && watch.keyPath != "") {
+    next = { ...next, sshKey: watch.keyPath }
+  }
+  if (mount != null) {
+    next = { ...next, volumeId: mount.id }
+  }
+  const source = watched.source
+  if (source != null) {
+    next = { ...next, weightsSource: source }
+  }
+  const base = afterPoll.apiBaseUrl
+  if (hit == ctx.vendor && base != null) {
+    next = { ...next, apiBaseUrl: base }
+  }
+  const setupRecord = hostJobs.queueHostSetup(next)
+  hostNotices.hostNotice(setupRecord, "rented", rentedWords)
+  hostStore.removeHostRecord(ctx.id)
+  if (serviceManager.reconcileRecord(hostStore.hostDirectory(), `host-${ctx.id.toLowerCase()}`) == null) {
+    runHostJob(setupRecord.id, setupRecord.generation ?? "")
+  }
+  return true
+}
+
+function watchJob(ctx: JobCtx, recipe: recipes.HostRecipe) uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
+  const initial = ctx.initial
+  const vendors: hostVendors.HostVendorId[] = (initial.watchVendors ?? []).length > 0 ? initial.watchVendors ?? [] : [ctx.vendor]
+  let clients: Map<hostVendors.HostVendorId, hostVendors.HostVendor> = new Map()
+  for (const name of vendors) {
+    const key = name == "huggingface" ? huggingfaceKey(ctx) : hostVendors.vendorKey(name)
+    if (key == null) {
+      continue
+    }
+    addSecret(ctx.id, key)
+    clients.set(name, hostVendors.vendorClient(name, key, name == ctx.vendor ? initial.apiBaseUrl : null))
+  }
+  if (clients.size == 0) {
+    fail hostStore.HostFailed { message: `The saved ${vendors.map(hostVendors.vendorLabel).join(", ")} key is unavailable.` }
+  }
+  const pollMs = initial.pollIntervalMs ?? WATCH_POLL_MS
+  const windowMs = initial.pollWindowMs ?? WATCH_WINDOW_MS
+  const deadline = (initial.jobStartedAt ?? clock.now()) + windowMs
+  const maxPrice = initial.maxPrice ?? initial.price
+  const model = hostJobs.watchModel(initial)
+  keepWatchRun(ctx.id, { ...watchRunOf(ctx.id), wait: pollMs })
+  while (!jobStopped(ctx.id) && clock.now() < deadline) {
+    const current = readRecord(ctx.id)
+    if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
+      return
+    }
+    const started = current.jobStartedAt ?? 0
+    const rival = hostJobs.activeHostWatches().find(row => row.id != ctx.id && hostJobs.watchModel(row) == model && ((row.jobStartedAt ?? 0) < started || (row.jobStartedAt == current.jobStartedAt && row.id < ctx.id)))
+    if (rival != null) {
+      const words = `stock watch ended: ${rival.id} already watches ${model}${itemGap.GAP}no pod was created`
+      const ended = patch(ctx.id, row => ({ ...row, jobState: "stopped", step: words }))
+      if (ended != null) {
+        hostNotices.hostNotice(ended, "ended", `${ended.name}${itemGap.GAP}${words}`)
+      }
+      return
+    }
+    const at = clock.now()
+    patch(ctx.id, row => ({ ...row, advancedAt: at }))
+    if (watchRound(ctx, recipe, clients, pollMs, maxPrice, model, current)) {
+      return
+    }
+  }
+  const ended = readRecord(ctx.id)
+  if (ended == null || ended.generation != ctx.generation || ended.jobState == "stopped") {
+    return
+  }
+  const watch = watchRunOf(ctx.id)
+  const span: float = windowMs
+  const tenths = Math.round(span / 360000.0)
+  const length = windowMs >= 3600000 ? `${tenths / 10}${tenths % 10 == 0 ? "" : `.${tenths % 10}`} hours` : `${Math.round(span / 1000.0)} s`
+  const words = `watch ended after ${length}${watch.refused != "" ? "" : ` without stock \u{2264} $${spendSpelling.fixed(maxPrice, 2)}/hr`}${itemGap.GAP}no pod was created${watch.refused != "" ? `${itemGap.GAP}last refusal: ${watch.refused}` : ""}`
+  const stopped = patch(ctx.id, row => ({ ...row, jobState: "stopped", status: "EXPIRED", step: words }))
+  if (stopped == null) {
+    return
+  }
+  hostNotices.hostNotice(stopped, "expired", `${stopped.name}${itemGap.GAP}${words}`)
+}
+
+function notFound(failed: () => void fails hostVendors.VendorFailure): bool {
+  return hostVendors.failureStatus(failed) == 404
+}
+
+function failureLog(ctx: JobCtx, api: hostVendors.HostVendor, read: hostRetry.HostReadOnly): string uses files, shell, network, clock, random, screen fails hostStore.HostFailed {
+  const logged = catch hostRetry.hostJobReadOnly(read, "log", () => hostVendors.logs(api, ctx.id, false))
+  if (logged.ok) {
+    return logged.value
+  }
+  if (jobStopped(ctx.id)) {
+    fail hostStore.HostFailed { message: hostRetry.STOPPED }
+  }
+  return hostRetry.hostReadFailureWords(logged.failure.message) ?? logged.failure.message
+}
+
+function managedBase(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, read: hostRetry.HostReadOnly): string uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure | HostPodMissing {
+  const resource = hostVendors.vendorResourceWord(ctx.vendor)
+  const late = `${resource} did not reach running within the setup budget.`
+  while (true) {
+    if (clock.now() + ctx.pause >= deadline) {
+      fail hostStore.HostFailed { message: late }
+    }
+    const observed = catch hostRetry.hostJobReadOnly(read, "endpoint", () => hostVendors.managedEndpoint(api, ctx.id))
+    if (!observed.ok) {
+      const failed = () => {
+        fail observed.failure
+      }
+      if (notFound(failed)) {
+        fail HostPodMissing { message: `the vendor no longer lists pod ${ctx.id}` }
+      }
+      if (hostRetry.hostReadFailureWords(observed.failure.message) != null && clock.now() >= deadline - ctx.pause) {
+        fail hostStore.HostFailed { message: late }
+      }
+      fail observed.failure
+    }
+    const pod = observed.value.pod
+    patch(ctx.id, row => ({ ...row, status: pod.status }))
+    if (pod.status == "ERROR") {
+      fail hostStore.HostFailed { message: `${resource} failed to start. ${failureLog(ctx, api, read)}` }
+    }
+    const base = observed.value.baseUrl
+    if (pod.status == "RUNNING" && base != null) {
+      return base
+    }
+    mark(ctx, `${resource}${itemGap.GAP}starting${itemGap.GAP}${(clock.now() - (ctx.initial.jobStartedAt ?? clock.now())) / 60000} min`)
+    pauseFor(ctx, min(ctx.pause, max(0, deadline - clock.now())))
+  }
+}
+
+function readyCheck(ctx: JobCtx, api: hostVendors.HostVendor): string {
+  if (ctx.vendor == "lambda") {
+    return "cloud-init status --wait >/dev/null && test -w /workspace && command -v setsid >/dev/null && command -v curl >/dev/null"
+  }
+  return api.capabilities.vm ?? false ? "test -r /workspace/.mercury-vm-ready && test -w /workspace && command -v setsid >/dev/null && command -v curl >/dev/null" : "true"
+}
+
+function sshTarget(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, timeout: int, read: hostRetry.HostReadOnly, cleanupRead: hostRetry.HostReadOnly): hostSsh.SshTarget | null uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure | HostPodMissing {
+  const initial = ctx.initial
+  let last = "SSH address not yet assigned"
+  let sshDeadline = deadline
+  let sshRead = read
+  let keyRefused = false
+  let keyAttached = false
+  while (true) {
+    while (clock.now() < sshDeadline) {
+      const got = catch hostRetry.hostJobReadOnly(sshRead, "pod", () => hostVendors.get(api, ctx.id))
+      if (!got.ok) {
+        const failed = () => {
+          fail got.failure
+        }
+        if (notFound(failed)) {
+          fail HostPodMissing { message: `the vendor no longer lists pod ${ctx.id}` }
+        }
+        if (hostRetry.hostReadFailureWords(got.failure.message) != null && clock.now() >= sshDeadline - ctx.pause) {
+          break
+        }
+        fail got.failure
+      }
+      const pod = got.value
+      const current = readRecord(ctx.id)
+      if (current == null || current.generation != ctx.generation || current.jobState == "stopped" || current.status == "TERMINATED") {
+        return null
+      }
+      patch(ctx.id, row => ({ ...row, status: pod.status }))
+      keyRefused = false
+      if (pod.status == "EXITED" || pod.status == "ERROR") {
+        fail hostStore.HostFailed { message: `Pod is ${pod.status}. ${failureLog(ctx, api, sshRead)}` }
+      }
+      const direct = pod.ssh?.direct
+      if (direct != null && pod.status == "RUNNING") {
+        const key = initial.sshKey ?? initial.target?.key
+        const pinnedFile = initial.target?.pinnedHostsFile
+        let candidate: hostSsh.SshTarget = { host: direct.host, port: direct.port, user: direct.username }
+        if (key != null) {
+          candidate = { ...candidate, key }
+        }
+        if (pinnedFile != null) {
+          candidate = { ...candidate, pinnedHostsFile: pinnedFile }
+        }
+        const pinned = catch hostSsh.pinPodSshTarget(ctx.id, candidate, readyCheck(ctx, api))
+        if (pinned.ok) {
+          return pinned.value
+        }
+        last = pinned.failure.message
+        keyRefused = regex.test(KEY_REFUSED, last)
+        noteStep(ctx, keyAttached ? `waiting for SSH${itemGap.GAP}key attached to the instance${itemGap.GAP}retrying` : keyRefused ? `waiting for SSH${itemGap.GAP}the machine has not accepted the key yet${itemGap.GAP}retrying until it does` : "waiting for SSH")
+        if (keyRefused) {
+          const notice: string = hostVendors.vendorKeyNotice(ctx.vendor) catch {
+            ""
+          }
+          last = keyAttached ? "the machine still refuses Mercury\u{2019}s SSH key" : `the machine never accepted Mercury\u{2019}s SSH key before the setup deadline${itemGap.GAP}${notice}`
+        }
+      }
+      pauseFor(ctx, min(ctx.pause, max(0, sshDeadline - clock.now())))
+    }
+    if (jobStopped(ctx.id)) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    if (ctx.vendor != "vast" || !keyRefused || keyAttached) {
+      fail hostStore.HostFailed { message: `${keyAttached ? `Mercury attached the SSH key to this instance and retried${itemGap.GAP}` : ""}${last}` }
+    }
+    const pod = hostRetry.hostJobReadOnly(cleanupRead, "pod", () => hostVendors.get(api, ctx.id))
+    if (pod.status != "RUNNING" || pod.ssh?.direct == null) {
+      fail hostStore.HostFailed { message: last }
+    }
+    const keyPath = initial.sshKey ?? initial.target?.key
+    if (keyPath == null) {
+      fail hostStore.HostFailed { message: `Mercury could not attach the SSH key to this instance${itemGap.GAP}the rental has no saved SSH key file` }
+    }
+    const publicKey = hostSsh.hostRun("ssh-keygen", ["-y", "-f", keyPath], 30000, null).trim()
+    addSecret(ctx.id, publicKey)
+    hostVendors.attachSshKey(api, ctx.id, publicKey)
+    keyAttached = true
+    log(ctx, `Mercury attached the SSH key to this instance${itemGap.GAP}retrying SSH`)
+    sshDeadline = clock.now() + min(timeout, 240000)
+    sshRead = { ...readOnlyOf(ctx, api.label, timeout, null), deadline: sshDeadline }
+  }
+}
+
+function setupRun(ctx: JobCtx, recipe: recipes.HostRecipe, key: string | null, timeout: int, deadline: int) uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | HostPodMissing | HostLinkLost | hostSsh.HostEngineDeath | hostRetry.HostTerminationUnconfirmed | keptWeights.HostPreparationCleanupFailed | llmHost.HostRefused {
+  const initial = ctx.initial
+  const label = hostVendors.vendorLabel(ctx.vendor)
+  if (key == null) {
+    fail hostStore.HostFailed { message: keyRefusalOf(ctx.id) ?? `The saved ${label} key is unavailable.` }
+  }
+  const read = readOnlyOf(ctx, label, timeout, deadline)
+  const cleanupRead = readOnlyOf(ctx, label, timeout, null)
+  const api = hostVendors.vendorClient(ctx.vendor, key, initial.apiBaseUrl)
+  const managed = api.capabilities.managed ?? false
+  let endpointBase = ""
+  let loadedWeights: string | null = null
+  let target: hostSsh.SshTarget | null = null
+  const cluster = initial.cluster
+  if (managed) {
+    endpointBase = managedBase(ctx, api, deadline, read)
+  } else if (cluster != null) {
+    const raw = runpodOnly.runpodOnly(api, "Clusters")
+    const id = ctx.id
+    target = hostCluster.startHostCluster(raw, initial, recipe, ctx.pause, timeout, step => noteStep(ctx, step), head => {
+      keepTarget(id, head)
+    }, () => jobStopped(id))
+  } else {
+    const found = sshTarget(ctx, api, deadline, timeout, read, cleanupRead)
+    if (found == null) {
+      return
+    }
+    target = found
+    keepTarget(ctx.id, found)
+    if (initial.volumeId != null) {
+      launchLogTail(ctx, false, recipe, initial.jobKind != "setup" ? min(ctx.pause, 100) : ctx.pause)
+    }
+    patch(ctx.id, row => ({ ...row, target: found, status: "RUNNING" }))
+    let answering = false
+    if (initial.linkLost == true) {
+      const health = catch hostSsh.hostRun("ssh", [...hostSsh.sshArguments(found), HEALTH], 30000, null)
+      answering = health.ok
+    }
+    if (answering) {
+      loadedWeights = initial.loadedWeights
+      mark(ctx, `engine still answering${itemGap.GAP}reconnecting`)
+    } else {
+      loadedWeights = loadWeights(ctx, api, recipe, found, timeout)
+      if (initial.prepareWeightsOnly == true && loadedWeights == "") {
+        return
+      }
+    }
+  }
+  const held = target
+  patch(ctx.id, row => held == null ? { ...row, status: "RUNNING" } : { ...row, target: held, status: "RUNNING" })
+  let port: int | null = null
+  if (!managed) {
+    if (held == null) {
+      fail hostStore.HostFailed { message: "The pod has no SSH address." }
+    }
+    mark(ctx, "starting engine")
+    const opened = hostSsh.openHostTunnel(ctx.id, held, initial.linkLost == true ? initial.localPort : null, { port: 30000, path: "/v1/models", headers: new Map() }, () => jobStopped(ctx.id))
+    port = opened
+    patch(ctx.id, row => ({ ...row, localPort: opened }))
+    mark(ctx, `tunnel on 127.0.0.1:${opened}`)
+    endpointBase = `http://127.0.0.1:${opened}/v1`
+  }
+  serve(ctx, { api, recipe, endpointBase, loadedWeights, port, target: held, deadline, key })
+}
+
+function loadWeights(ctx: JobCtx, api: hostVendors.HostVendor, recipe: recipes.HostRecipe, target: hostSsh.SshTarget, timeout: int): string | null uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | keptWeights.HostPreparationCleanupFailed {
+  const initial = ctx.initial
+  const stopped = () => jobStopped(ctx.id)
+  let kept: string | null = null
+  let engineCache: string | null = null
+  const source = initial.weightsSource ?? inferredWeightsSource(initial, recipe, ctx.vendor)
+  const vm = ctx.vendor == "lambda" || (api.capabilities.vm ?? false)
+  const docker = vm ? hostSsh.inspectSsh(target, null).docker : false
+  const previous = initial.loadedWeights
+  let stillLoaded = false
+  if (previous != null && source.kind != "volume") {
+    const said: string = hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `test -d ${boxExecution.shQuote(previous)} && echo MERCURY_WEIGHTS_PRESENT`], 30000, null) catch {
+      ""
+    }
+    stillLoaded = said.includes("MERCURY_WEIGHTS_PRESENT")
+  }
+  if (stillLoaded) {
+    kept = previous
+    mark(ctx, `weights already on the machine${itemGap.GAP}no download`)
+  } else if (source.kind == "volume") {
+    if (initial.volumeId != source.volumeId) {
+      fail hostStore.HostFailed { message: `The chosen weights volume ${source.volumeId} is not mounted on this machine; nothing was downloaded. Rent again from /llmhost.` }
+    }
+    const disk = hostVolumes.readKeptVolume(source.volumeId)
+    if (disk == null || disk.kind != "vast") {
+      runpodOnly.runpodOnly(api, "Fast-load weights disks")
+    }
+    kept = keptWeights.prepareKeptWeights(initial, recipe, api, target, step => noteStep(ctx, step), stopped)
+    if (initial.prepareWeightsOnly == true) {
+      return ""
+    }
+    if (disk != null && disk.kind == "vast") {
+      engineCache = `${disk.mountPath ?? "/workspace/mercury-weights"}/engine-cache`
+    }
+  } else if (source.kind == "bank") {
+    kept = keepSafe.uploadBankForRental(recipe, ctx.vendor, target, step => noteStep(ctx, step), source.folder, stopped)
+    if (kept == null) {
+      fail hostStore.HostFailed { message: "The bank upload returned no folder on the machine; nothing was downloaded." }
+    }
+  } else if (source.kind == "private-repo") {
+    const token = huggingfaceKey(ctx)
+    if (token == null) {
+      fail hostStore.HostFailed { message: keyRefusalOf(ctx.id) ?? `The saved Hugging Face sign-in is unavailable, so ${source.repo} cannot be read; nothing was downloaded. Connect with /logins huggingface and resume.` }
+    }
+    addSecret(ctx.id, token)
+    kept = weightsSource.downloadPrivateRepoForRental(source.repo, source.patterns, source.bytes, recipe, token, target, step => noteStep(ctx, step), { docker, pod: !vm })
+  }
+  mark(ctx, recipe.engine == "llamacpp" ? "checking engine" : "installing")
+  hostSsh.startHostEngine(target, recipe, docker, !vm, null, kept, null, engineCache, stopped)
+  hostSsh.waitHostEngine(target, recipe, ctx.pause, timeout, text => log(ctx, text), stopped)
+  return kept ?? (recipe.weightsGb != 0.0 || recipe.engine == "llamacpp" ? `/workspace/mercury-host/${recipe.id}/weights` : null)
+}
+
+function podMissing(ctx: JobCtx, failedSetup: hostStore.HostRecord, detail: string, disk: string, key: string | null) uses files, shell, network, clock, random, screen, secrets {
+  const resource = ctx.initial.cluster != null ? "cluster" : "pod"
+  const next = disk != "" ? "/llmhost \u{2192} Bank \u{2192} d deletes the disk, or rent again" : "/llmhost to check the setup and rent again"
+  const ended = catch confirmGone(ctx, failedSetup, disk, next, key)
+  if (!ended.ok) {
+    const words = `${detail}${itemGap.GAP}${ended.failure.message}${itemGap.GAP}check your account; ${resource} ${ctx.id} may still bill${disk != "" ? `${itemGap.GAP}${disk}` : ""}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`
+    log(ctx, words)
+    patch(ctx.id, row => ({ ...row, jobState: "failed", error: words, step: words }))
+    hostNotices.hostNotice(ctx.initial, "failed", `${ctx.initial.name}${itemGap.GAP}${words}`)
+  }
+}
+
+function confirmGone(ctx: JobCtx, failedSetup: hostStore.HostRecord, disk: string, next: string, key: string | null) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+  const resource = ctx.initial.cluster != null ? "cluster" : "pod"
+  const api = hostVendors.vendorClient(ctx.vendor, key, ctx.initial.apiBaseUrl) catch {
+    fail hostStore.HostFailed { message: `Mercury could not verify ${resource} termination: the ${hostVendors.vendorLabel(ctx.vendor)} key is unavailable` }
+  }
+  const listed = catch hostRetry.hostJobReadOnly(readOnlyOf(ctx, api.label, 240000, null), "pod listing", () => hostVendors.pods(api))
+  if (!listed.ok) {
+    fail hostStore.HostFailed { message: hostRetry.terminationUnconfirmed(api.label, listed.failure.message, null).message }
+  }
+  if (listed.value.some(row => row.id == ctx.id && row.status != "TERMINATED")) {
+    fail hostStore.HostFailed { message: `Mercury could not verify ${resource} termination: ${api.label} still lists the pod and it may still bill.` }
+  }
+  const provider = failedSetup.provider
+  if (provider != null && provider != "") {
+    llmHost.removeLlmHostProvider(provider) catch {
+    }
+  }
+  const volumeId = ctx.initial.volumeId
+  const endedVolume: hostVolumes.KeptVolume | null = volumeId == null ? null : hostVolumes.readKeptVolume(volumeId)
+  if (endedVolume != null && endedVolume.preparingPod == ctx.id) {
+    hostVolumes.writeKeptVolume({ ...endedVolume, preparingPod: null })
+  }
+  const ended = `the vendor no longer lists pod ${ctx.id}${itemGap.GAP}nothing to terminate${itemGap.GAP}${disk != "" ? `${disk}${itemGap.GAP}` : ""}if it still bills, Machines I\u{2019}m paying for shows it${disk != "" ? `${itemGap.GAP}${next}` : ""}`
+  log(ctx, ended)
+  hostNotices.hostNotice(ctx.initial, "failed", `${ctx.initial.name}${itemGap.GAP}${ended}`)
+  if (ctx.initial.prepareWeightsOnly == true) {
+    hostStore.removeHostRecord(ctx.id)
+  } else {
+    hostStore.forgetPodKnownHosts(ctx.id, failedSetup.target?.pinnedHostsFile)
+    patch(ctx.id, row => ({ ...row, status: "TERMINATED", jobState: "failed", step: "pod no longer listed", error: ended }))
+  }
+}
+
+function setupStopped(ctx: JobCtx, message: string, missing: bool, key: string | null) uses files, shell, network, clock, random, screen, secrets {
+  const failedSetup = readRecord(ctx.id)
+  if (failedSetup == null || failedSetup.generation != ctx.generation || failedSetup.jobState == "stopped" || hostRetry.hostReadFailureWords(message) != null || failedSetup.jobState == "ready") {
+    hostSetupFailed(ctx, message, false)
+    return
+  }
+  const volumeId = ctx.initial.volumeId
+  const volume: hostVolumes.KeptVolume | null = volumeId == null ? null : hostVolumes.readKeptVolume(volumeId) catch {
+    null
+  }
+  if (volume != null && volume.state != "kept" && volume.state != "failed" && volume.state != "gone") {
+    hostVolumes.writeKeptVolume({ ...volume, state: "failed", error: clean(ctx.id, message), preparingPod: null }) catch {
+    }
+  }
+  const detail = itemGap.oneLine(clean(ctx.id, message))
+  const partial = volume?.partialBytes
+  const disk = volume != null && volume.state != "gone" ? `weights disk ${volume.id} is kept${partial == null ? "" : ` with ${hostVolumes.gigabytes(partial)} downloaded`} and bills ${hostVolumes.keptDiskPrice(volume)}` : volumeId != null ? "weights disk billing is not verified; check your account" : ""
+  if (missing) {
+    podMissing(ctx, failedSetup, detail, disk, key)
+    return
+  }
+  hostSetupPaused(ctx, failedSetup, detail, disk)
+}
+
+function sameJob(ctx: JobCtx): hostStore.HostRecord | null uses files, shell {
+  const failedSetup = readRecord(ctx.id)
+  return failedSetup != null && failedSetup.generation == ctx.generation && failedSetup.jobState != "stopped" ? failedSetup : null
+}
+
+function setupJob(ctx: JobCtx, recipe: recipes.HostRecipe, key: string | null, timeout: int) uses files, shell, network, clock, random, screen, secrets {
+  const deadline = clock.now() + timeout
+  try {
+    setupRun(ctx, recipe, key, timeout, deadline)
+  } catch (e: keptWeights.HostPreparationCleanupFailed) {
+  } catch (e: hostSsh.HostEngineDeath) {
+    const failedSetup = sameJob(ctx)
+    if (failedSetup != null) {
+      hostPausedByEngineDeath(ctx, e, failedSetup)
+    } else {
+      hostSetupFailed(ctx, e.message, false)
+    }
+  } catch (e: HostLinkLost) {
+    const failedSetup = sameJob(ctx)
+    if (failedSetup != null) {
+      hostPausedByLinkLoss(ctx, e, failedSetup)
+    } else {
+      hostSetupFailed(ctx, e.message, false)
+    }
+  } catch (e: HostPodMissing) {
+    setupStopped(ctx, e.message, true, key)
+  } catch (e: hostRetry.HostTerminationUnconfirmed) {
+    hostSetupFailed(ctx, e.message, true)
+  } catch (e: llmHost.HostRefused) {
+    setupStopped(ctx, e.message, false, key)
+  } catch (e: hostVendors.VendorFailure) {
+    setupStopped(ctx, e.message, false, key)
+  }
+  hostSsh.closeHostTunnel(ctx.id)
+}
+
+function bankJob(ctx: JobCtx, recipe: recipes.HostRecipe | null) uses files, shell, network, clock, random, screen, secrets {
+  const initial = ctx.initial
+  const verifying = initial.bankTask == "verify"
+  let token: string | null = null
+  if (!verifying) {
+    token = huggingfaceKey(ctx)
+    if (token != null) {
+      addSecret(ctx.id, token)
+    }
+  }
+  let said = ""
+  try {
+    bankRun(ctx, recipe, verifying, token)
+    return
+  } catch (e: hostStore.HostFailed) {
+    said = e.message
+  }
+  const current = readRecord(ctx.id)
+  if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
+    return
+  }
+  const detail = itemGap.oneLine(clean(ctx.id, said)).slice(0, 400)
+  const words = `${initial.name}${itemGap.GAP}${verifying ? `verification failed: ${detail}${itemGap.GAP}b banks the weights again` : `banking failed: ${detail}${itemGap.GAP}what was downloaded stays in the folder; b resumes`}${itemGap.GAP}/llmhost \u{2192} Bank`
+  const folder = initial.bankFolder
+  if (recipe != null && folder != null) {
+    hostBank.recordBankFailure(recipe, hostBank.bankModelPath(folder, recipe), detail, clock.now()) catch {
+    }
+  }
+  log(ctx, words)
+  hostNotices.hostNotice(current, "failed", words)
+  hostStore.removeHostRecord(ctx.id) catch {
+  }
+}
+
+function bankRun(ctx: JobCtx, recipe: recipes.HostRecipe | null, verifying: bool, token: string | null) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+  const initial = ctx.initial
+  if (recipe == null) {
+    fail hostStore.HostFailed { message: "The saved host recipe is unavailable." }
+  }
+  const folder = initial.bankFolder
+  if (folder == null) {
+    fail hostStore.HostFailed { message: "The bank folder is not recorded; open /llmhost \u{2192} Bank and try again." }
+  }
+  const progress = (text: string) => noteStep(ctx, text)
+  const stopped = () => jobStopped(ctx.id)
+  if (verifying) {
+    const receipt = hostBank.verifyBank(recipe, folder, progress, stopped)
+    mark(ctx, "verified")
+    hostNotices.hostNotice(initial, "verified", `${initial.name}${itemGap.GAP}check passed${itemGap.GAP}${receipt.files} files${itemGap.GAP}${hostBank.bytesWords(receipt.bytes)}`)
+    hostStore.removeHostRecord(ctx.id)
+    return
+  }
+  mark(ctx, `downloading from Hugging Face${token != null ? " with your Hugging Face token" : ""}`)
+  const receipt = bankPull.pullIntoBank(recipe, folder, token, progress, stopped)
+  mark(ctx, "banked")
+  hostNotices.hostNotice(initial, "banked", `${initial.name}${itemGap.GAP}banked on ${hostBank.shortFolder(folder)}${itemGap.GAP}${hostBank.bytesWords(receipt.bytes)}`)
+  hostStore.removeHostRecord(ctx.id)
+}
+
+function runHostJob(id: string, generation: string) uses files, shell, network, clock, random, screen, secrets {
+  const initial = readRecord(id)
+  if (initial == null || initial.generation != generation || !(initial.jobState == "queued" || initial.jobState == "starting")) {
+    return
+  }
+  beginJob(id)
+  const vendor = initial.vendor ?? "runpod"
+  const original = recipesFile.hostRecipeOfRecord(initial.recipe, initial.recipeRow)
+  const timeout = hostCosts.hostSetupTimeout(original) + (BANK_UPLOAD_VENDORS.includes(vendor) ? keepSafe.bankUploadBudget(original) : 0)
+  const ctx: JobCtx = { id, generation, initial, pause: PAUSE_MS, vendor }
+  const key = vendor == "huggingface" ? huggingfaceKey(ctx) : hostVendors.vendorKey(vendor)
+  if (key != null) {
+    addSecret(id, key)
+  }
+  const tune = initial.tune
+  let recipe = original
+  if (original != null && tune != null) {
+    const tuned: recipes.HostRecipe = hostTune.tunedRecipe(original, tune) catch {
+      original
+    }
+    recipe = tuned
+  }
+  patch(id, row => ({ ...row, jobState: "running", error: null }))
+  launchStopWatch(id, generation, initial.jobKind != "setup" ? min(PAUSE_MS, 100) : PAUSE_MS)
+  if (initial.jobKind == "bank") {
+    bankJob(ctx, recipe)
+    endJob(id)
+    return
+  }
+  if (recipe == null) {
+    hostSetupFailed(ctx, "The saved host recipe is unavailable.", false)
+    endJob(id)
+    return
+  }
+  if (initial.jobKind == "watch") {
+    try {
+      watchJob(ctx, recipe)
+    } catch (e: files.Denied | files.NotFound | secrets.Denied | secrets.Exposed | shell.NotStarted) {
+      hostWatchFailed(ctx, watchRunOf(id), `${e}`)
+    } catch (e: Fault) {
+      hostWatchFailed(ctx, watchRunOf(id), `${e.what} at ${e.at}`)
+    } catch (e) {
+      hostWatchFailed(ctx, watchRunOf(id), e.message)
+    }
+    endJob(id)
+    return
+  }
+  if (initial.cluster != null) {
+    launchLogTail(ctx, true, recipe, initial.jobKind != "setup" ? min(PAUSE_MS, 100) : PAUSE_MS)
+  }
+  setupJob(ctx, recipe, key, timeout)
+  endJob(id)
+}
+
+function runHostJobEntry(args: string[]): int uses files, shell, network, clock, random, screen, secrets {
+  runHostJob(args.length > 1 ? args[1] : "", args.length > 2 ? args[2] : "")
+  return 0
+}
+
+function seconds(ms: int): int {
+  const whole: float = ms
+  return Math.ceil(whole / 1000.0)
+}

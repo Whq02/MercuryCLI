@@ -1,0 +1,37 @@
+const REMOTE_FILES_NOTICE = "`ssh://host/path` is a file on another machine: Read, Edit, Write, Grep and Glob take it as a path. `host` is what `ssh host` accepts; `ssh://host/~/x` is under that account's home; Read of `ssh://` alone lists the hosts of the ssh configuration."
+
+function namesARemoteFile(input: string): bool {
+  let at = input.toLowerCase().indexOf("ssh://")
+  while (at >= 0) {
+    let end = at
+    while (end < input.length && !" \t\n\r\"'`<>)]".includes(input[end])) {
+      end += 1
+    }
+    const word = input.slice(at, end)
+    let bare = word
+    while (bare != "" && ".,;:!?".includes(bare[bare.length - 1])) {
+      bare = bare.slice(0, bare.length - 1)
+    }
+    if (!word.toLowerCase().startsWith("ssh://git@") && !bare.toLowerCase().endsWith(".git")) {
+      return true
+    }
+    at = input.toLowerCase().indexOf("ssh://", end)
+  }
+  return false
+}
+
+function remoteFilesNotice(input: string, history: dialog.Turn[]): contextCapsule.Raw[] {
+  if (!namesARemoteFile(input)) {
+    return []
+  }
+  for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "critical_system_reminder" && wirecore.text(part.fields ?? null, "content") == REMOTE_FILES_NOTICE) {
+        return []
+      }
+    }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("content", { kind: "string", string: REMOTE_FILES_NOTICE })
+  return [{ type: "critical_system_reminder", text: attachmentText.reminder(REMOTE_FILES_NOTICE), fields: { kind: "map", map: fields } }]
+}

@@ -1,0 +1,370 @@
+const NATIVE_ORDER = carried("mercury/boot/launch.qkorder")
+
+function enroll(): bool uses files, screen {
+  try {
+    files.enroll(".")
+  } catch (e: NotFound | Denied) {
+    screen.error("Cannot open this project. Check folder access.")
+    return false
+  }
+  return true
+}
+
+const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "models", "sessions", "trust", "usage", "version"]
+
+const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
+
+const TAKES_OVER = ["acp", "auth", "extensions", "health", "mcp-server", "models", "runner", "usage"]
+
+const CLOUD_STARTS = ["agent", "attach", "ci"]
+
+const OWN_STARTS = [hostJobs.JOB_FLAG, machineKeeper.KEEPER_FLAG]
+
+const OUTPUT_REQUESTS = ["--help", "-h", "--version", "-v", "-V"]
+
+function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files, screen {
+  if (parsed.fault != "" || commandLine.helpAsked(parsed.unknown) || argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0]))) {
+    return false
+  }
+  const word = parsed.operands.at(0) ?? null
+  const found = commandHelp.term(word ?? "")
+  if (found == null) {
+    return parsed.unknown.length == 0 && parsed.operands.length < 2 && !defaultAction.strayWord(argv, word)
+  }
+  const name = commandHelp.nameOf(found.term)
+  if (name == "daemon") {
+    const kind = verbs.parseDaemonVerb(parsed.unknown).kind
+    return kind == "run" || kind == "restart"
+  }
+  if (name == "run") {
+    const own = commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown)
+    return own.fault == "" && own.unknown.length == 0 && own.operands.length < 2
+  }
+  const first = parsed.unknown.find(each => !each.startsWith("-")) ?? ""
+  return TAKES_OVER.includes(name) || name == "cloud" && CLOUD_STARTS.includes(first)
+}
+
+function rootOutput(parsed: commandLine.Parsed): int | null uses screen {
+  if (commandLine.helpAsked(parsed.unknown)) {
+    return commandHelp.showCommandHelp([])
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], rootOptions.OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 1) {
+    screen.error(commandLine.excess("", 1, parsed.operands))
+    return 2
+  }
+  return commandLine.on(parsed.given, "version") || parsed.given.has("V") ? version() : null
+}
+
+function printsOnly(name: string, parsed: commandLine.Parsed): bool {
+  const rest = parsed.unknown
+  if (name == "help" || name == "version" || (rest.length == 1 && commandLine.helpAsked(rest))) {
+    return true
+  }
+  if (name == "run") {
+    const run = commandLine.parse(sessionDoors.runOptions(), [], rest)
+    const options = commandLine.merged(parsed.given, run.given)
+    return run.fault != "" || run.unknown.length > 0 || run.operands.length > 1 || commandLine.on(options, "version") || options.has("V")
+  }
+  if (name == "install") {
+    const options = commandLine.parse(installVerb.INSTALL_OPTIONS, [], rest)
+    return options.fault != "" || commandLine.helpAsked(options.unknown) || commandLine.on(options.given, "dryRun") && !installVerb.INSTALL_OPTIONS.some(option => option.hidden == true && options.given.has(commandLine.shape(option).key))
+  }
+  const group = subcommands.groupNamed(name)
+  if (group == null) {
+    return false
+  }
+  const first = rest.at(0) ?? ""
+  if (first == "help" || (rest.length == 0 && group.run == null)) {
+    return true
+  }
+  const sub = subcommands.subNamed(group, first)
+  if (sub == null) {
+    return false
+  }
+  const options = commandLine.parse(sub.options, [], rest.slice(1))
+  return options.fault != "" || commandLine.helpAsked(options.unknown) || commandLine.helpAsked(options.operands)
+}
+
+function rootPage(): commandLine.Page {
+  const name = product.binaryName()
+  return { usage: `${name} [options] [command] [prompt]`, words: "Mercury is an agent that works in your terminal. Without a command, it opens the home screen. The command `run` answers one prompt.", arguments: [["prompt", "The first prompt of a new chat"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS.filter(each => each.hidden != true).map(each => ({ term: each.term, words: each.words })) }
+}
+
+let entrypointStamped = false
+
+door function noteEntrypointStamped() {
+  entrypointStamped = true
+}
+
+door function stampedEntrypoint(): bool {
+  return entrypointStamped
+}
+
+function stampEntrypoint(argv: string[]) uses shell, screen {
+  if (flagRegistry.flagEnv("MERCURY_ENTRYPOINT") != null) {
+    return
+  }
+  noteEntrypointStamped()
+  const at = argv.indexOf("mcp")
+  const nonInteractive = argv.includes("run") || !screen.isTerminal()
+  shell.setenv("MERCURY_ENTRYPOINT", at >= 0 && at + 1 < argv.length && argv[at + 1] == "serve" ? "mcp" : nonInteractive ? "headless" : "cli")
+}
+
+function missingExtensions(given: Map<string, string[]>): string uses files {
+  let missing: string[] = []
+  for (const entry of commandLine.list(given, "extension")) {
+    try {
+      files.stat(entry)
+    } catch {
+      missing.push(entry)
+    }
+  }
+  return missing.length == 0 ? "" : `--extension path${missing.length == 1 ? " does" : "s do"} not exist: ${missing.join(", ")}`
+}
+
+function cfUserTextEncoding(): string uses files, shell {
+  const uid = `0x${shell.uid().toString(16).toUpperCase()}`
+  const kept = files.read(`${shell.env("HOME") ?? ""}/.CFUserTextEncoding`) catch {
+    return `${uid}:0x0:0x0`
+  }
+  return `${uid}:${kept.trim() != "" ? kept.trim() : "0x0:0x0"}`
+}
+
+function configureHttp() uses shell {
+  const connections = parseInt(flagRegistry.flagEnv("MERCURY_MAX_CONNECTIONS") ?? "", 10) ?? 0
+  const connect = parseInt(flagRegistry.flagEnv("MERCURY_CONNECT_TIMEOUT_MS") ?? "", 10) ?? 30000
+  httpagent.configure(connections, connect)
+}
+
+const CHECKED_RECURSION = true
+
+function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const profileExit = profileCarry.prepare(given)
+  if (profileExit != null) return profileExit
+  const code = launched(given)
+  syncExit.runSyncExit(code)
+  return code
+}
+
+function launched(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const relayStamps = relayArm.stampsOf(flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_FD"))
+  lastGoodSettings.take(flagRegistry.takeFlag("MERCURY_SETTINGS_HANDED"))
+  hostEnv.began(shell.environ())
+  storedKeys.guardKeysOf(shell.environ())
+  envUtils.nameSecretsFolder(theirStore.namedFolder())
+  product.startedAs(shell.program(), files.system() == "windows")
+  if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
+    holdSessionJob.keepSessionJob(given.at(1))
+    return 0
+  }
+  const managed = installLayout.managedCommand(shell.program())
+  if (managed != null) { product.calledAs(managed) }
+  if (given.at(0) == listen.FLAG) {
+    return listen.mainOfWorker(given.slice(1))
+  }
+  if (given.at(0) == imageWorker.FLAG) {
+    return imageWorker.mainOfWorker(given.slice(1))
+  }
+  if (given.at(0) == readImageProcess.FLAG) {
+    return readImageProcess.mainOfWorker(given.slice(1))
+  }
+  if (given.at(0) == blenderServer.SERVER_MARK) {
+    return blenderServer.serve(given.slice(1))
+  }
+  startupProfiler.profileCheckpoint("cli_entry")
+  wrap.joinWith(terminalTextCells.terminalTextCells().joinerCells)
+  if (given.at(0) == localEngineIdentity.ENGINE_FLAG) {
+    return localEngineMain.runLocalEngine(given.slice(1))
+  }
+  if (given.at(0) == copyeditKeeper.KEEPER_MARK) {
+    return copyeditKeeper.keeperMain(given.slice(1))
+  }
+  if (given.at(0) == payload.RUNNER_BUILD_FLAG) {
+    screen.print(files.build())
+    return 0
+  }
+  if (given.at(0) == payload.BUILD_RUNNER_FLAG) {
+    return payload.buildRunner(given.slice(1))
+  }
+  if (given.at(0) == payload.FETCH_RUNNER_FLAG) {
+    return payload.fetchRunner(given.slice(1))
+  }
+  if (given.at(0) == relayMux.MUX_FLAG) {
+    return relayMux.runnerSide(given.slice(1))
+  }
+  shell.setenv("NoDefaultCurrentDirectoryInExePath", "1")
+  shell.setenv("COREPACK_ENABLE_AUTO_PIN", "0")
+  if (files.system() == "macos" && shell.env("__CF_USER_TEXT_ENCODING") == null) {
+    shell.setenv("__CF_USER_TEXT_ENCODING", cfUserTextEncoding())
+  }
+  let argv = argvSpellings.applyBankedFlagSpellings(given)
+  if (projectRoot.projectGiven(argv)) {
+    const moved = projectRoot.applyProjectRoot(argv)
+    if (moved.fault != "") {
+      screen.error(`Project root: ${moved.fault}`)
+      return 1
+    }
+    argv = moved.args
+  }
+  const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
+  const found = commandHelp.term(parsed.operands.at(0) ?? "")
+  const own = OWN_STARTS.includes(argv.at(0) ?? "")
+  if (!own) {
+    if (parsed.fault != "") {
+      screen.error(parsed.fault)
+      return 2
+    }
+    if (found == null) {
+      const printed = rootOutput(parsed)
+      if (printed != null) {
+        return printed
+      }
+    } else if (found.hidden != true && printsOnly(commandHelp.nameOf(found.term), parsed)) {
+      return commanded(found, parsed.unknown, parsed.given)
+    }
+  }
+  const dispatched = found == null ? "" : commandHelp.nameOf(found.term)
+  const homeRefused = writesHome.settleWritableHome(dispatched == "install" || dispatched == "update")
+  if (homeRefused != null) {
+    screen.error(homeRefused)
+    return 1
+  }
+  debugLog.noteLaunchArgs(argv)
+  if (takesOver(parsed, argv)) {
+    takeOver.takeOver()
+  }
+  mdmSettings.ensureMdmSettingsLoaded()
+  const desktopReader = files.system() == "windows" && argv.length == 2 && argv[0] == "desktop-host" && argv[1] == "stream"
+  const roadRefused = windowsShellRoad.armWindowsShellRoad(!desktopReader)
+  if (roadRefused != null) {
+    screen.error(roadRefused)
+    return 1
+  }
+  bootNotes.collectLauncherNotes()
+  syncExit.registerSyncExit(_code => {
+    if (!oasisBg.terminalTaken() || !screen.isTerminal("error")) {
+      return
+    }
+    screen.writeError("\u{1b}[?25h")
+    screen.writeError(oasisBg.oasisBgExit())
+  })
+  memoryLimit.apply()
+  try {
+    relayArm.armRelay(relayStamps)
+    relayBoard.noteCloudSeat(relayBoard.remoteCloudSeatInfo())
+  } catch (e: relayArm.RelayArmRefusal) {
+    screen.error(e.message)
+    return 1
+  }
+  if (own) {
+    configureHttp()
+    return argv.at(0) == machineKeeper.KEEPER_FLAG ? machineKeeper.runKeeper(argv) : worker.runHostJobEntry(argv)
+  }
+  const waitedBy = flagRegistry.takeFlag("MERCURY_WAITED_BY")
+  const command = parsed.operands.at(0) ?? ""
+  const lean = commandLine.on(parsed.given, "lean") || command == "run" && commandLine.on(commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown).given, "lean")
+  if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !STARTS_NOTHING.includes(command)) {
+    const refused = holdSessionJob.holdSessionJob()
+    if (refused != null) {
+      screen.error(`Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how ${product.binaryName()} trust and the cloud's yes tell this session's tool shells from your own terminal.`)
+      return 1
+    }
+    if (waitedBy != null && !OUTLIVES_ITS_CALLER.includes(command) && !holdSessionJob.endWithWaiters(waitedBy)) {
+      return 1
+    }
+  }
+  const refused = settingsFlags.takeSettingsFlags(commandLine.merged(parsed.given, commandLine.parse(rootOptions.OPTIONS, [], parsed.unknown).given))
+  if (refused != null) {
+    screen.error(refused.message)
+    return refused.code
+  }
+  settingsEnv.applyStartupConfigEnvironment()
+  if (lean) {
+    shell.setenv("MERCURY_BARE", "1")
+  }
+  caCertsConfig.applyExtraCACertsFromConfig()
+  mtls.configureGlobalMTLS()
+  configureHttp()
+  pipePage.notePipePage()
+  authFileDescriptor.readFileDescriptorCredentials()
+  credentialsAuth.noteEnvironmentApiKeyChoice()
+  if (!loadSkillsDir.isBareMode()) {
+    oauthClient.startPopulateOAuthAccountInfo()
+  }
+  localSchema.startLocalSettingsSchema()
+  modelEffort.noteSessionEffortFacts()
+  stampEntrypoint(argv)
+  startupProfiler.profileCheckpoint("main_before_run")
+  const surface = dispatched == "run" ? "print" : dispatched == "sdk" ? "sdk" : dispatched == "" ? "interactive" : `verb:${dispatched}`
+  startupProfiler.dispatch(surface, files.system(), paths.basename(filesPath.style(), shell.program()), screen.isTerminal("out"), clock.now())
+  const broken = globalConfig.configParseFailure()
+  if (broken != null) {
+    return InvalidConfigDialog.showInvalidConfigDialog(broken, shell.env("MERCURY_ENTRYPOINT") == "cli" && screen.isTerminal())
+  }
+  const missing = missingExtensions(parsed.given)
+  if (missing != "") {
+    screen.error(missing)
+    return 2
+  }
+  if (found != null) {
+    processState.setSessionExtensions(commandLine.list(parsed.given, "extension"))
+    return commanded(found, parsed.unknown, parsed.given)
+  }
+  return defaultAction.defaultAction(parsed.operands.at(0), parsed.given, false, argv)
+}
+
+function commanded(found: commandLine.Verb, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const name = commandHelp.nameOf(found.term)
+  return ended(cliList.run(name, rest, given))
+}
+
+function version(): int uses screen {
+  screen.print(cli.versionLine())
+  return 0
+}
+
+function ended(status: int): int uses files, clock, shell, screen, network, random, secrets {
+  if (chat.alive()) {
+    chat.end()
+  }
+  cleanupRegistry.runCleanupFunctions()
+  return status
+}
+
+function armInteractiveWindow() uses files, shell, network, clock, random, screen, secrets, memory {
+  recoveryOrchestrator.runBootRecovery("session")
+  if (!bornSession.firstBirthPending() && !focusedConnector.hasFocusedSession()) mcpClient.startConnecting()
+  lspActor.request()
+  optionalAdapters.layOutCarriedBehind()
+  deferredPrefetches.startDeferredPrefetches()
+  processSweepRun.startCockpitRegistry()
+  startupProfiler.profileCheckpoint("before_chat_opens")
+  startupProfiler.profileReport()
+  bootBeacon.clearBootAttempts()
+}
+
+function converse(target: route.Target, selector: string, record: string, setting: string, opening: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  receipts.installChangeReceiptObserver()
+  txAutoCapture.installTxAutoCapture()
+  factsCapabilities.noteStatedContextWindow(selector)
+  if (!bornSession.firstBirthPending()) {
+    armInteractiveWindow()
+  }
+  let at = record
+  while (true) {
+    const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, at == record ? opening : "")
+    const next = chat.takeHop()
+    if (next == "") {
+      processSweepRun.stopCockpitRegistry()
+      ownerLifecycle.disposeAllOwnersForShutdown()
+      dapActor.reap()
+      lspActor.reap()
+      return status
+    }
+    at = next
+  }
+}

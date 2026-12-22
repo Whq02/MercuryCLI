@@ -1,0 +1,299 @@
+const LIMIT = 1024
+const SHOWN = 20
+const MAIN = "main.main$copies"
+const REPORT = "@copies:report"
+
+function mark(t: schema.Tree, program: schema.Program): schema.Program {
+  const places = declared(t)
+  let names = ["-:0 entry -#0"]
+  let functions: schema.Piece[] = []
+  let argc = -1
+  for (let i = 0; i < program.functions.length; i += 1) {
+    let p = program.functions[i]
+    const found = places.get(p.name.split("$")[0].split("#")[0])
+    const place = found == null ? "-:0" : found
+    let calls: Map<string, int> = new Map()
+    let q = lower.piece(p.name, 0, 0)
+    for (const word of p.ops) {
+      const text = ilist.text(p, word)
+      if ((word & 127) == opcode.CALL && text.startsWith("rt_") && !text.startsWith("rt_fail.")) {
+        const before = calls.get(text)
+        const k = before == null ? 1 : before + 1
+        calls.set(text, k)
+        header(q, 8)
+        ilist.number(q, names.length)
+        ilist.put(q)
+        names.push(`${place} ${p.name} ${text}#${k}`)
+      }
+      ilist.copy(q, p, word)
+    }
+    p.ops = q.ops
+    p.texts = q.texts
+    p.wide = q.wide
+    if (p.name == "main.main") {
+      p.name = MAIN
+      argc = p.argc
+    }
+    functions.push(p)
+  }
+  if (argc >= 0) {
+    functions.push(entry(argc, names.length))
+    functions.push(report(names))
+  }
+  return { functions: functions, shapes: program.shapes, scheduled: program.scheduled, own: program.own, views: program.views, checkedRecursion: program.checkedRecursion }
+}
+
+function link(program: schema.Program): schema.Program {
+  let functions: schema.Piece[] = []
+  for (const p of program.functions) {
+    if (p.name == "rt_bytes.copy") {
+      functions.push(counted(p, 2, -1))
+    } else if (p.name == "rt_record.copy") {
+      functions.push(counted(p, 1, layout.SHAPE))
+    } else {
+      functions.push(p)
+    }
+  }
+  return { functions: functions, shapes: program.shapes, scheduled: program.scheduled, own: program.own, views: program.views, checkedRecursion: program.checkedRecursion }
+}
+
+function declared(t: schema.Tree): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  let unit = -1
+  let at = 0
+  let line = 1
+  for (const id of t.roots) {
+    if (t.nodes[id].tag == tag.FN) {
+      const site = t.nodes[id].tok
+      const file = syntax.unit(t, site)
+      if (file != unit) {
+        unit = file
+        at = 0
+        line = 1
+      }
+      const source = t.files[file]
+      const offset = (site >> 3) - t.starts[file]
+      line += source.text.slice(at, offset).split("\n").length - 1
+      at = offset
+      out.set(entry.isMain(t, id) ? "main.main" : `${source.name}.${t.nodes[id].text}`, `${source.path}:${line}`)
+    }
+  }
+  return out
+}
+
+function entry(argc: int, sites: int): schema.Piece {
+  let p = lower.piece("main.main", argc, argc + 1)
+  const bad = ilist.label(p)
+  ilist.number(p, 16 * sites)
+  ilist.call(p, "rt_os.reserve", 1)
+  keep(p, argc)
+  ilist.zero(p, bad)
+  header(p, 0)
+  ilist.load(p, argc)
+  ilist.put(p)
+  for (let k = 0; k < argc; k += 1) {
+    ilist.load(p, k)
+  }
+  ilist.call(p, MAIN, argc)
+  ilist.save(p, argc)
+  ilist.call(p, REPORT, 0)
+  ilist.drop(p)
+  ilist.load(p, argc)
+  ilist.finish(p)
+  ilist.here(p, bad)
+  say(p, "copies: no memory for the copy table\n")
+  ilist.number(p, 70)
+  ilist.call(p, "rt_os.leave", 1)
+  ilist.finish(p)
+  return p
+}
+
+function report(names: string[]): schema.Piece {
+  let p = lower.piece(REPORT, 0, 6)
+  header(p, 0)
+  ilist.dup(p)
+  ilist.read(p)
+  ilist.save(p, 0)
+  ilist.number(p, 0)
+  ilist.put(p)
+  ilist.heap(p)
+  ilist.data(p, names.join("\n"))
+  ilist.data(p, "\n")
+  ilist.number(p, -1)
+  ilist.call(p, "rt_strings.split", 4)
+  ilist.save(p, 5)
+  ilist.number(p, 0)
+  ilist.save(p, 4)
+  const rank = ilist.label(p)
+  const done = ilist.label(p)
+  ilist.here(p, rank)
+  ilist.load(p, 4)
+  apply(p, "<", SHOWN)
+  ilist.zero(p, done)
+  ilist.number(p, 0)
+  ilist.save(p, 3)
+  ilist.number(p, 0)
+  ilist.save(p, 1)
+  const scan = ilist.label(p)
+  const scanned = ilist.label(p)
+  const smaller = ilist.label(p)
+  ilist.here(p, scan)
+  ilist.load(p, 1)
+  apply(p, "<", names.length)
+  ilist.zero(p, scanned)
+  cell(p, 1, 0)
+  ilist.read(p)
+  ilist.load(p, 3)
+  ilist.binary(p, ">")
+  ilist.zero(p, smaller)
+  cell(p, 1, 0)
+  ilist.read(p)
+  ilist.save(p, 3)
+  ilist.load(p, 1)
+  ilist.save(p, 2)
+  ilist.here(p, smaller)
+  step(p, 1)
+  ilist.jump(p, scan)
+  ilist.here(p, scanned)
+  ilist.load(p, 3)
+  ilist.zero(p, done)
+  say(p, "copies ")
+  traverse.item(p, 5, 2)
+  ilist.read(p)
+  text(p)
+  say(p, " ")
+  cell(p, 2, 0)
+  decimal(p)
+  say(p, " ")
+  cell(p, 2, 8)
+  decimal(p)
+  say(p, "\n")
+  cell(p, 2, 0)
+  ilist.number(p, 0)
+  ilist.put(p)
+  step(p, 4)
+  ilist.jump(p, rank)
+  ilist.here(p, done)
+  say(p, "copies total ")
+  header(p, 16)
+  decimal(p)
+  say(p, " ")
+  header(p, 24)
+  decimal(p)
+  say(p, "\n")
+  ilist.number(p, 0)
+  ilist.finish(p)
+  return p
+}
+
+function step(mut p: schema.Piece, slot: int) {
+  plus(p, slot, 1)
+  ilist.save(p, slot)
+}
+
+function cell(mut p: schema.Piece, slot: int, offset: int) {
+  ilist.load(p, 0)
+  ilist.load(p, slot)
+  apply(p, "*", 16)
+  ilist.binary(p, "+")
+  apply(p, "+", offset)
+}
+
+function say(mut p: schema.Piece, words: string) {
+  ilist.data(p, words)
+  text(p)
+}
+
+function decimal(mut p: schema.Piece) {
+  ilist.read(p)
+  const value = ilist.temp(p)
+  ilist.save(p, value)
+  ilist.heap(p)
+  ilist.load(p, value)
+  ilist.call(p, "rt_num.text", 2)
+  text(p)
+}
+
+function text(mut p: schema.Piece) {
+  const at = ilist.temp(p)
+  ilist.save(p, at)
+  ilist.number(p, 2)
+  plus(p, at, layout.TEXT)
+  traverse.length(p, at)
+  ilist.call(p, "rt_os.write", 3)
+  ilist.drop(p)
+}
+
+function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
+  let q = lower.piece(p.name, p.argc, p.slots)
+  q.labels = p.labels
+  const size = ilist.temp(q)
+  const top = ilist.temp(q)
+  const at = ilist.temp(q)
+  const skip = ilist.label(q)
+  ilist.load(q, subject)
+  if (offset >= 0) {
+    apply(q, "+", offset)
+    ilist.read(q)
+    if (offset == layout.SHAPE) {
+      ilist.read(q)
+    }
+    apply(q, "*", 8)
+  }
+  keep(q, size)
+  apply(q, ">", LIMIT)
+  ilist.zero(q, skip)
+  header(q, 0)
+  keep(q, top)
+  ilist.read(q)
+  keep(q, at)
+  ilist.zero(q, skip)
+  ilist.load(q, at)
+  plus(q, top, 8)
+  ilist.read(q)
+  apply(q, "*", 16)
+  ilist.binary(q, "+")
+  ilist.save(q, at)
+  add(q, at, 0, size)
+  add(q, at, 8, -1)
+  add(q, top, 16, size)
+  add(q, top, 24, -1)
+  ilist.here(q, skip)
+  for (const word of p.ops) {
+    ilist.copy(q, p, word)
+  }
+  return q
+}
+
+function add(mut p: schema.Piece, at: int, offset: int, value: int) {
+  plus(p, at, offset)
+  ilist.dup(p)
+  ilist.read(p)
+  if (value < 0) {
+    ilist.number(p, 1)
+  } else {
+    ilist.load(p, value)
+  }
+  ilist.binary(p, "+")
+  ilist.put(p)
+}
+
+function header(mut p: schema.Piece, offset: int) {
+  ilist.heap(p)
+  apply(p, "+", layout.COPIES + offset)
+}
+
+function plus(mut p: schema.Piece, slot: int, offset: int) {
+  ilist.load(p, slot)
+  apply(p, "+", offset)
+}
+
+function keep(mut p: schema.Piece, slot: int) {
+  ilist.save(p, slot)
+  ilist.load(p, slot)
+}
+
+function apply(mut p: schema.Piece, operator: string, value: int) {
+  ilist.number(p, value)
+  ilist.binary(p, operator)
+}

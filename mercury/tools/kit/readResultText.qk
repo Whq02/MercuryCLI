@@ -1,0 +1,194 @@
+function binaryRefusal(ext: string, model?: bool): string { return resultText.render(readResultWords.BINARY_REFUSAL, [["ext", ext]], model) }
+
+function conflictMark(count: int, model?: bool): string { return resultText.render(readResultWords.CONFLICT_MARK, [["count", `${count}`], ["unit", prompts.plural(count, "block", "blocks")]], model) }
+
+function cropCaption(box: string, path: string, clamped: string, width: int, height: int, scaled: string, model?: bool): string { return resultText.render(readResultWords.CROP_CAPTION, [["box", box], ["path", path], ["clamped", clamped], ["width", `${width}`], ["height", `${height}`], ["scaled", scaled]], model) }
+
+function cropClampedNote(asked: string, model?: bool): string { return resultText.render(readResultWords.CROP_CLAMPED_NOTE, [["asked", asked]], model) }
+
+function cropIgnored(kind: string, model?: bool): string { return resultText.render(readResultWords.CROP_IGNORED, [["kind", kind]], model) }
+
+function cropInverted(box: string, model?: bool): string { return resultText.render(readResultWords.CROP_INVERTED, [["box", box]], model) }
+
+function cropNotFourIntegers(box: string, model?: bool): string { return resultText.render(readResultWords.CROP_NOT_FOUR_INTEGERS, [["box", box]], model) }
+
+function cropOutside(box: string, width: int, height: int, model?: bool): string { return resultText.render(readResultWords.CROP_OUTSIDE, [["box", box], ["width", `${width}`], ["height", `${height}`]], model) }
+
+function cropScaleNote(scale: string, model?: bool): string { return resultText.render(readResultWords.CROP_SCALE_NOTE, [["scale", scale]], model) }
+
+function cropSizeUnknown(path: string, box: string, model?: bool): string { return resultText.render(readResultWords.CROP_SIZE_UNKNOWN, [["path", path], ["box", box]], model) }
+
+function cutMarkContinues(span: string, total: int, outlined: bool, offset: int, limit: int, model?: bool): string { return resultText.render(readResultWords.CUT_MARK_CONTINUES, [["span", span], ["total", `${total}`], ["outline", outlined ? "outline: true, " : ""], ["offset", `${offset}`], ["limit", `${limit}`]], model) }
+
+function cutMarkEnd(span: string, total: int, model?: bool): string { return resultText.render(readResultWords.CUT_MARK_END, [["span", span], ["total", `${total}`]], model) }
+
+function deviceRefusal(path: string, model?: bool): string { return resultText.render(readResultWords.DEVICE_REFUSAL, [["path", path]], model) }
+
+function directoryHead(shown: int, total: int, model?: bool): string { return resultText.render(readResultWords.DIRECTORY_HEAD, [["shown", `${shown}`], ["total", `${total}`]], model) }
+
+function directoryOmitted(omitted: int, fullPath: string, model?: bool): string { return resultText.render(readResultWords.DIRECTORY_OMITTED, [["omitted", `${omitted}`], ["fullPath", fullPath]], model) }
+
+function emptyImageFile(path: string, model?: bool): string { return resultText.render(readResultWords.EMPTY_IMAGE_FILE, [["path", path]], model) }
+
+function invalidLineRange(range: string, model?: bool): string { return resultText.render(readResultWords.INVALID_LINE_RANGE, [["range", range]], model) }
+
+function invalidPages(pages: string, model?: bool): string { return resultText.render(readResultWords.INVALID_PAGES, [["pages", pages]], model) }
+
+function losslessOverBudget(maxTokens: int, model?: bool): string { return resultText.render(readResultWords.LOSSLESS_OVER_BUDGET, [["maxTokens", `${maxTokens}`]], model) }
+
+function maxTokensExceeded(tokens: int, maxTokens: int, words: string, model?: bool): string { return resultText.render(readResultWords.MAX_TOKENS_EXCEEDED, [["tokens", `${tokens}`], ["maxTokens", `${maxTokens}`], ["words", words]], model) }
+
+function noLinesReturned(total: int, next: string, single: bool, model?: bool): string { return resultText.render(readResultWords.NO_LINES_RETURNED, [["total", `${total}`], ["unit", prompts.plural(total, "line", "lines")]], model) + next + (single ? resultText.select(readResultWords.SINGLE_LINE, model) : "") }
+
+function notRegularFileAt(path: string, model?: bool): string { return resultText.render(readResultWords.NOT_REGULAR_FILE_AT, [["path", path]], model) }
+
+function notebookCellNotFound(id: string, model?: bool): string { return resultText.render(readResultWords.NOTEBOOK_CELL_NOT_FOUND, [["id", id]], model) }
+
+function notebookOverCap(remedy: string, model?: bool): string { return resultText.render(readResultWords.NOTEBOOK_OVER_CAP, [["remedy", remedy]], model) }
+
+function notebookSliceRemedy(path: string, model?: bool): string { return resultText.render(readResultWords.NOTEBOOK_SLICE_REMEDY, [["path", path]], model) }
+
+function notebookTooLarge(size: string, maxSize: string, remedy: string, model?: bool): string { return resultText.render(readResultWords.NOTEBOOK_TOO_LARGE, [["size", size], ["maxSize", maxSize], ["remedy", remedy]], model) }
+
+function notebookUnreadable(at: int, model?: bool): string { return resultText.render(readResultWords.NOTEBOOK_UNREADABLE, [["at", `${at}`]], model) }
+
+function overCapNextWords(outlined: bool, offset: int, limit: int, model?: bool): string { return resultText.render(readResultWords.OVER_CAP_NEXT_WORDS, [["outline", outlined ? "outline: true, " : ""], ["offset", `${offset}`], ["limit", `${limit}`]], model) }
+
+function overCapWords(outlined: bool, tokens: int, room: bool, maxTokens: int, span: string, total: int, count: int, next: string, model?: bool): string {
+  const line = count == 1 ? readResultWords.LINE_READ : readResultWords.LINES_READ
+  const outline = count == 1 ? readResultWords.OUTLINED_ONE : readResultWords.OUTLINED_MANY
+  const below = resultText.select(outlined ? outline : line, model)
+  const cap = resultText.render(room ? readResultWords.ROOM_LEFT : readResultWords.CAP_LIMIT, [["maxTokens", `${maxTokens}`]], model)
+  return resultText.render(readResultWords.OVER_CAP_WORDS, [["kind", outlined ? "Outline" : "File content"], ["tokens", `${tokens}`], ["cap", cap], ["span", span], ["total", `${total}`], ["below", below], ["next", next]], model)
+}
+
+function pagesIgnored(kind: string, model?: bool): string { return resultText.render(readResultWords.PAGES_IGNORED, [["kind", kind]], model) }
+
+function pagesTooWide(most: int, model?: bool): string { return resultText.render(readResultWords.PAGES_TOO_WIDE, [["most", `${most}`]], model) }
+
+function readNotFound(cwd: string, suggestion: string, model?: bool): string { return resultText.render(readResultWords.READ_NOT_FOUND, [["cwd", cwd]], model) + (suggestion == "" ? "" : resultText.render(grepResultWords.SUGGESTION, [["suggestion", suggestion]], model)) }
+
+function resolvedNearMiss(name: string, model?: bool): string { return resultText.render(readResultWords.RESOLVED_NEAR_MISS, [["name", name]], model) }
+
+function shorterThanOffset(start: int, total: int, model?: bool): string { return resultText.render(readResultWords.SHORTER_THAN_OFFSET, [["start", `${start}`], ["total", `${total}`], ["unit", prompts.plural(total, "line", "lines")]], model) }
+
+function tooManyRanges(most: int, model?: bool): string { return resultText.render(readResultWords.TOO_MANY_RANGES, [["most", `${most}`]], model) }
+
+function documentOverContainerLimit(path: string, model?: bool): string { return resultText.render(readResultWords.DOCUMENT_OVER_CONTAINER_LIMIT, [["path", path]], model) }
+
+function ocrFailed(engine: string, message: string, model?: bool): string { return resultText.render(readResultWords.OCR_FAILED, [["engine", engine], ["message", message]], model) }
+
+function pdfCorrupted(path: string, model?: bool): string { return resultText.render(readResultWords.PDF_CORRUPTED, [["path", path]], model) }
+
+function pdfEmpty(path: string, model?: bool): string { return resultText.render(readResultWords.PDF_EMPTY, [["path", path]], model) }
+
+function pdfInlineAnswer(path: string, size: string, model?: bool): string { return resultText.render(readResultWords.PDF_INLINE_ANSWER, [["path", path], ["size", size]], model) }
+
+function pdfMissingHeader(path: string, model?: bool): string { return resultText.render(readResultWords.PDF_MISSING_HEADER, [["path", path]], model) }
+
+function pdfOverExtractLimit(size: string, limit: string, model?: bool): string { return resultText.render(readResultWords.PDF_OVER_EXTRACT_LIMIT, [["size", size], ["limit", limit]], model) }
+
+function pdfOverInlineLimit(size: string, limit: string, model?: bool): string { return resultText.render(readResultWords.PDF_OVER_INLINE_LIMIT, [["size", size], ["limit", limit]], model) }
+
+function pdfOverTextExtraction(maxBytes: int, model?: bool): string { return resultText.render(readResultWords.PDF_OVER_TEXT_EXTRACTION, [["maxBytes", `${maxBytes}`]], model) }
+
+function pdfOverTextLimit(path: string, maxBytes: int, model?: bool): string { return resultText.render(readResultWords.PDF_OVER_TEXT_LIMIT, [["path", path], ["maxBytes", `${maxBytes}`]], model) }
+
+function pdfPageMissing(count: int, page: int, model?: bool): string { return resultText.render(readResultWords.PDF_PAGE_MISSING, [["count", `${count}`], ["page", `${page}`]], model) }
+
+function pdfPageUnreadable(path: string, page: int, images: bool, why: string, model?: bool): string { return resultText.render(readResultWords.PDF_PAGE_UNREADABLE, [["path", path], ["page", `${page}`], ["status", images ? "is image-only" : "has no text layer"], ["why", why]], model) }
+
+function pdfPagesAnswer(count: int, path: string, size: string, model?: bool): string { return resultText.render(readResultWords.PDF_PAGES_ANSWER, [["count", `${count}`], ["path", path], ["size", size]], model) }
+
+function pdfTooManyPages(count: int, max: int, model?: bool): string { return resultText.render(readResultWords.PDF_TOO_MANY_PAGES, [["count", `${count}`], ["max", `${max}`]], model) }
+
+function pdfUnreadable(path: string, images: bool, why: string, model?: bool): string { return resultText.render(readResultWords.PDF_UNREADABLE, [["path", path], ["status", images ? "image-only PDF" : "PDF has no text layer"], ["why", why]], model) }
+
+function pdfWholeUnsupported(images: bool, max: int, model?: bool): string {
+  const other = images ? resultText.render(readResultWords.PDF_WHOLE_IMAGES, [["max", `${max}`]], model) : resultText.select(readResultWords.PDF_WHOLE_TEXT, model)
+  return resultText.select(readResultWords.PDF_WHOLE_UNSUPPORTED, model) + other + resultText.select(readResultWords.PDF_WHOLE_TOOLS, model)
+}
+
+function archiveBinaryEntry(ext: string, name: string, size: int, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_BINARY_ENTRY, [["ext", ext], ["name", name], ["size", `${size}`]], model) }
+
+function archiveDirectoryHead(ext: string, name: string, count: int, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_DIRECTORY_HEAD, [["ext", ext], ["name", name], ["count", `${count}`]], model) }
+
+function archiveEntryInflatedPast(name: string, most: string, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_ENTRY_INFLATED_PAST, [["name", name], ["most", most]], model) }
+
+function archiveEntryNotFound(entry: string, path: string, count: int, names: string, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_ENTRY_NOT_FOUND, [["entry", entry], ["path", path], ["count", `${count}`], ["names", names]], model) }
+
+function archiveEntryTooLarge(name: string, size: string, most: string, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_ENTRY_TOO_LARGE, [["name", name], ["size", size], ["most", most]], model) }
+
+function archiveEntryTooLargeUncompressed(name: string, size: string, most: string, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_ENTRY_TOO_LARGE_UNCOMPRESSED, [["name", name], ["size", size], ["most", most]], model) }
+
+function archiveListingHead(ext: string, count: int, path: string, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_LISTING_HEAD, [["ext", ext], ["count", `${count}`], ["path", path]], model) }
+
+function archiveSpecialEntry(ext: string, name: string, kind: string, size: int, model?: bool): string { return resultText.render(readResultWords.ARCHIVE_SPECIAL_ENTRY, [["ext", ext], ["name", name], ["kind", kind], ["size", `${size}`]], model) }
+
+function binaryFileWords(ext: string, model?: bool): string { return resultText.render(readResultWords.BINARY_FILE_WORDS, [["ext", ext]], model) }
+
+function containerTooLarge(size: string, most: string, path: string, model?: bool): string { return resultText.render(readResultWords.CONTAINER_TOO_LARGE, [["size", size], ["most", most], ["path", path]], model) }
+
+function nestedArchiveWords(ext: string, model?: bool): string { return resultText.render(readResultWords.NESTED_ARCHIVE_WORDS, [["ext", ext]], model) }
+
+function tarBadChecksum(at: int, path: string, model?: bool): string { return resultText.render(readResultWords.TAR_BAD_CHECKSUM, [["at", `${at}`], ["path", path]], model) }
+
+function tarTruncatedEntry(name: string, path: string, model?: bool): string { return resultText.render(readResultWords.TAR_TRUNCATED_ENTRY, [["name", name], ["path", path]], model) }
+
+function tarTruncatedHeader(at: int, path: string, model?: bool): string { return resultText.render(readResultWords.TAR_TRUNCATED_HEADER, [["at", `${at}`], ["path", path]], model) }
+
+function zipBadDeflate(name: string, model?: bool): string { return resultText.render(readResultWords.ZIP_BAD_DEFLATE, [["name", name]], model) }
+
+function zipBadLocalHeader(name: string, model?: bool): string { return resultText.render(readResultWords.ZIP_BAD_LOCAL_HEADER, [["name", name]], model) }
+
+function zipCorrupt(path: string, model?: bool): string { return resultText.render(readResultWords.ZIP_CORRUPT, [["path", path]], model) }
+
+function zipMethodUnsupported(method: int, name: string, model?: bool): string { return resultText.render(readResultWords.ZIP_METHOD_UNSUPPORTED, [["method", `${method}`], ["name", name]], model) }
+
+function zipMissingDirectory(path: string, model?: bool): string { return resultText.render(readResultWords.ZIP_MISSING_DIRECTORY, [["path", path]], model) }
+
+function zipSizeMismatch(name: string, model?: bool): string { return resultText.render(readResultWords.ZIP_SIZE_MISMATCH, [["name", name]], model) }
+
+function zipTruncatedEntry(name: string, model?: bool): string { return resultText.render(readResultWords.ZIP_TRUNCATED_ENTRY, [["name", name]], model) }
+
+function jsonQueryBadRange(range: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_BAD_RANGE, [["range", range]], model) }
+
+function jsonQueryBool(name: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_BOOL, [["name", name]], model) }
+
+function jsonQueryChangedOnRemote(source: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_CHANGED_ON_REMOTE, [["source", source]], model) }
+
+function jsonQueryChangedWhileRunning(source: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_CHANGED_WHILE_RUNNING, [["source", source]], model) }
+
+function jsonQueryContinue(span: string, next: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_CONTINUE, [["span", span], ["next", next]], model) }
+
+function jsonQueryDiscovery(target: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_DISCOVERY, [["target", target]], model) }
+
+function jsonQueryGeneratedLines(lines: string, total: int, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_GENERATED_LINES, [["lines", lines], ["total", `${total}`]], model) }
+
+function jsonQueryInput(consumed: int, size: int, read: int, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_INPUT, [["consumed", `${consumed}`], ["size", `${size}`], ["read", `${read}`]], model) + (consumed < size ? resultText.select(readResultWords.JSON_MORE_INPUT, model) : "") + "." }
+
+function jsonQueryOrigins(span: string, lines: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_ORIGINS, [["span", span], ["lines", lines]], model) }
+
+function jsonQueryPageNumber(name: string, minimum: int, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_PAGE_NUMBER, [["name", name], ["minimum", `${minimum}`]], model) }
+
+function jsonQueryPartial(bytes: int, artifact: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_PARTIAL, [["bytes", `${bytes}`], ["artifact", artifact]], model) }
+
+function jsonQuerySourceChanged(source: string, model?: bool): string { return `(target: JSON query \u{b7} source: ${source} \u{b7} state: changed)\n${resultText.select(readResultWords.JSON_QUERY_PROVENANCE, model)}\n${resultText.select(readResultWords.JSON_QUERY_SOURCE_CHANGED, model)}` }
+
+function jsonQueryTooLong(minutes: int, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_TOO_LONG, [["minutes", `${minutes}`]], model) }
+
+function profileHint(quoted: string, model?: bool): string { return resultText.render(readResultWords.PROFILE_HINT, [["quoted", quoted]], model) }
+
+function profileRawText(raw: string, model?: bool): string { return resultText.render(readResultWords.PROFILE_RAW_TEXT, [["raw", raw]], model) }
+
+function profileUnavailable(source: string, raw: string, model?: bool): string { return resultText.render(readResultWords.PROFILE_UNAVAILABLE, [["source", source], ["raw", raw]], model) }
+
+function profileWeighted(weighted: string, cpu: string, idle: string, unit: string, model?: bool): string { return resultText.render(readResultWords.PROFILE_WEIGHTED, [["weighted", weighted], ["cpu", cpu], ["idle", idle], ["unit", unit]], model) }
+
+function readViewMore(first: int, end: int, target: string, model?: bool): string { return resultText.render(readResultWords.READ_VIEW_MORE, [["first", `${first}`], ["end", `${end}`], ["target", target]], model) }
+
+function jsonQueryDiagnostic(ok: bool, diagnostics: string, model?: bool): string { return resultText.select(ok ? readResultWords.JSON_SUCCESS : readResultWords.JSON_FAILURE, model) + ":\n" + diagnostics }
+
+function urlDelegation(url: string, model?: bool): string[] {
+  return ["(target: url \u{b7} owner: WebFetch \u{b7} state: delegated)", resultText.select(readResultWords.URL_TARGET, model), resultText.render(readResultWords.URL_NEXT, [["url", url]], model)]
+}

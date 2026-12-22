@@ -1,0 +1,51 @@
+type State = { parts: string[], failed: bool }
+
+function start(): State {
+  return { parts: [], failed: false }
+}
+
+function feed(mut s: State, chunk: int[]): events.Event[] | null {
+  let out: events.Event[] = []
+  if (s.failed) {
+    return null
+  }
+  let from = 0
+  for (let i = 0; i < chunk.length; i += 1) {
+    if (chunk[i] == 10) {
+      if (!take(s, out, String.fromCharCode(...chunk.slice(from, i)))) {
+        s.failed = true
+        return null
+      }
+      from = i + 1
+    }
+  }
+  if (from < chunk.length) {
+    s.parts.push(String.fromCharCode(...chunk.slice(from)))
+  }
+  return out
+}
+
+function finish(mut s: State): events.Event[] | null {
+  let out: events.Event[] = []
+  s.failed = s.failed || !take(s, out, "")
+  return s.failed ? null : out
+}
+
+function take(mut s: State, mut out: events.Event[], piece: string): bool {
+  let line = piece
+  if (s.parts.length > 0) {
+    s.parts.push(piece)
+    line = s.parts.join("")
+    s.parts = []
+  }
+  line = line.trim()
+  if (line.length > 0) {
+    try {
+      json.parse(line)
+      out.push({ event: "message", data: line, id: "" })
+    } catch (e: json.BadJson) {
+      return false
+    }
+  }
+  return true
+}

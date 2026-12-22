@@ -1,0 +1,105 @@
+const WAIT = 600000
+const SCOPE_REFUSAL = "This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key"
+
+
+door function signIn(): int uses files, screen, shell, network, random, clock, secrets {
+  const verifier = crypto.generateCodeVerifier()
+  const codeChallenge = crypto.generateCodeChallenge(verifier)
+  const state = crypto.generateState()
+  const listener = authCodeListener.start()
+  if (listener.fd < 0) {
+    SignInFlow.say("No free port on localhost for the sign-in reply. Sign-in unchanged.")
+    return 1
+  }
+  const autoUrl = oauthClient.buildAuthUrl(false, listener.port, codeChallenge, state, false)
+  const manualUrl = oauthClient.buildAuthUrl(true, listener.port, codeChallenge, state, false)
+  SignInFlow.say("Opening the Claude sign-in page in your browser…")
+  if (SignInFlow.inScreen()) {
+    SignInFlow.offer(manualUrl)
+    SignInFlow.waited("waiting", "", manualUrl, 0, "")
+    SignInFlow.say("Browser did not open? Use this URL:")
+    SignInFlow.say(manualUrl)
+  } else {
+    SignInFlow.say(`If it did not open, visit: ${manualUrl}`)
+    SignInFlow.say("then paste the code that page shows here and press Enter. Mercury waits 10 minutes.")
+  }
+  anthropicLoginModel.waitingFrom(clock.now())
+  anthropicLoginModel.browserOpened(authCodeListener.openBrowser(autoUrl))
+  let slot = signInResultSlot.provider("Anthropic", "/callback", state, false)
+  const got = authCodeListener.waitForAuthorization(slot, listener.fd, state, WAIT, "Anthropic", true)
+  if (got == null) {
+    signInResultSlot.finished(slot, listener.fd)
+    return 1
+  }
+  let tokens: oauthShapesTypes.OAuthTokens = { accessToken: "", refreshToken: "", expiresAt: 0, scopes: [], subscriptionType: "", rateLimitTier: "", email: "", accountUuid: "" }
+  try {
+    const response = oauthClient.exchangeCodeForTokens(got.code, got.state, verifier, listener.port, got.manual, null)
+    const profile = oauthClient.fetchProfileInfo(response.access_token)
+    tokens = {
+      accessToken: response.access_token,
+      refreshToken: response.refresh_token ?? "",
+      expiresAt: clock.now() + response.expires_in * 1000,
+      scopes: oauthShapesScopes.parseScopes(response.scope),
+      subscriptionType: profile?.normalized.subscriptionType ?? "",
+      rateLimitTier: profile?.normalized.rateLimitTier ?? "",
+      email: response.account?.email_address ?? profile?.profile.account.email ?? "",
+      accountUuid: response.account?.uuid ?? profile?.profile.account.uuid ?? ""
+    }
+  } catch (e: oauthClient.ExchangeFailed) {
+    const why = e.why.endsWith(".") ? e.why : `${e.why}.`
+    signInResultSlot.complete(slot, listener.fd, got.fd, signInResultSlot.failureOf(e.why, false))
+    SignInFlow.say(SignInFlow.inScreen() ? anthropicLoginModel.exchangeFailureMessage(e.why) : `Sign-in failed: ${why} Sign-in unchanged.`)
+    return 1
+  }
+  if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes)) {
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
+    SignInFlow.say(SignInFlow.inScreen() ? `${SCOPE_REFUSAL} in /logins.` : `${SCOPE_REFUSAL} with ${product.binaryName()} auth login anthropic.`)
+    return 1
+  }
+  try {
+    if (!oauthLifecycle.saveOAuthTokensIfNeeded(tokens)) {
+      signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
+      SignInFlow.say("Sign-in failed: Anthropic sent no refresh token, so the sign-in could not last. Sign-in unchanged.")
+      return 1
+    }
+    oauthLifecycle.preferKey(false)
+    signin.unselect("anthropic")
+  } catch (e: secrets.Exposed) {
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
+    SignInFlow.say("The sign-in store is not private.")
+    return 1
+  } catch (e: secrets.Denied) {
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
+    SignInFlow.say("Cannot update the sign-in store.")
+    return 1
+  }
+  let info: Map<string, json.Value> = new Map()
+  info.set("accountUuid", { kind: "string", string: tokens.accountUuid })
+  info.set("emailAddress", { kind: "string", string: tokens.email })
+  oauthRefresh.storeOAuthAccountInfo(info)
+  if (tokens.scopes.includes(oauth.PROFILE_SCOPE)) {
+    rolesInBackground(tokens.accessToken)
+  }
+  signInLedger.recordSignIn("anthropic", "oauth")
+  const who = tokens.email == "" ? "" : ` as ${tokens.email}`
+  const plan = tokens.subscriptionType == "" ? "Claude subscription" : `Claude ${tokens.subscriptionType} subscription`
+  signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "connected", accountLabel: tokens.email != "" ? tokens.email : null, planBadge: tokens.subscriptionType != "" ? tokens.subscriptionType : null, credentialsSaved: true })
+  const shadow = credentialsAuth.loginShadowWarning()
+  const receipt = loginReceipt.loginSuccessReceipt(tokens.email)
+  SignInFlow.anthropicLanded(tokens.email, shadow ?? "")
+  SignInFlow.settled(shadow != null ? `${receipt}\n${shadow}` : receipt)
+  SignInFlow.say(`Signed in to your ${plan}${who}. Requests to Claude models now use it.`)
+  return 0
+}
+
+function fetchRoles(accessToken: string) uses files, shell, clock, random, screen, network {
+  try {
+    oauthClient.fetchAndStoreUserRoles(accessToken)
+  } catch (e: oauthClient.ExchangeFailed) {
+    errorLog.logError(e.why)
+  }
+}
+
+door function rolesInBackground(accessToken: string): int uses files, shell, clock, random, screen, network {
+  return jobs.kept(spawn fetchRoles(accessToken))
+}

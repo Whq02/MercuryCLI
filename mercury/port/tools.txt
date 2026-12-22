@@ -1,0 +1,703 @@
+src/tools/browser/BrowserTool.ts -> mercury/tools/browser/BrowserTool.qk
+src/tools/browser/ops/downloads.ts -> mercury/tools/browser/ops/downloads.qk
+src/tools/browser/ops/failures.ts -> mercury/tools/browser/ops/failures.qk
+src/tools/browser/ops/human.ts -> mercury/tools/browser/ops/human.qk
+src/tools/crewmate/promptCategory.ts -> mercury/tools/crewmate/promptCategory.qk
+src/tools/glob/GlobTool.ts -> mercury/tools/glob/GlobTool.qk
+src/tools/glob/globPattern.ts -> mercury/tools/glob/globPattern.qk
+src/tools/glob/globPrefix.ts -> mercury/tools/glob/globPrefix.qk
+src/tools/grep/GrepTool.ts -> mercury/tools/grep/GrepTool.qk
+src/tools/grep/documentSearch.ts -> mercury/tools/grep/documentSearch.qk (Read permission, normalized extraction, page and section labels; same in-memory matcher as files)
+src/tools/grep/rankedSearch.ts -> mercury/tools/grep/rankedSearch.qk (NotYet inside)
+src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk (PDF.js and the carried office readers)
+src/tools/kit/gitOperationTracking.ts -> mercury/tools/kit/gitOperationTracking.qk
+src/tools/kit/names/crewmate.ts -> mercury/tools/kit/names/crewmate.qk
+src/tools/kit/timeouts.ts -> mercury/tools/kit/timeouts.qk
+src/tools/kit/truncatedOutput.ts -> mercury/tools/kit/truncatedOutput.qk
+src/tools/shell/BashTool.ts -> mercury/tools/shell/BashTool.qk
+src/tools/shell/commandSemantics.ts -> mercury/tools/shell/commandSemantics.qk
+src/tools/shell/resultBlock.ts -> mercury/tools/shell/resultBlock.qk
+src/tools/task-stop/TaskStopTool.ts -> mercury/tools/task-stop/TaskStopTool.qk
+src/tools/kit/toolErrors.ts -> mercury/tools/kit/toolErrors.qk (formatZodValidationError and the zod checks it reports, read from the tool's JSON schema)
+src/tools/kit/semanticNumber.ts -> mercury/tools/kit/toolErrors.qk (folded)
+src/tools/kit/semanticBoolean.ts -> mercury/tools/kit/toolErrors.qk (folded)
+src/tools/browser/call.ts -> mercury/tools/browser/browserCall.qk
+src/tools/browser/ops/navigateOps.ts -> mercury/tools/browser/ops/navigateOps.qk
+src/tools/browser/ops/ops.ts -> mercury/tools/browser/ops/browserOps.qk
+src/tools/browser/ops/page.ts -> mercury/tools/browser/ops/page.qk
+src/tools/browser/ops/permissions.ts -> mercury/tools/browser/ops/opsPermissions.qk
+src/tools/browser/ops/pointerOps.ts -> mercury/tools/browser/ops/pointerOps.qk
+src/tools/browser/ops/readOps.ts -> mercury/tools/browser/ops/readOps.qk
+src/tools/browser/ops/schema.ts -> mercury/tools/browser/ops/opsSchema.qk
+src/tools/browser/ops/sessionOps.ts -> mercury/tools/browser/ops/sessionOps.qk
+src/tools/browser/ops/settle.ts -> mercury/tools/browser/ops/opsSettle.qk
+src/tools/browser/ops/targets.ts -> mercury/tools/browser/ops/opsTargets.qk
+src/tools/browser/ops/typeOp.ts -> mercury/tools/browser/ops/typeOp.qk
+src/tools/browser/ops/upload.ts -> mercury/tools/browser/ops/upload.qk
+src/tools/browser/ops/validate.ts -> mercury/tools/browser/ops/opsValidate.qk
+src/tools/browser/ops/viewportOps.ts -> mercury/tools/browser/ops/viewportOps.qk
+src/tools/kit/names/browser.ts -> mercury/tools/kit/names/namesBrowser.qk
+src/tools/engines/project-services/contracts.ts -> mercury/tools/engines/project-services/serviceContracts.qk
+src/tools/engines/project-services/serviceManager.ts -> mercury/tools/engines/project-services/serviceManager.qk (session services start with their own arguments, folder and environment; the process start time identifies the child)
+src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-services/ptyHost.qk (the host is this binary's hidden `pty-host` verb, written in Quicksilver, with no Python: a session-lifecycle service uses the shell door's pseudo-terminal directly; a project-lifecycle one runs the verb detached, which reads input frames from a file beside the log and leaves its exit code there; Linux and Windows wait for the door's pseudo-terminal)
+src/tools/engines/project-services/terminalText.ts -> mercury/tools/engines/project-services/terminalText.qk
+src/tools/engines/eval-kernels/runnerCache.ts -> mercury/tools/engines/eval-kernels/runnerCache.qk
+src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk (the carried Python serves a cell only where today's order finds no Python at all)
+src/tools/service/ServiceTool.ts -> mercury/tools/service/ServiceTool.qk
+src/tools/service/call.ts -> mercury/tools/service/serviceCall.qk
+src/tools/kit/names/service.ts -> mercury/tools/kit/names/namesService.qk
+src/tools/kit/meta/service.ts -> mercury/tools/kit/meta/metaService.qk
+src/tools/kit/waitCeiling.ts -> mercury/tools/kit/waitCeiling.qk
+src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
+src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
+src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
+src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)
+src/tools/eval/call.ts -> mercury/tools/eval/evalCall.qk
+src/tools/eval/EvalTool.ts -> mercury/tools/eval/EvalTool.qk
+src/tools/eval/prompt.ts -> mercury/tools/eval/evalPrompt.qk
+src/tools/engines/eval-kernels/evalBridge.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk
+src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/oneShotCompletion.qk
+src/tools/engines/eval-kernels/contracts.ts -> mercury/tools/engines/eval-kernels/evalContracts.qk
+src/tools/engines/eval-kernels/kernelManager.ts -> mercury/tools/engines/eval-kernels/kernelManager.qk, evalCell.qk
+src/tools/engines/eval-kernels/jsonExtract.ts -> mercury/tools/engines/eval-kernels/jsonExtract.qk
+src/tools/engines/eval-kernels/protocol.ts -> mercury/tools/engines/eval-kernels/evalProtocol.qk
+src/tools/engines/eval-kernels/outputSink.ts -> mercury/tools/engines/eval-kernels/outputSink.qk
+src/tools/engines/eval-kernels/pyRunnerSource.ts -> mercury/tools/engines/eval-kernels/pyRunnerSource.py
+src/tools/engines/eval-kernels/jsRunnerSource.ts -> mercury/tools/engines/eval-kernels/jsRunnerSource.mjs
+src/tools/engines/eval-kernels/jsCellTransform.ts -> mercury/tools/engines/eval-kernels/jsRunnerSource.mjs (the embedded lexical transform)
+src/tools/engines/eval-kernels/jsKernelWords.ts -> mercury/tools/engines/eval-kernels/jsKernelWords.qk
+src/tools/engines/eval-kernels/procKernel.ts -> mercury/tools/engines/eval-kernels/procKernel.qk
+src/tools/engines/eval-kernels/kernelEnv.ts -> mercury/tools/engines/eval-kernels/kernelEnv.qk
+src/tools/engines/eval-kernels/bridgeProgress.ts -> mercury/tools/engines/eval-kernels/bridgeProgress.qk
+src/tools/skill/SkillTool.ts -> mercury/tools/skill/SkillTool.qk
+src/tools/skill/call.ts -> mercury/tools/skill/skillCall.qk, mercury/tools/skill/skillTurn.qk (temporary command rules and model and effort overrides per seat)
+src/tools/skill/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/read/ReadTool.ts -> mercury/tools/read/ReadTool.qk
+src/tools/read/binaryExtensions.ts -> mercury/tools/read/binaryExtensions.qk
+src/tools/read/readTarget.ts -> mercury/tools/read/readTarget.qk
+src/tools/read/regularFile.ts -> mercury/platform/files/regularFile.qk (folded)
+src/tools/read/call/call.ts -> mercury/tools/read/call/readCall.qk and remoteRead.qk
+src/tools/read/call/callParts.ts -> mercury/tools/read/call/readCall.qk (folded)
+src/tools/read/call/checks.ts -> mercury/tools/read/call/readValidate.qk (folded: validateInput and checkPermissions; a mercury://git reference waits for platform/git-graph)
+src/tools/read/call/fileReadLimits.ts -> mercury/tools/read/call/fileReadLimits.qk
+src/tools/read/call/multiRangeLane.ts -> mercury/tools/read/call/multiRangeLane.qk
+src/tools/read/call/notebook.ts -> mercury/tools/read/call/readNotebook.qk
+src/tools/read/call/reminder.ts -> mercury/tools/read/call/readReminder.qk
+src/tools/read/call/resultBlock.ts -> mercury/tools/read/call/readCall.qk (folded)
+src/tools/read/call/results.ts -> mercury/tools/read/call/readSchema.qk (folded)
+src/tools/read/call/schema.ts -> mercury/tools/read/call/readSchema.qk
+src/tools/read/call/serialize.ts -> mercury/tools/read/call/readSerialize.qk
+src/tools/read/call/source.ts -> mercury/tools/read/call/readSource.qk
+src/tools/read/call/target.ts -> mercury/tools/read/call/readCallTarget.qk
+src/tools/read/call/textLane.ts -> mercury/tools/read/call/textLane.qk
+src/tools/read/call/validate.ts -> mercury/tools/read/call/readValidate.qk
+src/tools/read/call/window.ts -> mercury/tools/read/call/readWindow.qk
+src/tools/read/call/windowText.ts -> mercury/tools/read/call/windowText.qk
+src/tools/kit/names/read.ts -> mercury/tools/kit/names/namesRead.qk
+src/tools/kit/notebook.ts -> mercury/tools/kit/notebook.qk
+src/tools/kit/pdfSupport.ts -> mercury/tools/read/call/readValidate.qk (folded)
+src/tools/edit/readThrough.ts -> mercury/tools/edit/readThrough.qk
+src/tools/write/WriteTool.ts -> mercury/tools/write/WriteTool.qk
+src/tools/write/call/call.ts -> mercury/tools/write/writeCall.qk
+src/tools/write/call/checks.ts -> mercury/tools/write/writeCall.qk (folded)
+src/tools/write/call/schema.ts -> mercury/tools/write/writeCall.qk (folded)
+src/tools/kit/names/write.ts -> mercury/tools/kit/names/namesWrite.qk
+src/tools/edit/otherSession.ts -> mercury/tools/edit/otherSession.qk
+src/tools/debug/DebugTool.ts -> mercury/tools/debug/DebugTool.qk
+src/tools/debug/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/debug/call.ts -> mercury/tools/debug/debugCall.qk
+src/tools/debug/ops/schema.ts -> mercury/tools/debug/debugSchema.qk
+src/tools/debug/ops/shared.ts -> mercury/tools/debug/debugOps.qk
+src/tools/debug/ops/inspect.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/debug/ops/breakpoints.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/debug/ops/memory.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/debug/ops/control.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/kit/names/debug.ts -> mercury/tools/kit/names/namesDebug.qk
+src/tools/kit/meta/debug.ts -> mercury/tools/kit/meta/metaDebug.qk
+src/tools/engines/change-transaction/changeSetContracts.ts -> mercury/tools/engines/change-transaction/changeSetContracts.qk
+src/tools/engines/change-transaction/changeSetPlan.ts -> mercury/tools/engines/change-transaction/changeSetPlan.qk
+src/tools/engines/change-transaction/changeSetCommit.ts -> mercury/tools/engines/change-transaction/changeSetCommit.qk
+src/tools/engines/change-transaction/changeSetStore.ts -> mercury/tools/engines/change-transaction/changeSetStore.qk
+src/tools/engines/change-transaction/diffBudget.ts -> mercury/tools/engines/change-transaction/diffBudget.qk
+src/tools/engines/change-transaction/snapshotRing.ts -> mercury/tools/engines/change-transaction/snapshotRing.qk
+src/tools/engines/change-transaction/stalePatchRecovery.ts -> mercury/tools/engines/change-transaction/stalePatchRecovery.qk
+src/tools/engines/change-transaction/hunks.ts -> mercury/platform/text/editHunks.qk (folded)
+src/tools/engines/change-transaction/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk (folded)
+src/tools/engines/change-transaction/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk (folded)
+src/tools/engines/change-transaction/fileHistory.ts -> mercury/tools/engines/change-transaction/fileHistory.qk
+src/tools/edit/EditTool.ts -> mercury/tools/edit/EditTool.qk
+src/tools/edit/prompt.ts -> mercury/tools/edit/EditTool.qk (folded)
+src/tools/edit/schema.ts -> mercury/tools/edit/EditTool.qk (folded)
+src/tools/edit/editResult.ts -> mercury/tools/edit/editResult.qk
+src/tools/edit/editResultHead.ts -> mercury/tools/edit/editResult.qk (folded)
+src/tools/edit/sectionEdit.ts -> mercury/platform/text/sectionEdit.qk (folded)
+src/tools/edit/call/call.ts -> mercury/tools/edit/call/editCall.qk
+src/tools/edit/call/callParts.ts -> mercury/tools/edit/call/editCall.qk (folded)
+src/tools/edit/call/validate.ts -> mercury/tools/edit/call/editCall.qk (folded)
+src/tools/edit/call/checks.ts -> mercury/tools/edit/call/editCall.qk (folded)
+src/tools/edit/call/exactMatch.ts -> mercury/tools/edit/call/exactMatch.qk
+src/tools/edit/call/fileFacts.ts -> mercury/tools/edit/call/fileFacts.qk
+src/tools/edit/call/readKnowledge.ts -> mercury/tools/edit/call/readKnowledge.qk
+src/tools/edit/call/editMatching.ts -> mercury/platform/text/editMatching.qk (folded)
+src/tools/edit/call/typography.ts -> mercury/platform/text/typography.qk (folded)
+src/tools/kit/names/edit.ts -> mercury/tools/kit/names/namesEdit.qk
+src/tools/change-set/ChangeSetTool.ts -> mercury/tools/change-set/ChangeSetTool.qk
+src/tools/change-set/call.ts -> mercury/tools/change-set/changeSetCall.qk
+src/tools/kit/toolList.ts -> mercury/tools/kit/toolList.qk, mercury/tools/kit/toolOrder.qk, mercury/tools.qk (folded)
+src/tools/kit/crewmateBarredTools.ts -> mercury/tools/kit/crewmateBarredTools.qk
+src/tools/kit/names/toolSearch.ts -> mercury/tools/kit/names/namesToolSearch.qk
+src/tools/tool-search/ToolSearchTool.ts -> mercury/tools/tool-search/ToolSearchTool.qk
+src/tools/tool-search/prompt.ts -> mercury/tools/tool-search/toolSearchPrompt.qk
+src/tools/mcp/MCPTool.ts -> mercury/tools/mcp/MCPTool.qk
+src/tools/mcp/call.ts -> mercury/tools/mcp/MCPTool.qk (folded)
+src/tools/mcp/prompt.ts -> mercury/tools/mcp/MCPTool.qk (folded)
+src/tools/list-mcp-resources/ListMcpResourcesTool.ts -> mercury/tools/list-mcp-resources/ListMcpResourcesTool.qk
+src/tools/list-mcp-resources/call.ts -> mercury/tools/list-mcp-resources/ListMcpResourcesTool.qk (folded)
+src/tools/list-mcp-resources/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/read-mcp-resource/ReadMcpResourceTool.ts -> mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk
+src/tools/read-mcp-resource/call.ts -> mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk (folded)
+src/tools/read-mcp-resource/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/CrewmateTool.ts -> mercury/tools/crewmate/CrewmateTool.qk
+src/tools/crewmate/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/agentRoster.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/call/schema.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/call/call.ts -> mercury/tools/crewmate/call/crewmateCall.qk (Resolve the selected type and its MCP tools. 2633f8f1a.)
+src/tools/crewmate/call/resultBlock.ts -> mercury/tools/crewmate/call/crewmateResultBlock.qk
+src/tools/crewmate/foregroundExecution.ts -> mercury/tools/crewmate/foregroundExecution.qk, mercury/tools/crewmate/call/crewmateCall.qk (Wake the caller on an interrupt or handover. Deliver the result to the current caller or to the background queue, not both. 3338bbb07.)
+src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/runCrewmate.qk (folded)
+src/tools/crewmate/runCrewmate.ts -> mercury/tools/crewmate/runCrewmate.qk
+src/tools/crewmate/crewmateDoctrine.ts -> mercury/tools/crewmate/crewmateDoctrine.qk
+src/tools/crewmate/structuredResult.ts -> mercury/tools/crewmate/structuredResult.qk
+src/tools/resume-crewmate/ResumeCrewmateTool.ts -> mercury/tools/resume-crewmate/ResumeCrewmateTool.qk
+src/tools/resume-crewmate/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/resume-crewmate/call.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (Restore the transcript and keep a pending compact request. 11bb85d36.)
+src/tools/resume-crewmate/crewAddress.ts -> mercury/tools/resume-crewmate/crewAddress.qk (the recorded launch by name or id; the rest folded into resumeCrewmateCall.qk; missing: payloads)
+src/tools/resume-crewmate/interrupt.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded)
+src/tools/structured-output/StructuredOutputTool.ts -> mercury/tools/structured-output/StructuredOutputTool.qk
+src/tools/structured-output/call.ts -> mercury/tools/structured-output/structuredOutputCall.qk
+src/tools/structured-output/crewmateOutcome.ts -> mercury/tools/crewmate/structuredResult.qk (folded)
+src/tools/kit/names/resumeCrewmate.ts -> mercury/tools/kit/names/resumeCrewmate.qk
+src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (local and remote file generations)
+src/tools/engines/web-search/htmlText.ts -> mercury/tools/engines/web-search/htmlText.qk
+src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk (coolDownWindowMs; engines grows the rest)
+src/tools/web-fetch/webUserAgent.ts -> mercury/tools/web-fetch/webUserAgent.qk (without the issues link of today's repository)
+src/tools/kit/toolErrorReason.ts -> mercury/screen/tool-views/kit/toolErrorReason.qk
+src/tools/notebook-edit/NotebookEditTool.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk
+src/tools/notebook-edit/prompt.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk (folded)
+src/tools/notebook-edit/constants.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk (folded)
+src/tools/notebook-edit/call.ts -> mercury/tools/notebook-edit/notebookEditCall.qk
+src/tools/notebook-edit/notebookText.ts -> mercury/tools/notebook-edit/notebookText.qk
+src/tools/kit/meta/notebookEdit.ts -> mercury/tools/kit/meta/metaNotebookEdit.qk
+src/tools/kit/names/notebookEdit.ts -> mercury/tools/kit/names/namesNotebookEdit.qk
+src/tools/kit/names/cron.ts -> mercury/tools/kit/names/namesCron.qk
+src/tools/sleep/SleepTool.ts -> mercury/tools/sleep/SleepTool.qk
+src/tools/sleep/call.ts -> mercury/tools/sleep/sleepCall.qk
+src/tools/sleep/newInputWatch.ts -> mercury/tools/sleep/newInputWatch.qk
+src/tools/sleep/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/sleep.ts -> mercury/tools/kit/names/namesSleep.qk
+src/tools/kit/meta/sleep.ts -> mercury/tools/kit/meta/metaSleep.qk
+src/tools/checkpoint/CheckpointTool.ts -> mercury/tools/checkpoint/CheckpointTool.qk
+src/tools/checkpoint/call.ts -> mercury/tools/checkpoint/checkpointCall.qk
+src/tools/checkpoint/contextOnlyTool.ts -> mercury/tools/checkpoint/contextOnlyTool.qk
+src/tools/checkpoint/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/rewind/RewindTool.ts -> mercury/tools/rewind/RewindTool.qk
+src/tools/rewind/call.ts -> mercury/tools/rewind/rewindCall.qk
+src/tools/rewind/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/engines/change-transaction/anchorPatch.ts -> mercury/tools/engines/change-transaction/anchorPatch.qk
+src/tools/context-left/ContextLeftTool.ts -> mercury/tools/context-left/ContextLeftTool.qk
+src/tools/context-left/call.ts -> mercury/tools/context-left/contextLeftCall.qk
+src/tools/context-left/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/contextLeft.ts -> mercury/tools/kit/names/namesContextLeft.qk
+src/tools/web-fetch/WebFetchTool.ts -> mercury/tools/web-fetch/WebFetchTool.qk
+src/tools/web-fetch/call.ts -> mercury/tools/web-fetch/webFetchCall.qk (a page the plain request cannot get, by robots.txt for crawlers, an HTTP refusal or a browser check, is read in Chromium on this machine, chromiumRead.qk, and the refusal stands with what Chromium met only when that read fails too; today's returns the refusal)
+src/tools/web-fetch/prompt.ts -> mercury/prompts.qk (folded: WEB_FETCH_* and webFetch* lines)
+src/tools/web-fetch/extractHtml.ts -> mercury/tools/web-fetch/extractHtml.qk
+src/tools/web-fetch/fetchContent.ts -> mercury/tools/web-fetch/fetchContent.qk (a page whose text only a browser shows is read in Chromium before the hosted reader, which keeps the case Chromium cannot read; today's sends it to the hosted reader. a linked PDF is read whole and paged with from like a page; today's gives page one, cut at 4,000 characters)
+src/tools/web-fetch/fetchErrors.ts -> mercury/tools/web-fetch/fetchErrors.qk
+src/tools/web-fetch/fetchPacing.ts -> mercury/tools/web-fetch/fetchPacing.qk
+src/tools/web-fetch/fetchTransport.ts -> mercury/tools/web-fetch/fetchTransport.qk
+src/tools/web-fetch/pageAccess.ts -> mercury/tools/web-fetch/pageAccess.qk
+src/tools/web-fetch/pageBudget.ts -> mercury/tools/web-fetch/pageBudget.qk
+src/tools/web-fetch/preapproved.ts -> mercury/tools/web-fetch/preapproved.qk
+src/tools/web-fetch/privateHost.ts -> mercury/tools/web-fetch/privateHost.qk (the DNS half waits on network.resolve)
+src/tools/web-fetch/reader.ts -> mercury/tools/web-fetch/reader.qk
+src/tools/web-fetch/robots.ts -> mercury/tools/web-fetch/robots.qk
+src/tools/web-fetch/structuredHosts.ts -> mercury/tools/web-fetch/structuredHosts.qk
+src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded, with turndown 7.2.4 itself; its DOM is htmlDom.qk, its URL parsing webUrl.qk)
+src/tools/crewmate/scoutPolicy.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/builtInAgents.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/built-in/mercuryScoutAgent.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/kit/names/lsp.ts -> mercury/tools/kit/names/lsp.qk (LSP_TOOL_NAMES; the search hints and descriptions come with the Lsp tools)
+src/tools/task-create/TaskCreateTool.ts -> mercury/tools/task-create/TaskCreateTool.qk
+src/tools/task-create/call.ts -> mercury/tools/task-create/taskCreateCall.qk
+src/tools/task-create/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/task-get/TaskGetTool.ts -> mercury/tools/task-get/TaskGetTool.qk
+src/tools/task-get/call.ts -> mercury/tools/task-get/taskGetCall.qk
+src/tools/task-get/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/task-list/TaskListTool.ts -> mercury/tools/task-list/TaskListTool.qk
+src/tools/task-list/call.ts -> mercury/tools/task-list/taskListCall.qk
+src/tools/task-list/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/task-update/TaskUpdateTool.ts -> mercury/tools/task-update/TaskUpdateTool.qk
+src/tools/task-update/call.ts -> mercury/tools/task-update/taskUpdateCall.qk
+src/tools/task-update/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/taskCreate.ts -> mercury/tools/kit/names/namesTaskCreate.qk
+src/tools/kit/names/taskGet.ts -> mercury/tools/kit/names/namesTaskGet.qk
+src/tools/kit/names/taskList.ts -> mercury/tools/kit/names/namesTaskList.qk
+src/tools/kit/names/taskUpdate.ts -> mercury/tools/kit/names/namesTaskUpdate.qk
+src/tools/lsp/lspTools.ts -> mercury/tools/lsp/lspTools.qk
+src/tools/lsp/schemas.ts -> mercury/tools/lsp/lspSchemas.qk
+src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk
+src/tools/lsp/formatters.ts -> mercury/tools/lsp/lspFormatters.qk
+src/tools/lsp/symbolAtPosition.ts -> mercury/tools/lsp/symbolAtPosition.qk
+src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk
+src/tools/lsp/mercury-ops/types.ts -> mercury/tools/lsp/mercury-ops/opsTypes.qk
+src/tools/lsp/mercury-ops/shared.ts -> mercury/tools/lsp/mercury-ops/opsShared.qk
+src/tools/lsp/mercury-ops/serverStatus.ts -> mercury/tools/lsp/mercury-ops/serverStatus.qk
+src/tools/lsp/mercury-ops/rawRequest.ts -> mercury/tools/lsp/mercury-ops/rawRequest.qk
+src/tools/lsp/mercury-ops/diagnostics.ts -> mercury/tools/lsp/mercury-ops/opsDiagnostics.qk
+src/tools/lsp/mercury-ops/pull.ts -> mercury/tools/lsp/mercury-ops/opsPull.qk
+src/tools/lsp/mercury-ops/typeDefinition.ts -> mercury/tools/lsp/mercury-ops/typeDefinition.qk
+src/tools/lsp/mercury-ops/rename.ts -> mercury/tools/lsp/mercury-ops/opsRename.qk
+src/tools/lsp/mercury-ops/prepare.ts -> mercury/tools/lsp/mercury-ops/opsPrepare.qk
+src/tools/lsp/mercury-ops/preview.ts -> mercury/tools/lsp/mercury-ops/opsPreview.qk
+src/tools/lsp/mercury-ops/apply.ts -> mercury/tools/lsp/mercury-ops/opsApply.qk
+src/tools/lsp/mercury-ops/afterWrite.ts -> mercury/tools/lsp/mercury-ops/afterWrite.qk
+src/tools/lsp/mercury-ops/readKnowledge.ts -> mercury/tools/lsp/mercury-ops/opsReadKnowledge.qk
+src/tools/lsp/mercury-ops/refactorFeedback.ts -> mercury/tools/lsp/mercury-ops/refactorFeedback.qk
+src/tools/kit/names/lsp.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/lsp.ts -> mercury/tools/kit/meta/metaLsp.qk
+src/tools/read/call/image.ts -> mercury/tools/read/call/readImage.qk (cropping waits on the image processor)
+src/tools/read/call/richFormatLane.ts -> mercury/tools/read/call/richFormatLane.qk
+src/tools/kit/ocr.ts -> mercury/tools/kit/ocr.qk (native engines first, Tesseract with installed languages, cached image and PDF-page recognition)
+src/tools/structured-output/contract.ts -> mercury/tools/structured-output/structuredOutputContract.qk
+src/tools/structured-output/enumCase.ts -> mercury/tools/structured-output/enumCase.qk
+src/tools/structured-output/schemaBound.ts -> mercury/tools/structured-output/structuredOutputCall.qk (folded)
+src/tools/shell/prompt.ts -> mercury/tools/shell/BashTool.qk (folded: its words are prompts.bashDescription and bashSchema; the editor-terminal paragraph waits on the ide bridge)
+src/tools/shell/maxOutputChars.ts -> mercury/tools/shell/BashTool.qk (folded: the schema check is toolErrors')
+src/tools/shell/call.ts -> mercury/tools/shell/shellCall.qk (the web-content notice waits on platform/shell/bash/ast; the result redactor on platform/secrets' createShellResultRedactor)
+src/tools/kit/sessionEnvNotice.ts -> mercury/tools/kit/sessionEnvNotice.qk
+src/tools/crewmate/frozenWorktreeNotice.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/worktreePrepareNotice.ts -> mercury/prompts.qk (folded)
+src/tools/engines/web-search/searchContract.ts -> mercury/tools/engines/web-search/searchContract.qk
+src/tools/engines/web-search/searchPayload.ts -> mercury/tools/engines/web-search/searchPayload.qk
+src/tools/engines/web-search/searchSetting.ts -> mercury/tools/engines/web-search/searchSetting.qk
+src/tools/engines/web-search/searchSources.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searxngInstances.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searxng.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/duckduckgo.qk
+src/tools/engines/web-search/brave.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/tavily.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/officialSearch.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (the results pages of Google, DuckDuckGo and Brave Search in chromiumSearch.qk, each asked when the one before refuses; searchExcerpts.qk reads the permitted pages with WebFetch)
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
+src/tools/engines/web-search/nativeSearchFamily.ts -> not in this port: the provider's own search does not come back
+src/tools/engines/web-search/nativeSearchRequest.ts -> not in this port: the provider's own search does not come back
+src/tools/engines/web-search/nativeSearch.ts -> not in this port: the provider's own search does not come back
+src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk
+src/tools/kit/meta/webSearch.ts -> mercury/tools/kit/meta/metaWebSearch.qk
+src/tools/web-search/WebSearchTool.ts -> mercury/tools/web-search/WebSearchTool.qk
+src/tools/web-search/webSearchCall.ts -> mercury/tools/web-search/webSearchCall.qk
+src/tools/web-search/searchOutput.ts -> mercury/tools/web-search/searchOutput.qk
+src/tools/web-search/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk, officeText.mjs and sqliteRead.mjs
+src/tools/read/officeText.ts -> mercury/tools/read/officeText.mjs and richZip.mjs
+src/tools/read/officeText.ts -> mercury/tools/read/officeText.mjs (the document reader), officeText.qk (XML for Document)
+src/tools/web-search/ProviderSearchTool.ts -> not in this port: the provider's own search does not come back
+src/tools/web-search/providerSearchCall.ts -> not in this port: the provider's own search does not come back
+src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk (a SQLite database's overview, a table and one row are read by the reader in mercury/platform/files/sqliteFile.qk; a view's rows, a virtual table's rows and a generated column's value wait for a SQL engine written in Quicksilver)
+src/tools/read/officeText.ts -> mercury/tools/read/officeText.qk
+src/tools/inspect/InspectTool.ts -> mercury/tools/inspect/InspectTool.qk
+src/tools/inspect/call.ts -> mercury/tools/inspect/inspectCall.qk
+src/tools/cron/CronCreateTool.ts -> mercury/tools/cron/CronCreateTool.qk
+src/tools/cron/createCall.ts -> mercury/tools/cron/createCall.qk
+src/tools/cron/createTime.ts -> mercury/tools/cron/createTime.qk (Intl's en-GB zone words are a table from node's ICU)
+src/tools/cron/createAnswer.ts -> mercury/tools/cron/createAnswer.qk
+src/tools/cron/CronDeleteTool.ts -> mercury/tools/cron/CronDeleteTool.qk
+src/tools/cron/deleteCall.ts -> mercury/tools/cron/deleteCall.qk
+src/tools/cron/CronListTool.ts -> mercury/tools/cron/CronListTool.qk
+src/tools/cron/listCall.ts -> mercury/tools/cron/listCall.qk
+src/tools/cron/prompt.ts -> mercury/prompts.qk (folded: CRON_* and cron* lines; cronToolsMountable is in CronCreateTool.qk)
+src/tools/kit/meta/cron.ts -> mercury/tools/cron/CronCreateTool.qk (folded)
+src/tools/lsp/mercury-ops/codeActions.ts -> mercury/tools/lsp/mercury-ops/opsCodeActions.qk
+src/tools/lsp/mercury-ops/format.ts -> mercury/tools/lsp/mercury-ops/opsFormat.qk
+src/tools/read/readQueryTarget.ts -> mercury/tools/read/readQueryTarget.qk
+src/tools/engines/journeys/contracts.ts -> mercury/tools/engines/journeys/journeyContracts.qk
+src/tools/engines/journeys/runner.ts -> mercury/tools/engines/journeys/journeyRunner.qk
+src/tools/journey/JourneyTool.ts -> mercury/tools/journey/JourneyTool.qk
+src/tools/journey/call.ts -> mercury/tools/journey/journeyCall.qk
+src/tools/kit/meta/journey.ts -> mercury/tools/journey/JourneyTool.qk (folded)
+src/tools/lsp/mercury-ops/workspaceDiagnostics.ts -> mercury/tools/lsp/mercury-ops/workspaceDiagnostics.qk
+src/tools/engines/interview/contracts.ts -> mercury/tools/engines/interview/interviewContracts.qk
+src/tools/engines/interview/store.ts -> mercury/tools/engines/interview/interviewStore.qk
+src/tools/engines/interview/decisionRecord.ts -> mercury/tools/engines/interview/decisionRecord.qk
+src/tools/engines/interview/controller.ts -> mercury/tools/engines/interview/interviewController.qk
+src/tools/engines/project-services/executionProjection.ts -> mercury/tools/engines/project-services/executionProjection.qk
+src/tools/git/GitTool.ts -> mercury/tools/git/GitTool.qk
+src/tools/git/call.ts -> mercury/tools/git/gitCall.qk (NotYet inside: the hosted ops wait on platform/repo-host)
+src/tools/kit/names/git.ts -> mercury/tools/kit/names/namesGit.qk
+src/tools/record-convention/RecordConventionTool.ts -> mercury/tools/record-convention/RecordConventionTool.qk
+src/tools/record-convention/call.ts -> mercury/tools/record-convention/recordConventionCall.qk (the unanswered-ask note joins when rules' asks settle a tool's input)
+src/tools/record-convention/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/engines/change-transaction/anchorPatchLower.ts -> mercury/tools/engines/change-transaction/anchorPatchLower.qk
+src/tools/engines/change-transaction/patchRegisters.ts -> mercury/tools/engines/change-transaction/patchRegisters.qk
+src/tools/engines/change-transaction/blockAnchors.ts -> mercury/tools/engines/change-transaction/blockAnchors.qk
+src/tools/kit/pdfText.ts -> mercury/tools/kit/pdfText.qk
+src/tools/kit/pdfTextWorker.mjs -> mercury/tools/kit/pdfTextWorker.mjs on the bundled Node and PDF.js, with CMaps and standard fonts
+vendor/pdfjs -> vendor/documents/pdfjs-6.4.299.tar.gz (PDF.js legacy build, worker, CMaps and standard fonts)
+src/tools/kit/pdf.ts -> mercury/tools/kit/pdf.qk
+src/tools/kit/pdfSupport.ts -> mercury/tools/read/call/readValidate.qk (parsePDFPageRange), mercury/models/facts/factsCapabilities.qk (media.pdf)
+src/tools/read/call/pdfLane.ts -> mercury/tools/read/call/pdfLane.qk
+src/tools/kit/toolLimits.ts -> mercury/tools/kit/toolLimits.qk
+src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk
+src/tools/lsp/mercury-ops/pathRename.ts -> mercury/tools/lsp/mercury-ops/pathRename.qk
+src/tools/lsp/mercury-ops/pathRenameFanOut.ts -> mercury/tools/lsp/mercury-ops/pathRenameFanOut.qk
+src/tools/document/DocumentTool.ts -> mercury/tools/document/DocumentTool.qk
+src/tools/document/call.ts -> mercury/tools/document/documentCall.qk
+src/tools/document/schema.ts -> mercury/tools/document/documentSchema.qk
+src/tools/document/content.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/files.ts -> mercury/tools/document/documentFiles.qk
+src/tools/document/archive.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/create.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/workbook.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/convert.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/print.ts -> mercury/tools/document/documentPrint.qk
+src/tools/document/inspect.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/pdfStructure.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/pdfAdapter.ts -> mercury/tools/document/documentWorker.mjs and documentCreate.qk (carried Node, vendor/documents/document-libs.tar.gz)
+src/tools/document/cite.ts -> mercury/tools/document/documentCite.qk
+src/tools/kit/names/document.ts -> mercury/tools/kit/names/namesDocument.qk
+src/tools/kit/meta/document.ts -> mercury/tools/document/DocumentTool.qk (readOnly)
+src/tools/enter-worktree/EnterWorktreeTool.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (the transcript's worktree-state entry waits for sessions/transcripts/sessionStorage.saveWorktreeState)
+src/tools/enter-worktree/call.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/enter-worktree/constants.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/enter-worktree/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/exit-worktree/ExitWorktreeTool.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (NotYet inside: merge waits for crew/fold)
+src/tools/exit-worktree/call.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/exit-worktree/constants.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/exit-worktree/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/enterWorktree.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/kit/meta/exitWorktree.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/schedule-wakeup/ScheduleWakeupTool.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk
+src/tools/schedule-wakeup/call.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk (folded)
+src/tools/schedule-wakeup/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/schedule-wakeup/localWake.ts -> mercury/tools/schedule-wakeup/localWake.qk
+src/tools/schedule-wakeup/saturnExempt.ts -> mercury/tools/schedule-wakeup/saturnExempt.qk
+src/tools/kit/names/askUserQuestion.ts -> mercury/tools/kit/names/namesAskUserQuestion.qk
+src/tools/mcp-auth/McpAuthTool.ts -> mercury/tools/mcp-auth/McpAuthTool.qk
+src/tools/kit/meta/mcpAuth.ts -> mercury/tools/mcp-auth/McpAuthTool.qk (folded)
+src/tools/shell/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk (a re-export)
+src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (a re-export)
+src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)
+src/tools/read/outline.ts -> mercury/tools/read/outline.qk
+src/tools/read/call/resourceTarget.ts -> mercury/tools/read/call/resourceTarget.qk
+src/tools/ask-question/AskUserQuestionTool.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk
+src/tools/ask-question/call.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
+src/tools/ask-question/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/engines/change-transaction/contracts.ts -> mercury/tools/engines/change-transaction/changeContracts.qk
+src/tools/engines/change-transaction/receipts.ts -> mercury/tools/engines/change-transaction/receipts.qk
+src/tools/crewmate/agentColors.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/agentToolRules.ts -> mercury/tools/crewmate/agentToolRules.qk
+src/tools/crewmate/loadAgentsDir.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecycle.qk (resolveAgentTools only; the rest of the lifecycle lives in crew.qk)
+src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
+src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (a PowerShell stage is never counted read-only, since the PowerShell read-only validation is not ported; the command is tested once, where Bash asks permission)
+src/tools/engines/structure/pattern.ts -> mercury/tools/engines/structure/structurePattern.qk
+src/tools/engines/structure/polyglotQuery.ts -> mercury/tools/engines/structure/polyglotQuery.qk
+src/tools/engines/structure/scanPaths.ts -> mercury/tools/engines/structure/structureScanPaths.qk
+src/tools/engines/structure/contracts.ts -> mercury/tools/engines/structure/structureContracts.qk
+src/tools/engines/structure/ast-patterns/languages.ts -> mercury/tools/engines/structure/ast-patterns/astLanguages.qk · Check the selected grammar directly. Read the full list only when the names are needed.
+src/tools/engines/structure/ast-patterns/scope.ts -> mercury/tools/engines/structure/ast-patterns/astScope.qk
+src/tools/engines/structure/ast-patterns/search.ts -> mercury/tools/engines/structure/ast-patterns/astPatternSearch.qk
+src/tools/engines/structure/ast-patterns/render.ts -> mercury/tools/engines/structure/ast-patterns/astRender.qk
+src/tools/ast-search/AstSearchTool.ts -> mercury/tools/ast-search/AstSearchTool.qk · Stop at the first installed grammar when the tool tests for support.
+src/tools/ast-search/call.ts -> mercury/tools/ast-search/astSearchCall.qk
+src/tools/ast-search/prompt.ts -> mercury/tools/ast-search/astSearchPrompt.qk
+src/tools/kit/names/astSearch.ts -> mercury/tools/kit/names/namesAstSearch.qk
+src/tools/write/parseCheck.ts -> mercury/tools/write/parseCheck.qk
+src/tools/shell/gitPrintedNames.ts -> mercury/tools/shell/gitPrintedNames.qk
+src/tools/shell/denyRuleReach.ts -> mercury/tools/shell/denyRuleReach.qk (it takes the seat a path command's operands are read for; the budget comes back with each answer where today's shares one object; a folder the files door cannot list is passed over, as today's passes over ENOENT and EACCES; an argument of several words given to a command Mercury cannot follow is searched for paths only where it is code, after an option that takes code or a command or given to a program that runs its arguments as a command (ssh, tmux, screen, sqlite3), and is otherwise text, a path only when it is on disk, where today's searches every such argument; a for loop over literal words or a matching wildcard is read once for each value, where today's reads its variable as a path named at run time)
+src/tools/transaction/TransactionTool.ts -> mercury/tools/transaction/TransactionTool.qk
+src/tools/transaction/call.ts -> mercury/tools/transaction/TransactionTool.qk
+src/tools/kit/meta/transaction.ts -> mercury/tools/transaction/TransactionTool.qk
+src/tools/kit/names/transaction.ts -> mercury/tools/transaction/TransactionTool.qk
+src/tools/shell/modeValidation.ts -> mercury/tools/shell/modeValidation.qk
+src/tools/shell/compoundCommandPermissions.ts -> mercury/tools/shell/compoundCommandPermissions.qk (the check of each segment takes the segment's text)
+src/tools/shell/bashPermissions.ts -> mercury/tools/shell/bashPermissions.qk (BashInput carries the tool's input as given and the seat whose folder the command runs in, and an allow hands the input back as JSON; startedCommandVerdict takes the permission context itself)
+src/tools/engines/structure/astPatterns.ts -> mercury/tools/engines/structure/astPatterns.qk
+src/tools/engines/structure/ast-patterns/rewriteParts.ts -> mercury/tools/engines/structure/ast-patterns/astRewriteParts.qk
+src/tools/engines/structure/ast-patterns/singleRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astSingleRewrite.qk (releaseCompiled has nothing to free here)
+src/tools/engines/structure/ast-patterns/batchRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astBatchRewrite.qk
+src/tools/engines/structure/transform.ts -> mercury/tools/engines/structure/structureTransform.qk
+src/tools/ast-edit/AstEditTool.ts -> mercury/tools/ast-edit/AstEditTool.qk
+src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
+src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
+src/tools/kit/names/astEdit.ts -> mercury/tools/kit/names/namesAstEdit.qk
+src/tools/monitor/watchReceipts.ts -> mercury/tools/monitor/watchReceipts.qk (a dead notice is queued as a next-priority task notification: today's rides the operator's next words, ours is taken at the turn's first tool round until a turn's start takes queued notices)
+src/tools/read/readQuery.ts -> mercury/tools/read/readQuery.qk (JSON, profiles and SQLite)
+src/tools/read/readJson.ts -> mercury/tools/read/readJson.qk
+src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (with vendor/json-query/jsonQueryProcess.mjs and jsonQueryWorker.mjs, run in-process on library/jq)
+src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk
+src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (run on a private copy, keep the remote revision across pages and check it again before returning results)
+src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk
+src/tools/crewmate/resultFile.ts -> mercury/tools/crewmate/resultFile.qk (missing: road.strict's flagged, plain and resend ledger, which waits for models/roads/toolRules; publishCrewmateResult of run/repair.ts folded in)
+src/tools/structure/StructureTool.ts -> mercury/tools/structure/StructureTool.qk
+src/tools/structure/call.ts -> mercury/tools/structure/structureCall.qk
+src/tools/kit/meta/structure.ts -> mercury/tools/structure/StructureTool.qk (folded)
+src/tools/kit/names/structure.ts -> mercury/tools/kit/names/namesStructure.qk
+src/tools/engines/structure/query.ts -> mercury/tools/engines/structure/structureQuery.qk (selectors, match ids, error positions and ancestry on the native TypeScript tree)
+src/tools/engines/structure/tsFacility.ts -> mercury/integrations/lsp/tsNative.qk and tsProtocol.qk (TypeScript 7 compiler API); mercury/tools/engines/structure/tsFacility.qk (source extensions and string values)
+src/tools/engines/structure/store.ts -> mercury/tools/engines/structure/structureStore.qk
+src/tools/video/VideoTool.ts -> mercury/tools/video/VideoTool.qk (resolution offers 1080P and its description names the sizes MiniMax's live docs give H3 and H3-Max)
+src/tools/video/call.ts -> mercury/tools/video/videoCall.qk
+src/tools/video/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/video.ts -> mercury/tools/kit/names/namesVideo.qk
+src/tools/kit/meta/video.ts -> mercury/tools/kit/meta/metaVideo.qk
+src/tools/ask-question/apolloLetters.ts -> not in this port: the mode was removed by the user
+src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/kit/meta/metaAskUserQuestion.qk
+src/tools/apollo-review/ApolloReviewTool.ts -> not in this port: the mode was removed by the user
+src/tools/apollo-review/call.ts -> not in this port: the mode was removed by the user
+src/tools/apollo-review/prompt.ts -> not in this port: the mode was removed by the user
+src/tools/kit/names/apolloReview.ts -> not in this port: the mode was removed by the user
+src/tools/kit/meta/apolloReview.ts -> not in this port: the mode was removed by the user
+src/tools/jev-eval/JevEvalTool.ts -> mercury/tools/jev-eval/JevEvalTool.qk (offered when JEV is on and the road has its key; the enabled check has no seat, so a crewmate whose Crewmates row is off sees the tool and gets today's "off" answer)
+src/tools/jev-eval/call.ts -> mercury/tools/jev-eval/jevEvalCall.qk
+src/tools/jev-eval/constants.ts -> mercury/tools/jev-eval/jevEvalEvidence.qk (folded, with jevEvalRequest.qk, jevEvalResult.qk and the words in prompts.qk)
+src/tools/jev-eval/jevEvalEvidence.ts -> mercury/tools/jev-eval/jevEvalEvidence.qk
+src/tools/jev-eval/jevEvalRequest.ts -> mercury/tools/jev-eval/jevEvalRequest.qk
+src/tools/jev-eval/jevEvalResult.ts -> mercury/tools/jev-eval/jevEvalResult.qk
+src/tools/jev-eval/jevEvalSchema.ts -> mercury/tools/jev-eval/jevEvalSchema.qk (the wire schema is today's; zod's refinements are checked here in today's words)
+src/tools/jev-eval/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/jevEval.ts -> mercury/tools/kit/names/namesJevEval.qk
+src/tools/kit/meta/jevEval.ts -> mercury/tools/kit/meta/metaJevEval.qk
+src/tools/test/TestTool.ts -> mercury/tools/test/TestTool.qk (the example's returns-or-throws union keeps today's own error words through a parse schema; the checker reads its errorMessage)
+src/tools/test/call.ts -> mercury/tools/test/testCall.qk (a runner's first-line stop drops its column, which the session spec has no field for; no progress line while a runner runs)
+src/tools/kit/names/test.ts -> mercury/tools/kit/names/namesTest.qk
+src/tools/kit/meta/test.ts -> mercury/tools/kit/meta/metaTest.qk
+src/tools/launch/LaunchTool.ts -> mercury/tools/launch/LaunchTool.qk (its description names no game engine or 3D app: their profiles are not part of this port)
+src/tools/launch/call.ts -> mercury/tools/launch/launchCall.qk (no progress line while a routed test runs)
+src/tools/kit/names/launch.ts -> mercury/tools/kit/names/namesLaunch.qk
+src/tools/kit/meta/launch.ts -> mercury/tools/kit/meta/metaLaunch.qk
+src/tools/task-stop/call.ts -> mercury/tools/task-stop/TaskStopTool.qk (folded: a background command and a crewmate by id or name; a paused crewmate and a finished one known only from disk not ported)
+src/tools/lsp/workspace/check.ts -> mercury/tools/lsp/workspace/workspaceCheck.qk
+src/tools/lsp/workspace/checkCommand.ts -> mercury/tools/lsp/workspace/checkCommand.qk (the checker runs through the Bash tool, hooks and the ask included; a command changed on the way is refused before it starts)
+src/tools/lsp/workspace/checkPlans.ts -> mercury/tools/lsp/workspace/checkPlans.qk (workspace Pyright or the bundled one, both on the bundled Node)
+src/tools/lsp/workspace/compilerOutput.ts -> mercury/tools/lsp/workspace/compilerOutput.qk
+src/tools/lsp/workspace/scope.ts -> mercury/tools/lsp/workspace/workspaceScope.qk
+src/tools/lsp/workspace/files.ts -> mercury/tools/lsp/workspace/workspaceFiles.qk
+src/tools/lsp/workspace/go.ts -> mercury/tools/lsp/workspace/goEntries.qk
+src/tools/lsp/workspace/toml.ts -> mercury/tools/lsp/workspace/tomlRead.qk
+src/tools/crewmate/call/cwd.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded: the folder check and the ask before a crewmate starts outside the session folder)
+src/tools/journal/JournalTool.ts -> mercury/tools/journal/JournalTool.qk
+src/tools/journal/call.ts -> mercury/tools/journal/journalCall.qk
+src/tools/journal/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/names/journal.ts -> mercury/tools/kit/names/namesJournal.qk
+src/tools/kit/meta/journal.ts -> mercury/tools/kit/meta/metaJournal.qk
+src/tools/lsp/mercury-ops/pythonRefactor.ts -> mercury/tools/lsp/mercury-ops/pythonRefactor.qk (not seen running end to end: it wants ruff, which today's expects in the project or on PATH and so does ours; the Rope pack is fetched pinned with its card)
+src/tools/lsp/mercury-ops/refactorSyntax.ts -> mercury/tools/lsp/mercury-ops/refactorSyntax.qk
+src/tools/lsp/mercury-ops/fixDiagnostic.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names fixDiagnostic)
+src/tools/powershell/PowerShellTool.ts -> mercury/tools/powershell/PowerShellTool.qk
+src/tools/powershell/call.ts -> mercury/tools/powershell/powershellCall.qk (the pull request link note waits for the session's link to a pull request, as Bash's does)
+src/tools/powershell/commandSemantics.ts -> mercury/tools/powershell/powershellCommandSemantics.qk
+src/tools/powershell/commonParameters.ts -> mercury/platform/shell/powershell/commonParameters.qk (folded)
+src/tools/powershell/readOnlyValidation.ts -> mercury/platform/shell/powershell/powershellReadOnlyValidation.qk (folded)
+src/tools/powershell/constrainedLanguageTypes.ts -> mercury/tools/powershell/constrainedLanguageTypes.qk
+src/tools/powershell/gitSafety.ts -> mercury/tools/powershell/powershellGitSafety.qk
+src/tools/powershell/modeValidation.ts -> mercury/tools/powershell/powershellModeValidation.qk
+src/tools/powershell/pathValidation.ts -> mercury/tools/powershell/powershellPathValidation.qk
+src/tools/powershell/powershellPermissions.ts -> mercury/tools/powershell/powershellPermissions.qk
+src/tools/powershell/powershellSecurity.ts -> mercury/tools/powershell/powershellSecurity.qk
+src/tools/powershell/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/powershell.ts -> mercury/tools/kit/meta/metaPowerShell.qk
+src/tools/kit/names/powershell.ts -> mercury/tools/powershell/PowerShellTool.qk (folded)
+src/tools/kit/shellTools.ts -> mercury/tools/kit/shellTools.qk
+src/tools/lsp/mercury-ops/goRefactor.ts -> mercury/tools/lsp/mercury-ops/goRefactor.qk (not seen running: gopls is the user's, as today's, and none is on this mac)
+src/tools/lsp/mercury-ops/sourceHeader.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names switchSourceHeader)
+src/tools/ask-advisor/AskAdvisorTool.ts -> mercury/tools/ask-advisor/AskAdvisorTool.qk
+src/tools/ask-advisor/call.ts -> mercury/tools/ask-advisor/askAdvisorCall.qk
+src/tools/ask-advisor/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/ask-advisor/constants.ts -> mercury/tools/ask-advisor/AskAdvisorTool.qk (folded; the search hint in mercury/prompts.qk)
+src/tools/kit/names/askAdvisor.ts -> mercury/tools/kit/names/namesAskAdvisor.qk
+src/tools/kit/meta/askAdvisor.ts -> mercury/tools/kit/meta/metaAskAdvisor.qk
+src/tools/computer/keyChord.ts -> mercury/tools/computer/keyChord.qk
+src/tools/kit/names/bash.ts -> mercury/tools/kit/names/bash.qk
+src/tools/kit/names/checkpoint.ts -> mercury/tools/kit/names/checkpoint.qk
+src/tools/kit/names/crewBoard.ts -> mercury/tools/kit/names/crewBoard.qk
+src/tools/kit/names/rewind.ts -> mercury/tools/kit/names/rewind.qk
+src/tools/kit/names/changeSet.ts -> mercury/tools/change-set/ChangeSetTool.qk (folded)
+src/tools/kit/names/enterWorktree.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/kit/names/exitWorktree.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/kit/names/glob.ts -> mercury/tools/glob/GlobTool.qk (folded)
+src/tools/kit/names/grep.ts -> mercury/tools/grep/GrepTool.qk (folded)
+src/tools/kit/names/inspect.ts -> mercury/tools/inspect/InspectTool.qk (folded)
+src/tools/kit/names/journey.ts -> mercury/tools/journey/JourneyTool.qk (folded)
+src/tools/kit/names/listMcpResources.ts -> mercury/tools/list-mcp-resources/ListMcpResourcesTool.qk (folded)
+src/tools/kit/names/readMcpResource.ts -> mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk (folded)
+src/tools/kit/names/mcpAuth.ts -> mercury/tools/mcp-auth/McpAuthTool.qk (folded)
+src/tools/kit/names/monitor.ts -> mercury/tools/monitor/MonitorTool.qk (folded)
+src/tools/kit/names/recordConvention.ts -> mercury/tools/record-convention/RecordConventionTool.qk (folded)
+src/tools/kit/names/scheduleWakeup.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk (folded)
+src/tools/kit/names/structuredOutput.ts -> mercury/tools/structured-output/StructuredOutputTool.qk (folded)
+src/tools/kit/names/webFetch.ts -> mercury/tools/web-fetch/WebFetchTool.qk (folded)
+src/tools/kit/names/webSearch.ts -> mercury/tools/web-search/WebSearchTool.qk (folded)
+src/tools/kit/names/skill.ts -> mercury/tools/skill/SkillTool.qk, mercury/engine/attachments/skillListingFormat.qk (MAX_LISTING_DESC_CHARS) (folded)
+src/tools/kit/names/taskStop.ts -> mercury/tools/task-stop/TaskStopTool.qk, mercury/prompts.qk (TASK_STOP_DESCRIPTION) (folded)
+src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk, mercury/prompts.qk (descriptions and prompts), mercury/tools/memory/ruleCard.qk (RULE_CARD_KEEP) (folded)
+src/tools/kit/names/eval.ts -> mercury/tools/eval/EvalTool.qk
+src/tools/lsp/workspace/manifests.ts -> mercury/tools/lsp/workspace/manifests.qk
+src/tools/lsp/workspace/cmake.ts -> mercury/tools/lsp/workspace/cmakeTargets.qk (a File API reply of the wrong shape reads `could not read CMake replies` where today's prints zod's issue list)
+src/tools/lsp/workspace/graph.ts -> mercury/tools/lsp/workspace/workspaceGraph.qk (picomatch's rules are mercury/tools/lsp/workspace/globRegex.qk, on our regex)
+src/tools/lsp/workspace/targets.ts -> mercury/tools/lsp/workspace/testTargets.qk
+src/tools/lsp/workspace/testMap.ts -> mercury/tools/lsp/workspace/testMap.qk (the map is .mercury/test-map.json)
+src/tools/shell/backgroundRequest.ts -> mercury/tools/shell/backgroundRequest.qk
+src/tools/kit/meta/astEdit.ts -> mercury/tools/kit/meta/metaAstEdit.qk
+src/tools/kit/meta/astSearch.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/bash.ts -> mercury/tools/kit/meta/metaBash.qk, mercury/tools/kit/toolMeta.qk (userFacingName's Create for a sed -i edit is missing: the sed parse takes random and the screen draws without doors)
+src/tools/kit/meta/browser.ts -> mercury/tools/kit/meta/metaBrowser.qk
+src/tools/kit/meta/changeSet.ts -> mercury/tools/kit/meta/metaChangeSet.qk
+src/tools/kit/meta/checkpoint.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/checkpoint/CheckpointTool.qk (folded)
+src/tools/kit/meta/contextLeft.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/context-left/ContextLeftTool.qk (folded)
+src/tools/kit/meta/copyedit.ts -> mercury/tools/kit/meta/metaCopyedit.qk
+src/tools/kit/meta/crewmate.ts -> mercury/tools/kit/meta/metaCrewmate.qk
+src/tools/kit/meta/edit.ts -> mercury/tools/kit/meta/metaEdit.qk
+src/tools/kit/meta/eval.ts -> mercury/tools/kit/toolMeta.qk
+src/tools/kit/meta/git.ts -> mercury/tools/git/GitTool.qk (folded)
+src/tools/kit/meta/glob.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/grep.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/inspect.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/inspect/InspectTool.qk (folded)
+src/tools/kit/meta/listMcpResources.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/list-mcp-resources/ListMcpResourcesTool.qk (folded)
+src/tools/kit/meta/memory.ts -> mercury/tools/memory/MemoryTools.qk (folded)
+src/tools/kit/meta/monitor.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/read.ts -> mercury/tools/kit/meta/metaRead.qk, mercury/tools/kit/toolMeta.qk (userFacingName's Read crewmate output is missing: the check reads the session and the system, and the screen draws without doors)
+src/tools/kit/meta/readMcpResource.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk (folded)
+src/tools/kit/meta/recordConvention.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/resumeCrewmate.ts -> mercury/tools/resume-crewmate/ResumeCrewmateTool.qk (folded)
+src/tools/kit/meta/rewind.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/rewind/RewindTool.qk (folded)
+src/tools/kit/meta/scheduleWakeup.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk (folded)
+src/tools/kit/meta/skill.ts -> mercury/tools/skill/SkillTool.qk (folded)
+src/tools/kit/meta/structuredOutput.ts -> mercury/tools/structured-output/StructuredOutputTool.qk (folded)
+src/tools/kit/meta/taskCreate.ts -> mercury/tools/task-create/TaskCreateTool.qk (folded)
+src/tools/kit/meta/taskGet.ts -> mercury/tools/task-get/TaskGetTool.qk (folded)
+src/tools/kit/meta/taskList.ts -> mercury/tools/task-list/TaskListTool.qk (folded)
+src/tools/kit/meta/taskStop.ts -> mercury/tools/task-stop/TaskStopTool.qk, mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/taskUpdate.ts -> mercury/tools/task-update/TaskUpdateTool.qk (folded)
+src/tools/kit/meta/toolSearch.ts -> mercury/tools/tool-search/ToolSearchTool.qk, mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/webFetch.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/web-fetch/WebFetchTool.qk (folded)
+src/tools/kit/meta/write.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/toolMeta.ts -> mercury/tools/kit/toolMeta.qk
+src/tools/kit/tool.ts -> mercury/tools/kit/tool.qk, mercury/tools/kit/toolMeta.qk, mercury/permissions/rules/permissions.qk, mercury/wires/wirecore.qk (folded; readToolCallChain and advanceToolCallChain come with their callers, tools/crewmate/run/crewmateEnd and crew/agents/forkedAgent)
+src/tools/kit/toolProgress.ts -> not needed: TypeScript progress shapes; each progress is kept in the record that draws it
+src/tools/kit/toolCalls.ts -> not needed: lazy-import scaffolding; each tool's record holds its call
+src/tools/kit/toolChecks.ts -> not needed: lazy-import scaffolding; each tool's record holds its checks
+src/tools/kit/listedTool.ts -> not needed: lazy-import scaffolding; each tool's record holds its call and checks
+src/tools/kit/toolTable.ts -> mercury/tools.qk (folded: all and records)
+src/tools/kit/toolUseIds.ts -> not needed: nothing calls it
+src/tools/kit/commandDisplay.ts -> mercury/tools/kit/commandDisplay.qk
+src/tools/kit/pathPrefix.ts -> mercury/tools/kit/pathPrefix.qk
+src/tools/read/pathPrefix.ts -> mercury/tools/kit/pathPrefix.qk (folded)
+src/tools/kit/readResolvedNames.ts -> mercury/tools/read/call/readSchema.qk (folded: Shown.resolvedName)
+src/tools/kit/bridgeText.ts -> not needed: no tool of this port reads it
+src/tools/kit/inlineChangeViewData.ts -> not needed: a TypeScript type; mercury/screen/tool-views/kit/InlineChangeView.qk reads those fields from the result's JSON
+src/tools/kit/notebookShapes.ts -> mercury/tools/read/call/readSchema.qk, mercury/tools/kit/notebook.qk (folded)
+src/tools/kit/names/copyedit.ts -> mercury/tools/kit/names/namesCopyedit.qk
+src/tools/kit/names/computer.ts -> mercury/tools/kit/names/namesComputer.qk
+src/tools/kit/names/mcp.ts -> not needed: mercury/tools/mcp/MCPTool.qk builds each server tool's record whole, so there is no template record for the name mcp
+src/tools/mcp/classifyForCollapse.ts -> mercury/tools/mcp/classifyForCollapse.qk
+src/tools/mcp/absentToolShim.ts -> not needed: the screen draws a call by its name (mercury/screen/tool-views/toolViewsRegistry.qk), so a tool gone from the session draws as any other
+src/tools/copyedit/engines/table.ts -> mercury/tools/copyedit/engines/copyeditTable.qk
+src/tools/copyedit/engines/local/recipes.ts -> mercury/tools/copyedit/engines/local/copyeditRecipes.qk
+src/tools/copyedit/engine.ts -> mercury/tools/copyedit/copyeditEngine.qk (the engine's rewrite and close are the local host's own functions)
+src/tools/computer/screenMap.ts -> mercury/tools/computer/screenMap.qk
+src/tools/lsp/workspace/imports.ts -> mercury/tools/lsp/workspace/importReach.qk
+src/tools/lsp/workspace/collection.ts -> mercury/tools/lsp/workspace/testCollection.qk
+src/tools/lsp/workspace/affected.ts -> mercury/tools/lsp/workspace/affected.qk
+src/tools/lsp/workspace/evidence.ts -> mercury/tools/lsp/workspace/impactEvidence.qk (what is kept lives in the language-server actor's world)
+src/tools/lsp/workspace/semantic.ts -> mercury/tools/lsp/workspace/semanticReach.qk (the dependent-program reads through mercury/projectUses wait on the built-in TypeScript server, held)
+src/tools/lsp/workspace/impact.ts -> mercury/tools/lsp/workspace/workspaceImpact.qk
+src/tools/shell/webContent.ts -> mercury/tools/shell/webContent.qk
+src/tools/computer/ComputerTool.ts -> mercury/tools/computer/ComputerTool.qk
+src/tools/computer/call.ts -> mercury/tools/computer/ComputerTool.qk (folded)
+src/tools/computer/prompt.ts -> mercury/prompts.qk (COMPUTER_PROMPT)
+src/tools/computer/fastRoad.ts -> mercury/tools/computer/fastRoad.qk
+src/tools/computer/waitCondition.ts -> mercury/tools/computer/waitCondition.qk
+src/tools/computer/terminalText.ts -> mercury/tools/computer/terminalApps.qk
+src/tools/computer/captcha.ts -> mercury/tools/computer/captcha.qk
+src/tools/computer/call/schema.ts -> mercury/tools/computer/call/computerSchema.qk (the parse schema's steps are checked step by step against it, as zod's safeParse)
+src/tools/computer/call/words.ts -> mercury/tools/computer/call/computerWords.qk
+src/tools/computer/call/shot.ts -> mercury/tools/computer/call/computerShot.qk
+src/tools/computer/call/plan.ts -> mercury/tools/computer/call/computerPlan.qk
+src/tools/computer/call/act.ts -> mercury/tools/computer/call/computerAct.qk
+src/tools/computer/call/call.ts -> mercury/tools/computer/call/computerCall.qk
+src/tools/computer/roads/needs.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/facts.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/read.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/focusApp.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/tree.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/act.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/computer/roads/sequence.ts -> mercury/tools/computer/call/computerCall.qk (folded)
+src/tools/kit/meta/computer.ts -> mercury/tools/kit/meta/metaComputer.qk
+src/tools/lsp/mercury-ops/rustModule.ts -> mercury/tools/lsp/mercury-ops/rustModule.qk
+src/tools/engines/web-search/perplexity.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/context-left/constants.ts -> mercury/tools/context-left/contextLeftConstants.qk
+src/tools/edit/readEditContext.ts -> mercury/screen/tool-views/kit/EditDiff.qk (a re-export of platform/files/readEditContext.ts, folded there)
+src/tools/shell/commentLabel.ts -> mercury/platform/shell/bash/commentLabel.qk (a re-export)
+src/tools/shell/sedEditParser.ts -> mercury/platform/shell/bash/sedEditParser.qk (a re-export)
+src/tools/glob/prompt.ts -> mercury/prompts.qk (GLOB_DESCRIPTION; the name is tools/kit/names)
+src/tools/grep/prompt.ts -> mercury/tools/grep/grepPrompt.qk
+src/tools/task-stop/stopSettlement.ts -> mercury/tools/task-stop/stopSettlement.qk
+src/tools/write/rowRewind.ts -> mercury/tools/write/rowRewind.qk
+src/tools/write/structuredTargets.ts -> mercury/tools/write/structuredTargets.qk, mercury/tools/write/sqliteWrite.mjs (zip rewrites, SQLite savepoints, row and schema rechecks, read-back, trigger and foreign-key effects)
+src/tools/glob/call.ts -> mercury/tools/glob/globCall.qk
+src/tools/glob/glob.ts -> mercury/tools/glob/globSearch.qk
+src/tools/grep/call.ts -> mercury/tools/grep/grepCall.qk (output_mode "ranked" waits on rankedSearch.qk, NotYet inside)
+src/tools/copyedit/prompt.ts -> mercury/tools/copyedit/copyeditPrompt.qk
+src/tools/copyedit/prose.ts -> mercury/tools/copyedit/copyeditProse.qk
+src/tools/copyedit/check.ts -> mercury/tools/copyedit/copyeditCheck.qk
+src/tools/copyedit/voice.ts -> mercury/tools/copyedit/copyeditVoice.qk
+src/tools/tool-search/call.ts -> mercury/tools/tool-search/toolSearchCall.qk
+src/tools/tool-search/cooccurPrior.ts -> mercury/tools/tool-search/cooccurPrior.qk
+src/tools/read/readViewPage.ts -> mercury/tools/read/readViewPage.qk
+src/tools/read/readViewSource.ts -> mercury/tools/read/readViewSource.qk (the local and remote source used by a query)
+src/tools/read/profileJson.ts -> mercury/tools/read/profileJson.qk (one streamed pass over the report gathers what today's two passes read)
+src/tools/read/profileModel.ts -> mercury/tools/read/profileModel.qk
+src/tools/read/profileParse.ts -> mercury/tools/read/profileParse.qk
+src/tools/read/profileStream.ts -> mercury/tools/read/profileStream.qk
+src/tools/read/readProfiles.ts -> mercury/tools/read/readProfiles.qk
+src/tools/copyedit/engines/local/fit.ts -> mercury/tools/copyedit/engines/local/copyeditFit.qk
+src/tools/copyedit/engines/local/files.ts -> mercury/tools/copyedit/engines/local/copyeditFiles.qk (public native pull without a Python install; stale parts from both Bank layouts are removed)
+src/tools/read/sqliteQuery.ts -> mercury/tools/read/sqliteQuery.qk
+src/tools/read/sqliteQueryProcess.ts -> mercury/tools/read/sqliteQueryProcess.qk and sqliteQueryProcess.mjs on node:sqlite
+src/tools/copyedit/engines/local/host.ts -> mercury/tools/copyedit/engines/local/copyeditHost.qk (its node -e keeper is copyeditKeeper.qk, run as the binary's copyedit-engine word)
+src/tools/copyedit/session.ts -> mercury/tools/copyedit/copyeditSession.qk
+src/tools/copyedit/call.ts -> mercury/tools/copyedit/copyeditCall.qk
+src/tools/copyedit/CopyeditTool.ts -> mercury/tools/copyedit/CopyeditTool.qk (its input schema is copyeditPrompt.COPYEDIT_SCHEMA)
+src/tools/crewmate/cloudSeat.ts -> mercury/tools/crewmate/cloudSeat.qk (a cloud seat is a crewmate of crew.qk whose turn is the followed runner: its progress lives in door memory, its stop is the seat's halt, its end settles the same outcome, row and notice a local crewmate's does; the Crewmate schema carries cloud only when cloudRunners.mode is ask or auto)
+src/tools/computer/roads/sequence.ts -> mercury/tools/computer/roads/computerProgram.qk and mercury/tools/computer/call/computerCall.qk (repeat and if use the same checks and typed wait outcome)
+native/desktop/src/ocr_mac.rs -> vendor/ocr/src/ocr_mac.rs (Vision and PDFKit on macOS arm64 and x86-64)
+native/desktop/src/ocr_win.rs -> vendor/ocr/src/ocr_win.rs (Windows.Media.Ocr for each installed language on arm64 and x86-64)
+native/desktop/src/ocr_worker.rs -> vendor/ocr/src/ocr_worker.rs (WinRT worker)
+src/tools/shell/BashTool.ts -> mercury/model-text/bashWords.qk (tool and parameter text)
+src/tools/shell/prompt.ts -> mercury/model-text/bashWords.qk (tool and parameter text)
+src/tools/glob/GlobTool.ts -> mercury/model-text/globWords.qk (tool and parameter text)
+src/tools/glob/prompt.ts -> mercury/model-text/globWords.qk (tool and parameter text)
+src/tools/grep/GrepTool.ts -> mercury/model-text/grepWords.qk (tool and parameter text)
+src/tools/grep/prompt.ts -> mercury/model-text/grepWords.qk (tool and parameter text)
+src/tools/read/ReadTool.ts -> mercury/model-text/readWords.qk (tool and parameter text)
+src/tools/read/call/schema.ts -> mercury/model-text/readWords.qk (tool and parameter text)
+src/tools/edit/EditTool.ts -> mercury/model-text/editWords.qk (tool and parameter text)
+src/tools/edit/prompt.ts -> mercury/model-text/editWords.qk (tool and parameter text)
+src/tools/edit/schema.ts -> mercury/model-text/editWords.qk (tool and parameter text)
+src/tools/write/WriteTool.ts -> mercury/model-text/writeWords.qk (tool and parameter text)
+src/tools/write/call/schema.ts -> mercury/model-text/writeWords.qk (tool and parameter text)
+src/tools/eval/EvalTool.ts -> mercury/model-text/evalWords.qk (tool and parameter text)
+src/tools/eval/prompt.ts -> mercury/model-text/evalWords.qk (tool and parameter text)
+src/tools/change-set/ChangeSetTool.ts -> mercury/model-text/changeSetWords.qk (tool and parameter text)
+src/tools/tool-search/ToolSearchTool.ts -> mercury/model-text/toolSearchWords.qk (tool and parameter text)
+src/tools/tool-search/prompt.ts -> mercury/model-text/toolSearchWords.qk (tool and parameter text)
+src/crew/board/implementation.ts -> mercury/model-text/crewBoardWords.qk (tool and parameter text)
+src/tools/blender/BlenderTool.ts -> mercury/integrations/blender/blenderServer.qk (each op is a tool of the MCP server of the blender@mercury bundled extension, off until the operator turns it on in /extensions or /mcp, in place of MERCURY_BLENDER)
+src/tools/blender/call.ts -> mercury/integrations/blender/blenderServer.qk
+src/tools/blender/prompt.ts -> mercury/integrations/blender/blenderServer.qk (folded: the words are in mercury/model-text/blenderWords.qk)
+src/tools/blender/show.ts -> mercury/integrations/blender/blenderServer.qk (folded)
+src/tools/kit/meta/blender.ts -> mercury/integrations/blender/blenderServer.qk (folded: the read and change classes are the tools' annotations)
+src/tools/kit/names/blender.ts -> mercury/integrations/blender/blenderServer.qk (folded)

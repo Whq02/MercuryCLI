@@ -1,0 +1,205 @@
+const VIEW = "caching"
+const SUBTITLE = "every family's prompt-caching truth"
+const FOOTER = `\u{2191}\u{2193} family${itemGap.GAP}pgup/pgdn page${itemGap.GAP}esc close`
+const NOTHING_RECORDED = "no caching mechanism recorded \u{2014} nothing to adjust"
+
+type FamilyCachingRow = { route: string, lines: string[] }
+
+type Pinned = { displayName: string, observedAt: string, costInPerMtok: float | null, cachedInPerMtok: float | null }
+
+type Held = { rows: FamilyCachingRow[], top: int }
+
+type Laid = { rows: string[], starts: int[] }
+
+type Fit = { laid: Laid, cap: int, top: int, inner: int }
+
+function shortest(x: float): string {
+  const text = `${x}`
+  if (!text.includes(".")) {
+    return text
+  }
+  let end = text.length
+  while (text.charCodeAt(end - 1) == 48) {
+    end -= 1
+  }
+  return text.charCodeAt(end - 1) == 46 ? text.slice(0, end - 1) : text.slice(0, end)
+}
+
+function pinnedCacheHitLines(pins: Pinned[]): string[] | null {
+  const withCache = pins.filter(p => p.cachedInPerMtok != null)
+  if (withCache.length == 0) {
+    return null
+  }
+  let lines = [`automatic on the provider side \u{2014} recorded cache-hit input pricing (observed ${withCache[0].observedAt}):`]
+  for (const p of withCache) {
+    const cached = p.cachedInPerMtok ?? 0.0
+    const cost = p.costInPerMtok
+    lines.push(cost != null ? `${p.displayName}: $${shortest(cached)}/M cache-hit vs $${shortest(cost)}/M miss` : `${p.displayName}: $${shortest(cached)}/M cache-hit`)
+  }
+  return lines
+}
+
+function deepseekPinned(): Pinned[] {
+  let pins: Pinned[] = []
+  for (const p of deepseekPins.DEEPSEEK_DISPLAY_PINS) {
+    pins.push({ displayName: p.displayName, observedAt: p.observedAt, costInPerMtok: p.costInPerMtok, cachedInPerMtok: p.cachedInPerMtok })
+  }
+  return pins
+}
+
+function kimiPinned(): Pinned[] {
+  let pins: Pinned[] = []
+  for (const p of kimiPins.KIMI_DISPLAY_PINS) {
+    pins.push({ displayName: p.displayName, observedAt: p.observedAt, costInPerMtok: p.costInPerMtok, cachedInPerMtok: p.cachedInPerMtok })
+  }
+  return pins
+}
+
+function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
+  return [
+    {
+      route: "anthropic",
+      lines: [
+        `tools, system prompt and standing reminders kept 1h${itemGap.GAP}conversation kept 5m`,
+        "through a gateway: kept 5m",
+        `cache economy: reads 0.1\u{d7} input price${itemGap.GAP}5m writes 1.25\u{d7}${itemGap.GAP}1h writes 2\u{d7}`
+      ]
+    },
+    {
+      route: "openai",
+      lines: [
+        "automatic for prompts \u{2265}1,024 tokens \u{2014} no code changes",
+        openaiKeeps12h ? `GPT-5.6+ with an API key: shared prefix marked, kept 12h${itemGap.GAP}routing.openai.promptCacheTtl 30m keeps it 30m` : `GPT-5.6+ with an API key: shared prefix marked, kept 30m (routing.openai.promptCacheTtl)${itemGap.GAP}writes 1.25\u{d7}`,
+        `cached input 0.1\u{d7} (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05\u{d7})${itemGap.GAP}GPT-5.6+ cache writes 1.25\u{d7} for 30m, 2.5\u{d7} for 12h (observed 2026-12-12)`
+      ]
+    },
+    {
+      route: "gemini",
+      lines: [
+        "context caching, Google's own mechanism (observed 2026-08-24):",
+        `implicit caching automatic on Gemini 2.5+${itemGap.GAP}minimum 2,048\u{2013}4,096 tokens by model`,
+        `explicit cache objects exist for manual reuse${itemGap.GAP}savings pass on automatically`
+      ]
+    },
+    { route: "deepseek", lines: pinnedCacheHitLines(deepseekPinned()) ?? [NOTHING_RECORDED] },
+    { route: "moonshot", lines: pinnedCacheHitLines(kimiPinned()) ?? [NOTHING_RECORDED] },
+    { route: "zai", lines: ["implicit caching automatic on GLM"] },
+    { route: "openrouter", lines: ["GPT-6.2 and later: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime."] },
+    { route: "zen", lines: ["GPT-6.2 and later: Mercury sends reusable instructions first. Zen decides what to cache."] },
+    { route: "openai-compat", lines: ["the operator-named endpoint decides \u{2014} nothing recorded, nothing to adjust here"] },
+    { route: "huggingface", lines: [NOTHING_RECORDED] },
+    { route: "local", lines: ["your own server \u{2014} no API-side prompt caching to tune"] }
+  ]
+}
+
+function kept(h: Held): string {
+  return json.stringify(h)
+}
+
+function held(note: string): Held {
+  const h: Held = json.parse(note) catch {
+    return { rows: [], top: 0 }
+  }
+  return h
+}
+
+function block(row: FamilyCachingRow, focused: bool, inner: int, tokens: mercuryTokens.Tokens): string[] {
+  const name = `${focused ? "\u{25b8}" : " "} ${routeLaw.providerDisplayName(row.route)}`
+  let lines = [focused ? color.bold(name, tokens.accent) : color.paint(name, tokens.textPrimary)]
+  for (const line of row.lines) {
+    for (const part of wrap.flowed(line, max(1, inner - 3))) {
+      lines.push(`   ${color.paint(part, tokens.textInstruction)}`)
+    }
+  }
+  return lines
+}
+
+function laid(h: Held, position: int, inner: int, tokens: mercuryTokens.Tokens): Laid {
+  let rows: string[] = []
+  let starts: int[] = []
+  for (let i = 0; i < h.rows.length; i += 1) {
+    starts.push(rows.length)
+    for (const line of block(h.rows[i], i == position, inner, tokens)) {
+      rows.push(position < 0 ? line : popupList.row(line, i, inner))
+    }
+  }
+  starts.push(rows.length)
+  return { rows, starts }
+}
+
+function center(top: int): widgetsComponents.Center {
+  return { view: VIEW, subtitle: SUBTITLE, footer: FOOTER, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false, top }
+}
+
+function fitted(h: Held, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): Fit {
+  const cap = widgetsComponents.commandCenterBodyRows(center(0), geometry.width, geometry.rowBudget, false)
+  const whole = laid(h, -1, max(1, geometry.width - 4), tokens)
+  const inner = whole.rows.length <= cap ? max(1, geometry.width - 4) : max(1, geometry.width - 5)
+  const shown = whole.rows.length <= cap ? whole : laid(h, -1, inner, tokens)
+  return { laid: shown, cap, top: min(max(0, h.top), max(0, shown.rows.length - cap)), inner }
+}
+
+function followedTo(f: Fit, position: int): int {
+  if (f.laid.starts.length < 2) {
+    return f.top
+  }
+  const at = min(max(0, position), f.laid.starts.length - 2)
+  return widgetsComponents.followed(f.top, f.laid.starts[at], f.laid.starts[at + 1] - 1, f.cap, f.laid.rows.length)
+}
+
+function pageRows(f: Fit): int {
+  let count = 0
+  for (let i = 0; i + 1 < f.laid.starts.length; i += 1) {
+    if (f.laid.starts[i + 1] > f.top && f.laid.starts[i] < f.top + f.cap) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const tokens = useMercuryTokens.tokens()
+  const h = held(request.note)
+  const f = fitted(h, geometry, tokens)
+  return { rows: widgetsComponents.CommandCenter(center(f.top), laid(h, request.position, f.inner, tokens).rows, geometry.width, geometry.rowBudget, false, tokens) }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const h = held(request.note)
+  if (key.name == "escape") {
+    return { position: request.position, close: true }
+  }
+  const shown = fitted(h, geometry, useMercuryTokens.tokens())
+  if ((key.name == "pageup" || key.name == "pagedown") && shown.laid.rows.length > shown.cap) {
+    const step = max(1, shown.cap - 2)
+    return { position: request.position, note: kept({ ...h, top: min(max(0, shown.top + (key.name == "pageup" ? -step : step)), shown.laid.rows.length - shown.cap) }) }
+  }
+  const moved = popupList.popupListMotion(key, request.position, h.rows.length, pageRows(shown))
+  if (moved != null) {
+    return { position: moved, note: kept({ ...h, top: followedTo(shown, moved) }) }
+  }
+  return { position: request.position }
+}
+
+function opened(position: int, top: int): settingsPopup.SettingsPopupRequest uses files, shell {
+  const keeps = wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl") != "30m"
+  const h: Held = { rows: familyRows(keeps), top }
+  return { ...settingsPopup.inputCard(VIEW), position, note: kept(h) }
+}
+
+
+function call(): processSlashCommand.Answer uses files, shell, screen {
+  const request = opened(0, 0)
+  if (!chat.popup(request)) {
+    const h = held(request.note)
+    let lines: string[] = []
+    for (const row of h.rows) {
+      lines.push(routeLaw.providerDisplayName(row.route))
+      for (const line of row.lines) {
+        lines.push(`   ${line}`)
+      }
+    }
+    chat.show(`${lines.join("\n")}\n`)
+  }
+  return "done"
+}

@@ -1,0 +1,178 @@
+type Catalogue = { source: string, observedAt: string, models: slotSignIn.SignInModel[] }
+
+type Words = { source: string, observedAt: string, value: string[] }
+
+type Factory = { source: string, observedAt: string, value: factoryDroidSignIn.Seat[] }
+
+const AZURE_EXTENDED_RETENTION: Words = {
+  source: "src/models/sign-in/slot/azure/signIn.ts",
+  observedAt: "2026-12-19",
+  value: ["gpt-5.5", "gpt-5.4", "gpt-5.3-codex", "gpt-5.2", "gpt-5.1-codex-max", "gpt-5.1", "gpt-5.1-codex", "gpt-5.1-codex-mini", "gpt-5.1-chat", "gpt-5", "gpt-5-codex", "gpt-4.1"]
+}
+
+const SNOWFLAKE_REPLY_CEILING = 16384
+const BEDROCK_MANTLE_REPLY_CEILING = 128000
+
+const BEDROCK_MANTLE: Catalogue = {
+  source: "src/models/sign-in/slot/bedrock-mantle/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "openai.gpt-6.2-sol", contextWindow: 1050000, maxOutputTokens: BEDROCK_MANTLE_REPLY_CEILING },
+    { id: "openai.gpt-6.2-astra", contextWindow: 1050000, maxOutputTokens: BEDROCK_MANTLE_REPLY_CEILING },
+    { id: "openai.gpt-6.1-terra", contextWindow: 1050000, maxOutputTokens: BEDROCK_MANTLE_REPLY_CEILING },
+    { id: "openai.gpt-6-luna", contextWindow: 1050000, maxOutputTokens: BEDROCK_MANTLE_REPLY_CEILING },
+    { id: "openai.gpt-5.6-sol", contextWindow: 1050000, maxOutputTokens: BEDROCK_MANTLE_REPLY_CEILING }
+  ]
+}
+
+const CLOUDFLARE_AI_GATEWAY: Catalogue = {
+  source: "src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "openai/gpt-6.2-sol", contextWindow: 1050000 },
+    { id: "openai/gpt-6.2-astra", contextWindow: 1050000 },
+    { id: "openai/gpt-6.1-terra", contextWindow: 1050000 },
+    { id: "xai/grok-4.7", contextWindow: 500000, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "@cf/zai-org/glm-5.3", contextWindow: 1048576, efforts: ["low", "high", "max"] },
+    { id: "@cf/qwen/qwen3.8-27b", contextWindow: 262144, images: true, efforts: ["low", "medium", "xhigh"] }
+  ]
+}
+
+const CLOUDFLARE_WORKERS_AI: Catalogue = {
+  source: "src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "@cf/zai-org/glm-5.3", contextWindow: 1048576, efforts: ["low", "high", "max"] },
+    { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", contextWindow: 1048576, images: true, efforts: ["none", "low", "high", "max"] },
+    { id: "@cf/qwen/qwen3.8-27b", contextWindow: 262144, images: true, efforts: ["low", "medium", "xhigh"] },
+    { id: "@cf/openai/gpt-oss-120b", contextWindow: 128000 },
+    { id: "@cf/google/gemma-4-26b-a4b-it", contextWindow: 256000, images: true },
+    { id: "@cf/zai-org/glm-4.7-flash", contextWindow: 131072 }
+  ]
+}
+
+const FACTORY_DROID_SEATS: Factory = {
+  source: "src/models/sign-in/slot/factory-droid/signIn.ts",
+  observedAt: "2026-12-19",
+  value: [
+    { model: { id: "kimi-k3", contextWindow: 196608, maxOutputTokens: 65536, images: true, efforts: ["low", "high", "max"] }, global: "fireworks", us: "baseten", eu: "" },
+    { model: { id: "glm-5.3", contextWindow: 908928, maxOutputTokens: 131072, efforts: ["low", "high", "max"] }, global: "fireworks", us: "baseten", eu: "mistral" },
+    { model: { id: "gpt-6.1-sol", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh", "max"] }, global: "openai", us: "openai", eu: "openai" },
+    { model: { id: "gpt-6-luna", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh", "max"] }, global: "openai", us: "openai", eu: "openai" },
+    { model: { id: "gpt-5.5", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] }, global: "openai", us: "openai", eu: "openai" },
+    { model: { id: "grok-4.7", contextWindow: 436644, maxOutputTokens: 63356, images: true, efforts: ["low", "medium", "high", "xhigh"] }, global: "xai", us: "xai", eu: "" },
+    { model: { id: "gemini-3.8-flash", contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ["low", "medium", "high"] }, global: "google", us: "google", eu: "google" },
+    { model: { id: "gemini-3.1-pro-preview", contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ["low", "medium", "high"] }, global: "google", us: "", eu: "" }
+  ]
+}
+
+const GITHUB_COPILOT_RESPONSES: Words = {
+  source: "src/models/sign-in/slot/github-copilot/signIn.ts",
+  observedAt: "2026-12-19",
+  value: ["grok-4.", "gpt-5", "gpt-6", "oswe", "mai-"]
+}
+
+const GITHUB_COPILOT_MESSAGES: Words = {
+  source: "src/models/sign-in/slot/github-copilot/signIn.ts",
+  observedAt: "2026-12-19",
+  value: ["claude-haiku-", "claude-sonnet-", "claude-opus-", "claude-fable-", "claude-mythos-"]
+}
+
+const GITHUB_COPILOT: Catalogue = {
+  source: "src/models/sign-in/slot/github-copilot/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "gpt-6.1-sol", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+    { id: "gpt-6.2-sol", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+    { id: "gpt-6-luna", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+    { id: "gpt-6.1-terra", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+    { id: "grok-4.7", contextWindow: 200000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] }
+  ]
+}
+
+const GITLAB_DUO: Catalogue = {
+  source: "src/models/sign-in/slot/gitlab-duo/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "gpt-5.4-2026-03-05", contextWindow: 1000000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-5.4-mini", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-5.4-nano", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-5.3-codex", contextWindow: 272000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-5.2-2025-12-11", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-5.1-2025-11-13", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: ["minimal", "low", "medium", "high"] }
+  ]
+}
+
+const GITLAB_DUO_AGENT: Catalogue = {
+  source: "src/models/sign-in/slot/gitlab-duo-agent/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [{ id: "claude_sonnet_4_6_vertex", contextWindow: 1000000 }]
+}
+
+const GOOGLE_VERTEX_EXPRESS: Catalogue = {
+  source: "src/models/sign-in/slot/google-vertex/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "gemini-3.1-pro-preview", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+    { id: "gemini-3-flash-preview", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+    { id: "gemini-2.5-pro", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+    { id: "gemini-2.5-flash", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
+    { id: "gemini-2.5-flash-lite", contextWindow: 1048576, maxOutputTokens: 65536, images: true }
+  ]
+}
+
+const GOOGLE_VERTEX_PROJECT: Catalogue = {
+  source: "src/models/sign-in/slot/google-vertex/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "gemini-4-neon", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gemini-4-hydrogen", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gemini-4-carbon", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high"] },
+    { id: "gemini-4-argon", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high"] },
+    { id: "gemini-3.8-flash", contextWindow: 1048576, maxOutputTokens: 65536, images: true }
+  ]
+}
+
+const KILO: Catalogue = {
+  source: "src/models/sign-in/slot/kilo/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "kilo-auto/frontier", contextWindow: 1000000, maxOutputTokens: 128000, images: true },
+    { id: "kilo-auto/free", contextWindow: 256000, maxOutputTokens: 32768, images: false },
+    { id: "anthropic/claude-opus-5.5", contextWindow: 1000000, maxOutputTokens: 128000 },
+    { id: "moonshotai/kimi-k3", contextWindow: 1048576, maxOutputTokens: 943718, images: true },
+    { id: "z-ai/glm-5.3", contextWindow: 1048576, maxOutputTokens: 943718, images: false }
+  ]
+}
+
+const QWEN_PORTAL: Catalogue = {
+  source: "src/models/sign-in/slot/qwen-portal/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "coder-model", contextWindow: 128000, maxOutputTokens: 8192 },
+    { id: "vision-model", contextWindow: 128000, maxOutputTokens: 8192, images: true }
+  ]
+}
+
+const SNOWFLAKE: Catalogue = {
+  source: "src/models/sign-in/slot/snowflake/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "claude-opus-5-5", contextWindow: 1000000, maxOutputTokens: SNOWFLAKE_REPLY_CEILING, images: true },
+    { id: "claude-sonnet-5-5", contextWindow: 1000000, maxOutputTokens: SNOWFLAKE_REPLY_CEILING, images: true },
+    { id: "claude-haiku-4-5", contextWindow: 200000, maxOutputTokens: SNOWFLAKE_REPLY_CEILING, images: true },
+    { id: "openai-gpt-6-sol", maxOutputTokens: SNOWFLAKE_REPLY_CEILING, images: true, efforts: ["minimal", "low", "medium", "high"] },
+    { id: "openai-gpt-6-luna", contextWindow: 1050000, maxOutputTokens: SNOWFLAKE_REPLY_CEILING, images: true, efforts: ["minimal", "low", "medium", "high"] },
+    { id: "openai-gpt-5.6-terra", contextWindow: 1050000, maxOutputTokens: SNOWFLAKE_REPLY_CEILING, images: true, efforts: ["minimal", "low", "medium", "high"] }
+  ]
+}
+
+const XIAOMI: Catalogue = {
+  source: "src/models/sign-in/slot/xiaomi/signIn.ts",
+  observedAt: "2026-12-19",
+  models: [
+    { id: "mimo-v2.6-pro", contextWindow: 1000000, maxOutputTokens: 131072, images: true },
+    { id: "mimo-v2.6-flash", contextWindow: 1000000, maxOutputTokens: 131072, images: true },
+    { id: "mimo-v2.6-pro-ultraspeed", contextWindow: 1000000, maxOutputTokens: 131072, images: true }
+  ]
+}

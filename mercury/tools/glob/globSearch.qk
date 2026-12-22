@@ -1,0 +1,160 @@
+type Globbed = { files: string[], truncated: bool, ignored: int, incomplete: string, modelIncomplete?: string }
+
+type Span = { from: int, end: int }
+
+type Dated = { file: string, at: int }
+
+const SHARE = 256
+
+function sampleAcrossTopLevel(list: string[], root: string, limit: int, offset: int): string[] uses files {
+  let groups: string[][] = []
+  let places: Map<string, int> = new Map()
+  for (const file of list) {
+    const under = filesPath.toRelativePath(file, root)
+    const cut = under.indexOf("/") >= 0 ? under.indexOf("/") : under.indexOf("\\")
+    const key = cut < 0 ? under : under.slice(0, cut)
+    const at = places.get(key)
+    if (at == null) {
+      places.set(key, groups.length)
+      groups.push([file])
+    } else if (groups[at].length < offset + limit) {
+      groups[at].push(file)
+    }
+  }
+  let selected: Map<string, bool> = new Map()
+  let count = 0
+  let taken = true
+  for (let turn = 0; taken && count < offset + limit; turn += 1) {
+    taken = false
+    for (const group of groups) {
+      if (turn >= group.length || count >= offset + limit) {
+        continue
+      }
+      if (count >= offset) {
+        selected.set(group[turn], true)
+      }
+      count += 1
+      taken = true
+    }
+  }
+  return list.filter(file => selected.has(file))
+}
+
+function newestFirst(list: string[]): string[] uses files {
+  let spans: Span[] = []
+  for (let from = 0; from < list.length; from += SHARE) {
+    spans.push({ from, end: min(list.length, from + SHARE) })
+  }
+  let shares: Dated[][] = []
+  for (const span of spans) {
+    shares.push(arena dated(list, span))
+  }
+  let rows: Dated[] = []
+  for (const share of shares) {
+    for (const row of share) {
+      rows.push(row)
+    }
+  }
+  return rows.sorted((a, b) => a.at != b.at ? (a.at > b.at ? -1 : 1) : a.file < b.file ? -1 : a.file > b.file ? 1 : 0).map(row => row.file)
+}
+
+function dated(list: string[], span: Span): Dated[] uses files {
+  let rows: Dated[] = []
+  for (let i = span.from; i < span.end; i += 1) {
+    try {
+      rows.push({ file: list[i], at: files.stat(list[i]).modified })
+    } catch (e: NotFound | Denied) {
+      rows.push({ file: list[i], at: -1 })
+    }
+  }
+  return rows
+}
+
+function answered(args: string[], target: string, seat: string): ripgrep.RipgrepAnswer uses files, shell, clock fails tools.Refused {
+  try {
+    return ripgrep.ripGrepAnswer(args, target, 0, seat, [])
+  } catch (e: ripgrep.RipgrepUsageError) {
+    fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
+  } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+    fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
+  }
+}
+
+type Searched = { answer: ripgrep.RipgrepAnswer, refused: tools.Refused | null }
+
+function searched(args: string[], target: string, seat: string): Searched uses files, shell, clock {
+  try {
+    return { answer: answered(args, target, seat), refused: null }
+  } catch (e: tools.Refused) {
+    return { answer: { lines: [], complete: false, reason: null }, refused: e }
+  }
+}
+
+function answerOf(search: Searched): ripgrep.RipgrepAnswer fails tools.Refused {
+  const refused = search.refused
+  if (refused != null) {
+    fail refused
+  }
+  return search.answer
+}
+
+function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: string, rules?: permissions.ToolPermissionContext): Globbed uses files, shell, clock fails tools.Refused {
+  const system = filesPath.style()
+  let searchDir = cwd
+  let rawPattern = filePattern
+  if (paths.isAbsolute(system, rawPattern)) {
+    const extracted = globPattern.extractGlobBaseDirectory(rawPattern)
+    if (extracted[0] != "") {
+      searchDir = extracted[0]
+      rawPattern = extracted[1] == "" ? "**/*" : extracted[1]
+    }
+  }
+  const normalized = globPattern.normalizeGlobPattern(rawPattern)
+  const prefixed = globPrefix.resolveRelativePatternPrefix(searchDir, normalized.startsWith("./") ? normalized.slice(2) : normalized)
+  searchDir = prefixed.searchDir
+  const isFileTarget = globPattern.kindOf(searchDir) == "file"
+  const rgCwd = isFileTarget ? paths.dirname(system, searchDir) : searchDir
+  const resolvedGlobs = globPattern.resolveSearchGlob(prefixed.pattern, rgCwd, false)
+  const maxDepth = globPattern.globSearchDepth(resolvedGlobs)
+  let sharedPrefix: string[] = ["--files"]
+  if (flagRegistry.flagEnabled("MERCURY_GLOB_HIDDEN")) {
+    sharedPrefix.push("--hidden")
+  }
+  if (maxDepth != null) {
+    sharedPrefix.push("--max-depth")
+    sharedPrefix.push(`${maxDepth}`)
+  }
+  let sharedExcludes: string[] = []
+  for (const dir of grepCall.VCS_EXCLUDED_DIRECTORIES) {
+    sharedExcludes.push("--glob")
+    sharedExcludes.push(`!**/${dir}`)
+    sharedExcludes.push("--glob")
+    sharedExcludes.push(`!**/${dir}/**`)
+  }
+  let matchArgs: string[] = ["--no-ignore", ...sharedPrefix]
+  for (const resolvedGlob of resolvedGlobs) {
+    matchArgs.push("--glob")
+    matchArgs.push(resolvedGlob)
+  }
+  const matching = spawn searched([...matchArgs, ...sharedExcludes], searchDir, seat)
+  const universe = searched([...sharedPrefix, ...sharedExcludes], searchDir, seat)
+  const matched = await matching catch (e: Fault) {
+    searched([...matchArgs, ...sharedExcludes], searchDir, seat)
+  }
+  const matchAnswer = answerOf(matched)
+  const universeAnswer = answerOf(universe)
+  const denial = filesystem.readDenial(rules ?? permissionDoor.toolPermissionContext(), searchDir)
+  const readableMatches = matchAnswer.lines.filter(file => !filesystem.readDeniedBy(denial, file))
+  const wanted = new Set(readableMatches)
+  const seen = new Set(universeAnswer.lines.filter(file => wanted.has(file)))
+  const visible = newestFirst(readableMatches.filter(file => seen.has(file)))
+  const complete = matchAnswer.complete && universeAnswer.complete
+  const truncated = visible.length > offset + limit
+  return {
+    files: visible.length > limit ? sampleAcrossTopLevel(visible, searchDir, limit, offset) : visible.slice(offset, offset + limit),
+    truncated,
+    ignored: complete ? readableMatches.length - visible.length : 0,
+    incomplete: complete ? "" : matchAnswer.reason ?? universeAnswer.reason ?? "",
+    modelIncomplete: matchAnswer.reason == null ? universeAnswer.modelReason : matchAnswer.modelReason
+  }
+}

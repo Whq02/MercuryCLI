@@ -1,0 +1,5 @@
+const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => metaCrewmate.isReadOnly(), name: "Crewmate", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.CREWMATE_WIRE_DESCRIPTION, modelDescription: crewmateModelWords.DESCRIPTION.text, schema: deferredPrompts.CREWMATE_SCHEMA, inputSchema: cloudSeat.inputSchema, payloadRecords: true, call: crewmateCall.call, validateInput: crewmateCall.validated, checkPermissions: crewmateCall.checkPermissions, manual, searchHint: deferredWords.CREWMATE, searchKeywords: ["swarm", "agents", "seats", "team", "launch", "wave", "delegate", "crew", "subagent"] }
+
+function manual(): string {
+  return manualWords.CREWMATE.text
+}

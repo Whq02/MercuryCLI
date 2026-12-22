@@ -1,0 +1,80 @@
+function stated(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
+}
+
+function decodeDeepseekModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const id = stated(wirecore.at(raw, "id"))
+  if (id == null) {
+    return null
+  }
+  const effort = wirecore.at(raw, "effort")
+  const levels = wirecore.at(effort, "supported_levels")
+  let efforts: string[] | null = null
+  if (levels != null && levels.kind == "list" && levels.list.every(level => level != null && level.kind == "string")) {
+    let reported: string[] = []
+    for (const level of levels.list) {
+      if (level == null || level.kind != "string" || level.string == "" || reported.includes(level.string)) {
+        continue
+      }
+      reported.push(level.string)
+    }
+    efforts = reported
+  }
+  const modalities = wirecore.at(raw, "input_modalities")
+  let images: bool | null = null
+  if (modalities != null && modalities.kind == "list" && modalities.list.every(value => value != null && value.kind == "string")) {
+    images = modalities.list.some(value => value != null && value.kind == "string" && value.string == "image")
+  }
+  const defaultEffort = stated(wirecore.at(effort, "default_level"))
+  const name = stated(wirecore.at(raw, "name")) ?? stated(wirecore.at(raw, "display_name"))
+  return {
+    id: deepseekPins.deepseekCurrentModelId(id.trim().toLowerCase()),
+    created: 0,
+    ownedBy: stated(wirecore.at(raw, "owned_by")),
+    displayName: name == null ? null : name.trim(),
+    contextWindow: catalogueBody.positive(raw, "context_window"),
+    outputMax: catalogueBody.positive(raw, "max_output_tokens"),
+    vision: images,
+    efforts,
+    defaultEffort: defaultEffort != null && efforts != null && efforts.includes(defaultEffort) ? defaultEffort : null
+  }
+}
+
+function deepseekRank(model: compatRoadCatalogue.Live): int {
+  for (let index = 0; index < deepseekPins.DEEPSEEK_DISPLAY_PINS.length; index += 1) {
+    if (deepseekPins.DEEPSEEK_DISPLAY_PINS[index].id == model.id) {
+      return index
+    }
+  }
+  return deepseekPins.DEEPSEEK_DISPLAY_PINS.length
+}
+
+function deepseekRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = deepseekPins.deepseekDisplayPin(model.id)
+  const facts = model.displayName != null || model.contextWindow != null || model.outputMax != null || model.vision != null
+  return { id: model.id, displayName: model.displayName ?? pin?.displayName ?? deepseekPins.deepseekDisplayName(model.id), observedAt: pin != null && !facts ? pin.observedAt : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+}
+
+function deepseekPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = deepseekPins.deepseekDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
+}
+
+function deepseekWireId(id: string): string {
+  return deepseekPins.deepseekCurrentModelId(id.trim())
+}
+
+function deepseekLiveModel(id: string): compatRoadCatalogue.Live | null {
+  return compatRoadCatalogue.listedModel("deepseek", compatRoadCatalogue.held("deepseek"), deepseekPins.deepseekCurrentModelId(id.trim().toLowerCase()))
+}
+
+function deepseekEfforts(id: string): string[] {
+  return deepseekPins.deepseekEfforts(id, deepseekLiveModel(id)?.efforts)
+}
+
+function deepseekImages(id: string): bool {
+  return deepseekLiveModel(id)?.vision ?? deepseekPins.deepseekDisplayPin(id)?.images ?? false
+}

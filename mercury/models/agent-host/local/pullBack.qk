@@ -1,0 +1,328 @@
+type PullBackSource = { target: hostSsh.SshTarget, worktree: string, base: string, branch?: string, sent?: () => string[] }
+
+type PulledCommit = { id: string, subject: string }
+
+type PulledLink = { path: string, target: string, kind: "symlink" | "gitlink" }
+
+type PulledBack = {
+  ref: string,
+  head: string,
+  commits: int,
+  log: PulledCommit[],
+  steers?: string[],
+  links?: PulledLink[],
+  collides?: string[][],
+  controlChars?: string[],
+  uninspected?: string
+}
+
+type Inspected = { log: PulledCommit[], steers: string[], links: PulledLink[], collides: string[][], controlChars: string[] }
+
+type TreeEntry = { mode: string, type: string, oid: string, path: string }
+
+failure Uninspectable { message: string }
+
+const STEERING_DIRS = [".mercury", ".devcontainer", ".vscode", ".husky", ".githooks"]
+
+const STEERING_FILES = [".mcp.json", ".envrc", ".gitattributes", ".gitmodules", ".lfsconfig", "lefthook.yml", ".lefthook.yml", "lefthook-local.yml", ".pre-commit-config.yaml"]
+
+const CONTROL_CHAR_TEXT = regex.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]|\\r(?!\\n)", "u")
+
+const CONTROL_CHAR_PATH = regex.compile("[\\p{Cc}\\p{Cf}]", "u")
+
+const CONTROL_RUNS = regex.compile("[\\p{Cc}\\p{Cf}]+", "gu")
+
+const COMMAND_PATH = regex.compile("(?:\\./)?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+", "g")
+
+const SETTINGS_FILE = regex.compile("^\\.mercury/(?:settings(?:\\.local)?|mcp)\\.json$", "i")
+
+const MAX_INSPECT_BYTES = 67108864
+
+const GIT_MS = 120000
+
+const BUNDLE_HEADERS = ["# v2 git bundle\n", "# v3 git bundle\n"]
+
+function stripControlChars(text: string): string {
+  return regex.replace(CONTROL_RUNS, text, " ").trim()
+}
+
+function normalized(raw: string): string {
+  let norm = raw.replaceAll("\\", "/")
+  if (norm.startsWith("./")) {
+    norm = norm.slice(2)
+  }
+  while (norm.endsWith("/")) {
+    norm = norm.slice(0, norm.length - 1)
+  }
+  return norm.toLowerCase()
+}
+
+function instructionTargets(): string[] uses files {
+  let targets: string[] = []
+  for (const convention of compositionOrder.conventionsForProfile("auto")) {
+    const named = [...nativeSource.projectDirFiles(convention, "."), ...nativeSource.localDirFiles(convention, "."), ...nativeSource.projectRulesDirs(convention, "."), ...convention.instructionFileNames]
+    for (const raw of named) {
+      const norm = normalized(raw)
+      if (norm != "" && !targets.includes(norm)) {
+        targets.push(norm)
+      }
+    }
+  }
+  return targets
+}
+
+function isSteeringPath(path: string, referenced: string[], hooksDir: string | null, targets: string[]): bool {
+  const lower = path.toLowerCase()
+  if (referenced.includes(lower)) {
+    return true
+  }
+  if (hooksDir != null && (lower == hooksDir || lower.startsWith(`${hooksDir}/`))) {
+    return true
+  }
+  const parts = lower.split("/")
+  if (STEERING_FILES.includes(parts[parts.length - 1])) {
+    return true
+  }
+  if (parts.some(part => STEERING_DIRS.includes(part))) {
+    return true
+  }
+  for (const target of targets) {
+    if (lower == target || lower.endsWith(`/${target}`) || lower.startsWith(`${target}/`) || lower.includes(`/${target}/`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function gitRaw(repo: string, args: string[]): string uses files, shell fails Uninspectable {
+  const ran = shell.run(["git", ...args], { timeout: GIT_MS, env: computeTransport.cloudGitEnv(), cwd: repo }) catch {
+    fail Uninspectable { message: "git failed" }
+  }
+  if (ran.stdout.length > MAX_INSPECT_BYTES) {
+    fail Uninspectable { message: "maxBuffer" }
+  }
+  if (ran.code != 0) {
+    fail Uninspectable { message: ran.stderr.trim() != "" ? ran.stderr.trim() : `git exited ${ran.code}` }
+  }
+  return ran.stdout
+}
+
+function repoHooksDir(repo: string): string | null uses files, shell {
+  const raw = gitRaw(repo, ["config", "--get", "core.hooksPath"]) catch {
+    return null
+  }
+  const trimmed = raw.trim()
+  if (trimmed == "") {
+    return null
+  }
+  const rel = trimmed.startsWith("/") ? paths.relative("posix", repo, trimmed) : trimmed
+  if (rel == null || rel == "" || rel.startsWith("..")) {
+    return null
+  }
+  return normalized(rel)
+}
+
+function parseLsTree(text: string): TreeEntry[] {
+  let out: TreeEntry[] = []
+  for (const line of text.split("\u{0}")) {
+    const tab = line.indexOf("\t")
+    if (tab < 0) {
+      continue
+    }
+    const head = line.slice(0, tab).split(" ")
+    if (head.length >= 3 && head[0] != "" && head[1] != "" && head[2] != "") {
+      out.push({ mode: head[0], type: head[1], oid: head[2], path: line.slice(tab + 1) })
+    }
+  }
+  return out
+}
+
+function parseNulPaths(text: string): string[] {
+  return text.split("\u{0}").filter(path => path != "")
+}
+
+function referencedCommandPaths(entries: TreeEntry[], contents: string[]): string[] {
+  let known: string[] = []
+  for (const entry of entries) {
+    known.push(entry.path.toLowerCase())
+  }
+  let ref: string[] = []
+  for (const text of contents) {
+    for (const found of regex.all(COMMAND_PATH, text)) {
+      const token = regex.group(found, text, 0) ?? ""
+      const norm = (token.startsWith("./") ? token.slice(2) : token).toLowerCase()
+      if (known.includes(norm) && !ref.includes(norm)) {
+        ref.push(norm)
+      }
+    }
+  }
+  return ref
+}
+
+function inspectPulled(repo: string, base: string, ref: string, told: string[]): Inspected uses files, shell fails Uninspectable {
+  const logText = gitRaw(repo, ["log", "-z", "--format=%H%x1f%s", ...told])
+  const changed = parseNulPaths(gitRaw(repo, ["diff", "--name-only", "-z", "--no-renames", base, ref]))
+  const refEntries = parseLsTree(gitRaw(repo, ["ls-tree", "-r", "-z", ref]))
+  const baseEntries = parseLsTree(gitRaw(repo, ["ls-tree", "-r", "-z", base]))
+  const hooksDir = repoHooksDir(repo)
+  let log: PulledCommit[] = []
+  for (const row of logText.split("\u{0}")) {
+    const sep = row.indexOf("\u{1f}")
+    if (row != "" && sep >= 0) {
+      log.push({ id: row.slice(0, sep), subject: stripControlChars(row.slice(sep + 1)) })
+    }
+  }
+  let settingsText: string[] = []
+  for (const entry of baseEntries) {
+    if (entry.type == "blob" && regex.test(SETTINGS_FILE, entry.path)) {
+      settingsText.push(gitRaw(repo, ["cat-file", "blob", entry.oid]))
+    }
+  }
+  const referenced = referencedCommandPaths(refEntries, settingsText)
+  const targets = instructionTargets()
+  let refByPath: Map<string, TreeEntry> = new Map()
+  for (const entry of refEntries) {
+    refByPath.set(entry.path, entry)
+  }
+  let steers: string[] = []
+  let controlChars: string[] = []
+  for (const path of changed) {
+    if (!isSteeringPath(path, referenced, hooksDir, targets)) {
+      continue
+    }
+    steers.push(path)
+    if (regex.test(CONTROL_CHAR_PATH, path) && !controlChars.includes(path)) {
+      controlChars.push(path)
+    }
+    const entry = refByPath.get(path)
+    if (entry == null || entry.type != "blob" || !(entry.mode == "100644" || entry.mode == "100755")) {
+      continue
+    }
+    if (regex.test(CONTROL_CHAR_TEXT, gitRaw(repo, ["cat-file", "blob", entry.oid])) && !controlChars.includes(path)) {
+      controlChars.push(path)
+    }
+  }
+  let links: PulledLink[] = []
+  for (const entry of refEntries) {
+    if (!changed.includes(entry.path)) {
+      continue
+    }
+    if (entry.mode == "120000") {
+      const rawTarget = gitRaw(repo, ["cat-file", "blob", entry.oid])
+      if ((regex.test(CONTROL_CHAR_PATH, entry.path) || regex.test(CONTROL_CHAR_PATH, rawTarget)) && !controlChars.includes(entry.path)) {
+        controlChars.push(entry.path)
+      }
+      links.push({ path: entry.path, target: stripControlChars(rawTarget), kind: "symlink" })
+    } else if (entry.mode == "160000") {
+      links.push({ path: entry.path, target: entry.oid, kind: "gitlink" })
+    }
+  }
+  let byLower: Map<string, string[]> = new Map()
+  for (const entry of [...refEntries, ...baseEntries]) {
+    const lower = entry.path.toLowerCase()
+    let group = byLower.get(lower) ?? []
+    if (!group.includes(entry.path)) {
+      group.push(entry.path)
+    }
+    byLower.set(lower, group)
+  }
+  let collides: string[][] = []
+  let pairKeys: string[] = []
+  for (const path of changed) {
+    const group = byLower.get(path.toLowerCase()) ?? []
+    if (group.length < 2) {
+      continue
+    }
+    for (const other of group) {
+      if (other == path) {
+        continue
+      }
+      const pair = path < other ? [path, other] : [other, path]
+      const key = `${pair[0]}\u{0}${pair[1]}`
+      if (!pairKeys.includes(key)) {
+        pairKeys.push(key)
+        collides.push(pair)
+      }
+    }
+  }
+  return { log, steers, links, collides, controlChars }
+}
+
+function pullBackRef(lease: string): string {
+  return `refs/mercury/cloud/${lease}/head`
+}
+
+function assertBundleHeader(bundle: string) uses files fails computeTransport.ComputeFailed {
+  const head = files.part(bundle, 0, 16) catch {
+    ""
+  }
+  if (!BUNDLE_HEADERS.includes(head)) {
+    fail computeTransport.ComputeFailed { message: "The runner returned a file that is not a Git bundle; nothing was fetched." }
+  }
+}
+
+function baseUnder(repo: string, base: string, ref: string, sent: string[], stopped: () => bool): string uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  for (let at = sent.length - 1; at >= 0; at -= 1) {
+    if (computeTransport.execute("git", ["merge-base", "--is-ancestor", sent[at], ref], { cwd: repo, inputFile: null, outputFile: null }, stopped).code == 0) {
+      return sent[at]
+    }
+  }
+  return base
+}
+
+function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, since: string, sent: string[] | null, stopped: () => bool): PulledBack uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  assertBundleHeader(bundle)
+  const ref = pullBackRef(lease)
+  const run: computeTransport.RunInput = { cwd: repo, inputFile: null, outputFile: null }
+  computeTransport.checked("git", ["-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--end-of-options", bundle, `+HEAD:${ref}`], run, stopped)
+  const head = computeTransport.checked("git", ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], run, stopped)
+  const theirs = sent ?? []
+  const own = [ref, `^${base}`, ...theirs.map(each => `^${each}`)]
+  const commits = int(computeTransport.checked("git", ["rev-list", "--count", "--end-of-options", ...own], run, stopped)) ?? 0
+  const inspected = inspectPulled(repo, baseUnder(repo, base, ref, theirs, stopped), ref, sent == null ? [`${since}..${ref}`] : own) catch (e: Uninspectable) {
+    const cause = e.message.toLowerCase().includes("maxbuffer") ? "it is too large" : stripControlChars(e.message).slice(0, 120)
+    return { ref, head, commits, log: [], uninspected: `what came back could not be inspected (${cause != "" ? cause : "git failed"}); nothing in it has been checked, so read every file before you merge` }
+  }
+  let pulled: PulledBack = { ref, head, commits, log: inspected.log }
+  if (inspected.steers.length > 0) {
+    pulled.steers = inspected.steers
+  }
+  if (inspected.links.length > 0) {
+    pulled.links = inspected.links
+  }
+  if (inspected.collides.length > 0) {
+    pulled.collides = inspected.collides
+  }
+  if (inspected.controlChars.length > 0) {
+    pulled.controlChars = inspected.controlChars
+  }
+  return pulled
+}
+
+function pullBack(source: PullBackSource, repo: string, lease: string, held: string, stopped: () => bool): PulledBack | null uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const q = boxExecution.shQuote
+  const style = filesPath.style()
+  const scratch = paths.join(style, filesPath.tmpdir(), `runner-pullback-${hash.hexOf(random.bytes(6))}`)
+  folders.make(scratch) catch {
+    fail computeTransport.ComputeFailed { message: `Could not make ${scratch} for the runner's commits.` }
+  }
+  const bundle = paths.join(style, scratch, "head.bundle")
+  let pulled: PulledBack | null = null
+  try {
+    const branch = source.branch
+    const not = `${q(`^${source.base}`)}${branch == null ? "" : ` ${q(`^refs/remotes/origin/${branch}`)}`}`
+    computeTransport.remote(source.target, `set -eu; cd ${q(source.worktree)}; head=$(git rev-parse --verify HEAD); [ "$head" = ${q(held)} ] || [ -z "$(git rev-list -n 1 HEAD ${not})" ] || git bundle create --quiet - HEAD ${not}`, { cwd: null, inputFile: null, outputFile: bundle }, stopped)
+    const size = files.stat(bundle).size catch {
+      0
+    }
+    if (size > 0) {
+      pulled = fetchRunnerBundle(repo, bundle, lease, source.base, held, source.sent?.(), stopped)
+    }
+  } finally {
+    files.remove(bundle) catch {
+    }
+    files.remove(scratch) catch {
+    }
+  }
+  return pulled
+}

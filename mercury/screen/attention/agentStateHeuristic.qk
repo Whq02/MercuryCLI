@@ -1,0 +1,81 @@
+type AgentState = "working" | "blocked" | "done" | "failed"
+
+type AgentTempo = "active" | "idle" | "blocked"
+
+type AgentStateVerdict = { state: AgentState, tempo: AgentTempo, detail: string, needs: string, source: "preclassify" | "heuristic" | "llm" | "apiError" }
+
+const FAILED_RE = regex.compile("\\b(error|exception|traceback|failed to|couldn't|could not|cannot|can't|unable to|i'm sorry|i was unable|ran into|blocked by an error)\\b", "i")
+const BLOCKED_RE = regex.compile("(\\?\\s*$)|\\b(let me know|which (one|would|do)|should i|do you want|would you like|please (confirm|clarify|provide|let me know)|waiting for|could you|can you (confirm|clarify|provide)|need(s)? your|awaiting)\\b", "i")
+const DONE_RE = regex.compile("\\b(done|completed|finished|all set|all done|that's (it|done)|here'?s the|i'?ve (added|created|fixed|updated|implemented|completed|finished|done)|successfully)\\b", "i")
+const FIXED_RE = regex.compile("\\b(fixed|resolved|corrected|repaired|patched|no longer|now (works|passes|passing)|sorted out)\\b", "i")
+const QUESTION_END_RE = regex.compile("\\?\\s*$", "")
+const DETAIL_MOST = 120
+
+function agentNeedsYouEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_AGENT_NEEDS_YOU")
+}
+
+function tempoForState(state: AgentState): AgentTempo {
+  switch (state) {
+    case "working":
+      return "active"
+    case "done":
+      return "idle"
+    default:
+      return "blocked"
+  }
+}
+
+function clampDetail(s: string): string {
+  const oneLine = s.split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" ")
+  let clusters = 0
+  let at = 0
+  let cut = -1
+  while (at < oneLine.length) {
+    at = grapheme.next(oneLine, at)
+    clusters += 1
+    if (clusters == DETAIL_MOST - 3) {
+      cut = at
+    }
+  }
+  return clusters > DETAIL_MOST ? `${oneLine.slice(0, cut)}\u{2026}` : oneLine
+}
+
+function lastMeaningfulLine(text: string): string {
+  const lines = text.split("\n").map(line => line.trim()).filter(line => line != "")
+  return lines.length > 0 ? lines[lines.length - 1] : ""
+}
+
+function verdict(state: AgentState, detail: string, needs: string, source: "preclassify" | "heuristic"): AgentStateVerdict {
+  return { state, tempo: tempoForState(state), detail: clampDetail(detail), needs, source }
+}
+
+function classifyAgentStateHeuristic(text: string): AgentStateVerdict | null {
+  const trimmed = text.trim()
+  if (trimmed == "") {
+    return null
+  }
+  const last = lastMeaningfulLine(trimmed)
+  const tail = trimmed.slice(max(0, trimmed.length - 600))
+  const lastFailed = regex.test(FAILED_RE, last) && !regex.test(FIXED_RE, last)
+  const named = last != "" ? last : tail
+  if (regex.test(QUESTION_END_RE, last) || regex.test(BLOCKED_RE, last)) {
+    return verdict("blocked", last, "answer the question / provide input", "preclassify")
+  }
+  if (regex.test(DONE_RE, last) && !lastFailed) {
+    return verdict("done", last, "", "preclassify")
+  }
+  if (lastFailed) {
+    return verdict("failed", last, "review the error and decide how to proceed", "preclassify")
+  }
+  if (regex.test(FAILED_RE, tail) && !regex.test(FIXED_RE, tail)) {
+    return verdict("failed", named, "review the error and decide how to proceed", "heuristic")
+  }
+  if (regex.test(BLOCKED_RE, tail)) {
+    return verdict("blocked", named, "answer the question / provide input", "heuristic")
+  }
+  if (regex.test(DONE_RE, tail)) {
+    return verdict("done", named, "", "heuristic")
+  }
+  return verdict("working", named, "", "heuristic")
+}

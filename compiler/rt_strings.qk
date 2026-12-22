@@ -1,0 +1,51 @@
+function split(h: block, text: text, sep: text, limit: number): int {
+  const most = limit & 0xffffffff
+  const gap = load(sep + layout.LENGTH)
+  const size = load(text + layout.LENGTH)
+  const base = text + layout.TEXT
+  const first = load8(sep + layout.TEXT)
+  const last = size - gap
+  const out = rt_list.make(h, 1, 0)
+  let count = gap > 0 ? 0 : size < most ? size : most
+  let items = rt_list.room(h, out, count)
+  let start = 0
+  while (gap > 0 && count < most && start <= size) {
+    const stop = start + 12 < last ? start + 12 : last + 1
+    let at = start
+    while (at < stop && (load8(base + at) != first || gap > 1 && rt_bytes.compare(base + at, sep + layout.TEXT, gap) != 0)) {
+      at += 1
+    }
+    if (at == stop && at <= last) {
+      at = rt_search.findFrom(text, sep, at)
+    }
+    if (at < 0 || at > last) {
+      at = size
+    }
+    if (count == load(out + layout.CAPACITY)) {
+      items = rt_list.room(h, out, count + 1)
+    }
+    store(items + count * 8, at)
+    count += 1
+    start = at + gap
+  }
+  start = 0
+  let i = 0
+  while (i < count) {
+    const end = gap > 0 ? load(items + i * 8) : i + 1
+    store(items + i * 8, gap > 0 ? rt_text.from(h, base + start, end - start) : rt_search.character(h, load8(base + i)))
+    start = end + gap
+    i += 1
+  }
+  store(out + layout.LENGTH, count)
+  return out
+}
+
+function ends(text: text, suffix: text): int {
+  return rt_search.startsAt(text, suffix, load(text + layout.LENGTH) - load(suffix + layout.LENGTH))
+}
+
+function write(at: int, text: text): int {
+  const size = load(text + layout.LENGTH)
+  rt_bytes.copy(at, text + layout.TEXT, size)
+  return at + size
+}

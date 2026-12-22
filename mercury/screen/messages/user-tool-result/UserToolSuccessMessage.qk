@@ -1,0 +1,49 @@
+function hunksOf(output: json.Value): diff.StructuredPatchHunk[] {
+  return hunksFrom(wirecore.list(output, "structuredPatch"))
+}
+
+function hunksFrom(given: json.Value[]): diff.StructuredPatchHunk[] {
+  let hunks: diff.StructuredPatchHunk[] = []
+  for (const hunk of given) {
+    let lines: string[] = []
+    for (const line of wirecore.list(hunk, "lines")) {
+      lines.push(line != null && line.kind == "string" ? line.string : "")
+    }
+    hunks.push({ oldStart: max(1, wirecore.number(hunk, "oldStart")), oldLines: max(0, wirecore.number(hunk, "oldLines")), newStart: max(1, wirecore.number(hunk, "newStart")), newLines: max(0, wirecore.number(hunk, "newLines")), lines })
+  }
+  return hunks
+}
+
+function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, part: dialog.Part, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  if (call.kind != "call" || part.kind != "result") {
+    return []
+  }
+  const input = toolViewsRegistry.parsed(call.text)
+  let output: json.Value = part.toolUseResult ?? null
+  if (output == null && call.name == "TaskStop") {
+    output = toolViewsRegistry.parsed(part.text)
+  }
+  const mcp = toolViewsMcp.mcpNameOf(call.name)
+  if (mcp != null && (mcp.tool == "authenticate" || (focusedConnector.hasFocusedSession() && output?.kind != "string"))) {
+    return []
+  }
+  if (!toolViewsRegistry.hasResultView(call.name)) {
+    return part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose, -1, width)
+  }
+  if (call.name == "Crewmate") {
+    return toolViewsCrewmate.renderToolResultMessage(theme, input, output, verbose, isTranscriptMode, width)
+  }
+  if (call.name == "ResumeCrewmate") {
+    return toolViewsResumeCrewmate.renderToolResultMessage(output ?? toolViewsRegistry.parsed(part.text), part.text, width)
+  }
+  if (output == null) {
+    return call.name != "Bash" || part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose || isTranscriptMode, -1, width)
+  }
+  if (!verbose && !isTranscriptMode && toolResultSummary.summarizeToolResult(call.name, output, input) != "") {
+    return []
+  }
+  if (call.name == "Copyedit" || mcp != null) {
+    return toolViewsMcp.renderToolResultMessage(tok, output, part.text, part.blocks ?? [], input, verbose || isTranscriptMode, width)
+  }
+  return toolViewsRegistry.renderToolResultMessage(tok, theme, call.name, output, verbose, isTranscriptMode, width)
+}

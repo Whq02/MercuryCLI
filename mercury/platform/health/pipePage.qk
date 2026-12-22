@@ -1,0 +1,84 @@
+const PIPE_PAGE_LINE = "$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()"
+const UTF8_CODEPAGE = 65001
+const REFUSED: Map<string, string[]> = { Restricted: ["runs no profile", "run no profile"], AllSigned: ["runs no unsigned profile", "run no unsigned profile"] }
+
+type PipePageRow = { evidence: string, fix: string }
+
+let found: int | null = null
+
+door function noted(page: int | null) {
+  found = page
+}
+
+door function held(): int | null {
+  return found
+}
+
+function pipePageDue(platform: string, page: int | null, console: bool): bool {
+  return platform == "win32" && console && page != null && page != UTF8_CODEPAGE
+}
+
+function consolePageFound(): int | null uses shell {
+  const handed = int(flagRegistry.flagEnv("MERCURY_WIN32_CONSOLE_PAGE") ?? "")
+  if (handed != null) {
+    return handed
+  }
+  if (flagRegistry.flagEnv("MERCURY_WIN32_UTF8_PRESET") == "1") {
+    return null
+  }
+  const page = windowsJobs.kernel("GetConsoleOutputCP", ">u", []) catch {
+    return null
+  }
+  return page == 0 ? null : page
+}
+
+function notePipePage() uses files, shell, screen {
+  if (files.system() != "windows") {
+    return
+  }
+  const page = consolePageFound()
+  noted(pipePageDue("win32", page, screen.isTerminal("in") || screen.isTerminal() || screen.isTerminal("error")) ? page : null)
+}
+
+function pipePageRow(page: int, policies: installLayout.WindowsScriptPolicy[]): PipePageRow {
+  const evidence = `this console was on code page ${page}, not UTF-8 (65001), when Mercury started, and through a pipe in PowerShell both ways go wrong past ASCII: Windows PowerShell 5.1 and PowerShell 7 read what Mercury writes as page ${page}, and Windows PowerShell 5.1 sends text piped into Mercury with each such character as a question mark`
+  const running = policies.filter(policy => REFUSED.get(policy.effective) == null).map(policy => policy.shell)
+  let effectives: string[] = []
+  for (const policy of policies) {
+    if (!effectives.includes(policy.effective)) {
+      effectives.push(policy.effective)
+    }
+  }
+  let refusing: string[] = []
+  for (const effective of effectives) {
+    const verbs = REFUSED.get(effective)
+    if (verbs == null) {
+      continue
+    }
+    const shells = policies.filter(policy => policy.effective == effective).map(policy => policy.shell)
+    refusing.push(shells.length == 1 ? `${shells[0]}'s script policy is ${effective}, so it ${verbs[0]}` : `The script policy of ${shells.join(" and ")} is ${effective}, so they ${verbs[1]}`)
+  }
+  if (refusing.length == 0 && running.length > 0) {
+    return { evidence, fix: `Put this line in your PowerShell profile (the file $PROFILE names), then open a new window: ${PIPE_PAGE_LINE}` }
+  }
+  if (refusing.length > 0 && running.length == 0) {
+    return { evidence, fix: `${refusing.join("; ")}: type this line in the window, and it holds for that window: ${PIPE_PAGE_LINE}` }
+  }
+  if (refusing.length == 0) {
+    return { evidence, fix: `Type this line in the PowerShell window, and it holds for that window: ${PIPE_PAGE_LINE}` }
+  }
+  return { evidence, fix: `In ${running.join(" and ")}, put this line in your profile (the file $PROFILE names), then open a new window. ${refusing.join("; ")}: there, type the line in the window, and it holds for that window. The line: ${PIPE_PAGE_LINE}` }
+}
+
+function pipePageCheckRow(page: int): healthReport.CheckResult uses files, shell {
+  const row = pipePageRow(page, installLayout.readWindowsScriptPolicies())
+  return { status: "info", evidence: row.evidence, fix: row.fix }
+}
+
+function pipePageChecks(): healthReport.CheckSpec[] {
+  const page = held()
+  if (page == null) {
+    return []
+  }
+  return [{ id: "iface-pipe-page", label: "PowerShell pipes", run: () => pipePageCheckRow(page) }]
+}

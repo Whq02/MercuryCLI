@@ -1,0 +1,234 @@
+const LSP_TOOL_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
+
+type Written = { path: string, input: json.Value, fresh: bool }
+
+type Met = { file: Written, as: string, by: string }
+
+type MatchedHook = { id: string, event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource, met: Met | null }
+
+growing with spentSessionHooks let spent: string[] = []
+
+function nameMatches(name: string, value: string): bool {
+  if (name == value || (name == "LSP" && LSP_TOOL_NAMES.includes(value))) {
+    return true
+  }
+  if (!name.startsWith("mcp__") || !value.startsWith("mcp__")) {
+    return false
+  }
+  let server = name.slice(5)
+  if (server.endsWith("__*")) {
+    server = server.slice(0, server.length - 3)
+  } else if (server.includes("__")) {
+    return false
+  }
+  return value.startsWith(`mcp__${server}__`)
+}
+
+function commandMatches(rule: shellRuleMatching.ShellPermissionRule, candidate: string): bool {
+  switch (rule.type) {
+    case "exact": return candidate.trim() == rule.command
+    case "wildcard": return shellRuleMatching.matchWildcardPattern(rule.pattern, candidate.trim(), false)
+  }
+}
+
+function argumentMatches(name: string, content: string, input: json.Value): bool uses files, shell, clock, random, screen {
+  switch (matcherGrammar.ruleArgumentOf(name)) {
+    case "command": {
+      const given = wirecore.at(input, "command")
+      if (given == null || given.kind != "string") {
+        return false
+      }
+      const rule = shellRuleMatching.parsePermissionRule(content)
+      const command = given.string.trim()
+      if (commandMatches(rule, command)) {
+        return true
+      }
+      if (name == "Bash") {
+        return bashCommands.splitCommand(command).some(part => commandMatches(rule, part))
+      }
+      const parsed = powershellParser.parsePowerShellCommand(command)
+      return parsed.valid && powershellParser.getAllCommands(parsed).some(part => commandMatches(rule, part.text))
+    }
+    case "path": {
+      if (input == null || input.kind != "map") {
+        return false
+      }
+      const given = input.map.get("file_path") ?? input.map.get("notebook_path") ?? input.map.get("path")
+      return given != null && given.kind == "string" && filesystem.pathMatchesRulePattern(given.string, content, "session")
+    }
+    case "domain": {
+      const url = wirecore.at(input, "url")
+      if (url == null || url.kind != "string") {
+        return false
+      }
+      const parsed = webUrl.parse(url.string)
+      return parsed != null && webFetchRuleMatches.webFetchRuleMatches(content, `domain:${parsed.hostname}`)
+    }
+  }
+  return false
+}
+
+function matchesPattern(value: string, matcher: string, input: json.Value): bool uses files, shell, clock, random, screen {
+  const shape = matcherGrammar.matcherShape(matcher)
+  if (shape == "everything") {
+    return true
+  }
+  if (shape == "names") {
+    return matcher.split("|").some(name => nameMatches(name, value))
+  }
+  if (shape == "rules") {
+    for (const clause of matcherGrammar.ruleClausesOf(matcher) ?? []) {
+      if (!nameMatches(clause.toolName, value)) {
+        continue
+      }
+      const content = clause.ruleContent
+      if (content == null || argumentMatches(clause.toolName, content, input)) {
+        return true
+      }
+    }
+    return false
+  }
+  try {
+    return regex.test(regex.compile(matcher, ""), value)
+  } catch {
+    return false
+  }
+}
+
+function namesFiles(tool: string, matcher: string): bool {
+  const shape = matcherGrammar.matcherShape(matcher)
+  const writes = toolList.writesOf(tool).kind
+  if (shape == "everything" || writes == "unnamed" || writes == "own") {
+    return false
+  }
+  if (shape == "names") {
+    return matcher.split("|").some(name => name == "Edit" || name == "Write")
+  }
+  if (shape == "rules") {
+    return (matcherGrammar.ruleClausesOf(matcher) ?? []).some(clause => clause.toolName == "Edit" || clause.toolName == "Write" || (clause.toolName == tool && clause.ruleContent != null))
+  }
+  try {
+    const pattern = regex.compile(matcher, "")
+    return !regex.test(pattern, tool) && (regex.test(pattern, "Edit") || regex.test(pattern, "Write"))
+  } catch {
+    return false
+  }
+}
+
+function writtenAs(tool: string, matcher: string, file: Written): string uses files, shell, clock, random, screen {
+  const input: json.Value = { kind: "map", map: { file_path: file.path } }
+  for (const name of [file.fresh ? "Write" : "Edit", tool]) {
+    if (matchesPattern(name, matcher, input)) {
+      return name
+    }
+  }
+  return ""
+}
+
+function sourceKey(source: hookAnswer.HookSource): string {
+  switch (source.kind) {
+    case "settings":
+      return ""
+    case "extension":
+      return `extension\u{0}${source.root}`
+    case "skill":
+      return `skill\u{0}${source.root}`
+  }
+  return `agent\u{0}${source.name}`
+}
+
+function hookIdentity(hook: hooksConfigSnapshot.LayeredHook): string {
+  return [hook.event, sourceKey(hook.source), hookSchema.hookKindOf(hook.entry), hookSchema.hookEntryText(hook.entry), hook.entry.match ?? ""].join("\u{0}")
+}
+
+function hookId(hook: hooksConfigSnapshot.LayeredHook): string {
+  return loadSkillsDir.hex(shash256.digest(hookIdentity(hook).bytes())).slice(0, 16)
+}
+
+door function isHookSpent(id: string, scope: sessionHooks.HookScope): bool {
+  return spent.includes(`${scope.sessionId}\u{0}${id}`)
+}
+
+door function claimOnceHook(id: string, scope: sessionHooks.HookScope): bool {
+  const key = `${scope.sessionId}\u{0}${id}`
+  if (spent.includes(key)) {
+    return false
+  }
+  spent.push(key)
+  return true
+}
+
+function hooksFor(event: string, scope: sessionHooks.HookScope, captured?: hooksConfigSnapshot.HooksSnapshot): hooksConfigSnapshot.LayeredHook[] uses files, shell {
+  const settings = captured ?? hooksConfigSnapshot.hooksSnapshot()
+  if (settings.disabled) {
+    return []
+  }
+  const hooks = settings.hooks.filter(hook => hook.event == event)
+  if (settings.managedOnly) {
+    return hooks
+  }
+  return hooks.concat(extensionHooks.extensionHooksFor(event), sessionHooks.sessionHooksFor(scope, event))
+}
+
+function hasHooksFor(event: string, scope: sessionHooks.HookScope): bool uses files, shell {
+  return hooksFor(event, scope).length > 0
+}
+
+function dedupeHooks(hooks: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] {
+  let order: string[] = []
+  let byIdentity: Map<string, MatchedHook> = new Map()
+  for (const hook of hooks) {
+    const identity = hookIdentity(hook)
+    if (byIdentity.has(identity)) {
+      order = order.filter(seen => seen != identity)
+    }
+    order.push(identity)
+    byIdentity.set(identity, { id: hookId(hook), event: hook.event, entry: hook.entry, source: hook.source, met: null })
+  }
+  let out: MatchedHook[] = []
+  for (const identity of order) {
+    const matched = byIdentity.get(identity)
+    if (matched == null) {
+      continue
+    }
+    out.push(matched)
+  }
+  return out
+}
+
+function matchFiles(tool: string, candidates: hooksConfigSnapshot.LayeredHook[], written: Written[]): MatchedHook[] uses files, shell, clock, random, screen {
+  const guards = dedupeHooks(candidates.filter(hook => namesFiles(tool, hook.entry.match ?? "")))
+  let out: MatchedHook[] = []
+  for (const file of written) {
+    for (const hook of guards) {
+      const as = writtenAs(tool, hook.entry.match ?? "", file)
+      if (as != "") {
+        out.push({ ...hook, met: { file, as, by: tool } })
+      }
+    }
+  }
+  return out
+}
+
+function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope, candidates: hooksConfigSnapshot.LayeredHook[], written: Written[]): MatchedHook[] uses files, shell, clock, random, screen {
+  const value = contract.hookMatchValue(event, payload)
+  const byFile = value == null ? [] : matchFiles(value, candidates, written)
+  let input: json.Value = null
+  const given = payload.get("input")
+  if (given != null) {
+    input = given
+  }
+  let kept: hooksConfigSnapshot.LayeredHook[] = []
+  for (const hook of candidates) {
+    const match = hook.entry.match
+    if (match == null || value == null) {
+      kept.push(hook)
+      continue
+    }
+    const id = hookId(hook)
+    if (!byFile.some(met => met.id == id) && matchesPattern(value, match, input)) {
+      kept.push(hook)
+    }
+  }
+  return dedupeHooks(kept).concat(byFile).filter(hook => !isHookSpent(hook.id, scope))
+}

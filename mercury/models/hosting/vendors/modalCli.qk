@@ -1,0 +1,173 @@
+type ModalFailure = hostHttp.HostVendorHttpError | hostHttp.HostVendorNetworkError | hostStore.HostFailed
+
+type Python = { path: string, version: string }
+
+const PROXY = regex.compile("w[ks]-[A-Za-z0-9_-]+", "g")
+const ANSI = regex.compile("\\x1b\\[[0-9;]*[A-Za-z]", "g")
+const VERSION = "1.7.0"
+const PINS = ["aiohappyeyeballs==2.7.1", "aiohttp==3.14.5", "aiosignal==1.4.0", "anyio==4.16.0", "attrs==26.1.0", "cbor2==6.3.0", "certifi==2026.11.20", "click==8.5.1", "frozenlist==1.8.0", "grpclib==0.4.9", "h2==4.4.1", "hpack==4.2.0", "hyperframe==6.1.0", "idna==3.21", "markdown-it-py==4.3.0", "mdurl==0.1.2", "modal==1.7.0", "multidict==7.2.1", "propcache==0.5.4", "protobuf==7.36.2", "pygments==2.21.0", "rich==15.0.0", "synchronicity==0.12.7", "toml==0.10.2", "types-certifi==2021.10.8.3", "types-toml==0.10.8.20260518", "typing_extensions==4.16.0", "watchfiles==1.3.0", "yarl==1.25.1"]
+const ISOLATED = ["-I", "-X", "utf8"]
+const SANDBOX = carried("mercury/models/hosting/compute/modalSandbox.py")
+
+function join(root: string, item: string): string uses files {
+  return paths.join(filesPath.style(), root, item)
+}
+
+function directory(): string uses files, shell {
+  return join(join(join(join(hostBank.homeDirectory(), ".local"), "share"), "mercury-host"), "modal")
+}
+
+function venv(): string uses files, shell {
+  return join(directory(), "venv")
+}
+
+function interpreter(): string uses files, shell {
+  return pythonProject.venvPythonPath(venv())
+}
+
+function installed(): bool uses files, shell {
+  const version = files.read(join(venv(), ".mercury-modal")) catch { return false }
+  const binary = catch files.stat(interpreter())
+  return version.trim() == VERSION && binary.ok
+}
+
+function requireInstalled() uses files, shell fails hostStore.HostFailed {
+  if (!installed()) {
+    fail hostStore.HostFailed { message: `Modal’s tool (modal ${VERSION}) is not installed in Mercury’s folder${itemGap.GAP}↵ on MODAL in /llmhost installs it` }
+  }
+}
+
+function cleanEnvironment(): Map<string, string> uses shell {
+  let env: Map<string, string> = new Map()
+  for (const [key, value] of hostEnv.hostEnv("own")) {
+    if (!key.toLowerCase().startsWith("modal_")) {
+      env.set(key, value)
+    }
+  }
+  return env
+}
+
+function tool(args: string[], timeout: int): string uses files, shell fails hostStore.HostFailed {
+  const result = shell.run(args, { timeout, env: cleanEnvironment() }) catch {
+    fail hostStore.HostFailed { message: args[0] + " could not run." }
+  }
+  if (result.code != 0) {
+    fail hostStore.HostFailed { message: (result.stderr.trim() != "" ? result.stderr : result.stdout).trim() }
+  }
+  return result.stdout.trim()
+}
+
+function python(): Python uses files, shell, clock, network fails hostStore.HostFailed {
+  const path = optionalAdapters.ensureCarried("python") catch (e) {
+    fail hostStore.HostFailed { message: e.kind == "AdapterInstall" ? e.message : "Could not open the bundled Python runtime." }
+  }
+  const version = tool([path, ...ISOLATED, "-c", "import platform;print(platform.python_version())"], 30000)
+  return { path, version }
+}
+
+function wordsOf(python: Python): string uses files, shell {
+  return `Modal’s own tool, modal ${VERSION} with the ${PINS.length - 1} packages it needs, each pinned (about 60 MB), goes into ${venv()}, made with Python ${python.version} at ${python.path} and pip from PyPI. Mercury runs it for every Modal step; nothing else on this computer changes.`
+}
+
+function install(python: Python, emit: llmHost.LlmHostEmit) uses files, shell, clock, screen, random fails hostStore.HostFailed {
+  if (installed()) {
+    return
+  }
+  const dir = directory()
+  const constraints = join(dir, "constraints.txt")
+  try {
+    folders.make(dir)
+    files.write(constraints, PINS.join("\n") + "\n")
+  } catch (e: files.Denied | files.NotFound) {
+    fail hostStore.HostFailed { message: "Could not prepare " + e.path }
+  }
+  emit({ title: "Modal", words: `making a private Python ${python.version} environment in ${venv()}` })
+  tool([python.path, ...ISOLATED, "-m", "venv", "--clear", venv()], 120000)
+  emit({ title: "Modal", words: `installing modal ${VERSION} and its ${PINS.length - 1} pinned packages with pip` })
+  tool([interpreter(), ...ISOLATED, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-c", constraints, "modal==" + VERSION], 900000)
+  emit({ title: "Modal", words: "checking the installed tool" })
+  const answer = tool([interpreter(), ...ISOLATED, "-m", "modal", "--version"], 120000)
+  if (!answer.includes(VERSION)) {
+    fail hostStore.HostFailed { message: "the installed tool reports " + answer }
+  }
+  fileStore.publishAtomicSync(join(venv(), ".mercury-modal"), VERSION + "\n", { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail hostStore.HostFailed { message: e.message }
+  }
+}
+
+function clean(client: modal.ModalClient, text: string): string {
+  let result = text
+  for (const part of client.token.split(":")) {
+    if (part != "") {
+      result = result.replaceAll(part, "[hidden]")
+    }
+  }
+  return regex.replace(PROXY, result, "[hidden]")
+}
+
+function run(client: modal.ModalClient, args: string[], what: string, timeout: int): string uses files, shell, clock, random fails ModalFailure {
+  requireInstalled()
+  const config = join(directory(), "modal.toml")
+  if (hostBank.fileSize(config) == null) {
+    fileStore.publishAtomicSync(config, "", { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+      fail hostStore.HostFailed { message: e.message }
+    }
+  }
+  const split = client.token.indexOf(":")
+  let env = cleanEnvironment()
+  env.set("MODAL_TOKEN_ID", client.token.slice(0, split))
+  env.set("MODAL_TOKEN_SECRET", client.token.slice(split + 1))
+  env.set("MODAL_CONFIG_PATH", config)
+  env.set("MODAL_TRACEBACK", "1")
+  env.set("COLUMNS", "400")
+  if (client.base != null) {
+    env.set("MODAL_SERVER_URL", client.base)
+  }
+  const result = shell.run([interpreter(), ...ISOLATED, ...args], { env, timeout }) catch (e: shell.NotStarted) {
+    fail hostStore.HostFailed { message: "Modal could not " + what + ": " + interpreter() + " could not run." }
+  }
+  if (result.timedOut) {
+    fail hostHttp.HostVendorNetworkError { message: `Modal did not answer ${what} in ${Math.round(timeout / 1000.0)} s.`, reason: "timeout" }
+  }
+  if (result.code == 0) {
+    return result.stdout
+  }
+  const text = clean(client, result.stderr.trim() != "" ? result.stderr : result.stdout).trim()
+  const last = text.split("\n").at(-1) ?? ""
+  const said = last.includes(": ") ? last.slice(last.indexOf(": ") + 2) : last
+  if (text.includes("ConnectionError:")) {
+    fail hostHttp.HostVendorNetworkError { message: `Modal did not answer ${what} in ${Math.round(timeout / 1000.0)} s.`, reason: "timeout" }
+  }
+  if (text.includes("AuthError:")) {
+    fail hostHttp.HostVendorHttpError { message: `Modal refused the saved token (${what})${itemGap.GAP}replace it in /llmhost`, status: 401 }
+  }
+  if (text.includes("PermissionDeniedError:")) {
+    fail hostHttp.HostVendorHttpError { message: `Modal accepted the token but it may not ${what} (${said})${itemGap.GAP}check its workspace and environment`, status: 403 }
+  }
+  if (text.includes("NotFoundError:")) {
+    fail hostHttp.HostVendorHttpError { message: `Modal could not ${what}: ${said}`, status: 404 }
+  }
+  if (text.includes("App is already stopped.")) {
+    fail hostHttp.HostVendorHttpError { message: "Modal says the app is already stopped", status: 410 }
+  }
+  fail hostStore.HostFailed { message: `Modal could not ${what}: ${said}` }
+}
+
+function call(client: modal.ModalClient, command: string, args: string[], what: string, timeout: int = 60000): string uses files, shell, clock, random fails ModalFailure {
+  return run(client, ["-m", "modal", ...command.split(" "), ...args], what, timeout)
+}
+
+function sandbox(client: modal.ModalClient, args: string[], timeout: int): string uses files, shell, clock, random fails ModalFailure {
+  return run(client, ["-c", SANDBOX, ...args], "sandbox control", timeout)
+}
+
+function jsonOf(output: string): string {
+  const rows = regex.replace(ANSI, output, "").split("\n")
+  let index = 0
+  while (index < rows.length && !rows[index].startsWith("[") && !rows[index].startsWith("{")) {
+    index += 1
+  }
+  const text = rows.slice(index).join("\n")
+  const end = text.lastIndexOf(text.startsWith("[") ? "\n]" : "\n}")
+  return end > 0 ? text.slice(0, end + 2) : text
+}

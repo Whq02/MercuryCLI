@@ -1,0 +1,187 @@
+type Match = { start: int, end: int, groups: int[] }
+
+type Regex = { names: string[], program: regexprog.Program | null, back: regexback.Program }
+
+const PATIENCE = 16
+const GRACE = 4096
+
+type Made = { kind: "made", regex: Regex } | { kind: "bad", at: int, reason: string } | { kind: "big", size: int, limit: int }
+
+function compile(pattern: string, flags: string): Regex fails regexparse.BadPattern | regexprog.TooBig {
+  const made = arena built(pattern, flags)
+  switch (made.kind) {
+    case "bad":
+      fail regexparse.BadPattern { at: made.at, reason: made.reason }
+    case "big":
+      fail regexprog.TooBig { size: made.size, limit: made.limit }
+    case "made":
+      return made.regex
+  }
+}
+
+function built(pattern: string, flags: string): Made {
+  try {
+    const parsed = regexparse.parse(pattern, flags)
+    let program: regexprog.Program | null = null
+    if (regexprog.takes(parsed.root)) {
+      program = regexprog.compile(parsed.root)
+    }
+    return { kind: "made", regex: { names: parsed.names, program: program, back: regexback.compile(parsed.root, parsed.names) } }
+  } catch (e: regexparse.BadPattern) {
+    return { kind: "bad", at: e.at, reason: e.reason }
+  } catch (e: regexprog.TooBig) {
+    return { kind: "big", size: e.size, limit: e.limit }
+  }
+}
+
+function test(re: Regex, text: string): bool {
+  return regexback.possible(re.back, text, 0) && arena tested(re, text)
+}
+
+function tested(re: Regex, text: string): bool {
+  let r = regexback.start(re.back)
+  const state = regexback.search(re.back, r, text, 0, patience(re, text))
+  if (state != regexback.SPENT) {
+    return state == regexback.FOUND
+  }
+  let s = regexscan.start(re)
+  return regexscan.test(s, text)
+}
+
+function patience(re: Regex, text: string): int {
+  return re.program == null ? 0 : PATIENCE * text.length + GRACE
+}
+
+function find(re: Regex, text: string, from: int): Match | null {
+  if (!regexback.possible(re.back, text, from)) {
+    return null
+  }
+  return arena found(re, text, from)
+}
+
+function found(re: Regex, text: string, from: int): Match | null {
+  let r = regexback.start(re.back)
+  const state = regexback.search(re.back, r, text, from, patience(re, text))
+  if (state != regexback.SPENT) {
+    return state == regexback.FOUND ? regexback.taken(re.back, r) : null
+  }
+  let s = regexscan.start(re)
+  return regexscan.find(s, text, from)
+}
+
+function all(re: Regex, text: string): Match[] {
+  if (!regexback.possible(re.back, text, 0)) {
+    return []
+  }
+  return arena every(re, text)
+}
+
+function every(re: Regex, text: string): Match[] {
+  let r = regexback.start(re.back)
+  const matches = regexback.all(re.back, r, text, patience(re, text))
+  if (matches != null) {
+    return matches
+  }
+  let s = regexscan.start(re)
+  return regexscan.all(s, text)
+}
+
+function replace(re: Regex, text: string, put: string): string {
+  const matches = all(re, text)
+  if (matches.length == 0) {
+    return text
+  }
+  let parts: string[] = []
+  let at = 0
+  for (const m of matches) {
+    parts.push(text.slice(at, m.start))
+    parts.push(expand(re, m, text, put))
+    at = m.end
+  }
+  parts.push(text.slice(at))
+  return parts.join("")
+}
+
+function expand(re: Regex, m: Match, text: string, put: string): string {
+  let parts: string[] = []
+  let from = 0
+  let i = put.indexOf("$")
+  while (i >= 0 && i + 1 < put.length) {
+    const c = put.charCodeAt(i + 1)
+    let size = 0
+    let piece = ""
+    if (c == 36) {
+      size = 2
+      piece = "$"
+    } else if (c == 38) {
+      size = 2
+      piece = text.slice(m.start, m.end)
+    } else if (c >= 48 && c <= 57) {
+      const next = i + 2 < put.length ? put.charCodeAt(i + 2) : 0
+      const two = next >= 48 && next <= 57 ? (c - 48) * 10 + next - 48 : 0
+      const k = two > 0 && 2 * two < m.groups.length ? two : c - 48
+      if (k > 0 && 2 * k < m.groups.length) {
+        size = k == two ? 3 : 2
+        piece = group(m, text, k) ?? ""
+      }
+    } else if (c == 60) {
+      const close = put.indexOf(">", i)
+      if (close > 0 && re.names.indexOf(put.slice(i + 2, close)) > 0) {
+        size = close + 1 - i
+        piece = named(re, m, text, put.slice(i + 2, close)) ?? ""
+      }
+    }
+    if (size > 0) {
+      parts.push(put.slice(from, i))
+      parts.push(piece)
+      from = i + size
+    }
+    i = put.indexOf("$", i + (size > 0 ? size : 1))
+  }
+  parts.push(put.slice(from))
+  return parts.join("")
+}
+
+function split(re: Regex, text: string): string[] {
+  let out: string[] = []
+  let at = 0
+  for (const m of all(re, text)) {
+    if (m.start < text.length && m.end != at) {
+      out.push(text.slice(at, m.start))
+      at = m.end
+    }
+  }
+  out.push(text.slice(at))
+  return out
+}
+
+function group(m: Match, text: string, k: int): string | null {
+  if (k < 0 || 2 * k + 1 >= m.groups.length || m.groups[2 * k] < 0) {
+    return null
+  }
+  return text.slice(m.groups[2 * k], m.groups[2 * k + 1])
+}
+
+function named(re: Regex, m: Match, text: string, name: string): string | null {
+  for (let k = 1; k < re.names.length; k += 1) {
+    if (name.length > 0 && re.names[k] == name) {
+      return group(m, text, k)
+    }
+  }
+  return null
+}
+
+function escape(text: string): string {
+  let parts: string[] = []
+  let from = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 35 || c == 36 || c == 38 || c >= 40 && c <= 43 || c == 45 || c == 46 || c == 63 || c >= 91 && c <= 94 || c >= 123 && c <= 126) {
+      parts.push(text.slice(from, i))
+      parts.push("\\")
+      from = i
+    }
+  }
+  parts.push(text.slice(from, text.length))
+  return parts.join("")
+}

@@ -1,0 +1,62 @@
+const WINDOWS_SHAPED_ANYWHERE = regex.compile("^(?:[A-Za-z]:|%[A-Za-z_()0-9]+%|\\\$\\{?env:|\\\\\\\\)", "")
+const WINDOWS_SHAPED_HERE = regex.compile("^(?:\\/(?:(?:mnt|cygdrive)\\/)?[A-Za-z](?:\\/|\$)|\\/\\/[^/]|~(?:\$|[/\\\\])|\\\$\\{?[A-Za-z_])", "i")
+const FILESYSTEM_PREFIX = regex.compile("^(?:[A-Za-z0-9_.]+[\\\\/])?filesystem::", "i")
+const MSYS_DRIVE = regex.compile("^\\/(?:(?:mnt|cygdrive)\\/)?([A-Za-z])(\\/[\\s\\S]*)?\$", "i")
+
+function wardPathFoldsCase(platform: string): bool {
+  return platform == "darwin" || platform == "win32"
+}
+
+function wardNormalizedSlashedPath(text: string, platform: string): string {
+  const slashed = text.split("\\").join("/")
+  return platform == "win32" ? slashed.toLowerCase() : slashed
+}
+
+function wardWindowsHomeEnv(platform: string): string | null uses shell {
+  const profile = shell.env("USERPROFILE") ?? ""
+  if (profile != "") {
+    return profile
+  }
+  const home = shell.env("HOME") ?? ""
+  return platform == "win32" && home != "" ? home : null
+}
+
+function wardPosixWorldCwd(cwd: string, platform: string): string | null {
+  return platform == "win32" ? null : cwd
+}
+
+function wardWordIsWindowsShaped(word: string, anywhere: bool, platform: string): bool {
+  const prefix = regex.find(FILESYSTEM_PREFIX, word, 0)
+  const target = prefix == null ? word : word.slice(prefix.end)
+  if (regex.test(WINDOWS_SHAPED_ANYWHERE, target)) {
+    return anywhere || platform == "win32"
+  }
+  if (platform != "win32") {
+    return false
+  }
+  return regex.test(WINDOWS_SHAPED_HERE, target)
+}
+
+function wardExpandMsysDrivePrefix(text: string, platform: string): string {
+  if (platform != "win32") {
+    return text
+  }
+  const msys = regex.find(MSYS_DRIVE, text, 0)
+  if (msys == null) {
+    return text
+  }
+  const rest = msys.groups[4] < 0 ? "/" : text.slice(msys.groups[4], msys.groups[5])
+  return `${text.slice(msys.groups[2], msys.groups[3])}:${rest}`
+}
+
+function wardShareSegmentCountIsRoot(segmentCount: int, platform: string): bool {
+  return segmentCount == 2 || (segmentCount < 2 && platform == "win32")
+}
+
+function wardUnresolvedWindowsWordFallsThrough(platform: string): bool {
+  return platform == "win32"
+}
+
+function wardTracksWindowsStandingFolder(platform: string): bool {
+  return platform == "win32"
+}

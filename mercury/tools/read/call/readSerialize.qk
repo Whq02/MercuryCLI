@@ -1,0 +1,90 @@
+type Sides = { head: string, tail: string }
+
+type Borrowed = { from: int, count: int, head: string, tail: string }
+
+type Serialized = { today: string, model: string | Borrowed | null }
+
+function serializeTextResult(file: readSchema.TextFile, shown: readSchema.Shown): Serialized {
+  const anchor = file.anchor == "" ? "" : `\n(anchor: ${file.anchor})`
+  const query = partialJson(file)
+  const body = shown.preRendered
+  if (body != null) {
+    return joined(sides(file, shown, "", "", anchor, query, false), sides(file, shown, "", "", anchor, query, true), body, shown.modelRendered)
+  }
+  if (file.content == "" && file.totalLines == 0) {
+    return joined(sides(file, shown, "", "", anchor, false, false), sides(file, shown, "", "", anchor, false, true), readResultWords.EMPTY_FILE_REMINDER.today, readResultWords.EMPTY_FILE_REMINDER.text)
+  }
+  if (file.content == "" && file.startLine > file.totalLines) {
+    return joined(sides(file, shown, "", "", "", false, false), sides(file, shown, "", "", "", false, true), readResultText.shorterThanOffset(file.startLine, file.totalLines), readResultText.shorterThanOffset(file.startLine, file.totalLines, true))
+  }
+  const outline = shown.outlineBody
+  const numbered = outline ?? windowText.numberedWindow(file, shown.lineAnchors)
+  const modelContent = shown.modelContent
+  const modelBody = modelContent == null || outline != null ? null : windowText.numberedWindow({ ...file, content: modelContent }, shown.lineAnchors)
+  const count = conflicts(file.content)
+  const lower = file.filePath.toLowerCase()
+  const profile = !shown.withoutProfileHint && (lower.endsWith(".cpuprofile") || lower.endsWith(".sample.txt")) ? readResultText.profileHint(json.stringify({ kind: "string", string: `${file.filePath}#read?view=profile` })) : ""
+  return joined(window(file, shown, count, anchor, query, profile, false), window(file, shown, count, anchor, query, profile, true), numbered, modelBody)
+}
+
+function joined(today: Sides, model: Sides, body: string, modelBody: string | null): Serialized {
+  const text = today.head + body + today.tail
+  if (modelBody != null) {
+    return { today: text, model: model.head + modelBody + model.tail }
+  }
+  if (model.head == today.head && model.tail == today.tail) {
+    return { today: text, model: null }
+  }
+  return { today: text, model: { from: today.head.length, count: body.length, head: model.head, tail: model.tail } }
+}
+
+function window(file: readSchema.TextFile, shown: readSchema.Shown, count: int, anchor: string, query: bool, profile: string, model: bool): Sides {
+  const note = file.overCap
+  const outlined = shown.outlineBody != null
+  const prefix = note == null ? "" : windowText.overCapWords(file, note, outlined, model) + "\n"
+  const warning = count == 0 ? "" : readResultText.conflictMark(count, model)
+  const around = sides(file, shown, prefix, warning + windowText.cutMark(file, outlined, model), anchor, query, model)
+  return { head: around.head, tail: around.tail + profile }
+}
+
+function sides(file: readSchema.TextFile, shown: readSchema.Shown, prefix: string, suffix: string, anchor: string, query: bool, model: bool): Sides {
+  const resolved = shown.resolvedName == "" ? "" : readResultText.resolvedNearMiss(shown.resolvedName, model)
+  const hint = query ? `\n${readQueryTarget.jsonQueryDiscovery(file.filePath, model)}` : ""
+  return { head: resolved + prefix, tail: suffix + anchor + hint }
+}
+
+function partialJson(file: readSchema.TextFile): bool {
+  if (!readQueryTarget.jsonQueryName(file.filePath)) {
+    return false
+  }
+  if (file.startLine > 1 || file.startLine + file.numLines - 1 < file.totalLines || file.overCap != null) {
+    return true
+  }
+  if (file.lossless) {
+    return false
+  }
+  for (const line of file.content.split("\n")) {
+    if (line.length > windowText.MAX_DISPLAY_LINE_CHARS) {
+      return true
+    }
+  }
+  return false
+}
+
+function conflictOpen(line: string, mark: string): bool {
+  return line.startsWith(mark) && (line.length == 7 || line.charCodeAt(7) == 32)
+}
+
+function conflicts(content: string): int {
+  let count = 0
+  let open = false
+  for (const line of content.split("\n")) {
+    if (conflictOpen(line, "<<<<<<<")) {
+      open = true
+    } else if (open && conflictOpen(line, ">>>>>>>")) {
+      count += 1
+      open = false
+    }
+  }
+  return count
+}

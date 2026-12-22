@@ -1,0 +1,145 @@
+type PullPace = { bytesPerSecond?: float, secondsLeft?: float }
+
+type PullSample = { at: int, bytes: int }
+
+const PACE_FROM_BYTES = 1000000
+
+failure EnginePullError { message: string, repo: string, stopped: bool }
+
+let pulls: Map<string, int> = new Map()
+
+door function pullStarted(repo: string, child: int) {
+  pulls.set(repo, child)
+}
+
+door function pullOf(repo: string): int {
+  return pulls.get(repo) ?? -1
+}
+
+door function pullEnded(repo: string, child: int) {
+  if (pulls.get(repo) == child) {
+    pulls.delete(repo)
+  }
+}
+
+function cacheBytesOf(root: string, repo: string): int uses files, shell {
+  const blobs = paths.join(filesPath.style(), paths.join(filesPath.style(), root, hfCache.cacheDirOfRepo(repo)), "blobs")
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(blobs)
+  } catch (e: files.NotFound | files.Denied) {
+    return 0
+  }
+  let total = 0
+  for (const entry of entries) {
+    try {
+      total += files.stat(paths.join(filesPath.style(), blobs, entry.name)).size
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  return total
+}
+
+function pullCommandLine(repo: string): string {
+  return `${localEngine.engineCommandWords()} pull ${repo}`
+}
+
+function stopEnginePull(repo: string): bool uses shell {
+  const child = pullOf(repo)
+  if (child < 0) {
+    return false
+  }
+  shell.signal(shell.pid(child), "TERM")
+  return true
+}
+
+function pullCheckpoint(repo: string, onProgress: (progress: localEngineContracts.EnginePullProgress) => void uses clock, screen, stopped: (() => bool) | null) uses files, shell, clock, random, screen fails EnginePullError {
+  const point = localEngineModels.engineCheckpointOf(repo)
+  if (point == null) {
+    fail EnginePullError { message: `Mercury's engine has no checkpoint named ${repo}`, repo, stopped: false }
+  }
+  const root = hfCache.hfCacheRoot()
+  const logDir = paths.join(filesPath.style(), localEngineIdentity.engineHome(), "local-engine")
+  const logFile = paths.join(filesPath.style(), logDir, `pull-${hfCache.cacheDirOfRepo(point.repo)}.log`)
+  try {
+    folders.make(logDir)
+  } catch (e: files.NotFound | files.Denied) {
+    fail EnginePullError { message: `${logDir} could not be made`, repo, stopped: false }
+  }
+  const command = localEngine.engineCommand(localEngine.engineEntry())
+  let child = -1
+  try {
+    child = shell.start([command.command, ...command.args, "pull", point.repo], { env: subprocessEnv.subprocessEnv("own", false) })
+  } catch (e: shell.NotStarted) {
+    fail EnginePullError { message: "the pull exited without a code", repo, stopped: false }
+  }
+  pullStarted(repo, child)
+  const report = () => onProgress({ repo, bytes: cacheBytesOf(root, point.repo), totalBytes: point.downloadBytes })
+  report()
+  let nextReport = clock.awake() + 500
+  let code = -1
+  let asked = false
+  while (code < 0) {
+    if (!asked && stopped != null && stopped()) {
+      asked = true
+      shell.signal(shell.pid(child), "TERM")
+    }
+    try {
+      const piece = shell.read(child, { timeout: 250 })
+      const said = piece.stdout + piece.stderr
+      if (said != "") {
+        try {
+          files.append(logFile, said)
+        } catch (e: files.NotFound | files.Denied) {
+        }
+      }
+      code = piece.code
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+    if (clock.awake() >= nextReport) {
+      nextReport = clock.awake() + 500
+      report()
+    }
+  }
+  pullEnded(repo, child)
+  report()
+  if (shell.signal(child) != null || asked) {
+    fail EnginePullError { message: `the download stopped${itemGap.GAP}it resumes next time`, repo, stopped: true }
+  }
+  if (code != 0) {
+    fail EnginePullError { message: `the pull exited ${code}`, repo, stopped: false }
+  }
+}
+
+function pullPace(samples: PullSample[], totalBytes: int | null): PullPace {
+  const first = samples.at(0)
+  const last = samples.at(-1)
+  if (first == null || last == null) {
+    return {}
+  }
+  const ms: float = last.at - first.at
+  const seconds = ms / 1000
+  if (seconds <= 0 || last.bytes - first.bytes < PACE_FROM_BYTES) {
+    return {}
+  }
+  const grown: float = last.bytes - first.bytes
+  const bytesPerSecond = grown / seconds
+  let pace: PullPace = { bytesPerSecond }
+  const total = totalBytes
+  if (total != null && total > last.bytes) {
+    const left: float = total - last.bytes
+    pace.secondsLeft = left / bytesPerSecond
+  }
+  return pace
+}
+
+function pullPercent(bytes: int, totalBytes: int | null): int | null {
+  const total = totalBytes
+  if (total == null || total <= 0) {
+    return null
+  }
+  const share: float = bytes
+  return Math.max(0, Math.min(99, Math.floor(share / total * 100)))
+}

@@ -1,0 +1,25 @@
+type FileTreeGit = { branch: string, marks: Map<string, fileTree.GitMark> }
+
+function gitIn(root: string, args: string[]): shell.Output | null uses files, shell {
+  const out = shell.run([gitExe.gitExe(), ...args], { cwd: root, env: plainWords.env(shell.environ(), files.system()) }) catch {
+    return null
+  }
+  return out
+}
+
+function readFileTreeGit(root: string): FileTreeGit | null uses files, shell {
+  const place = gitIn(root, ["rev-parse", "--is-inside-work-tree", "--show-prefix"])
+  if (place == null || place.code != 0) {
+    return null
+  }
+  const said = place.stdout.replaceAll("\r", "").split("\n")
+  if (said[0] != "true") {
+    return null
+  }
+  const branch = gitIn(root, ["rev-parse", "--abbrev-ref", "HEAD"])
+  const status = gitIn(root, ["-c", "core.quotePath=false", "status", "--porcelain", "-z", "--untracked-files=all", "--", "."])
+  return {
+    branch: branch != null && branch.code == 0 ? branch.stdout.trim() : "",
+    marks: status != null && status.code == 0 ? fileTree.parseGitMarks(status.stdout, said.at(1) ?? "") : new Map()
+  }
+}

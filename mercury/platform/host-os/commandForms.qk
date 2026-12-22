@@ -1,0 +1,20 @@
+const DRIVE_SWITCH = regex.compile("^\\/d\$", "i")
+const MSYS_DRIVE_ROOT = regex.compile("^\\/([A-Za-z])(?=\\/|\$)", "")
+
+function isCmdDriveSwitchCd(operands: string[]): bool uses files {
+  return files.system() == "windows" && operands.length == 2 && regex.test(DRIVE_SWITCH, operands[0])
+}
+
+function readWorldUsesWindowsForms(): bool uses files {
+  return files.system() == "windows"
+}
+
+function shellFolderComparisonKey(path: string): string uses files {
+  if (files.system() != "windows") {
+    return path
+  }
+  const posix = hostPaths.win32ToPosixPath(path)
+  const drive = regex.find(MSYS_DRIVE_ROOT, posix, 0)
+  const folded = drive == null ? posix : `/${posix.slice(1, 2).toLowerCase()}${posix.slice(2)}`
+  return folded.length > 1 && folded.endsWith("/") ? folded.slice(0, folded.length - 1) : folded
+}

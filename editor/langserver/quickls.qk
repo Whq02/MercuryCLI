@@ -1,0 +1,26 @@
+const CHECKED_RECURSION = true
+
+function main(args: string[]): int uses files, screen, shell, clock fails files.NotFound | files.Denied {
+  const target = targets.choose(files.target())
+  if (target == null) {
+    screen.error(`quickls: ${files.target()} is no target quick builds for`)
+    return 1
+  }
+  if (args.length == 0 || args.length == 1 && args[0] == "--stdio") {
+    return langserver.serve(target)
+  }
+  if (args.length == 1 && args[0] == "--worker") {
+    return checker.serve(files.catalog(), target)
+  }
+  if (args.length == 2 && args[0] == "--check") {
+    return checker.verdict(files.catalog(), target, args[1])
+  }
+  if (args.length == 3 && args[0] == "--debug") {
+    return checker.image(files.catalog(), target, args[1], args[2])
+  }
+  if (args.length == 1 && args[0] == "--install") {
+    return installer.install()
+  }
+  screen.error("usage: quickls | quickls --install | quickls --check FILE.qk | quickls --debug OUTPUT FILE.qk")
+  return 2
+}

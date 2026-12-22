@@ -1,0 +1,39 @@
+type DeprecationEntry = { match: string, name: string, date: string }
+
+const DEPRECATION_TABLE: DeprecationEntry[] = cataloguePins.DEPRECATION_TABLE.value
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+function findDeprecation(id: string): DeprecationEntry | null {
+  const lowered = id.toLowerCase()
+  for (const entry of DEPRECATION_TABLE) {
+    if (lowered.includes(entry.match)) {
+      return entry
+    }
+  }
+  return null
+}
+
+function isDateInPast(date: string, now: int): bool uses files, shell {
+  const parts = date.replace(",", "").split(" ")
+  const month = MONTHS.indexOf(parts[0]) + 1
+  const day = int(parts[1] ?? "")
+  const year = int(parts[2] ?? "")
+  if (month == 0 || day == null || year == null) {
+    return false
+  }
+  const today = localtime.day(localtime.load(), now)
+  return today > localtime.day(localtime.utc(), dates.utcDay(year, month, day))
+}
+
+function getModelDeprecationWarning(id: string, now: int): string | null uses files, shell {
+  if (id == "") {
+    return null
+  }
+  const found = findDeprecation(id)
+  if (found == null) {
+    return null
+  }
+  const tense = isDateInPast(found.date, now) ? "was retired" : "will be retired"
+  return `${glyphs.GLYPH.warn} ${found.name} ${tense} on ${found.date}. Switch to a newer model.`
+}

@@ -1,0 +1,322 @@
+type EngineRoadAct =
+  | { kind: "installing", line?: string }
+  | { kind: "pulling", percent?: int, words: string }
+  | { kind: "starting", name: string, port: int, seconds: int }
+  | { kind: "refused", window: int, refusal: localEngineRefusal.EngineRefusal }
+  | { kind: "tight", window: int, needBytes: int, freeBytes: int, offers: string[], holds?: int }
+
+type PortBusy = { port: int, answersAs: string }
+
+type EnginePort = { next: int, busy?: PortBusy }
+
+type EngineDiskFacts = { freeBytes: int, cacheWords: string }
+
+type EngineFacts = {
+  platform: string,
+  engine: localEngine.LocalEngine,
+  machine: engineFit.EngineMachine,
+  install: engineInstall.LlamaCppInstallPlan | null,
+  rows: localEngineContracts.EngineModelRow[],
+  served: localEngineContracts.EngineServed[],
+  ownPorts: int[],
+  outsideAt: engineServe.EngineAddress[],
+  acts: Map<string, EngineRoadAct>,
+  port: EnginePort,
+  disk?: EngineDiskFacts
+}
+
+type OutsideRow = { repo: string, host: string, port: int, window: int, promptCacheGib: float }
+
+function defaultDiskFree(path: string): int | null uses files {
+  const free = catch files.free(path)
+  return free.ok ? free.value : null
+}
+
+function loopbackAddressOf(baseUrl: string): engineServe.EngineAddress | null {
+  if (!privacyLevel.isLoopbackUrl(baseUrl)) {
+    return null
+  }
+  const cut = baseUrl.indexOf("://")
+  let rest = baseUrl.slice(cut + 3)
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at >= 0) {
+      rest = rest.slice(0, at)
+    }
+  }
+  const user = rest.lastIndexOf("@")
+  if (user >= 0) {
+    rest = rest.slice(user + 1)
+  }
+  let host = rest
+  let port = ""
+  if (rest.startsWith("[")) {
+    const close = rest.indexOf("]")
+    host = close < 0 ? rest.slice(1) : rest.slice(1, close)
+    port = close >= 0 && rest.slice(close + 1).startsWith(":") ? rest.slice(close + 2) : ""
+  } else {
+    const colon = rest.lastIndexOf(":")
+    if (colon >= 0) {
+      host = rest.slice(0, colon)
+      port = rest.slice(colon + 1)
+    }
+  }
+  if (port == "") {
+    return { host, port: 80 }
+  }
+  const n = parseInt(port, 10)
+  if (n == null || n < 0 || n > 65535) {
+    return null
+  }
+  return { host, port: n }
+}
+
+function loopbackPortOf(baseUrl: string): int | null {
+  return loopbackAddressOf(baseUrl)?.port
+}
+
+function helperServed(): localEngineContracts.EngineServed[] uses files, shell, clock, random, screen {
+  return engineServe.servedByEngine("helper")
+}
+
+function servedOutside(records: localDiscovery.LocalModelRecord[], served: localEngineContracts.EngineServed[], own: int[]): OutsideRow[] {
+  let out: OutsideRow[] = []
+  for (const record of records) {
+    const at = record.server == "mercury" ? loopbackAddressOf(record.baseUrl) : null
+    const point = localEngineModels.engineCheckpointOf(record.id)
+    const window = record.contextWindow?.tokens
+    if (at == null || window == null || point == null || point.shortName != record.id.toLowerCase() || own.includes(at.port) || served.some(row => row.repo == point.repo)) {
+      continue
+    }
+    out.push({ repo: point.repo, host: at.host, port: at.port, window, promptCacheGib: point.promptCacheGib })
+  }
+  return out
+}
+
+function readEngineFacts(given: localEngine.LocalEngine | null, acts: Map<string, EngineRoadAct>): EngineFacts uses files, shell, clock, random, screen {
+  const platform = localEngineIdentity.nodePlatform()
+  const engine = given ?? localEngine.findLocalEngine(null)
+  const served = engineServe.servedByEngine("session")
+  const free = availableMemory.readAvailableRamBytes()
+  let machine = localEngine.engineMachineOf(engine.llamacpp)
+  if (free > 0) {
+    let held = 0
+    for (const row of served) {
+      held += engineServe.engineHeldBytes(row, false)
+    }
+    machine.freeBytes = free + held
+  }
+  const records = localDiscovery.cachedLocalModels()
+  const own = [...served, ...helperServed()].map(row => row.port)
+  const outside = servedOutside(records, served, own)
+  const asServed: engineInventory.EngineServedRow[] = [...served.map(row => {
+    const r: engineInventory.EngineServedRow = { repo: row.repo, window: row.window, port: row.port, promptCacheGib: row.promptCacheGib }
+    return r
+  }), ...outside.map(row => {
+    const r: engineInventory.EngineServedRow = { repo: row.repo, window: row.window, port: row.port, promptCacheGib: row.promptCacheGib, host: row.host }
+    return r
+  })]
+  const rows = engineInventory.readEngineInventory(machine, asServed).map(row => outside.some(live => live.repo == row.repo) ? { ...row, outside: true } : row)
+  const preferred = served.length > 0 ? served[0].port : engineServe.rememberedEnginePort("session") ?? engineServe.ENGINE_DEFAULT_PORT
+  const taken = served.length > 0 ? null : records.find(record => loopbackPortOf(record.baseUrl) == preferred)
+  const root = hfCache.hfCacheRoot()
+  const freeBytes = defaultDiskFree(root)
+  let facts: EngineFacts = {
+    platform,
+    engine,
+    machine,
+    install: engineInstall.llamaCppInstallPlan(engine),
+    rows,
+    served,
+    ownPorts: [...own, ...outside.map(row => row.port)],
+    outsideAt: outside.map(row => {
+      const at: engineServe.EngineAddress = { host: row.host, port: row.port }
+      return at
+    }),
+    acts,
+    port: taken == null ? { next: preferred } : { next: preferred + 1, busy: { port: preferred, answersAs: localCatalogue.localServerName(taken.server) } }
+  }
+  if (freeBytes != null) {
+    facts.disk = { freeBytes, cacheWords: engineInventory.hfCacheWords(root) }
+  }
+  return facts
+}
+
+function servedAddress(port: int): string {
+  return `${engineServe.ENGINE_HOST}:${port}`
+}
+
+function gb(value: int): string {
+  const f: float = value
+  return `${(f / 1000000000.0).toFixed(1)} GB`
+}
+
+function pullWords(bytes: int, totalBytes: int | null, pace: enginePull.PullPace): string {
+  let parts = [totalBytes != null ? `${gb(bytes)} of ${gb(totalBytes)}` : gb(bytes)]
+  const rate = pace.bytesPerSecond
+  if (rate != null) {
+    parts.push(rate < 1000000.0 ? `${Math.round(rate / 1000.0)} KB/s` : `${Math.round(rate / 1000000.0)} MB/s`)
+  }
+  const left = pace.secondsLeft
+  if (left != null) {
+    parts.push(left < 90 ? "under 2 min" : `about ${Math.round(left / 60)} min`)
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function pullActOf(bytes: int, totalBytes: int | null, pace: enginePull.PullPace): EngineRoadAct {
+  const percent = enginePull.pullPercent(bytes, totalBytes)
+  const words = pullWords(bytes, totalBytes, pace)
+  return percent != null ? { kind: "pulling", percent, words } : { kind: "pulling", words }
+}
+
+function holdsWords(window: int | null): string[] {
+  return window != null ? [`${localServerMemory.tokensWords(window)} starts with what is free`] : []
+}
+
+function machineWords(platform: string): string {
+  return platform == "darwin" ? "this Mac" : "this machine"
+}
+
+function tightWords(needBytes: int, freeBytes: int, offers: string[], holds: int | null, platform: string): string {
+  return [`${localServerMemory.gibWords(needBytes)} needed${itemGap.GAP}${localServerMemory.gibWords(freeBytes)} free on ${machineWords(platform)}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(needBytes, freeBytes)}`, ...holdsWords(holds), ...offers].join(itemGap.GAP)
+}
+
+function gibBytes(gib: float): int {
+  return Math.round(gib * 1073741824.0)
+}
+
+function refusedStripWords(refusal: localEngineRefusal.EngineRefusal, row: localEngineContracts.EngineModelRow, window: int, usableGib: float): string {
+  const cacheAt = refusal.cacheGibAt
+  const left = refusal.leftGib
+  if (cacheAt != null && left != null) {
+    return `${localServerMemory.tokensWords(window)} takes ${cacheAt.toFixed(1)} GiB of cache${itemGap.GAP}${left.toFixed(2)} GiB left`
+  }
+  const rung = row.ladder.find(candidate => candidate.window == window)
+  if (rung != null && rung.fit.verdict != "fits") {
+    const fitting = row.ladder.filter(candidate => candidate.fit.verdict == "fits")
+    const best = fitting.length > 0 ? fitting[fitting.length - 1] : null
+    return `${localServerMemory.tokensWords(window)} needs ${localServerMemory.gibWords(gibBytes(rung.fit.neededGib))}, ${localServerMemory.gibWords(gibBytes(usableGib))} usable${itemGap.GAP}${best != null ? `\u{2190} ${localServerMemory.tokensWords(best.window)} fits` : "no window fits this machine"}`
+  }
+  return "\u{2190}\u{2192} changes it"
+}
+
+function rowActOf(act: EngineRoadAct | null, row: localEngineContracts.EngineModelRow, facts: EngineFacts): engineRows.EngineRowAct | null {
+  if (act == null) {
+    return null
+  }
+  switch (act.kind) {
+    case "pulling":
+      return { phase: "pulling", percent: act.percent, words: act.words }
+    case "starting":
+      return { phase: "starting", seconds: act.seconds }
+    case "refused": {
+      const window = act.refusal.nextWindow ?? act.window
+      const usable: float = facts.machine.usableBytes
+      return { phase: "refused", line: act.refusal.line, window, asked: window != act.window ? act.window : null, strip: refusedStripWords(act.refusal, row, window, usable / 1073741824.0) }
+    }
+    case "tight":
+      return { phase: "refused", line: tightWords(act.needBytes, act.freeBytes, act.offers, act.holds ?? null, facts.platform), window: act.holds ?? act.window, asked: act.holds != null ? act.window : null }
+    case "installing":
+      return null
+  }
+}
+
+function enginePickerFactsOf(facts: EngineFacts): engineRows.EnginePickerFacts {
+  let acts: Map<string, engineRows.EngineRowAct> = new Map()
+  for (const row of facts.rows) {
+    const landed = facts.acts.get(row.repo)
+    const quiet = row.outside == true && landed != null && (landed.kind == "tight" || landed.kind == "refused")
+    const act = rowActOf(quiet ? null : landed, row, facts)
+    if (act == null) {
+      continue
+    }
+    acts.set(row.repo, act)
+  }
+  const installing = facts.acts.get("install")
+  const plan = facts.install
+  let install: engineRows.EngineInstallFacts | null = null
+  if (plan != null) {
+    if (plan.kind == "fetch") {
+      install = { commands: plan.commands, replaces: plan.replaces }
+      if (installing != null && installing.kind == "installing") {
+        install.state = "installing"
+        install.progress = installing.line
+      }
+    } else {
+      install = { state: "unavailable", commands: [], needs: plan.needs }
+    }
+  }
+  const best = engineInventory.bestEngineFit(facts.rows)
+  let picker: engineRows.EnginePickerFacts = {
+    rows: facts.rows.map(row => {
+      const act = facts.acts.get(row.repo)
+      let shown = { ...row, port: row.port ?? facts.port.next }
+      if (act != null && act.kind == "starting") {
+        shown.state = "loading"
+      }
+      return shown
+    }),
+    served: facts.served,
+    acts,
+    engineWords: facts.engine.words
+  }
+  if (best != null) {
+    picker.best = best.repo
+  }
+  if (install != null) {
+    picker.install = install
+  }
+  const busy = facts.port.busy
+  if (busy != null) {
+    picker.port = { port: facts.port.next, taken: busy.port, by: busy.answersAs }
+  }
+  const disk = facts.disk
+  if (disk != null) {
+    picker.disk = { into: disk.cacheWords, freeBytes: disk.freeBytes }
+  }
+  const freeBytes = facts.machine.freeBytes
+  if (freeBytes != null) {
+    picker.free = { bytes: freeBytes, on: machineWords(facts.platform) }
+  }
+  return picker
+}
+
+function feedServes(name: string, window: int, port: int, switched: bool): string {
+  return `${localEngineIdentity.ENGINE_WORDS} serves ${name}${itemGap.GAP}${localServerMemory.tokensWords(window)} on ${servedAddress(port)}${itemGap.GAP}${switched ? "this session's model" : "your default model"}`
+}
+
+function feedServesElsewhere(name: string, port: int, busy: int, window: int, switched: bool): string {
+  return `${localEngineIdentity.ENGINE_WORDS} serves ${name} on ${servedAddress(port)}${itemGap.GAP}${busy} was in use${itemGap.GAP}${localServerMemory.tokensWords(window)}${switched ? "" : `${itemGap.GAP}your default model`}`
+}
+
+function feedPulled(label: string, bytes: int): string {
+  return `${localEngineIdentity.ENGINE_WORDS} pulled ${label}${itemGap.GAP}${hostBank.bytesWords(bytes)}${itemGap.GAP}sha256 verified${itemGap.GAP}starting it`
+}
+
+function feedStopped(name: string): string {
+  return `\u{2810} ${localEngineIdentity.ENGINE_WORDS} stopped ${name}${itemGap.GAP}/model serves it again`
+}
+
+function feedRefused(name: string, window: int, refusal: localEngineRefusal.EngineRefusal): string {
+  const need = refusal.needGib
+  const left = refusal.leftGib
+  const numbers = need != null && left != null ? ` (needs ${need.toFixed(1)} GiB, ${left.toFixed(1)} GiB left)` : ""
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} refused ${name} at ${localServerMemory.tokensWords(window)}${numbers}${itemGap.GAP}/model`
+}
+
+function feedPortBusy(port: int): string {
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} could not listen on ${servedAddress(port)}${itemGap.GAP}/model takes the next free port`
+}
+
+function feedExited(name: string, port: int): string {
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} exited${itemGap.GAP}${name} on ${servedAddress(port)}${itemGap.GAP}/model starts it again`
+}
+
+function feedPullFailed(label: string, line: string): string {
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} could not pull ${label}${itemGap.GAP}${line}${itemGap.GAP}/model tries again`
+}
+
+function feedTight(need: int, free: int, offers: string[], holds: int | null): string {
+  return [`\u{25b2} ${localEngineIdentity.ENGINE_WORDS} needs ${localServerMemory.gibWords(need)}${itemGap.GAP}${localServerMemory.gibWords(free)} free`, ...holdsWords(holds), ...offers].join(itemGap.GAP)
+}

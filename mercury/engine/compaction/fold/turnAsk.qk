@@ -1,0 +1,19 @@
+function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | null {
+  if (openerAt < 0 || openerAt >= history.length) {
+    return null
+  }
+  const opener = history[openerAt]
+  if (openerAt == 0 && opener.parts.length > 1 && opener.parts[0].kind == "text" && dialog.textOf(opener.parts[0]).startsWith(prompts.TURNOVER_INTRO)) {
+    return { at: 0, parts: opener.parts.slice(1) }
+  }
+  const words = operatorTurns.words(opener)
+  if (words.length == 0) {
+    return null
+  }
+  const note = prompts.turnAskNote(operatorTurns.senderOf(opener) == "lead" ? "lead" : "operator")
+  return { at: openerAt, parts: [{ kind: "text", id: "", text: prompts.systemReminder(note), row: dialog.rowOf(words[0]) }, ...words] }
+}
+
+function turnAskRows(ask: verbatimTail.Ask | null, from: int): dialog.Part[] {
+  return ask == null || ask.at >= from ? [] : ask.parts
+}

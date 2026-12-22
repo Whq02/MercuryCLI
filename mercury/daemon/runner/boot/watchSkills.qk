@@ -1,0 +1,17 @@
+function watch(cwd: string): int uses files, shell, clock, random {
+  let detector = skillChangeDetector.open(cwd)
+  while (!runnerPorts.state().inputClosed) {
+    const ticket = skillChangeDetector.listen(detector)
+    if (ticket != 0) clock.wait(ticket, skillChangeDetector.waitFor(detector))
+    if (skillChangeDetector.changed(detector)) {
+      const commands = loadSkillsDir.skillCommands(cwd)
+      sessionHooks.pruneSkillSessionHooks(processState.getSessionId(), commands.map(skill => skill.skillRoot))
+    }
+  }
+  skillChangeDetector.close(detector)
+  return 0
+}
+
+door function start(cwd: string): int uses files, shell, clock, random {
+  return jobs.kept(spawn watch(cwd))
+}

@@ -1,0 +1,38 @@
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  let rawName = args.trim()
+  if (rawName == "") {
+    if (utilityModel.agyOwnsTranscript(utilityModel.focusedTranscriptModel(chatting.selector))) {
+      return processSlashCommand.closed("rename", args, utilityModel.AGY_NAME_WORDS, "system", false, chatting)
+    }
+    const history = focusedConnector.hasFocusedSession() ? daemonConnector.sessionRows(focusedConnector.focusedSessionId()) : transcriptReader.history(chatting.kept.record)
+    const generated = generateSessionName.generateSessionName(history, chatting) catch (e: generateSessionName.Failed) {
+      return processSlashCommand.closed("rename", args, `Could not generate a session name (${e.reason}). Use /rename <name> to name the session directly.`, "system", false, chatting)
+    }
+    if (generated == null || generated.trim() == "") {
+      return processSlashCommand.closed("rename", args, "No conversation context to generate a name from yet. Use /rename <name> to name the session directly.", "system", false, chatting)
+    }
+    rawName = generated
+  }
+  const sanitized = unicodeSanitization.partiallySanitizeUnicode(rawName) catch {
+    return processSlashCommand.closed("rename", args, "A session name needs visible text.", "system", false, chatting)
+  }
+  const name = sanitized.trim()
+  if (name == "") {
+    return processSlashCommand.closed("rename", args, "A session name needs visible text.", "system", false, chatting)
+  }
+  if (focusedConnector.hasFocusedSession()) {
+    const refused = titleCommand.refusedByDaemon(name)
+    if (refused != "") {
+      return processSlashCommand.closed("rename", args, `The session was not renamed \u{2014} ${refused}`, "system", false, chatting)
+    }
+    chat.entitled(name)
+    return processSlashCommand.closed("rename", args, `Renamed this session to ${name}`, "system", false, chatting)
+  }
+  const now = clock.now()
+  if (!transcriptsWriter.titled(chatting.kept, now, name) || !transcriptsWriter.named(chatting.kept, now, name)) {
+    chatting.status = 1
+    return "done"
+  }
+  chat.entitled(name)
+  return processSlashCommand.closed("rename", args, `Renamed this session to ${name}`, "system", false, chatting)
+}

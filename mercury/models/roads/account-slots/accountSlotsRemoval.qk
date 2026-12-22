@@ -1,0 +1,188 @@
+type RemovalOutcome = { note: string, mutated: bool, refused?: bool }
+
+type AnthropicSignOut = { loginLeft: bool, refused: string | null }
+
+const STORED_NOTES: Map<string, string> = {
+  "openai-stored-key": "stored OpenAI API key cleared from the auth-scoped store",
+  "zai-stored-key": "stored Z.AI API key cleared from the auth-scoped store",
+  "openrouter-stored-key": "stored OpenRouter API key cleared from the auth-scoped store",
+  "gemini-stored-key": "stored Gemini API key cleared from the auth-scoped store",
+  "moonshot-stored-key": "stored Moonshot API key cleared from the auth-scoped store",
+  "meta-stored-key": "stored Meta API key cleared from the auth-scoped store",
+  "zen-stored-key": "stored OpenCode Zen API key cleared from the auth-scoped store",
+  "minimax-stored-key": "stored MiniMax API key cleared from the auth-scoped store",
+  "together-stored-key": "stored Together AI API key cleared from the auth-scoped store",
+  "cohere-stored-key": "stored Cohere API key cleared from the auth-scoped store",
+  "groq-stored-key": "stored Groq API key cleared from the auth-scoped store",
+  "melious-stored-key": "stored Melious AI API key cleared from the auth-scoped store",
+  "orcarouter-stored-key": "OrcaRouter API key removed",
+  "cerebras-stored-key": "stored Cerebras API key cleared from the auth-scoped store",
+  "devin-stored-key": "stored Devin API key cleared from the auth-scoped store",
+  "bedrock-stored-key": "stored Amazon Bedrock API key cleared from the auth-scoped store",
+  "fireworks-stored-key": "stored Fireworks API key cleared from the auth-scoped store",
+  "qwen-stored-key": "stored QwenCloud or Model Studio API key and its endpoint cleared from the auth-scoped store",
+  "deepseek-stored-key": "stored DeepSeek API key cleared from the auth-scoped store",
+  "xai-stored-key": "stored xAI API key cleared from the auth-scoped store",
+  "xai-management-key": "stored xAI management key cleared; the inference key stays",
+  "nous-stored-key": "stored Nous Portal API key cleared from the auth-scoped store",
+  "huggingface-stored-key": "stored Hugging Face token cleared from the auth-scoped store",
+  "local-stored-key": "stored local-server key cleared from the auth-scoped store",
+  "mistral-stored-key": "stored Mistral API key cleared from the auth-scoped store",
+  "mistral-admin-key": "stored Mistral Admin API key cleared; the inference key stays"
+}
+
+door function storedRefreshToken(): string | null uses secrets, files, shell {
+  try {
+    const stored = secureStorage.get(oauthLifecycle.REFRESH)
+    return stored == null || stored == "" ? null : stored
+  } catch {
+    return null
+  }
+}
+
+door function heldLogin(): bool uses secrets, files, shell {
+  try {
+    return secureStorage.get(oauthLifecycle.ACCESS) != null
+  } catch {
+    return false
+  }
+}
+
+door function forgetClaudeLogin(): string | null uses files, shell, clock, secrets {
+  try {
+    oauthLifecycle.forget()
+    return null
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+}
+
+door function openaiKeySource(): string | null uses secrets, files, shell {
+  try {
+    if ((secrets.env("OPENAI_API_KEY") ?? "").trim() != "") {
+      return "env"
+    }
+    return secureStorage.get("openai") != null ? "stored" : null
+  } catch {
+    return null
+  }
+}
+
+function signOutAnthropicSlot(dir: string): AnthropicSignOut uses files, shell, network, clock, random, screen, secrets {
+  const refreshToken = storedRefreshToken()
+  const loginLeft = heldLogin()
+  const refused = forgetClaudeLogin()
+  if (refused != null) {
+    return { loginLeft: false, refused }
+  }
+  globalConfig.saveGlobalConfig("oauthAccount", null)
+  accountIdentity.clearScopeIdentitySnapshot(dir)
+  accountIdentity.forgetScopeIdentity(dir)
+  signInLedger.noteCredentialChange()
+  anthropicLimits.resetLimitsForCredentialSwitch()
+  if (refreshToken != null) {
+    oauthClient.revokeInBackground(refreshToken)
+  }
+  return { loginLeft, refused: null }
+}
+
+function signOutNameOf(slot: accountSlots.AccountSlot): string {
+  return slot.family == "openai-compat" ? credentialEnvSpellings.endpointSignOutName(slot.name) : slot.family
+}
+
+function executeSlotRemoval(slot: accountSlots.AccountSlot): RemovalOutcome uses files, shell, network, clock, random, screen, secrets {
+  const outcome = routeSlotRemoval(slot)
+  if (outcome.mutated) {
+    afterCredentialLeft(slot)
+  }
+  return outcome
+}
+
+function afterCredentialLeft(slot: accountSlots.AccountSlot) uses files, shell, clock, random, screen {
+  signInLedger.recordSignOut([signOutNameOf(slot)])
+  if (slot.family == "openai" && slot.kind != "api-key") {
+    openaiLimitState.forgetOpenaiSubscription()
+  } else if (slot.family == "openrouter") {
+    openrouterUsageState.clearOpenrouterUsageLimit()
+  } else if (slot.family == "gemini") {
+    geminiUsageState.clearGeminiUsageLimit()
+  }
+}
+
+function forgot(outcome: signin.Outcome, note: string): RemovalOutcome {
+  return outcome.mutated ? { note, mutated: true } : { note: outcome.note, mutated: false, refused: true }
+}
+
+function routeSlotRemoval(slot: accountSlots.AccountSlot): RemovalOutcome uses files, shell, network, clock, random, screen, secrets {
+  const removal = slot.removal
+  switch (removal.kind) {
+    case "noted":
+      return { note: removal.note, mutated: false }
+    case "env":
+      signInLedger.recordSignOutAndAnnounce(signOutNameOf(slot))
+      return { note: `${removal.envVar} is set in your shell \u{2014} unset it in your shell to remove; Mercury never edits your environment`, mutated: false }
+    case "anthropic-oauth":
+      const scope = slot.scope
+      const snapshot = scope != null && (scope.uuid != null || scope.email != null)
+      if (!slot.signedIn && slot.expired != true && !snapshot) {
+        accountIdentity.forgetScopeIdentity(removal.dir)
+        return { note: "not signed in \u{2014} nothing to sign out (\u{21b5} signs in)", mutated: false }
+      }
+      const out = signOutAnthropicSlot(removal.dir)
+      const refused = out.refused
+      if (refused != null) {
+        return { note: `Could not sign out: ${refused}`, mutated: false, refused: true }
+      }
+      return out.loginLeft ? { note: `signing out this Claude login \u{2014} tokens ${slot.signedIn ? "revoked and dropped" : "dropped"}; the home, transcripts, and config stay (/logout stays the global verb)`, mutated: true } : { note: "no Claude login was stored here \u{2014} the stale identity snapshot cleared; the home, transcripts, and config stay (\u{21b5} signs in)", mutated: true }
+    case "stored":
+      return forgot(signin.forgot(removal.store, "api-key"), STORED_NOTES.get(removal.route) ?? "")
+    case "compat-stored-key":
+      return forgot(signin.forgot(removal.store, "api-key"), "stored endpoint API key cleared from the auth-scoped store")
+    case "sign-in":
+      try {
+        slotStore.forgetSignIn(removal.id)
+      } catch (e: slotSignIn.Failed) {
+        return { note: `Could not sign out: ${e.message}`, mutated: false, refused: true }
+      }
+      return { note: `${signInList.signInOf(removal.id)?.label ?? removal.id} sign-in forgotten locally; its provider's account page ends it there`, mutated: true }
+    case "signed":
+      return signedRemoval(removal.route)
+  }
+}
+
+function signedRemoval(route: accountSlotsShapes.SignInRoute): RemovalOutcome uses files, shell, network, clock, random, screen, secrets {
+  switch (route) {
+    case "anthropic-managed-key":
+      return forgot(signin.forgot("anthropic", "api-key"), "clearing the /logins managed key (config + keychain)")
+    case "openai-subscription":
+      const left = signin.forgot("openai", "subscription")
+      const source = openaiKeySource()
+      return forgot(left, `ChatGPT subscription disconnected \u{2014} tokens dropped.${source != null ? ` The OpenAI API key (${source}) still resolves as the api-key source.` : ""}`)
+    case "openrouter-oauth-key":
+      return forgot(signin.forgot("openrouter", "oauth"), "OAuth-minted OpenRouter key dropped locally \u{2014} revoke it at openrouter.ai \u{2192} Settings \u{2192} Keys to kill it server-side")
+    case "gemini-oauth":
+      geminiAccounts.disconnectGeminiOauth()
+      return { note: "Google OAuth tokens dropped \u{2014} full revocation lives at myaccount.google.com \u{2192} Security \u{2192} Third-party access", mutated: true }
+    case "gemini-plan":
+      geminiAccounts.disconnectGeminiPlan()
+      return { note: "Google sign-in dropped \u{2014} full revocation lives at myaccount.google.com \u{2192} Security \u{2192} Third-party access", mutated: true }
+    case "gemini-ai-plan":
+      geminiAccounts.disconnectGeminiAiPlan()
+      return { note: `${geminiAiPlan.GEMINI_AI_PLAN_LABEL} dropped \u{2014} full revocation lives at ${geminiAiPlan.GEMINI_AI_PLAN_CONNECTIONS_PAGE}`, mutated: true }
+    case "moonshot-oauth":
+      return forgot(signin.forgot("moonshot", "subscription"), "Kimi sign-in disconnected \u{2014} tokens dropped (the region choice stays remembered for the next /logins moonshot).")
+    case "xai-oauth":
+      return forgot(signin.forgot("xai", "subscription"), "Grok sign-in forgotten locally; revoke the shared grant in your xAI account to end it server-side")
+    case "meta-muse-code":
+      return forgot(signin.forgot("meta", "subscription"), "Muse Code sign-in dropped \u{2014} the minted key and account token are cleared locally")
+    case "devin-signin":
+      devinAccounts.disconnectDevinSignIn()
+      return { note: "Devin sign-in dropped from this profile", mutated: true }
+    case "huggingface-oauth":
+      return forgot(signin.forgot("huggingface", "subscription"), "Hugging Face OAuth tokens dropped \u{2014} revoke the grant at huggingface.co \u{2192} Settings \u{2192} Connected applications to kill it server-side")
+    case "nous-signin":
+      return forgot(signin.forgot("nous", "subscription"), "Nous Portal sign-in forgotten locally; the Portal account page ends it server-side")
+  }
+}

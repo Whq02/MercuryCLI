@@ -1,0 +1,532 @@
+function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: usageLines.Look): string[] {
+  const usage = family.usage
+  const sub = family.subscriptionLabel
+  let rows = [style.paint("OpenAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Subscription", look.tok)]
+  if (sub == null) {
+    for (const row of usageLines.dim(usageLines.absentSlotLine("/logins openai adds a ChatGPT account"), look)) {
+      rows.push(row)
+    }
+  } else {
+    for (const row of usageLines.dim(sub, look)) {
+      rows.push(row)
+    }
+    const windows = providerUsage.openaiWindowViews(openaiLimitState.openaiObservedUsage())
+    for (const w of windows) {
+      for (const row of usageLines.ObservedWindowMeter(w, w.label == "wk" ? "Current week" : `Window (${w.label})`, look)) {
+        rows.push(row)
+      }
+    }
+    const absence = usage.absence
+    if (windows.length == 0) {
+      const unread = usage.shape == "subscription-windows" && absence != null && absence != ""
+        ? absence
+        : "no usage signal observed yet \u{2014} the ChatGPT usage endpoint and GPT replies update the meter."
+      for (const row of usageLines.dim(unread, look)) {
+        rows.push(row)
+      }
+    }
+    const note = openaiUsageState.openaiUsageReaderNote()
+    if (note != null) {
+      for (const row of usageLines.dim(note, look)) {
+        rows.push(row)
+      }
+    }
+    const full = usageLines.fullWindowLine(usage, look)
+    if (full != null) {
+      for (const row of usageLines.dim(full, look)) {
+        rows.push(row)
+      }
+    }
+    for (const row of usageLines.SlotSpend(usage.sourceKind == "subscription-oauth", family.id, usage.spend, false, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, usage.shape == "api-spend" ? usage.absence : null, look)) {
+    rows.push(row)
+  }
+  const seat = openaiCatalogue.getGptSeatAvailability()
+  const models = seat.state == "ready" ? `Models: ${seat.ids.length} qualified via the live catalogue.` : `Models: ${seat.reason}.`
+  put(rows, usageLines.dim(models, look))
+  return rows
+}
+
+function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const subscription = usage.sourceKind == "subscription-oauth"
+  let rows = [style.paint("xAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Grok subscription", look.tok)]
+  if (subscription) {
+    for (const row of usageLines.dim(family.subscriptionLabel ?? usage.label, look)) {
+      rows.push(row)
+    }
+    for (const row of usageLines.SlotSpend(true, family.id, usage.spend, false, look)) {
+      rows.push(row)
+    }
+    const absence = usage.absence
+    const note = usage.readerNote
+    if (absence != null) {
+      for (const row of usageLines.dim(absence, look)) {
+        rows.push(row)
+      }
+    } else if (usage.windows.length > 0) {
+      for (const w of usage.windows) {
+        for (const row of usageLines.ObservedWindowMeter(w, w.label == "wk" ? "Current week" : `Window (${w.label})`, look)) {
+          rows.push(row)
+        }
+      }
+      if (note != null) {
+        for (const row of usageLines.dim(note, look)) {
+          rows.push(row)
+        }
+      }
+    } else {
+      for (const row of usageLines.dim(note ?? "Included pool: not yet observed \u{2014} the Grok pool endpoint is asked.", look)) {
+        rows.push(row)
+      }
+    }
+    const full = usageLines.fullWindowLine(usage, look)
+    if (full != null) {
+      for (const row of usageLines.dim(full, look)) {
+        rows.push(row)
+      }
+    }
+  } else {
+    for (const row of usageLines.dim(usageLines.absentSlotLine("/logins xai signs in with a device code"), look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look)) {
+    rows.push(row)
+  }
+  const figures = usageLines.figuresLine(usage, look.now)
+  if (!subscription && figures != null) {
+    for (const row of usageLines.dim(figures, look)) {
+      rows.push(row)
+    }
+  }
+  const keyed = usage.readerNote
+  if (!subscription && keyed != null) {
+    for (const row of usageLines.dim(keyed, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.dim(subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
+    rows.push(row)
+  }
+  return rows
+}
+
+function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const subscription = usage.sourceKind == "subscription-oauth"
+  const plan = family.plan
+  let rows = [style.paint("Meta usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Muse Code subscription", look.tok)]
+  if (plan != null) {
+    const readAt = family.planReadAtMs ?? 0
+    const tier = family.planTier ?? "Muse Code"
+    const parts = [family.planIdentity ?? "", readAt > 0 ? `${tier}, read ${healthCertCore.formatAge(look.now - readAt)}` : tier].filter(part => part != "")
+    for (const row of usageLines.dim(parts.join(itemGap.GAP), look)) {
+      rows.push(row)
+    }
+    if (!subscription) {
+      for (const row of usageLines.dim("not active \u{2014} \u{21b5} on its /logins row makes it active", look)) {
+        rows.push(row)
+      }
+    }
+    for (const row of usageLines.SlotSpend(subscription, family.id, usage.spend, false, look)) {
+      rows.push(row)
+    }
+    const note = plan.readerNote
+    if (plan.windows.length > 0) {
+      for (const w of plan.windows) {
+        for (const row of usageLines.ObservedWindowMeter(w, w.label == "wk" ? "Current week" : `Window (${w.label})`, look)) {
+          rows.push(row)
+        }
+      }
+      if (note != null) {
+        for (const row of usageLines.dim(note, look)) {
+          rows.push(row)
+        }
+      }
+    } else {
+      const unread = note ?? (subscription ? "Plan windows: not yet observed \u{2014} the key endpoint is asked." : plan.absence)
+      if (unread != null) {
+        for (const row of usageLines.dim(unread, look)) {
+          rows.push(row)
+        }
+      }
+    }
+    const full = usageLines.fullWindowLine(plan, look)
+    if (full != null) {
+      for (const row of usageLines.dim(full, look)) {
+        rows.push(row)
+      }
+    }
+  } else {
+    for (const row of usageLines.dim(usageLines.absentSlotLine("/logins meta signs in with a device code"), look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look)) {
+    rows.push(row)
+  }
+  const stored = family.storedNote
+  if (stored != null) {
+    for (const row of usageLines.dim(stored, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.dim(subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
+    rows.push(row)
+  }
+  return rows
+}
+
+function put(mut rows: string[], lines: string[]) {
+  for (const line of lines) {
+    rows.push(line)
+  }
+}
+
+function windowTitle(w: providerUsage.UsageWindowView, week: bool): string {
+  return week && w.label == "7d" ? "Current week (7d)" : w.label == "wk" ? "Current week" : `Window (${w.label})`
+}
+
+function planWindows(mut rows: string[], windows: providerUsage.UsageWindowView[], week: bool, stated: bool, look: usageLines.Look) {
+  for (const w of windows) {
+    if (w.usedPct != null) {
+      put(rows, usageLines.ObservedWindowMeter(w, windowTitle(w, week), look))
+    } else if (stated) {
+      put(rows, usageLines.dim(`${w.label}: no limit stated`, look))
+    }
+  }
+}
+
+function heading(title: string, usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null, slot: string, look: usageLines.Look): string[] {
+  return [style.paint(title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, line, look), "", usageLines.SlotHeading(slot, look.tok)]
+}
+
+function closing(section: usagePlan.UsageSection, words: string, look: usageLines.Look): string[] {
+  return usageLines.dim(usagePlan.credentialed(section) ? words : `Not connected \u{2014} ${section.connect}.`, look)
+}
+
+function MoonshotUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const kimi = usage.sourceKind == "oauth"
+  let rows = heading("Moonshot usage", usage, family.identityLine, "Kimi sign-in", look)
+  if (kimi) {
+    put(rows, usageLines.dim(family.subscriptionLabel ?? usage.label, look))
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
+    if (usage.windows.length > 0) {
+      planWindows(rows, usage.windows, true, true, look)
+    } else {
+      put(rows, usageLines.dim(usage.absence ?? "Plan windows: not yet observed \u{2014} the usage endpoint is asked.", look))
+    }
+    const full = usageLines.fullWindowLine(usage, look)
+    if (full != null) {
+      put(rows, usageLines.dim(full, look))
+    }
+  } else {
+    put(rows, usageLines.dim(`none \u{2014} /logins moonshot signs in with a device code${itemGap.GAP}n/a`, look))
+  }
+  put(rows, usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look))
+  put(rows, closing(section, section.limitsNote, look))
+  return rows
+}
+
+function PlanKeyUsageSection(section: usagePlan.UsageSection, title: string, slot: string, unread: string, absent: string, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const credentialed = usagePlan.credentialed(section)
+  let rows = heading(title, usage, family.identityLine, slot, look)
+  if (credentialed && usage.windows.length > 0) {
+    planWindows(rows, usage.windows, false, true, look)
+  } else {
+    put(rows, usageLines.dim(credentialed ? usage.readerNote ?? unread : usageLines.absentSlotLine(absent), look))
+  }
+  put(rows, usageLines.ApiKeySlot(family.keyLabel, credentialed, family.id, usage.spend, null, look))
+  put(rows, closing(section, usage.absence ?? section.limitsNote, look))
+  return rows
+}
+
+function ZaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const credentialed = usagePlan.credentialed(section)
+  const coding = credentialed && (family.codingPlan ?? false)
+  let rows = heading("Z.AI usage", usage, family.identityLine, "GLM Coding Plan", look)
+  if (coding) {
+    const tier = usage.tier
+    put(rows, usageLines.dim([family.keyLabel ?? "GLM Coding Plan key", tier ?? ""].filter(part => part != "").join(itemGap.GAP), look))
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
+    const absence = usage.absence
+    const note = usage.readerNote
+    if (absence != null) {
+      put(rows, usageLines.dim(absence, look))
+    } else if (usage.windows.length > 0) {
+      planWindows(rows, usage.windows, true, false, look)
+    } else {
+      put(rows, usageLines.dim(note ?? "Plan windows: not yet observed \u{2014} the quota endpoint is asked.", look))
+    }
+    if (usage.windows.length > 0 && note != null) {
+      put(rows, usageLines.dim(note, look))
+    }
+    const full = usageLines.fullWindowLine(usage, look)
+    if (full != null) {
+      put(rows, usageLines.dim(full, look))
+    }
+    const figures = usageLines.figuresLine(usage, look.now)
+    if (figures != null) {
+      put(rows, usageLines.dim(figures, look))
+    }
+  } else {
+    put(rows, usageLines.dim(usageLines.absentSlotLine("/logins zai adds a GLM Coding Plan key"), look))
+  }
+  put(rows, usageLines.ApiKeySlot(!coding && credentialed ? family.keyLabel ?? "Z.AI API key" : null, !coding && credentialed, family.id, usage.spend, null, look))
+  put(rows, closing(section, coding ? section.limitsNote : usage.absence ?? section.limitsNote, look))
+  return rows
+}
+
+function OpenrouterUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const slots = family.slots ?? []
+  const oauth = slots.find(slot => slot.kindLabel == "OAuth-minted key")
+  const keys = slots.filter(slot => slot.kind == "api-key")
+  const creditLine = usageLines.figuresLine(usage, look.now) ?? usage.readerNote ?? (usage.sourceKind == "none" ? "no credential \u{2014} nothing to poll" : "fetching live credit truth from the key endpoint\u{2026}")
+  let rows = heading("OpenRouter usage", usage, family.identityLine, "OAuth-minted key", look)
+  if (oauth == null) {
+    put(rows, usageLines.dim(usageLines.absentSlotLine("/logins openrouter mints a scoped key through the OpenRouter OAuth flow"), look))
+  } else {
+    put(rows, usageLines.dim(oauth.words, look))
+    const note = oauth.stateNote
+    if (note != null) {
+      put(rows, usageLines.dim(note, look))
+    }
+    put(rows, usageLines.SlotSpend(oauth.active, family.id, usage.spend, true, look))
+  }
+  if (keys.length == 0) {
+    put(rows, usageLines.ApiKeySlot(null, false, family.id, usage.spend, null, look))
+  }
+  for (const key of keys) {
+    rows.push("")
+    rows.push(usageLines.SlotHeading(`${key.kindLabel}${key.active ? `${itemGap.GAP}active` : ""}`, look.tok))
+    put(rows, usageLines.dim(key.words, look))
+    const note = key.stateNote
+    if (note != null) {
+      put(rows, usageLines.dim(note, look))
+    }
+    put(rows, usageLines.SlotSpend(key.active, family.id, usage.spend, true, look))
+  }
+  for (const w of usage.windows) {
+    put(rows, usageLines.ObservedWindowMeter(w, "Key credit cap", look))
+  }
+  put(rows, usageLines.dim(creditLine, look))
+  const note = usage.readerNote
+  if (note != null && note != creditLine) {
+    put(rows, usageLines.dim(note, look))
+  }
+  put(rows, usageLines.dim("One credential serves the whole OpenRouter multi-model catalogue.", look))
+  return rows
+}
+
+function HuggingfaceUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const signedIn = usage.sourceKind == "oauth"
+  let rows = heading("Hugging Face usage", usage, family.identityLine, "Sign-in", look)
+  if (signedIn) {
+    put(rows, usageLines.dim(family.accountWords ?? usage.identity, look))
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
+  } else {
+    put(rows, usageLines.dim(usageLines.absentSlotLine("/logins huggingface signs in with the Hub's device-code flow"), look))
+  }
+  put(rows, usageLines.ApiKeySlot(signedIn ? null : family.accountWords, !signedIn, family.id, usage.spend, null, look))
+  const figures = usage.figures ?? []
+  const plan = figures.find(figure => figure.key == "plan")
+  const rate = figures.find(figure => figure.key == "rate-remaining")
+  let planParts: string[] = []
+  if (plan != null) {
+    planParts.push(`${plan.value} ${plan.label}`)
+    const ends = plan.resetsAtMs
+    if (ends != null) {
+      planParts.push(`period ends ${usageLines.dayWords(ends, look.zone)}`)
+    }
+    const stamp = usageFreshness.usageSourceWords({ source: plan.source, observedAtMs: plan.observedAtMs, freshForMs: plan.freshForMs }, look.now)
+    if (stamp != null) {
+      planParts.push(stamp)
+    }
+  }
+  const planRow = [planParts.join(itemGap.GAP), usage.readerNote ?? ""].filter(part => part != "").join(itemGap.GAP)
+  if (planRow != "") {
+    put(rows, usageLines.dim(planRow, look))
+  }
+  const rateLine = rate == null ? null : usageLines.figuresLine({ ...usage, figures: [rate] }, look.now)
+  const limited = usage.limited
+  if (rateLine != null || limited != null) {
+    const resets = rate?.resetsAtMs
+    const rateWords = rateLine == null ? "" : `${rateLine}${resets != null ? `${itemGap.GAP}resets ${usageLines.localeTime(resets, look.zone)}` : ""}`
+    put(rows, usageLines.dim(`${rateWords}${limited != null ? ` A limit is reached \u{2014} resets ${usageLines.localeTime(limited.resetsAtMs, look.zone)}${usageLines.carryTail(usage, look.now)}.` : ""}`, look))
+  }
+  put(rows, usageLines.dim(`Billing: ${usage.absence ?? section.limitsNote}.`, look))
+  put(rows, usageLines.dim(family.modelsLine ?? "", look))
+  return rows
+}
+
+function geminiQuotaRow(figure: providerUsage.UsageFigureView, tail: string | null, look: usageLines.Look): string[] {
+  const meter = geminiPlanQuota.geminiPlanQuotaMeter(figure)
+  if (meter != null) {
+    const stamp = usageFreshness.usageSourceWords(providerUsage.windowFacts(meter.window), look.now)
+    const suffix = [stamp ?? "", tail ?? ""].filter(text => text != "").join(itemGap.GAP)
+    return usageLines.Meter(meter.title, meter.window.usedPct ?? 0.0, meter.window.resetsAtMs, suffix == "" ? null : suffix, look)
+  }
+  const reset = usageLines.resetLineOf(figure.resetsAtMs, look.zone)
+  return usageLines.dim([figure.label + ": " + figure.value, reset ?? "", tail ?? ""].filter(text => text != "").join(itemGap.GAP), look)
+}
+
+function GeminiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const slots = family.slots ?? []
+  const plan = slots.find(slot => slot.kind == "subscription")
+  const oauth = slots.find(slot => slot.kind == "oauth")
+  let rows = heading("Gemini usage", usage, family.identityLine, "Google sign-in", look)
+  if (plan == null) {
+    put(rows, usageLines.dim(usageLines.absentSlotLine("/logins gemini \u{2192} Sign in with Google rides your plan's quota"), look))
+  } else {
+    put(rows, usageLines.dim(plan.words, look))
+    if (plan.active) {
+      const figures = usage.figures ?? []
+      const tier = figures.find(figure => figure.key == "plan-tier")
+      if (tier != null) {
+        const stamp = usageFreshness.usageSourceWords({ source: tier.source, observedAtMs: tier.observedAtMs, freshForMs: tier.freshForMs }, look.now)
+        put(rows, usageLines.dim([tier.label + ": " + tier.value, stamp ?? ""].filter(text => text != "").join(itemGap.GAP), look))
+      }
+      const quota = usageLines.planQuota(figures, look)
+      const active = quota.active
+      const row = quota.activeRow
+      if (active != null) {
+        const mapped = row != null && look.model != "" && row != look.model.toLowerCase() ? " (" + look.model + " ▸ " + row + ")" : ""
+        put(rows, geminiQuotaRow(active, usageLines.quotaRole(true) + mapped, look))
+      }
+      for (const used of quota.used) {
+        put(rows, geminiQuotaRow(used, usageLines.quotaRole(false), look))
+      }
+      for (const entry of quota.unreported) {
+        put(rows, usageLines.dim(geminiPlanQuota.geminiPlanQuotaUnreportedWords(entry.model) + itemGap.GAP + usageLines.quotaRole(entry.active), look))
+      }
+      if (quota.others.length > 0) {
+        const expanded = look.quotaExpanded ?? false
+        put(rows, usageLines.dim(geminiPlanQuota.geminiPlanQuotaFoldWords(quota.others.length, expanded), look))
+        if (expanded) {
+          for (const other of quota.others) {
+            put(rows, geminiQuotaRow(other, null, look))
+          }
+        }
+      }
+      const note = usage.readerNote
+      if (note != null) put(rows, usageLines.dim(note, look))
+    }
+    put(rows, usageLines.SlotSpend(plan.active, family.id, usage.spend, false, look))
+  }
+  rows.push("")
+  rows.push(usageLines.SlotHeading("Google account", look.tok))
+  if (oauth == null) {
+    put(rows, usageLines.dim(usageLines.absentSlotLine("/logins gemini connects Google OAuth (needs your own OAuth client)"), look))
+  } else {
+    put(rows, usageLines.dim(oauth.words, look))
+    put(rows, usageLines.SlotSpend(oauth.active, family.id, usage.spend, true, look))
+  }
+  put(rows, usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look))
+  const stored = family.storedNote ?? ""
+  if (stored != "") put(rows, usageLines.dim(stored, look))
+  put(rows, usageLines.dim(usage.absence ?? section.limitsNote, look))
+  return rows
+}
+
+function LocalUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  let rows = [style.paint("Local models usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Servers", look.tok)]
+  const servers = family.servers
+  if (servers != null) {
+    for (const server of servers) {
+      put(rows, usageLines.dim(server, look))
+    }
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
+  } else {
+    put(rows, usageLines.dim(usageLines.absentSlotLine(section.connect), look))
+  }
+  const key = family.localKey
+  const probed = family.probedAtMs
+  put(rows, usageLines.dim(key != null ? `${usage.absence ?? `local${itemGap.GAP}no metering`} \u{2014} ${key}.` : `local${itemGap.GAP}no metering${itemGap.GAP}probes ${probed != null ? `ran ${usageLines.localeTime(probed, look.zone)}` : "pending"}.`, look))
+  return rows
+}
+
+function rentalUsageLines(rental: hostCosts.HostRentalUsage): string[] {
+  return [rental.machine, `$${spendSpelling.fixed(rental.price, 2)}/hr${itemGap.GAP}${textFormat.formatDuration(rental.elapsedMs, false)} elapsed`, `$${spendSpelling.fixed(rental.spendUSD, 2)} so far + storage`]
+}
+
+function RentalUsageSection(rental: hostCosts.HostRentalUsage, section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  let rows = [style.paint("Custom endpoint usage", { ...style.plain(), bold: true })]
+  for (const line of rentalUsageLines(rental)) {
+    put(rows, usageLines.dim(line, look))
+  }
+  rows.push("")
+  put(rows, usageLines.SlotSpend(true, "openai-compat", section.family.usage.spend, false, look))
+  return rows
+}
+
+function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const usage = section.family.usage
+  let rows = [style.paint(section.title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, section.family.identityLine, look)]
+  if (!usagePlan.credentialed(section)) {
+    for (const row of usageLines.dim(`not connected \u{2014} ${section.connect}.`, look)) {
+      rows.push(row)
+    }
+    return rows
+  }
+  switch (section.id) {
+    case "openai": return OpenaiUsageSection(section.family, look)
+    case "openrouter": return OpenrouterUsageSection(section, look)
+    case "gemini": return GeminiUsageSection(section, look)
+    case "huggingface": return HuggingfaceUsageSection(section, look)
+    case "moonshot": return MoonshotUsageSection(section, look)
+    case "zai": return ZaiUsageSection(section, look)
+    case "xai": return XaiUsageSection(section, look)
+    case "meta": return MetaUsageSection(section, look)
+    case "zen": return PlanKeyUsageSection(section, "OpenCode Zen usage", "OpenCode Go plan", "none stated for this key \u{2014} the usage endpoint is asked", "a Go plan meters once its key is stored", look)
+    case "minimax": return PlanKeyUsageSection(section, "MiniMax usage", "M Plan", "none stated for this key \u{2014} the plan endpoint is asked", "an M Plan meters once its key is stored", look)
+    case "local": return LocalUsageSection(section, look)
+  }
+  const rental = section.family.rental
+  if (rental != null) {
+    return RentalUsageSection(rental, section, look)
+  }
+  rows.push("")
+  rows.push(usageLines.SlotHeading("Subscription", look.tok))
+  for (const row of usageLines.dim(usageLines.absentSlotLine("this family connects by API key"), look)) {
+    rows.push(row)
+  }
+  for (const row of usageLines.ApiKeySlot(section.family.keyLabel, true, section.family.id, usage.spend, null, look)) {
+    rows.push(row)
+  }
+  const figures = usageLines.figuresLine(usage, look.now)
+  if (figures != null) {
+    for (const row of usageLines.dim(figures, look)) {
+      rows.push(row)
+    }
+  }
+  const note = usage.readerNote
+  if (note != null) {
+    for (const row of usageLines.dim(note, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.dim(usage.absence ?? section.limitsNote, look)) {
+    rows.push(row)
+  }
+  return rows
+}

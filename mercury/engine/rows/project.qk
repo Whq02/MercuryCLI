@@ -1,0 +1,408 @@
+type RowScope = { session_id: string, turn: int, parent_call_id: string }
+
+type ToolUpdateFacts = { callId: string, tick: int, source: "shell" | "powershell" | "eval" | "hook", hook?: hookWait.HookWait, line: string | null, elapsedS: int | null, lines: int | null, bytes: int | null, budgetMs: int | null }
+
+type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], skills: string[], extensions: json.Value[], toolsWithheld?: json.Value[] }
+
+type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, structured?: json.Value, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[], recoveries?: json.Value[] }
+
+let seq = 0
+
+door function stamp(draft: json.Value, now: int): json.Value {
+  if (draft == null || draft.kind != "map") {
+    return draft
+  }
+  seq += 1
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of draft.map) {
+    out.set(key, value)
+  }
+  out.set("seq", jsonvalue.number(seq))
+  out.set("timestamp", jsonvalue.text(dates.format(now) ?? ""))
+  return { kind: "map", map: out }
+}
+
+door function stamped(): int {
+  return seq
+}
+
+function texts(items: string[]): json.Value {
+  return { kind: "list", list: items.map(item => jsonvalue.text(item)) }
+}
+
+function scoped(scope: RowScope, fields: Map<string, json.Value>): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of fields) {
+    out.set(key, value)
+  }
+  out.set("session_id", jsonvalue.text(scope.session_id))
+  if (scope.turn > 0) {
+    out.set("turn", jsonvalue.number(scope.turn))
+  }
+  if (scope.parent_call_id != "") {
+    out.set("parent_call_id", jsonvalue.text(scope.parent_call_id))
+  }
+  return { kind: "map", map: out }
+}
+
+function sessionRow(scope: RowScope, facts: SessionFacts): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("session"))
+  fields.set("schema", jsonvalue.number(vocabulary.ROWS_SCHEMA))
+  fields.set("version", jsonvalue.text(facts.version))
+  if (facts.build != "") {
+    fields.set("build", jsonvalue.text(facts.build))
+  }
+  if (facts.resumeOf != "") {
+    fields.set("resume_of", jsonvalue.text(facts.resumeOf))
+  }
+  fields.set("cwd", jsonvalue.text(facts.cwd))
+  fields.set("model", jsonvalue.text(facts.model))
+  fields.set("mode", jsonvalue.text(facts.mode))
+  fields.set("tools", texts(facts.tools))
+  const withheld = facts.toolsWithheld
+  if (withheld != null && withheld.length > 0) {
+    fields.set("tools_withheld", { kind: "list", list: withheld })
+  }
+  fields.set("mcp_servers", { kind: "list", list: facts.mcpServers })
+  fields.set("commands", texts(facts.commands))
+  fields.set("agents", texts([crewmate.MERCURY_CREW_AGENT_TYPE]))
+  fields.set("skills", texts(facts.skills))
+  fields.set("extensions", { kind: "list", list: facts.extensions })
+  return scoped({ session_id: scope.session_id, turn: 0, parent_call_id: "" }, fields)
+}
+
+function turnStartedRow(scope: RowScope, turnId: string, messageIds: string[], model: string): json.Value {
+  return scoped(scope, { type: jsonvalue.text("turn"), state: jsonvalue.text("started"), turn_id: jsonvalue.text(turnId), message_ids: texts(messageIds), model: jsonvalue.text(model) })
+}
+
+function turnWaitingRow(scope: RowScope, turnId: string, agents: int): json.Value {
+  return scoped(scope, { type: jsonvalue.text("turn"), state: jsonvalue.text("waiting"), turn_id: jsonvalue.text(turnId), agents: jsonvalue.number(agents) })
+}
+
+function itemRowsOf(scope: RowScope, messageId: string, parts: dialog.Part[], firstBlock: int): json.Value[] {
+  let rows: json.Value[] = []
+  for (let offset = 0; offset < parts.length; offset += 1) {
+    const part = parts[offset]
+    const index = firstBlock + offset
+    if (part.kind == "text") {
+      if (part.text != "") {
+        rows.push(scoped(scope, { type: jsonvalue.text("text"), message_id: jsonvalue.text(messageId), block: jsonvalue.number(index), text: jsonvalue.text(part.text) }))
+      }
+    } else if (part.kind == "thinking") {
+      const thought = wirethought.read(part)
+      if (thought.kind == "redacted") {
+        rows.push(scoped(scope, { type: jsonvalue.text("reasoning"), message_id: jsonvalue.text(messageId), block: jsonvalue.number(index), text: jsonvalue.text(""), redacted: { kind: "bool", bool: true } }))
+      } else {
+        rows.push(scoped(scope, { type: jsonvalue.text("reasoning"), message_id: jsonvalue.text(messageId), block: jsonvalue.number(index), text: jsonvalue.text(thought.text) }))
+      }
+    } else if (part.kind == "call") {
+      const given = wirecore.parse(part.text)
+      const input: json.Value = given != null && given.kind == "map" ? given : { kind: "map", map: new Map() }
+      rows.push(scoped(scope, { type: jsonvalue.text("tool_call"), message_id: jsonvalue.text(messageId), block: jsonvalue.number(index), call_id: jsonvalue.text(part.id == "" ? `${messageId}.${index}` : part.id), tool: jsonvalue.text(part.name), input }))
+    }
+  }
+  return rows
+}
+
+function toolResultRow(scope: RowScope, callId: string, status: "ok" | "error" | "aborted" | "refused", output: string): json.Value {
+  return scoped(scope, { type: jsonvalue.text("tool_result"), call_id: jsonvalue.text(callId), status: jsonvalue.text(status), output: jsonvalue.text(output) })
+}
+
+function toolStartRow(scope: RowScope, callId: string): json.Value {
+  return scoped(scope, { type: jsonvalue.text("tool_start"), call_id: jsonvalue.text(callId) })
+}
+
+function toolUpdateRow(scope: RowScope, facts: ToolUpdateFacts): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("tool_update"))
+  fields.set("call_id", jsonvalue.text(facts.callId))
+  fields.set("tick", jsonvalue.number(facts.tick))
+  fields.set("source", jsonvalue.text(facts.source))
+  const hook = facts.hook
+  if (hook != null) {
+    fields.set("hook_wait", { kind: "map", map: { event: jsonvalue.text(hook.event), names: texts(hook.names), sinceMs: jsonvalue.number(hook.sinceMs), timeoutS: jsonvalue.number(hook.timeoutS) } })
+  }
+  const line = facts.line
+  if (line != null) {
+    fields.set("line", jsonvalue.text(line))
+  }
+  const elapsed = facts.elapsedS
+  if (elapsed != null) {
+    fields.set("elapsed_s", jsonvalue.number(elapsed))
+  }
+  const lines = facts.lines
+  if (lines != null) {
+    fields.set("lines", jsonvalue.number(lines))
+  }
+  const bytes = facts.bytes
+  if (bytes != null) {
+    fields.set("bytes", jsonvalue.number(bytes))
+  }
+  const budget = facts.budgetMs
+  if (budget != null) {
+    fields.set("budget_ms", jsonvalue.number(budget))
+  }
+  return scoped(scope, fields)
+}
+
+function stepRow(scope: RowScope, messageId: string, model: string, stopReason: string | null, usage: dialog.Usage): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("step"))
+  fields.set("message_id", jsonvalue.text(messageId))
+  fields.set("model", jsonvalue.text(model))
+  const stop = vocabulary.stopWordOf(stopReason)
+  if (stop != null) {
+    fields.set("stop", jsonvalue.text(stop))
+  }
+  fields.set("usage", vocabulary.usageOf(usage))
+  return scoped(scope, fields)
+}
+
+type TurnUsage = { models: json.Value, usage: dialog.Usage, costUsd: float | null }
+
+function modelUsageRows(start: ledgerMark.LedgerMark, reasoning: int): TurnUsage {
+  const current = ledgerMark.ledgerMark()
+  let models: Map<string, json.Value> = new Map()
+  let usage: dialog.Usage = { fresh: 0, output: 0, cached: 0, written: 0, reasoning, total: 0 }
+  let cost = 0.0
+  let priced = false
+  let unknown = false
+  for (const name of current.models.keys()) {
+    const row = ledgerMark.usageSince(current.models[name], start.models.get(name))
+    if (row == null) {
+      continue
+    }
+    const read = row.cacheReadInputTokens
+    const written = row.cacheCreationInputTokens
+    const input = row.inputTokens + read + written
+    usage.fresh += row.inputTokens
+    usage.cached += read
+    usage.written += written
+    usage.output += row.outputTokens
+    usage.total += input + row.outputTokens
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("input_tokens", jsonvalue.number(input))
+    fields.set("cached_input_tokens", jsonvalue.number(read))
+    fields.set("cache_write_input_tokens", jsonvalue.number(written))
+    fields.set("output_tokens", jsonvalue.number(row.outputTokens))
+    const signed = current.signIn.get(name)
+    const subscriber = signed != null && routeLaw.declaredRouteOf(name) == "anthropic" && ledgerMark.usageSince(signed, start.signIn.get(name)) != null
+    if ((current.unpriced.get(name) ?? 0) > (start.unpriced.get(name) ?? 0) || subscriber) {
+      unknown = true
+    } else {
+      priced = true
+      fields.set("cost_usd", sessionCost.amount(row.costUSD))
+    }
+    fields.set("web_searches", jsonvalue.number(row.webSearchRequests))
+    if (!subscriber) cost += row.costUSD
+    models.set(name, { kind: "map", map: fields })
+  }
+  return { models: { kind: "map", map: models }, usage, costUsd: !unknown || priced || cost > 0.0 ? cost : null }
+}
+
+function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("outcome"))
+  fields.set("schema", jsonvalue.number(vocabulary.ROWS_SCHEMA))
+  fields.set("turn", jsonvalue.number(scope.turn))
+  fields.set("turn_id", jsonvalue.text(facts.turnId))
+  fields.set("status", jsonvalue.text(facts.status))
+  const stop = vocabulary.stopWordOf(facts.stopReason)
+  if (stop != null) {
+    fields.set("stop", jsonvalue.text(stop))
+  }
+  const answer = facts.answer
+  if ((facts.status == "completed" || facts.status == "blocked" || facts.status == "turn_limit" || facts.status == "failed") && answer != null) {
+    fields.set("answer", jsonvalue.text(answer))
+  }
+  const structured = facts.structured
+  if (structured != null) fields.set("structured", structured)
+  if (facts.error != null) {
+    fields.set("error", facts.error)
+  }
+  fields.set("steps", jsonvalue.number(facts.steps))
+  fields.set("wall_ms", jsonvalue.number(facts.wallMs))
+  if (facts.apiMs >= 0) {
+    fields.set("api_ms", jsonvalue.number(facts.apiMs))
+  }
+  const cost = facts.costUsd
+  if (cost != null) {
+    fields.set("cost_usd", sessionCost.amount(cost))
+  }
+  fields.set("usage", vocabulary.usageOf(facts.usage))
+  fields.set("models", facts.models)
+  fields.set("denials", { kind: "list", list: facts.denials })
+  if (facts.notices.length > 0) {
+    fields.set("notices", { kind: "list", list: facts.notices })
+  }
+  const recoveries = facts.recoveries ?? []
+  if (recoveries.length > 0) {
+    fields.set("recoveries", { kind: "list", list: recoveries })
+  }
+  return scoped(scope, fields)
+}
+
+function contextOverflow(detail: string): json.Value {
+  return outcomeError(overflowRecovery.FAILED_TO_FIT, "context_overflow", [detail])
+}
+
+function outcomeError(message: string, errorClass: vocabulary.ErrorClass, detail: string[] = []): json.Value {
+  let fields: Map<string, json.Value> = { message: jsonvalue.text(message), class: jsonvalue.text(errorClass) }
+  if (detail.length > 0) {
+    fields.set("detail", entryCodec.list(detail.map(line => jsonvalue.text(line))))
+  }
+  return entryCodec.value(fields)
+}
+
+function waitDoneRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: jsonvalue.text("wait"), state: jsonvalue.text("done") })
+}
+
+function waitFirstByteRow(scope: RowScope, cold: bool, promptTokens: int, model: string, budgetMs: int, sinceMs: int, attempt: int): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("wait"))
+  fields.set("state", jsonvalue.text("first_byte"))
+  fields.set("cold", { kind: "bool", bool: cold })
+  fields.set("prompt_tokens_estimate", jsonvalue.number(promptTokens))
+  fields.set("model", jsonvalue.text(model))
+  fields.set("budget_ms", jsonvalue.number(budgetMs))
+  fields.set("since_ms", jsonvalue.number(sinceMs))
+  fields.set("attempt", jsonvalue.number(attempt))
+  return scoped(scope, fields)
+}
+
+function compactionRow(scope: RowScope, fold: foldStatus.FoldStatus): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("compaction"))
+  fields.set("state", jsonvalue.text(fold.exit != null ? "ended" : fold.stage == null ? "started" : "progress"))
+  fields.set("trigger", jsonvalue.text(fold.trigger))
+  fields.set("stages", texts(fold.stages))
+  const stage = fold.stage
+  fields.set("stage", stage == null ? null : jsonvalue.text(stage))
+  const fill = fold.fill
+  fields.set("fill", fill == null ? null : { kind: "decimal", literal: `${fill}` })
+  fields.set("summary_tokens", jsonvalue.number(fold.summaryTokens))
+  fields.set("summary_cap_tokens", jsonvalue.number(fold.summaryCapTokens))
+  fields.set("attempt", jsonvalue.number(fold.attempt))
+  const wait = fold.wait
+  if (wait != null) {
+    fields.set("retrying", jsonvalue.number(wait.attempt))
+    fields.set("of", jsonvalue.number(wait.total))
+  }
+  const exit = fold.exit
+  if (exit != null) {
+    fields.set("exit", jsonvalue.text(exit))
+    if (fold.reason != "") {
+      fields.set("reason", jsonvalue.text(fold.reason))
+    }
+  }
+  return scoped(scope, fields)
+}
+
+function compactionEndedRow(scope: RowScope, trigger: "auto" | "manual" | "overflow", tokensBefore: int | null): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("compaction"))
+  fields.set("state", jsonvalue.text("ended"))
+  fields.set("trigger", jsonvalue.text(trigger))
+  fields.set("exit", jsonvalue.text("landed"))
+  if (tokensBefore != null) {
+    fields.set("tokens_before", jsonvalue.number(tokensBefore))
+  }
+  return scoped(scope, fields)
+}
+
+function compactionClearedRow(scope: RowScope, trigger: foldStatus.FoldTrigger): json.Value {
+  return scoped(scope, { type: jsonvalue.text("compaction"), state: jsonvalue.text("ended"), trigger: jsonvalue.text(trigger) })
+}
+
+function heartbeatRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: jsonvalue.text("heartbeat") })
+}
+
+function rateLimitRow(scope: RowScope, limits: anthropicLimits.AnthropicLimits): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("rate_limit"))
+  fields.set("status", jsonvalue.text(rateStatus(limits.status)))
+  const window = limits.rateLimitType
+  if (window != null) fields.set("window", jsonvalue.text(window))
+  const resets = limits.resetsAt
+  if (resets != null) fields.set("resets_at", jsonvalue.number(resets))
+  const utilization = limits.utilization
+  if (utilization != null) fields.set("utilization", { kind: "decimal", literal: `${utilization}` })
+  const overage = limits.overageStatus
+  if (overage != null) fields.set("overage_status", jsonvalue.text(rateStatus(overage)))
+  const overageResets = limits.overageResetsAt
+  if (overageResets != null) fields.set("overage_resets_at", jsonvalue.number(overageResets))
+  const disabled = limits.overageDisabledReason
+  if (disabled != null) fields.set("overage_disabled_reason", jsonvalue.text(disabled))
+  fields.set("using_overage", { kind: "bool", bool: limits.isUsingOverage })
+  const crossed = limits.surpassedThreshold
+  if (crossed != null) fields.set("threshold_crossed", { kind: "bool", bool: crossed > 0.0 })
+  return scoped(scope, fields)
+}
+
+function rateStatus(status: string): string {
+  return status == "allowed_warning" ? "warning" : status
+}
+
+function modeRow(scope: RowScope, mode: string): json.Value {
+  return scoped(scope, { type: jsonvalue.text("mode"), mode: jsonvalue.text(mode) })
+}
+
+function noticeRow(scope: RowScope, level: "warning" | "error", text: string, code: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("notice"))
+  fields.set("level", jsonvalue.text(level))
+  fields.set("text", jsonvalue.text(text))
+  if (code != "") {
+    fields.set("code", jsonvalue.text(code))
+  }
+  return scoped(scope, fields)
+}
+
+function commandOutputRow(scope: RowScope, text: string, command: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("command_output"))
+  if (command != "") {
+    fields.set("command", jsonvalue.text(command))
+  }
+  fields.set("text", jsonvalue.text(text))
+  return scoped(scope, fields)
+}
+
+function missionUpdatedRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: jsonvalue.text("mission_updated") })
+}
+
+function samplesUpdatedRow(scope: RowScope): json.Value {
+  return scoped(scope, { type: jsonvalue.text("samples_updated") })
+}
+
+function blockStartRow(scope: RowScope, messageId: string, block: int, what: string, callId: string, tool: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("block_start"))
+  fields.set("message_id", jsonvalue.text(messageId))
+  fields.set("block", jsonvalue.number(block))
+  fields.set("of", jsonvalue.text(what))
+  if (callId != "") {
+    fields.set("call_id", jsonvalue.text(callId))
+  }
+  if (tool != "") {
+    fields.set("tool", jsonvalue.text(tool))
+  }
+  return scoped(scope, fields)
+}
+
+function deltaRow(scope: RowScope, kind: "text_delta" | "reasoning_delta" | "tool_input_delta", messageId: string, block: int, text: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text(kind))
+  fields.set("message_id", jsonvalue.text(messageId))
+  fields.set("block", jsonvalue.number(block))
+  fields.set(kind == "tool_input_delta" ? "json" : "text", jsonvalue.text(text))
+  return scoped(scope, fields)
+}
+
+function retractedRow(scope: RowScope, messageId: string): json.Value {
+  return scoped(scope, { type: jsonvalue.text("retracted"), message_id: jsonvalue.text(messageId) })
+}

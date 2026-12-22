@@ -1,0 +1,19 @@
+function running() uses files, shell, network, clock, random, screen, secrets {
+  LlmHostDialog.finished(panelRoad.runCloudPanel(LlmHostDialog.ask, LlmHostDialog.emit))
+  chat.repaint(clock.now())
+}
+
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  LlmHostDialog.begin({ reading: cloudWords.READING, ended: cloudWords.OPENING, searching: cloudWords.SEARCHING, refresh: cloudWords.REFRESH })
+  if (!chat.popup({ ...settingsPopup.request("cloud", cloudWords.OPENING, cloudWords.HINT, 1000, 33), bodyOwnsEscape: true })) {
+    chatting.status = 1
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  started()
+  return "done"
+}
+
+door function started(): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn running())
+}

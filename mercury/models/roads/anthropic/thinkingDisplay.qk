@@ -1,0 +1,90 @@
+type ThinkingDisplay = "summarized" | "updates"
+
+type ThinkingDisplaySetting = { display: ThinkingDisplay | null, explicit: bool }
+
+const THINKING_SUMMARIES_REFUSED_LINE = "Thinking summaries are unavailable on this sign-in; thinking stays hidden."
+
+ring(256) let refusedRoutes: string[] = []
+let noticeOwed = false
+
+function resolveThinkingDisplaySetting(raw: string | null): ThinkingDisplaySetting {
+  if (raw == null || raw.trim() == "") {
+    return { display: "summarized", explicit: false }
+  }
+  const value = raw.trim().toLowerCase()
+  if (value == "summarized") {
+    return { display: "summarized", explicit: true }
+  }
+  if (value == "updates" || value == "1" || value == "true") {
+    return { display: "updates", explicit: true }
+  }
+  if (value == "0" || value == "off" || value == "false" || value == "none" || value == "omitted") {
+    return { display: null, explicit: true }
+  }
+  return { display: "summarized", explicit: false }
+}
+
+function summaryRoute(road: anthropicClient.Road): string uses shell {
+  return `${shell.env("ANTHROPIC_BASE_URL") ?? ""} ${road.kind == "claude" ? "subscription" : "key"}`
+}
+
+door function applyThinkingDisplay(target: route.Target, road: anthropicClient.Road, summaries: bool): ThinkingDisplay | null uses shell, files {
+  const setting = resolveThinkingDisplaySetting(flagRegistry.flagEnv("MERCURY_THINKING_DISPLAY"))
+  if (setting.display == null) {
+    return null
+  }
+  if (setting.display == "updates") {
+    return factsCapabilities.modelNarratesInThinkingBlocks(target.model) ? "updates" : null
+  }
+  if (!summaries || !factsCapabilities.modelThinkingDisplayDefaultsOmitted(target.model)) {
+    return null
+  }
+  if (!setting.explicit && !providers.isFirstPartyAnthropicBaseUrl()) {
+    return null
+  }
+  if (refusedRoutes.includes(summaryRoute(road))) {
+    return null
+  }
+  return "summarized"
+}
+
+function thinkingSummaryRefusedBy(display: ThinkingDisplay | null, fault: dialog.Fault | null): bool {
+  if (display != "summarized" || fault == null) {
+    return false
+  }
+  const status = fault.status
+  return status != null && status == 400 && namesDisplay(fault.message)
+}
+
+function namesDisplay(words: string): bool {
+  const lowered = words.toLowerCase()
+  let at = lowered.indexOf("display")
+  while (at >= 0) {
+    const end = at + 7
+    if ((at == 0 || !wordByte(lowered.charCodeAt(at - 1))) && (end == lowered.length || !wordByte(lowered.charCodeAt(end)))) {
+      return true
+    }
+    at = lowered.indexOf("display", at + 1)
+  }
+  return false
+}
+
+function wordByte(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 95
+}
+
+door function noteThinkingSummariesRefused(road: anthropicClient.Road) uses shell {
+  const key = summaryRoute(road)
+  if (!refusedRoutes.includes(key)) {
+    refusedRoutes.push(key)
+  }
+  noticeOwed = true
+}
+
+door function takeThinkingSummaryNotice(): string | null {
+  if (!noticeOwed) {
+    return null
+  }
+  noticeOwed = false
+  return THINKING_SUMMARIES_REFUSED_LINE
+}

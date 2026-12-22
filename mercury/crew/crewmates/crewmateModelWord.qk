@@ -1,0 +1,23 @@
+error ModelWordRefused { message: string }
+
+function crewmateModelOverride(model: string, parent: string): engineDispatch.Dispatch uses files, shell, network, clock, screen, random, secrets fails ModelWordRefused {
+  if (model.trim() == "") {
+    fail ModelWordRefused { message: "Model is empty. Read mercury://models and name a model id." }
+  }
+  const matched = modelNameRoad.matchReachableModelName(model, "pass")
+  if (matched != null && (matched.kind == "none" || matched.kind == "ambiguous")) {
+    fail ModelWordRefused { message: `${modelNameRoad.modelNameHeadlessRefusal(matched, "model")} ${modelLookup.MODEL_LOOKUP_LADDER}` }
+  }
+  const word = matched != null && (matched.kind == "match" || matched.kind == "exact") ? matched.id : model
+  const family = word.trim().toLowerCase()
+  const resolved = engineDispatch.isEngineDispatchModel(family) && !crewmateModel.wordNamesParentFamily(word, parent) ? family : crewmateModel.getCrewmateModel(null, parent, word, null)
+  const dispatch = engineDispatch.resolveEngineDispatch(resolved)
+  if (dispatch != null) {
+    return dispatch
+  }
+  const refusal = engineDispatch.unrecognisedModelWordRefusal(word)
+  if (refusal != null) {
+    fail ModelWordRefused { message: refusal }
+  }
+  return { model: resolved }
+}

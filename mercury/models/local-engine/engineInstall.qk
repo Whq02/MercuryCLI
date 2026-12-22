@@ -1,0 +1,86 @@
+type LlamaCppInstallPlan = { kind: "fetch", entry: string, archive: string, commands: string[], replaces?: string } | { kind: "needs-llamacpp", needs: string }
+
+type InstallOutcome = { ok: bool, step: string, line: string }
+
+function llamaCppInstallWords(): string {
+  return `llama.cpp release ${localEngineIdentity.LLAMACPP_RELEASE.build}${itemGap.GAP}checksum verified`
+}
+
+function llamaCppInstallPlan(engine: localEngine.LocalEngine): LlamaCppInstallPlan | null uses files, shell {
+  if (engine.llamacpp.found) {
+    return null
+  }
+  const platform = localEngineIdentity.nodePlatform()
+  const asset = localEngineLlama.pickLlamaRelease()
+  if (asset == null) {
+    return { kind: "needs-llamacpp", needs: `a llama-server on PATH, or in ${localEngineLlama.llamaRuntimeBin()}${itemGap.GAP}then /model again` }
+  }
+  const releaseFiles = localEngineIdentity.llamaReleaseFiles(asset)
+  let bytes = 0
+  for (const file of releaseFiles) {
+    bytes += file.bytes
+  }
+  const mb: float = 1000000
+  const megabytes = (bytes / mb).toFixed(0)
+  const runtime = engine.llamacpp.runtime
+  const there = (engine.llamacpp.refusals ?? []).find(row => row.binary.startsWith(runtime))
+  const keep = there == null ? null : localEngineLlama.keptLlamaServer()
+  let plan: LlamaCppInstallPlan = {
+    kind: "fetch",
+    entry: engine.entry,
+    archive: asset.name,
+    commands: [`${localEngine.engineCommandWords()} install`, `fetches ${releaseFiles.map(file => file.name).join(" and ")} (${megabytes} MB) from github.com/ggml-org/llama.cpp${itemGap.GAP}sha256 ${releaseFiles.map(file => `${file.sha256.slice(0, 12)}\u{2026}`).join(" and ")}${itemGap.GAP}into ${hostPaths.localAppDataDisplayPath(localEngineIdentity.LLAMACPP_RUNTIME_BIN, localEngineIdentity.LLAMACPP_RUNTIME_BIN_WIN32, platform)}`]
+  }
+  if (there != null && keep != null) {
+    plan.replaces = `${localEngineLlama.llamaRefusalWords([there])}${itemGap.GAP}\u{21b5} replaces it${itemGap.GAP}its llama-server alone is kept, as ${paths.basename(filesPath.style(), keep.kept)}`
+  }
+  return plan
+}
+
+function installLlamaCpp(plan: LlamaCppInstallPlan, onLine: (line: string) => void uses clock, screen, stopped: (() => bool) | null): InstallOutcome uses files, shell, clock, screen {
+  if (plan.kind != "fetch") {
+    return { ok: false, step: "install", line: plan.needs }
+  }
+  const command = localEngine.engineCommand(plan.entry)
+  let child = -1
+  try {
+    child = shell.start([command.command, ...command.args, "install"], { env: subprocessEnv.subprocessEnv("own", false) })
+  } catch (e: shell.NotStarted) {
+    return { ok: false, step: command.command, line: `${e}` }
+  }
+  let last = ""
+  let carry = ""
+  let code = -1
+  let asked = false
+  while (code < 0) {
+    if (!asked && stopped != null && stopped()) {
+      asked = true
+      shell.signal(shell.pid(child), "TERM")
+    }
+    let said = ""
+    try {
+      const piece = shell.read(child, { timeout: 250 })
+      said = piece.stdout + piece.stderr
+      code = piece.code
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+    carry += said
+    const cut = carry.lastIndexOf("\n")
+    const whole = code >= 0 ? carry : cut >= 0 ? carry.slice(0, cut) : ""
+    carry = code >= 0 ? "" : cut >= 0 ? carry.slice(cut + 1) : carry
+    for (const line of whole.split("\n")) {
+      const trimmed = line.trim()
+      if (trimmed == "") {
+        continue
+      }
+      last = trimmed
+      onLine(trimmed)
+    }
+  }
+  if (code == 0 && shell.signal(child) == null) {
+    return { ok: true, step: "", line: "" }
+  }
+  return { ok: false, step: `${localEngine.engineCommandWords()} install`, line: last == "" ? `exit ${shell.signal(child) == null ? `${code}` : "signal"}` : last }
+}

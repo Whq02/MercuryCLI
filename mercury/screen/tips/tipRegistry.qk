@@ -1,0 +1,227 @@
+type Tip = { id: string, cooldownSessions: int, text?: string }
+
+const GENERAL_TIPS: Tip[] = [
+  { id: "cycle-mode", cooldownSessions: 5 },
+  { id: "help-browse", cooldownSessions: 8 },
+  { id: "critter-on", cooldownSessions: 10 },
+  { id: "sessions-switch", cooldownSessions: 8 },
+  { id: "concourse-board", cooldownSessions: 8 },
+  { id: "goal-end-state", cooldownSessions: 10 },
+  { id: "compact-fold", cooldownSessions: 10 },
+  { id: "effort", cooldownSessions: 10 },
+  { id: "multi-family", cooldownSessions: 8 },
+  { id: "newline-terminal", cooldownSessions: 15 },
+  { id: "rails-tab", cooldownSessions: 12 },
+  { id: "rewind-checkpoint", cooldownSessions: 12 },
+  { id: "diff-review", cooldownSessions: 15 },
+  { id: "pr-review", cooldownSessions: 15 },
+  { id: "swarm-crew-chat", cooldownSessions: 12 },
+  { id: "swarmchat-channel", cooldownSessions: 12 },
+  { id: "team-post", cooldownSessions: 15 },
+  { id: "whisper-post", cooldownSessions: 15 },
+  { id: "general-post", cooldownSessions: 15 },
+  { id: "submodels-seats", cooldownSessions: 20 },
+  { id: "usage-meters", cooldownSessions: 20 },
+  { id: "accounts-board", cooldownSessions: 20 },
+  { id: "caching-truth", cooldownSessions: 20 },
+  { id: "remember-card", cooldownSessions: 15 },
+  { id: "localsetup-sources", cooldownSessions: 12 },
+  { id: "local-discovery-picker", cooldownSessions: 10 },
+  { id: "local-window-fit", cooldownSessions: 12 },
+  { id: "local-prompt-cache", cooldownSessions: 15 },
+  { id: "local-effort-wire", cooldownSessions: 12 },
+  { id: "local-health-usage", cooldownSessions: 15 },
+  { id: "llmhost-pod-billing", cooldownSessions: 12 },
+  { id: "llmhost-register-model", cooldownSessions: 15 },
+  { id: "helper-model", cooldownSessions: 15 },
+  { id: "mouse-toggle", cooldownSessions: 30 },
+  { id: "appearance-command", cooldownSessions: 25 },
+  { id: "skills-location", cooldownSessions: 30 },
+  { id: "powershell-tool", cooldownSessions: 20 }
+]
+
+function boundChatChord(action: string): string | null uses files, shell {
+  const affordance = atlas.actionAffordance(action, "Chat", loadUserBindings.loadKeybindingsSync(), shortcutFormat.platformOf(files.system()))
+  return affordance.kind == "bound" ? affordance.chord : null
+}
+
+function isLocalModelActive(): bool uses files, shell, secrets {
+  return localCatalogue.isLocalModelId(engineModel.getEngineModel())
+}
+
+function localServerCount(): int {
+  return localDiscovery.getCachedLocalDiscovery()?.servers.length ?? 0
+}
+
+function isLlmHostActiveOrConfigured(): bool uses files, shell, secrets {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch {
+    return false
+  }
+  if (endpoints.length > 0) {
+    return true
+  }
+  const hosts = hostStore.hostRecords() catch {
+    return false
+  }
+  return hosts.length > 0
+}
+
+function isHelperModelEnabled(): bool uses files, shell {
+  return helperModel.readHelperModelSetting().size != "off"
+}
+
+function isFalse(value: json.Value): bool {
+  return value != null && value.kind == "bool" && !value.bool
+}
+
+function isTrue(value: json.Value): bool {
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function tipContent(tip: Tip): string uses files, shell, screen {
+  if (tip.text != null) {
+    return tip.text
+  }
+  switch (tip.id) {
+    case "cycle-mode":
+      return `Press ${boundChatChord("chat:cycleMode") ?? "shift+tab"} to cycle flow, sovereign, and default in this session.`
+    case "help-browse":
+      return "/help lists the commands, ? the keys."
+    case "critter-on":
+      return "/critter on for a friend to watch over your agents."
+    case "sessions-switch":
+      return "/sessions <id or title> reopens a session in place \u{2014} the one you leave keeps working."
+    case "concourse-board":
+      return "/sessions opens the two-pane board \u{2014} live view left, session list right, n for a new chat."
+    case "goal-end-state":
+      return "/goal <end state> checks each turn's evidence until the goal is met or needs your word."
+    case "compact-fold":
+      return "/compact <instructions> steers the summary while keeping your own messages word for word."
+    case "effort":
+      return "/effort applies to this session now and saves the default effort for new sessions."
+    case "multi-family":
+      return "Sign into more providers with /logins \u{2014} /model then switches the family mid-session."
+    case "newline-terminal":
+      return `Multi-line prompt: ${composerConfig.getNewlineInstructions(composerConfig.supportsShiftEnter(), globalConfig.getGlobalConfig().hasUsedBackslashReturn == true)}.`
+    case "rails-tab":
+      return "With side rails shown, Tab on an empty prompt focuses them \u{2014} \u{2191}\u{2193} moves, \u{21b5} opens, esc returns."
+    case "rewind-checkpoint":
+      return "/rewind winds back code, conversation, or both \u{2014} pick the saved point to return to."
+    case "diff-review":
+      return "/diff reviews uncommitted and per-turn changes by source, file, and hunk."
+    case "pr-review":
+      return "/review has Mercury review a pull request \u{2014} bare, it picks from the open ones."
+    case "swarm-crew-chat":
+      return "/swarm opens Crew chat."
+    case "swarmchat-channel":
+      return "/swarmchat shows board posts in the chat \u{2014} all, one team, or only those that name main."
+    case "team-post":
+      return "/team <name> <text> posts to one team on the board."
+    case "whisper-post":
+      return "/whisper <name> <text> addresses one crewmate on the shared board."
+    case "general-post":
+      return "/general <text> posts to every crewmate on the board."
+    case "submodels-seats":
+      return "/submodels seats the Advisor's model \u{2014} the second model that advises the working one."
+    case "usage-meters":
+      return "/usage shows provider windows, session spend, and honest absence where no meter exists."
+    case "accounts-board":
+      return "/accounts boards every signed-in account by provider, with re-login per slot."
+    case "caching-truth":
+      return "/caching shows every provider family's cache truth \u{2014} and the TTL dial where one exists."
+    case "remember-card":
+      return "Retain saves a fact for future sessions; /memory shows and corrects what Mercury keeps."
+    case "localsetup-sources":
+      return "/localsetup pulls a Hugging Face GGUF into the Bank, or connects Ollama and llama-server."
+    case "local-discovery-picker":
+      return "/model lists discovered Ollama, LM Studio, vLLM, and llama.cpp models as local/<name>."
+    case "local-window-fit":
+      return "Local context windows size to usable memory (64k floor); /config sets Local model window."
+    case "local-prompt-cache":
+      return "Local turns keep a stable tool prefix and llama.cpp slot so the server reuses its KV cache."
+    case "local-effort-wire":
+      return "/effort and opt+t send reasoning_effort to local servers that declare reasoning levels."
+    case "local-health-usage":
+      return "/usage shows local tok/s and cached tokens per turn; /health checks local server reach."
+    case "llmhost-pod-billing":
+      return "In /llmhost, stopping a rented pod ends compute billing, but its disk bills until Terminate."
+    case "llmhost-register-model":
+      return "/llmhost rents a GPU or connects an SSH or running server; /model switches to the new slot."
+    case "helper-model":
+      return "Helper model in /config (off by default) uses a local 2B or 4B for titles and goal checks."
+    case "mouse-toggle":
+      return "/mouse toggles mouse capture \u{2014} off keeps the terminal's native select and copy."
+    case "appearance-command":
+      return "/appearance holds the look \u{2014} theme, accent, and motion in one place."
+    case "skills-location":
+      return "Skills load on their own from .mercury/skills/ or ~/.quicksilver/skills/ \u{2014} drop one in."
+    case "powershell-tool":
+      return "Set MERCURY_USE_POWERSHELL_TOOL=1 to run Windows commands through PowerShell."
+  }
+  return ""
+}
+
+function isRelevant(id: string): bool uses files, shell, secrets {
+  switch (id) {
+    case "cycle-mode":
+      return boundChatChord("chat:cycleMode") != null
+    case "critter-on":
+      return !sessionAccentState.isCritterShown()
+    case "concourse-board":
+      return !surfaceRoute.chatOnlyBoot()
+    case "goal-end-state":
+      return mission.getActiveMission(processState.sessionIdSoFar()) == null
+    case "effort":
+      return wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "engine"), "effort") == null
+    case "rails-tab":
+      return !isTrue(wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "zen"))
+    case "localsetup-sources":
+      return !isLocalModelActive() && localServerCount() == 0
+    case "local-discovery-picker":
+      return localServerCount() > 0 && !isLocalModelActive()
+    case "local-window-fit", "local-health-usage":
+      return isLocalModelActive() || localServerCount() > 0
+    case "local-prompt-cache", "local-effort-wire":
+      return isLocalModelActive()
+    case "llmhost-pod-billing":
+      return isLlmHostActiveOrConfigured()
+    case "llmhost-register-model":
+      return isLlmHostActiveOrConfigured() || isLocalModelActive()
+    case "helper-model":
+      return (isLocalModelActive() || localServerCount() > 0) && !isHelperModelEnabled()
+    case "powershell-tool":
+      return files.system() == "windows" && flagRegistry.flagEnv("MERCURY_USE_POWERSHELL_TOOL") == null
+  }
+  return true
+}
+
+function customTipsFromSettings(): { tips: Tip[], excludeDefault: bool } uses files, shell {
+  const source = projectConsent.pendingProjectChanges(processState.getOriginalCwd()).length > 0 ? settings.getSettingsForSource("userSettings") : settings.getInitialSettings()
+  const words = wirecore.at(wirecore.at(wirecore.at(source, "activity"), "tips"), "words")
+  let tips: Tip[] = []
+  const listed = wirecore.at(words, "tips")
+  if (listed != null && listed.kind == "list") {
+    for (const entry of listed.list) {
+      if (entry == null || entry.kind != "string") {
+        continue
+      }
+      tips.push({ id: `custom-${tips.length}`, cooldownSessions: 0, text: hiddenCodePoints.escapeControlCharacters(entry, false) })
+    }
+  }
+  return { tips, excludeDefault: isTrue(wirecore.at(words, "excludeDefault")) }
+}
+
+function getRelevantTips(): Tip[] uses files, shell, secrets {
+  const custom = customTipsFromSettings()
+  if (custom.excludeDefault && custom.tips.length > 0) {
+    return custom.tips
+  }
+  const relevantDefaults = GENERAL_TIPS.filter(tip => {
+    if (!isRelevant(tip.id)) {
+      return false
+    }
+    const since = tipHistory.getSessionsSinceLastShown(tip.id)
+    return since == null || since >= tip.cooldownSessions
+  })
+  return [...relevantDefaults, ...custom.tips]
+}

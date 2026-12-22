@@ -1,0 +1,14 @@
+const TERMS = [
+  "noun:assignment",
+  "noun:findings",
+  "noun:verification commands",
+  "noun:confirmation",
+  "noun:next step",
+  "noun:caller",
+  "noun:paragraph",
+  "noun:fact",
+  "noun:command",
+  "noun:result",
+  "noun:open item",
+  "noun:field value",
+]

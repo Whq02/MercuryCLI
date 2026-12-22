@@ -1,0 +1,34 @@
+type PlannedRequest = {
+  messagesForAPI: dialog.Turn[],
+  fingerprint: string,
+  prefixKey: string,
+  turnOwning: bool,
+  attributionLine: string,
+  system: dialog.TextBlockParam[]
+}
+
+function wireRequestOf(request: dialog.Request, model: string, road: anthropicClient.Road, rosterOwnerKey: string, offered: dialog.Request, disabled: bool): PlannedRequest uses shell, clock, files {
+  const print = fingerprint.computeFingerprintFromMessages(request.history)
+  const rosterKey = request.toolRosterKey ?? toolEconomy.conversationRosterKey(rosterOwnerKey, request.history, model)
+  const prefixKey = codeMode.codeModeInPrompt(request.systemPrompt) ? `${rosterKey}|code-mode` : rosterKey
+  const turnOwning = modelEffort.isTurnOwningQuerySource(request.querySource ?? null)
+  const attributionLine = road.kind == "claude" ? attributionHeader.getAttributionHeader(print, road.entrypoint, road.contract) : ""
+  const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
+  const crewSession = enablePromptCaching && (request.seat ?? "") != "" ? processState.sessionIdSoFar() : null
+  const laid = headFirst.lay(cacheAndUsage.buildTurnSystemBlocks(attributionLine, request.systemPrompt, enablePromptCaching, crewSession), request.history)
+  const system = laid.system
+  const rides = thinkingPolicy.thinkingCarryRides()
+  const digest = thinkingBinding.thinkingPrefixDigest(system, offered)
+  const current = rides ? digest : null
+  const own = disabled ? thinkingBinding.stripThinkingFromIndex(laid.history, 0) : rides ? laid.history : thinkingBinding.stripThinkingBoundElsewhere(laid.history, digest)
+  const carried = thinkingBinding.stripThinkingFromOtherModels(own, model, current, new Map())
+  const retired = screenshotRetention.retireOlderScreenshots(carried.filter(turn => turn.parts.length > 0), rosterOwnerKey, null)
+  return {
+    messagesForAPI: retired.firstEdited == -1 ? retired.turns : thinkingBinding.stripThinkingFromIndex(retired.turns, retired.firstEdited),
+    fingerprint: print,
+    prefixKey,
+    turnOwning,
+    attributionLine,
+    system
+  }
+}

@@ -1,0 +1,22 @@
+function wrapPlain(text: string, width: int): string[] {
+  let out: string[] = []
+  let line = ""
+  for (const spaced of helmLanesModel.spacedWords(text)) {
+    let gap = spaced.gap
+    for (const piece of wrapPlain.breakWord(spaced.word, max(1, width))) {
+      if (line == "") {
+        line = piece
+      } else if (modelPickerFooter.units(line) + gap.length + modelPickerFooter.units(piece) <= width) {
+        line += gap + piece
+      } else {
+        out.push(line)
+        line = piece
+      }
+      gap = ""
+    }
+  }
+  if (line != "") {
+    out.push(line)
+  }
+  return out.length > 0 ? out : [""]
+}

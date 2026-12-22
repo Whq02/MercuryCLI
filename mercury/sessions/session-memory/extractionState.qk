@@ -1,0 +1,16 @@
+let lastSummarizedMessageId: string | null = null
+
+door function getLastSummarizedMessageId(): string | null {
+  return lastSummarizedMessageId
+}
+
+door function setLastSummarizedMessageId(id: string | null) {
+  lastSummarizedMessageId = id
+}
+
+function getSessionMemoryContent(): string | null uses files, shell, random {
+  const text = files.read(filesystem.getSessionMemoryPath()) catch {
+    return null
+  }
+  return text
+}

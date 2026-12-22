@@ -1,0 +1,19 @@
+const MEMORY_PAGE_MEMORY_OFF_SENTENCE = "memory is off (memory.enabled is false in settings) \u{2014} there is no library to draw."
+
+function openMemoryPage(): string uses files, shell, network, clock, random, screen {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (!mnemePaths.isMnemeEnabled() || dir == null) {
+    return MEMORY_PAGE_MEMORY_OFF_SENTENCE
+  }
+  const mesh = mnemeMeshPage.memoryMesh(dir, mnemeFootnotes.currentLedger(), null)
+  const html = mnemeMeshPage.renderMemoryMeshPage(mesh)
+  if (html.length > sampleContracts.SAMPLE_HTML_CAP_BYTES) {
+    return `the memory page would be larger than the ${sampleContracts.SAMPLE_HTML_CAP_BYTES / (1024 * 1024)} MB a sample keeps \u{2014} ${mnemeMeshPage.meshSummary(mesh)}; nothing was kept.`
+  }
+  const kept = sampleBridge.keepSample(focusedConnector.conversationIdHere(), { name: mnemeMeshPage.MESH_PAGE_NAME, title: mnemeMeshPage.MESH_PAGE_TITLE, html, ask: null, source: "product" }) catch (e: renderDoc.SampleRefused | sampleStore.SampleStoreFailed) {
+    return e.message
+  }
+  const opened = sampleOpen.openSampleUrl(kept.url)
+  const where = kept.url.startsWith("file:") ? ` (${kept.url})` : ""
+  return opened ? `Opened the memory page v${kept.version} in your browser \u{2014} ${mnemeMeshPage.meshSummary(mesh)}.` : `Kept the memory page v${kept.version} \u{2014} ${mnemeMeshPage.meshSummary(mesh)}; the browser did not open it${where}.`
+}

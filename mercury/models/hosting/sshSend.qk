@@ -1,0 +1,338 @@
+const SMALL_FILE_MAX_BYTES = 65536
+const PRINTF_SLICE_BYTES = 16384
+const LARGE_STREAM_BYTES = 262144
+const MKDIR_BATCH_SIZE = 100
+const PROBE_TIMEOUT_MS = 300000
+const SHA_FAILED = regex.compile("^(.+): FAILED(?: open or read)?$", "")
+const SHA_EXIT = regex.compile("^MERCURY_SHA256_EXIT (\\d+)\\r?$", "")
+
+type SshSendChecksums = { text: string, sums: Map<string, string> }
+
+type SshSent = { sentBytes: int, bytesPerSecond: float }
+
+type LocalEntry = { rel: string, localPath: string, size: int }
+
+type LargeEntry = { entry: LocalEntry, offset: int }
+
+type Checked = { ok: bool, failed: string[], output: string }
+
+type SendCounts = { sent: int, transferred: int }
+
+type SendProgress = (transferredBytes: int, sentBytes: int) => void uses files, shell, clock, random
+
+function validateRemotePath(remotePath: string): string fails hostStore.HostFailed {
+  if (!remotePath.startsWith("/") || remotePath.includes("\u{0}") || remotePath.includes("\r") || remotePath.includes("\n")) {
+    fail hostStore.HostFailed { message: `Invalid remote path for SSH transfer: ${json.stringify(remotePath)}` }
+  }
+  let clean = remotePath
+  while (clean.length > 1 && clean.endsWith("/")) {
+    clean = clean.slice(0, clean.length - 1)
+  }
+  return clean
+}
+
+function validateRelativePath(rel: string): string fails hostStore.HostFailed {
+  if (rel == "" || rel.startsWith("/") || rel.includes("\u{0}") || rel.includes("\r") || rel.includes("\n") || rel.includes("\\")) {
+    fail hostStore.HostFailed { message: `Invalid relative path for SSH transfer: ${json.stringify(rel)}` }
+  }
+  const parts = rel.split("/")
+  for (const part of parts) {
+    if (part == "" || part == "." || part == "..") {
+      fail hostStore.HostFailed { message: `Invalid relative path segment for SSH transfer: ${json.stringify(rel)}` }
+    }
+  }
+  return parts.join("/")
+}
+
+function printfByte(byte: int): string {
+  if (byte == 37) {
+    return "%%"
+  }
+  if (byte == 92) {
+    return "\\\\"
+  }
+  if (byte >= 32 && byte <= 126 && byte != 39) {
+    return String.fromCharCode(byte)
+  }
+  return `\\${byte >> 6}${(byte >> 3) & 7}${byte & 7}`
+}
+
+function encodePrintfFormat(bytes: int[]): string {
+  let out: string[] = []
+  for (const byte of bytes) {
+    out.push(printfByte(byte))
+  }
+  return out.join("")
+}
+
+function posixDirname(path: string): string {
+  const at = path.lastIndexOf("/")
+  return at < 0 ? "." : at == 0 ? "/" : path.slice(0, at)
+}
+
+function walkBank(dir: string, prefix: string, mut results: string[]) uses files fails hostStore.HostFailed {
+  const names = files.list(dir) catch {
+    fail hostStore.HostFailed { message: `The bank folder could not be read: ${dir}` }
+  }
+  for (const entry of names) {
+    const full = paths.join(filesPath.style(), dir, entry.name)
+    const rel = prefix != "" ? `${prefix}/${entry.name}` : entry.name
+    if (entry.kind == "link") {
+      fail hostStore.HostFailed { message: `A bank transfer cannot follow a symbolic link: ${rel}` }
+    }
+    if (entry.kind == "folder") {
+      walkBank(full, rel, results)
+    } else if (entry.kind == "file") {
+      results.push(validateRelativePath(rel))
+    }
+  }
+}
+
+function collectLocalBankFiles(localRoot: string): string[] uses files fails hostStore.HostFailed {
+  let results: string[] = []
+  walkBank(localRoot, "", results)
+  return results
+}
+
+function sendSecretOverSsh(target: hostSsh.SshTarget, remotePath: string, secret: string) uses files, shell fails hostStore.HostFailed {
+  const cleanRemote = validateRemotePath(remotePath)
+  const dir = posixDirname(cleanRemote)
+  const script = `umask 077 && mkdir -p -- ${boxExecution.shQuote(dir)} && chmod 700 -- ${boxExecution.shQuote(dir)} && rm -f -- ${boxExecution.shQuote(cleanRemote)} && cat > ${boxExecution.shQuote(cleanRemote)}`
+  hostSsh.hostRunInput("ssh", ["-T", ...hostSsh.sshArguments(target), script], secret, 30000, 12000)
+}
+
+function buildLocalEntries(localRoot: string, given: string[]): LocalEntry[] uses files fails hostStore.HostFailed {
+  let seen: string[] = []
+  let entries: LocalEntry[] = []
+  for (const raw of given) {
+    const rel = validateRelativePath(raw)
+    if (seen.includes(rel)) {
+      continue
+    }
+    seen.push(rel)
+    let parent = localRoot
+    for (const part of rel.split("/")) {
+      parent = paths.join(filesPath.style(), parent, part)
+      const kind = files.lstat(parent).kind catch {
+        fail hostStore.HostFailed { message: `Not a regular bank file: ${rel}` }
+      }
+      if (kind == "link") {
+        fail hostStore.HostFailed { message: `A bank transfer cannot follow a symbolic link: ${rel}` }
+      }
+    }
+    const stat = files.lstat(parent) catch {
+      fail hostStore.HostFailed { message: `Not a regular bank file: ${rel}` }
+    }
+    if (stat.kind != "file") {
+      fail hostStore.HostFailed { message: `Not a regular bank file: ${rel}` }
+    }
+    entries.push({ rel, localPath: parent, size: stat.size })
+  }
+  return entries
+}
+
+function remaining(deadline: int): int uses clock fails hostStore.HostFailed {
+  const left = deadline - clock.now()
+  if (left <= 0) {
+    fail hostStore.HostFailed { message: "ssh timed out." }
+  }
+  return left
+}
+
+function probeRemoteSizes(args: string[], remoteRoot: string, entries: LocalEntry[], timeoutMs: int): Map<string, int> uses files, shell fails hostStore.HostFailed {
+  const script = ["set -eu", `root=${boxExecution.shQuote(remoteRoot)}`, "mkdir -p -- \"$root\"", "while IFS= read -r rel; do", "  p=\"$root/$rel\"", "  if [ -f \"$p\" ] && [ ! -L \"$p\" ]; then", "    sz=$(wc -c < \"$p\")", "    printf '%s\\t%s\\n' \"$((sz + 0))\" \"$rel\"", "  fi", "done"].join("\n")
+  const payload = `${entries.map(entry => entry.rel).join("\n")}${entries.length > 0 ? "\n" : ""}`
+  const output = hostSsh.hostRunInput("ssh", ["-T", ...args, script], payload, timeoutMs, max(16384, payload.length + entries.length * 32))
+  let sizes: Map<string, int> = new Map()
+  for (const raw of output.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    const tab = line.indexOf("\t")
+    if (tab <= 0) {
+      continue
+    }
+    const size = int(line.slice(0, tab))
+    if (size == null || !(size >= 0)) {
+      continue
+    }
+    sizes.set(line.slice(tab + 1), size)
+  }
+  return sizes
+}
+
+function verifyRemoteChecksums(args: string[], remoteRoot: string, checksums: SshSendChecksums, timeoutMs: int): Checked uses files, shell fails hostStore.HostFailed {
+  const script = ["set -eu", `mkdir -p -- ${boxExecution.shQuote(remoteRoot)}`, `cat > ${boxExecution.shQuote(`${remoteRoot}/SHA256SUMS`)}`, `cd -- ${boxExecution.shQuote(remoteRoot)}`, "rc=0", "LC_ALL=C sha256sum -c SHA256SUMS || rc=$?", "printf 'MERCURY_SHA256_EXIT %s\\n' \"$rc\""].join("\n")
+  const output = hostSsh.hostRunInput("ssh", ["-T", ...args, script], checksums.text, timeoutMs, max(65536, checksums.text.length * 2 + 8192))
+  let rc = 1
+  let failed: string[] = []
+  for (const raw of output.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    const exit = regex.find(SHA_EXIT, raw, 0)
+    if (exit != null) {
+      rc = int(regex.group(exit, raw, 1) ?? "") ?? 1
+      continue
+    }
+    const match = regex.find(SHA_FAILED, line, 0)
+    const rel = match == null ? null : regex.group(match, line, 1)
+    if (rel == null || !checksums.sums.has(rel) || failed.includes(rel)) {
+      continue
+    }
+    failed.push(rel)
+  }
+  return { ok: rc == 0 && failed.length == 0, failed, output }
+}
+
+function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
+  let dirs: string[] = [remoteRoot]
+  for (const entry of small) {
+    const dir = posixDirname(`${remoteRoot}/${entry.rel}`)
+    if (!dirs.includes(dir)) {
+      dirs.push(dir)
+    }
+  }
+  dirs.sort()
+  let sent = counts.sent
+  let transferred = counts.transferred
+  const child = hostSsh.hostStart("ssh", ["-T", ...args, "sh -eu"], null)
+  let open = true
+  for (let i = 0; open && i < dirs.length; i += MKDIR_BATCH_SIZE) {
+    open = hostSsh.hostWrite(child, `mkdir -p -- ${dirs.slice(i, i + MKDIR_BATCH_SIZE).map(boxExecution.shQuote).join(" ")}\n`)
+  }
+  for (const entry of small) {
+    if (!open) {
+      break
+    }
+    if (stopped()) {
+      shell.stop(child)
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    const quoted = boxExecution.shQuote(`${remoteRoot}/${entry.rel}`)
+    if (entry.size == 0) {
+      open = hostSsh.hostWrite(child, `{ [ ! -L ${quoted} ] || rm -f -- ${quoted}; } && : > ${quoted}\n`)
+      continue
+    }
+    const data = files.read(entry.localPath).bytes() catch {
+      shell.stop(child)
+      fail hostStore.HostFailed { message: `The bank file could not be read: ${entry.rel}` }
+    }
+    for (let offset = 0; open && offset < data.length; offset += PRINTF_SLICE_BYTES) {
+      const slice = data.slice(offset, min(data.length, offset + PRINTF_SLICE_BYTES))
+      const encoded = encodePrintfFormat(slice)
+      open = hostSsh.hostWrite(child, offset == 0 ? `{ [ ! -L ${quoted} ] || rm -f -- ${quoted}; } && printf -- '${encoded}' > ${quoted}\n` : `printf -- '${encoded}' >> ${quoted}\n`)
+      sent += slice.length
+      transferred += slice.length
+      progress(min(totalBytes, transferred), sent)
+    }
+  }
+  hostSsh.hostFinish("ssh", child, remaining(deadline), 12000)
+  return { sent, transferred }
+}
+
+function sendLarge(args: string[], remoteRoot: string, item: LargeEntry, deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
+  const remotePath = `${remoteRoot}/${item.entry.rel}`
+  const parentDir = boxExecution.shQuote(posixDirname(remotePath))
+  const cmd = item.offset > 0 ? `mkdir -p -- ${parentDir} && cat >> ${boxExecution.shQuote(remotePath)}` : `mkdir -p -- ${parentDir} && rm -f -- ${boxExecution.shQuote(remotePath)} && cat > ${boxExecution.shQuote(remotePath)}`
+  let sent = counts.sent
+  let transferred = counts.transferred
+  const child = hostSsh.hostStart("ssh", ["-T", ...args, cmd], null)
+  let at = item.offset
+  let open = true
+  while (open && at < item.entry.size) {
+    if (stopped()) {
+      shell.stop(child)
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    const chunk = files.part(item.entry.localPath, at, LARGE_STREAM_BYTES) catch {
+      shell.stop(child)
+      fail hostStore.HostFailed { message: `The bank file could not be read: ${item.entry.rel}` }
+    }
+    if (chunk == "") {
+      break
+    }
+    const length = chunk.length
+    open = hostSsh.hostWrite(child, chunk)
+    at += length
+    sent += length
+    transferred += length
+    progress(min(totalBytes, transferred), sent)
+  }
+  hostSsh.hostFinish("ssh", child, remaining(deadline), 12000)
+  return { sent, transferred }
+}
+
+function transferPass(args: string[], remoteRoot: string, passEntries: LocalEntry[], forceFull: string[], countSkip: bool, checksums: SshSendChecksums | null, deadline: int, start: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
+  const probeEntries = passEntries.filter(entry => !forceFull.includes(entry.rel) && checksums != null && checksums.sums.has(entry.rel))
+  const remoteSizes: Map<string, int> = probeEntries.length > 0 ? probeRemoteSizes(args, remoteRoot, probeEntries, min(remaining(deadline), PROBE_TIMEOUT_MS)) : new Map()
+  let counts = start
+  let small: LocalEntry[] = []
+  let large: LargeEntry[] = []
+  for (const entry of passEntries) {
+    const remoteSize = remoteSizes.get(entry.rel)
+    if (remoteSize == entry.size) {
+      if (countSkip) {
+        counts = { sent: counts.sent, transferred: counts.transferred + entry.size }
+      }
+      continue
+    }
+    const resumeOffset = remoteSize != null && remoteSize > 0 && remoteSize < entry.size ? remoteSize : 0
+    if (resumeOffset > 0) {
+      if (countSkip) {
+        counts = { sent: counts.sent, transferred: counts.transferred + resumeOffset }
+      }
+      large.push({ entry, offset: resumeOffset })
+    } else if (entry.size <= SMALL_FILE_MAX_BYTES) {
+      small.push(entry)
+    } else {
+      large.push({ entry, offset: 0 })
+    }
+  }
+  progress(min(totalBytes, counts.transferred), counts.sent)
+  if (small.length > 0) {
+    counts = sendSmall(args, remoteRoot, small, deadline, counts, totalBytes, progress, stopped)
+  }
+  for (const item of large) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    counts = sendLarge(args, remoteRoot, item, deadline, counts, totalBytes, progress, stopped)
+  }
+  return counts
+}
+
+function sendFilesOverSsh(target: hostSsh.SshTarget, localRoot: string, givenRoot: string, given: string[], timeoutMs: int, checksums: SshSendChecksums | null, progress: SendProgress, verify: () => void uses files, shell, clock, random, retry: (failed: string[]) => void uses files, shell, clock, random, stopped: () => bool): SshSent uses files, shell, clock, random fails hostStore.HostFailed {
+  const remoteRoot = validateRemotePath(givenRoot)
+  const entries = buildLocalEntries(localRoot, given)
+  let totalBytes = 0
+  for (const entry of entries) {
+    totalBytes += entry.size
+  }
+  const args = hostSsh.sshArguments(target)
+  const deadline = clock.now() + timeoutMs
+  const t0 = clock.now()
+  let counts = transferPass(args, remoteRoot, entries, [], true, checksums, deadline, { sent: 0, transferred: 0 }, totalBytes, progress, stopped)
+  let transferMs = max(1, clock.now() - t0)
+  if (checksums != null) {
+    verify()
+    const firstCheck = verifyRemoteChecksums(args, remoteRoot, checksums, remaining(deadline))
+    if (!firstCheck.ok) {
+      if (firstCheck.failed.length == 0) {
+        fail hostStore.HostFailed { message: `The files in ${remoteRoot} on the machine could not be checked against SHA256SUMS: ${tailOf(firstCheck.output.trim(), 500)}` }
+      }
+      retry(firstCheck.failed)
+      const tRetry = clock.now()
+      counts = transferPass(args, remoteRoot, entries.filter(entry => firstCheck.failed.includes(entry.rel)), firstCheck.failed, false, checksums, deadline, counts, totalBytes, progress, stopped)
+      transferMs += max(1, clock.now() - tRetry)
+      verify()
+      const secondCheck = verifyRemoteChecksums(args, remoteRoot, checksums, remaining(deadline))
+      if (!secondCheck.ok) {
+        fail hostStore.HostFailed { message: `Sent again and still not the bytes SHA256SUMS names: ${secondCheck.failed.length > 0 ? secondCheck.failed.join(", ") : tailOf(secondCheck.output.trim(), 500)}${itemGap.GAP}check the bank on this computer (v in Bank)` }
+      }
+    }
+  }
+  const sent: float = counts.sent
+  const ms: float = transferMs
+  return { sentBytes: counts.sent, bytesPerSecond: sent * 1000.0 / ms }
+}
+
+function tailOf(text: string, chars: int): string {
+  return text.length > chars ? text.slice(text.length - chars) : text
+}

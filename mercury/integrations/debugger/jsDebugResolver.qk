@@ -1,0 +1,19 @@
+type JsDebug = { path: string, source: string }
+
+function resolveJsDebugServer(): JsDebug | null uses files, shell {
+  const pinned = flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP")
+  if (pinned != null && pinned != "") {
+    try {
+      files.stat(pinned)
+      return { path: pinned, source: "env-override" }
+    } catch {
+      return null
+    }
+  }
+  const carried = optionalAdapters.carriedPack("js")
+  return carried == null ? null : { path: carried.entry, source: "vendored" }
+}
+
+function jsDebugSourceLabel(source: string): string {
+  return source == "env-override" ? "MERCURY_JS_DEBUG_DAP" : prompts.DAP_JS_VENDORED
+}

@@ -1,0 +1,266 @@
+function loader(program: schema.Program): bool {
+  for (const p of program.functions) {
+    if (p.name == "rt_os.library" || p.name == "rt_os.symbol") { return true }
+  }
+  return false
+}
+
+function segment(mut out: int[], kind: int, flags: int, at: int, size: int, memory: int, align: int) {
+  bytebuf.u32(out, kind)
+  bytebuf.u32(out, flags)
+  for (const value of [at, at, at, size, memory, align]) { bytebuf.u64(out, value) }
+}
+
+function dynamic(mut a: schema.Code, mut out: int[], target: schema.Target, size: int, arm: bool) {
+  const page = arm ? 65536 : 4096
+  const start = bytebuf.align(a.size, page)
+  callbackAbi.bind(a, target, start)
+  let data: int[] = []
+  bytebuf.pad(data, callbackAbi.SIZE + 16)
+  const interpreter = arm ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2"
+  const interp = start + data.length
+  bytebuf.text(data, interpreter)
+  data.push(0)
+  const strings = start + data.length
+  data.push(0)
+  let names: int[] = []
+  for (const name of ["libdl.so.2", "libpthread.so.0", "libc.so.6", "dlopen", "dlsym"]) {
+    names.push(start + data.length - strings)
+    bytebuf.text(data, name)
+    data.push(0)
+  }
+  const length = start + data.length - strings
+  bytebuf.pad(data, bytebuf.align(data.length, 8))
+  const symbols = start + data.length
+  bytebuf.pad(data, data.length + 24)
+  for (let i = 0; i < 2; i += 1) {
+    bytebuf.u32(data, names[i + 3])
+    bytebuf.u32(data, 0x12)
+    bytebuf.u64(data, 0)
+    bytebuf.u64(data, 0)
+  }
+  const buckets = start + data.length
+  for (const v of [1, 3, 1, 0, 2, 0]) { bytebuf.u32(data, v) }
+  const relocations = start + data.length
+  for (let i = 0; i < 2; i += 1) {
+    bytebuf.u64(data, start + callbackAbi.SIZE + i * 8)
+    bytebuf.u64(data, (i + 1) << 32 | (arm ? 1025 : 6))
+    bytebuf.u64(data, 0)
+  }
+  const table = start + data.length
+  for (const value of [1, names[0], 1, names[1], 1, names[2], 4, buckets, 5, strings, 10, length, 6, symbols, 11, 24, 7, relocations, 8, 48, 9, 24, 21, 0, 0, 0]) {
+    bytebuf.u64(data, value)
+  }
+  segment(out, 6, 4, 64, target.start - 64, target.start - 64, 8)
+  segment(out, 3, 4, interp, interpreter.length + 1, interpreter.length + 1, 1)
+  segment(out, 1, 5, 0, size, size, page)
+  segment(out, 1, 6, start, data.length, data.length, page)
+  segment(out, 2, 6, table, start + data.length - table, start + data.length - table, 8)
+  segment(out, 0x6474e551, 6, 0, 0, 0, 16)
+  while (a.size < start) { bytebuf.byte(a, 0) }
+  for (const value of data) { bytebuf.byte(a, value) }
+}
+
+function write(mut a: schema.Code, target: schema.Target): schema.Image {
+  const arm = target.chip == "arm64"
+  const size = a.size
+  const debug = a.debug ? dwarf.sections(a, 0, target.chip, true) : []
+  const table = debug.length > 0 ? sections(a, debug, target.start, size) : 0
+  let out: int[] = [127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  bytebuf.u16(out, 3)
+  bytebuf.u16(out, arm ? 183 : 62)
+  bytebuf.u32(out, 1)
+  bytebuf.u64(out, target.start)
+  bytebuf.u64(out, 64)
+  bytebuf.u64(out, table)
+  bytebuf.u32(out, 0)
+  bytebuf.u16(out, 64)
+  bytebuf.u16(out, 56)
+  const callbacks = a.names.has(callbackAbi.ROOT)
+  const shared = target.start == 400
+  bytebuf.u16(out, shared ? 6 : callbacks ? 2 : 1)
+  bytebuf.u16(out, 64)
+  bytebuf.u16(out, debug.length > 0 ? debug.length + 3 : 0)
+  bytebuf.u16(out, debug.length > 0 ? debug.length + 2 : 0)
+  if (shared) {
+    dynamic(a, out, target, size, arm)
+  } else {
+    const page = arm ? 65536 : 4096
+    segment(out, 1, 5, 0, size, size, page)
+    if (callbacks) {
+      const data = bytebuf.align(size, page)
+      callbackAbi.bind(a, target, data)
+      bytebuf.u32(out, 1)
+      bytebuf.u32(out, 6)
+      for (const field of [0, data, data, 0, callbackAbi.SIZE, page]) { bytebuf.u64(out, field) }
+    }
+  }
+  const error = bytebuf.front(a, out, target.start)
+  return { words: a.words, size: a.size, error: error }
+}
+
+function sections(mut a: schema.Code, debug: dwarf.Section[], start: int, size: int): int {
+  let names: int[] = [0]
+  bytebuf.text(names, ".text")
+  names.push(0)
+  let offsets: int[] = []
+  for (const section of debug) {
+    offsets.push(a.size)
+    bytebuf.run(a, section.bytes)
+    bytebuf.text(names, "." + section.name)
+    names.push(0)
+  }
+  const strings = a.size
+  bytebuf.text(names, ".shstrtab")
+  names.push(0)
+  bytebuf.run(a, names)
+  while (a.size % 8 != 0) {
+    bytebuf.byte(a, 0)
+  }
+  const table = a.size
+  let headers: int[] = []
+  bytebuf.pad(headers, 64)
+  header(headers, 1, 1, 6, start, start, size - start, 16)
+  let label = 7
+  for (let i = 0; i < debug.length; i += 1) {
+    header(headers, label, 1, 0, 0, offsets[i], debug[i].bytes.length, 1)
+    label += debug[i].name.length + 2
+  }
+  header(headers, label, 3, 0, 0, strings, names.length, 1)
+  bytebuf.run(a, headers)
+  return table
+}
+
+function header(mut out: int[], label: int, kind: int, flags: int, address: int, offset: int, size: int, align: int) {
+  bytebuf.u32(out, label)
+  bytebuf.u32(out, kind)
+  bytebuf.u64(out, flags)
+  bytebuf.u64(out, address)
+  bytebuf.u64(out, offset)
+  bytebuf.u64(out, size)
+  bytebuf.u64(out, 0)
+  bytebuf.u64(out, align)
+  bytebuf.u64(out, 0)
+}
+
+type Span = { fd: int, text: string, line: bool }
+
+const UNWRITTEN = "cannot write standard output\n"
+
+function direct(program: schema.Program, mut writes: Span[]): int | null {
+  if (!program.scheduled) {
+    for (const p of program.functions) {
+      if (p.name == "main.main" && p.argc == 0) {
+        return output(p, writes)
+      }
+    }
+  }
+  return null
+}
+
+function output(p: schema.Piece, mut writes: Span[]): int | null {
+  let stack: int[] = []
+  let locals: Map<int, int> = new Map()
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const word = p.ops[i]
+    const n = word >> 32
+    switch (word & 127) {
+      case opcode.CONST:
+      case opcode.HEAP:
+      case opcode.DATA:
+        stack.push(word)
+      case opcode.SAVE:
+        const item = stack.pop()
+        if (item == null) { return null }
+        locals.set(n, item)
+      case opcode.LOAD:
+        const found = locals.get(n)
+        if (found == null) { return null }
+        stack.push(found)
+      case opcode.CALL:
+        if (stack.length != n || n < 3 || (stack[0] & 127) != opcode.HEAP || (stack[1] & 127) != opcode.CONST || (stack[2] & 127) != opcode.DATA) {
+          return null
+        }
+        const code = ilist.value(p, stack[1])
+        const operation = code & layout.OPERATION
+        const name = ilist.text(p, word)
+        const text = ilist.text(p, stack[2])
+        if (name == "rt_stream.line" && n == 3) {
+          writes.push({ fd: code, text: text, line: true })
+        } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (operation == 4 || operation == 5 || operation == 15 || operation == 111)) {
+          const bare = operation == 15 || operation == 111
+          if (!bare || text.length > 0) { writes.push({ fd: operation == 5 || operation == 111 ? 2 : 1, text: text, line: !bare }) }
+        } else {
+          return null
+        }
+        if (i + 2 >= p.ops.length || (p.ops[i + 1] & 127) != opcode.CHECK || p.ops[i + 1] >> 32 != -1 || (p.ops[i + 2] & 127) != opcode.DROP) {
+          return null
+        }
+        stack = []
+        i += 2
+      case opcode.RETURN:
+        if (i + 1 != p.ops.length || stack.length != 1 || (stack[0] & 127) != opcode.CONST) {
+          return null
+        }
+        return ilist.value(p, stack[0])
+      default:
+        return null
+    }
+  }
+  return null
+}
+
+function stream(mut a: schema.Code, target: schema.Target, writes: Span[], status: int) {
+  const send = assembly.fresh(a, 3 + writes.length)
+  let message = 0
+  for (const piece of writes) {
+    if (piece.fd == 1) {
+      message = send + 2 + writes.length
+    }
+  }
+  const arm = target.chip == "arm64"
+  const single = target.format == "elf" && writes.length == 1
+  if (target.format == "pe") {
+    if (arm) {
+      arm64.locate(a, assembly.IMPORTS, 23)
+    } else {
+      x64.out(a, 0x128ec8348)
+      x64.rel(a, 0x1258d4c, assembly.IMPORTS)
+    }
+  }
+  for (let i = 0; !single && i < writes.length; i += 1) {
+    const piece = writes[i]
+    const data = send + 2 + i
+    const next = assembly.fresh(a, 1)
+    if (arm) {
+      arm64.span(a, piece, data, send, next)
+    } else {
+      x64.span(a, piece, data, send, next)
+    }
+    assembly.place(a, next)
+  }
+  if (target.format == "pe") {
+    pe.finish(a, arm, send, status & 0xffffffff, writes.length > 0, message)
+  } else if (arm) {
+    arm64.finish(a, status & 255, send, writes, message)
+  } else {
+    x64.finish(a, status & 255, send, writes, message)
+  }
+  for (let i = 0; i < writes.length; i += 1) {
+    assembly.place(a, send + 2 + i)
+    const piece = writes[i]
+    for (let j = 0; j < piece.text.length; j += 1) {
+      a.stage.push(piece.text.charCodeAt(j))
+    }
+    if (piece.line) { a.stage.push(10) }
+  }
+  if (message != 0) {
+    assembly.place(a, message)
+    for (let j = 0; j < UNWRITTEN.length; j += 1) {
+      a.stage.push(UNWRITTEN.charCodeAt(j))
+    }
+  }
+  const end = a.size + a.stage.length
+  assembly.link(a, target)
+  if (target.format == "elf") { a.size = end }
+}

@@ -1,0 +1,63 @@
+const SELF = 0
+
+function holdSessionJob(): string | null uses files, shell, clock, random {
+  const home = envUtils.getMercuryHome() ?? ""
+  folders.make(home) catch {}
+  const name = sessionJobName.newSessionJobName()
+  const made = windowsJobs.jobCreate(name, false)
+  const job = made.job
+  if (job == null) {
+    return made.reason ?? "the job was not made"
+  }
+  const refused = windowsJobs.jobAssign(job, SELF) ?? windowsJobs.jobQueryOnly(job)
+  if (refused != null) {
+    return refused
+  }
+  sessionJobName.noteOwnSessionJob(name)
+  const program = shell.program()
+  shell.detach([program, sessionJobName.HOLD_SESSION_JOB, name], { cwd: paths.dirname(filesPath.style(), program), env: shell.environ() }) catch {
+    return `the process that keeps the job's name did not start (${program})`
+  }
+  return null
+}
+
+function endWithWaiters(waitedBy: string): bool uses files, shell, clock, random, screen {
+  let waiters: int[] = []
+  for (const entry of waitedBy.split(";")) {
+    const pid = entry == "parent" ? windowsJobs.parentPid() : int(entry)
+    if (pid == null || !(pid > 0) || waiters.includes(pid)) {
+      continue
+    }
+    waiters.push(pid)
+  }
+  let unbound: string[] = []
+  let givesBack = false
+  for (const waiter of waiters) {
+    const answer = windowsJobs.jobEndWith(waiter)
+    if (answer.bound && !givesBack) {
+      cleanupRegistry.registerCleanup(() => windowsJobs.jobGiveBack())
+      givesBack = true
+    }
+    if (answer.gone) {
+      return false
+    }
+    if (!answer.bound) {
+      unbound.push(`process ${waiter}: ${answer.reason ?? "not bound"}`)
+    }
+  }
+  if (unbound.length > 0) {
+    debugLog.logForDebugging(`this run does not end with the process that waits on it \u{2014} ${unbound.join("; ")}`, "debug")
+  }
+  return true
+}
+
+function keepSessionJob(name: string | null) uses files, shell {
+  if (name == null || sessionJobName.sessionOfJob(name) == null) {
+    return
+  }
+  const opened = windowsJobs.jobOpen(name).job
+  if (opened == null) {
+    return
+  }
+  windowsJobs.jobAwaitAlone(opened)
+}

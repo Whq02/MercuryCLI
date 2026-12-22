@@ -1,0 +1,45 @@
+type Input = { query: string, allowed_domains?: string[], blocked_domains?: string[] }
+
+const TOOL: tool.Tool = { validateInput: validated, name: "WebSearch", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.WEBSEARCH_DESCRIPTION, modelDescription: webSearchWords.DESCRIPTION.text, schema: deferredPrompts.WEBSEARCH_SCHEMA, call: webSearchCall.call, deferred: true, searchHint: deferredWords.WEB_SEARCH, isReadOnly: (_given, _seat) => true, checkPermissions }
+
+function checkPermissions(_given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
+  return { behavior: "passthrough", message: "WebSearch requires permission.", suggestions: shellRuleMatching.suggestionForExactCommand("WebSearch", "") }
+}
+
+function validated(given: json.Value, _use: tool.Use): tool.Validation {
+  try {
+    return validateSearchInput(readInput(given))
+  } catch (e: tools.Refused) {
+    return e.modelWhy == null ? e.why : { today: e.why, text: e.modelWhy }
+  }
+}
+
+function validateSearchInput(input: Input): tool.Validation {
+  if (input.query == "") {
+    return webResultText.validation(webSearchResultWords.NO_QUERY)
+  }
+  if ((input.allowed_domains ?? []).length > 0 && (input.blocked_domains ?? []).length > 0) {
+    return webResultText.validation(webSearchResultWords.DOMAINS)
+  }
+  return ""
+}
+
+function readInput(given: json.Value): Input fails tools.Refused {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+  }
+  return input
+}
+
+function requestOf(input: Input): searchContract.SearchRequest {
+  let request: searchContract.SearchRequest = { query: input.query }
+  const allowed = input.allowed_domains
+  if (allowed != null) {
+    request = { ...request, allowedDomains: allowed }
+  }
+  const blocked = input.blocked_domains
+  if (blocked != null) {
+    request = { ...request, blockedDomains: blocked }
+  }
+  return request
+}

@@ -1,0 +1,208 @@
+function push(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: int): int {
+  t.nodes[id].target = builtin.PUSH
+  const args = ast.tail(t, id, 1)
+  if (args.length == 0) {
+    diag.reject(t, b, id, "push at least one item, as in xs.push(x)")
+  }
+  let held = ty
+  for (const arg of args) {
+    const spread = t.nodes[arg].tag == tag.ENTRY
+    if (held == typekey.list(t, typekey.NONE)) {
+      const found = expressions.infer(t, b, s, spread ? t.nodes[arg].kids[0] : arg, 0)
+      const made = spread || found == 0 || found == typekey.NONE || found == typekey.VOID ? found : typekey.list(t, found)
+      if (b.error == "" && (t.forms[made] != typekey.LIST || !settle(t, t.nodes[t.nodes[id].kids[0]].kids[0], made))) {
+        diag.reject(t, b, arg, "give the empty list a type, as in let xs: int[] = []")
+      }
+      held = made
+    } else if (spread) {
+      expressions.infer(t, b, s, t.nodes[arg].kids[0], held)
+    } else {
+      expressions.infer(t, b, s, arg, typekey.element(t, held))
+    }
+  }
+  return typekey.VOID
+}
+
+function settle(mut t: schema.Tree, id: int, ty: int): bool {
+  const decl = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
+  if (decl < 0 || t.nodes[decl].tag != tag.LET_DECL && t.nodes[decl].tag != tag.CONST_DECL || t.nodes[decl].ty != ty && t.nodes[decl].ty != typekey.list(t, typekey.NONE)) {
+    return false
+  }
+  t.nodes[decl].ty = ty
+  t.nodes[t.nodes[decl].kids[1]].ty = ty
+  t.nodes[id].ty = ty
+  return true
+}
+
+function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, held: int): int {
+  t.nodes[id].target = builtin.CONCAT
+  let ty = held
+  const first = ast.tail(t, id, 1)
+  if (held == typekey.list(t, typekey.NONE) && first.length > 0 && t.nodes[first[0]].tag != tag.ENTRY) {
+    const found = expressions.infer(t, b, s, first[0], 0)
+    ty = found == 0 || found == typekey.NONE || found == typekey.VOID || t.forms[found] == typekey.LIST ? found : typekey.list(t, found)
+    if (b.error == "" && (t.forms[ty] != typekey.LIST || !settle(t, t.nodes[t.nodes[id].kids[0]].kids[0], ty))) {
+      diag.reject(t, b, first[0], "give the empty list a type, as in let xs: int[] = []")
+    }
+    if (b.error != "") {
+      return 0
+    }
+  }
+  const item = typekey.element(t, ty)
+  for (const arg of ast.tail(t, id, held == ty ? 1 : 2)) {
+    const kind = t.nodes[arg].tag
+    if (kind == tag.ENTRY) {
+      diag.reject(t, b, arg, "pass concat each list or item, not a spread")
+    } else if (kind == tag.LIST_LIT) {
+      expressions.infer(t, b, s, arg, ty)
+    } else if (kind == tag.INTEGER || kind == tag.STRING_LIT || kind == tag.BOOL_LIT || kind == tag.NONE_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.TEMPLATE) {
+      expressions.infer(t, b, s, arg, item)
+    } else {
+      const actual = expressions.infer(t, b, s, arg, 0)
+      if (actual != ty && t.forms[item] == typekey.LIST) {
+        diag.reject(t, b, arg, "concat adds each item of a list, so pass [ys] to add one list")
+      } else if (actual != ty) {
+        expressions.fit(t, b, arg, actual, item)
+      }
+    }
+  }
+  return ty
+}
+
+function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const args = ast.tail(t, id, 1)
+  if (args.length == 0) {
+    ilist.number(p, 0)
+  }
+  for (const arg of args) {
+    emitexpr.argument(t, b, p, arg)
+  }
+  if (args.length < 2) {
+    ilist.number(p, 0x7fffffffffffffff)
+  }
+}
+
+function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const list = t.nodes[t.nodes[id].kids[0]].kids[0]
+  const args = ast.tail(t, id, 1)
+  const single = args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY
+  const taken = emitwrite.ahead(t, b, p, list, args)
+  const held = ilist.temp(p)
+  if (taken >= 0) {
+    pushed(t, b, p, list, args, single)
+    ilist.save(p, held)
+  }
+  if (!single) {
+    ilist.heap(p)
+  }
+  emitwrite.mutable(t, b, p, list, taken)
+  if (taken >= 0) {
+    ilist.load(p, held)
+  } else {
+    pushed(t, b, p, list, args, single)
+  }
+  if (single) {
+    ilist.heap(p)
+  }
+  const limit = retention.bound(t, list)
+  if (limit > 0) {
+    ilist.number(p, limit)
+    ilist.call(p, single ? "rt_list.kept" : "rt_list.keptAll", 4)
+  } else {
+    ilist.call(p, single ? "rt_list.add" : "rt_list.extend", 3)
+  }
+}
+
+function pushed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, list: int, args: int[], single: bool) {
+  const ty = typekey.base(t, t.nodes[list].ty)
+  if (single) {
+    item(t, b, p, ty, args[0])
+  } else if (args.length == 1) {
+    emitexpr.value(t, b, p, t.nodes[args[0]].kids[0])
+  } else {
+    gather(t, b, p, ty, args, -1)
+  }
+}
+
+function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const ty = t.nodes[id].ty
+  const args = ast.tail(t, id, 1)
+  make(t, p, ty, args.length + 1)
+  ilist.dup(p)
+  ilist.heap(p)
+  ilist.swap(p)
+  emitbuiltin.subject(t, b, p, id)
+  ilist.call(p, "rt_list.spread", 3)
+  ilist.drop(p)
+  for (const arg of args) {
+    put(t, b, p, ty, arg, t.nodes[arg].ty == ty)
+  }
+}
+
+function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, items: int[], tickets: int) {
+  if (items.length == 0) {
+    ilist.heap(p)
+    ilist.number(p, typekey.heap(typekey.element(t, ty)) ? layout.EMPTY_REFS : layout.EMPTY_INTS)
+    ilist.binary(p, "+")
+    return
+  }
+  make(t, p, ty, items.length)
+  holds.made(p)
+  let first = 0
+  while (first < items.length && t.nodes[items[first]].tag != tag.ENTRY) {
+    ilist.dup(p)
+    ilist.number(p, layout.ITEMS + 8 * first)
+    ilist.binary(p, "+")
+    if (!jobemit.ready(t, p, items[first], tickets, first)) {
+      item(t, b, p, ty, items[first])
+    } else if (typekey.heap(typekey.element(t, ty))) {
+      holds.keep(t, p, items[first])
+    }
+    ilist.put(p)
+    first += 1
+  }
+  if (first > 0) {
+    ilist.dup(p)
+    ilist.number(p, layout.LENGTH)
+    ilist.binary(p, "+")
+    ilist.number(p, first)
+    ilist.put(p)
+  }
+  for (let i = first; i < items.length; i += 1) {
+    const spread = t.nodes[items[i]].tag == tag.ENTRY
+    put(t, b, p, ty, spread ? t.nodes[items[i]].kids[0] : items[i], spread)
+  }
+}
+
+function make(t: schema.Tree, mut p: schema.Piece, ty: int, count: int) {
+  ilist.heap(p)
+  ilist.number(p, typekey.heap(typekey.element(t, ty)) ? 1 : 0)
+  ilist.number(p, count)
+  ilist.call(p, "rt_list.make", 3)
+}
+
+function put(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, id: int, spread: bool) {
+  ilist.dup(p)
+  if (spread) {
+    ilist.heap(p)
+    ilist.swap(p)
+    emitexpr.argument(t, b, p, id)
+    ilist.call(p, "rt_list.spread", 3)
+  } else {
+    add(t, b, p, ty, id)
+  }
+  ilist.drop(p)
+}
+
+function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, id: int) {
+  item(t, b, p, ty, id)
+  ilist.heap(p)
+  ilist.call(p, "rt_list.add", 3)
+}
+
+function item(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, id: int) {
+  emitexpr.argument(t, b, p, id)
+  if (typekey.heap(typekey.element(t, ty))) {
+    holds.keep(t, p, id)
+  }
+}

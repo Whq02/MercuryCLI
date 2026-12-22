@@ -1,0 +1,4 @@
+function cockpitActivity(state: AppStateStore.AppState): helmDensity.ActivityState {
+  const popup = state.composer.popup
+  return state.composer.permission != null ? "waiting" : popup != null && popup.view == "diff" ? "review" : state.busy ? "active" : "calm"
+}

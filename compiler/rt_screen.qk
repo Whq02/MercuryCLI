@@ -1,0 +1,609 @@
+const CHUNK = 65536
+const NEVER = 0x7fffffff
+const WATCHING = 64
+const RESUMED = 72
+const CONSOLE_BUFFER = 80
+const VIEWPORT = 88
+const RESIZE = 96
+const KEPT = 104
+const ENDING = 112
+const OUT = 120
+const HEARD = 128
+const LEAVE_WAITS = 4
+const FRAME_MS = 16
+const ENDS_WITHIN_S = 5
+const NOTICE_MS = 250
+
+function state(h: block): int {
+  let current = load(h + layout.SCREEN)
+  if (current == 0) {
+    current = rt_heap.alloc(h, HEARD + 8)
+    store(current + RESUMED, 0)
+    store(current + CONSOLE_BUFFER, 0)
+    store(current + VIEWPORT, 0)
+    store(current + RESIZE, 0)
+    store(current + HEARD, 0)
+    store(h + layout.SCREEN, current)
+  }
+  return current
+}
+
+function consoleBuffer(h: block, size: number): int {
+  const cell = state(h) + CONSOLE_BUFFER
+  if (load(cell) == 0) {
+    store(cell, rt_heap.alloc(h, size))
+  }
+  return load(cell)
+}
+
+function line(h: block): text {
+  const state = rt_screen.state(h)
+  if (load(state + 16) == 0) {
+    store(state + 16, CHUNK)
+    store(state + 24, rt_heap.alloc(h, CHUNK))
+  }
+  while (rt_job.aside(h) && !held(state) && rt_os.awaited(h, rt_job.slice(h, NEVER)) == 0) {
+  }
+  let start = load(state)
+  let end = load(state + 8)
+  let at = start
+  while (true) {
+    const data = load(state + 24)
+    while (at < end && load8(data + at) != 10) {
+      at += 1
+    }
+    if (at < end) {
+      store(state, at + 1)
+      store(state + 8, end)
+      const cut = at > start && load8(data + at - 1) == 13 ? at - 1 : at
+      return rt_text.from(h, data + start, cut - start)
+    }
+    if (start > 0) {
+      rt_bytes.copy(data, data + start, end - start)
+      end -= start
+      at = end
+      start = 0
+    }
+    const size = load(state + 16)
+    if (end == size) {
+      const wider = rt_heap.alloc(h, size * 2)
+      rt_bytes.copy(wider, data, end)
+      store(state + 16, size * 2)
+      store(state + 24, wider)
+    }
+    const got = rt_os.read(0, load(state + 24) + end, load(state + 16) - end)
+    if (got <= 0) {
+      store(state, 0)
+      store(state + 8, 0)
+      return end == 0 ? 0 : rt_text.from(h, load(state + 24), end)
+    }
+    end += got
+  }
+}
+
+function query(fd: handle, cell: block, linux: bool, set: bool): int {
+  let result = -4
+  while (result == -4) {
+    result = syscall(linux ? 0x1d0010 : 54, fd, linux ? (set ? 0x5410 : 0x540f) : (set ? 0x80047476 : 0x40047477), cell, 0, 0, 0)
+  }
+  return result
+}
+
+function reclaim(fd: handle, cell: block, linux: bool): int {
+  const own = syscall(linux ? 0x9b0079 : 81, 0, 0, 0, 0, 0, 0)
+  const previous = load(cell) & 0xffffffff
+  if (own <= 0) {
+    return -3
+  }
+  if (previous != own) {
+    store(cell + 8, 0x200000)
+    if (syscall(linux ? 0x87000e : 48, linux ? 0 : 1, cell + 8, cell + 16, linux ? 8 : 0, 0, 0) < 0) {
+      return -3
+    }
+    store(cell, own)
+    const result = query(fd, cell, linux, true)
+    const restored = syscall(linux ? 0x87000e : 48, linux ? 2 : 3, cell + 16, 0, linux ? 8 : 0, 0, 0)
+    if (restored < 0 || result < 0 || query(fd, cell, linux, false) < 0 || (load(cell) & 0xffffffff) != own) {
+      return -3
+    }
+  }
+  return previous << 32 | own
+}
+
+function handback(h: block, linux: bool): int {
+  const cell = rt_heap.alloc(h, 24)
+  let fd = 1
+  if (query(fd, cell, linux, false) < 0) {
+    fd = 0
+    if (query(fd, cell, linux, false) < 0) {
+      fd = rt_os.openRead(h, literal("/dev/tty") + layout.TEXT)
+      if (fd < 0) {
+        return rt_heap.freed(h, cell, -1)
+      }
+      const held = query(fd, cell, linux, false) < 0 ? -1 : reclaim(fd, cell, linux)
+      rt_os.close(fd)
+      return rt_heap.freed(h, cell, held)
+    }
+  }
+  return rt_heap.freed(h, cell, reclaim(fd, cell, linux))
+}
+
+function terminal(h: block): int {
+  return rt_os.screen(1, stackBytes(160), 0) < 0 ? 0 : 1
+}
+
+function asking(h: block): int {
+  const saved = stackBytes(160)
+  return rt_os.screen(0, saved, 0) < 0 || rt_os.screen(2, saved, 0) < 0 ? 0 : 1
+}
+
+function secret(h: block): text {
+  const saved = hide(h)
+  if (saved == 0) {
+    return 0
+  }
+  const text = capture(h, saved)
+  rt_heap.free(h, saved)
+  return text
+}
+
+function show(h: block, prompt: text): int {
+  const saved = hide(h)
+  if (saved != 0) {
+    rt_stream.line(h, 2, prompt)
+  }
+  return saved
+}
+
+function connecting(h: block, prompt: text, host: text, port: number, limit: number): int {
+  let saved = rt_journal.hidden(h)
+  if (saved == 0) {
+    if (asking(h) == 0) {
+      return 0
+    }
+    rt_journal.announce(h, rt_journal.TYPED, 0)
+    saved = show(h, prompt)
+  }
+  if (saved <= 0) {
+    return 0
+  }
+  rt_network.prepare(h, host, port, limit)
+  const value = capture(h, saved)
+  rt_heap.free(h, saved)
+  if (value == 0 || load(value + layout.LENGTH) == 0) {
+    rt_network.discard(h)
+  }
+  return rt_codec.issue(h, value)
+}
+
+function hide(h: block): int {
+  const saved = rt_heap.alloc(h, 160)
+  if (rt_os.shield(h) < 0 || rt_os.screen(0, saved, 0) < 0 || rt_os.screen(0, saved, 1) < 0) {
+    return rt_heap.freed(h, saved, 0)
+  }
+  return saved
+}
+
+function capture(h: block, saved: int): text {
+  const bytes = rt_heap.alloc(h, CHUNK)
+  const cell = saved + 152
+  let size = 0
+  let entered = false
+  while (rt_os.read(0, cell, 1) > 0) {
+    const c = load8(cell)
+    if (c == 3 || c == 4 && size == 0) {
+      break
+    }
+    if (c == 10 || c == 13) {
+      entered = true
+      break
+    }
+    if (c == 8 || c == 127) {
+      while (size > 0 && (load8(bytes + size - 1) & 0xc0) == 0x80) {
+        size -= 1
+      }
+      size = size > 0 ? size - 1 : 0
+    } else if (c == 21) {
+      size = 0
+    } else if (c != 4 && size < CHUNK) {
+      store8(bytes + size, c)
+      size += 1
+    }
+  }
+  rt_os.screen(0, saved, 2)
+  const text = entered ? rt_text.from(h, bytes, size) : 0
+  for (let i = 0; i < CHUNK; i += 8) {
+    store(bytes + i, 0)
+  }
+  rt_heap.free(h, bytes)
+  return text
+}
+
+function held(state: block): bool {
+  const data = load(state + 24)
+  for (let at = load(state); at < load(state + 8); at += 1) {
+    if (load8(data + at) == 10) {
+      return true
+    }
+  }
+  return false
+}
+
+function buffered(h: block): bool {
+  const state = load(h + layout.SCREEN)
+  return state != 0 && load(state + 8) > load(state)
+}
+
+function ready(h: block): int {
+  return held(rt_screen.state(h)) ? 1 : rt_os.waiting(h)
+}
+
+function raw(h: block, leave: text): int {
+  const state = rt_screen.state(h)
+  if (load(state + 40) == 0) {
+    const saved = rt_heap.alloc(h, 160)
+    if (rt_os.screen(0, saved, 0) < 0 || rt_os.screen(0, saved, 3) < 0) {
+      return rt_heap.freed(h, saved, 0)
+    }
+    store(state + 40, saved)
+  } else {
+    rt_os.unguard(h, load(state + 56))
+    rt_heap.free(h, load(state + 48))
+  }
+  const off = literal("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1049l\x1b[?25h")
+  const size = load(leave + layout.LENGTH)
+  const kept = rt_text.make(h, size + OFF)
+  rt_bytes.copy(kept + layout.TEXT, leave + layout.TEXT, size)
+  rt_bytes.copy(kept + layout.TEXT + size, off + layout.TEXT, OFF)
+  store(state + 48, kept)
+  store(state + 56, rt_os.guard(h, load(state + 40), kept))
+  if (load(state + OUT) == 0) {
+    const out = rt_os.writer(h)
+    store(state + OUT, out < 0 ? 0 : out + 1)
+  }
+  if (load(h + layout.ASKED) == 0) {
+    rt_os.signalled(h)
+    store(state + WATCHING, 1)
+  }
+  rt_os.interactive(h)
+  return 1
+}
+
+const OFF = 54
+
+function cooked(h: block): int {
+  return back(h, 0)
+}
+
+function bare(h: block): int {
+  const state = h == 0 ? 0 : load(h + layout.SCREEN)
+  const saved = state == 0 ? 0 : load(state + 40)
+  if (saved != 0) {
+    const leave = load(state + 48)
+    store(state + 40, 0)
+    if (!leaving(h, state, leave + layout.TEXT, load(leave + layout.LENGTH))) {
+      rt_os.bare(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    }
+    rt_os.screen(0, saved, 2)
+    rt_os.unguard(h, load(state + 56))
+  }
+  return 0
+}
+
+function given(h: block): int {
+  return back(h, OFF)
+}
+
+function back(h: block, less: int): int {
+  const state = h == 0 ? 0 : load(h + layout.SCREEN)
+  const saved = state == 0 ? 0 : load(state + 40)
+  if (saved != 0) {
+    const leave = load(state + 48)
+    store(state + 40, 0)
+    if (!leaving(h, state, leave + layout.TEXT, load(leave + layout.LENGTH) - less)) {
+      rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH) - less)
+    }
+    rt_os.screen(0, saved, 2)
+    rt_os.unguard(h, load(state + 56))
+    rt_heap.free(h, leave)
+    if (load(state + RESIZE) > 2) {
+      rt_os.resizeEnd(h, load(state + RESIZE) - 2)
+    }
+    store(state + RESIZE, 0)
+    if (load(state + WATCHING) != 0) {
+      store(state + WATCHING, 0)
+      rt_os.unwatch(h)
+    }
+  }
+  return 0
+}
+
+function send(h: block, ptr: block, size: number): int {
+  const state = h == 0 ? 0 : load(h + layout.SCREEN)
+  let done = 0
+  while (done < size) {
+    const out = state == 0 ? 0 : load(state + OUT)
+    if (out == 0) {
+      return rt_stream.send(1, ptr + done, size - done) == 0 ? 0 : unsent(h, state)
+    }
+    const wrote = rt_os.offer(out - 1, ptr + done, size - done)
+    if (wrote > 0) {
+      done += wrote
+    } else if (wrote == -11) {
+      rt_os.writable(h, out - 1, NOTICE_MS)
+      noticed(h)
+    } else {
+      return unsent(h, state)
+    }
+  }
+  return 0
+}
+
+const HANGUP = 1
+
+function unsent(h: block, state: block): int {
+  if (state != 0 && load(state + 40) != 0 && terminal(h) == 0) {
+    stopped(h, state)
+    cooked(h)
+    rt_segment.exit(128 + HANGUP)
+  }
+  return -1
+}
+
+function leaving(h: block, state: block, ptr: block, size: number): bool {
+  const out = load(state + OUT)
+  if (out == 0) {
+    return false
+  }
+  store(state + OUT, 0)
+  let done = 0
+  let waits = 0
+  while (done < size && waits < LEAVE_WAITS) {
+    const wrote = rt_os.offer(out - 1, ptr + done, size - done)
+    if (wrote > 0) {
+      done += wrote
+    } else if (wrote == -11) {
+      rt_os.writable(h, out - 1, NOTICE_MS)
+      waits += 1
+    } else {
+      waits = LEAVE_WAITS
+    }
+  }
+  rt_os.close(out - 1)
+  return true
+}
+
+function ending(h: block, number: int): int {
+  const state = rt_screen.state(h)
+  if (load(state + ENDING) == 0) {
+    store(state + ENDING, number)
+    rt_os.stopping(h, ENDS_WITHIN_S)
+  }
+  return number
+}
+
+function noticed(h: block): int {
+  if (load(h + layout.ASKED) == 0) {
+    return NEVER
+  }
+  const state = rt_screen.state(h)
+  if (load(state + ENDING) != 0) {
+    return NEVER
+  }
+  if (load(state + WATCHING) != 0) {
+    stopped(h, state)
+  } else if (load(state + KEPT) == 0) {
+    store(state + KEPT, heard(h))
+  }
+  return NOTICE_MS
+}
+
+function stopped(h: block, state: block) {
+  const number = load(state + WATCHING) == 0 ? 0 : heard(h)
+  if (number != 0) {
+    cooked(h)
+    rt_segment.exit(128 + number)
+  }
+}
+
+function heard(h: block): int {
+  const state = rt_screen.state(h)
+  const kept = load(state + KEPT)
+  if (kept != 0) {
+    store(state + KEPT, 0)
+    return kept
+  }
+  const number = rt_os.signalled(h)
+  if (!rt_os.pausing(number)) {
+    return number == 0 ? 0 : ending(h, number)
+  }
+  const watching = load(state + WATCHING)
+  if (load(state + 40) == 0) {
+    rt_os.unwatch(h)
+    rt_os.suspend(h, number)
+    rt_os.signalled(h)
+    return 0
+  }
+  const leave = load(state + 48)
+  const again = rt_text.from(h, leave + layout.TEXT, load(leave + layout.LENGTH) - OFF)
+  cooked(h)
+  rt_os.unwatch(h)
+  rt_os.suspend(h, number)
+  raw(h, again)
+  store(state + WATCHING, watching)
+  rt_heap.free(h, again)
+  store(state + RESUMED, 1)
+  return 0
+}
+
+function keys(h: block, limit: number): text {
+  const state = rt_screen.state(h)
+  if (load(state + 16) == 0) {
+    store(state + 16, CHUNK)
+    store(state + 24, rt_heap.alloc(h, CHUNK))
+  }
+  const data = load(state + 24)
+  const start = load(state)
+  const end = load(state + 8)
+  if (end > start) {
+    store(state, 0)
+    store(state + 8, 0)
+    return rt_text.from(h, data + start, end - start)
+  }
+  const until = rt_os.steady(h) / 1000000 + limit
+  let waiting = rt_os.awaited(h, 0)
+  while (waiting == 0) {
+    stopped(h, state)
+    if (load(state + RESUMED) != 0) {
+      const mark = literal("\x1b_quicksilver:continue\x1b\\")
+      store(state + RESUMED, 0)
+      return rt_text.from(h, mark + layout.TEXT, load(mark + layout.LENGTH))
+    }
+    const left = until - rt_os.steady(h) / 1000000
+    if (left <= 0 || sizeChanged(h, state) || resizeDue(state)) {
+      return rt_text.from(h, data, 0)
+    }
+    const source = load(state + VIEWPORT) != 0 ? resizes(h) : 0
+    const span = source < 0 ? FRAME_MS : load(state + WATCHING) != 0 ? 100 : left
+    const slice = rt_job.slice(h, left > span ? span : left)
+    if (source > 0) {
+      const woke = rt_os.waitInput(h, source, slice)
+      if (woke == 2) {
+        rt_os.resizeDrain(h, source)
+        resizeHeard(h)
+      }
+      waiting = woke & 1
+    } else {
+      waiting = rt_os.awaited(h, slice)
+    }
+  }
+  const got = rt_os.read(0, data, CHUNK)
+  if (got <= 0) {
+    return 0
+  }
+  rt_job.heard(h)
+  return rt_text.from(h, data, got)
+}
+
+function inject(h: block, mark: text): int {
+  const state = rt_screen.state(h)
+  if (load(state + 16) == 0) {
+    store(state + 16, CHUNK)
+    store(state + 24, rt_heap.alloc(h, CHUNK))
+  }
+  const data = load(state + 24)
+  const start = load(state)
+  const pending = load(state + 8) - start
+  const size = load(mark + layout.LENGTH)
+  if (pending + size > load(state + 16)) {
+    return 0
+  }
+  if (start > 0) {
+    rt_bytes.copy(data, data + start, pending)
+    store(state, 0)
+  }
+  rt_bytes.copy(data + pending, mark + layout.TEXT, size)
+  store(state + 8, pending + size)
+  return 1
+}
+
+function viewport(h: block, field: int): int {
+  const current = rt_os.window(h) & 0xffffffff
+  const screen = state(h)
+  const previous = load(screen + VIEWPORT)
+  store(screen + VIEWPORT, (previous & (0xffffffff ^ field)) | (current & field))
+  return current
+}
+
+function newSize(h: block, screen: block): int {
+  const previous = load(screen + VIEWPORT)
+  if (previous == 0) {
+    return 0
+  }
+  const mask = ((previous & 0xffff) == 0 ? 0 : 0xffff) | ((previous >> 16) == 0 ? 0 : 0xffff0000)
+  const current = rt_os.window(h) & mask
+  return previous == current ? 0 : current
+}
+
+function sizeChanged(h: block, screen: block): bool {
+  const current = newSize(h, screen)
+  if (current == 0) {
+    return false
+  }
+  store(screen + VIEWPORT, current)
+  if (load(screen + RESIZE) > 2) {
+    rt_os.resizeDrain(h, load(screen + RESIZE) - 2)
+  }
+  store(screen + HEARD, 2)
+  return true
+}
+
+function resizeHeard(h: block) {
+  const screen = state(h)
+  if (load(screen + VIEWPORT) != 0) {
+    store(screen + HEARD, 1)
+  }
+}
+
+function resizeDue(screen: block): bool {
+  if (load(screen + HEARD) != 1) {
+    return false
+  }
+  store(screen + HEARD, 2)
+  return true
+}
+
+function resized(h: block): bool {
+  const screen = state(h)
+  const heard = load(screen + HEARD) != 0
+  store(screen + HEARD, 0)
+  return heard
+}
+
+function resizes(h: block): int {
+  const current = load(h + layout.SCREEN)
+  if (current == 0 || load(current + VIEWPORT) == 0 || load(current + 40) == 0) {
+    return -1
+  }
+  if (load(current + RESIZE) == 0) {
+    store(current + RESIZE, rt_os.resizeSource(h) + 2)
+  }
+  return load(current + RESIZE) - 2
+}
+
+function framed(h: block): bool {
+  const current = load(h + layout.SCREEN)
+  return current != 0 && load(current + VIEWPORT) != 0
+}
+
+function inputReady(h: block, scratch: slot, handle: handle, wait: number): bool {
+  const current = state(h)
+  if (buffered(h) || newSize(h, current) != 0) {
+    return true
+  }
+  const source = load(current + VIEWPORT) != 0 ? resizes(h) : 0
+  if (source <= 0) {
+    return rt_os.arrived(h, scratch, handle, source < 0 && wait > FRAME_MS ? FRAME_MS : wait) != 0 || load(current + HEARD) == 1
+  }
+  const woke = rt_os.waitInput(h, source, wait)
+  if (woke == 2) {
+    rt_os.resizeDrain(h, source)
+    resizeHeard(h)
+  }
+  return woke != 0
+}
+
+function columns(h: block): int {
+  return viewport(h, 0xffff0000) >> 16 & 0xffff
+}
+
+function rows(h: block): int {
+  return viewport(h, 0xffff) & 0xffff
+}
+
+function stream(h: block, name: text): int {
+  const word = load(name + layout.TEXT) & 0xffffffffff
+  const size = load(name + layout.LENGTH)
+  const fd = size == 2 && (word & 0xffff) == 0x6e69 ? 0 : size == 3 && (word & 0xffffff) == 0x74756f ? 1 : size == 5 && word == 0x726f727265 ? 2 : -1
+  return fd < 0 || rt_os.screen(fd, stackBytes(160), 0) < 0 ? 0 : 1
+}

@@ -1,0 +1,15 @@
+let capture = ""
+
+door function claimKeyCapture(owner: string) {
+  capture = owner
+}
+
+door function releaseKeyCapture(owner: string) {
+  if (capture == owner) {
+    capture = ""
+  }
+}
+
+door function currentKeyCapture(): string {
+  return capture
+}

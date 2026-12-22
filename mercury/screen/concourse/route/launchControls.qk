@@ -1,0 +1,15 @@
+type Launched = { note: contracts.ControlNote, record: string }
+
+function newSession(ground: string) uses files, shell, network, clock, random, screen, secrets {
+  bornSession.startBirth({ workspaceDir: ground, model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, false)
+}
+
+function landed(born: bornSession.BirthOutcome, splitStands: bool): Launched {
+  if (!born.ok) {
+    return { note: { state: "refused", reason: born.reason, next: "n retries" }, record: "" }
+  }
+  if (splitStands) {
+    return { note: { state: "applied", reason: `${born.title} \u{2014} in the chat pane` }, record: "" }
+  }
+  return { note: { state: "applied", reason: `entering ${born.title}` }, record: daemonConnector.recordPathOf(born.sessionId) }
+}

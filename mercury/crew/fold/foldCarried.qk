@@ -1,0 +1,65 @@
+const SHORT_REF = regex.compile("^refs/(heads|remotes)/", "")
+
+type LeaseFaults = { outside: string[], held: foldLeases.Held | null }
+
+type CarryingLane = { repository: string, laneId: string, target: string, home: string | null }
+
+type WaitingCarry = { laneId: string, laneTip: string, paths: string[], again: string | null }
+
+function leaseFaults(ports: foldContracts.FoldPorts, root: string, leases: string[], landing: foldGit.TreeChange[], holder: leaseHolders.LeaseHolder | null): LeaseFaults | null uses files, shell, clock, random fails foldContracts.Stopped {
+  if (landing.length == 0) {
+    return null
+  }
+  const landed = landing.map(change => change.path)
+  let outside: string[] = []
+  if (leases.length > 0) {
+    outside = foldLeases.outside(root, leases, landed)
+  }
+  const held = foldLeases.heldElsewhere(ports, root, landed, holder)
+  return outside.length == 0 && held == null ? null : { outside, held }
+}
+
+function carriedFrom(lane: CarryingLane, targetHead: string, landing: foldGit.TreeChange[], failing: string[]): Map<string, string[]> uses files, shell fails foldContracts.Stopped {
+  let wanted: Map<string, string> = new Map()
+  for (const change of landing) {
+    if (failing.includes(change.path)) {
+      wanted.set(change.path, `${change.newMode} ${change.newBlob}`)
+    }
+  }
+  const laneRef = `refs/heads/${foldContracts.laneBranchOf(lane.laneId)}`
+  let own = [`refs/heads/${lane.target}`, laneRef]
+  const home = lane.home
+  if (home != null) {
+    own.push(`refs/heads/${home}`)
+  }
+  return foldGit.refsHolding(lane.repository, foldGit.otherRefs(lane.repository, own, `${laneRef}.`), targetHead, wanted)
+}
+
+function shortRef(ref: string): string {
+  return regex.replace(SHORT_REF, ref, "")
+}
+
+function freed(repository: string, landed: string, lane: WaitingCarry): bool uses files, shell {
+  try {
+    const theirs = foldGit.blobsAt(repository, lane.laneTip, lane.paths)
+    const ours = foldGit.blobsAt(repository, landed, lane.paths)
+    return lane.paths.every(path => theirs.get(path) == ours.get(path))
+  } catch (e: foldContracts.Stopped) {
+    return false
+  }
+}
+
+function freedBy(repository: string, landed: string, waiting: WaitingCarry[]): string uses files, shell {
+  let free: WaitingCarry[] = []
+  for (const lane of waiting) {
+    if (freed(repository, landed, lane)) {
+      free.push(lane)
+    }
+  }
+  if (free.length == 0) {
+    return ""
+  }
+  const first = free[0]
+  const more = free.length > 1 ? ` (and ${free.length - 1} more: ${free.slice(1, 4).map(lane => lane.laneId).join(", ")})` : ""
+  return `Lane ${first.laneId} was waiting for this landing: ${first.again ?? "ExitWorktree action:\"merge\" in its worktree"} folds it again${more}.`
+}

@@ -1,0 +1,343 @@
+type Spaced = { gap: string, word: string }
+
+type LanesModel = {
+  boxed: bool,
+  rowW: int,
+  solo: bool,
+  density: helmDensity.DensityPlan,
+  sections: helmLanesModelTypes.LanesSectionSpec[],
+  shed: string[],
+  paintedRows: int,
+  pointer: string | null,
+  rows: helmFocus.HelmRow[],
+  runsLive: int
+}
+
+function blank(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function words(text: string): string[] {
+  return spacedWords(text).map(spaced => spaced.word)
+}
+
+function gapOf(run: string): string {
+  if (run == "") {
+    return " "
+  }
+  for (let i = 0; i < run.length; i += 1) {
+    if (run.charCodeAt(i) != 32) {
+      return " "
+    }
+  }
+  return run
+}
+
+function spacedWords(text: string): Spaced[] {
+  let out: Spaced[] = []
+  let start = -1
+  let after = 0
+  for (let i = 0; i <= text.length; i += 1) {
+    const edge = i == text.length || blank(text.charCodeAt(i))
+    if (edge && start >= 0) {
+      out.push({ gap: gapOf(text.slice(after, start)), word: text.slice(start, i) })
+      start = -1
+      after = i
+    } else if (!edge && start < 0) {
+      start = i
+    }
+  }
+  return out
+}
+
+function wrapRailRows(text: string, width: int, maxRows: int): string[] {
+  let rows: string[] = []
+  let line = ""
+  for (const w of words(text)) {
+    const candidate = line == "" ? w : `${line} ${w}`
+    if (glyphs.displayWidth(candidate) <= width) {
+      line = candidate
+      continue
+    }
+    if (line != "") {
+      rows.push(line)
+      if (rows.length == maxRows) {
+        rows[maxRows - 1] = glyphs.truncateToWidth(`${rows[maxRows - 1]}\u{2026}`, width)
+        return rows
+      }
+    }
+    if (glyphs.displayWidth(w) <= width) {
+      line = w
+      continue
+    }
+    rows.push(glyphs.truncateToWidth(w, width))
+    if (rows.length == maxRows) {
+      rows[maxRows - 1] = glyphs.truncateToWidth(`${rows[maxRows - 1]}\u{2026}`, width)
+      return rows
+    }
+    line = ""
+  }
+  if (line != "") {
+    rows.push(line)
+  }
+  return rows.slice(0, maxRows)
+}
+
+function separatorWord(word: string): bool {
+  return word == "\u{2014}" || word == "\u{2013}" || word == "\u{b7}" || word == "-"
+}
+
+function truncatePointerLine(line: string, budget: int): string {
+  if (glyphs.displayWidth(line) <= budget) {
+    return line
+  }
+  const parts = line.split(" ")
+  for (let keep = parts.length - 1; keep >= 1; keep -= 1) {
+    if (!separatorWord(parts[keep - 1])) {
+      const kept = parts.slice(0, keep).join(" ")
+      if (glyphs.displayWidth(kept) < budget) {
+        return `${kept}\u{2026}`
+      }
+    }
+  }
+  return glyphs.truncateToWidth(line, budget)
+}
+
+function commandParts(text: string): string[] {
+  let parts: string[] = []
+  let from = 0
+  let at = text.indexOf(" /")
+  while (at >= 0) {
+    parts.push(text.slice(from, at))
+    from = at + 1
+    at = text.indexOf(" /", from)
+  }
+  parts.push(text.slice(from))
+  return parts
+}
+
+function fitPointerRows(text: string, width: int, maxRows: int): string[] {
+  const cap = max(1, maxRows)
+  if (glyphs.displayWidth(text) <= width || cap == 1) {
+    return [truncatePointerLine(text, width)]
+  }
+  const parts = commandParts(text)
+  if (parts.length <= 1) {
+    return [truncatePointerLine(text, width)]
+  }
+  let lines = [parts[0]]
+  for (let i = 1; i < parts.length; i += 1) {
+    const joined = `${lines[lines.length - 1]} ${parts[i]}`
+    if (glyphs.displayWidth(joined) <= width) {
+      lines[lines.length - 1] = joined
+    } else if (lines.length < cap) {
+      lines.push(`    ${parts[i]}`)
+    } else {
+      lines[lines.length - 1] = joined
+      return lines.map(line => truncatePointerLine(line, width))
+    }
+  }
+  return lines.map(line => truncatePointerLine(line, width))
+}
+
+function shedCommandOf(key: string): string {
+  switch (key) {
+    case "next":
+      return "/help"
+    case "recent":
+      return "/sessions"
+    case "files":
+      return "/browse"
+    case "mission":
+      return "/goal"
+    case "saturn":
+      return "/schedule"
+  }
+  return `/${key}`
+}
+
+function shedPointerOf(shed: string[]): string {
+  let named: string[] = []
+  for (const key of shed) {
+    const command = shedCommandOf(key)
+    if (!named.includes(command) && commands.isBuilt(command)) {
+      named.push(command)
+    }
+  }
+  return named.length == 0 ? "" : `  more: ${named.join(" ")}`
+}
+
+function costOf(s: helmLanesModelTypes.LanesSectionSpec, chrome: int): int {
+  let n = chrome
+  for (const r of s.rows) {
+    if (r.kind == "card") {
+      const lines = r.lines
+      n += lines == null ? 1 : lines.length
+    } else {
+      n += 1
+    }
+  }
+  return n
+}
+
+const CREW_ROWS = 6
+
+const RUNS_ROWS = 4
+
+function runsOf(tasks: helmLanesModelTypes.RunRow[], roster: connectorTypes.WorkRowV1[]): helmLanesModelTypes.RunRow[] {
+  let all: helmLanesModelTypes.RunRow[] = [...tasks]
+  for (const row of roster) {
+    if (!tasks.some(t => t.id == row.id) && (row.kind == "shell" || row.kind == "monitor") && workCounts.workRowRuns(row)) {
+      all.push({ id: row.id, title: row.name, status: row.status == "pending" ? "pending" : "running", kind: row.kind == "monitor" ? "monitor" : "shell", startedAtMs: row.startTime })
+    }
+  }
+  const live = all.filter(r => r.status == "running").sort((a, b) => a.startedAtMs - b.startedAtMs)
+  const rest = all.filter(r => r.status != "running").sort((a, b) => a.startedAtMs - b.startedAtMs)
+  return [...live, ...rest]
+}
+
+function soloOf(input: helmLanesModelTypes.LanesInput): bool {
+  return input.crew.length == 0 && input.viewingCrewmateTaskId == null && input.mainChatTaskId == null && runsOf(input.tasks, input.roster).length == 0
+}
+
+function cursorSectionOf(sections: helmLanesModelTypes.LanesSectionSpec[], cursorRow: helmFocus.HelmRow | null): string | null {
+  if (cursorRow == null) {
+    return null
+  }
+  const sig = helmFocus.helmRowSig(cursorRow)
+  for (const s of sections) {
+    for (const r of s.rows) {
+      if (r.kind != "text") {
+        const row = r.row
+        if (row != null && helmFocus.helmRowSig(row) == sig) {
+          return s.key
+        }
+      }
+    }
+  }
+  return null
+}
+
+function crewRowsOf(sessionCrew: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewRow[] {
+  return crewFacts.crewmatesOf(sessionCrew).map(facts => ({ id: facts.id, label: facts.name, status: facts.status, facts }))
+}
+
+function orderCrew(crewRows: helmLanesModelTypes.CrewRow[], keptIds: string[]): helmLanesModelTypes.CrewRow[] {
+  const crewAll = crewRows.filter(c => c.status == "running").concat(crewRows.filter(c => c.status != "running"))
+  let keptBeyondCap: helmLanesModelTypes.CrewRow[] = []
+  let rest: helmLanesModelTypes.CrewRow[] = []
+  for (let i = 0; i < crewAll.length; i += 1) {
+    if (i >= CREW_ROWS && keptIds.includes(crewAll[i].id)) {
+      keptBeyondCap.push(crewAll[i])
+    } else {
+      rest.push(crewAll[i])
+    }
+  }
+  if (keptBeyondCap.length == 0) {
+    return crewAll
+  }
+  const at = max(0, CREW_ROWS - keptBeyondCap.length)
+  return [...rest.slice(0, at), ...keptBeyondCap, ...rest.slice(at)]
+}
+
+function ordered(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec[] {
+  let built: helmLanesModelTypes.LanesSectionSpec[] = []
+  const solo = facts.solo ? [helmLanesModelSections.recentSection(facts), helmLanesModelSections.missionSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.saturnSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)] : [helmLanesModelSections.crewSection(facts), helmLanesModelSections.runsSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.saturnSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]
+  for (const s of solo) {
+    if (s == null) {
+      continue
+    }
+    built.push(s)
+  }
+  return built
+}
+
+function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
+  const tok = input.tok
+  const boxed = !input.mergedVitals
+  const rowW = boxed ? RailPanel.innerWidth(input.width) : input.width
+  const prompt = input.lastSentPrompt
+  const workbenchRows: string[] | null = prompt == null ? null : wrapRailRows(words(prompt).join(" "), max(6, rowW - 2), 2)
+  const density = helmDensity.densityPlan(input.activity, input.availRows)
+  const solo = soloOf(input)
+  let keptIds: string[] = []
+  const viewing = input.viewingCrewmateTaskId
+  const mainChat = input.mainChatTaskId
+  if (viewing != null) {
+    keptIds.push(viewing)
+  }
+  if (mainChat != null) {
+    keptIds.push(mainChat)
+  }
+  const crewEntries: helmLanesModelTypes.CrewEntry[] = orderCrew(crewRowsOf(input.crew), keptIds).map(row => ({ kind: "task", row }))
+  const crewShown = crewEntries.slice(0, CREW_ROWS)
+  const runsAll = runsOf(input.tasks, input.roster)
+  const runsShown = runsAll.slice(0, RUNS_ROWS)
+  const runsLive = runsAll.filter(r => r.status == "running").length
+  const facts: helmLanesModelSections.SectionFacts = {
+    input, tok, accent: input.accent, nowMs: input.nowMs, keptIds, crewEntries, crewShown, crewMore: crewEntries.length - crewShown.length,
+    runsShown, runsMore: runsAll.length - runsShown.length, runsLive,
+    viewingChild: viewing != null, mainChatTint: themeTheme.lerpHex(tok.success, tok.surface1, 78),
+    workbenchRows, solo, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density)
+  }
+  const built = ordered(facts)
+  const chrome = boxed ? 3 : 2
+  const shedCeiling = input.availRows
+  let mustKeep: string[] = helmDensity.HELM_DENSITY_FLOOR.concat(density.keep)
+  const cursorSection = cursorSectionOf(built, input.cursorRow)
+  if (cursorSection != null) {
+    mustKeep.push(cursorSection)
+  }
+  let shedSet: string[] = []
+  let spent = 0
+  for (const s of built) {
+    spent += costOf(s, chrome)
+  }
+  for (const k of density.shedOrder) {
+    if (spent <= shedCeiling) {
+      break
+    }
+    const s = built.find(x => x.key == k)
+    if (s == null || mustKeep.includes(k)) {
+      continue
+    }
+    shedSet.push(k)
+    spent -= costOf(s, chrome)
+  }
+  let sections = built.filter(s => !shedSet.includes(s.key))
+  let paintedRows = 0
+  if (boxed) {
+    let kept: helmLanesModelTypes.LanesSectionSpec[] = []
+    let clipped = false
+    for (const section of sections) {
+      const cost = costOf(section, chrome)
+      if (clipped || paintedRows + cost > shedCeiling) {
+        clipped = true
+        shedSet.push(section.key)
+      } else {
+        paintedRows += cost
+        kept.push(section)
+      }
+    }
+    sections = kept
+  }
+  let pointer: string | null = null
+  if (shedSet.length > 0 && (!boxed || paintedRows < shedCeiling)) {
+    const words = shedPointerOf(shedSet)
+    if (words != "") {
+      pointer = words
+    }
+  }
+  let rows: helmFocus.HelmRow[] = []
+  for (const section of sections) {
+    for (const r of section.rows) {
+      if (r.kind != "text") {
+        const row = r.row
+        if (row != null) {
+          rows.push(row)
+        }
+      }
+    }
+  }
+  return { boxed, rowW, solo, density, sections, shed: shedSet, paintedRows, pointer, rows, runsLive }
+}

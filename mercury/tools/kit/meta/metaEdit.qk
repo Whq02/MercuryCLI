@@ -1,0 +1,14 @@
+function userFacingName(input: json.Value): string {
+  const old = wirecore.at(input, "old_string")
+  return old != null && old.kind == "string" && old.string == "" ? "Create" : "Update"
+}
+
+function getToolUseSummary(input: json.Value): string | null {
+  const path = wirecore.text(input, "file_path")
+  return path == "" ? null : truncate.truncatePathMiddle(FilePathLink.getDisplayPath(path), toolLimits.TOOL_SUMMARY_MAX_LENGTH)
+}
+
+function getActivityDescription(input: json.Value): string {
+  const path = wirecore.text(input, "file_path")
+  return path != "" ? `Editing ${path}` : "Editing a file"
+}

@@ -1,0 +1,366 @@
+const RECONCILE_TICK_MS = 60000
+const CENSUS_WAIT_MS = 60000
+
+let reconcileRosterSig = ""
+let reconcileRecordsStamp = ""
+let reconcileHadLive = true
+ring(256) let namedReconcileFailures: string[] = []
+
+door function reconcileDue(rosterSig: string, stamp: string): bool {
+  return rosterSig != reconcileRosterSig || stamp != reconcileRecordsStamp || reconcileHadLive
+}
+
+door function reconciled(rosterSig: string, stamp: string, hadLive: bool) {
+  reconcileRosterSig = rosterSig
+  reconcileRecordsStamp = stamp
+  reconcileHadLive = hadLive
+}
+
+door function firstFailure(words: string): bool {
+  if (namedReconcileFailures.includes(words)) {
+    return false
+  }
+  namedReconcileFailures.push(words)
+  return true
+}
+
+function rostered(): string[] uses files, shell, clock {
+  let shorts = roster.list().filter(j => j.outcome == null).map(j => j.short).concat(handover.heldRunners(null))
+  shorts.sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+  return shorts
+}
+
+function fileMoveStamp(path: string): string uses files {
+  try {
+    const stat = files.stat(path)
+    return `${stat.modified}:${stat.size}`
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function recordsPath(): string uses files, shell {
+  return concourseStore.concourseWorkersPath(controlSocket.daemonDir())
+}
+
+function reconcile(force: bool, afterDeath: bool): string[] uses files, shell, screen, network, clock, random, secrets {
+  if (!daemonHome.daemonHomeStands("the reconcile tick")) {
+    return []
+  }
+  const live = rostered()
+  const rosterSig = live.join(" ")
+  if (!force && !reconcileDue(rosterSig, fileMoveStamp(recordsPath()))) {
+    return []
+  }
+  try {
+    const receipt = settle.reconcileConcourseWorkers(live, afterDeath)
+    idleRetirement.sweepIdleEmptyConcourseSessions()
+    reconciled(rosterSig, fileMoveStamp(recordsPath()), receipt.live.length > 0)
+    return receipt.left
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    if (firstFailure(e.words)) {
+      daemonLogStamp.say(`[daemon] the reconcile tick failed, so the records of ended sessions are not corrected and idle retirement does not run until it succeeds: ${e.words}`)
+    }
+  }
+  return []
+}
+
+function witnessedDeath(): bool uses files, shell {
+  const before = controlSocket.readDaemonState()
+  if (before == null || !daemonHome.diedUnasked(before)) {
+    return false
+  }
+  const owner = before.ownerPid
+  return owner != null && concourseWindowHold.openWindows(null).some(window => window.pid == owner)
+}
+
+function runAgain(sessionId: string) uses files, shell, screen, network, clock, random, secrets {
+  try {
+    const back = revive.reviveConcourseWorker(sessionId, "daemon:return", { ...revive.plainRevive(false), restartReason: "live-crash", clearCrash: true })
+    if (back.outcome != "applied") {
+      daemonLogStamp.say(`[daemon] session ${sessionId} does not run again after the daemon before this one ended: ${back.detail == "" ? back.reason : back.detail}`)
+      return
+    }
+    seatRows.onSeatSpawned(back.runnerId)
+    daemonLogStamp.say(`[daemon] ${back.runnerId} runs session ${sessionId} again: the daemon before this one ended and its window is open`)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] session ${sessionId} does not run again after the daemon before this one ended: ${e.words}`)
+  }
+}
+
+function forgetUnrouted() uses files, shell, screen, clock {
+  for (const rec of concourseDispatch.readConcourseDispatches().values()) {
+    if (rec.state != "queued" || rec.deliveredAt != null || rec.heldReason != null || rec.workerId != null) {
+      continue
+    }
+    concourseDispatch.forgetUndelivered(rec.clientMessageId) catch (e: storeLock.LockBusy) {
+      daemonLogStamp.say(`[daemon] the message ${rec.clientMessageId} that the daemon before this one took and did not hand on stays in the list: ${e.words}`)
+    }
+  }
+}
+
+function bootReconcile(afterDeath: bool) uses files, shell, screen, network, clock, random, secrets {
+  daemonRunState.atBootStep("the boot reconcile")
+  if (afterDeath) {
+    forgetUnrouted()
+  }
+  const left = reconcile(true, afterDeath)
+  if (left.length > 0) {
+    returnTo(left)
+  }
+  startCensus()
+}
+
+const WINDOW_TELLS_MS = 15000
+const UNTOLD_WORDS = "ended with the background daemon, and its window did not answer \u{2014} enter to resume, or x x releases it"
+const SHARED_WORDS = "ended with the background daemon, and its project is open in more than one window \u{2014} enter to resume, or x x releases it"
+
+let waiting: string[] = []
+
+door function waitFor(sessionIds: string[]) {
+  waiting = sessionIds
+}
+
+door function stillWaiting(): string[] {
+  return waiting
+}
+
+door function waited(sessionId: string): bool {
+  if (!waiting.includes(sessionId)) {
+    return false
+  }
+  waiting = waiting.filter(id => id != sessionId)
+  return true
+}
+
+door function waitEnded(): string[] {
+  const unheard = waiting
+  waiting = []
+  return unheard
+}
+
+door function waitOut() uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn waitedOut())
+}
+
+function waitedOut(): int uses files, shell, screen, network, clock, random, secrets {
+  clock.sleep(WINDOW_TELLS_MS)
+  leftForEnter(waitEnded())
+  reconcile(true, false)
+  return 0
+}
+
+function leftForEnter(unheard: string[]) uses files, shell, screen, clock {
+  if (unheard.length == 0) {
+    return
+  }
+  const windows = concourseWindowHold.openWindows(null)
+  const now = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      for (const rec of workers.values()) {
+        if (rec.endedAt != null || !unheard.includes(rec.sessionId) || workerIdentity.workerPidAlive(rec)) {
+          continue
+        }
+        const shared = windows.filter(each => concourseWindowHold.onItsProject(each, rec.workspaceId)).length > 1
+        workers.set(rec.runnerId, { ...rec, crash: { at: now, reason: shared ? SHARED_WORDS : UNTOLD_WORDS, respawning: false } })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${unheard.length} session(s) whose window did not answer after the daemon before this one ended keep the plain crash row: ${e.words}`)
+  }
+}
+
+function returnTo(left: string[]) uses files, shell, screen, network, clock, random, secrets {
+  const records = concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null)
+  let later: string[] = []
+  for (const sessionId of left) {
+    const rec = records.find(each => each.sessionId == sessionId)
+    if (rec != null && concourseWindowHold.heldByThePhoneAlone(rec)) {
+      runAgain(sessionId)
+    } else {
+      later.push(sessionId)
+    }
+  }
+  waitFor(later)
+  const own = ownerWatch.parseOwnerPid()
+  if (own != null) {
+    runThoseOf(own, null)
+  }
+  for (const sessionId of later) {
+    windowTold(sessionId)
+  }
+  if (stillWaiting().length == 0) {
+    reconcile(true, false)
+    return
+  }
+  waitOut()
+}
+
+function runThoseOf(pid: int, told: windowEnvironments.Held | null) uses files, shell, screen, network, clock, random, secrets {
+  const pending = stillWaiting()
+  if (pending.length == 0) {
+    return
+  }
+  const windows = concourseWindowHold.openWindows(null)
+  const window = windows.find(each => each.pid == pid)
+  if (window == null) {
+    return
+  }
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null || !pending.includes(rec.sessionId) || !concourseWindowHold.heldByThatWindowAlone(rec, window, windows)) {
+      continue
+    }
+    if (told != null) {
+      windowEnvironments.keep(rec.sessionId, told.by, told.env)
+    }
+    if (waited(rec.sessionId)) {
+      runAgain(rec.sessionId)
+    }
+  }
+}
+
+function windowTold(sessionId: string) uses files, shell, screen, network, clock, random, secrets {
+  if (stillWaiting().length == 0) {
+    return
+  }
+  const told = windowEnvironments.toldFor(sessionId)
+  if (told == null) {
+    return
+  }
+  if (waited(sessionId)) {
+    runAgain(sessionId)
+  }
+  const pid = concourseRecord.stampedTerminalPid(told.by)
+  if (pid == null) {
+    return
+  }
+  runThoseOf(pid, told)
+}
+
+function reconcileTick() uses files, shell, screen, network, clock, random, secrets {
+  reconcile(false, false)
+  warmRunner.sweepIdleWarmRunners()
+}
+
+type SweepFactsReply = { ok: bool, op: string, action: string, facts: processSweep.ProcessSweepDaemonAnswer }
+
+type SweepEndReply = { ok: bool, op: string, action: string, ended: bool, road: string, reason: string }
+
+door function startCensus() uses files, shell, screen, network, clock, random {
+  jobs.kept(spawn recordCensusAtBoot())
+}
+
+function recordCensusAtBoot(): int uses files, shell, screen, network, clock, random {
+  clock.sleep(CENSUS_WAIT_MS)
+  const census = processSweepRun.recordProcessCensusAtBoot(false)
+  debugLog.logForDebugging(`[daemon] boot process census: ${census.entries.length} Mercury process(es) read, ${census.entries.filter(entry => entry.classification == "stale").length} stale \u{2014} nothing ended at boot`, "debug")
+  return 0
+}
+
+function sweepRunners(known: Map<string, concourseRecord.ConcourseWorkerRecordV1> | null): processSweep.ProcessSweepRunnerRecord[] uses shell, clock {
+  let runners: processSweep.ProcessSweepRunnerRecord[] = []
+  let seen: string[] = []
+  const warm = warmRunner.warmRunnerShorts()
+  for (const worker of roster.liveWorkerFacts()) {
+    const record = known == null ? null : known.get(worker.short)
+    if (record != null) {
+      seen.push(worker.short)
+    }
+    runners.push(processSweepRun.sweepRunnerRecord(record, worker.pid ?? (record == null ? null : record.pid ?? null), warm.includes(worker.short)))
+  }
+  if (known != null) {
+    for (const [short, record] of known) {
+      if (!seen.includes(short)) {
+        runners.push(processSweepRun.sweepRunnerRecord(record, record.pid ?? null, false))
+      }
+    }
+  }
+  return runners
+}
+
+function endRefusal(reason: string, road: string): string {
+  const refused: SweepEndReply = { ok: true, op: "processSweep", action: "end", ended: false, road, reason }
+  return json.stringify(refused)
+}
+
+function processSweepAnswer(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets {
+  const action = protocol.text(raw, "action")
+  if (action != "facts" && action != "end") {
+    return protocol.refusal("EUNKNOWN", "processSweep needs action facts or end")
+  }
+  const snapshot = concourseStore.readSessionWorkersSnapshot()
+  const known = snapshot.state == "known" ? snapshot.workers : null
+  const runners = sweepRunners(known)
+  const live = daemonMain.liveWorkers()
+  const ownerPid = daemonRunState.ownerPid()
+  const persist = daemonRunState.facts().persist
+  if (action == "facts") {
+    const answered: SweepFactsReply = { ok: true, op: "processSweep", action: "facts", facts: { pid: shell.self(), ownerPid, live: live.live, liveSessions: live.liveSessions, persist, runners } }
+    return json.stringify(answered)
+  }
+  const given = raw.get("expected")
+  if (given == null) {
+    return endRefusal("no reviewed identity was given", "none")
+  }
+  const expected = json.parse<processSweep.ProcessSweepEntry>(json.stringify(given)) catch {
+    return endRefusal("no reviewed identity was given", "none")
+  }
+  if (expected.kind == "daemon") {
+    if (expected.process.pid != shell.self() || processSweep.tokenBinding(ownerWatch.getProcessStartToken(shell.self()), expected.startToken) != "bound") {
+      return endRefusal("the reviewed identity is not this daemon", "none")
+    }
+    if (persist || ownerPid == null) {
+      return endRefusal("this daemon persists by its own posture", "daemon")
+    }
+    if (ownerWatch.isProcessAlive(ownerPid)) {
+      return endRefusal(`the owner pid ${ownerPid} is alive`, "daemon")
+    }
+    if (live.live > 0 || live.liveSessions > 0) {
+      return endRefusal(`${live.live} live worker(s) use this daemon`, "daemon")
+    }
+    if (runners.some(runner => !runner.warm && runner.endedAt == null && runner.stoppedAt == null && runner.parkedAt == null)) {
+      return endRefusal("an open session record is held here", "daemon")
+    }
+    debugLog.logForDebugging(`[daemon] process sweep: no owner, session, schedule or persistence holds pid ${shell.self()} \u{2014} shutting down at the operator's request`, "debug")
+    daemonRunState.askToLeave("control:processSweep", shell.here())
+    const ended: SweepEndReply = { ok: true, op: "processSweep", action: "end", ended: true, road: "daemon", reason: "the daemon confirmed nothing uses it and shut itself down" }
+    return json.stringify(ended)
+  }
+  if (expected.kind == "runner") {
+    const match = runners.find(runner => runner.pid == expected.process.pid)
+    if (match == null || processSweep.tokenBinding(match.procStart, expected.startToken) != "bound") {
+      return endRefusal("this daemon does not roster the reviewed runner", "none")
+    }
+    if (match.warm) {
+      return endRefusal("a warm runner is held by the daemon", "daemon")
+    }
+    if (match.endedAt == null && match.stoppedAt == null) {
+      return endRefusal("the runner's session is still open here", "daemon")
+    }
+    let short: string | null = null
+    for (const worker of roster.liveWorkerFacts()) {
+      if (short != null || worker.pid == null || worker.pid != match.pid) {
+        continue
+      }
+      short = worker.short
+    }
+    if (short == null && known != null) {
+      for (const [key, record] of known) {
+        if (short != null || record.pid == null || record.pid != match.pid) {
+          continue
+        }
+        short = key
+      }
+    }
+    if (short == null || !roster.kill(short, "SIGTERM")) {
+      return endRefusal(`the daemon holds no live handle for the released runner pid ${match.pid ?? 0}; if it is truly abandoned, end it by hand`, "none")
+    }
+    debugLog.logForDebugging(`[daemon] process sweep: killed the released runner ${short} (pid ${match.pid ?? 0}) at the operator's request`, "debug")
+    const killed: SweepEndReply = { ok: true, op: "processSweep", action: "end", ended: true, road: "daemon", reason: "the daemon killed its released runner" }
+    return json.stringify(killed)
+  }
+  return endRefusal("only a daemon or a runner takes the daemon road", "none")
+}

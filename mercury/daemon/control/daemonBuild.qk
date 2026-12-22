@@ -1,0 +1,41 @@
+const BUILD_MANIFEST = "manifest.json"
+
+let selfScriptMemo = ""
+
+function resolveScriptPath(script: string): string uses files {
+  if (script == "") {
+    return ""
+  }
+  try {
+    return files.realpath(script)
+  } catch (e: NotFound | Denied) {
+    return script
+  }
+}
+
+door function keptScript(): string {
+  return selfScriptMemo
+}
+
+door function keepScript(path: string) {
+  selfScriptMemo = path
+}
+
+function selfScriptPath(): string uses files, shell {
+  const known = keptScript()
+  if (known != "") {
+    return known
+  }
+  const real = resolveScriptPath(shell.program())
+  keepScript(real)
+  return real
+}
+
+function invokedScriptPath(): string uses files, shell {
+  return nixInstallRoot.profilePath(selfScriptPath())
+}
+
+function manifestBeside(): bool uses files, shell {
+  const script = selfScriptPath()
+  return script != "" && folders.exists(paths.join(filesPath.style(), paths.dirname(filesPath.style(), script), BUILD_MANIFEST))
+}

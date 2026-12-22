@@ -1,0 +1,60 @@
+door function ct(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(windowMac.TEXT, name)
+}
+
+door function line(text: string, font: canvas.Font): int uses shell fails system.Missing {
+  const address = windowNative.bytes(text)
+  const string = system.call(windowMac.cf("CFStringCreateWithBytes"), "ppppp>p", [0, address, text.length, 0x08000100, 0])
+  system.release(address)
+  if (string == 0) { return 0 }
+  windowNative.load(windowMac.KIT)
+  const face = system.call(windowMac.send(), "ppdd>p", [windowMac.cls("NSFont"), windowMac.sel(font.mono == true ? "monospacedSystemFontOfSize:weight:" : "systemFontOfSize:weight:")], [font.size, font.weight])
+  const keys = system.memory(32)
+  system.setWord(keys, 8, system.word(ct("kCTFontAttributeName"), 8))
+  system.setWord(keys + 8, 8, system.word(ct("kCTForegroundColorFromContextAttributeName"), 8))
+  system.setWord(keys + 16, 8, face)
+  system.setWord(keys + 24, 8, system.word(windowMac.cf("kCFBooleanTrue"), 8))
+  const attributes = system.call(windowMac.send(), "ppppp>p", [windowMac.cls("NSDictionary"), windowMac.sel("dictionaryWithObjects:forKeys:count:"), keys + 16, keys, 2])
+  system.release(keys)
+  const styled = system.call(windowMac.cf("CFAttributedStringCreate"), "ppp>p", [0, string, attributes])
+  const run = styled == 0 ? 0 : system.call(ct("CTLineCreateWithAttributedString"), "p>p", [styled])
+  windowMac.release(styled)
+  windowMac.release(string)
+  return run
+}
+
+door function measure(text: string, font: canvas.Font): float uses shell fails system.Missing {
+  const token = windowMac.pool()
+  const run = line(text, font)
+  const w = run == 0 ? 0.0 : system.reals(ct("CTLineGetTypographicBounds"), "pppp>d", [run, 0, 0, 0], [])[0]
+  windowMac.release(run)
+  windowMac.drain(token)
+  return w
+}
+
+door function draw(frame: canvas.Frame, label: canvas.Label) uses shell fails system.Missing {
+  const token = windowMac.pool()
+  const run = line(label.text, label.font)
+  const space = windowMac.colourSpace()
+  const context = system.call(windowMac.cg("CGBitmapContextCreate"), "ppppppp>p", [frame.pixels, frame.width, frame.height, 8, frame.width * 4, space, 0x2002])
+  if (context != 0 && run != 0) {
+    const bounds = system.memory(16)
+    system.reals(ct("CTLineGetTypographicBounds"), "pppp>d", [run, bounds, bounds + 8, 0], [])
+    const middle = (system.real(bounds, 8) - system.real(bounds + 8, 8)) * 0.5
+    system.release(bounds)
+    const scale = frame.scale
+    const y = frame.height / scale - label.center
+    const half = label.font.size * 0.5 + 3.5
+    const rgb = label.rgb
+    system.call(windowMac.cg("CGContextScaleCTM"), "pdd>v", [context], [scale, scale])
+    system.call(windowMac.cg("CGContextClipToRect"), "p4>v", [context], [label.left, y - half, label.right - label.left, half * 2.0])
+    system.call(windowMac.cg("CGContextSetTextPosition"), "pdd>v", [context], [label.x, Math.round((y - middle) * scale) / scale])
+    system.call(windowMac.cg("CGContextSetRGBFillColor"), "pdddd>v", [context], [((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, 1.0])
+    system.call(windowMac.cg("CGContextSetAlpha"), "pd>v", [context], [canvas.clamp(label.alpha)])
+    system.call(ct("CTLineDraw"), "pp>v", [run, context])
+  }
+  windowMac.release(context)
+  windowMac.release(space)
+  windowMac.release(run)
+  windowMac.drain(token)
+}

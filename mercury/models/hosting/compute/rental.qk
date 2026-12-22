@@ -1,0 +1,640 @@
+type ModalRentSpec = { vendor: "modal", image?: string, capUsd: float, maxMs: int, idleMs: int, cacheVolume?: string, cores?: int, memoryGb?: int }
+
+type VastRentSpec = { vendor: "vast", askId?: int, maxMs: int, idleMs: int, diskGb?: float, maxHourlyUsd?: float, maxNetworkUsd?: float, image?: string, startMs?: int }
+
+type ModalDefaultImageCardFacts = { buildsDefaultImage: bool, defaultImageBuildEstimateSeconds: int, defaultImageCountsAgainstLimit: bool, cachedImageId?: string }
+
+type FreeNetworkOffer = { listed: bool, id?: int, ratePerHourUsd?: float }
+
+type VastRentalCardFacts = {
+  vendor: "vast",
+  target: string,
+  offer: vast.VastComputeOffer,
+  ratePerHourUsd: float,
+  rateIncludesDisk: bool,
+  diskGb: float,
+  networkFree: bool,
+  freeNetworkOffer?: FreeNetworkOffer,
+  networkExtra: bool,
+  inetUpCostPerGb: float,
+  inetDownCostPerGb: float,
+  maxNetworkUsd: float,
+  limitSeconds: int,
+  estimatedComputeUsd: float,
+  isEstimateNotCap: bool,
+  destroyOnEnd: bool,
+  keyNotice: string,
+  unconfirmedNotices: string[]
+}
+
+type UnconfirmedVastRental = { runnerId: string, instanceId?: string, pricePerHour: float, target: string, startedAt: string, deadlineAt: string, reason: string, recordedAt: string }
+
+type CloudRentalProgress =
+  | { type: "image-build-start", estimatedSeconds: int }
+  | { type: "image-build-done", imageId: string, elapsedMs: int }
+  | { type: "vast-waiting-ssh", runner: string, instanceId: string, ratePerHourUsd: float }
+  | { type: "vast-not-answering", runner: string, instanceId: string, ratePerHourUsd: float, words: string }
+  | { type: "vast-checking-identity", runner: string, instanceId: string, ratePerHourUsd: float }
+  | { type: "vast-installing-tools", runner: string, instanceId: string, ratePerHourUsd: float }
+
+type OnProgress = (event: CloudRentalProgress) => void uses screen, files, shell, clock
+
+type BeforeCreate = (pricePerHour: float, providerSeconds: int, lifetime: int | null) => void uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped
+
+type Prepared = { client: vast.VastClient, offer: vast.VastComputeOffer, facts: VastRentalCardFacts }
+
+type VastRentOptions = { onCreated?: (id: string, pricePerHour: float) => void, onProgress?: OnProgress, prepared?: Prepared }
+
+type ModalRented = { vendor: "modal", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, imageId: string, imageBuilt: bool, imageBuildMs: int }
+
+type VastRented = { vendor: "vast", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, maxNetworkUsd: float, cardFacts: VastRentalCardFacts }
+
+type VastEndRecord = { id: string, vendor: "vast", resourceId?: string, pricePerHour: float, startedAt: string, expiresAt: string, targetLabel?: string, kept?: bool }
+
+type ModalImage = { imageId: string, elapsedMs: int }
+
+type ModalOpened = { row: modal.SandboxOpened, seconds: int }
+
+type CachedImage = { recipe: string, tokenIdHash: string, imageId: string, builtAt: string }
+
+const MODAL_DEFAULT_IMAGE_RECIPE = "debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1,curl"
+
+const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
+
+const RUNNER_ID = regex.compile("^run-[0-9a-f-]{36}$", "")
+
+const IMAGE_ID = regex.compile("^im-[a-zA-Z0-9]+$", "")
+
+const HASH = regex.compile("^[0-9a-f]{64}$", "")
+
+const INSTANCE_ID = regex.compile("^[1-9][0-9]*$", "")
+
+const QUOTABLE = regex.compile("[\\s\"']", "")
+
+const PROOF = regex.compile("^mercury-rental-proof ([0-9a-f]{64})\\r?$", "m")
+
+const HOST_KEY_CHANGED = regex.compile("Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED", "i")
+
+const EXITED_3 = regex.compile("\\bexited 3\\b", "")
+
+const LINE_ENDS = regex.compile("[\\r\\n]+", "g")
+
+const GLANCE_MS = 200
+
+const START_MS = 600000
+
+failure Unproven
+
+const SANDBOX_ID = regex.compile("^sb-[a-zA-Z0-9]+$", "")
+
+const SANDBOX_HOST = regex.compile("^[A-Za-z0-9][a-zA-Z0-9.-]*$", "")
+
+const NO_MODAL_TOKEN = "No Modal token is connected, so nothing was rented. In a Mercury session: /cloud, MODAL."
+
+const NO_VAST_KEY = "No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /cloud, VAST.AI."
+
+const NO_LONGER_THERE = "Vast.ai no longer has the machine"
+
+const TRIES_AGAIN = "Mercury tries again every 30 seconds until the provider confirms it."
+
+function failed(message: string): computeTransport.ComputeFailed {
+  return { message }
+}
+
+function modalTokenIdHash(rawToken: string): string | null {
+  const token = hostVendor.joinModalToken(rawToken, null).key
+  const id = token.slice(0, Math.max(0, token.indexOf(":")))
+  return id == "" ? null : hash.sha256Hex(id)
+}
+
+function defaultImageCachePath(): string uses files, shell {
+  return hostStore.joined(hostStore.hostDirectory(), "modal-default-image.json")
+}
+
+function cachedImage(): CachedImage | null uses files, shell {
+  const text = files.read(defaultImageCachePath()) catch {
+    return null
+  }
+  const entry: CachedImage = json.parse(text) catch {
+    return null
+  }
+  return regex.test(HASH, entry.tokenIdHash) && regex.test(IMAGE_ID, entry.imageId) ? entry : null
+}
+
+function readCachedModalDefaultImage(rawToken: string | null): string | null uses files, shell {
+  const expected = rawToken == null || rawToken == "" ? null : modalTokenIdHash(rawToken)
+  const entry = expected == null ? null : cachedImage()
+  return entry == null || entry.recipe != MODAL_DEFAULT_IMAGE_RECIPE || entry.tokenIdHash != expected ? null : entry.imageId
+}
+
+function writeCachedModalDefaultImage(rawToken: string, imageId: string) uses files, shell, clock, random fails computeTransport.ComputeFailed {
+  const tokenIdHash = modalTokenIdHash(rawToken)
+  if (tokenIdHash == null) {
+    return
+  }
+  if (!regex.test(IMAGE_ID, imageId)) {
+    fail failed(`Modal answered an image id Mercury does not know: ${imageId}`)
+  }
+  const entry: CachedImage = { recipe: MODAL_DEFAULT_IMAGE_RECIPE, tokenIdHash, imageId, builtAt: dates.iso(clock.now()) }
+  fileStore.publishAtomicSync(defaultImageCachePath(), `${json.stringify(entry)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail failed(e.message)
+  }
+}
+
+function forgetCachedModalDefaultImage(staleImageId: string | null) uses files, shell {
+  const path = defaultImageCachePath()
+  if (staleImageId != null && folders.exists(path)) {
+    const entry = cachedImage()
+    if (entry != null && entry.imageId != staleImageId) {
+      return
+    }
+  }
+  files.remove(path) catch {
+  }
+}
+
+function modalDefaultImageFacts(image: string | null): ModalDefaultImageCardFacts uses files, shell, secrets {
+  if (image != null && image != "") {
+    return { buildsDefaultImage: false, defaultImageBuildEstimateSeconds: 0, defaultImageCountsAgainstLimit: true }
+  }
+  const cachedImageId = readCachedModalDefaultImage(hostVendors.storedKey("modal"))
+  if (cachedImageId != null) {
+    return { buildsDefaultImage: false, defaultImageBuildEstimateSeconds: 0, defaultImageCountsAgainstLimit: true, cachedImageId }
+  }
+  return { buildsDefaultImage: true, defaultImageBuildEstimateSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS, defaultImageCountsAgainstLimit: true }
+}
+
+function unconfirmedFits(entry: UnconfirmedVastRental): bool {
+  const instance = entry.instanceId
+  return regex.test(RUNNER_ID, entry.runnerId) && (instance == null || regex.test(INSTANCE_ID, instance)) && entry.pricePerHour >= 0.0 && entry.target != ""
+}
+
+function unconfirmedVastPath(runnerId: string): string uses files, shell {
+  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "vast-unconfirmed"))
+  files.chmod(dir, 0o700) catch {
+  }
+  return hostStore.joined(dir, `${runnerId}.json`)
+}
+
+function recordUnconfirmedVastRental(entry: UnconfirmedVastRental) uses files, shell, clock, random fails computeTransport.ComputeFailed {
+  if (!unconfirmedFits(entry)) {
+    fail failed(`The unconfirmed Vast.ai rental for ${entry.runnerId} could not be recorded.`)
+  }
+  fileStore.publishAtomicSync(unconfirmedVastPath(entry.runnerId), `${json.stringify(entry)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail failed(e.message)
+  }
+}
+
+function clearUnconfirmedVastRental(runnerId: string) uses files, shell {
+  if (regex.test(RUNNER_ID, runnerId)) {
+    files.remove(hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "vast-unconfirmed"), `${runnerId}.json`)) catch {
+    }
+  }
+}
+
+function jsonFilesOf(dir: string): string[] uses files {
+  const entries = files.list(dir) catch {
+    return []
+  }
+  let texts: string[] = []
+  for (const entry of entries) {
+    if (entry.name.endsWith(".json")) {
+      const text = files.read(hostStore.joined(dir, entry.name)) catch {
+        continue
+      }
+      texts.push(text)
+    }
+  }
+  return texts
+}
+
+function listUnconfirmedVastRentals(): UnconfirmedVastRental[] uses files, shell {
+  let byId: Map<string, UnconfirmedVastRental> = new Map()
+  const hostRoot = hostStore.hostDirectory()
+  for (const text of jsonFilesOf(hostStore.joined(hostRoot, "vast-unconfirmed"))) {
+    const entry: UnconfirmedVastRental = json.parse(text) catch {
+      continue
+    }
+    if (unconfirmedFits(entry)) {
+      byId.set(entry.runnerId, entry)
+    }
+  }
+  for (const text of jsonFilesOf(hostStore.joined(hostRoot, "runners"))) {
+    const raw = json.parse(text) catch {
+      continue
+    }
+    const id = wirecore.text(raw, "id")
+    const status = wirecore.text(raw, "status")
+    if (wirecore.text(raw, "vendor") != "vast" || status == "released" || !regex.test(RUNNER_ID, id) || byId.has(id)) {
+      continue
+    }
+    const price = hostHttp.num(raw, "pricePerHour")
+    const resource = wirecore.text(raw, "resourceId")
+    const startedAt = wirecore.text(raw, "startedAt")
+    const reason = wirecore.text(raw, "reason")
+    const label = wirecore.text(raw, "targetLabel")
+    byId.set(id, {
+      runnerId: id,
+      instanceId: regex.test(INSTANCE_ID, resource) ? resource : null,
+      pricePerHour: price != null && Number.isFinite(price) && price >= 0.0 ? price : 0.0,
+      target: label != "" ? label : "vast",
+      startedAt,
+      deadlineAt: wirecore.text(raw, "expiresAt"),
+      reason: reason != "" ? reason : status != "" ? status : "unconfirmed",
+      recordedAt: startedAt
+    })
+  }
+  return byId.values().sort((a, b) => a.startedAt.localeCompare(b.startedAt) != 0 ? a.startedAt.localeCompare(b.startedAt) : a.runnerId.localeCompare(b.runnerId))
+}
+
+function unconfirmedVastRentalNotices(): string[] uses files, shell {
+  return listUnconfirmedVastRentals().map(entry => `${entry.instanceId != null ? `Vast.ai instance ${entry.instanceId}` : `Vast.ai instance for runner ${entry.runnerId}`} from a cloud run may still be billing $${entry.pricePerHour.toFixed(2)}/hr${itemGap.GAP}end it: mercury cloud down ${entry.runnerId}`)
+}
+
+function vastClient(): vast.VastClient uses secrets, files, shell fails computeTransport.ComputeFailed {
+  const key = hostVendors.storedKey("vast") ?? fail failed(NO_VAST_KEY)
+  return vast.vastClient(key, null) catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+}
+
+function startVastNetworkWatch(client: vast.VastClient, instanceId: string, targetLabel: string, maxNetworkUsd: float, blindMs: int, startedAtMs: int, stopped: () => bool, onRead: (charges: vastNetworkWatch.VastNetworkCharges) => void uses files, shell, clock, random, onWarning: (words: string) => void uses screen, files, shell, clock, onExceeded: (error: vastNetworkWatch.NetworkLimitError) => void) uses network, screen, files, shell, clock, random, secrets {
+  const since = startedAtMs / 1000
+  vastNetworkWatch.watchVastNetworkCharges({
+    targetLabel,
+    maxNetworkUsd,
+    blindMs,
+    onRead,
+    readCharges: timeoutMs => {
+      return vast.instanceNetworkCharges(client, instanceId, since, timeoutMs) catch (e: hostVendors.VendorFailure) {
+        fail vastNetworkWatch.ChargesUnread { message: e.message }
+      }
+    },
+    stopped,
+    onWarning,
+    onExceeded
+  })
+}
+
+function secondsFor(capUsd: float, rate: float, limitMs: int): int fails computeTransport.ComputeFailed {
+  return hostCosts.runnerComputeSeconds(capUsd, rate, limitMs) catch (e: hostCosts.Refused) {
+    fail failed(e.message)
+  }
+}
+
+function prepareVastRental(spec: VastRentSpec, stopped: () => bool): Prepared uses files, shell, network, clock, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const limitSeconds = secondsFor(0.0, 0.0, spec.maxMs)
+  const client = vastClient()
+  const askId = spec.askId
+  halted(stopped)
+  const offers = vast.computeOffers(client, { diskGb: spec.diskGb ?? vast.VAST_RUNNER_DISK_GB * 1.0, askId, maxHourlyUsd: spec.maxHourlyUsd }) catch (e: hostVendors.VendorFailure) {
+    fail failed(e.message)
+  }
+  halted(stopped)
+  if (offers.length == 0) {
+    fail failed(askId != null ? `Vast.ai offer ${askId} is gone, or is not one Mercury will rent (verified, on demand, reachable by SSH, its network free or at most $0.05 a GB). Nothing was rented. Leave the id off and Mercury picks one: --target vast` : "Vast.ai lists no machine Mercury will rent right now: verified, on demand, reachable by SSH, its network free or at most $0.05 a GB. Nothing was rented. Try again in a few minutes.")
+  }
+  return pricedVast(client, offers[0], offers.find(each => each.networkFree), askId, limitSeconds, spec.maxNetworkUsd ?? vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD)
+}
+
+function pricedVast(client: vast.VastClient, offer: vast.VastComputeOffer, free: vast.VastComputeOffer | null, askId: int | null, limitSeconds: int, maxNetworkUsd: float): Prepared uses files, shell {
+  const facts: VastRentalCardFacts = {
+    vendor: "vast",
+    target: askId != null ? `vast:${askId}` : "vast",
+    offer,
+    ratePerHourUsd: offer.dphTotal,
+    rateIncludesDisk: true,
+    diskGb: offer.diskGb,
+    networkFree: offer.networkFree,
+    freeNetworkOffer: offer.networkFree || askId != null ? null : free == null ? { listed: false } : { listed: true, id: free.id, ratePerHourUsd: free.dphTotal },
+    networkExtra: !offer.networkFree,
+    inetUpCostPerGb: offer.inetUpCostPerGb,
+    inetDownCostPerGb: offer.inetDownCostPerGb,
+    maxNetworkUsd,
+    limitSeconds,
+    estimatedComputeUsd: offer.dphTotal * limitSeconds / 3600.0,
+    isEstimateNotCap: true,
+    destroyOnEnd: true,
+    keyNotice: vast.VAST_KEY_NOTICE,
+    unconfirmedNotices: unconfirmedVastRentalNotices()
+  }
+  return { client, offer, facts }
+}
+
+function modalClient(): modal.ModalClient uses secrets, files, shell fails computeTransport.ComputeFailed {
+  const token = hostVendors.storedKey("modal") ?? fail failed(NO_MODAL_TOKEN)
+  return modal.modalClient(token, null) catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+}
+
+function builtDefaultImage(api: modal.ModalClient, leftMs: int, stopped: () => bool, onProgress: OnProgress | null): ModalImage uses files, shell, network, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  if (leftMs < 1000) {
+    fail failed("The compute limit has no room left to build Mercury\u{2019}s default image on Modal; no sandbox was started. Raise --cap-usd or --max-seconds and run again.")
+  }
+  onProgress?.({ type: "image-build-start", estimatedSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS })
+  const started = clock.now()
+  const imageId = modal.ensureImage(api, leftMs, stopped) catch (e: modalCli.ModalFailure) {
+    halted(stopped)
+    fail failed(e.message)
+  }
+  const elapsedMs = Math.max(0, clock.now() - started)
+  writeCachedModalDefaultImage(api.token, imageId)
+  onProgress?.({ type: "image-build-done", imageId, elapsedMs })
+  return { imageId, elapsedMs }
+}
+
+function modalRate(spec: ModalRentSpec): float {
+  return hostCosts.modalComputeRate(spec.cores ?? 2, spec.memoryGb ?? 4)
+}
+
+function openedSandbox(api: modal.ModalClient, spec: ModalRentSpec, id: string, imageId: string, publicKey: string, totalSeconds: int, leftMs: int, stopped: () => bool, beforeCreate: BeforeCreate): ModalOpened uses files, shell, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostVendorHttpError {
+  const seconds = leftMs / 1000
+  if (seconds < 1) {
+    fail failed("Building Mercury\u{2019}s default image on Modal used the whole compute limit; no sandbox was started. The built image is kept on Modal, so the next run does not build it. Raise --cap-usd or --max-seconds and run again.")
+  }
+  halted(stopped)
+  beforeCreate(modalRate(spec), totalSeconds, seconds)
+  const row = modal.sandboxOpen(api, id, imageId, publicKey, seconds, Math.min(seconds, (spec.idleMs + 999) / 1000), spec.cacheVolume ?? "", spec.cores ?? 2, spec.memoryGb ?? 4) catch (e: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  return { row, seconds }
+}
+
+function rentModal(spec: ModalRentSpec, id: string, stopped: () => bool, beforeCreate: BeforeCreate, onProgress: OnProgress | null): ModalRented uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+  const rate = modalRate(spec)
+  const totalSeconds = secondsFor(spec.capUsd, rate, spec.maxMs)
+  const startedMs = clock.now()
+  const end = clock.mark() + totalSeconds * 1000
+  const remainingMs = (): int => Math.max(0, end - clock.mark())
+  const api = modalClient()
+  const cached = (spec.image ?? "") != "" ? null : readCachedModalDefaultImage(api.token)
+  let image: ModalImage = { imageId: spec.image ?? cached ?? "", elapsedMs: 0 }
+  let imageBuilt = false
+  if (image.imageId == "") {
+    image = builtDefaultImage(api, remainingMs(), stopped, onProgress)
+    imageBuilt = true
+  }
+  const key = hostSsh.ensureHostKey() catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  let opened: ModalOpened | null = null
+  try {
+    opened = openedSandbox(api, spec, id, image.imageId, key.publicKey, totalSeconds, remainingMs(), stopped, beforeCreate)
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (cached == null || e.status != 404) {
+      fail failed(e.message)
+    }
+  }
+  if (opened == null) {
+    forgetCachedModalDefaultImage(image.imageId)
+    const rebuilt = builtDefaultImage(api, remainingMs(), stopped, onProgress)
+    image = { imageId: rebuilt.imageId, elapsedMs: image.elapsedMs + rebuilt.elapsedMs }
+    imageBuilt = true
+    opened = openedSandbox(api, spec, id, image.imageId, key.publicKey, totalSeconds, remainingMs(), stopped, beforeCreate) catch (e: hostHttp.HostVendorHttpError) {
+      fail failed(e.message)
+    }
+  }
+  const row = opened.row
+  if (!regex.test(SANDBOX_ID, row.id) || !regex.test(SANDBOX_HOST, row.host) || row.port < 1 || row.port > 65535) {
+    fail failed("Modal answered the sandbox in a shape Mercury does not read; Mercury needs an update.")
+  }
+  const pinnedHostsFile = hostStore.joined(runnerKeys(), id)
+  files.writeNew(pinnedHostsFile, `${row.port == 22 ? row.host : `[${row.host}]:${row.port}`} ${row.pub}\n`, 0o600) catch {
+    fail failed(`EEXIST: file already exists, open '${pinnedHostsFile}'`)
+  }
+  return { vendor: "modal", resourceId: row.id, target: { host: row.host, user: "root", key: key.path, port: row.port, pinnedHostsFile }, pricePerHour: rate, seconds: opened.seconds, totalSeconds, expiresAt: dates.iso(startedMs + totalSeconds * 1000), imageId: image.imageId, imageBuilt, imageBuildMs: image.elapsedMs }
+}
+
+function halted(stopped: () => bool) fails computeTransport.ComputeStopped {
+  if (stopped()) {
+    fail computeTransport.ComputeStopped { reason: "stopped" }
+  }
+}
+
+function paused(ms: int, stopped: () => bool) uses clock fails computeTransport.ComputeStopped {
+  const until = clock.now() + ms
+  while (clock.now() < until) {
+    halted(stopped)
+    clock.sleep(Math.min(GLANCE_MS, until - clock.now()))
+  }
+}
+
+function waitWords(ms: int): string {
+  return ms % 60000 == 0 ? `${ms / 60000} min` : textFormat.formatDuration(ms, false)
+}
+
+function runnerKeys(): string uses files, shell {
+  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "runner-keys"))
+  files.chmod(dir, 0o700) catch {
+  }
+  return dir
+}
+
+function sameDigest(answered: string, expected: string): bool {
+  let differs = answered.length ^ expected.length
+  for (let i = 0; i < Math.min(answered.length, expected.length); i += 1) {
+    differs |= answered.charCodeAt(i) ^ expected.charCodeAt(i)
+  }
+  return differs == 0
+}
+
+function reachable(client: vast.VastClient, instance: string, limitMs: int, stopped: () => bool, waiting: CloudRentalProgress, notAnswering: (words: string) => CloudRentalProgress, onProgress: OnProgress | null): runpod.HostSshDirect uses files, shell, network, clock, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const until = clock.now() + limitMs
+  let unanswered: string | null = null
+  while (true) {
+    halted(stopped)
+    const got = catch vast.get(client, instance)
+    if (!got.ok) {
+      const words = hostVendors.failureWords(() => {
+        fail got.failure
+      })
+      if (!hostRetry.hostReadUnanswered(() => {
+        fail got.failure
+      })) {
+        fail failed(words)
+      }
+      if (unanswered == null) {
+        onProgress?.(notAnswering(words))
+      }
+      unanswered = words
+    } else {
+      if (unanswered != null) {
+        unanswered = null
+        onProgress?.(waiting)
+      }
+      const pod = got.value
+      const direct = pod.ssh?.direct
+      if (pod.status == "RUNNING" && direct != null) {
+        return direct
+      }
+      if (pod.status == "ERROR" || pod.status == "EXITED") {
+        fail failed(`Vast.ai instance ${instance} stopped (${pod.status.toLowerCase()}) before Mercury could reach it, so nothing was run.`)
+      }
+    }
+    if (clock.now() >= until) {
+      fail failed(unanswered == null ? `Vast.ai instance ${instance} did not answer by SSH in ${waitWords(limitMs)}, so nothing was run.` : `Vast.ai stopped answering before instance ${instance} was ready, and the ${waitWords(limitMs)} Mercury waits for a machine passed (${unanswered}), so nothing was run.`)
+    }
+    paused(2000, stopped)
+  }
+  fail computeTransport.ComputeStopped { reason: "stopped" }
+}
+
+function proven(instance: string, id: string, rate: float, direct: runpod.HostSshDirect, keyPath: string, pinnedHostsFile: string, rentalSecret: string, limitMs: int, stopped: () => bool, onProgress: OnProgress | null) uses files, shell, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | Unproven {
+  const challenge = hash.hexOf(random.bytes(32))
+  const expected = hash.sha256Hex(`${rentalSecret}:${challenge}`)
+  const knownHosts = regex.test(QUOTABLE, pinnedHostsFile) ? `"${pinnedHostsFile.split("\\").join("\\\\").split("\"").join("\\\"")}"` : pinnedHostsFile
+  const script = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); [ -n "$s" ] || exit 2; [ -f /run/mercury-onstart-ready ] || exit 3; printf 'mercury-rental-proof %s\\n' "$(printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1)"`
+  const args = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-o", `UserKnownHostsFile=${knownHosts}`, "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "GSSAPIDelegateCredentials=no", "-o", "ClearAllForwardings=yes", "-o", "Tunnel=no", "-o", "ControlPath=none", "-o", "PermitLocalCommand=no", "-o", "IdentitiesOnly=yes", "-i", keyPath, "-p", `${direct.port}`, "-l", direct.username, direct.host, script]
+  const until = clock.now() + limitMs
+  let installing = false
+  onProgress?.({ type: "vast-checking-identity", runner: id, instanceId: instance, ratePerHourUsd: rate })
+  while (true) {
+    halted(stopped)
+    const ran = catch hostSsh.hostRun("ssh", args, Math.min(30000, limitMs), null)
+    if (ran.ok) {
+      const found = regex.find(PROOF, ran.value, 0)
+      if (found != null && sameDigest(regex.group(found, ran.value, 1) ?? "", expected)) {
+        return
+      }
+      fail Unproven
+    }
+    const said = ran.failure.message
+    if (regex.test(HOST_KEY_CHANGED, said)) {
+      fail Unproven
+    }
+    if (regex.test(EXITED_3, said) && !installing) {
+      installing = true
+      onProgress?.({ type: "vast-installing-tools", runner: id, instanceId: instance, ratePerHourUsd: rate })
+    }
+    if (clock.now() >= until) {
+      fail failed(`Vast.ai instance ${instance} started but was not ready for a runner in ${waitWords(limitMs)}, so nothing was run.`)
+    }
+    paused(2000, stopped)
+  }
+}
+
+function launched(client: vast.VastClient, offer: vast.VastComputeOffer, publicKey: string, id: string, seconds: int, options: vast.VastComputeCreate): runpod.HostPod uses files, shell, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+  try {
+    return vast.createComputeInstance(client, offer, publicKey, id, seconds, options)
+  } catch (e: hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError | hostVendors.NotYet) {
+    fail failed(e.message)
+  }
+}
+
+function readied(client: vast.VastClient, instance: string, id: string, rate: float, end: clock.Mark, keyPath: string, pinnedHostsFile: string, rentalSecret: string, startMs: int, stopped: () => bool, onProgress: OnProgress | null): runpod.HostSshDirect uses files, shell, network, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | Unproven {
+  const waiting: CloudRentalProgress = { type: "vast-waiting-ssh", runner: id, instanceId: instance, ratePerHourUsd: rate }
+  onProgress?.(waiting)
+  const direct = reachable(client, instance, Math.min(startMs, Math.max(1000, end - clock.mark())), stopped, waiting, words => ({ type: "vast-not-answering", runner: id, instanceId: instance, ratePerHourUsd: rate, words }), onProgress)
+  files.writeNew(pinnedHostsFile, "", 0o600) catch {
+    fail failed(`Could not make ${pinnedHostsFile} for the runner's host key.`)
+  }
+  proven(instance, id, rate, direct, keyPath, pinnedHostsFile, rentalSecret, Math.min(300000, Math.max(1000, end - clock.mark())), stopped, onProgress)
+  return direct
+}
+
+function destroyed(end: VastEndRecord, pinnedHostsFile: string, confirmedWords: string, unconfirmedLead: string): computeTransport.ComputeFailed uses files, shell, network, clock, random, secrets {
+  files.remove(pinnedHostsFile) catch {
+  }
+  endVastRental(end) catch (cleanup: computeTransport.ComputeFailed) {
+    return failed(`${unconfirmedLead}\n${cleanup.message}`)
+  }
+  return failed(confirmedWords)
+}
+
+function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCreate: BeforeCreate, options: VastRentOptions): VastRented uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+  halted(stopped)
+  const seconds = secondsFor(0.0, 0.0, spec.maxMs)
+  const startedMs = clock.now()
+  const began = clock.mark()
+  const { client, offer, facts } = options.prepared ?? prepareVastRental(spec, stopped)
+  const key = hostSsh.ensureHostKey() catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  halted(stopped)
+  const rentalSecret = hash.hexOf(random.bytes(32))
+  const rate = offer.dphTotal
+  const created = launched(client, offer, key.publicKey, id, seconds, { image: spec.image, rentalProof: rentalSecret, beforeCreate: () => {
+    halted(stopped)
+    beforeCreate(rate, seconds, null)
+  } })
+  const instance = created.id
+  options.onCreated?.(instance, created.cost)
+  const deadlineIso = dates.iso(startedMs + seconds * 1000)
+  const pinnedHostsFile = hostStore.joined(runnerKeys(), `${id}.known_hosts`)
+  const end: VastEndRecord = { id, vendor: "vast", resourceId: instance, pricePerHour: rate, startedAt: dates.iso(startedMs), expiresAt: deadlineIso, targetLabel: facts.target }
+  const existed = (): string => {
+    const elapsed = clock.mark() - began
+    return elapsed < 1000 ? "under 1s" : textFormat.formatDuration(elapsed, false)
+  }
+  const rateText = `$${rate.toFixed(2)}/hr`
+  const interrupted = `${facts.target}${itemGap.GAP}stopped by Ctrl+C before the machine answered`
+  if (Number.isFinite(created.cost) && created.cost > rate + 0.001) {
+    const lead = `${facts.target}${itemGap.GAP}Vast.ai rented it at $${created.cost.toFixed(2)}/hr, above the ${rateText} you agreed to`
+    fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed it before sending anything, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed${itemGap.GAP}nothing was run`, lead)
+  }
+  const lead = `${facts.target}${itemGap.GAP}the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
+  const direct = readied(client, instance, id, rate, began + seconds * 1000, key.path, pinnedHostsFile, rentalSecret, spec.startMs ?? START_MS, stopped, options.onProgress) catch {
+    computeTransport.ComputeStopped => fail destroyed(end, pinnedHostsFile, `${interrupted}${itemGap.GAP}Mercury destroyed it, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, interrupted)
+    Unproven => fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed the rental, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, lead)
+    e => fail destroyed(end, pinnedHostsFile, `${e.message} Mercury destroyed it and Vast.ai no longer lists it; it bills the ${existed()} it existed at ${rateText}.`, e.message)
+  }
+  return { vendor: "vast", resourceId: instance, target: { host: direct.host, user: direct.username, key: key.path, port: direct.port, pinnedHostsFile }, pricePerHour: rate, seconds, totalSeconds: seconds, expiresAt: deadlineIso, diskGb: offer.diskGb, inetUpCostPerGb: offer.inetUpCostPerGb, inetDownCostPerGb: offer.inetDownCostPerGb, networkFree: offer.networkFree, maxNetworkUsd: facts.maxNetworkUsd, cardFacts: facts }
+}
+
+function endVastRental(record: VastEndRecord): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const target = record.targetLabel ?? "vast"
+  let instance = record.resourceId
+  try {
+    const api = vastClient()
+    if (instance == null || instance == "") {
+      const found = vast.pods(api).find(pod => pod.name == record.id)
+      instance = found?.id
+    }
+    if (instance != null) {
+      vast.ended(api, instance)
+    }
+    clearUnconfirmedVastRental(record.id)
+    files.remove(hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "runner-keys"), `${record.id}.known_hosts`)) catch {
+    }
+    return instance
+  } catch (e: hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | computeTransport.ComputeFailed) {
+    const cause = regex.replace(LINE_ENDS, e.message, " ").trim()
+    recordUnconfirmedVastRental({ runnerId: record.id, instanceId: instance != null && regex.test(INSTANCE_ID, instance) ? instance : null, pricePerHour: record.pricePerHour, target, startedAt: record.startedAt, deadlineAt: record.expiresAt, reason: cause, recordedAt: dates.iso(clock.now()) })
+    fail failed(`${target}${itemGap.GAP}destroy sent; Vast.ai did not confirm (${cause})\n${target}${itemGap.GAP}it may still bill $${record.pricePerHour.toFixed(2)}/hr\n${record.kept == true ? TRIES_AGAIN : `Try again: mercury cloud down ${record.id}${itemGap.GAP}it is also under /llmhost, Machines I\u{2019}m paying for`}`)
+  }
+}
+
+function lostVast(instance: string): string uses files, shell, network, clock, secrets {
+  const client = vastClient() catch {
+    return ""
+  }
+  const read = catch vast.stateOf(client, instance)
+  if (!read.ok) {
+    return hostVendors.failureStatus(() => {
+      fail read.failure
+    }) == 404 ? NO_LONGER_THERE : ""
+  }
+  return read.value == "gone" ? NO_LONGER_THERE : read.value == "stopped" ? "Vast.ai stopped the machine" : ""
+}
+
+function endRental(record: runnerLease.RunnerRecord): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  if (record.vendor == "vast") {
+    return endVastRental({ id: record.id, vendor: "vast", resourceId: record.resourceId, pricePerHour: record.pricePerHour ?? 0.0, startedAt: record.startedAt, expiresAt: record.expiresAt, targetLabel: record.targetLabel, kept: record.kind == "machine" })
+  }
+  if (record.vendor != "modal") {
+    fail failed(`Unknown rental provider: ${record.vendor}`)
+  }
+  const sandbox = record.resourceId ?? record.id
+  try {
+    modal.sandboxEnd(modalClient(), sandbox)
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status == 404) {
+      return null
+    }
+    fail failed(e.message)
+  } catch (e: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  return sandbox
+}

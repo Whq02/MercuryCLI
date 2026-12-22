@@ -1,0 +1,17 @@
+type QueueOperation = "enqueue" | "dequeue" | "remove" | "popAll" | "pop" | "restage"
+
+type QueueBlock = { type: "text" | "image", text?: string, media_type?: string }
+
+type QueueOperationMessage = {
+  operation: QueueOperation,
+  timestamp: string,
+  sessionId: string,
+  content?: string,
+  blocks?: QueueBlock[],
+  commandUuid?: string,
+  mode?: string,
+  isMeta?: bool,
+  sentAt?: string,
+  origin?: string,
+  reason?: "lost",
+}

@@ -1,0 +1,7 @@
+function contextFill(history: dialog.Turn[], model: string, kept: bool = true): messageContextFill.ContextFill {
+  const request = requestGauge.readRequestGauge(history, model, kept)
+  if (request == null) {
+    return messageContextFill.messageContextFillFor(history, model)
+  }
+  return { tokens: request.tokens, source: request.source }
+}

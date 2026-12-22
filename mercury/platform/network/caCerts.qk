@@ -1,0 +1,24 @@
+type ExtraCaCertsOutcome = { path: string, loaded: bool, error: string | null }
+
+function getExtraCaCertsOutcome(): ExtraCaCertsOutcome | null uses files, shell {
+  const path = shell.env("NODE_EXTRA_CA_CERTS") ?? ""
+  if (path == "") {
+    return null
+  }
+  try {
+    files.read(path)
+  } catch (e: files.NotFound) {
+    return { path, loaded: false, error: `ENOENT: no such file or directory, open '${path}'` }
+  } catch (e: files.Denied) {
+    return { path, loaded: false, error: `EACCES: permission denied, open '${path}'` }
+  }
+  return { path, loaded: true, error: null }
+}
+
+function extraCaCertsStatusLine(): string | null uses files, shell {
+  const outcome = getExtraCaCertsOutcome()
+  if (outcome == null) {
+    return null
+  }
+  return outcome.loaded ? outcome.path : `${outcome.path} \u{2014} NOT READ (${outcome.error ?? "unreadable"}); the bundled roots alone are in use`
+}

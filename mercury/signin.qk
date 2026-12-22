@@ -1,0 +1,453 @@
+const SESSION = "devin-session-token$"
+
+function printable(value: string): bool {
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i)
+    if (c < 33 || c > 126) {
+      return false
+    }
+  }
+  return value.length > 0
+}
+
+function wire(id: string, key: string): string {
+  if (id != "devin" || key.startsWith(SESSION) || key.split(".").length != 3) {
+    return key
+  }
+  return SESSION + key
+}
+
+function identify(name: string): string | null uses screen {
+  const id = route.login(name)
+  if (id == null) {
+    screen.error("Name a sign-in provider such as anthropic or compat/deepinfra. Local endpoints do not use sign-in.")
+  }
+  return id
+}
+
+let selected = ""
+
+door function preferred(id: string): bool {
+  return selected == id
+}
+
+door function environmentKeyed(id: string): bool uses files, shell, secrets {
+  try {
+    return id == "anthropic" ? credentialsAuth.environmentApiKey() != null : modelaccess.variables(id).some(name => (secrets.env(name) ?? "").trim() != "")
+  } catch {
+    return false
+  }
+}
+
+function runKeyCommand(id: string) uses files, shell, clock, random, screen, secrets {
+  if (!preferred(id) && !environmentKeyed(id)) {
+    providerKeyCommand.resolveProviderKeyCommand(id)
+  }
+}
+
+door function credential(id: string): string uses secrets, files, shell fails modelaccess.Unsigned {
+  if (id == "openrouter" && openrouterAccounts.envKey() == null && selected != id) {
+    const minted = openrouterAccounts.mintedSecret()
+    if (minted != null && minted.trim() != "" && !openrouterAccounts.mintedExpired()) {
+      return minted.trim()
+    }
+  }
+  if (id == "devin" && selected != id) {
+    const credential = devinAccounts.preferredDevinCredential()
+    if (credential != null) {
+      return credential.token
+    }
+  }
+  if (id == "meta" && selected != id) {
+    const muse = metaAccounts.museKey()
+    if (muse != null) {
+      return muse
+    }
+  }
+  if (selected != id && !environmentKeyed(id)) {
+    const command = providerKeyCommand.kept(id, signInLedger.signInLedgerEpoch())?.key
+    if (command != null) return command
+  }
+  if (id == "anthropic" && selected != id && !credentialsAuth.environmentApiKeyHonoured()) {
+    return modelaccess.credential(id, true, secureStorage.keychainHeld(id))
+  }
+  return modelaccess.credential(id, selected == id && id != "openai", secureStorage.keychainHeld(id))
+}
+
+door function road(id: string, seat: string): anthropicClient.Road uses files, shell, random, secrets {
+  if (selected == id) {
+    return anthropicClient.keyRoad()
+  }
+  if (id == "anthropic" && oauthLifecycle.subscribed()) {
+    return { kind: "claude", session: processState.getSessionId(), request: oauthLifecycle.uuid(random.bytes(16)), entrypoint: requestHeaders.getEntrypoint(), account: oauthLifecycle.accountUuid(), contract: oauth.getAnthropicClientContractVersion() }
+  }
+  if (id == "xai" && xaiOauth.subscribed()) {
+    return { kind: "grok", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "", contract: "" }
+  }
+  if (id == "moonshot" && moonshotAccounts.subscribed()) {
+    return { kind: "kimi", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "", contract: "" }
+  }
+  if (id == "huggingface" && huggingfaceAccounts.subscribed()) {
+    return { kind: "huggingface", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "", contract: "" }
+  }
+  if (id == "nous" && nousOauth.wins()) {
+    return { kind: "nous", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "", contract: "" }
+  }
+  if (id == "openai" && openaiAccounts.subscribed()) {
+    const session = processState.getSessionId()
+    return { kind: "chatgpt", session, request: openaiConversation.threadId(session, seat), entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "", contract: "" }
+  }
+  return anthropicClient.keyRoad()
+}
+
+function choose(name: string): int uses files, screen, shell, network, random, clock, secrets {
+  const id = identify(name)
+  if (id == null) {
+    return 2
+  }
+  if (id == "xai" && screen.canAsk()) {
+    screen.error("xAI \u{2014} Grok subscription sign-in or API key\n  1  Sign in with your Grok account \u{2014} SuperGrok / X Premium\n  2  Paste an API key (usage-based billing)\nChoose 1 or 2:")
+    const way = screen.readLine()
+    if (way == "1") {
+      return xaiLogin.runXaiDeviceLogin()
+    }
+    if (way == "2") {
+      return save(name)
+    }
+    screen.error("Nothing chosen. Sign-in unchanged.")
+    return 1
+  }
+  if ((id != "anthropic" && id != "openai" && id != "openrouter") || !screen.canAsk()) {
+    return save(name)
+  }
+  screen.error(id == "openrouter" ? "OpenRouter \u{2014} browser sign-in or API key\n  1  Browser sign-in on OpenRouter's own page\n  2  OpenRouter API key\nChoose 1 or 2:" : id == "anthropic" ? "Anthropic \u{2014} Claude subscription or API key\n  1  Claude subscription (Pro, Max, Team or Enterprise), signed in in your browser\n  2  Anthropic API key\nChoose 1 or 2:" : "OpenAI \u{2014} ChatGPT subscription or API key\n  1  ChatGPT subscription, signed in in your browser\n  2  OpenAI API key\n  3  ChatGPT subscription by device code, for a machine with no browser\nChoose 1, 2 or 3:")
+  const picked = screen.readLine()
+  if (picked == "1") {
+    return id == "openrouter" ? browser.signIn(name, false) : id == "anthropic" ? oauthIndex.signIn() : openaiLogin.signIn()
+  }
+  if (picked == "2") {
+    return save(name)
+  }
+  if (picked == "3" && id == "openai") {
+    return openaiLogin.runOpenaiDeviceLogin()
+  }
+  screen.error("Nothing chosen. Sign-in unchanged.")
+  return 1
+}
+
+function notice(): string uses files {
+  const protection = files.system() == "windows" ? "Windows protects each saved key for your user account." : "Mercury stores each key in a file only you can read, inside a folder only you can open."
+  return protection + "\nA command a model runs can read what you can read.\nInput is hidden. Cancel to leave sign-in unchanged."
+}
+
+door function read(id: string): string | null uses files, screen {
+  screen.error(notice())
+  const key = screen.readHidden()
+  if (key == null) {
+    screen.error("No key received. Type the key at a terminal. Sign-in unchanged.")
+    return null
+  }
+  if (key.length == 0) {
+    screen.error("No key supplied. Sign-in unchanged.")
+    return null
+  }
+  const line = wire(id, key)
+  const refused = unfit(key, line)
+  if (refused != "") {
+    screen.error(refused)
+    return null
+  }
+  return line
+}
+
+function unfit(key: string, line: string): string {
+  if (key.length < 8 || line.length > 65536) {
+    return "Use a key of 8 to 65,536 bytes. Sign-in unchanged."
+  }
+  return printable(line) ? "" : "Use a single key without spaces or control characters. Sign-in unchanged."
+}
+
+function keep(id: string, typed: string): int uses screen, clock, secrets, files, shell {
+  const key = typed.trim()
+  const line = wire(id, key)
+  const refused = unfit(key, line)
+  if (refused != "") {
+    SignInFlow.say(refused)
+    return 1
+  }
+  return store(id, line)
+}
+
+door function stored(id: string, key: string): string uses secrets, files, shell, clock {
+  try {
+    secureStorage.set(id, key)
+    if (id == "anthropic") {
+      oauthLifecycle.preferKey(true)
+    }
+    if (id == "openai") {
+      openaiAccounts.preferKey(true)
+    }
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+  selected = id
+  return ""
+}
+
+function store(id: string, key: string): int uses screen, clock, secrets, files, shell {
+  const trouble = stored(id, key)
+  SignInFlow.say(trouble == "" ? "Sign-in saved." : trouble)
+  return trouble == "" ? 0 : 1
+}
+
+function keepKey(id: string, typed: string): string uses secrets, files, shell, clock {
+  const key = typed.trim()
+  const line = wire(id, key)
+  const refused = unfit(key, line)
+  return refused != "" ? refused : stored(id, line)
+}
+
+door function save(name: string): int uses files, screen, clock, secrets, network, shell {
+  const id = identify(name)
+  if (id == null) {
+    return 2
+  }
+  const key = read(id)
+  if (key == null) {
+    return 1
+  }
+  return store(id, key)
+}
+
+type Slot = { kind: string, label: string, identity: string, active: bool, tail?: string, fingerprint?: string, expired?: bool, note?: string, ranked?: bool }
+
+type Outcome = { note: string, mutated: bool }
+
+const SHADOWED_BY_ENV = "shadowed \u{2014} the environment variable wins"
+
+door function unselect(id: string) {
+  if (selected == id) {
+    selected = ""
+  }
+}
+
+door function slots(id: string): Slot[] uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  const variable = modelaccess.variable(id)
+  const named = variable == null ? null : secrets.env(variable)
+  const env = named != null
+  const stored = secureStorage.get(id)
+  const saved = stored != null
+  if (id == "openrouter") {
+    const minted = openrouterAccounts.mintedSecret()
+    const expired = openrouterAccounts.mintedExpired()
+    const sends = minted != null && !expired && !env
+    const activeSource = env ? "env" : sends ? "oauth" : saved ? "stored" : ""
+    const observed = openrouterUsageState.openrouterObservedKeyUsage()
+    const refusal = signInRefusal.readSignInRefusal("openrouter")
+    const failure = (source: string): string | null => {
+      if (refusal != null && source == activeSource) {
+        return signInRefusal.signInRefusalWords(refusal, "openrouter")
+      }
+      return observed.errorSource == source ? observed.lastError : null
+    }
+    let ranked: Slot[] = []
+    if (env && variable != null) {
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), note: failure("env"), ranked: true })
+    }
+    if (minted != null) {
+      ranked.push({ kind: "oauth", label: "OAuth-minted key", identity: openrouterAccounts.mintedWords(), active: sends, tail: credentialIdentity.maskedKeyTail(minted), fingerprint: credentialIdentity.credentialFingerprint(minted), expired, note: expired ? openrouterAccounts.mintedExpiry() : env ? SHADOWED_BY_ENV : failure("oauth"), ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth-minted key wins" : failure("stored"), ranked: true })
+    }
+    return ranked
+  }
+  if (id == "moonshot") {
+    const kimi = moonshotAccounts.row()
+    const sends = kimi.held && !kimi.expired
+    let ranked: Slot[] = []
+    if (env && variable != null) {
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
+    }
+    if (kimi.held) {
+      ranked.push({ kind: "subscription", label: moonshotAccounts.KIMI_SIGN_IN_LABEL, identity: identityWords.signInWords("moonshot", "oauth", "", identityWords.kimiHostWords(moonshotAccounts.moonshotLoginRegion())), active: sends && !env, expired: kimi.expired, note: kimi.expired ? moonshotAccounts.KIMI_EXPIRED_NOTE : env ? SHADOWED_BY_ENV : null, ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the Kimi sign-in wins" : null, ranked: true })
+    }
+    return ranked
+  }
+  if (id == "huggingface") {
+    const hub = huggingfaceAccounts.row()
+    const sends = hub.held && !hub.expired
+    let ranked: Slot[] = []
+    if (env && variable != null) {
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
+    }
+    if (hub.held) {
+      ranked.push({ kind: "subscription", label: "OAuth", identity: identityWords.signInWords("huggingface", "oauth", huggingfaceAccounts.huggingfaceOauthIdentity()?.username ?? "", ""), active: sends && !env, expired: hub.expired, note: hub.expired ? huggingfaceAccounts.HUGGINGFACE_EXPIRED_NOTE : env ? SHADOWED_BY_ENV : null, ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth sign-in wins" : null, ranked: true })
+    }
+    return ranked
+  }
+  if (id == "meta") {
+    const muse = metaAccounts.row()
+    const active = muse.held && !(muse.keyPreferred && (muse.env != "" || saved))
+    let ranked: Slot[] = []
+    if (muse.held) {
+      const facts = metaAccounts.readAuthFile().museCode
+      const tier = facts?.tierName ?? facts?.tierId ?? "Muse Code"
+      const email = facts?.email
+      ranked.push({ kind: "subscription", label: metaAccounts.MUSE_CODE_LABEL, identity: email != null ? `${tier} ${email}` : tier, active, note: active ? null : "API key selected", ranked: true })
+    }
+    if (muse.env != "") {
+      ranked.push({ kind: "env", label: muse.env, identity: "set in the environment", active: !active, tail: credentialIdentity.maskedKeyTail(secrets.env(muse.env)), note: active ? "Muse Code sign-in selected" : null, ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !active && muse.env == "", tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: active ? "Muse Code sign-in selected" : muse.env != "" ? SHADOWED_BY_ENV : null, ranked: true })
+    }
+    return ranked
+  }
+  if (id == "nous") {
+    const nous = nousOauth.row()
+    const selects = !env && nous.held && !(nous.keyPreferred && saved)
+    const dead = nous.held && (!nous.refreshable || nousOauth.nousSigninRefusal() != null)
+    let ranked: Slot[] = []
+    if (nous.held) {
+      const accountId = nousOauth.readAuth().accountId
+      ranked.push({ kind: "subscription", label: nousOauth.NOUS_SIGN_IN_LABEL, identity: accountId != null ? `Nous Portal account ${accountId}` : "Nous Portal account", active: selects && !dead, expired: dead, note: dead ? nousOauth.NOUS_SIGNIN_EXPIRED_LINE : null, ranked: true })
+    }
+    if (env && variable != null) {
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !selects, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : selects ? "Nous Portal sign-in selected" : null, ranked: true })
+    }
+    return ranked
+  }
+  const plan = id == "anthropic" ? secureStorage.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secureStorage.get(xaiOauth.REFRESH) != null : id == "openai" && secureStorage.get(openaiAccounts.REFRESH) != null
+  const subscriptionFirst = plan && (id == "openai" ? openaiAccounts.subscribed() : id == "xai" ? xaiOauth.subscribed() : !env && !(saved && (selected == id || oauthLifecycle.preferred())))
+  let found: Slot[] = []
+  if (env && variable != null) {
+    found.push({ kind: "env", label: variable, identity: "set in the environment", active: !subscriptionFirst, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named) })
+  }
+  if (plan && id == "xai") {
+    found.push({ kind: "subscription", label: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: xaiOauth.readAuthFile().email ?? "", active: subscriptionFirst })
+  } else if (plan) {
+    const file = openaiAccounts.readAuthFile()
+    found.push({ kind: "subscription", label: id == "anthropic" ? "Claude subscription" : openaiAccounts.label(file.planType ?? ""), identity: id == "openai" ? file.email ?? "" : "", active: subscriptionFirst })
+  }
+  if (saved) {
+    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && !subscriptionFirst, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored) })
+  }
+  return found
+}
+
+door function forgot(id: string, kind: string): Outcome uses files, shell, clock, secrets {
+  try {
+    if (kind == "api-key") {
+      if (secureStorage.marked(id)) {
+        secureStorage.remove(id)
+      }
+      if (selected == id) {
+        selected = ""
+      }
+    } else if (id == "anthropic") {
+      oauthLifecycle.forget()
+    } else if (id == "xai") {
+      xaiOauth.clearStoredXaiSubscription()
+    } else if (id == "moonshot") {
+      moonshotAccounts.disconnectMoonshotOauth()
+    } else if (id == "huggingface") {
+      huggingfaceAccounts.disconnectHuggingfaceOauth()
+    } else if (id == "meta") {
+      metaAccounts.disconnectMetaMuseCode()
+    } else if (id == "openrouter") {
+      openrouterAccounts.disconnectOpenrouterOauthKey()
+    } else if (id == "nous") {
+      nousOauth.clearStoredNousSignin()
+    } else {
+      openaiAccounts.disconnectOpenaiSubscription()
+    }
+  } catch (e: secrets.Exposed) {
+    return { note: "Could not sign out: the sign-in store is not private.", mutated: false }
+  } catch (e: secrets.Denied) {
+    return { note: "Could not sign out: the sign-in store cannot be updated.", mutated: false }
+  }
+  if (kind != "api-key" && id == "xai") {
+    return { note: "Grok sign-in forgotten locally; revoke the shared grant in your xAI account to end it server-side", mutated: true }
+  }
+  if (kind != "api-key" && id == "moonshot") {
+    return { note: "Kimi sign-in disconnected \u{2014} tokens dropped (the region choice stays remembered for the next /logins moonshot).", mutated: true }
+  }
+  if (kind != "api-key" && id == "huggingface") {
+    return { note: "Hugging Face OAuth tokens dropped \u{2014} revoke the grant at huggingface.co \u{2192} Settings \u{2192} Connected applications to kill it server-side", mutated: true }
+  }
+  if (kind != "api-key" && id == "openrouter") {
+    return { note: `OpenRouter OAuth-minted key dropped locally \u{2014} delete it at ${providerPages.OPENROUTER_KEYS} to end it server-side`, mutated: true }
+  }
+  if (kind != "api-key" && id == "meta") {
+    return { note: "Muse Code sign-in dropped \u{2014} the minted key and account token are cleared locally", mutated: true }
+  }
+  if (kind != "api-key" && id == "nous") {
+    return { note: "Nous Portal sign-in forgotten locally; the Portal account page ends it server-side", mutated: true }
+  }
+  return { note: kind == "api-key" ? `Removed the saved ${modelaccess.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
+}
+
+door function source(id: string): string uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  const variable = modelaccess.variable(id)
+  const stated = variable != null && secrets.env(variable) != null ? variable : ""
+  const saved = secureStorage.get(id) != null
+  const kimi = (id == "moonshot" && moonshotAccounts.connected()) || (id == "huggingface" && huggingfaceAccounts.connected())
+  const nous = id == "nous" && nousOauth.connected()
+  const muse = id == "meta" && metaAccounts.connected()
+  const minted = id == "openrouter" && openrouterAccounts.mintedSecret() != null
+  const plan = kimi || nous || muse || minted || (id == "anthropic" ? secureStorage.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secureStorage.get(xaiOauth.REFRESH) != null : id == "openai" && secureStorage.get(openaiAccounts.REFRESH) != null)
+  const first = id == "openai" ? openaiAccounts.subscribed() : kimi || minted || (nous ? nousOauth.wins() : muse ? metaAccounts.wins() : plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : xaiOauth.preferred())))
+  const named = minted ? openrouterAccounts.OAUTH_KEY_LABEL : id == "huggingface" ? huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL : kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : muse ? metaAccounts.MUSE_CODE_LABEL : nous ? nousOauth.NOUS_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
+  const subscriptionFirst = id == "openai" ? first : id == "xai" && plan && xaiOauth.subscribed()
+  let found = subscriptionFirst ? named : stated
+  for (const each of [subscriptionFirst ? stated : first ? named : "", saved ? "saved" : "", plan && !first && !subscriptionFirst ? named : ""]) {
+    if (each != "") {
+      found = found == "" ? each : `${found}, then ${each}`
+    }
+  }
+  return found
+}
+
+function kept(id: string, key: string): string uses files, shell, clock, random, screen, secrets {
+  const trouble = keptInStore(id, key)
+  if (trouble == "" && credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS.has(id)) {
+    signInLedger.recordSignIn(id, "api-key")
+  }
+  return trouble
+}
+
+door function keptInStore(id: string, key: string): string uses secrets, files, shell {
+  try {
+    secureStorage.set(id, key)
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  if (selected == id) {
+    selected = ""
+  }
+  return ""
+}
+
+door function shadowOf(names: string[]): string uses secrets {
+  for (const name of names) {
+    if (secrets.env(name) == null) {
+      continue
+    }
+    return name
+  }
+  return ""
+}

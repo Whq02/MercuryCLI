@@ -1,0 +1,26 @@
+let chosen = ""
+
+door function chooseTheme(setting: string) {
+  chosen = setting
+}
+
+door function themeSetting(): string {
+  return chosen == "" ? storedThemeSetting.DEFAULT_THEME_SETTING : chosen
+}
+
+function loadTheme() uses files, shell {
+  const stored = globalConfig.getGlobalConfig().theme
+  chooseTheme(storedThemeSetting.initialThemeSetting(flagRegistry.flagEnv("MERCURY_THEME_PIN"), stored == "" ? null : stored))
+}
+
+function themeName(): string {
+  return systemTheme.resolveThemeSetting(themeSetting())
+}
+
+function tokens(): mercuryTokens.Tokens {
+  return mercuryTokens.resolveMercuryTokens(themeName(), sessionAccentState.getSessionAccent().accent)
+}
+
+function theme(): themeTheme.Theme {
+  return themeTheme.getTheme(themeName(), sessionAccentState.getSessionAccent().accent)
+}

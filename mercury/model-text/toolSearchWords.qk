@@ -1,0 +1,17 @@
+const LATE_PROMPT = { today: "Your initial tools are already callable. Use ToolSearch only for tools announced later under \"Deferred tools:\". Load one by name with \"select:<name>\" or search by keyword. Matches are callable from the next request on.", text: "You can call the initial tools. Use ToolSearch only for later entries under \"Deferred tools:\". Load a name with \"select:<name>\" or search by keyword. You can call matches from the next request." }
+
+const LOCATION = { today: "Deferred tools are listed in <system-reminder> messages that begin \"Deferred tools:\", one per line: the name, and what the tool is for when it declares one; keyword search also reads each tool's full description.", text: "<system-reminder> messages that start with \"Deferred tools:\" list a name per line and the purpose if available. Keyword search also uses complete descriptions." }
+
+const LOCATION_UNATTENDED = { today: "Deferred tools are listed in <system-reminder> messages that begin \"Deferred tools:\", one name per line, optionally followed by a hint; keyword search matches names and descriptions even when only names are listed.", text: "<system-reminder> messages that start with \"Deferred tools:\" list one name per line with an optional hint. Keyword search uses names and descriptions even for names alone." }
+
+const APPENDED = { today: " The result names the admitted tools, and their complete definitions are appended to the conversation right after it, callable from then on, no different from the tools the prompt opened with.", text: " The result identifies the tools you can use. Complete definitions follow it in the conversation. Then you can call them like the initial tools." }
+
+const IN_LIST = { today: " The result names the admitted tools, and from that request on their complete definitions are in your tool list, no different from the tools the prompt opened with.", text: " The result identifies the tools you can use. From that request, your list has their complete definitions like the initial tools." }
+
+const IN_BLOCK = { today: " The result carries the complete definition of each match inside a <functions> block, callable from then on, no different from the tools the prompt opened with.", text: " The result gives complete definitions for all matches in a <functions> block. Then you can call them like the initial tools." }
+
+const DESCRIPTION = { today: "Loads the full definitions of deferred tools so they become callable.\n\n{location}{tail}", text: "Load complete definitions to call deferred tools.\n\n{location}{tail}" }
+
+const FIELD_QUERY = { today: "What to load: exact names as \"select:<name>,<name>\"; or keywords ranked against the deferred roster, where \"+word\" requires the word (in a tool's name, description or search words) and the other words only rank.", text: "Exact names (\"select:<name>,<name>\") or keywords. Mercury sorts the deferred tools by the keywords that they match. \"+word\" requires that word in the name, description or search words of a tool. Other words only change the order." }
+
+const FIELD_MAX_RESULTS = { today: "Maximum number of results to return (default: 5)", text: "Maximum results (default 5)." }

@@ -1,0 +1,64 @@
+function spawned(command: string): Output uses shell fails NotStarted {
+  return shell.run(command, { env: shell.environ() })
+}
+
+function spawnedWithin(command: string, ms: int): Output uses shell fails TimedOut | NotStarted {
+  return shell.run(command, { timeout: ms, env: shell.environ() })
+}
+
+function spawnedFor(ms: int, command: string): Output uses shell fails TimedOut | NotStarted {
+  return spawnedWithin(command, ms)
+}
+
+function listed(parts: string[]): string fails NotStarted {
+  let bad = parts.length == 0 || parts[0] == ""
+  for (const part of parts) {
+    bad = bad || part.indexOf("\0") >= 0
+  }
+  if (bad) {
+    fail NotStarted { command: parts.join(" "), code: 22 }
+  }
+  return "\0" + parts.join("\0")
+}
+
+function within(command: string, folder: string): string fails NotStarted {
+  if (folder == "" || folder.indexOf("\0") >= 0) {
+    fail NotStarted { command: folder, code: 22 }
+  }
+  return "\0\0" + folder + "\0" + command
+}
+
+function logged(command: string, path: string): string fails NotStarted {
+  return "\0" + within(command, path)
+}
+
+function handing(env: Map<string, string>, names: string[]): Map<string, string> {
+  let whole = env
+  for (const name of names) {
+    whole.set(name, "\0" + name)
+  }
+  return whole
+}
+
+function handed(names: string[]): Map<string, string> uses shell {
+  return handing(shell.environ(), names)
+}
+
+function handingAll(env: Map<string, string>, on: bool): Map<string, string> uses shell {
+  return on ? handing(env, shell.secrets()) : env
+}
+
+function handedAll(on: bool): Map<string, string> uses shell {
+  return handingAll(shell.environ(), on)
+}
+
+type Output = { code: int, stdout: string, stderr: string }
+
+type TimedOutput = { code: int, stdout: string, stderr: string, timedOut: bool }
+
+type NotStarted = { command: string, code: int }
+
+function left(until: clock.Awake): int uses clock {
+  const now = clock.awake()
+  return until > now ? until - now : 0
+}

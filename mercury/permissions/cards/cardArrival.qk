@@ -1,0 +1,10 @@
+const CARD_KEY_HOLD_MS = 400
+
+door function arrived(): clock.Awake {
+  return clock.awake()
+}
+
+door function heldPastFirstPaint(painted: clock.Awake | null, key: keys.Key): bool {
+  if (key.ctrl || key.mouse != null) return false
+  return painted == null || clock.awake() - painted < CARD_KEY_HOLD_MS
+}

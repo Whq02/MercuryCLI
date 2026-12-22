@@ -1,0 +1,228 @@
+const REPLACEMENT = "\u{fffd}"
+
+function scalar(point: int): string {
+  return point < 0 ? REPLACEMENT : String.fromCodePoint(point)
+}
+
+function word(bytes: string, at: int, big: bool): int {
+  const a = bytes.charCodeAt(at)
+  const b = bytes.charCodeAt(at + 1)
+  return big ? (a << 8) | b : (b << 8) | a
+}
+
+function utf16(bytes: string, big: bool): string {
+  let out = ""
+  let at = 0
+  if (bytes.length >= 2 && word(bytes, 0, big) == 0xfeff) at = 2
+  while (at + 1 < bytes.length) {
+    const first = word(bytes, at, big)
+    at += 2
+    if (first < 0xd800 || first > 0xdfff) {
+      out += scalar(first)
+    } else if (first >= 0xdc00) {
+      out += REPLACEMENT
+    } else {
+      if (at + 1 >= bytes.length) return out + REPLACEMENT
+      const next = word(bytes, at, big)
+      if (next < 0xdc00 || next > 0xdfff) {
+        out += REPLACEMENT
+      } else {
+        out += scalar(0x10000 + ((first - 0xd800) << 10) + next - 0xdc00)
+        at += 2
+      }
+    }
+  }
+  return at < bytes.length ? out + REPLACEMENT : out
+}
+
+function gbRange(pointer: int): int {
+  if ((pointer > 39419 && pointer < 189000) || pointer > 1237575) return -1
+  if (pointer == 7457) return 0xe7c7
+  let first = 0
+  let end = encodingIndexes.GB18030_RANGES.length
+  while (first + 1 < end) {
+    const mid = (first + end) / 2
+    if (encodingIndexes.GB18030_RANGES[mid][0] <= pointer) first = mid
+    else end = mid
+  }
+  const row = encodingIndexes.GB18030_RANGES[first]
+  return row[1] + pointer - row[0]
+}
+
+function big5(pointer: int): string {
+  switch (pointer) {
+    case 1133:
+      return "\u{ca}\u{304}"
+    case 1135:
+      return "\u{ca}\u{30c}"
+    case 1164:
+      return "\u{ea}\u{304}"
+    case 1166:
+      return "\u{ea}\u{30c}"
+  }
+  const point = encodingIndexes.lookup(encodingIndexes.BIG5, pointer)
+  return point < 0 ? "" : scalar(point)
+}
+
+function doubleByte(bytes: string, name: string): string {
+  const japanese = name == "euc-jp"
+  const shift = name == "shift_jis"
+  const chinese = name == "gb18030" || name == "gbk"
+  let out = ""
+  let i = 0
+  while (i < bytes.length) {
+    const start = i
+    while (i < bytes.length && bytes.charCodeAt(i) < 0x80) i += 1
+    if (i > start) out += bytes.slice(start, i)
+    if (i == bytes.length) break
+    let lead = bytes.charCodeAt(i)
+    i += 1
+    if (shift && (lead == 0x80 || lead >= 0xa1 && lead <= 0xdf)) {
+      out += scalar(lead == 0x80 ? 0x80 : 0xff61 + lead - 0xa1)
+      continue
+    }
+    if (chinese && lead == 0x80) {
+      out += "\u{20ac}"
+      continue
+    }
+    const valid = japanese ? lead == 0x8e || lead == 0x8f || lead >= 0xa1 && lead <= 0xfe : shift ? lead >= 0x81 && lead <= 0x9f || lead >= 0xe0 && lead <= 0xfc : lead >= 0x81 && lead <= 0xfe
+    if (!valid || i == bytes.length) {
+      out += REPLACEMENT
+      continue
+    }
+    let tail = bytes.charCodeAt(i)
+    let point = -1
+    if (chinese && tail >= 0x30 && tail <= 0x39) {
+      if (i + 1 >= bytes.length) return out + REPLACEMENT
+      const third = bytes.charCodeAt(i + 1)
+      if (third >= 0x81 && third <= 0xfe) {
+        if (i + 2 >= bytes.length) return out + REPLACEMENT
+        const last = bytes.charCodeAt(i + 2)
+        if (last >= 0x30 && last <= 0x39) {
+          const pointer = (lead - 0x81) * 12600 + (tail - 0x30) * 1260 + (third - 0x81) * 10 + (last - 0x30)
+          out += scalar(gbRange(pointer))
+          i += 3
+          continue
+        }
+      }
+      out += REPLACEMENT
+      continue
+    }
+    if (japanese) {
+      const supplement = lead == 0x8f && tail >= 0xa1 && tail <= 0xfe
+      if (supplement) {
+        lead = tail
+        i += 1
+        if (i >= bytes.length) return out + REPLACEMENT
+        tail = bytes.charCodeAt(i)
+      }
+      if (lead == 0x8e && tail >= 0xa1 && tail <= 0xdf) {
+        point = 0xff61 + tail - 0xa1
+      } else if (lead >= 0xa1 && tail >= 0xa1 && tail <= 0xfe) {
+        const pointer = (lead - 0xa1) * 94 + tail - 0xa1
+        point = supplement ? encodingIndexes.lookup(encodingIndexes.JIS0212, pointer) : encodingIndexes.lookup(encodingIndexes.JIS0208, pointer)
+      }
+    } else if (name == "big5") {
+      if (tail >= 0x40 && tail <= 0x7e || tail >= 0xa1 && tail <= 0xfe) {
+        const value = big5((lead - 0x81) * 157 + tail - (tail < 0x7f ? 0x40 : 0x62))
+        if (value != "") {
+          out += value
+          i += 1
+          continue
+        }
+      }
+    } else if (name == "euc-kr") {
+      if (tail >= 0x41 && tail <= 0xfe) point = encodingIndexes.lookup(encodingIndexes.EUC_KR, (lead - 0x81) * 190 + tail - 0x41)
+    } else if (tail >= 0x40 && tail <= 0x7e || tail >= 0x80 && tail <= (shift ? 0xfc : 0xfe)) {
+      const offset = tail - (tail < 0x7f ? 0x40 : 0x41)
+      if (shift) {
+        const pointer = (lead - (lead < 0xa0 ? 0x81 : 0xc1)) * 188 + offset
+        point = pointer >= 8836 && pointer <= 10715 ? 0xe000 + pointer - 8836 : encodingIndexes.lookup(encodingIndexes.JIS0208, pointer)
+      } else {
+        point = encodingIndexes.lookup(encodingIndexes.GB18030, (lead - 0x81) * 190 + offset)
+      }
+    }
+    out += scalar(point)
+    if (point >= 0 || tail >= 0x80) i += 1
+  }
+  return out
+}
+
+type Alphabet = "ascii" | "roman" | "katakana" | "jis0208"
+
+function escape(bytes: string, at: int): Alphabet | null {
+  if (at + 1 >= bytes.length) return null
+  const lead = bytes.charCodeAt(at)
+  const tail = bytes.charCodeAt(at + 1)
+  if (lead == 0x28) {
+    if (tail == 0x42) return "ascii"
+    if (tail == 0x4a) return "roman"
+    if (tail == 0x49) return "katakana"
+  }
+  if (lead == 0x24 && (tail == 0x40 || tail == 0x42)) return "jis0208"
+  return null
+}
+
+function iso2022(bytes: string): string {
+  let out = ""
+  let state: Alphabet = "ascii"
+  let switched = false
+  let i = 0
+  while (i < bytes.length) {
+    const c = bytes.charCodeAt(i)
+    i += 1
+    if (c == 0x1b) {
+      const next = escape(bytes, i)
+      if (next == null || switched) out += REPLACEMENT
+      switched = next != null
+      if (next != null) {
+        state = next
+        i += 2
+      }
+      continue
+    }
+    switched = false
+    if (state == "jis0208") {
+      if (c < 0x21 || c > 0x7e || i == bytes.length) {
+        out += REPLACEMENT
+        continue
+      }
+      const trail = bytes.charCodeAt(i)
+      if (trail != 0x1b) i += 1
+      out += trail < 0x21 || trail > 0x7e ? REPLACEMENT : scalar(encodingIndexes.lookup(encodingIndexes.JIS0208, (c - 0x21) * 94 + trail - 0x21))
+    } else if (state == "katakana") {
+      out += c < 0x21 || c > 0x5f ? REPLACEMENT : scalar(0xff61 - 0x21 + c)
+    } else if (c > 0x7f || c == 14 || c == 15) {
+      out += REPLACEMENT
+    } else if (state == "roman" && (c == 92 || c == 126)) {
+      out += c == 92 ? "\u{a5}" : "\u{203e}"
+    } else {
+      out += bytes[i - 1]
+    }
+  }
+  return out
+}
+
+function decode(bytes: string, name: string): string {
+  switch (name) {
+    case "utf-8":
+      return utf8.repair(utf8.unmarked(bytes))
+    case "utf-16le", "utf-16be":
+      return utf16(bytes, name == "utf-16be")
+    case "iso-2022-jp":
+      return iso2022(bytes)
+    case "euc-jp", "euc-kr", "shift_jis", "gb18030", "gbk", "big5":
+      return doubleByte(bytes, name)
+  }
+  const table = encodingIndexes.singleByte(name)
+  let out = ""
+  let start = 0
+  for (let i = 0; i < bytes.length; i += 1) {
+    const c = bytes.charCodeAt(i)
+    if (c < 128) continue
+    if (start < i) out += bytes.slice(start, i)
+    out += scalar(name == "x-user-defined" ? c + 0xf700 : encodingIndexes.point(table, c - 128))
+    start = i + 1
+  }
+  return start == 0 ? bytes : out + bytes.slice(start)
+}

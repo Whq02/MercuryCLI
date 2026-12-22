@@ -1,0 +1,171 @@
+type Sizing = { directory: string, files: string[], engine: llamaEngine.LlamaEngine, deviceBytes: int, keptOnly: bool, store: string }
+
+const GGUF_ASKS_AT_ONCE = 4
+const GATE_NAP = 50
+
+cache(512) let kept: Map<string, localEngineProjection.LlamaProjection> = new Map()
+let keptFrom = ""
+let asking = 0
+
+door function loadKept(store: string) uses files {
+  if (keptFrom != store) {
+    kept = new Map()
+    for (const [key, row] of localEngineProjection.readLlamaProjections(store)) {
+      kept.set(key, row)
+    }
+    keptFrom = store
+  }
+}
+
+door function keptFor(key: string): localEngineProjection.LlamaProjection | null {
+  return kept.get(key)
+}
+
+door function hasKept(key: string): bool {
+  return kept.has(key)
+}
+
+door function remember(store: string, key: string, projection: localEngineProjection.LlamaProjection) uses files, shell, clock, random {
+  kept.set(key, projection)
+  localEngineProjection.keepLlamaProjection(store, key, projection)
+}
+
+door function enter(): bool {
+  if (asking >= GGUF_ASKS_AT_ONCE) {
+    return false
+  }
+  asking += 1
+  return true
+}
+
+door function leave() {
+  asking -= 1
+}
+
+function onCardNow(sizing: Sizing, projection: localEngineProjection.LlamaProjection | null): localEngineProjection.LlamaProjection | null {
+  const card = sizing.engine.card
+  return projection != null && card != null && projection.memory == "own" ? { ...projection, freeBytes: card.freeBytes } : projection
+}
+
+function projected(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.GgufLine | null): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen {
+  const args = ggufServer.ggufServerArgs(model, sizing.directory, 0, sizing.engine.flags, line, localFitPromptCache.PROMPT_CACHE_MAX_MIB)
+  const build = sizing.engine.build
+  const commit = sizing.engine.commit
+  let server: localEngineProjection.ProjectionServer = { path: sizing.engine.path }
+  if (build != null) {
+    server.build = `${build}`
+  }
+  if (commit != null) {
+    server.commit = commit
+  }
+  const key = localEngineProjection.llamaProjectionKey(server, sizing.engine.card?.totalBytes ?? sizing.deviceBytes, sizing.files, args)
+  if (key == null) {
+    return null
+  }
+  if (hasKept(key) || sizing.keptOnly) {
+    return onCardNow(sizing, keptFor(key))
+  }
+  while (!enter()) {
+    clock.sleep(GATE_NAP)
+  }
+  const projection = localEngineProjection.askLlamaProjection(sizing.engine.path, args, null)
+  leave()
+  if (projection != null) {
+    remember(sizing.store, key, projection)
+  }
+  return onCardNow(sizing, projection)
+}
+
+function readable(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.GgufLine | null): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen {
+  const projection = projected(sizing, model, line) catch (e: files.Denied) {
+    return null
+  }
+  return projection
+}
+
+function sizeGgufModel(model: ggufModels.GgufModel, folder: string, engine: llamaEngine.LlamaEngine, deviceBytes: int, keptOnly: bool, freeBytes: int | null): ggufModels.GgufModel uses files, shell, network, clock, random, screen {
+  const header = model.header
+  if (header == null || model.error != null) {
+    return model
+  }
+  const trained = ggufHeader.kvNumber(header, `${header.architecture ?? ""}.context_length`)
+  if (trained == null || trained <= 0 || trained != Math.trunc(trained)) {
+    return model
+  }
+  const window: int = Math.trunc(trained)
+  const directory = model.folder ?? hostBank.bankModelPath(folder, model.recipe)
+  let names = ggufModels.ggufShardPaths(model.recipe.weightFile ?? "")
+  const mmproj = model.recipe.mmproj
+  if (mmproj != null && mmproj != "") {
+    names.push(mmproj)
+  }
+  const store = localEngineProjection.llamaProjectionsFile(envUtils.getMercuryHome() ?? "")
+  loadKept(store)
+  const sizing: Sizing = { directory, files: names.map(name => paths.join(filesPath.style(), directory, name)), engine, deviceBytes, keptOnly, store }
+  const ask = (line: ggufFit.GgufLine) => readable(sizing, model, line)
+  const head = ggufModels.ggufCarriesDraftHead(model)
+  if (ask({ window, cache: "q4_0", draft: false }) == null) {
+    return model
+  }
+  const room = mmproj != null && engine.flags.includes("--no-mmproj-offload") && engine.flags.includes("--ubatch-size") ? ggufFit.GGUF_ROOM : null
+  const asksToday = model.fit?.fits == true
+  const todayJob = spawn projectedToday(sizing, model, asksToday)
+  const derived = ggufFit.ggufProjectedFit(window, head, ask, room, freeBytes)
+  const today = await todayJob
+  if (derived == null) {
+    return model
+  }
+  const fit = model.fit
+  const todayOption = today != null && fit != null ? ggufFit.ggufOptionOf({ window: fit.window, cache: "f16", draft: head }, today) : null
+  return ggufModels.ggufSized(model, derived, todayOption != null && ggufFit.ggufStartsNow(todayOption, freeBytes) ? todayOption : null)
+}
+
+function projectedToday(sizing: Sizing, model: ggufModels.GgufModel, asks: bool): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen {
+  return asks ? readable(sizing, model, null) : null
+}
+
+type Stub = { model: ggufModels.GgufModel, folder: string }
+
+const HOLE_PROBE_BYTES = 67108864
+const HOLE_SLACK_BYTES = 1048576
+
+function clearStub(folder: string) uses files {
+  folders.remove(folder) catch {}
+}
+
+function holed(path: string, head: string, bytes: int): bool uses files, shell fails files.NotFound, files.Denied {
+  folders.make(paths.dirname(filesPath.style(), path))
+  files.write(path, head)
+  files.truncate(path, max(bytes, head.length))
+  return files.stat(path).blocks * 512 <= head.length + HOLE_SLACK_BYTES
+}
+
+function stubGgufModel(model: ggufModels.GgufModel, repo: string, revision: string, options: ggufModels.HubOptions): Stub | null uses files, shell, network {
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.join(style, paths.join(style, envUtils.getMercuryHome() ?? "", "local-setup"), "stubs"), model.recipe.id)
+  try {
+    if (!holed(paths.join(filesPath.style(), folder, "hole"), "\u{0}", HOLE_PROBE_BYTES)) {
+      clearStub(folder)
+      return null
+    }
+    let names = ggufModels.ggufShardPaths(model.recipe.weightFile ?? "")
+    const mmproj = model.recipe.mmproj
+    if (mmproj != null && mmproj != "") {
+      names.push(mmproj)
+    }
+    const raws = model.raws ?? []
+    for (let i = 0; i < names.length; i += 1) {
+      const name = names[i]
+      const raw = i < raws.length ? raws[i] : ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(options.base ?? "https://huggingface.co", repo, revision, name), options.token).raw
+      const bytes = model.recipe.weightManifest?.files?.find(row => row.path == name)?.size ?? null
+      if (raw == "" || bytes == null || !holed(paths.join(filesPath.style(), folder, name), raw, bytes)) {
+        clearStub(folder)
+        return null
+      }
+    }
+    return { model: { ...model, folder }, folder }
+  } catch (e: files.NotFound | files.Denied) {
+    clearStub(folder)
+    return null
+  }
+}

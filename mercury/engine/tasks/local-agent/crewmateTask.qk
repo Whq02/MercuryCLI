@@ -1,0 +1,65 @@
+const CREWMATE_RESULT_CAP_CHARS = 16000
+const CREWMATE_RESULT_HEAD_SHARE = 80
+
+type Usage = { totalTokens: int, toolUses: int, durationMs: int }
+
+type Notification = {
+  pauseSummary?: string,
+  taskId: string,
+  description: string,
+  status: "completed" | "failed" | "stopped",
+  error: string,
+  finalMessage: string,
+  usage: Usage,
+  toolUseId: string,
+  outputFile: string,
+  worktreePath: string,
+  worktreeBranch: string,
+  envelopeBlock: string,
+  structuredBlock: string,
+  stopReason: string,
+  statusWord: string,
+  lastCalls: string[],
+  landedWrites?: string[]
+}
+
+function summaryOf(n: Notification): string {
+  if (n.pauseSummary != null) {
+    return n.pauseSummary
+  }
+  const written = n.landedWrites
+  const landed = written == null ? "" : ` \u{2014} ${prompts.landedWritesWords(written)}`
+  const summary = n.status == "completed" ? prompts.crewmateCompleted(n.description) : n.status == "failed" ? prompts.crewmateFailed(n.description, n.error == "" ? prompts.UNKNOWN_ERROR : n.error, landed) : n.statusWord == "interrupted" ? prompts.crewmateInterrupted(n.description, n.stopReason, landed) : prompts.crewmateStopped(n.description, n.stopReason == "" ? prompts.STOPPED_WORD : n.stopReason, landed)
+  return summary
+}
+
+function enqueueCrewmateReceiptRow(taskId: string, summary: string, status: string) uses files, shell, random, clock {
+  crew.landOutput(taskId)
+  crew.notify(systemNotice.task(`<task-notification>\n${crewFrames.crewElement("task-id", taskId)}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(taskId))}\n${crewFrames.crewElement("status", status)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}\n</task-notification>`), clock.now())
+}
+
+function crewmateNotification(n: Notification): string {
+  const summary = summaryOf(n)
+  const tool = n.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", n.toolUseId)}`
+  const result = n.finalMessage == "" ? "" : `\n${crewFrames.crewElement("result", crewFrames.proseForCaller(cutOutput.cut(n.finalMessage, { maxChars: CREWMATE_RESULT_CAP_CHARS, headShare: CREWMATE_RESULT_HEAD_SHARE, maxLineChars: 0, noun: "report", path: "", road: `Inspect(ref: ${json.stringify(`mercury://agent/${n.taskId}?child=report`)})`, note: "", totalBytes: -1 }).text))}`
+  const usage = `\n${crewFrames.crewElement("usage", `${crewFrames.crewElement("total_tokens", `${n.usage.totalTokens}`)}${crewFrames.crewElement("tool_uses", `${n.usage.toolUses}`)}${crewFrames.crewElement("duration_ms", `${n.usage.durationMs}`)}`)}`
+  const leftover = n.worktreePath == "" ? null : crewWorktreeReminder.crewWorktreeLeftoverNoted(n.worktreePath)
+  let lane = ""
+  if (n.worktreePath != "") {
+    let parts = [crewFrames.crewElement("worktreePath", crewFrames.proseForCaller(n.worktreePath))]
+    if (n.worktreeBranch != "") {
+      parts.push(crewFrames.crewElement("worktreeBranch", crewFrames.proseForCaller(n.worktreeBranch)))
+    }
+    const head = leftover == null ? null : leftover.head
+    if (head != null) {
+      parts.push(crewFrames.crewElement("worktreeHead", crewFrames.proseForCaller(head)))
+    }
+    if (leftover != null) {
+      parts.push(crewFrames.crewElement("worktreeState", crewFrames.proseForCaller(leftover.detail)))
+    }
+    lane = `\n${crewFrames.crewElement("worktree", parts.join(""))}`
+  }
+  const lastCalls = n.lastCalls.length == 0 ? "" : `\n${crewFrames.crewElement("last_tool_calls", `\n${crewFrames.proseForCaller(n.lastCalls.join("\n"))}\n`)}`
+  const envelope = n.envelopeBlock == "" ? "" : `\n${n.envelopeBlock}`
+  return `<task-notification>\n${crewFrames.crewElement("task-id", n.taskId)}${tool}\n${crewFrames.crewElement("output-file", n.outputFile)}\n${crewFrames.crewElement("status", n.statusWord != "" ? n.statusWord : n.status == "stopped" ? "killed" : n.status)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}${n.structuredBlock == "" ? "" : `\n${n.structuredBlock}`}${result}${usage}${lane}${lastCalls}${envelope}\n</task-notification>`
+}

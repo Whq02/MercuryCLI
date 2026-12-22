@@ -1,0 +1,58 @@
+const FIRST_LINE_PATIENCE_MS = 3000
+
+type FirstQuestion = { typed: bool, left: bool, ticket: int }
+
+let firstQuestions: Map<string, FirstQuestion> = new Map()
+
+door function awaits(short: string) {
+  firstQuestions.set(short, { typed: false, left: false, ticket: 0 })
+}
+
+door function typed(short: string) {
+  const question = firstQuestions.get(short)
+  if (question == null) {
+    return
+  }
+  firstQuestions.set(short, { ...question, typed: true })
+}
+
+door function left(short: string) {
+  const question = firstQuestions.get(short)
+  if (question == null) {
+    return
+  }
+  firstQuestions.set(short, { ...question, left: true })
+  jobs.wake(question.ticket)
+}
+
+door function ticketOf(short: string): int {
+  const question = firstQuestions.get(short)
+  if (question == null || !question.typed || question.left) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  firstQuestions.set(short, { ...question, ticket })
+  return ticket
+}
+
+door function forget(short: string) {
+  firstQuestions.delete(short)
+}
+
+function rewarmLater(short: string, workspaceId: string, kit: sessionKit.SessionKitV1, bypassConsent: bool, spareDefault: string | null): int uses files, shell, screen, network, clock, random, secrets {
+  clock.sleep(FIRST_LINE_PATIENCE_MS)
+  const ticket = ticketOf(short)
+  if (ticket != 0) {
+    clock.wait(ticket, clock.NO_DEADLINE)
+  }
+  forget(short)
+  warmRunner.ensureWarmRunner({ workspaceDir: workspaceId, retiring: null, bootCarriesRunnerOptions: false, kit, bypassConsent, spareDefault })
+  return 0
+}
+
+door function rewarmAfterFirstLine(short: string, workspaceId: string, kit: sessionKit.SessionKitV1, bypassConsent: bool, spareDefault: string | null) uses files, shell, screen, network, clock, random, secrets {
+  if (short != "") {
+    awaits(short)
+  }
+  jobs.kept(spawn rewarmLater(short, workspaceId, kit, bypassConsent, spareDefault))
+}

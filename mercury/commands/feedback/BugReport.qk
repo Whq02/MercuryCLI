@@ -1,0 +1,682 @@
+type Action = "prepare" | "file"
+
+type Left = { text: string, row: bool, url: string }
+
+type Prepared = { title: string, body: string, paths: feedbackView.Paths, access: ghIssue.IssueAccess, formUrl: string | null, record: Map<string, json.Value> }
+
+type Gathered = { report: Map<string, json.Value>, errors: issueForms.RecentError[] }
+
+const ORDER = "feedback:"
+const WORK_NAP_MS = 50
+const CLOSED = "Report closed \u{2014} nothing was filed."
+const DRAFT_WRITE_FAILURE: feedbackView.Failure = { note: "the draft files could not be written under the config home (see the error log)", remedy: "free disk space or fix the permissions of the config home, then run the command again" }
+const QUOTED_ANTHROPIC_KEY = regex.compile("[\"']sk-ant[A-Za-z0-9_-]{24,}[\"']", "")
+const AWS_QUOTED_KEY = regex.compile("AWS[ _-]?key[\"'\\s:=]+[\"']AWS[A-Z0-9]{20,}[\"']", "i")
+const AWS_ACCESS_KEY = regex.compile("(?<![A-Za-z0-9])AKIA[A-Z0-9]{16}(?![A-Za-z0-9])", "")
+const GCP_SERVICE_ACCOUNT = regex.compile("[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\\.iam\\.gserviceaccount\\.com", "")
+const X_API_KEY = regex.compile("(x-api-key[\"'\\s:=]+)[\"']?[A-Za-z0-9_-]+[\"']?", "i")
+const AUTHORIZATION = regex.compile("(authorization[\"'\\s:=]+)[\"']?(?:bearer\\s+)?[A-Za-z0-9._-]+[\"']?", "i")
+const AWS_VALUE = regex.compile("(AWS[_-][A-Z_-]*[\"'\\s:=]+)[\"']?[^\\s\"']+[\"']?", "i")
+const GOOGLE_VALUE = regex.compile("(GOOGLE[_-][A-Z_-]*[\"'\\s:=]+)[\"']?[^\\s\"']+[\"']?", "i")
+const TOKEN_VALUE = regex.compile("((?:API[_-]?KEY|TOKEN|SECRET|PASSWORD)[\"'\\s:=]+)[\"']?[^\\s\"'[]+[\"']?", "i")
+const STAMP_MARKS = regex.compile("[:.]", "")
+
+let form: issueForms.IssueForm | null = null
+let step: feedbackView.Step = "kind"
+let askIndex = 0
+let answers: Map<string, string> = new Map()
+let typed: input.Input = input.create(history.create(0))
+let kinds: Select.State = Select.start(feedbackView.kindOptions(), 4, null, null)
+let title = ""
+let reportBody = ""
+let scroll = 0
+let paths: feedbackView.Paths | null = null
+let access: ghIssue.IssueAccess | null = null
+let failure: feedbackView.Failure | null = null
+let issueUrl = ""
+let formUrl: string | null = null
+let record: Map<string, json.Value> | null = null
+let closing = CLOSED
+let epoch = 0
+let actions: Action[] = []
+let left: Left | null = null
+let typedArgs = ""
+
+function redactSensitiveInfo(text: string): string uses files, shell, secrets {
+  let result = regex.replace(QUOTED_ANTHROPIC_KEY, storedKeys.withoutKeys(text), "[REDACTED_API_KEY]")
+  for (const pass of credentialEnvSpellings.CREDENTIAL_VALUE_PASSES) {
+    result = regex.replace(pass.pattern, result, pass.marker)
+  }
+  result = regex.replace(AWS_QUOTED_KEY, result, "[REDACTED_AWS_KEY]")
+  result = regex.replace(AWS_ACCESS_KEY, result, "[REDACTED_AWS_KEY]")
+  result = regex.replace(GCP_SERVICE_ACCOUNT, result, "[REDACTED_GCP_SERVICE_ACCOUNT]")
+  result = regex.replace(X_API_KEY, result, "$1[REDACTED]")
+  result = regex.replace(AUTHORIZATION, result, "$1[REDACTED]")
+  result = regex.replace(AWS_VALUE, result, "$1[REDACTED_AWS_VALUE]")
+  result = regex.replace(GOOGLE_VALUE, result, "$1[REDACTED_GCP_VALUE]")
+  result = regex.replace(TOKEN_VALUE, result, "$1[REDACTED_TOKEN]")
+  const home = shell.env(files.system() == "windows" ? "USERPROFILE" : "HOME") ?? ""
+  if (home.length > 1) {
+    let spellings = [home]
+    const posix = home.split("\\").join("/")
+    if (posix != home) {
+      spellings.push(posix)
+    }
+    for (const spelling of spellings) {
+      const homeAt = regex.compile(`${regex.escape(spelling)}(?=$|[\\\\/\\s"'\`:;,)\\]>])`, "") catch {
+        continue
+      }
+      result = regex.replace(homeAt, result, "~")
+    }
+  }
+  return result
+}
+
+function osType(): string uses files {
+  return match (files.system()) {
+    "macos" => "Darwin",
+    "windows" => "Windows_NT",
+    _ => "Linux"
+  }
+}
+
+function osRelease(): string uses files, shell {
+  if (files.system() == "windows") {
+    const said = shell.run(["cmd", "/c", "ver"], { env: shell.environ() }) catch {
+      return "unknown"
+    }
+    const at = said.stdout.indexOf("Version ")
+    if (at == -1) {
+      return "unknown"
+    }
+    const parts = said.stdout.slice(at + 8).split("]")[0].trim().split(".")
+    return parts.slice(0, 3).join(".")
+  }
+  const said = shell.run(["uname", "-r"], { env: shell.environ() }) catch {
+    return "unknown"
+  }
+  return said.stdout.trim()
+}
+
+function arch(): string uses files {
+  return files.target().endsWith("x86-64") ? "x64" : "arm64"
+}
+
+function platformLine(): string uses files, shell, screen {
+  return `${words.platformDisplayName()}, ${osType()} ${osRelease()}, ${arch()}, ${environmentEnv.terminalName() ?? "unknown terminal"}`
+}
+
+function installLine(): string uses files, shell {
+  const p = installProvenance.resolveInstallProvenance()
+  const option = match (p.kind) {
+    "development" => "Built from source (./build)",
+    "managed" => `A release (${product.binaryName()} install)`,
+    "standalone" => "A release run in place, not installed",
+    "nix" => "Nix",
+    _ => "Unrecognized install shape"
+  }
+  return `${option} \u{2014} ${installProvenance.provenanceLine(p)}`
+}
+
+function modelFacts(): [string, string] uses files, shell, secrets {
+  const model = focusedConnector.focusedSessionModelFacts()?.effective ?? engineModel.getEngineModel()
+  const route = modelTransition.providerFamilyOfSetting(model)
+  return [route == "unrecognised" ? "Not sure" : routeLaw.providerDisplayName(route), model]
+}
+
+function autoFieldValue(fieldId: string, kind: issueForms.IssueKind): string uses files, shell, screen, secrets {
+  switch (fieldId) {
+    case "version":
+      return `Mercury ${product.MERCURY_VERSION}`
+    case "platform", "os":
+      return kind == "tester" ? words.platformDisplayName() : redactSensitiveInfo(platformLine())
+    case "install":
+      return redactSensitiveInfo(installLine())
+    case "family":
+      return modelFacts()[0]
+    case "model":
+      return modelFacts()[1]
+  }
+  return ""
+}
+
+function kindOf(value: string): issueForms.IssueKind | null {
+  for (const k of issueForms.ISSUE_KINDS) {
+    if (k == value) {
+      return k
+    }
+  }
+  return null
+}
+
+function crewmateTranscripts(record: string): Map<string, json.Value> uses files, secrets {
+  let found: Map<string, json.Value> = new Map()
+  for (const seat of crewmateTranscriptReader.crewmateTranscriptFilesIn(record)) {
+    const turns = crewmateTranscriptReader.conversationIn(seat.path)
+    const value = json.parse(json.stringify(apiPlan.planned(turns))) catch {
+      continue
+    }
+    found.set(seat.name, storedKeys.valueWithoutKeys(value))
+  }
+  return found
+}
+
+function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses files, shell, screen, clock, random, secrets {
+  let errors: issueForms.RecentError[] = []
+  for (const entry of errorLog.getInMemoryErrors()) {
+    errors.push({ error: redactSensitiveInfo(entry.error), timestamp: entry.timestamp })
+  }
+  const isGit = git.getIsGit(filesCwd.getCwd(""))
+  const sessionId = processState.getSessionId()
+  let rawTranscript: string | null = null
+  const transcriptPath = transcriptsPaths.getTranscriptPathForSession(sessionId)
+  if (transcriptPath != null) {
+    try {
+      const head = historyParts.historyHead(transcriptPath)
+      const totalSize = head.before + (head.end - head.start)
+      if (totalSize > 0 && totalSize <= sessionReceipts.MAX_TRANSCRIPT_READ_BYTES) {
+        rawTranscript = redactSensitiveInfo(historyParts.historyRange(head, 0, totalSize))
+      }
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      errors.push({ error: redactSensitiveInfo(`session transcript could not be read from disk: permission denied, open '${transcriptPath}'`), timestamp: dates.iso(clock.now()) })
+    }
+  }
+  const [family, model] = modelFacts()
+  let modelMap: Map<string, json.Value> = new Map()
+  modelMap.set("family", jsonvalue.text(family))
+  modelMap.set("model", jsonvalue.text(model))
+  let errorRows: json.Value[] = []
+  for (const e of errors) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("error", jsonvalue.text(e.error))
+    row.set("timestamp", jsonvalue.text(e.timestamp))
+    errorRows.push({ kind: "map", map: row })
+  }
+  const lastRequest = processState.getLastMainRequestId()
+  let report: Map<string, json.Value> = new Map()
+  report.set("message_count", { kind: "int", int: turns.length })
+  report.set("datetime", jsonvalue.text(dates.iso(clock.now())))
+  report.set("description", jsonvalue.text(redactSensitiveInfo(description)))
+  report.set("version", jsonvalue.text(product.MERCURY_VERSION))
+  report.set("platform", jsonvalue.text(redactSensitiveInfo(platformLine())))
+  report.set("install", jsonvalue.text(redactSensitiveInfo(installLine())))
+  report.set("model", { kind: "map", map: modelMap })
+  report.set("is_git", { kind: "bool", bool: isGit })
+  report.set("terminal", jsonvalue.text(environmentEnv.terminalName() ?? "unknown"))
+  report.set("session_id", jsonvalue.text(sessionId))
+  report.set("last_request_id", lastRequest == null ? null : jsonvalue.text(lastRequest))
+  report.set("last_api_request", processState.getLastAPIRequest())
+  report.set("errors", { kind: "list", list: errorRows })
+  const transcript = json.parse(json.stringify(apiPlan.planned(turns))) catch {
+    null
+  }
+  report.set("transcript", storedKeys.valueWithoutKeys(transcript))
+  if (rawTranscript != null) {
+    report.set("raw_transcript", jsonvalue.text(rawTranscript))
+  }
+  const crew = transcriptPath == null ? null : crewmateTranscripts(transcriptPath)
+  if (crew != null && crew.size > 0) {
+    report.set("subagent_transcripts", { kind: "map", map: crew })
+  }
+  return { report, errors }
+}
+
+function draftPaths(kind: issueForms.IssueKind): feedbackView.Paths | null uses files, shell, clock {
+  const home = envUtils.getMercuryHome()
+  if (home == null) {
+    return null
+  }
+  const dir = paths.join(filesPath.style(), home, "feedback")
+  folders.make(dir) catch {
+    return null
+  }
+  const stamp = regex.replace(STAMP_MARKS, dates.iso(clock.now()), "-")
+  return { json: paths.join(filesPath.style(), dir, `${kind}-${stamp}.json`), body: paths.join(filesPath.style(), dir, `${kind}-${stamp}.md`) }
+}
+
+function writeDraftFile(path: string, content: string): bool uses files, shell, clock, random, screen {
+  durablePublish.durableAtomicPublishSync(path, content, {}) catch (e) {
+    errorLog.logError(e.message)
+    return false
+  }
+  return true
+}
+
+function draftJson(map: Map<string, json.Value>): string {
+  return `${jsonPretty.pretty({ kind: "map", map })}\n`
+}
+
+function wrapLine(line: string, width: int): string[] {
+  if (line.length <= width) {
+    return [line]
+  }
+  let out: string[] = []
+  let rest = line
+  while (rest.length > width) {
+    let cut = rest.lastIndexOf(" ", width)
+    if (cut < width / 2) {
+      cut = width
+    }
+    out.push(rest.slice(0, cut))
+    rest = rest.slice(cut)
+    if (rest.startsWith(" ")) {
+      rest = rest.slice(1)
+    }
+  }
+  out.push(rest)
+  return out
+}
+
+function bodyLines(text: string, width: int): string[] {
+  const trimmed = text.endsWith("\n") ? text.slice(0, text.length - 1) : text
+  let out: string[] = []
+  for (const line of trimmed.split("\n")) {
+    out = out.concat(wrapLine(line, width))
+  }
+  return out
+}
+
+function keptMessage(active: issueForms.IssueForm | null, drafted: feedbackView.Paths | null): string {
+  const name = active?.name ?? "Report"
+  return drafted != null ? `${name} drafted locally at ${drafted.json} \u{2014} nothing was filed.` : `${name} drafted locally \u{2014} the draft file could not be written (see the error log); nothing was filed.`
+}
+
+function buildFormValues(active: issueForms.IssueForm, finalAnswers: Map<string, string>, healthText: string | null): Map<string, string> uses files, shell, screen, secrets {
+  let values: Map<string, string> = new Map()
+  for (const f of active.fields) {
+    if (f.source == "words" || f.source == "ask") {
+      values.set(f.id, redactSensitiveInfo(finalAnswers.get(f.id) ?? ""))
+    } else if (f.source == "health") {
+      values.set(f.id, redactSensitiveInfo(healthText ?? ""))
+    } else {
+      values.set(f.id, autoFieldValue(f.id, active.kind))
+    }
+  }
+  return values
+}
+
+function buildPrefilledUrl(active: issueForms.IssueForm, slug: string, finalTitle: string, values: Map<string, string>, bodyPath: string): string uses files, shell, secrets {
+  let urlValues = values
+  for (const f of active.fields) {
+    if (f.source == "health") {
+      urlValues.set(f.id, issueForms.healthPointer(redactSensitiveInfo(bodyPath)))
+    }
+  }
+  return redactSensitiveInfo(issueForms.issueFormUrl(active, slug, finalTitle, urlValues))
+}
+
+function descriptionOf(active: issueForms.IssueForm, finalAnswers: Map<string, string>): string {
+  for (const f of active.fields) {
+    if (f.source == "words") {
+      const said = finalAnswers.get(f.id)
+      if (said != null) {
+        return said
+      }
+    }
+  }
+  return [...finalAnswers.values()].filter(v => v != "").join("\n\n")
+}
+
+door function opened(kind: issueForms.IssueKind | null, initial: string, args: string) {
+  form = kind == null ? null : issueForms.ISSUE_FORMS[kind]
+  step = kind == null ? "kind" : "ask"
+  askIndex = 0
+  answers = new Map()
+  typed = input.insert(input.create(history.create(0)), initial)
+  kinds = Select.start(feedbackView.kindOptions(), 4, null, null)
+  title = ""
+  reportBody = ""
+  scroll = 0
+  paths = null
+  access = null
+  failure = null
+  issueUrl = ""
+  formUrl = null
+  record = null
+  closing = CLOSED
+  actions = []
+  left = null
+  typedArgs = args
+  epoch += 1
+}
+
+door function view(width: int, rows: int): feedbackView.View {
+  const fields = issueForms.promptedFields(form ?? issueForms.ISSUE_FORMS["bug"])
+  const lines = bodyLines(reportBody, max(30, width - 10))
+  return { form, step, field: fields[askIndex] ?? fields[0] ?? null, typed, kinds, title, scroll, lines, viewRows: max(5, min(18, rows - 16)), bytes: reportBody.length, slug: "", paths, access, failure, issueUrl, formUrl }
+}
+
+function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
+  return feedbackView.feedbackView({ ...view(geometry.width - 4, state.rows), slug: ghIssue.issueRepoSlug() ?? "" }, geometry.width)
+}
+
+door function failed(at: int, note: feedbackView.Failure, message: string) {
+  if (at != epoch) {
+    return
+  }
+  failure = note
+  closing = message
+  step = "failed"
+}
+
+door function ready(at: int, p: Prepared, message: string) {
+  if (at != epoch) {
+    return
+  }
+  title = p.title
+  reportBody = p.body
+  scroll = 0
+  paths = p.paths
+  access = p.access
+  formUrl = p.formUrl
+  record = p.record
+  closing = message
+  step = p.access.state != "ok" ? "unavailable" : "review"
+}
+
+door function filed(at: int, url: string, message: string, kept: Map<string, json.Value> | null) {
+  if (at != epoch) {
+    return
+  }
+  issueUrl = url
+  closing = message
+  record = kept
+  step = "done"
+}
+
+door function epochNow(): int {
+  return epoch
+}
+
+function accessTo(slug: string | null): ghIssue.IssueAccess uses files, shell {
+  return slug == null ? ghIssue.NO_ISSUE_REPO : ghIssue.checkIssueAccess(slug)
+}
+
+function healthTextFor(active: issueForms.IssueForm): string | null uses files, clock, shell, screen, random, secrets, network {
+  return active.fields.some(f => f.source == "health") ? healthSection.gatherHealthSection() : null
+}
+
+function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, turns: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
+  const description = descriptionOf(active, finalAnswers)
+  const slug = ghIssue.issueRepoSlug()
+  const titled = spawn feedbackTitle.titleOf(active, description)
+  const health = spawn healthTextFor(active)
+  const access = spawn accessTo(slug)
+  const gathered = gatherReport(description, turns)
+  const draftedTitle = await titled
+  const healthText = await health
+  const accessResult = await access
+  if (at != epochNow()) {
+    return
+  }
+  const values = buildFormValues(active, finalAnswers, healthText)
+  const finalTitle = redactSensitiveInfo(issueForms.fullIssueTitle(active, draftedTitle))
+  const finalBody = redactSensitiveInfo(issueForms.composeIssueBody(active, values, gathered.errors))
+  const outPaths = draftPaths(active.kind)
+  if (outPaths == null) {
+    failed(at, DRAFT_WRITE_FAILURE, keptMessage(active, null))
+    return
+  }
+  const prefilledUrl = accessResult.state != "ok" && slug != null ? buildPrefilledUrl(active, slug, finalTitle, values, outPaths.body) : null
+  let draftRecord = gathered.report
+  draftRecord.set("kind", jsonvalue.text(active.kind))
+  draftRecord.set("title", jsonvalue.text(finalTitle))
+  if (slug != null) {
+    draftRecord.set("issue_repo", jsonvalue.text(slug))
+  }
+  draftRecord.set("body_path", jsonvalue.text(outPaths.body))
+  if (prefilledUrl != null) {
+    draftRecord.set("issue_form_url", jsonvalue.text(prefilledUrl))
+  }
+  const wroteBody = writeDraftFile(outPaths.body, finalBody)
+  const wroteJson = writeDraftFile(outPaths.json, draftJson(draftRecord))
+  if (!wroteBody || !wroteJson) {
+    failed(at, DRAFT_WRITE_FAILURE, keptMessage(active, null))
+    return
+  }
+  const message = prefilledUrl != null ? `${keptMessage(active, outPaths)} The prefilled issue form (copy the link if no browser opened; it is also in the draft): ${prefilledUrl}` : keptMessage(active, outPaths)
+  ready(at, { title: finalTitle, body: finalBody, paths: outPaths, access: accessResult, formUrl: prefilledUrl, record: draftRecord }, message)
+}
+
+function preparing(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, turns: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
+  const job = spawn prepare(at, active, finalAnswers, turns)
+  try {
+    await job
+  } catch (e: Fault) {
+    failed(at, { note: `preparing the report failed: ${e.what}`, remedy: "run the command again" }, keptMessage(active, null))
+  }
+}
+
+door function prepareStarted(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, turns: dialog.Turn[]): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn preparing(at, active, finalAnswers, turns))
+}
+
+door function prepareDropped(token: int) {
+  jobs.cancel(token)
+}
+
+function fileIt(at: int, active: issueForms.IssueForm, filedTitle: string, drafted: feedbackView.Paths, kept: Map<string, json.Value> | null): string uses files, shell, clock, random, screen {
+  const slug = ghIssue.issueRepoSlug()
+  if (slug == null) {
+    const message = keptMessage(active, drafted)
+    failed(at, { note: ghIssue.NO_ISSUE_REPO.note, remedy: ghIssue.NO_ISSUE_REPO.remedy }, message)
+    return message
+  }
+  const result = ghIssue.fileIssue({ slug, title: filedTitle, bodyFile: drafted.body })
+  if (result.state == "filed") {
+    let next = kept
+    if (next != null) {
+      next.set("issue_url", jsonvalue.text(result.url))
+      writeDraftFile(drafted.json, draftJson(next))
+    }
+    const message = `${active.name} filed at ${result.url} \u{2014} the local draft is at ${drafted.json}`
+    filed(at, result.url, message, next)
+    return message
+  }
+  const message = `${active.name} not filed \u{2014} ${result.note}; the draft is at ${drafted.json}`
+  failed(at, { note: result.note, remedy: result.remedy }, message)
+  return message
+}
+
+door function queued(action: Action) {
+  actions.push(action)
+  step = action == "prepare" ? "preparing" : "filing"
+}
+
+door function nextAction(): Action | null {
+  if (actions.length == 0) {
+    return null
+  }
+  const first = actions[0]
+  actions = actions.slice(1)
+  return first
+}
+
+door function leaves(next: Left) {
+  left = next
+}
+
+door function leftWith(): Left {
+  const said: Left = left ?? (step == "kind" || step == "ask" || step == "preparing" ? cancelled(form) : { text: closing, row: true, url: "" })
+  left = null
+  epoch += 1
+  return said
+}
+
+door function argsNow(): string {
+  return typedArgs
+}
+
+door function answer(id: string, value: string) {
+  answers.set(id, value)
+}
+
+door function answersNow(): Map<string, string> {
+  return answers
+}
+
+door function recordNow(): Map<string, json.Value> | null {
+  return record
+}
+
+door function askedNow(): int {
+  return askIndex
+}
+
+door function asked(next: int) {
+  askIndex = next
+  typed = input.create(history.create(0))
+}
+
+door function typedNow(next: input.Input) {
+  typed = next
+}
+
+door function chose(next: Select.State, kind: issueForms.IssueKind | null) {
+  kinds = next
+  if (kind == null) {
+    return
+  }
+  form = issueForms.ISSUE_FORMS[kind]
+  askIndex = 0
+  step = "ask"
+}
+
+door function scrolled(next: int) {
+  scroll = next
+}
+
+door function closingNow(): string {
+  return closing
+}
+
+door function started(): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn working())
+}
+
+function working() uses files, shell, screen, network, clock, random, secrets {
+  const at = epochNow()
+  let prepared = 0
+  let filing: Job<string> | null = null
+  while (chat.alive() && chat.popupOpen("feedback")) {
+    const action = nextAction()
+    if (action == null) {
+      pace.beat(WORK_NAP_MS, "the feedback card takes its next action while it is open")
+      continue
+    }
+    const v = view(80, 40)
+    const active = v.form
+    if (active == null) {
+      continue
+    }
+    if (action == "prepare") {
+      prepared = prepareStarted(at, active, answersNow(), chat.history())
+      continue
+    }
+    const drafted = v.paths
+    if (drafted == null) {
+      continue
+    }
+    filing = spawn fileIt(at, active, v.title, drafted, recordNow())
+  }
+  prepareDropped(prepared)
+  const said = leftWith()
+  if (filing != null) {
+    closedWith(await filing)
+    return
+  }
+  if (!said.row) {
+    chat.note(said.text)
+    return
+  }
+  closedWith(said.url == "" || hostBrowser.openBrowser(said.url) ? said.text : `${said.text}\n${said.url} could not be opened (could not open browser) \u{2014} open it yourself`)
+}
+
+function closedWith(text: string) {
+  chat.orderDue(`${ORDER}${text}`)
+}
+
+function cancelled(active: issueForms.IssueForm | null): Left {
+  return { text: `${active?.name ?? "Feedback"} cancelled \u{2014} nothing was filed.`, row: false, url: "" }
+}
+
+function closes(request: settingsPopup.SettingsPopupRequest, said: Left): settingsPopup.Pressed {
+  leaves(said)
+  return { position: request.position, close: true }
+}
+
+function advance(request: settingsPopup.SettingsPopupRequest, active: issueForms.IssueForm, value: string): settingsPopup.Pressed {
+  const fields = issueForms.promptedFields(active)
+  const at = askedNow()
+  const current = fields[at] ?? fields[0]
+  const trimmed = value.trim()
+  if ((current.source == "words" || current.required == true) && trimmed == "") {
+    return { position: request.position }
+  }
+  answer(current.id, trimmed)
+  if (at + 1 < fields.length) {
+    asked(at + 1)
+    return { position: request.position }
+  }
+  queued("prepare")
+  return { position: request.position }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const v = view(geometry.width - 4, state.rows)
+  const active = v.form
+  switch (v.step) {
+    case "kind": {
+      if (key.name == "escape") {
+        return closes(request, cancelled(active))
+      }
+      const pressed = Select.press(v.kinds, Select.props(feedbackView.kindOptions()), key, state.columns)
+      if (pressed.event == "cancel") {
+        return closes(request, cancelled(active))
+      }
+      chose(pressed.state, pressed.event == "change" ? kindOf(pressed.value) : null)
+      return { position: request.position }
+    }
+    case "ask": {
+      if (key.name == "escape") {
+        return closes(request, cancelled(active))
+      }
+      if (active != null && key.name == "enter" && !key.shift && !key.alt) {
+        return advance(request, active, v.typed.text)
+      }
+      typedNow(input.apply(v.typed, key, max(1, geometry.width - 4), BaseTextInput.look(v.field?.source == "words" ? "What happened?" : "", "", feedbackView.ASK_ROWS, -1)).input)
+      return { position: request.position }
+    }
+    case "review": {
+      if (key.name == "enter" && active != null && v.paths != null) {
+        queued("file")
+        return { position: request.position }
+      }
+      if (key.name == "escape") {
+        return closes(request, { text: closingNow(), row: true, url: "" })
+      }
+      const maxScroll = max(0, v.lines.length - v.viewRows)
+      const page = max(1, v.viewRows - 1)
+      if (key.name == "up" || key.text == "k") {
+        scrolled(max(0, v.scroll - 1))
+      } else if (key.name == "down" || key.text == "j") {
+        scrolled(min(maxScroll, v.scroll + 1))
+      } else if (key.name == "pageup") {
+        scrolled(max(0, v.scroll - page))
+      } else if (key.name == "pagedown") {
+        scrolled(min(maxScroll, v.scroll + page))
+      }
+      return { position: request.position }
+    }
+    case "preparing":
+      return key.name == "escape" ? closes(request, cancelled(active)) : { position: request.position }
+    case "filing":
+      return { position: request.position, close: key.name == "escape" }
+    case "done", "failed":
+      return closes(request, { text: closingNow(), row: true, url: "" })
+    case "unavailable":
+      return closes(request, { text: closingNow(), row: true, url: key.name == "enter" ? v.formUrl ?? "" : "" })
+  }
+  return { position: request.position }
+}

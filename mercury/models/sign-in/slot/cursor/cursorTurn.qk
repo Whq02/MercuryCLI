@@ -1,0 +1,256 @@
+const ALLOWED_TOOLS = "mcp_tool_call,get_mcp_tools_tool_call"
+
+const HEARTBEAT_MS = 5000
+
+const APPENDS_AT_ONCE = 16
+
+const APPEND_BASE_MS = 60000
+
+const APPEND_BYTES_PER_SECOND = 131072
+
+type Append = { seqno: int, data: string }
+
+type Usable = { id: string, name: string, maxMode: bool }
+
+type Turn = {
+  key: string,
+  kept: cursorHistory.Kept | null,
+  built: cursorHistory.Built,
+  reader: cursorDispatch.Reader,
+  frames: cursorFrames.Reader,
+  headers: Map<string, string>,
+  owner: string,
+  next: int,
+  queue: Append[],
+  flying: int[],
+  beatAt: clock.Mark | null,
+  closed: bool,
+  fault: cursorFrames.Fault | null,
+  finished: bool,
+  text: string[],
+  thinking: string[]
+}
+
+type Opened = { turn: Turn | null, payload: string, headers: Map<string, string>, fault: dialog.Fault | null }
+
+let conversations: slotKeeper.Keeper<cursorHistory.Kept> = { held: new Map(), bytes: 0 }
+
+let wireIds: slotKeeper.Keeper<string> = { held: new Map(), bytes: 0 }
+
+let models: slotKeeper.Keeper<Usable[]> = { held: new Map(), bytes: 0 }
+
+door function keptConversation(key: string): cursorHistory.Kept | null {
+  return slotKeeper.take(conversations, key)
+}
+
+door function keepConversation(key: string, kept: cursorHistory.Kept, bytes: int) uses network {
+  slotKeeper.keep(conversations, key, kept, bytes, null)
+}
+
+door function dropConversation(key: string) uses network {
+  slotKeeper.out(conversations, key)
+}
+
+door function wireId(key: string): string | null {
+  return slotKeeper.take(wireIds, key)
+}
+
+door function keepWireId(key: string, id: string) uses network {
+  slotKeeper.keep(wireIds, key, id, 0, null)
+}
+
+door function keptModels(): Usable[] | null {
+  return slotKeeper.take(models, "usable-models")
+}
+
+door function keepModels(listed: Usable[]) uses network {
+  slotKeeper.keep(models, "usable-models", listed, 0, null)
+}
+
+door function posted(url: string, headers: Map<string, string>, body: string, limitMs: int): int uses network {
+  return jobs.kept(spawn fetchDeadline.fetchWithProviderDeadline("Cursor", limitMs, "POST", url, headers, body))
+}
+
+door function landed(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function answer(token: int): fetchDeadline.Answered uses network {
+  const job: Job<fetchDeadline.Answered> | null = jobs.taken(token)
+  if (job == null) {
+    return { status: 0, body: "", error: "the append was lost", headers: new Map() }
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    return { status: 0, body: "", error: `${e.what} at ${e.at}`, headers: new Map() }
+  }
+}
+
+function tokenOf(headers: Map<string, string>): string {
+  for (const [name, value] of headers) {
+    if (name.toLowerCase() == "authorization" && value.startsWith("Bearer ")) {
+      return value.slice(7)
+    }
+  }
+  return ""
+}
+
+function opened(request: dialog.Request, chat: json.Value, given: Map<string, string>): Opened uses network, random {
+  const token = tokenOf(given)
+  const opening = request.history.find(turn => turn.role == "user")?.id ?? ""
+  const key = cursorHistory.conversationKey(chat, opening)
+  const kept = keptConversation(key)
+  const conversationId = wireId(key) ?? key
+  const model = wirecore.text(chat, "model")
+  const usable = (keptModels() ?? []).find(each => each.id == model)
+  const built = cursorHistory.runRequest(chat, cursorHistory.failedCalls(request.history), { id: model, name: usable?.name ?? model, maxMode: usable?.maxMode ?? false, conversationId }, kept) catch (e: cursorHistory.Refused | cursorProto.ProtoError) {
+    return { turn: null, payload: "", headers: new Map(), fault: { kind: "bad_request", message: e.message, retryMs: -1, status: 400, code: "invalid-request", retryable: false } }
+  }
+  const requestId = uuid.randomUUID()
+  let headers = cursorIdentity.clientHeaders(token, "application/connect+proto")
+  headers.set("x-request-id", requestId)
+  headers.set("x-cursor-streaming", "true")
+  headers.set("x-cursor-agent-allowed-tools", ALLOWED_TOOLS)
+  let turn: Turn = { key, kept, built, reader: cursorDispatch.serverReader(built.context, built.blobs), frames: cursorFrames.frameReader(), headers, owner: cursorProto.join([cursorProto.message(2, cursorProto.text(1, requestId))]), next: 0, queue: [], flying: [], beatAt: null, closed: false, fault: null, finished: false, text: [], thinking: [] }
+  write(turn, built.request)
+  return { turn, payload: cursorFrames.framed(cursorProto.text(1, requestId)), headers, fault: null }
+}
+
+function write(mut t: Turn, data: string) {
+  if (t.closed) {
+    return
+  }
+  t.queue.push({ seqno: t.next, data })
+  t.next += 1
+}
+
+function pump(mut t: Turn, now: clock.Mark) uses network {
+  const beatAt = t.beatAt
+  if (beatAt == null) {
+    t.beatAt = now
+  } else if (now - beatAt >= HEARTBEAT_MS) {
+    t.beatAt = now
+    write(t, cursorProto.message(7, ""))
+  }
+  let still: int[] = []
+  for (const token of t.flying) {
+    if (!landed(token)) {
+      still.push(token)
+      continue
+    }
+    const said = answer(token)
+    if (!t.closed && t.fault == null && (said.status < 200 || said.status > 299)) {
+      t.fault = said.status == 0 ? { kind: "transport-error", code: "append", message: said.error, retryable: false } : cursorFrames.httpFault(said.status, said.body)
+    }
+  }
+  t.flying = still
+  let headers = t.headers
+  headers.set("content-type", "application/proto")
+  while (!t.closed && t.flying.length < APPENDS_AT_ONCE && t.queue.length > 0) {
+    const append = t.queue[0]
+    t.queue = t.queue.slice(1)
+    const limitMs = APPEND_BASE_MS + (append.data.length + APPEND_BYTES_PER_SECOND - 1) / APPEND_BYTES_PER_SECOND * 1000
+    t.flying.push(posted(`${cursorIdentity.API}${cursorIdentity.APPEND_ROUTE}`, headers, cursorProto.join([t.owner, cursorProto.uint(3, append.seqno), cursorProto.bytes(4, append.data)]), limitMs))
+  }
+}
+
+function read(mut t: Turn, chunk: string, now: clock.Mark): dialog.Event[] uses network, random {
+  let out: dialog.Event[] = []
+  if (t.finished) {
+    return out
+  }
+  try {
+    for (const frame of cursorFrames.push(t.frames, chunk)) {
+      if ((frame.flags & cursorFrames.END_STREAM) != 0) {
+        t.fault = t.fault ?? cursorFrames.endStreamFault(frame.payload)
+        t.finished = true
+        break
+      }
+      for (const event of cursorDispatch.read(t.reader, frame.payload)) {
+        if (event.kind == "text") {
+          t.text.push(event.text)
+        } else if (event.kind == "thinking") {
+          t.thinking.push(event.text)
+        }
+        out.push(event)
+      }
+      for (const message of t.reader.writes) {
+        write(t, message)
+      }
+      t.reader.writes = []
+    }
+  } catch (e: cursorFrames.FrameError | cursorProto.ProtoError) {
+    t.fault = t.fault ?? { kind: "truncated-stream", code: "damaged-frame", message: `Cursor sent a frame this client cannot read: ${e.message}`, retryable: !t.reader.visible, inStream: true }
+    t.finished = true
+  }
+  pump(t, now)
+  return out
+}
+
+function close(mut t: Turn) {
+  t.closed = true
+  t.queue = []
+}
+
+function faultOf(f: cursorFrames.Fault): dialog.Fault {
+  const status = f.status ?? 0
+  const kind = f.code == "context_length_exceeded" ? "context_length" : f.kind == "cancelled" ? "cancelled" : f.kind == "truncated-stream" ? "cut_off" : f.kind == "transport-error" ? "transport" : status == 401 || status == 403 || status == 402 ? "auth" : status == 429 ? "rate_limit" : status == 408 || status >= 500 ? "overloaded" : status >= 400 ? "bad_request" : "protocol"
+  return { kind, message: f.message, retryMs: -1, status: f.status, code: f.code, retryable: f.retryable, inStream: f.inStream }
+}
+
+function finish(mut t: Turn, cut: dialog.Fault | null): dialog.Reply uses network, random {
+  close(t)
+  const usage = cursorDispatch.usage(t.reader) ?? wirecore.unknown()
+  let fault: dialog.Fault | null = null
+  const own = t.fault
+  if (own != null) {
+    let worn = own
+    if (own.code == "conversation-rejected" && !t.reader.visible) {
+      dropConversation(t.key)
+      keepWireId(t.key, uuid.randomUUID())
+      worn = { ...own, retryable: true }
+    }
+    fault = faultOf(worn)
+  } else if (cut != null) {
+    fault = cut
+  } else if (!t.finished && !t.reader.ended) {
+    fault = faultOf({ kind: "truncated-stream", code: "no-end", message: "Cursor ended the stream without its end frame", retryable: !t.reader.visible, inStream: true })
+  }
+  if (fault != null) {
+    return { parts: [], stop: "", usage, fault }
+  }
+  const checkpoint = t.reader.checkpoint
+  if (checkpoint != null) {
+    let blobs: Map<string, string> = new Map()
+    const kept = t.kept
+    if (t.built.resumed && kept != null) {
+      for (const [name, blob] of kept.blobs) {
+        blobs.set(name, blob)
+      }
+    }
+    for (const [name, blob] of t.reader.serverBlobs) {
+      blobs.set(name, blob)
+    }
+    let weight = checkpoint.length
+    for (const blob of blobs.values()) {
+      weight += blob.length
+    }
+    keepConversation(t.key, { head: t.built.head, checkpoint, blobs }, weight)
+  }
+  if (!t.reader.visible) {
+    return { parts: [], stop: "", usage, fault: faultOf({ kind: "truncated-stream", code: "no-output", message: "Cursor ended the reply with nothing in it", retryable: usage.output == 0 }) }
+  }
+  let parts: dialog.Part[] = []
+  if (t.thinking.length > 0) {
+    parts.push(dialog.thinking("", t.thinking.join("")))
+  }
+  if (t.text.length > 0) {
+    parts.push(dialog.text(t.text.join("")))
+  }
+  const calls = cursorDispatch.completed(t.reader)
+  for (const call of calls) {
+    parts.push(dialog.call(call.id, call.name, call.text))
+  }
+  return { parts, stop: calls.length > 0 ? "tool_calls" : "stop", usage, fault: null }
+}

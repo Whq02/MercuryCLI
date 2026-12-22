@@ -1,0 +1,92 @@
+const FOLD_STALL_MS = 120000
+const ERROR_MESSAGE_FOLD_TIMEOUT = "The summary call stalled and was stopped; the conversation is unchanged. Try again, or start fresh with /clear."
+
+type FoldBound = { firstByteMs: int, stallMs: int, lastAt: int, contentSeen: bool, timedOut: bool, chars: int }
+
+let bounds: Map<string, FoldBound> = new Map()
+let pendingSeals: Map<string, string> = new Map()
+let seals: Map<string, sealPart.Prepared> = new Map()
+
+door function sealOnDispatch(seat: string, record: string) from autoFold {
+  if (record != "") pendingSeals.set(seat, record)
+}
+
+door function dispatched(seat: string) uses files from readStream {
+  const record = pendingSeals.get(seat)
+  if (record == null) return
+  pendingSeals.delete(seat)
+  const layout = sealPart.prepare(record)
+  if (layout == null) {
+    return
+  }
+  seals.set(seat, layout)
+}
+
+door function preparedSeal(seat: string): sealPart.Prepared | null from foldConversation {
+  return seals.get(seat)
+}
+
+
+function foldStallMsFor(route: string): int uses files, shell {
+  return max(FOLD_STALL_MS, streamIdleBudget.streamIdleTimeoutMsForRoute(route, null))
+}
+
+function foldFirstByteAllowanceMs(estTokens: int): int {
+  return FOLD_STALL_MS + (max(0, estTokens) * streamIdleBudget.COLD_INGEST_MS_PER_1K_TOKENS + 500) / 1000
+}
+
+function firstByteMsFor(route: string, estTokens: int): int uses files, shell {
+  const stallMs = foldStallMsFor(route)
+  const allowance = max(stallMs, foldFirstByteAllowanceMs(estTokens))
+  return max(allowance, streamIdleBudget.firstByteBudgetMs(false, estTokens, stallMs, null))
+}
+
+function heard(batch: dialog.Event[]): int {
+  let chars = 0
+  for (const event of batch) {
+    if (event.kind == "text" || event.kind == "thinking") {
+      chars += event.text.length
+    }
+  }
+  return chars
+}
+
+door function armFoldBound(seat: string, route: string, estTokens: int, now: int) uses files, shell {
+  bounds.set(seat, { firstByteMs: firstByteMsFor(route, estTokens), stallMs: foldStallMsFor(route), lastAt: now, contentSeen: false, timedOut: false, chars: 0 })
+}
+
+door function content(seat: string, now: int, chars: int) {
+  const bound = bounds.get(seat)
+  if (bound == null) {
+    return
+  }
+  bounds.set(seat, { ...bound, lastAt: now, contentSeen: true, chars: bound.chars + chars })
+}
+
+door function expired(seat: string, now: int): bool {
+  const bound = bounds.get(seat)
+  if (bound == null) {
+    return false
+  }
+  if (!bound.timedOut && now - bound.lastAt > (bound.contentSeen ? bound.stallMs : bound.firstByteMs)) {
+    bounds.set(seat, { ...bound, timedOut: true })
+    return true
+  }
+  return bound.timedOut
+}
+
+door function hitDeadline(seat: string): bool {
+  const bound = bounds.get(seat)
+  return bound != null && bound.timedOut
+}
+
+door function chars(seat: string): int {
+  const bound = bounds.get(seat)
+  return bound == null ? 0 : bound.chars
+}
+
+door function dispose(seat: string) {
+  pendingSeals.delete(seat)
+  seals.delete(seat)
+  bounds.delete(seat)
+}

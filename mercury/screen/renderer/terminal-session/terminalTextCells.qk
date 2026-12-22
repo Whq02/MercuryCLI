@@ -1,0 +1,32 @@
+type TextCellProfile = { joinerCells: int, shapeRtl: bool, isolates: bool, explicitBidi: "none" | "window" | "row" }
+
+const APPLE_TERMINAL_PROFILE: TextCellProfile = { joinerCells: 1, shapeRtl: true, isolates: true, explicitBidi: "none" }
+
+const DEFAULT_TEXT_CELL_PROFILE: TextCellProfile = { joinerCells: 0, shapeRtl: false, isolates: false, explicitBidi: "none" }
+
+const UNORDERED_PROFILE: TextCellProfile = { joinerCells: 0, shapeRtl: true, isolates: false, explicitBidi: "none" }
+
+const EXPLICIT_BIDI_PROFILE: TextCellProfile = { ...UNORDERED_PROFILE, explicitBidi: "window" }
+
+const VTE_PROFILE: TextCellProfile = { ...UNORDERED_PROFILE, explicitBidi: "row" }
+
+const ITERM_EXPLICIT_BIDI_SINCE = "3.7.6"
+
+function named(name: string): bool uses shell {
+  return (shell.env(name) ?? "") != ""
+}
+
+function terminalTextCells(): TextCellProfile uses shell {
+  const program = shell.env("TERM_PROGRAM") ?? ""
+  if (program == "iTerm.app") {
+    const version = semver.coerce(shell.env("TERM_PROGRAM_VERSION"))
+    return version != null && semver.gte(version, ITERM_EXPLICIT_BIDI_SINCE) ? EXPLICIT_BIDI_PROFILE : DEFAULT_TEXT_CELL_PROFILE
+  }
+  if (program == "Apple_Terminal") {
+    return APPLE_TERMINAL_PROFILE
+  }
+  if (named("TMUX") || named("STY")) {
+    return DEFAULT_TEXT_CELL_PROFILE
+  }
+  return named("VTE_VERSION") ? VTE_PROFILE : named("XTERM_VERSION") ? UNORDERED_PROFILE : DEFAULT_TEXT_CELL_PROFILE
+}

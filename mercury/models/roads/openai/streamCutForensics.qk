@@ -1,0 +1,137 @@
+const EDGE_HEADER_NAMES = ["cf-ray", "cf-cache-status", "x-request-id", "openai-processing-ms", "retry-after", "content-type", "server", "date"]
+
+const HEADER_VALUE_CAP = 80
+
+const SENT_WORDS_CAP = 200
+
+const PROTOCOL_WORDS = "HTTP/1.1 (the dispatcher allows no HTTP/2)"
+
+type Tally = { startedAt: clock.Mark, headersAt: clock.Mark, lastByteAt: clock.Mark, bytes: int, textDeltas: int, reasoningDeltas: int, toolArgumentDeltas: int, last: string, requestBytes: int }
+
+type StreamCutForensicsV1 = {
+  protocol: string,
+  sinceStartMs: int,
+  sinceHeadersMs: int,
+  sinceLastByteMs: int,
+  bytes: int,
+  events: int,
+  textDeltas: int,
+  reasoningDeltas: int,
+  toolArgumentDeltas: int,
+  itemsSettled: int,
+  phase: string,
+  headers: Map<string, string>,
+  requestBytes: int,
+  requestSizeClass: string,
+  cause?: string
+}
+
+function opened(now: clock.Mark, requestBytes: int): Tally {
+  return { startedAt: now, headersAt: now, lastByteAt: now, bytes: 0, textDeltas: 0, reasoningDeltas: 0, toolArgumentDeltas: 0, last: "", requestBytes }
+}
+
+function heard(mut tally: Tally, events: dialog.Event[]) {
+  for (const event of events) {
+    switch (event.kind) {
+      case "text":
+        tally.textDeltas += 1
+        tally.last = "text-delta"
+      case "thinking":
+        tally.reasoningDeltas += 1
+        tally.last = "reasoning-delta"
+      case "arguments":
+        tally.toolArgumentDeltas += 1
+        tally.last = "tool-args-delta"
+      case "call_start":
+        tally.last = "tool-args-start"
+      case "call_stop":
+        tally.last = "tool-args-done"
+      case "text-item-done":
+        tally.last = "text-item-done"
+    }
+  }
+}
+
+function edgeHeadersOf(headers: Map<string, string>): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const name of EDGE_HEADER_NAMES) {
+    const value = headers.get(name) ?? ""
+    if (value != "") {
+      out.set(name, value.length > HEADER_VALUE_CAP ? `${value.slice(0, HEADER_VALUE_CAP)}\u{2026}` : value)
+    }
+  }
+  return out
+}
+
+function requestSizeClassOf(bytes: int): string {
+  if (bytes < 16 * 1024) {
+    return "small (under 16 KB)"
+  }
+  if (bytes < 128 * 1024) {
+    return "medium (16 KB to 128 KB)"
+  }
+  if (bytes < 512 * 1024) {
+    return "large (128 KB to 512 KB)"
+  }
+  return "very large (512 KB or more)"
+}
+
+function streamCutPhaseOf(last: string, events: int): string {
+  if (events == 0) {
+    return "before-first-event"
+  }
+  switch (last) {
+    case "text-delta":
+      return "mid-text"
+    case "reasoning-delta":
+      return "mid-reasoning"
+    case "tool-args-start":
+    case "tool-args-delta":
+      return "mid-tool-arguments"
+  }
+  return "between-items"
+}
+
+function composeStreamCutForensics(tally: Tally, now: clock.Mark, events: int, itemsSettled: int, headers: Map<string, string>, cause: string): StreamCutForensicsV1 {
+  return {
+    protocol: PROTOCOL_WORDS,
+    sinceStartMs: now - tally.startedAt,
+    sinceHeadersMs: now - tally.headersAt,
+    sinceLastByteMs: now - tally.lastByteAt,
+    bytes: tally.bytes,
+    events,
+    textDeltas: tally.textDeltas,
+    reasoningDeltas: tally.reasoningDeltas,
+    toolArgumentDeltas: tally.toolArgumentDeltas,
+    itemsSettled,
+    phase: streamCutPhaseOf(tally.last, events),
+    headers: edgeHeadersOf(headers),
+    requestBytes: tally.requestBytes,
+    requestSizeClass: requestSizeClassOf(tally.requestBytes),
+    cause: cause == "" ? null : cause
+  }
+}
+
+function streamCutForensicsWords(forensics: StreamCutForensicsV1): string {
+  let named: string[] = []
+  for (const [name, value] of forensics.headers) {
+    named.push(`${name}=${value}`)
+  }
+  const headers = named.join(" ")
+  const cause = forensics.cause
+  return `protocol=${forensics.protocol}, since-start=${forensics.sinceStartMs}ms, since-headers=${forensics.sinceHeadersMs}ms, since-last-byte=${forensics.sinceLastByteMs}ms` +
+    `, bytes=${forensics.bytes}, events=${forensics.events}, phase=${forensics.phase}` +
+    `, text-deltas=${forensics.textDeltas}, reasoning-deltas=${forensics.reasoningDeltas}, tool-argument-deltas=${forensics.toolArgumentDeltas}, items-settled=${forensics.itemsSettled}` +
+    `, request=${forensics.requestSizeClass}, ${forensics.requestBytes} bytes` +
+    `, headers: ${headers == "" ? "none of the named ones" : headers}` +
+    (cause != null ? `, cause=${cause}` : "")
+}
+
+function streamCutForensicsLine(road: string, code: string, message: string, words: string): string {
+  const sent = message.length > SENT_WORDS_CAP ? `${message.slice(0, SENT_WORDS_CAP)}\u{2026}` : message
+  return `[openai] stream fault forensics, road=${road}, code=${code}, sent=${sent}, ${words}`
+}
+
+function streamCutForensicsDetail(code: string, words: string): string {
+  return `${code}, ${words}`
+}

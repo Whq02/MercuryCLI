@@ -1,0 +1,77 @@
+function renderToolUseMessage(name: string, input: json.Value): string {
+  if (name == "Retain") {
+    const items = input["items"]
+    return items != null && items.kind == "list" ? `${items.list.length} fact(s)` : ""
+  }
+  if (name == "Correct") {
+    return wrap.plain(`${wirecore.text(input, "op")} ${wirecore.text(input, "id")}`)
+  }
+  if (name == "Reflect") {
+    return wrap.plain(wirecore.text(input, "query"))
+  }
+  const query = wirecore.text(input, "query")
+  return wrap.plain(query == "" ? wirecore.text(input, "read") : query)
+}
+
+function retainResult(tok: mercuryTokens.Tokens, output: json.Value, width: int): string[] {
+  const stored = wirecore.number(output, "stored")
+  const refused = wirecore.number(output, "refused")
+  const shelf = output["shelf"]
+  const status = shelf != null && shelf.kind == "bool" ? (shelf.bool ? "pinned rule on the shelf" : "pinned rule waits for the next maintenance pass") : "pending until consolidation"
+  const head = refused > 0 ? color.paint(`${stored} stored${itemGap.GAP}${refused} REFUSED`, tok.warning) : color.paint(`${stored} stored`, tok.success)
+  let rows = [head + ThemedText.dimColor(` (${status})`)]
+  for (const notice of wirecore.list(output, "conflicts")) {
+    if ((notice == null || notice.kind != "string")) {
+      continue
+    }
+    rows.push(color.paint(glyphs.truncateToWidth(wrap.plain(notice.string), max(1, width - 4)), tok.warning))
+  }
+  return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
+}
+
+function reflectResult(output: json.Value, width: int): string[] {
+  if (wirecore.text(output, "mode") == "synthesis") {
+    const cited = wirecore.list(output, "citedIds").filter(id => (id != null && id.kind == "string")).map(id => (id != null && id.kind == "string") ? id.string : "")
+    return MessageResponse.MessageResponse(`${wrap.plain(wirecore.text(output, "answer"))}\n${ThemedText.dimColor(`cited: ${cited.join(", ")}`)}`, width, 0)
+  }
+  return MessageResponse.MessageResponse(ThemedText.dimColor(`no synthesis \u{2014} ${wrap.plain(wirecore.text(output, "degradedReason"))}`), width, 0)
+}
+
+function correctResult(tok: mercuryTokens.Tokens, output: json.Value, width: int): string[] {
+  const op = wrap.plain(wirecore.text(output, "op"))
+  const ok = output["ok"]
+  const draft = output["draft"]
+  if (ok != null && ok.kind == "bool" && ok.bool) {
+    if (draft != null && draft.kind == "bool" && draft.bool) {
+      const newId = wirecore.text(output, "newId")
+      const target = wrap.plain(wirecore.text(output, "targetId"))
+      return MessageResponse.MessageResponse(color.paint(op, tok.success) + ThemedText.dimColor(` ${newId != "" ? `draft ${target} \u{2192} ${wrap.plain(newId)}` : `draft ${target} struck`} (no history: a draft)`), width, 0)
+    }
+    return MessageResponse.MessageResponse(color.paint(op, tok.success) + ThemedText.dimColor(` seq ${wirecore.number(output, "targetSeq")} \u{2192} ${wirecore.number(output, "newSeq")} (history retained)`), width, 0)
+  }
+  const code = wirecore.text(output, "code")
+  if (code == "user-kept-rule") {
+    return MessageResponse.MessageResponse("rule kept", width, 0)
+  }
+  let rows = [color.paint(`${op} refused (${wrap.plain(code)})`, tok.warning)]
+  const conflict = wirecore.text(output, "conflict")
+  if (conflict != "") {
+    rows.push(color.paint(glyphs.truncateToWidth(wrap.plain(conflict), max(1, width - 4)), tok.warning))
+  }
+  return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
+}
+
+function recallResult(output: json.Value, width: int): string[] {
+  const id = wirecore.text(output, "id")
+  if (id != "") {
+    return MessageResponse.MessageResponse(ThemedText.dimColor(`read ${wrap.plain(id)}`), width, 0)
+  }
+  const pointers = wirecore.list(output, "pointers")
+  let rows = [ThemedText.dimColor(pointers.length == 0 ? "no memory matched" : `${pointers.length} pointer(s)`)]
+  for (let i = 0; i < min(pointers.length, 5); i += 1) {
+    const pointer = pointers[i]
+    const line = `[${wirecore.text(pointer, "id")}] ${wirecore.text(pointer, "kind")}${itemGap.GAP}${wirecore.text(pointer, "title")}`
+    rows.push(ThemedText.dimColor(glyphs.truncateToWidth(wrap.plain(line), max(1, width - 4))))
+  }
+  return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
+}

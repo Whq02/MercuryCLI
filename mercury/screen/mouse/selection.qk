@@ -1,0 +1,139 @@
+type Point = { item: int, line: int, column: int }
+
+type Unit = "cell" | "word" | "line"
+
+type Selection = { anchor: Point | null, focus: Point | null, dragging: bool, unit: Unit, low: Point | null, high: Point | null }
+
+function idle(): Selection {
+  return { anchor: null, focus: null, dragging: false, unit: "cell", low: null, high: null }
+}
+
+function held(s: Selection): bool {
+  return s.anchor != null && s.focus != null
+}
+
+function compare(a: Point, b: Point): int {
+  if (a.item != b.item) {
+    return a.item < b.item ? -1 : 1
+  }
+  if (a.line != b.line) {
+    return a.line < b.line ? -1 : 1
+  }
+  return a.column < b.column ? -1 : a.column > b.column ? 1 : 0
+}
+
+function first(s: Selection): Point | null {
+  const a = s.anchor
+  const f = s.focus
+  if (a == null || f == null) {
+    return null
+  }
+  return compare(a, f) <= 0 ? a : f
+}
+
+function last(s: Selection): Point | null {
+  const a = s.anchor
+  const f = s.focus
+  if (a == null || f == null) {
+    return null
+  }
+  return compare(a, f) <= 0 ? f : a
+}
+
+function cover(s: Selection, item: int, line: int, width: int): [int, int] | null {
+  const start = first(s)
+  const end = last(s)
+  if (start == null || end == null) {
+    return null
+  }
+  if (item < start.item || (item == start.item && line < start.line) || item > end.item || (item == end.item && line > end.line)) {
+    return null
+  }
+  const from = item == start.item && line == start.line ? start.column : 0
+  const to = item == end.item && line == end.line ? end.column + 1 : width
+  return to > from ? [from, to] : null
+}
+
+function slop(s: Selection): bool {
+  const a = s.anchor
+  const f = s.focus
+  if (s.unit != "cell" || a == null || f == null) {
+    return s.unit == "cell"
+  }
+  return a.item == f.item && a.line == f.line && f.column - a.column <= 1 && a.column - f.column <= 1
+}
+
+function begun(at: Point, unit: Unit, reach: [int, int]): Selection {
+  if (unit == "cell") {
+    return { ...idle(), anchor: at, dragging: true }
+  }
+  const low: Point = { ...at, column: reach[0] }
+  const high: Point = { ...at, column: reach[1] }
+  return { anchor: low, focus: high, dragging: true, unit, low, high }
+}
+
+function dragged(s: Selection, at: Point, reach: [int, int]): Selection {
+  const a = s.anchor
+  if (s.unit == "cell") {
+    return s.focus == null && a != null && compare(a, at) == 0 ? s : { ...s, focus: at }
+  }
+  const low = s.low
+  const high = s.high
+  if (low == null || high == null) {
+    return s
+  }
+  const head: Point = { ...at, column: reach[0] }
+  const tail: Point = { ...at, column: reach[1] }
+  if (compare(head, low) < 0) {
+    return { ...s, anchor: high, focus: head }
+  }
+  if (compare(tail, high) > 0) {
+    return { ...s, anchor: low, focus: tail }
+  }
+  return { ...s, anchor: low, focus: high }
+}
+
+function word(text: string, column: int): [int, int] {
+  let starts: int[] = []
+  let kinds: int[] = []
+  let at = 0
+  let used = 0
+  let found = -1
+  while (at < text.length) {
+    const end = wrap.step(text, at)
+    const wide = wrap.measure(text, at, end)
+    if (wide > 0) {
+      if (column >= used && column < used + wide) {
+        found = starts.length
+      }
+      starts.push(used)
+      kinds.push(kind(text, at, end))
+      used += wide
+    }
+    at = end
+  }
+  if (found < 0) {
+    return [max(column, used), max(column, used)]
+  }
+  let lo = found
+  while (lo > 0 && kinds[lo - 1] == kinds[found]) {
+    lo -= 1
+  }
+  let hi = found
+  while (hi + 1 < kinds.length && kinds[hi + 1] == kinds[found]) {
+    hi += 1
+  }
+  return [starts[lo], (hi + 1 < starts.length ? starts[hi + 1] : used) - 1]
+}
+
+function kind(text: string, at: int, end: int): int {
+  const c = text.charCodeAt(at)
+  if (c == 32) {
+    return 0
+  }
+  if (c >= 128) {
+    return end - at == 3 && c == 0xe2 && text.charCodeAt(at + 1) >= 0x94 && text.charCodeAt(at + 1) <= 0x97 ? 2 : 1
+  }
+  const word = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 47 || c == 46 || c == 45 || c == 43 || c == 126 || c == 92
+  return word ? 1 : 2
+}

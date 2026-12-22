@@ -1,0 +1,251 @@
+type SignalFeatures = { bm25: float, recency: float, pinned: bool, kind: string }
+
+type ScoredFeatures = { id: string, features: SignalFeatures }
+
+type SignalQuery = { query: string, offered: string[], features: Map<string, SignalFeatures> }
+
+type SignalTurn = { queries: SignalQuery[], opened: string[], cited: string[] }
+
+type SignalCounts = { offered: int, opened: int, cited: int }
+
+type Draft = { dir: string, queries: SignalQuery[], opened: string[], scores: Map<string, Map<string, SignalFeatures>> }
+
+const SIGNAL_KINDS = ["fact", "ruling", "pending", "handoff", "session"]
+
+const QUERY_ID = regex.compile("^[a-f0-9]{64}$", "")
+
+const SIGNAL_TURN_LIMIT = 512
+const VALID_ID = regex.compile("^(?:seq:[1-9]\\d*|ledger:[1-9]\\d*|doc:(?:archive/)?[a-z0-9-]+|pending:\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z)$", "")
+
+let drafts: Draft[] = []
+
+function cleanIds(ids: string[]): string[] {
+  let out: string[] = []
+  for (const id of ids) {
+    if (regex.test(VALID_ID, id) && !out.includes(id)) {
+      out.push(id)
+    }
+  }
+  return out
+}
+
+function cleanFeatures(hits: ScoredFeatures[]): Map<string, SignalFeatures> {
+  let out: Map<string, SignalFeatures> = new Map()
+  for (const hit of hits) {
+    if (regex.test(VALID_ID, hit.id) && !isNaN(hit.features.bm25) && !isNaN(hit.features.recency) && SIGNAL_KINDS.includes(hit.features.kind)) {
+      out.set(hit.id, hit.features)
+    }
+  }
+  return out
+}
+
+door function noteMemoryScores(query: string, hits: ScoredFeatures[], dir: string) {
+  const id = hash.sha256Hex(query)
+  const scored = cleanFeatures(hits)
+  for (let i = 0; i < drafts.length; i += 1) {
+    if (drafts[i].dir == dir) {
+      drafts[i].scores.set(id, scored)
+      return
+    }
+  }
+  let scores: Map<string, Map<string, SignalFeatures>> = new Map()
+  scores.set(id, scored)
+  drafts.push({ dir, queries: [], opened: [], scores })
+}
+
+door function noteMemoryOffered(query: string, ids: string[], dir: string) {
+  const offered = cleanIds(ids)
+  if (offered.length == 0) {
+    return
+  }
+  const id = hash.sha256Hex(query)
+  for (let i = 0; i < drafts.length; i += 1) {
+    if (drafts[i].dir == dir) {
+      const scored = drafts[i].scores.get(id) ?? new Map()
+      let features: Map<string, SignalFeatures> = new Map()
+      for (const hit of offered) {
+        const known = scored.get(hit)
+        if (known == null) {
+          continue
+        }
+        features.set(hit, known)
+      }
+      drafts[i].queries.push({ query: id, offered, features })
+      return
+    }
+  }
+  drafts.push({ dir, queries: [{ query: id, offered, features: new Map() }], opened: [], scores: new Map() })
+}
+
+door function noteMemoryOpened(ids: string[], dir: string) {
+  const opened = cleanIds(ids)
+  for (let i = 0; i < drafts.length; i += 1) {
+    if (drafts[i].dir == dir) {
+      for (const id of opened) {
+        if (!drafts[i].opened.includes(id)) {
+          drafts[i].opened.push(id)
+        }
+      }
+      return
+    }
+  }
+  if (opened.length > 0) {
+    drafts.push({ dir, queries: [], opened, scores: new Map() })
+  }
+}
+
+door function takeDrafts(): Draft[] {
+  const out = drafts
+  drafts = []
+  return out
+}
+
+function finishMemorySignal(answer: string) uses files, shell, clock, random {
+  const own = mnemePaths.mnemeLibraryDir()
+  const citations = memoryCitations.pointerCitations(answer)
+  for (const draft of takeDrafts()) {
+    if (own == null || draft.dir != own || (draft.queries.length == 0 && draft.opened.length == 0)) {
+      continue
+    }
+    const path = paths.join(gitRoot.style(), draft.dir, "signals.json")
+    let turns: json.Value[] = []
+    turns = turnsIn(path)
+    let queries: json.Value[] = []
+    for (const query of draft.queries) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("query", query.query)
+      row.set("offered", entryCodec.list(query.offered.map(id => idValue(id))))
+      row.set("features", entryCodec.value(featuresValue(query.features)))
+      queries.push(entryCodec.value(row))
+    }
+    let turn: Map<string, json.Value> = new Map()
+    turn.set("queries", entryCodec.list(queries))
+    turn.set("opened", entryCodec.list(draft.opened.map(id => idValue(id))))
+    turn.set("cited", entryCodec.list(draft.opened.filter(id => citations.includes(id)).map(id => idValue(id))))
+    turns.push(entryCodec.value(turn))
+    let file: Map<string, json.Value> = new Map()
+    file.set("version", 1)
+    file.set("turns", entryCodec.list(turns.slice(turns.length > SIGNAL_TURN_LIMIT ? turns.length - SIGNAL_TURN_LIMIT : 0)))
+    mnemeLibrary.publishLibraryFile(path, json.stringify(entryCodec.value(file)))
+  }
+}
+
+function idValue(id: string): json.Value {
+  return id
+}
+
+function turnsIn(path: string): json.Value[] uses files {
+  const raw = files.read(path) catch {
+    return []
+  }
+  const parsed = json.parse(raw) catch {
+    return []
+  }
+  return wirecore.number(parsed, "version") == 1 ? wirecore.list(parsed, "turns") : []
+}
+
+function decimal(x: float): json.Value {
+  return { kind: "decimal", literal: `${x}` }
+}
+
+function featuresValue(features: Map<string, SignalFeatures>): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  for (const [id, f] of features) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("bm25", decimal(f.bm25))
+    row.set("recency", decimal(f.recency))
+    row.set("pinned", f.pinned)
+    row.set("kind", f.kind)
+    out.set(id, entryCodec.value(row))
+  }
+  return out
+}
+
+function numberOf(v: json.Value): float | null {
+  if (v != null && v.kind == "int") {
+    return float(`${v.int}`)
+  }
+  if (v != null && v.kind == "decimal") {
+    return float(v.literal)
+  }
+  return null
+}
+
+function idsOf(v: json.Value): string[] {
+  let ids: string[] = []
+  if (v != null && v.kind == "list") {
+    for (const item of v.list) {
+      if (item == null || item.kind != "string") {
+        continue
+      }
+      ids.push(item.string)
+    }
+  }
+  return cleanIds(ids)
+}
+
+function featuresOf(v: json.Value): Map<string, SignalFeatures> {
+  let out: Map<string, SignalFeatures> = new Map()
+  if (v == null || v.kind != "map") {
+    return out
+  }
+  for (const [id, f] of v.map) {
+    const bm25 = numberOf(wirecore.at(f, "bm25"))
+    const recency = numberOf(wirecore.at(f, "recency"))
+    const pinned = wirecore.at(f, "pinned")
+    const kind = wirecore.text(f, "kind")
+    if (!regex.test(VALID_ID, id) || bm25 == null || recency == null || pinned == null || pinned.kind != "bool" || !SIGNAL_KINDS.includes(kind)) {
+      continue
+    }
+    out.set(id, { bm25, recency, pinned: pinned.bool, kind })
+  }
+  return out
+}
+
+function readSignalLog(dir: string): SignalTurn[] uses files {
+  const rows = turnsIn(paths.join(gitRoot.style(), dir, "signals.json"))
+  let turns: SignalTurn[] = []
+  for (const row of rows.slice(rows.length > SIGNAL_TURN_LIMIT ? rows.length - SIGNAL_TURN_LIMIT : 0)) {
+    const raw = wirecore.at(row, "queries")
+    if (raw == null || raw.kind != "list") {
+      continue
+    }
+    let queries: SignalQuery[] = []
+    for (const q of raw.list) {
+      const query = wirecore.text(q, "query")
+      if (regex.test(QUERY_ID, query)) {
+        queries.push({ query, offered: idsOf(wirecore.at(q, "offered")), features: featuresOf(wirecore.at(q, "features")) })
+      }
+    }
+    const opened = idsOf(wirecore.at(row, "opened"))
+    turns.push({ queries, opened, cited: idsOf(wirecore.at(row, "cited")).filter(id => opened.includes(id)) })
+  }
+  return turns
+}
+
+function signalCounts(turns: SignalTurn[]): Map<string, SignalCounts> {
+  let counts: Map<string, SignalCounts> = new Map()
+  for (const turn of turns) {
+    let offered: string[] = []
+    for (const q of turn.queries) {
+      for (const id of q.offered) {
+        if (!offered.includes(id)) {
+          offered.push(id)
+        }
+      }
+    }
+    for (const id of offered) {
+      const row = counts.get(id) ?? { offered: 0, opened: 0, cited: 0 }
+      counts.set(id, { ...row, offered: row.offered + 1 })
+    }
+    for (const id of turn.opened) {
+      const row = counts.get(id) ?? { offered: 0, opened: 0, cited: 0 }
+      counts.set(id, { ...row, opened: row.opened + 1 })
+    }
+    for (const id of turn.cited) {
+      const row = counts.get(id) ?? { offered: 0, opened: 0, cited: 0 }
+      counts.set(id, { ...row, cited: row.cited + 1 })
+    }
+  }
+  return counts
+}

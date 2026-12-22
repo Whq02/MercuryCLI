@@ -1,0 +1,125 @@
+type Hint = { today: string, text: string }
+
+const JEV_EVAL: Hint = { today: "Jev second opinion: rank hypotheses, judge calls, check proposals", text: "Get a second opinion from Jev on hypotheses, decisions and proposals." }
+
+const TEST: Hint = { today: "run, discover, rerun, debug or compare the project's tests; write a regression test from an example", text: "Find, run, rerun, debug or compare tests. Write a regression test from an example." }
+
+const LAUNCH: Hint = { today: "list and run the project's launch profiles: debug, run, test or build one by id", text: "List project launch profiles. Use an id to debug, run, test or build a profile." }
+
+const VIDEO: Hint = { today: "generate AI video from prompt images clips audio MiniMax H3 save MP4 frame", text: "Generate AI video with MiniMax H3 from a prompt, images, clips or audio. Save MP4 or a frame." }
+
+const POWERSHELL: Hint = { today: "Executes PowerShell commands.", text: "Run PowerShell commands." }
+
+const BASH: Hint = { today: "Executes shell commands.", text: "Run shell commands." }
+
+const TASK_STOP: Hint = { today: "kill or stop a running background task", text: "Stop a background task." }
+
+const BROWSER: Hint = { today: "drive an isolated web browser; inspect pages and capture screenshots", text: "Operate an isolated browser. Examine pages. Take screenshots." }
+
+const MONITOR: Hint = { today: "watch a command, log or process and deliver each new line as a notification", text: "Watch a command, log or process. Get a notification for each new line." }
+
+const SKILL: Hint = { today: "invoke a slash-command skill by name", text: "Call a slash command skill by name." }
+
+const SERVICE: Hint = { today: "manage long-running project processes, their readiness, logs and input", text: "Manage long project processes, their readiness, logs and input." }
+
+const DEBUG: Hint = { today: "drive a real debugger over DAP: launch or attach, breakpoints, stepping, stacks, variables, memory", text: "DAP debugger: launch or attach. Use breakpoints, steps, stacks, variables and memory." }
+
+const LSP_READ: Hint = { today: "language server questions: definition, references, hover, symbols, callers, type, diagnostics, project check, package impact, related tests", text: "Ask the language server for definitions, references, hover, symbols, callers and types. Get diagnostics, project checks, package impact and related tests." }
+
+const LSP_RENAME: Hint = { today: "rename a symbol in every file through the language server: preview the edits, then apply them", text: "Preview a symbol rename in all files with the language server. Then apply the changes." }
+
+const LSP_MOVE_SYMBOL: Hint = { today: "move a declaration between files with its uses", text: "Move a declaration and its uses between files." }
+
+const LSP_MOVE_FILE: Hint = { today: "move or rename a file or directory and update its imports through the language server", text: "Move or rename a file or directory with the language server. Update its imports." }
+
+const LSP_CODE_ACTION: Hint = { today: "extract, inline, change parameters, or list and apply code actions", text: "Extract, inline or change parameters. List code actions. Apply them." }
+
+const LSP_FORMAT: Hint = { today: "format a file or a range of its lines, or organize its imports, through the language server", text: "Use the language server to format a file or line range or organize imports." }
+
+const LSP_REQUEST: Hint = { today: "send one raw language-server protocol request and read the raw answer", text: "Send one raw language server protocol request. Read the raw response." }
+
+const CHANGESET: Hint = { today: "atomic multi-file edit: anchored hunks across several files, one reviewed change set, preview apply refactor", text: "Preview one atomic refactor with hunk anchors in multiple files. Apply it after review." }
+
+const LIST_MCP_RESOURCES: Hint = { today: "list resources exposed by connected MCP servers", text: "List resources from connected MCP servers." }
+
+const READ_MCP_RESOURCE: Hint = { today: "read one MCP server resource by URI", text: "Read one MCP server resource by URI." }
+
+const CREWMATE: Hint = { today: "delegate a bounded task to an independent agent and receive its report", text: "Give an independent agent a task with a specified scope. Get its report." }
+
+const CREW_BOARD: Hint = { today: "read and post shared crew messages; lead-only team assignments", text: "Read shared crew messages. Post messages. Only the lead assigns teams." }
+
+const STRUCTURED_OUTPUT: Hint = { today: "return the final response as structured JSON output", text: "Give the final response as structured JSON." }
+
+const RESUME_CREWMATE: Hint = { today: "give a crewmate of this session a new turn, resuming it from its transcript if it has finished", text: "Give a session crewmate another turn. A finished crewmate continues from its transcript." }
+
+const NOTEBOOK_EDIT: Hint = { today: "edit Jupyter notebook .ipynb cells", text: "Edit cells in a Jupyter notebook (.ipynb)." }
+
+const CHECKPOINT: Hint = { today: "mark the conversation state before an exploration, for a later rewind", text: "Mark the conversation state before an exploration, for a later Rewind." }
+
+const REWIND: Hint = { today: "rewind context to the checkpoint, carry a report back", text: "Restore the checkpoint context with a report." }
+
+const SLEEP: Hint = { today: "wait for a number of seconds without holding a shell", text: "Wait a specified number of seconds without a shell." }
+
+const CONTEXT_LEFT: Hint = { today: "how much context window is left: tokens used, window, tokens before autocompact", text: "Get the context window size, tokens in use and tokens available before autocompact." }
+
+const RETAIN: Hint = { today: "store requested facts and standing rules in project memory", text: "Keep requested facts and standing rules in project memory." }
+
+const RECALL: Hint = { today: "search project memory with stable ids and provenance", text: "Search project memory with stable ids and sources." }
+
+const CORRECT: Hint = { today: "supersede, amend or retract one project memory record by id", text: "Replace, change or retract one project memory record by id." }
+
+const REFLECT: Hint = { today: "synthesize an answer over recalled memory with citations", text: "Use memory to give an answer with citations." }
+
+const WEB_FETCH: Hint = { today: "fetch public pages as text or saved documents", text: "Get public pages as text or saved documents." }
+
+const TASK_CREATE: Hint = { today: "create a new task in the task list", text: "Add a new task to the task list." }
+
+const TASK_GET: Hint = { today: "retrieve a task by id from the task list", text: "Get a task from the task list by id." }
+
+const TASK_UPDATE: Hint = { today: "update a task", text: "Update a task." }
+
+const TASK_LIST: Hint = { today: "list all tasks in the task list", text: "List all tasks in the task list." }
+
+const INSPECT: Hint = { today: "read Mercury records by mercury:// reference", text: "Read Mercury records by mercury:// reference." }
+
+const CRON_CREATE: Hint = { today: "schedule a prompt once (after a delay or at a time) or repeating on cron; answers id and fire time", text: "Set a prompt for later, a specified time or a cron cycle. Get its id. Get its start time." }
+
+const CRON_DELETE: Hint = { today: "cancel a scheduled job by id", text: "Cancel a scheduled job by ID." }
+
+const CRON_LIST: Hint = { today: "list the active schedules", text: "List active schedules." }
+
+const GIT: Hint = { today: "inspect repositories and hosted reviews; stage changes and preview commit groups", text: "Examine repositories and hosted reviews. Stage changes. Preview commit groups." }
+
+const RECORD_CONVENTION: Hint = { today: "record a user-stated durable project convention into MERCURY.md or its pointed guide", text: "Save a user project convention in MERCURY.md or its specified guide for future use." }
+
+const DOCUMENT: Hint = { today: "create, convert, merge, split and inspect local documents, and format citations", text: "Local documents: create, convert, merge, split or examine. Format citations." }
+
+const ENTER_WORKTREE: Hint = { today: "switch this session into an isolated git worktree", text: "Move this session to an isolated git worktree." }
+
+const EXIT_WORKTREE: Hint = { today: "end the worktree session and return to the original directory", text: "End the worktree session. Go back to the original directory." }
+
+const SCHEDULE_WAKEUP: Hint = { today: "schedule your own next wake after a short delay", text: "Schedule your next wake after a short delay." }
+
+const ASK_USER_QUESTION: Hint = { today: "present structured questions and collect the user's answers", text: "Ask structured questions. Get the answers from the user." }
+
+const AST_SEARCH: Hint = { today: "structural code search by syntax pattern with meta-variables across languages", text: "Search code in different languages by syntax pattern with meta-variables." }
+
+const TRANSACTION: Hint = { today: "show recorded changes and checks or finish the work", text: "Show changes and checks on record or finish the task." }
+
+const AST_EDIT: Hint = { today: "structural code rewrite by syntax pattern across files, dry-run diff then apply", text: "Rewrite code in files by syntax pattern. Preview the diff before you apply it." }
+
+const ASK_ADVISOR: Hint = { today: "ask the advisor model a question when stuck: a second model that has read this conversation answers with what to check or decide", text: "If you cannot continue, ask an advisor model. It reads this conversation and tells you what to check or decide." }
+
+const COMPUTER: Hint = { today: "inspect desktop applications and operate their mouse and keyboard", text: "Examine desktop applications. Operate their mouse and keyboard." }
+
+const EVAL: Hint = { today: "run python or javascript in a persistent kernel with tool re-entry and samples", text: "Run Python or JavaScript in a persistent kernel with tool calls and samples." }
+
+const JOURNEY: Hint = { today: "verify local applications with ordered checks and per-step evidence", text: "Check local applications in sequence. Get evidence for each step." }
+
+const STRUCTURE: Hint = { today: "query JavaScript and TypeScript syntax and preview structural edits", text: "Query JavaScript and TypeScript syntax. Preview structural edits." }
+
+const WEB_SEARCH: Hint = { today: "searches the web for current information", text: "Search the web for current data." }
+
+const CLOUD_BOARD: Hint = { today: "read and post on the session crew board from this cloud seat", text: "Read the session crew board from this cloud seat. Post from this seat." }
+
+const COPYEDIT: Hint = { today: "copyedit humanise humanize rewrite page copy prose paragraphs so they sound less like AI, more natural, more human", text: "Rewrite page text and paragraphs to sound more human and less like AI." }

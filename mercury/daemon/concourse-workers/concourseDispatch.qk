@@ -1,0 +1,894 @@
+failure NotYet { asked: string }
+
+type ConcourseDispatchRecordV1 = {
+  schema: int,
+  clientMessageId: string,
+  promptDigest: string,
+  envelopeDigest?: string,
+  envelopeVersion?: int,
+  state: concourseLifecycle.ConcourseSessionState,
+  stateRevision: int,
+  acceptedAt: int,
+  workerId?: string,
+  sessionId?: string,
+  reason?: string,
+  deliveredAt?: int,
+  heldReason?: string,
+  heldByTitle?: string,
+  title?: string,
+  workspaceId?: string,
+  by?: string,
+  contentImageBlocks?: int,
+  heldOp?: json.Value,
+}
+
+type DispatchFileV1 = { version: int, dispatches: Map<string, ConcourseDispatchRecordV1> }
+
+type ConcourseDispatchRequest = {
+  clientMessageId: string,
+  prompt: string,
+  workspaceDir: string,
+  targetSessionId: string | null,
+  by: string | null,
+  title: string | null,
+  mode: string | null,
+  agentId: string | null,
+  priority: string | null,
+  content: json.Value[] | null,
+  sentAt: string | null,
+  origin: json.Value,
+  holdWhilePaused?: bool,
+  launch: admit.ConcourseAdmitRequest,
+}
+
+type Replayed = { clientMessageId: string, title?: string, ok: bool, sessionId?: string, branchName?: string, error?: string }
+
+type ConcourseDispatchResult = {
+  ok: bool,
+  clientMessageId: string,
+  state: concourseLifecycle.ConcourseSessionState,
+  stateRevision: int,
+  runnerId?: string,
+  sessionId?: string,
+  error?: string,
+  unconfirmed?: bool,
+  replay?: string,
+  heldReason?: string,
+  heldByTitle?: string,
+  moves?: concourseAdmission.ConcourseMoveV1[],
+  branchName?: string,
+  mainHolderTitle?: string,
+  modelId?: string,
+  modelDisplayName?: string,
+  effort?: string,
+  kitSource?: string,
+}
+
+const UNCONFIRMED_WORDS = "The runner has not confirmed this message."
+const DISPATCH_LEDGER = "the dispatch ledger"
+const WAITING_FOR_RUNNER = "session-restarting"
+const ENDED_BEFORE_SENT = "not sent \u{2014} you stopped or archived the session while this message waited for it"
+
+function concourseDispatchesPath(): string uses files, shell {
+  return `${controlSocket.daemonDir()}/concourse-dispatches.json`
+}
+
+function normalizeHoldReason(raw: string | null): string | null {
+  if (raw == null) {
+    return null
+  }
+  if (raw == "workspace-collision" || raw == "repo-held") {
+    return "repo-held"
+  }
+  if (raw == WAITING_FOR_RUNNER || raw == "session-paused" || raw == "session-with-you" || raw == "session-retiring" || raw == "no-repository" || raw == "git-unavailable" || raw == "unborn-head") {
+    return raw
+  }
+  return "seat"
+}
+
+function readConcourseDispatches(): Map<string, ConcourseDispatchRecordV1> uses files, shell {
+  return readConcourseDispatchesIn(controlSocket.daemonDir())
+}
+
+function readConcourseDispatchesIn(dir: string): Map<string, ConcourseDispatchRecordV1> uses files, shell {
+  try {
+    const raw = json.parse<DispatchFileV1>(files.read(paths.join(filesPath.style(), dir, "concourse-dispatches.json")))
+    if (raw.version != 1) {
+      return new Map()
+    }
+    let dispatches = raw.dispatches
+    for (const rec of dispatches.values()) {
+      const held = normalizeHoldReason(rec.heldReason)
+      if (held != rec.heldReason) {
+        dispatches.set(rec.clientMessageId, { ...rec, heldReason: held })
+      }
+    }
+    return dispatches
+  } catch (e: FileError | JsonError) {
+    return new Map()
+  }
+}
+
+function dispatchContents(held: Map<string, ConcourseDispatchRecordV1>, receipt: string): string {
+  let dispatches = held
+  let settled = dispatches.values().filter(r => (r.state == "failed" || r.state == "working") && r.heldReason == null)
+  settled.sort((a, b) => a.clientMessageId == receipt ? -1 : b.clientMessageId == receipt ? 1 : b.acceptedAt - a.acceptedAt)
+  for (const stale of settled.slice(200)) {
+    dispatches.delete(stale.clientMessageId)
+  }
+  const file: DispatchFileV1 = { version: 1, dispatches }
+  return `${json.stringify(file, 1)}\n`
+}
+
+function updateDispatches<D, F>(receipt: string, mutate: (dispatches: Map<string, ConcourseDispatchRecordV1>) => Map<string, ConcourseDispatchRecordV1> uses D fails F): Map<string, ConcourseDispatchRecordV1> uses files, shell, clock, D fails F | storeLock.LockBusy {
+  const path = concourseDispatchesPath()
+  return storeLock.withDaemonStoreLock(DISPATCH_LEDGER, path, () => {
+    const next = mutate(readConcourseDispatches())
+    if (daemonHome.daemonHomeStands(DISPATCH_LEDGER)) {
+      daemonHome.publishInDaemonHome(DISPATCH_LEDGER, path, dispatchContents(next, receipt))
+    }
+    return next
+  })
+}
+
+function advanced(rec: ConcourseDispatchRecordV1, to: concourseLifecycle.ConcourseSessionState): ConcourseDispatchRecordV1 | null {
+  if (!concourseLifecycle.decideTransition(rec.state, to).legal) {
+    return null
+  }
+  return { ...rec, state: to, stateRevision: rec.stateRevision + 1 }
+}
+
+function failedWith(rec: ConcourseDispatchRecordV1, reason: string): ConcourseDispatchRecordV1 {
+  const moved = advanced({ ...rec, heldReason: null, heldOp: null }, "failed")
+  return moved == null ? { ...rec, heldReason: null, heldOp: null } : { ...moved, reason }
+}
+
+function withdrawConcourseDispatch(clientMessageId: string, target: string | null = null): bool uses files, shell, clock fails storeLock.LockBusy {
+  let withdrawn = false
+  let pictures: stagedImages.StagedImageBlock[] = []
+  updateDispatches(clientMessageId, held => {
+    let dispatches = held
+    const rec = dispatches.get(clientMessageId)
+    if (rec == null || rec.sessionId != target || (target != null && rec.heldReason != WAITING_FOR_RUNNER) || (rec.state != "queued" && rec.heldReason == null)) {
+      return dispatches
+    }
+    dispatches.set(clientMessageId, { ...rec, state: "failed", heldReason: null, heldOp: null, reason: "withdrawn by the operator (x on the queued row)" })
+    pictures = heldImages(rec)
+    withdrawn = true
+    return dispatches
+  })
+  if (pictures.length > 0) {
+    stagedImages.dropStagedImages(imageStore.cacheHome(), clientMessageId, pictures)
+  }
+  return withdrawn
+}
+
+function withdrawHeldLines(sessionId: string): int uses files, shell, clock fails storeLock.LockBusy {
+  let withdrawn: ConcourseDispatchRecordV1[] = []
+  updateDispatches("", held => {
+    let dispatches = held
+    for (const rec of dispatches.values()) {
+      if (rec.sessionId != sessionId || rec.heldReason == null || rec.deliveredAt != null) {
+        continue
+      }
+      dispatches.set(rec.clientMessageId, failedWith(rec, ENDED_BEFORE_SENT))
+      withdrawn.push(rec)
+    }
+    return dispatches
+  })
+  for (const rec of withdrawn) {
+    const pictures = heldImages(rec)
+    if (pictures.length > 0) {
+      stagedImages.dropStagedImages(imageStore.cacheHome(), rec.clientMessageId, pictures)
+    }
+  }
+  return withdrawn.length
+}
+
+function forgetUndelivered(clientMessageId: string) uses files, shell, clock fails storeLock.LockBusy {
+  updateDispatches(clientMessageId, held => {
+    let dispatches = held
+    if (dispatches.get(clientMessageId)?.deliveredAt == null) {
+      dispatches.delete(clientMessageId)
+    }
+    return dispatches
+  })
+}
+
+function failWorkingDispatchesForRunner(runnerId: string, reason: string): int uses files, shell, clock fails storeLock.LockBusy {
+  let moved = 0
+  updateDispatches("", held => {
+    let dispatches = held
+    for (const rec of dispatches.values()) {
+      if (rec.workerId != runnerId || rec.heldReason != null || (rec.state != "starting" && rec.state != "working")) {
+        continue
+      }
+      dispatches.set(rec.clientMessageId, failedWith(rec, reason))
+      moved += 1
+    }
+    return dispatches
+  })
+  return moved
+}
+
+function reconcileWorkingDispatches(): int uses files, shell, clock fails storeLock.LockBusy {
+  const workers = concourseStore.readSessionWorkers()
+  let moved = 0
+  updateDispatches("", held => {
+    let dispatches = held
+    for (const rec of dispatches.values()) {
+      const workerId = rec.workerId
+      if (rec.state != "working" || workerId == null || workers.get(workerId)?.endedAt == null) {
+        continue
+      }
+      dispatches.set(rec.clientMessageId, failedWith(rec, "the worker ended without settling its dispatch \u{2014} settled at boot reconcile"))
+      moved += 1
+    }
+    return dispatches
+  })
+  return moved
+}
+
+function digestOf(words: string): string {
+  return numerals.hex(hash.sha256Digest(words))
+}
+
+const PICTURE_NOT_KEPT = "a picture of this message is no longer kept on this computer, so the message was not delivered"
+
+const RECORD_GONE = "its record is gone \u{2014} nothing to revive it from; /clear starts a new session"
+
+function stagedOf(content: json.Value[] | null): stagedImages.StagedImageBlock[] {
+  let blocks: stagedImages.StagedImageBlock[] = []
+  for (const block of content ?? []) {
+    const staged = stagedImages.stagedImageOf(block)
+    if (staged == null) {
+      continue
+    }
+    blocks.push(staged)
+  }
+  return blocks
+}
+
+function heldImages(rec: ConcourseDispatchRecordV1): stagedImages.StagedImageBlock[] {
+  const content = wirecore.at(rec.heldOp, "content")
+  return content != null && content.kind == "list" ? stagedOf(content.list) : []
+}
+
+function withStagedImages(req: ConcourseDispatchRequest): ConcourseDispatchRequest | null uses files, shell {
+  const content = req.content
+  if (content == null || !content.some(stagedImages.isStagedImage)) {
+    return req
+  }
+  const home = imageStore.cacheHome()
+  let blocks: json.Value[] = []
+  for (const raw of content) {
+    const staged = stagedImages.stagedImageOf(raw)
+    if (staged == null) {
+      blocks.push(raw)
+      continue
+    }
+    const taken = stagedImages.takeStagedImage(home, req.clientMessageId, staged)
+    if (taken == null) {
+      return null
+    }
+    blocks.push(taken)
+  }
+  return { ...req, content: blocks }
+}
+
+function inputBlocksOf(raw: json.Value): json.Value[] {
+  if (raw == null || raw.kind != "map") {
+    return []
+  }
+  const kind = protocol.text(raw.map, "type")
+  let block: Map<string, json.Value> = new Map()
+  if (kind == "text" && raw.map.has("text")) {
+    block.set("type", jsonvalue.text("text"))
+    block.set("text", jsonvalue.text(protocol.text(raw.map, "text")))
+    return [{ kind: "map", map: block }]
+  }
+  if (kind != "image") {
+    return []
+  }
+  const source = raw.map.get("source")
+  if (source == null || source.kind != "map") {
+    return []
+  }
+  if (imageStore.isStoredImageRef(raw)) {
+    return [raw]
+  }
+  if (protocol.text(source.map, "type") != "base64") {
+    return []
+  }
+  block.set("type", jsonvalue.text("image"))
+  block.set("media_type", jsonvalue.text(protocol.text(source.map, "media_type")))
+  block.set("data", jsonvalue.text(protocol.text(source.map, "data")))
+  return [{ kind: "map", map: block }]
+}
+
+function buildConcoursePromptRow(prompt: string, req: ConcourseDispatchRequest | null, identity: string, groundNote: string): json.Value uses random fails NotYet {
+  let row: Map<string, json.Value> = new Map()
+  const id = identity.length == 36 ? identity : identity == "" ? oauthLifecycle.uuid(random.bytes(16)) : oauthLifecycle.uuid(hash.sha256Digest(identity).slice(0, 16))
+  const origin = req?.origin
+  const mode = req?.mode
+  const agentId = req?.agentId
+  if (origin != null && origin.kind == "map" && origin.map.has("sender")) {
+    row.set("type", jsonvalue.text("outside-report"))
+    row.set("sender", jsonvalue.text(protocol.text(origin.map, "sender")))
+    if (origin.map.has("sentBy")) {
+      row.set("sent_by", jsonvalue.text(protocol.text(origin.map, "sentBy")))
+    }
+    row.set("content", jsonvalue.text(prompt))
+    row.set("id", jsonvalue.text(id))
+    return { kind: "map", map: row }
+  }
+  if (mode == "task-notification") {
+    row.set("type", jsonvalue.text("note"))
+    row.set("to", jsonvalue.text(agentId ?? unreadLedger.MAIN_THREAD_AGENT))
+    const notices = req?.content
+    row.set("content", notices == null ? jsonvalue.text(prompt) : entryCodec.list(notices))
+    row.set("id", jsonvalue.text(id))
+    if (origin != null) row.set("origin", origin)
+    return { kind: "map", map: row }
+  }
+  const note = groundNote != "" && mode != "bash" ? groundNote : ""
+  const content = req?.content
+  if (mode == "bash") {
+    row.set("type", jsonvalue.text("shell"))
+    row.set("command", jsonvalue.text(prompt))
+  } else if (content == null) {
+    row.set("type", jsonvalue.text("prompt"))
+    row.set("content", jsonvalue.text(note == "" ? prompt : `${note}\n\n${prompt}`))
+  } else {
+    let blocks: json.Value[] = []
+    if (note != "") {
+      blocks = inputBlocksOf(jsonText(note))
+    }
+    for (const raw of content) {
+      blocks = blocks.concat(inputBlocksOf(raw))
+    }
+    row.set("type", jsonvalue.text("prompt"))
+    row.set("content", { kind: "list", list: blocks })
+  }
+  row.set("id", jsonvalue.text(id))
+  const priority = req?.priority
+  if (priority != null) {
+    row.set("priority", jsonvalue.text(priority))
+  }
+  const sentAt = req?.sentAt
+  if (sentAt != null) {
+    row.set("sent_at", jsonvalue.text(sentAt))
+  }
+  if (origin != null) {
+    row.set("origin", origin)
+  }
+  return { kind: "map", map: row }
+}
+
+function jsonText(words: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", jsonvalue.text("text"))
+  block.set("text", jsonvalue.text(words))
+  return { kind: "map", map: block }
+}
+
+function answered(rec: ConcourseDispatchRecordV1, ok: bool): ConcourseDispatchResult {
+  return { ok, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, runnerId: rec.workerId, sessionId: rec.sessionId }
+}
+
+function saved(rec: ConcourseDispatchRecordV1): ConcourseDispatchRecordV1 uses files, shell, clock fails storeLock.LockBusy {
+  updateDispatches(rec.clientMessageId, held => {
+    let dispatches = held
+    dispatches.set(rec.clientMessageId, rec)
+    return dispatches
+  })
+  return rec
+}
+
+function heldFor(rec: ConcourseDispatchRecordV1, reason: string, runnerId: string, target: string, error: string, move: concourseAdmission.ConcourseMoveV1): ConcourseDispatchResult uses files, shell, clock fails storeLock.LockBusy {
+  const held = saved({ ...rec, heldReason: reason, sessionId: target, workerId: runnerId })
+  return { ...answered(held, false), heldReason: reason, error, moves: [move] }
+}
+
+function deliverDispatch(start: ConcourseDispatchRecordV1, runnerId: string, row: json.Value): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy {
+  const ack = roster.reply(runnerId, row, "confirm-written")
+  if (ack.pending) {
+    return { ...answered(start, false), unconfirmed: true, error: UNCONFIRMED_WORDS }
+  }
+  const taken = ack.accepted || ack.reason == wireMethods.DUPLICATE_ROW
+  const now = clock.now()
+  let settled = start
+  updateDispatches(start.clientMessageId, held => {
+    let dispatches = held
+    const current = dispatches.get(start.clientMessageId)
+    if (current == null || current.state != "starting" || current.stateRevision != start.stateRevision) {
+      return dispatches
+    }
+    const moved = taken ? advanced(current, "working") : advanced(current, "failed")
+    if (moved != null) {
+      settled = taken ? { ...moved, deliveredAt: now } : { ...moved, reason: ack.reason }
+      dispatches.set(start.clientMessageId, settled)
+    }
+    return dispatches
+  })
+  if (taken) {
+    return answered(settled, true)
+  }
+  return { ...answered(settled, false), error: ack.reason }
+}
+
+function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: string, req: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  let rec = start
+  const targetRec = concourseStore.readSessionWorkers().values().find(w => w.sessionId == target && w.endedAt == null)
+  const origin = req.origin
+  const report = origin != null && origin.kind == "map" && origin.map.has("sender")
+  const operatorSpoke = !report && (rec.by == "operator" || (rec.by ?? "").startsWith("operator:"))
+  if (!report && targetRec != null && (targetRec.attachedAt != null || targetRec.attachRequestedAt != null)) {
+    return heldFor(rec, "session-with-you", targetRec.runnerId, target, "this session is with you in the terminal \u{2014} say it there, or leave it and this message delivers on its own", { verb: "queue", label: "it delivers on its own after you leave the session" })
+  }
+  if (!report && targetRec != null && targetRec.pausedAt != null) {
+    if (req.holdWhilePaused == true || rec.heldOp != null) {
+      return heldFor({ ...rec, heldOp: heldOpOf(req) }, "session-paused", targetRec.runnerId, target, "the session is paused \u{2014} resume it and this message delivers on its own", { verb: "retry", label: "resume the session \u{2014} the message delivers on its own" })
+    }
+    return heldFor(rec, "session-paused", targetRec.runnerId, target, "the session is paused \u{2014} press p on its row in the Session Manager, then send this again", { verb: "retry", label: "resume the session, then send this again" })
+  }
+  const parkWords = "the session is parking \u{2014} once its runner has left, a replay revives it and delivers into the same chat"
+  const parkMove: concourseAdmission.ConcourseMoveV1 = { verb: "retry", label: "it delivers once the park has landed" }
+  const retiring = targetRec != null && (targetRec.parkIntent != null || runnerQuiescence.fenced(targetRec.runnerId))
+  const calledOff = retiring && operatorSpoke && targetRec?.parkIntent == null && park.operatorTookSessionBack(target)
+  if (targetRec != null && retiring && !calledOff) {
+    return heldFor(rec, "session-retiring", targetRec.runnerId, target, parkWords, parkMove)
+  }
+  let living = targetRec ?? (operatorSpoke ? revive.reopened(target) : null)
+  let reviveRefusal = ""
+  let revivePermanent = false
+  const liveOnEntry = !report && living != null && workerIdentity.workerPidAlive(living)
+  if (!report && living != null && !liveOnEntry && (living.stoppedAt == null || operatorSpoke) && living.attachedAt == null) {
+    const rev = revive.reviveConcourseWorker(target, "auto-revive", revive.plainRevive(operatorSpoke))
+    if (rev.outcome == "applied") {
+      seatRows.onSeatSpawned(rev.runnerId)
+    }
+    if (rev.outcome == "applied" || rev.outcome == "noop") {
+      living = concourseStore.readSessionWorkers().values().find(w => w.sessionId == target && w.endedAt == null) ?? living
+    } else {
+      reviveRefusal = rev.detail != "" ? rev.detail : rev.reason != "" ? rev.reason : "the revive was refused"
+      revivePermanent = rev.reason == "transcript-lost"
+    }
+  }
+  if (living == null && operatorSpoke) {
+    reviveRefusal = RECORD_GONE
+    revivePermanent = true
+  }
+  const reached = living
+  if (reached == null || (!liveOnEntry && !workerIdentity.workerPidAlive(reached))) {
+    const stopped = reached?.stoppedAt != null
+    if (reached != null && !stopped && operatorSpoke && reviveRefusal == "" && rec.state == "queued" && roster.has(reached.runnerId).alive) {
+      if (rec.heldReason == WAITING_FOR_RUNNER) return answered(rec, true)
+      const waiting = saved({ ...rec, heldReason: WAITING_FOR_RUNNER, heldOp: heldOpOf(req), sessionId: target, workerId: reached.runnerId })
+      resumeWaiting(reached.runnerId)
+      return answered(waiting, true)
+    }
+    const why = stopped ? "stopped \u{2014} the session was stopped on purpose; resume it to bring it back" : reviveRefusal != "" ? `the session could not be revived: ${reviveRefusal}` : "the session has no live runner \u{2014} a replay revives it and delivers into the same chat"
+    const move: concourseAdmission.ConcourseMoveV1 = stopped ? { verb: "revive", label: "resume the session \u{2014} it comes back around its untouched chat" } : reviveRefusal != "" ? (revivePermanent ? { verb: "queue", label: "start a new session \u{2014} this one cannot come back" } : { verb: "retry", label: "\u{21b5} again retries \u{2014} the refusal above is temporary; it revives and delivers once it clears" }) : { verb: "revive", label: "\u{21b5} replays \u{2014} it revives the runner and delivers" }
+    rec = saved(failedWith(rec, why))
+    return { ...answered(rec, false), error: why, moves: [move] }
+  }
+  const prepared = withStagedImages(req)
+  if (prepared == null) {
+    rec = saved(failedWith(rec, PICTURE_NOT_KEPT))
+    return { ...answered(rec, false), error: PICTURE_NOT_KEPT }
+  }
+  const starting = advanced({ ...rec, heldReason: null, heldOp: null }, "starting")
+  if (starting == null) {
+    rec = saved({ ...rec, heldReason: null, heldOp: null })
+    return { ...answered(rec, false), error: `replay refused: the message already settled '${rec.state}' \u{2014} a terminal row never re-delivers` }
+  }
+  if (rec.heldReason == WAITING_FOR_RUNNER) {
+    const id = rec.clientMessageId
+    const revision = rec.stateRevision
+    let claimed = false
+    const savedRows = updateDispatches(id, rows => {
+      let dispatches = rows
+      const current = dispatches.get(id)
+      if (current != null && current.sessionId == target && current.heldReason == WAITING_FOR_RUNNER && current.state == "queued" && current.stateRevision == revision && current.deliveredAt == null) {
+        claimed = true
+        dispatches.set(id, { ...starting, workerId: reached.runnerId, sessionId: target })
+      }
+      return dispatches
+    })
+    const fresh = savedRows.get(id)
+    if (!claimed || fresh == null) return answered(fresh ?? rec, fresh != null && fresh.state != "failed")
+    rec = fresh
+  } else {
+    rec = saved({ ...starting, workerId: reached.runnerId, sessionId: target })
+  }
+  if (operatorSpoke) {
+    park.operatorTookSessionBack(target)
+  }
+  const row = buildConcoursePromptRow(req.prompt, prepared, rec.clientMessageId, "")
+  const current = concourseStore.readSessionWorkers().get(reached.runnerId)
+  if (current?.parkIntent != null || current?.parkedAt != null || (!calledOff && runnerQuiescence.fenced(reached.runnerId))) {
+    return heldFor(rec, "session-retiring", reached.runnerId, target, parkWords, parkMove)
+  }
+  return deliverDispatch(rec, reached.runnerId, row)
+}
+
+function word(value: string | null): json.Value {
+  return value == null ? null : jsonvalue.text(value)
+}
+
+function envelopeOf(req: ConcourseDispatchRequest): string uses files {
+  const launch = req.launch
+  const isolation = launch.isolation
+  const seatsMax = launch.seatsMax
+  const content = req.content
+  const kit = launch.kit
+  const fields: json.Value[] = [
+    jsonvalue.text(req.prompt), jsonvalue.text(concourseAdmission.canonicalWorkspaceId(req.workspaceDir)), word(req.targetSessionId), word(isolation == null ? null : `${isolation}`), word(launch.modelKey), word(launch.effort),
+    word(launch.title), word(launch.agentName), seatsMax == null ? null : { kind: "int", int: seatsMax }, word(launch.resumeSessionId), word(req.mode), word(req.agentId), word(req.priority),
+    content == null ? null : { kind: "list", list: content }, word(launch.permissionMode), { kind: "list", list: launch.runnerArgv.map(token => jsonvalue.text(token)) }, kit == null ? null : sessionKit.kitStampOf(kit),
+    word(launch.birthKey), { kind: "bool", bool: launch.bornBlank }, word(req.sentAt), req.origin
+  ]
+  return json.stringify({ kind: "list", list: fields })
+}
+
+function heldOpOf(req: ConcourseDispatchRequest): json.Value {
+  const launch = req.launch
+  let op: Map<string, json.Value> = new Map()
+  op.set("prompt", jsonvalue.text(req.prompt))
+  op.set("workspaceDir", jsonvalue.text(req.workspaceDir))
+  const words: Map<string, string | null> = new Map()
+  const isolation = launch.isolation
+  words.set("isolation", isolation == null ? null : `${isolation}`)
+  words.set("modelKey", launch.modelKey)
+  words.set("effort", launch.effort)
+  words.set("title", launch.title)
+  words.set("agentName", launch.agentName)
+  words.set("resumeSessionId", launch.resumeSessionId)
+  words.set("by", launch.by)
+  words.set("permissionMode", launch.permissionMode)
+  words.set("birthKey", launch.birthKey)
+  words.set("mode", req.mode)
+  words.set("agentId", req.agentId)
+  words.set("priority", req.priority)
+  words.set("sentAt", req.sentAt)
+  for (const [key, value] of words) {
+    if (value == null) {
+      continue
+    }
+    op.set(key, jsonvalue.text(value))
+  }
+  const seatsMax = launch.seatsMax
+  if (seatsMax != null) {
+    op.set("seatsMax", { kind: "int", int: seatsMax })
+  }
+  if (launch.runnerArgv.length > 0) {
+    op.set("runnerArgv", { kind: "list", list: launch.runnerArgv.map(token => jsonvalue.text(token)) })
+  }
+  const kit = launch.kit
+  if (kit != null) {
+    op.set("kit", sessionKit.kitStampOf(kit))
+  }
+  if (launch.bornBlank) {
+    op.set("bornBlank", { kind: "bool", bool: true })
+  }
+  const content = req.content
+  if (content != null) {
+    op.set("content", { kind: "list", list: content })
+  }
+  const origin = req.origin
+  if (origin != null) {
+    op.set("origin", origin)
+  }
+  return { kind: "map", map: op }
+}
+
+function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  let rec = start
+  const prepared = withStagedImages(req)
+  if (prepared == null) {
+    rec = saved(failedWith(rec, PICTURE_NOT_KEPT))
+    return { ...answered(rec, false), error: PICTURE_NOT_KEPT }
+  }
+  let admitted: admit.ConcourseAdmitResult = { ok: false }
+  try {
+    admitted = admit.admit(req.launch)
+  } catch (e: admit.NotYet) {
+    fail NotYet { asked: e.asked }
+  }
+  const runnerId = admitted.runnerId
+  const sessionId = admitted.sessionId
+  if (!admitted.ok || runnerId == null || sessionId == null) {
+    const code = admitted.code
+    const error = admitted.error ?? ""
+    if (code == "runtime-ceiling" || code == "workspace-collision" || code == "no-repository" || code == "git-unavailable" || code == "unborn-head") {
+      const heldReason = normalizeHoldReason(code) ?? "seat"
+      let heldByTitle: string | null = null
+      if (heldReason == "repo-held") {
+        const holder = concourseStore.readSessionWorkers().values().find(w => w.endedAt == null && w.workspaceId == rec.workspaceId && (w.isolation == "exclusive" || w.isolation == "shared"))
+        const title = holder?.title
+        heldByTitle = title == null ? null : title.slice(0, 60)
+      }
+      rec = saved({ ...rec, heldReason, heldByTitle, reason: error, heldOp: heldOpOf(req) })
+      const folder = rec.workspaceId
+      if ((heldReason == "no-repository" || heldReason == "unborn-head") && folder != null) {
+        permissionAsks.mintGitInitAsk(folder)
+      }
+      const gitOfferRefused = admitted.gitOfferRefused
+      if (gitOfferRefused != null && folder != null) {
+        permissionAsks.mintGitRefusedReceipt(req.clientMessageId, folder, gitOfferRefused)
+      }
+      return { ok: false, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error, heldReason, heldByTitle, moves: admitted.moves }
+    }
+    rec = saved(failedWith(rec, error))
+    return { ok: false, clientMessageId: req.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error, moves: admitted.moves }
+  }
+  const starting = advanced(rec, "starting")
+  if (starting != null) {
+    rec = { ...starting, workerId: runnerId, sessionId }
+  }
+  let superseded: ConcourseDispatchRecordV1[] = []
+  updateDispatches(rec.clientMessageId, held => {
+    let dispatches = held
+    dispatches.set(rec.clientMessageId, rec)
+    for (const other of dispatches.values()) {
+      if (other.clientMessageId == rec.clientMessageId || other.heldReason == null || other.sessionId != null || other.promptDigest != rec.promptDigest || other.workspaceId != rec.workspaceId) {
+        continue
+      }
+      superseded.push(other)
+      dispatches.set(other.clientMessageId, failedWith(other, `superseded \u{2014} the same instruction admitted as ${rec.clientMessageId}`))
+    }
+    return dispatches
+  })
+  const admittedRec = concourseStore.readSessionWorkers().get(runnerId)
+  const groundNote = admittedRec == null ? "" : isolationNote.isolationAwarenessNote({ isolation: admittedRec.isolation, workspaceId: admittedRec.workspaceId, branchName: admittedRec.branchName })
+  for (const other of superseded) {
+    stagedImages.dropStagedImages(imageStore.cacheHome(), other.clientMessageId, heldImages(other))
+  }
+  const row = buildConcoursePromptRow(req.prompt, prepared, rec.clientMessageId, groundNote)
+  return { ...deliverDispatch(rec, runnerId, row), branchName: admitted.branchName, mainHolderTitle: admitted.mainHolderTitle, modelId: admitted.modelId, modelDisplayName: admitted.modelDisplayName, effort: admitted.effort, kitSource: admitted.kitSource }
+}
+
+function parkLanded(runnerId: string): bool uses files, shell, clock {
+  const until = clock.awake() + park.RETIREMENT_EXIT_WAIT_MS
+  while (runnerQuiescence.fenced(runnerId) || concourseStore.readSessionWorkers().get(runnerId)?.parkIntent != null) {
+    if (clock.awake() >= until) {
+      return false
+    }
+    pace.beat(50, "a fenced runner leaves on its own time")
+  }
+  return true
+}
+
+function dispatch(req: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const staged = stagedOf(req.content)
+  try {
+    const sent = attempt(req, false)
+    const runnerId = sent.runnerId
+    if (sent.heldReason != "session-retiring" || runnerId == null) {
+      return sent
+    }
+    return attempt(req, !parkLanded(runnerId))
+  } finally {
+    if (staged.length > 0) {
+      const rec = readConcourseDispatches().get(req.clientMessageId)
+      if (rec == null || rec.heldReason == null) {
+        stagedImages.dropStagedImages(imageStore.cacheHome(), req.clientMessageId, staged)
+      }
+    }
+  }
+}
+
+function attempt(req: ConcourseDispatchRequest, expired: bool): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const digest = digestOf(req.prompt)
+  const envDigest = digestOf(envelopeOf(req))
+  let existing = readConcourseDispatches().get(req.clientMessageId)
+  if (existing != null) {
+    if (existing.envelopeDigest == null ? existing.promptDigest != digest : existing.envelopeDigest != envDigest) {
+      return { ...answered(existing, false), replay: "edited-replay", error: "same clientMessageId with different content \u{2014} a material edit needs a NEW message identity (the draft is preserved)" }
+    }
+    if (expired && existing.heldReason == "session-retiring") {
+      existing = saved(failedWith(existing, "the runner is still leaving the session; the line was not delivered"))
+    }
+    const heldSession = existing.sessionId
+    if (existing.heldReason != null && heldSession != null) {
+      return attemptRedirectDelivery(existing, heldSession, req)
+    }
+    if (existing.heldReason == null || heldSession != null) {
+      let replayed: ConcourseDispatchResult = { ...answered(existing, existing.state != "failed"), replay: "replayed", error: existing.reason }
+      if (existing.state == "starting") {
+        replayed = { ...replayed, ok: false, unconfirmed: true, error: UNCONFIRMED_WORDS }
+      }
+      if (existing.state == "failed" && existing.deliveredAt != null) {
+        replayed = { ...replayed, ok: false, unconfirmed: true, error: `The runner took this message and its record then failed: ${existing.reason ?? "the dispatch failed"}` }
+      }
+      return replayed
+    }
+  }
+  const target = req.targetSessionId
+  let rec: ConcourseDispatchRecordV1 = existing ?? { schema: 1, clientMessageId: req.clientMessageId, promptDigest: digest, envelopeDigest: envDigest, envelopeVersion: 2, state: "queued", stateRevision: 1, acceptedAt: clock.now() }
+  rec = { ...rec, heldReason: null, heldOp: null, workspaceId: concourseAdmission.canonicalWorkspaceId(req.workspaceDir) }
+  const title = req.title
+  if (title != null && title.length > 0) {
+    rec.title = title.slice(0, 120)
+  }
+  const by = req.by
+  if (by != null && by.length > 0) {
+    rec.by = by.slice(0, 64)
+  }
+  const images = (req.content ?? []).filter(b => b != null && b.kind == "map" && protocol.text(b.map, "type") == "image").length
+  if (images > 0) {
+    rec.contentImageBlocks = images
+  }
+  if (target != null) {
+    return attemptRedirectDelivery(saved(rec), target, req)
+  }
+  return launched(saved(rec), req)
+}
+
+function gitHeld(r: ConcourseDispatchRecordV1, canonical: string): bool {
+  const waits = normalizeHoldReason(r.heldReason)
+  return r.sessionId == null && r.heldOp != null && r.workspaceId == canonical && (waits == "no-repository" || waits == "unborn-head" || waits == "git-unavailable")
+}
+
+function heldGitRecords(folder: string): ConcourseDispatchRecordV1[] uses files, shell {
+  const canonical = concourseAdmission.canonicalWorkspaceId(folder)
+  let held = readConcourseDispatches().values().filter(r => gitHeld(r, canonical))
+  held.sort((a, b) => a.acceptedAt - b.acceptedAt)
+  return held
+}
+
+function heldGitLaunchesFor(folder: string): permissionAsks.Starting[] uses files, shell {
+  return heldGitRecords(folder).map(r => ({ clientMessageId: r.clientMessageId, title: r.title }))
+}
+
+function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest | null {
+  const op = rec.heldOp
+  if (op == null || op.kind != "map") {
+    return null
+  }
+  const fields = op.map
+  const named = (key: string): string | null => protocol.text(fields, key) == "" ? null : protocol.text(fields, key)
+  const asked = protocol.text(fields, "isolation")
+  const isolation: concourseAdmission.WorkspaceIsolation | null = asked == "exclusive" ? "exclusive" : asked == "shared" ? "shared" : asked == "worktree-isolated" ? "worktree-isolated" : asked == "read-only" ? "read-only" : null
+  const content = fields.get("content")
+  const argv = fields.get("runnerArgv")
+  let runnerArgv: string[] = []
+  if (argv != null && argv.kind == "list") {
+    for (const token of argv.list) {
+      if (token == null || token.kind != "string") {
+        continue
+      }
+      runnerArgv.push(token.string)
+    }
+  }
+  const carried = fields.get("kit")
+  const verdict = carried == null ? null : sessionKit.validateSessionKit(carried)
+  const seatsMax = protocol.number(fields, "seatsMax")
+  return {
+    clientMessageId: rec.clientMessageId, prompt: protocol.text(fields, "prompt"), workspaceDir: protocol.text(fields, "workspaceDir"), targetSessionId: rec.sessionId ?? null, by: rec.by ?? named("by"), title: named("title"), mode: named("mode"),
+    agentId: named("agentId"), priority: named("priority"), content: content != null && content.kind == "list" ? content.list : null, sentAt: named("sentAt"), origin: fields.get("origin"),
+    launch: {
+      workspaceDir: protocol.text(fields, "workspaceDir"), isolation, modelKey: named("modelKey"), effort: named("effort"), title: named("title"), agentName: named("agentName"), seatsMax, resumeSessionId: named("resumeSessionId"),
+      permissionMode: named("permissionMode"), permissionModeTyped: false, runnerArgv, bornBlank: protocol.flag(fields, "bornBlank"), resumedAtRest: false, vacatingSessionId: null, birthKey: named("birthKey"),
+      kit: verdict != null && verdict.ok ? verdict.kit : null, bypassConsent: false, by: named("by")
+    }
+  }
+}
+
+function resumeWaiting(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const seat = roster.seatOf(short)
+  if (seat == null || seat.ready != true || !seat.connected || seat.intentionalStop) return
+  const waiting = readConcourseDispatches().values().filter(rec => rec.state == "queued" && rec.deliveredAt == null && (rec.heldReason == WAITING_FOR_RUNNER ? rec.workerId == short : rec.heldReason == "session-paused" && rec.heldOp != null))
+  if (waiting.length == 0) return
+  const worker = seatState.liveRecordByShort(short)
+  if (worker == null || worker.stoppedAt != null || !workerIdentity.workerPidAlive(worker)) return
+  let pending = waiting.filter(rec => rec.sessionId == worker.sessionId && (rec.heldReason == WAITING_FOR_RUNNER || worker.pausedAt == null))
+  pending.sort((left, right) => left.acceptedAt - right.acceptedAt)
+  for (const item of pending) {
+    if (!replayHeldRecord(item).ok) return
+  }
+}
+
+function replayHeldRecord(rec: ConcourseDispatchRecordV1): Replayed uses files, shell, screen, network, clock, random, secrets {
+  const req = requestOfHeld(rec)
+  if (req == null) {
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: "the held launch could not be read" }
+  }
+  try {
+    const res = dispatch(req)
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: res.ok, sessionId: res.sessionId, branchName: res.branchName, error: res.error }
+  } catch (e: NotYet) {
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: `${e.asked} is unavailable` }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[concourse/dispatch] held replay failed for ${rec.clientMessageId}: ${e.words}`, "debug")
+    return { clientMessageId: rec.clientMessageId, title: rec.title, ok: false, error: e.words }
+  }
+}
+
+function replayGitBlockedDispatches(folder: string): Replayed[] uses files, shell, screen, network, clock, random, secrets {
+  return heldGitRecords(folder).map(rec => replayHeldRecord(rec))
+}
+
+function folderClaimHeld(folder: string): bool uses files, shell {
+  const canonical = concourseAdmission.canonicalWorkspaceId(folder)
+  return concourseStore.readSessionWorkers().values().some(r => r.endedAt == null && r.parkedAt == null && r.workspaceId == canonical && (workerIdentity.workerPidAlive(r) || r.attachedAt != null))
+}
+
+function denyProceedRecords(folder: string): ConcourseDispatchRecordV1[] uses files, shell {
+  if (folderClaimHeld(folder)) {
+    return []
+  }
+  return heldGitRecords(folder).filter(r => {
+    const op = r.heldOp
+    return op != null && op.kind == "map" && !op.map.has("isolation")
+  }).slice(0, 1)
+}
+
+function denyProceedLaunchesFor(folder: string): permissionAsks.Starting[] uses files, shell {
+  return denyProceedRecords(folder).map(r => ({ clientMessageId: r.clientMessageId, title: r.title }))
+}
+
+function replayDenyProceedDispatches(folder: string): Replayed[] uses files, shell, screen, network, clock, random, secrets {
+  return denyProceedRecords(folder).map(rec => replayHeldRecord(rec))
+}
+
+type ConcourseControlOpRecordV1 = { clientOpId: string, action: string, sessionId: string, outcome: "applied" | "noop" | "refused" | "queued", detail?: string, atMs: int }
+
+function concourseControlOpsPath(): string uses files, shell {
+  return paths.join(gitRoot.style(), controlSocket.daemonDir(), "concourse-control-ops.json")
+}
+
+function readConcourseControlOps(): Map<string, ConcourseControlOpRecordV1> uses files, shell {
+  return readConcourseControlOpsIn(controlSocket.daemonDir())
+}
+
+function readConcourseControlOpsIn(dir: string): Map<string, ConcourseControlOpRecordV1> uses files, shell {
+  let ops: Map<string, ConcourseControlOpRecordV1> = new Map()
+  const text = files.read(paths.join(filesPath.style(), dir, "concourse-control-ops.json")) catch {
+    return ops
+  }
+  const raw = json.parse(text) catch {
+    return ops
+  }
+  const version = wirecore.at(raw, "version")
+  const rows = wirecore.at(raw, "ops")
+  if (version == null || version.kind != "int" || version.int != 1 || rows == null || rows.kind != "map") {
+    return ops
+  }
+  for (const [key, row] of rows.map) {
+    const outcome = wirecore.text(row, "outcome")
+    const at = wirecore.at(row, "atMs")
+    const detail = wirecore.at(row, "detail")
+    if (wirecore.text(row, "clientOpId") != key || wirecore.at(row, "action")?.kind != "string" || wirecore.at(row, "sessionId")?.kind != "string" || (outcome != "applied" && outcome != "noop" && outcome != "refused" && outcome != "queued") || (detail != null && detail.kind != "string") || at == null || at.kind != "int") {
+      continue
+    }
+    ops.set(key, { clientOpId: key, action: wirecore.text(row, "action"), sessionId: wirecore.text(row, "sessionId"), outcome, detail: detail != null && detail.kind == "string" ? detail.string : null, atMs: at.int })
+  }
+  return ops
+}
+
+const CONTROL_OPS_KEPT = 200
+const CONTROL_LEDGER = "the control-op ledger"
+
+function recordConcourseControlOp(rec: ConcourseControlOpRecordV1): bool uses files, shell, clock {
+  if (!daemonHome.daemonHomeStands(CONTROL_LEDGER)) return false
+  const path = concourseControlOpsPath()
+  return storeLock.withDaemonStoreLock(CONTROL_LEDGER, path, () => {
+    if (!daemonHome.daemonHomeStands(CONTROL_LEDGER)) return false
+    let ops = readConcourseControlOps()
+    ops.set(rec.clientOpId, rec)
+    if (ops.size > CONTROL_OPS_KEPT) {
+      let live: Set<string> = new Set()
+      for (const worker of concourseStore.readSessionWorkers().values()) {
+        if (worker.endedAt == null) live.add(worker.sessionId)
+      }
+      const model = sessionVerbs.daemonAction("setModel")
+      const expendable = ops.values().filter(op => op.action != model || op.outcome == "refused" || !live.has(op.sessionId))
+      for (const stale of expendable.sorted((a, b) => b.atMs - a.atMs).slice(CONTROL_OPS_KEPT)) {
+        ops.delete(stale.clientOpId)
+      }
+    }
+    return daemonHome.publishInDaemonHome(CONTROL_LEDGER, path, `${json.stringify({ version: 1, ops }, 1)}\n`)
+  }) catch (e: storeLock.LockBusy) { return false }
+}

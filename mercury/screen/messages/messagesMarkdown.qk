@@ -1,0 +1,98 @@
+const STREAM_CARET = "\u{258d}"
+const KEPT_STREAMS = 4
+const KEPT_DRAWN = 16
+
+type Streamed = { key: string, text: string, s: markdown.Stream, rows: string[] }
+
+type Drawn = { key: string, text: string, rows: string[] }
+
+let hyperlinks = false
+let streamed: Streamed[] = []
+let drawn: Drawn[] = []
+
+door function settle(links: bool) {
+  hyperlinks = links
+}
+
+door function linksOn(): bool {
+  return hyperlinks
+}
+
+function detect() uses shell, files {
+  settle(capabilities.supportsHyperlinks())
+  FilePathLink.settleHome(filesPath.homedir())
+}
+
+function look(theme: themeTheme.Theme, ink: int): markdown.Look {
+  return { highlight: CliHighlightedCode.highlightText, text: color.ink(ink), code: color.ink(theme.info), block: color.ink(ink), bullets: ["- "], bar: rowGlyphs.BLOCKQUOTE_BAR, fences: false, rule: "---", soft: true, links: linksOn() ? "hyperlink" : "url", headingGap: 1, hang: false, strike: false, grid: style.plain(), cells: style.plain() }
+}
+
+function keyOf(theme: themeTheme.Theme, leadingInline: string, ink: int, width: int): string {
+  return `${max(1, width)}\n${ink}\n${theme.info}\n${linksOn()}\n${leadingInline}`
+}
+
+door function drawnBefore(key: string, text: string): string[] | null {
+  for (const one of drawn) {
+    if (one.key == key && one.text == text) {
+      return one.rows
+    }
+  }
+  return null
+}
+
+door function keepDrawn(key: string, text: string, rows: string[]) {
+  drawn = [{ key, text, rows }, ...drawn.slice(0, KEPT_DRAWN - 1)]
+}
+
+function Markdown(theme: themeTheme.Theme, text: string, leadingInline: string, ink: int, width: int): string[] {
+  const key = keyOf(theme, leadingInline, ink, width)
+  const before = drawnBefore(key, text)
+  if (before != null) {
+    return before
+  }
+  let s = markdown.start(max(1, width))
+  s.look = look(theme, ink)
+  s.lead = leadingInline
+  let out = markdown.feed(s, text)
+  for (const row of markdown.finish(s)) {
+    out.push(row)
+  }
+  keepDrawn(key, text, out)
+  return out
+}
+
+door function continued(key: string, text: string, start: markdown.Stream): string[] {
+  let at = -1
+  for (let i = 0; i < streamed.length; i += 1) {
+    const one = streamed[i]
+    if (one.key == key && text.length >= one.text.length && text.startsWith(one.text) && (at < 0 || one.text.length > streamed[at].text.length)) {
+      at = i
+    }
+  }
+  if (at < 0) {
+    streamed = [{ key, text: "", s: start, rows: [] }, ...streamed.slice(0, KEPT_STREAMS - 1)]
+    at = 0
+  }
+  for (const row of markdown.feed(streamed[at].s, text.slice(streamed[at].text.length))) {
+    streamed[at].rows.push(row)
+  }
+  streamed[at].text = text
+  return [...streamed[at].rows, ...markdown.draft(streamed[at].s)]
+}
+
+function StreamingMarkdown(theme: themeTheme.Theme, text: string, leadingInline: string, width: int): string[] {
+  let s = markdown.start(max(1, width))
+  s.look = look(theme, theme.text)
+  s.lead = leadingInline
+  let out = continued(keyOf(theme, leadingInline, theme.text, width), text, s)
+  const tail = text.length - text.trimEnd().length
+  const runs = text.slice(text.length - tail).split("\n")
+  const headRun = runs[runs.length - 1]
+  const mark = headRun.slice(0, 40) + ThemedText.dimColor(STREAM_CARET)
+  if (text.trimEnd() == "" || runs.length > 1 || out.length == 0) {
+    out.push(mark)
+  } else {
+    out[out.length - 1] += mark
+  }
+  return out
+}

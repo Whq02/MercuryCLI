@@ -1,0 +1,195 @@
+const VISIBLE_OPTIONS = 10
+const DEFAULT_HEADER_TEXT = "Applies to this and future sessions. Other models can be named on the command line."
+const ORDER = "model-picker:"
+const OPEN = "model-picker:open"
+const FIELD = "\u{1f}"
+
+type State = {
+  options: modelOptions.ModelOption[],
+  select: Select.State,
+  defaultFocus: string,
+  focused: string,
+  effort: string,
+  effortToggled: bool,
+  contextToggle: bool,
+  appEffort: string,
+  sessionModel: string
+}
+
+type Pressed = { state: State | null, order: string }
+
+function initialContextToggle(value: string): bool {
+  return modelOptions.stripContext1m(value) != value
+}
+
+function targetOf(model: string): route.Target | null {
+  return callModelRouter.declaredRouteOf(model)
+}
+
+function supportsEffort(model: string): bool {
+  const target = targetOf(model)
+  return model != "" && target != null && modelEffort.modelSupportsEffort(target)
+}
+
+function defaultEffort(model: string): string {
+  const target = targetOf(model)
+  return target == null ? "" : modelEffort.toPersistableEffort(modelEffort.getDefaultEffortForModel(target))
+}
+
+function seedEffortForModel(model: string, appEffort: string): string {
+  const persisted = modelEffort.toPersistableEffort(appEffort)
+  return persisted != "" ? persisted : defaultEffort(model)
+}
+
+function selectOptions(options: modelOptions.ModelOption[]): optionMap.SelectOption[] {
+  return options.map(opt => optionMap.textOption(opt.value, modelOptions.isProviderActionRow(opt.value) ? opt.label : opt.value, opt.description))
+}
+
+function selectProps(s: State): Select.Props {
+  return { ...Select.props(selectOptions(s.options)), visibleOptionCount: VISIBLE_OPTIONS }
+}
+
+function opened(initial: string, sessionModel: string, appEffort: string): State {
+  const filtered = modelOptions.getModelOptions().filter(opt => opt.unavailable == null && !modelOptions.isCatalogueDoorRow(opt.value))
+  const trimmedInitial = initial != "" ? initial : null
+  let matched: modelOptions.ModelOption | null = null
+  if (trimmedInitial != null) {
+    const bareInitial = modelOptions.stripContext1m(trimmedInitial)
+    matched = filtered.find(opt => opt.value == trimmedInitial) ?? filtered.find(opt => modelOptions.resolvesToExistingOption([opt], trimmedInitial)) ?? filtered.find(opt => opt.value == bareInitial) ?? filtered.find(opt => modelOptions.resolvesToExistingOption([opt], bareInitial)) ?? filtered.find(opt => modelOptions.stripContext1m(opt.value) == bareInitial)
+  }
+  let list = filtered.slice()
+  let focusVal = matched?.value
+  if (focusVal == null && trimmedInitial != null) {
+    list.push({ value: trimmedInitial, label: engineModel.getPublicModelDisplayName(trimmedInitial) ?? trimmedInitial, description: "current model" })
+    focusVal = trimmedInitial
+  }
+  const defaultFocus = focusVal ?? (list.length > 0 ? list[0].value : "")
+  return {
+    options: list,
+    select: Select.start(selectOptions(list), VISIBLE_OPTIONS, null, defaultFocus),
+    defaultFocus,
+    focused: defaultFocus,
+    effort: seedEffortForModel(defaultFocus, appEffort),
+    effortToggled: false,
+    contextToggle: initialContextToggle(trimmedInitial ?? defaultFocus),
+    appEffort,
+    sessionModel
+  }
+}
+
+function focusedOn(s: State, next: string): State {
+  if (next == s.focused) {
+    return s
+  }
+  const keep = s.effortToggled || modelEffort.toPersistableEffort(s.appEffort) != ""
+  return { ...s, focused: next, contextToggle: initialContextToggle(next), effort: keep ? s.effort : defaultEffort(next) }
+}
+
+function chosen(s: State, value: string): string {
+  const finalModel = modelOptions.focusedOptionSupports1m(value) ? (s.contextToggle ? modelOptions.withContext1m(value) : modelOptions.stripContext1m(value)) : value
+  return [finalModel, s.effort, s.effortToggled ? "1" : "0"].join(FIELD)
+}
+
+function pressed(s: State, key: keys.Key, columns: int): Pressed {
+  const target = targetOf(s.focused)
+  if ((key.name == "left" || key.name == "right") && target != null && modelEffort.modelSupportsEffort(target)) {
+    return { state: { ...s, effort: modelEffort.cycleSelectableEffort(target, s.effort, key.name == "right" ? "right" : "left"), effortToggled: true }, order: "" }
+  }
+  if (key.name == "text" && (key.text == "c" || key.text == "C") && !key.ctrl && !key.alt && modelOptions.focusedOptionSupports1m(s.focused)) {
+    return { state: { ...s, contextToggle: !s.contextToggle }, order: "" }
+  }
+  const props = selectProps(s)
+  const out = Select.press(s.select, props, key, columns)
+  if (out.event == "cancel") {
+    return { state: null, order: "" }
+  }
+  const next = focusedOn({ ...s, select: out.state }, Select.focusedValue(out.state, props.options))
+  if (out.event == "change") {
+    return { state: null, order: ORDER + chosen(next, out.value) }
+  }
+  return { state: next, order: "" }
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, columns: int): panes.Pressed {
+  if (modal.kind != "modelPicker") {
+    return { modal, act: "none", text: "" }
+  }
+  const out = pressed(modal.picker, key, columns)
+  const state = out.state
+  return { modal: state == null ? null : { kind: "modelPicker", picker: state }, act: out.order == "" ? "none" : "order", text: out.order }
+}
+
+function effortRow(s: State): string | null {
+  const target = targetOf(s.focused)
+  if (s.focused == "" || target == null || !modelEffort.modelSupportsEffort(target)) {
+    return null
+  }
+  const truth = modelEffort.resolveEffortTruth(target, s.effort)
+  const modelDefault = defaultEffort(s.focused)
+  const adjustedPart = truth.adjustedFrom != "" && truth.adjustedFrom != truth.wire ? ` (adjusted from ${truth.adjustedFrom})` : ""
+  const defaultPart = truth.wire != "" && truth.wire == modelDefault ? " (default)" : ""
+  return `Effort: ${truth.label}${adjustedPart}${defaultPart}${itemGap.GAP}\u{2190}\u{2192} to change`
+}
+
+function ModelPicker(s: State, columns: int, tok: mercuryTokens.Tokens): string[] {
+  const width = max(1, columns)
+  const props = selectProps(s)
+  let rows: string[] = [style.paint("Select model", { ...style.plain(), bold: true })]
+  rows = rows.concat(wrap.lines(ThemedText.dimColor(DEFAULT_HEADER_TEXT), width))
+  if (s.sessionModel != "") {
+    rows = rows.concat(wrap.lines(color.paint("This session runs ", tok.warning) + color.bold(engineModel.getPublicModelDisplayName(s.sessionModel) ?? s.sessionModel, tok.warning) + color.paint(" (a session override); selecting a model undoes it.", tok.warning), width))
+  }
+  rows.push("")
+  rows = rows.concat(Select.view(s.select, props, columns, width))
+  const remainingBelow = max(0, props.options.length - s.select.nav.visibleToIndex)
+  if (remainingBelow > 0) {
+    rows.push(ThemedText.dimColor(`\u{2026}and ${remainingBelow} more below`))
+  }
+  if (s.focused != "") {
+    rows.push("")
+    const effort = effortRow(s)
+    if (supportsEffort(s.focused) && effort != null) {
+      rows.push(color.paint(effort, tok.info))
+    } else {
+      rows.push(ThemedText.dimColor(`${engineModel.getPublicModelDisplayName(s.focused) ?? s.focused} has no effort control`))
+    }
+    if (modelOptions.focusedOptionSupports1m(s.focused)) {
+      rows.push(color.paint(`Context: ${s.contextToggle ? "1M tokens" : "standard"}${itemGap.GAP}press c to toggle`, tok.info))
+    }
+  }
+  rows.push("")
+  rows.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc close`))
+  return rows
+}
+
+function open(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, secrets {
+  const facts = focusedConnector.modelFacts()
+  const session = facts.sessionPin ?? ""
+  const initial = session != "" ? session : chatting.selector != "" ? chatting.selector : facts.main
+  chat.modal({ kind: "modelPicker", picker: opened(initial, session, chatting.effort) })
+  return "done"
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  if (order == OPEN) {
+    return open(chatting)
+  }
+  const parts = order.slice(ORDER.length).split(FIELD)
+  if (parts.length < 3) {
+    return "done"
+  }
+  const finalModel = parts[0]
+  const effortLevel = parts[1]
+  const effortToggled = parts[2] == "1"
+  if (effortToggled) {
+    modelEffort.unpinAllLaunchEffort()
+  }
+  const persisted = modelEffort.resolvePickerEffortPersistence(effortLevel, defaultEffort(finalModel), modelEffort.getInitialEffortSetting(), effortToggled)
+  if (persisted != "") {
+    const patch: Map<string, json.Value> = new Map()
+    patch.set("engine", json.parse(`{"effort":${json.stringify(persisted)}}`))
+    settings.updateSettingsForSource("userSettings", patch)
+  }
+  chatting.effort = persisted
+  return mercuryModel.select(chatting, finalModel)
+}

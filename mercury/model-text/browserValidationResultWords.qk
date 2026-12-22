@@ -1,0 +1,90 @@
+const MISSING: resultText.Pair = { today: "The required parameter `{name}` is missing", text: "Missing required parameter `{name}`." }
+
+const EXPECTS_TYPE: resultText.Pair = { today: "Parameter `{name}` expects type {expected}, got {received}", text: "Parameter `{name}` needs {expected}, not {received}." }
+
+const UNEXPECTED: resultText.Pair = { today: "The parameter `{name}` was not expected", text: "Parameter `{name}` is not expected." }
+
+const INVALID_INPUT: resultText.Pair = { today: "The parameter `{name}` is invalid: Invalid input", text: "Invalid input for parameter `{name}`." }
+
+
+const DOWNLOAD_ONE_OF: resultText.Pair = { today: "download takes one of downloadId, url or selector", text: "For download, use one of downloadId, url or selector." }
+
+const ENDPOINT_NEEDS_ATTACH: resultText.Pair = { today: "endpoint requires op attach", text: "For endpoint, use op attach." }
+
+const TAB_ONE_LINE: resultText.Pair = { today: "tab takes a name on one line with no space around it", text: "Use a single line for tab. No spaces at the start or end." }
+
+const PERSIST_NEEDS_OPEN: resultText.Pair = { today: "persist requires op open", text: "For persist, use op open." }
+
+const DOWNLOAD_ID_NEEDS_DOWNLOAD: resultText.Pair = { today: "downloadId requires op download", text: "For downloadId, use op download." }
+
+const FILES_NEED_UPLOAD: resultText.Pair = { today: "files requires op upload", text: "For files, use op upload." }
+
+const UPLOAD_NEEDS: resultText.Pair = { today: "upload requires selector and files (an empty list clears a file input)", text: "upload needs selector and files. An empty list clears the file input." }
+
+const FRAME_NEEDS: resultText.Pair = { today: "frame requires a selector act/read, a type target, or a selector/text wait", text: "Use frame for a selector action or read, a type target, or a selector or text wait." }
+
+const FORCE_NEEDS: resultText.Pair = { today: "force requires click with a selector", text: "Use force with click and a selector." }
+
+const CLICK_NEEDS: resultText.Pair = { today: "click requires selector, or both x and y", text: "click needs selector or both x and y." }
+
+const TEXT_OR_SECRET: resultText.Pair = { today: "type takes text OR secretRef, never both", text: "For type, use text or secretRef, never both." }
+
+const SECRET_NEEDS_SELECTOR: resultText.Pair = { today: "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")", text: "secretRef needs an explicit selector. Secrets never go to the current focus." }
+
+const TYPE_NEEDS: resultText.Pair = { today: "type requires text (the characters to type) or secretRef", text: "type needs text (characters to type) or secretRef." }
+
+const CLEAR_NEEDS: resultText.Pair = { today: "clear requires a selector target", text: "clear needs a selector target." }
+
+const SCROLL_NEEDS: resultText.Pair = { today: "scroll requires selector or dy", text: "scroll needs selector or dy." }
+
+const WAIT_ONE_OF: resultText.Pair = { today: "waitFor takes selector OR text (or neither, meaning navigation)", text: "For waitFor, use selector or text. Omit both to wait for navigation." }
+
+const STATE_NEEDS_SELECTOR: resultText.Pair = { today: "waitFor state requires a selector (visibility states describe an element)", text: "waitFor state needs a selector. Visibility states describe an element." }
+
+const SELECT_NEEDS: resultText.Pair = { today: "select requires selector and values (option values, or visible labels as the fallback)", text: "select needs selector and values. Use option values or, as a fallback, visible labels." }
+
+const HOVER_NEEDS: resultText.Pair = { today: "hover requires selector", text: "hover needs selector." }
+
+const EMULATION_NEEDS_VIEWPORT: resultText.Pair = { today: "emulation requires op viewport", text: "For emulation, use op viewport." }
+
+const VIEWPORT_NEEDS: resultText.Pair = { today: "viewport requires width and height (CSS px)", text: "viewport needs width and height (CSS px)." }
+
+const SECRET_GRAMMAR: resultText.Pair = { today: "{field} \"{ref}\" does not match the name grammar (UPPER_SNAKE, letter-led, up to 64 chars)", text: "Invalid {field} \"{ref}\". Use UPPER_SNAKE with a letter first and at most 64 characters." }
+
+const PRESS_ALLOWLIST: resultText.Pair = { today: "press takes a key from the allowlist [{keys}] — printable characters go through op:\"type\" (where credential fields refuse)", text: "For press, use a key from the allowlist [{keys}]. Use op:\"type\" for printable characters, except in credential fields that refuse them." }
+
+const NO_SCHEME: resultText.Pair = { today: "open requires an http(s) url — \"{url}\" has no scheme", text: "open needs an http(s) url. \"{url}\" has no scheme." }
+
+const FILE_SCHEME: resultText.Pair = { today: "open requires an http(s) url — serve the folder first (the Service tool or a loopback server); file:// is not supported", text: "open needs an http(s) url. Serve the folder first with the Service tool or a loopback server. No file:// support." }
+
+const OTHER_SCHEME: resultText.Pair = { today: "open requires an http(s) url — {scheme}: is not a web scheme this tool opens ({scheme}:// is not supported; the browser's own pages and non-web protocols stay closed)", text: "open needs an http(s) url. No support for {scheme}://. Browser pages and non-web protocols stay closed." }
+
+const EMULATION_OBJECT: resultText.Pair = { today: "emulation takes an object of {names}", text: "emulation needs an object with {names}." }
+
+const EMULATION_UNKNOWN: resultText.Pair = { today: "emulation takes {names} — not {unknown}", text: "For emulation, use {names}, not {unknown}." }
+
+const ATTACH_NO_RUNNING: resultText.Pair = { today: "no running Chrome has remote debugging on: in Chrome 144 or later the user opens chrome://inspect/#remote-debugging and turns it on, then attach again; Chrome asks the user to allow the connection", text: "No open Chrome has remote debugging on. Tell the user to open chrome://inspect/#remote-debugging in Chrome 144 or later and turn on remote debugging. Then attach again. Chrome asks the user to allow the connection." }
+
+const ATTACH_NEEDS_ENDPOINT: resultText.Pair = { today: "attach requires endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach needs endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
+
+const ATTACH_NO_CREDENTIALS: resultText.Pair = { today: "attach refused: a debugging port takes no credentials — endpoint is http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach refused: Debug ports do not take credentials. Use endpoint http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
+
+const ATTACH_NOT_BROWSER_SOCKET: resultText.Pair = { today: "attach refused: the ws:// address of a browser ends in /devtools/browser/<id> — \"{raw}\" does not", text: "attach refused: Browser ws:// addresses end in /devtools/browser/<id>. \"{raw}\" does not." }
+
+const ATTACH_NOT_ADDRESS: resultText.Pair = { today: "attach refused: \"{raw}\" is not an address — endpoint is http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach refused: \"{raw}\" is not an address. Use endpoint http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
+
+const ATTACH_SCHEME: resultText.Pair = { today: "attach refused: a debugging port answers http or ws, not {scheme} — endpoint is http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach refused: Debug ports use http or ws, not {scheme}. Use endpoint http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
+
+const ATTACH_NOT_LOOPBACK: resultText.Pair = { today: "attach refused: {host} is not this machine — a debugging port hands over the whole browser with every signed-in session in it, so Mercury attaches on loopback only: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach refused: {host} is not this machine. Debug ports give access to the whole browser and all signed-in sessions. Mercury uses loopback only: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
+
+const ATTACH_NO_PORT: resultText.Pair = { today: "attach refused: \"{raw}\" names no port — endpoint is http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach refused: \"{raw}\" has no port. Use endpoint http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
+
+const ONE_OF: resultText.Pair = { today: "Parameter `{name}` must be one of: {values}", text: "Use one of these values for `{name}`: {values}" }
+
+const ISSUE: resultText.Pair = { today: "Browser failed (issue):\n{lines}", text: "Browser failed (issue):\n{lines}" }
+
+const ISSUES: resultText.Pair = { today: "Browser failed (issues):\n{lines}", text: "Browser failed (issues):\n{lines}" }
+
+const EMULATION_FIELD: resultText.Pair = { today: "emulation.{name} takes {shape}, or null to clear it", text: "For emulation.{name}, use {shape} or null to clear it." }
+
+const EMULATION_RESET: resultText.Pair = { today: "emulation.{name} takes {shape}", text: "For emulation.{name}, use {shape}." }

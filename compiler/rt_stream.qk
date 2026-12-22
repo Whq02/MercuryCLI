@@ -1,0 +1,23 @@
+function send(fd: handle, ptr: block, size: number): int {
+  let done = 0
+  while (done < size) {
+    const wrote = rt_os.write(fd, ptr + done, size - done)
+    if (wrote <= 0) {
+      return wrote < 0 ? wrote : -5
+    }
+    done += wrote
+  }
+  return 0
+}
+
+function line(h: block, fd: handle, text: text): int {
+  let sent = send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  if (sent == 0) {
+    sent = send(fd, literal("\n") + layout.TEXT, 1)
+  }
+  return written(fd, sent)
+}
+
+function written(fd: handle, sent: int): int {
+  return sent != 0 && fd == 1 ? rt_fail.unwritten() : 0
+}

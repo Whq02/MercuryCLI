@@ -1,0 +1,29 @@
+const THIRD: resultText.Pair = { today: "Loop check: this is the third identical tool call, and its result has not changed. Read the result you already have before calling again, then change the approach or finish if the work is done.", text: "Loop check: three identical tool calls, same result. Read the result before another call. If the task is complete, finish. Otherwise, use a different approach." }
+
+const REPEAT: resultText.Pair = { today: "Loop notice: {tool} has been called {run} times with identical arguments ({preview}) and the result has not changed. Inspect the result you already have, then take a different action or finish.", text: "Loop notice: {run} calls to {tool} with identical arguments ({preview}), same result. Read the result. Then use a different action or finish." }
+
+const STOP: resultText.Pair = { today: "Loop notice: {tool} has been called {run} times with identical arguments ({preview}) and the result has not changed. Repeating it has not produced anything new. Stop, state what you found so far, and either change the approach or end the turn.", text: "Loop notice: {run} calls to {tool} with identical arguments ({preview}), same result. No new information. Stop. Give the current results. Use a different approach or end the turn." }
+
+const SAME: resultText.Pair = { today: "Loop notice: {tool} has returned the same result {run} times for the same call. This pattern is not making progress: inspect the result you already have, change the approach, or end the turn and report what you found.", text: "Loop notice: the same call to {tool} gave the same result {run} times. No progress. Read the result, use a different approach or end the turn with a report of the results." }
+
+const CYCLE: resultText.Pair = { today: "Loop notice: your last {span} tool calls repeat the same cycle five times ({tools}) with identical arguments and identical results each time. This pattern is not making progress: inspect the results, change the approach, or end the turn and report what you found.", text: "Loop notice: the last {span} tool calls used the same cycle five times ({tools}). Identical arguments and results each time. No progress. Read the results, use a different approach or end the turn with a report of the results." }
+
+const ENDS: resultText.Pair = { today: " If the same cycle repeats five more times, the turn will be ended.", text: " If the same cycle repeats five more times, the turn ends." }
+
+const AGAIN: resultText.Pair = { today: "Loop notice: {shape} has repeated five more times since the last loop notice, with identical arguments and identical results each time ({detection} detections this turn). It is not making progress: stop repeating it, change the approach, or end the turn and report what you found.", text: "Loop notice: {shape} repeated five more times since the last loop notice. Identical arguments and results each time ({detection} detections this turn). No progress. Stop this cycle, use a different approach or end the turn with a report of the results." }
+
+const ENDED: resultText.Pair = { today: "The loop guard ended the turn: {shape} repeated five more times after the loop notice, with identical arguments and identical results each time. When the turn resumes, report what was found and what a different approach would be.", text: "The loop guard ended the turn. After the loop notice, {shape} repeated five more times with identical arguments and results. When the turn resumes, give the results and a different approach." }
+
+const KEPT: resultText.Pair = { today: " The full text is also kept at {path}.", text: " Full text also at {path}." }
+
+const POINTER: resultText.Pair = { today: "{tag} this {tool} call ({preview}) returned exactly the same {chars} characters as call {earlier} earlier in this turn, so the text is not repeated here. Reread that result — it is unchanged.", text: "{tag} {tool} ({preview}) returned the same {chars} characters as call {earlier} in this turn. Text not repeated here. Read that result again. It has not changed." }
+
+const ERROR: resultText.Pair = { today: "tool returned an error", text: "Tool returned an error." }
+
+const FAILED: resultText.Pair = { today: "Loop check: {tool} failed again with the same arguments ({preview}); change something before sending it again.\n", text: "Loop check: {tool} failed again with the same arguments ({preview}). Make a change before the next call.\n" }
+
+const STOPPED: resultText.Pair = { today: "Stopped after {limit} failed {tool} calls with the same arguments ({preview}):\n", text: "Stopped after {limit} failed calls to {tool} with the same arguments ({preview}):\n" }
+
+const SINGLE: resultText.Pair = { today: "the same {tool} call", text: "the same {tool} call" }
+
+const MULTI: resultText.Pair = { today: "the same cycle of tool calls ({tools})", text: "the same cycle of tool calls ({tools})" }

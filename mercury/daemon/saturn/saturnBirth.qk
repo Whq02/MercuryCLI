@@ -1,0 +1,59 @@
+type BirthDispatchRequest = {
+  clientMessageId: string,
+  prompt: string,
+  workspaceDir: string,
+  modelKey?: string,
+  modelSignOuts?: int,
+  effort?: string,
+  title?: string,
+  by?: string
+}
+
+type BirthDispatchAnswer = { ok: bool, sessionId?: string, workspaceId?: string, error?: string }
+
+type BirthAdmitRequest = {
+  workspaceDir: string,
+  modelKey?: string,
+  modelSignOuts?: int,
+  effort?: string,
+  title?: string,
+  birthKey: string
+}
+
+type BirthAdmitAnswer = { ok: bool, sessionId: string, workspaceId: string, error?: string }
+
+type SaturnBirthDoorsV1 = {
+  dispatch: (req: BirthDispatchRequest) => BirthDispatchAnswer uses files, shell, screen, network, clock, random, secrets,
+  admit: (req: BirthAdmitRequest) => BirthAdmitAnswer uses files, shell, screen, network, clock, random, secrets
+}
+
+function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: saturnTicker.BirthOpts): saturnTicker.SaturnEffect uses files, shell, screen, network, clock, random, secrets {
+  const birthKey = `saturn-birth-${opts.owner}-${opts.run}`
+  const signOuts = spec.modelSignOuts ?? 0
+  let sessionId = ""
+  let workspaceId = ""
+  const opening = spec.opening
+  if (opening != null) {
+    const r = doors.dispatch({ clientMessageId: birthKey, prompt: opening, workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, by: opts.by })
+    const born = r.sessionId
+    if (!r.ok || born == null) {
+      return { ok: false, detail: r.error ?? "the dispatch door refused" }
+    }
+    sessionId = born
+    workspaceId = r.workspaceId ?? spec.workspaceDir
+  } else {
+    const r = doors.admit({ workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, birthKey })
+    if (!r.ok) {
+      return { ok: false, detail: r.error ?? "the admission door refused" }
+    }
+    sessionId = r.sessionId
+    workspaceId = r.workspaceId
+  }
+  let details: Map<string, json.Value> = new Map()
+  details.set("outcome", jsonvalue.text("born"))
+  details.set("scheduleId", jsonvalue.text(opts.scheduleId))
+  details.set("mode", jsonvalue.text(opening != null ? "born-working" : "born-waiting"))
+  details.set("presence", jsonvalue.text(spec.presence))
+  saturn.rowSaturnTickReceipt({ workspaceId, sessionId }, opts.by, "schedule-fire", `born by schedule '${opts.scheduleId}'${opening != null ? " — working its opening mission" : " — waiting"}`, details)
+  return { ok: true, sessionId }
+}

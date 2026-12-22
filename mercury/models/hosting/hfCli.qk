@@ -1,0 +1,18 @@
+const HF_HUB_PIP_SPECS = ["huggingface_hub==2.2.0; python_version >= '3.10'", "huggingface_hub==1.8.0; python_version < '3.10'"]
+
+function hfDownloadArgs(model: string, revision: string | null, include: string[], localDir: string | null): string[] {
+  let args = [model]
+  if (revision != null && revision != "") {
+    args.push("--revision")
+    args.push(revision)
+  }
+  for (const entry of include) {
+    args.push("--include")
+    args.push(entry)
+  }
+  if (localDir != null && localDir != "") {
+    args.push("--local-dir")
+    args.push(localDir)
+  }
+  return args
+}

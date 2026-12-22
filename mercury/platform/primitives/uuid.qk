@@ -1,0 +1,32 @@
+const UUID_REGEX = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "i")
+
+function validateUuid(maybeUuid: string): string | null {
+  return regex.test(UUID_REGEX, maybeUuid) ? maybeUuid : null
+}
+
+function createAgentId(label: string | null): string uses random {
+  let hex = ""
+  for (const byte of random.bytes(8)) {
+    hex += "0123456789abcdef"[byte >> 4]
+    hex += "0123456789abcdef"[byte & 15]
+  }
+  return label != null ? `a${label}-${hex}` : `a${hex}`
+}
+
+function formatted(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (let i = 0; i < 16; i += 1) {
+    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
+    if (i == 4 || i == 6 || i == 8 || i == 10) {
+      out += "-"
+    }
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function randomUUID(): string uses random {
+  return formatted(random.bytes(16))
+}

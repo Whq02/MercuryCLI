@@ -1,0 +1,59 @@
+function get(h: block, ptr: block, key: text, scalar: int): int {
+  const entry = load(rt_hash.find(ptr, key, 0))
+  if (entry == 0) {
+    return 0
+  }
+  const value = load(load(ptr + layout.VALUES) + (entry & 4294967295) * 8 - 8)
+  return scalar == 0 ? value : rt_heap.box(h, value)
+}
+
+function slot(ptr: block, key: text): int {
+  const entry = load(rt_hash.find(ptr, key, 0))
+  return entry == 0 ? 0 : load(ptr + layout.VALUES) + (entry & 4294967295) * 8 - 8
+}
+
+function value(ptr: block, at: number): int {
+  return load(load(ptr + layout.VALUES) + at * 8)
+}
+
+function spot(ptr: block, key: text): int {
+  const entry = load(rt_hash.find(ptr, key, 0))
+  if (entry == 0) {
+    return rt_fault.raise(heap(), literal("missing key"))
+  }
+  return load(ptr + layout.VALUES) + (entry & 4294967295) * 8 - 8
+}
+
+function at(ptr: block, key: text): int {
+  return load(spot(ptr, key))
+}
+
+function has(ptr: block, key: text): int {
+  return load(rt_hash.find(ptr, key, 0)) == 0 ? 0 : 1
+}
+
+function keys(h: block, ptr: map): list {
+  rt_map.settle(ptr)
+  return listed(h, load(ptr + layout.DATA), load(ptr + layout.LENGTH), load(ptr + layout.STRING_KEYS))
+}
+
+function listed(h: block, from: int, count: number, heap: block): list {
+  const out = rt_list.make(h, heap, count)
+  rt_list.fill(out, load(out + layout.DATA), from, count)
+  store(out + layout.LENGTH, count)
+  return out
+}
+
+function objectKeys(h: block, ptr: map): list {
+  const list = keys(h, ptr)
+  const count = load(list + layout.LENGTH)
+  if (count > 1) {
+    rt_sequence.order(h, load(list + layout.DATA), count, 0, rt_sequence.INDEX_KEYS)
+  }
+  return list
+}
+
+function values(h: block, ptr: map): list {
+  rt_map.settle(ptr)
+  return listed(h, load(ptr + layout.VALUES), load(ptr + layout.LENGTH), load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? 1 : 0)
+}

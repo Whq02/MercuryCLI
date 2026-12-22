@@ -1,0 +1,15 @@
+type WaitClamp = { value: int, clause: string | null }
+
+function clampClause(parameter: string, value: int, bound: string, unit: string): string {
+  return `${parameter} clamped to ${value} ${unit} (the ${bound})`
+}
+
+function clampWait(parameter: string, requested: int, floor: int, ceiling: int, unit: string): WaitClamp {
+  if (requested > ceiling) {
+    return { value: ceiling, clause: clampClause(parameter, ceiling, "maximum", unit) }
+  }
+  if (requested < floor) {
+    return { value: floor, clause: clampClause(parameter, floor, "minimum", unit) }
+  }
+  return { value: requested, clause: null }
+}

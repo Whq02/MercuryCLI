@@ -1,0 +1,109 @@
+type SeatReceipt = { text: string, level: "info" | "warning", copyText?: string }
+
+type WarningReceiptSnapshot = { seq: int, receipt: SeatReceipt, at: int }
+
+type Listener = { id: int, cb: (r: SeatReceipt) => void uses screen, takes: (r: SeatReceipt) => bool }
+
+const RECEIPT_QUEUE_CAP = 20
+
+const WARNING_FRESH_MS = 10000
+
+let queue: SeatReceipt[] = []
+let listeners: Listener[] = []
+let nextListener = 1
+let latestWarning: WarningReceiptSnapshot | null = null
+
+door function takersOf(r: SeatReceipt): Listener[] {
+  return listeners.filter(l => l.takes(r))
+}
+
+door function holdReceipt(r: SeatReceipt) {
+  queue.push(r)
+  if (queue.length > RECEIPT_QUEUE_CAP) {
+    queue = queue.slice(1)
+  }
+}
+
+door function noteWarning(r: SeatReceipt, now: int) {
+  latestWarning = { seq: (latestWarning == null ? 0 : latestWarning.seq) + 1, receipt: r, at: now }
+}
+
+door function addListener(cb: (r: SeatReceipt) => void uses screen, takes: (r: SeatReceipt) => bool): int {
+  const id = nextListener
+  nextListener += 1
+  listeners.push({ id, cb, takes })
+  return id
+}
+
+door function removeListener(id: int) {
+  listeners = listeners.filter(l => l.id != id)
+}
+
+door function takeQueue(): SeatReceipt[] {
+  const held = queue
+  queue = []
+  return held
+}
+
+door function heldWarning(): WarningReceiptSnapshot | null {
+  return latestWarning
+}
+
+door function queuedWarning(): bool {
+  return queue.some(r => r.level == "warning")
+}
+
+function deliver(r: SeatReceipt): bool uses screen {
+  const takers = takersOf(r)
+  for (const l of takers) {
+    l.cb(r)
+  }
+  return takers.length > 0
+}
+
+function emit(r: SeatReceipt) uses screen, clock {
+  if (r.level == "warning") {
+    noteWarning(r, clock.now())
+  }
+  if (!deliver(r)) {
+    holdReceipt(r)
+  }
+}
+
+function subscribeSeatReceipts(cb: (r: SeatReceipt) => void uses screen, takes: (r: SeatReceipt) => bool): int uses screen {
+  const id = addListener(cb, takes)
+  for (const r of takeQueue()) {
+    if (!deliver(r)) {
+      holdReceipt(r)
+    }
+  }
+  return id
+}
+
+function unsubscribeSeatReceipts(id: int) {
+  removeListener(id)
+}
+
+function latestWarningSnapshot(): WarningReceiptSnapshot | null {
+  return heldWarning()
+}
+
+function hasQueuedWarningReceipt(): bool {
+  return queuedWarning()
+}
+
+function subscribeWarningReceipts(listener: () => void uses screen): int uses screen {
+  return subscribeSeatReceipts(_ => listener(), r => r.level == "warning")
+}
+
+function recentWarningReceipt(): SeatReceipt | null uses clock {
+  const held = heldWarning()
+  if (held == null || clock.now() - held.at > WARNING_FRESH_MS) {
+    return null
+  }
+  return held.receipt
+}
+
+function mintImmediateReceipt(text: string, level: "info" | "warning", copyText: string | null) uses screen, clock {
+  emit(copyText == null ? { text, level } : { text, level, copyText })
+}

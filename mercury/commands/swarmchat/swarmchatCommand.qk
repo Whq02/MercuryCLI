@@ -1,0 +1,41 @@
+const USAGE = "usage: /swarmchat [all|team <name>|main]"
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const said = runSwarmchatCommand(args)
+  chat.boarded(crew.boardLines())
+  return processSlashCommand.answered("swarmchat", args, said, chatting)
+}
+
+function runSwarmchatCommand(raw: string): string uses files, shell, random {
+  let words: string[] = []
+  for (const word of raw.trim().split("\t").join(" ").split("\n").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  const verb = words.length > 0 ? words[0] : ""
+  if (!["", "all", "team", "main"].includes(verb) || words.length > (verb == "team" ? 2 : 1) || (verb == "team" && words.length < 2)) {
+    return USAGE
+  }
+  boardSeam.refreshView()
+  const current = boardStore.chat()
+  if (verb == "") {
+    return `Swarm chat${itemGap.GAP}${current.filter == "team" ? `team ${current.team}` : current.filter}`
+  }
+  if (verb == "team") {
+    let labels: string[] = []
+    for (const seat of boardStore.seats()) {
+      if (seat.team != "" && !labels.includes(seat.team)) {
+        labels.push(seat.team)
+      }
+    }
+    const found = labels.filter(label => label.toLowerCase() == words[1].toLowerCase())
+    if (found.length == 0) {
+      return `No team ${words[1]} on the board${labels.length > 0 ? ` \u{2014} teams: ${labels.join(", ")}` : ""}.`
+    }
+    boardSeam.select({ filter: "team", team: found[0] })
+    return `Swarm chat${itemGap.GAP}team ${found[0]}`
+  }
+  boardSeam.select({ filter: verb == "all" ? "all" : "main", team: "" })
+  return `Swarm chat${itemGap.GAP}${verb}`
+}

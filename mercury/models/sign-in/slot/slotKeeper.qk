@@ -1,0 +1,55 @@
+const MOST_ENTRIES = 32
+const MOST_BYTES = 64 * 1024 * 1024
+
+type Held<T> = { value: T, bytes: int, drop: (() => void uses network) | null }
+
+type Keeper<T> = { held: Map<string, Held<T>>, bytes: int }
+
+function out<T>(mut k: Keeper<T>, key: string) uses network {
+  const entry = k.held.get(key)
+  if (entry == null) {
+    return
+  }
+  k.held.delete(key)
+  k.bytes -= entry.bytes
+  const drop = entry.drop
+  if (drop == null) {
+    return
+  }
+  drop()
+}
+
+function take<T>(mut k: Keeper<T>, key: string): T | null {
+  const entry = k.held.get(key)
+  if (entry == null) {
+    return null
+  }
+  k.held.delete(key)
+  k.held.set(key, entry)
+  return entry.value
+}
+
+function keep<T>(mut k: Keeper<T>, key: string, value: T, bytes: int, drop: (() => void uses network) | null) uses network {
+  out(k, key)
+  const weight = bytes > 0 ? bytes : 0
+  k.held.set(key, { value, bytes: weight, drop })
+  k.bytes += weight
+  while (k.held.size > MOST_ENTRIES) {
+    const oldest = [...k.held.keys()][0]
+    out(k, oldest)
+  }
+  for (const name of [...k.held.keys()]) {
+    if (k.bytes <= MOST_BYTES) {
+      break
+    }
+    if ((k.held.get(name)?.bytes ?? 0) > 0) {
+      out(k, name)
+    }
+  }
+}
+
+function empty<T>(mut k: Keeper<T>) uses network {
+  for (const key of [...k.held.keys()]) {
+    out(k, key)
+  }
+}

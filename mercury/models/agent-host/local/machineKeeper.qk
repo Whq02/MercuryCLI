@@ -1,0 +1,148 @@
+const KEEPER_FLAG = "--mercury-machine-keeper"
+
+const LOOK_EVERY_MS = 5000
+
+const OWNER_GONE_FOR_MS = 20000
+
+const AGAIN_EVERY_MS = 30000
+
+const GIVE_UP_MS = 21600000
+
+const STANDS_WITHIN_MS = 30000
+
+const HOLDS_WITHIN_MS = 5000
+
+const GLANCE_MS = 50
+
+let owned: Map<string, int> = new Map()
+
+function holdOf(lease: string, holder: "keeper" | "owner"): string uses files, shell {
+  return hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "runners"), `${lease}.${holder}`)
+}
+
+function stateOf(lease: string, holder: "keeper" | "owner"): "held" | "free" | "unknown" uses files, shell {
+  try {
+    files.unlock(files.lock(holdOf(lease, holder)))
+    return "free"
+  } catch (e: files.Locked) {
+    return "held"
+  } catch (e: files.NotFound | files.Denied) {
+    return "unknown"
+  }
+}
+
+function stands(lease: string): bool uses files, shell {
+  return stateOf(lease, "keeper") == "held"
+}
+
+door function own(lease: string): bool uses files, shell {
+  if (owned.has(lease)) {
+    return true
+  }
+  const hold = files.lock(holdOf(lease, "owner")) catch {
+    return false
+  }
+  owned.set(lease, hold)
+  return true
+}
+
+door function letGo(lease: string) uses files, shell {
+  const hold = owned.get(lease)
+  if (hold == null) {
+    return
+  }
+  files.unlock(hold)
+  owned.delete(lease)
+}
+
+function watch(lease: string): string uses files, shell, clock {
+  if (!own(lease)) {
+    return refused(`${holdOf(lease, "owner")} could not be locked`)
+  }
+  const env = profileCarry.childPin()
+  let whole = subprocessEnv.subprocessEnv("own", false)
+  for (const [name, value] of env) {
+    whole.set(name, value)
+  }
+  const log = hostStore.joined(hostStore.hostDirectory(), "keeper.log")
+  const started = catch shell.detach([shell.program(), KEEPER_FLAG, lease, `${runnerLease.ageMs(lease)}`], { cwd: hostStore.hostDirectory(), append: log, env: whole, secrets: true })
+  if (!started.ok) {
+    return refused(`code ${started.failure.code}`)
+  }
+  const from = clock.mark()
+  while (!stands(lease)) {
+    if (clock.mark() - from >= STANDS_WITHIN_MS) {
+      return refused(`${log} tells more`)
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  return ""
+}
+
+function refused(why: string): string {
+  return `Mercury rented nothing: the process that ends the machine when Mercury is gone did not start (${why}).`
+}
+
+function held(lease: string): int | null uses files, shell, clock {
+  const from = clock.mark()
+  while (clock.mark() - from < HOLDS_WITHIN_MS) {
+    try {
+      return files.lock(holdOf(lease, "keeper"))
+    } catch (e: files.Locked) {
+      clock.sleep(GLANCE_MS)
+    } catch (e: files.NotFound | files.Denied) {
+      return null
+    }
+  }
+  return null
+}
+
+function runKeeper(argv: string[]): int uses files, shell, network, clock, random, secrets {
+  const began = clock.mark() - (int(argv.at(2) ?? "") ?? 0)
+  const lease = argv.at(1) ?? ""
+  const hold = held(lease)
+  if (hold == null) {
+    return 1
+  }
+  try {
+    return keep(lease, began)
+  } finally {
+    files.unlock(hold)
+    files.remove(holdOf(lease, "keeper")) catch {
+    }
+    files.remove(holdOf(lease, "owner")) catch {
+    }
+  }
+}
+
+function keep(lease: string, began: clock.Mark): int uses files, shell, network, clock, random, secrets {
+  let goneAt: clock.Mark | null = null
+  let endFrom: clock.Mark | null = null
+  let triedAt: clock.Mark | null = null
+  while (true) {
+    const record = runnerLease.readRunnerRecord(lease) catch {
+      return 0
+    }
+    if (record.status == "released") {
+      return 0
+    }
+    const now = clock.mark()
+    goneAt = stateOf(lease, "owner") == "free" ? goneAt ?? now : null
+    const orphan = goneAt != null && now - goneAt >= OWNER_GONE_FOR_MS
+    const over = now - began >= runnerLease.lifeMs(record.startedAt, record.expiresAt)
+    if (over || orphan || record.status == "unconfirmed") {
+      const since = endFrom ?? now
+      endFrom = since
+      if (triedAt == null || now - triedAt >= AGAIN_EVERY_MS) {
+        triedAt = now
+        runnerLease.releaseRunnerRecord(lease, orphan ? "cancelled" : over ? "deadline" : "completed") catch {
+        }
+      }
+      if (orphan && now - since >= GIVE_UP_MS) {
+        return 1
+      }
+    }
+    clock.sleep(LOOK_EVERY_MS)
+  }
+  return 0
+}

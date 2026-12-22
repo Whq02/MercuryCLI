@@ -1,0 +1,195 @@
+type Facts = {
+  disabled: bool,
+  policyDisablesAll: bool,
+  managedOnly: bool,
+  blockedPaths: string[],
+  total: int,
+  cards: Map<string, hooksConfigManager.HookEventCard>,
+  grouped: Map<string, Map<string, hooksSettings.HookRow[]>>,
+  sourceWords: Map<string, string>,
+}
+
+type Mode = { kind: "select-event" } | { kind: "select-match", event: string } | { kind: "select-hook", event: string, match: string } | { kind: "view-hook", event: string, match: string, hook: hooksSettings.HookRow }
+
+type State = { facts: Facts, mode: Mode, list: Select.State, top: int }
+
+type Card = { title: string, body: string[], focus: Select.Span | null }
+
+type Laid = { card: Card, guide: string, over: int }
+
+function readFacts(toolNames: string[]): Facts uses files, shell, random {
+  const all = hooksSettings.listHooks()
+  let sourceWords: Map<string, string> = new Map()
+  for (const row of all) {
+    sourceWords.set(row.id, hooksSettings.hookSourceWords(row.source))
+  }
+  const userSettingsPath = settings.getSettingsFilePathForSource("userSettings")
+  const policy = extensionBlocklist.at(settings.getSettingsForSource("policySettings"), ["events", "disabled"])
+  return {
+    disabled: hooksConfigSnapshot.hooksDisabled(),
+    policyDisablesAll: policy != null && policy.kind == "bool" && policy.bool,
+    managedOnly: hooksConfigSnapshot.managedHooksOnly(),
+    blockedPaths: [userSettingsPath != null ? filesPath.toTildePath(userSettingsPath) : "user settings.json", settings.getRelativeSettingsFilePathForSource("projectSettings"), settings.getRelativeSettingsFilePathForSource("localSettings")],
+    total: all.length,
+    cards: hooksConfigManager.hookEventCards(toolNames),
+    grouped: hooksConfigManager.groupHooksByEventAndMatch(),
+    sourceWords,
+  }
+}
+
+function open(toolNames: string[]): State uses files, shell, random {
+  return selectEvent(readFacts(toolNames))
+}
+
+function cardOf(f: Facts, event: string): hooksConfigManager.HookEventCard {
+  return f.cards.get(event) ?? hooksConfigManager.hookEventCard(event, [])
+}
+
+function selectEvent(f: Facts): State {
+  return { facts: f, mode: { kind: "select-event" }, list: SelectEventMode.start(f), top: 0 }
+}
+
+function selectMatch(f: Facts, event: string): State {
+  return { facts: f, mode: { kind: "select-match", event }, list: SelectMatcherMode.start(f, event), top: 0 }
+}
+
+function selectHook(f: Facts, event: string, match: string): State {
+  return { facts: f, mode: { kind: "select-hook", event, match }, list: SelectHookMode.start(f, event, match), top: 0 }
+}
+
+function press(s: State, key: keys.Key, columns: int, rows: int): State | null {
+  const f = s.facts
+  if (f.disabled) {
+    return key.name == "escape" ? null : s
+  }
+  const mode = s.mode
+  switch (mode.kind) {
+    case "select-event": {
+      const out = Select.press(s.list, SelectEventMode.props(f), key, columns)
+      if (out.event == "cancel") {
+        return null
+      }
+      if (out.event == "change") {
+        return hooksConfigManager.eventHasMatch(out.value) ? selectMatch(f, out.value) : selectHook(f, out.value, "")
+      }
+      return { ...s, list: out.state }
+    }
+    case "select-match": {
+      const matches = hooksConfigManager.sortedMatchesForEvent(f.grouped, mode.event)
+      if (matches.length == 0) {
+        return key.name == "escape" ? selectEvent(f) : s
+      }
+      const out = Select.press(s.list, SelectMatcherMode.props(f, mode.event), key, columns)
+      if (out.event == "cancel") {
+        return selectEvent(f)
+      }
+      const index = parseInt(out.value) ?? -1
+      if (out.event == "change" && index >= 0 && index < matches.length) {
+        return selectHook(f, mode.event, matches[index])
+      }
+      return { ...s, list: out.state }
+    }
+    case "select-hook": {
+      const back = hooksConfigManager.eventHasMatch(mode.event) ? selectMatch(f, mode.event) : selectEvent(f)
+      const hooks = hooksConfigManager.hooksForMatch(f.grouped, mode.event, mode.match)
+      if (hooks.length == 0) {
+        return key.name == "escape" ? back : s
+      }
+      const out = Select.press(s.list, SelectHookMode.props(f, mode.event, mode.match), key, columns)
+      if (out.event == "cancel") {
+        return back
+      }
+      const index = parseInt(out.value) ?? -1
+      if (out.event == "change" && index >= 0 && index < hooks.length) {
+        return { ...s, mode: { kind: "view-hook", event: mode.event, match: mode.match, hook: hooks[index] }, list: out.state, top: 0 }
+      }
+      return { ...s, list: out.state }
+    }
+    case "view-hook": {
+      if (key.name == "escape") {
+        return selectHook(f, mode.event, mode.match)
+      }
+      const over = laid(s, columns, rows, "").over
+      const action = over > 0 ? navSemantics.decodeNavKey(key, navSemantics.vertical(true)) : null
+      return action == null ? s : { ...s, top: navSemantics.applyNavMotion(action, min(s.top, over), over + 1, 1, max(1, rows / 2)) ?? s.top }
+    }
+  }
+}
+
+function dimLines(text: string, inner: int): string[] {
+  return wrap.lines(text, inner).map(row => ThemedText.dimColor(row))
+}
+
+function told(title: string, subtitle: string, words: string, inner: int): Card {
+  return { title, body: Dialog.body(subtitle, dimLines(words, inner), inner), focus: null }
+}
+
+function listed(title: string, subtitle: string, note: string[], list: Select.State, props: Select.Props, inner: int): Card {
+  const above = Dialog.body(subtitle, note, inner)
+  const span = Select.focusedRows(list, props, inner, inner)
+  return { title, body: above.concat(Select.view(list, props, inner, inner)), focus: { from: above.length + span.from, to: above.length + span.to } }
+}
+
+function disabledCard(f: Facts, inner: int): Card {
+  const suffix = f.policyDisablesAll ? " by a managed settings file" : ""
+  const countSentence = f.total > 0 ? ` ${f.total} configured ${strings.plural(f.total, "hook", null)} ${f.total == 1 ? "is" : "are"} not running.` : ""
+  let rows = [...wrap.lines(`Hooks are currently disabled${suffix}.${countSentence}`, inner), "", ThemedText.dimColor("  No hook runs."), ThemedText.dimColor("  Every moment proceeds without a hook's word.")]
+  if (!f.policyDisablesAll) {
+    rows = [...rows, "", ...dimLines("Remove events.disabled from settings.json (or ask Mercury) to re-enable them.", inner)]
+  }
+  return { title: "Hooks are disabled", body: Dialog.body("", rows, inner), focus: null }
+}
+
+function cardAt(s: State, inner: int): Card {
+  const f = s.facts
+  if (f.disabled) {
+    return disabledCard(f, inner)
+  }
+  const mode = s.mode
+  switch (mode.kind) {
+    case "select-event": return SelectEventMode.SelectEventMode(f, s.list, inner)
+    case "select-match": return SelectMatcherMode.SelectMatcherMode(f, mode.event, s.list, inner)
+    case "select-hook": return SelectHookMode.SelectHookMode(f, mode.event, mode.match, s.list, inner)
+    case "view-hook": return ViewHookMode.ViewHookMode(f, mode.event, mode.hook, inner)
+  }
+}
+
+function laid(s: State, columns: int, rows: int, exitNotice: string): Laid {
+  const inner = max(1, columns - 3)
+  const whole = cardAt(s, inner)
+  const leave = KeyboardShortcutHint.KeyboardShortcutHint("esc", s.facts.disabled ? "close" : "back", false)
+  const guide = exitNotice != "" ? exitNotice : whole.focus != null ? Dialog.inputGuide() : leave
+  if (whole.body.length <= Dialog.bodyRoom(guide, inner, rows)) {
+    return { card: whole, guide, over: 0 }
+  }
+  const card = cardAt(s, max(1, inner - 1))
+  const scrolls = exitNotice != "" || whole.focus != null ? guide : Byline.Byline(["\u{2191}\u{2193} scroll", popupList.POPUP_PAGE_HINT, leave])
+  return { card, guide: scrolls, over: max(0, card.body.length - Dialog.bodyRoom(scrolls, inner, rows)) }
+}
+
+function managedNote(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
+  const f = s.facts
+  if (f.disabled || !f.managedOnly || s.mode.kind != "select-event") {
+    return []
+  }
+  return [...wrap.lines("Only hooks from managed settings can run right now.", columns).map(row => color.paint(row, t.warning)), ...dimLines(`Hooks from these sources are blocked: ${f.blockedPaths.join(", ")}`, columns), ""]
+}
+
+function HooksConfigMenu(s: State, columns: int, rows: int, exitNotice: string): string[] {
+  const t = useMercuryTokens.tokens()
+  const note = managedNote(s, columns, t)
+  const room = max(1, rows - note.length)
+  const l = laid(s, columns, room, exitNotice)
+  const focus = l.card.focus
+  const total = l.card.body.length
+  const top = focus == null ? min(s.top, l.over) : widgetsComponents.followed(0, focus.from, focus.to, total - l.over, total)
+  return note.concat(Dialog.DialogWithin(l.card.title, l.card.body, top, columns, room, l.guide, t))
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, columns: int, slotRows: int): panes.Pressed {
+  if (modal.kind != "hooks") {
+    return { modal, act: "none", text: "" }
+  }
+  const next = press(modal.hooks, key, columns, slotRows)
+  return { modal: next == null ? null : { kind: "hooks", hooks: next }, act: "none", text: "" }
+}

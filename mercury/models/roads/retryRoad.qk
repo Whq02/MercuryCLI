@@ -1,0 +1,37 @@
+type Disposition = "retry" | "wall" | "billing" | "stop"
+
+type Policy = { disposition: Disposition, askedMs: int, shared: bool, busy: bool }
+
+function beforeRetry(target: route.Target, request: dialog.Request, fault: dialog.Fault, replayed: bool, show: bool): localCallModel.TurnRecovery | null uses files, shell, network, clock, random, screen, secrets {
+  if (refusedTools.leftOut(target, request, fault) || refusedPictures.leftOut(target, request, fault)) {
+    return { again: true, suffix: "" }
+  }
+  if (target.family == "local") {
+    return localCallModel.llamaCppTurn(target, request, fault, replayed, show)
+  }
+  return null
+}
+
+function observe(target: route.Target, fault: dialog.Fault, now: int) uses shell, secrets, files {
+  if (target.family == "zai" && fault.statedReset == true) {
+    zaiUsageState.recordZaiStatedWindow(now + fault.retryMs, zaiUsageState.activeKeyIdentity())
+  }
+}
+
+function sharedHttp(target: route.Target): bool {
+  return target.wire != "anthropic" && (target.family == "openai" || compatChatCallModel.onLane(target))
+}
+
+function policy(target: route.Target, fault: dialog.Fault, now: int): Policy uses files, shell, secrets {
+  const shared = sharedHttp(target) && ((fault.status ?? 0) > 0 || fault.inStream == true)
+  const askedMs = fault.retryMs >= 0 ? fault.retryMs : retryAfter.providerRetryMs(fault, now) ?? -1
+  const beyondClock = retryAfter.retryBeyondClock(fault.headers, now) != null
+  const wall = beyondClock || recoveryBudget.providerWaitIsWindow(askedMs >= 0 ? askedMs : null, recoveryBudget.recoveryBudgetMs())
+  const retryable = shared ? fault.retryable == true : withRetry.isRetryableFault(fault, now)
+  const disposition: Disposition = fault.kind == "billing" ? "billing" : wall ? "wall" : retryable ? "retry" : "stop"
+  return { disposition, askedMs, shared, busy: shared ? busyRetry.takesBusyLadder(fault) : withRetry.is529Error(fault) }
+}
+
+function busyProvider(target: route.Target): string uses files, shell, secrets {
+  return target.family == "openai" ? "OpenAI" : compatChatCallModel.providerLabel(target)
+}

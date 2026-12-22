@@ -1,0 +1,146 @@
+function plural(count: int, word: string): string {
+  return count == 1 ? word : `${word}s`
+}
+
+function AttachmentLine(text: string, width: int): string[] {
+  return MessageResponse.MessageResponse(ThemedText.dimColor(text), width, 1)
+}
+
+function AttachmentMessage(tok: mercuryTokens.Tokens, attachment: string, fields: json.Value, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  const shown = wrap.plain(wirecore.text(fields, "displayPath"))
+  switch (attachment) {
+    case "directory":
+      return AttachmentLine(`Listed directory ${style.bold(shown.endsWith("/") ? shown : `${shown}/`)}`, width)
+    case "file", "already_read_file": {
+      const content = wirecore.at(fields, "content")
+      const file = wirecore.at(content, "file")
+      const kind = wirecore.text(content, "type")
+      if (kind == "notebook") {
+        const count = wirecore.list(file, "cells").length
+        return AttachmentLine(`Read ${style.bold(shown)} (${count} ${plural(count, "cell")})`, width)
+      }
+      if (attachment == "already_read_file") {
+        return AttachmentLine(`Re-read ${style.bold(shown)} (unchanged)`, width)
+      }
+      if (kind == "text") {
+        const count = wirecore.number(file, "numLines")
+        const truncated = wirecore.at(fields, "truncated")
+        return AttachmentLine(`Read ${style.bold(shown)} (${count}${truncated != null && truncated.kind == "bool" && truncated.bool ? "+" : ""} ${plural(count, "line")})`, width)
+      }
+      const size = kind == "pdf" ? wirecore.number(file, "originalSize") : 0
+      return AttachmentLine(`Read ${style.bold(shown)}${size > 0 ? ` (${textFormat.formatFileSize(size)})` : ""}`, width)
+    }
+    case "compact_file_reference":
+      return AttachmentLine(`Referenced ${style.bold(shown)}`, width)
+    case "pdf_reference": {
+      const pages = wirecore.number(fields, "pageCount")
+      return AttachmentLine(`Referenced PDF ${style.bold(shown)} (${pages} ${plural(pages, "page")})`, width)
+    }
+    case "dropped_image_file":
+      return MessageResponse.MessageResponse(ThemedText.dimColor(`Dropped ${style.bold(shown)} \u{2014} ${wrap.plain(wirecore.text(fields, "reason"))}`), width, 0)
+    case "nested_memory":
+      return AttachmentLine(`Loaded instruction file ${style.bold(shown)}`, width)
+    case "dynamic_skill": {
+      const count = wirecore.list(fields, "skillNames").length
+      return AttachmentLine(`Loaded ${count} ${plural(count, "skill")} from ${style.bold(shown)}`, width)
+    }
+    case "skill_listing": {
+      const initial = wirecore.at(fields, "isInitial")
+      if (initial != null && initial.kind == "bool" && initial.bool) {
+        return []
+      }
+      const count = wirecore.number(fields, "skillCount")
+      return AttachmentLine(`${count} ${plural(count, "skill")} available`, width)
+    }
+    case "invoked_skills": {
+      const skills = wirecore.list(fields, "skills")
+      if (skills.length == 0) {
+        return []
+      }
+      return AttachmentLine(`Restored ${plural(skills.length, "skill")} ${wrap.plain(skills.map(skill => wirecore.text(skill, "name")).join(", "))}`, width)
+    }
+    case "diagnostics":
+      const silent = wirecore.text(fields, "silent")
+      if (silent != "") return MessageResponse.MessageResponse(ThemedText.dimColor(`${wrap.plain(silent)} does not answer: no diagnostics yet`), width, 1)
+      return DiagnosticsDisplay.DiagnosticsDisplay(tok, wirecore.list(fields, "files"), verbose, width)
+    case "mcp_resource":
+      return AttachmentLine(`Read MCP resource ${style.bold(wrap.plain(wirecore.text(fields, "name")))} from ${wrap.plain(wirecore.text(fields, "server"))}`, width)
+    case "hook":
+      return hookRows(tok, { outcome: wirecore.text(fields, "outcome"), event: wirecore.text(fields, "event"), name: wirecore.text(fields, "name"), words: wirecore.text(fields, "words") }, verbose, isTranscriptMode, width)
+    case "bypassed_ask":
+      return MessageResponse.MessageResponse(ThemedText.dimColor(`allowed by ${permissionMode.permissionModeTitle(permissionMode.permissionModeFromString(wirecore.text(fields, "mode"))).toLowerCase()}`), width, 0)
+  }
+  return []
+}
+
+function isNullRendering(attachment: string): bool {
+  switch (attachment) {
+    case "directory", "file", "already_read_file", "compact_file_reference", "pdf_reference", "dropped_image_file", "nested_memory", "dynamic_skill", "mcp_resource", "bypassed_ask", "skill_listing", "invoked_skills", "diagnostics", "hook":
+      return false
+  }
+  return true
+}
+
+function queuedPrompt(fields: json.Value, isTranscriptMode: bool): string | null {
+  const meta = wirecore.at(fields, "isMeta")
+  if (wirecore.at(fields, "boardEventIds") != null || !isTranscriptMode && meta != null && meta.kind == "bool" && meta.bool) {
+    return null
+  }
+  const prompt = wirecore.at(fields, "prompt")
+  if (prompt != null && prompt.kind == "string") {
+    return prompt.string
+  }
+  let parts: string[] = []
+  for (const block of wirecore.list(fields, "prompt")) {
+    if (wirecore.text(block, "type") == "text") {
+      parts.push(wirecore.text(block, "text"))
+    }
+  }
+  return parts.join("\n")
+}
+
+function HookOutputBlock(output: string, hookName: string, hookEvent: string, verbose: bool, width: int): string[] {
+  const lines = output.split("\n").filter(line => line != "")
+  let rows: string[] = []
+  if (lines.length == 0) {
+    rows = AttachmentLine("Hook output is in the debug log.", width)
+  } else if (verbose) {
+    rows = lines.map(line => ThemedText.dimColor(line))
+  } else {
+    rows.push(ThemedText.dimColor(lines[0]))
+    if (lines.length > 1) {
+      rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - 1} ${lines.length == 2 ? "line" : "lines"} `) + CtrlOToExpand.CtrlOToExpand(true))
+    }
+  }
+  return rows.concat(AttachmentLine(`hook ${hookName}${itemGap.GAP}${hookEvent}`, width))
+}
+
+function hookRows(tok: mercuryTokens.Tokens, hook: dialog.HookRow, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  switch (hook.outcome) {
+    case "block": {
+      const newlineAt = hook.words.indexOf("\n")
+      const head = newlineAt < 0 ? hook.words : hook.words.slice(0, newlineAt)
+      const rows = MessageResponse.MessageResponse(color.paint(`hook ${hook.name} blocked ${hook.event}: ${head}`, tok.failure), width, 1)
+      return newlineAt < 0 ? rows : rows.concat(HookOutputBlock(hook.words.slice(newlineAt + 1), hook.name, hook.event, verbose, width))
+    }
+    case "stop":
+      return MessageResponse.MessageResponse(color.paint(`hook ${hook.name} stopped the turn: ${hook.words}`, tok.warning), width, 1)
+    case "failed":
+      return MessageResponse.MessageResponse(color.paint(hook.words, tok.failure), width, 1)
+    case "notice":
+      return AttachmentLine(`${hook.words}${itemGap.GAP}hook ${hook.name}`, width)
+    case "context", "text":
+      return verbose || isTranscriptMode ? HookOutputBlock(hook.words, hook.name, hook.event, verbose, width) : []
+  }
+  return []
+}
+
+function resultHookRows(tok: mercuryTokens.Tokens, result: dialog.Part | null, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  let rows: string[] = []
+  if (result != null && result.kind == "result") {
+    for (const hook of result.hooks ?? []) {
+      rows = rows.concat(hookRows(tok, hook, verbose, isTranscriptMode, width))
+    }
+  }
+  return rows
+}

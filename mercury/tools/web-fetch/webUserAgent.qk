@@ -1,0 +1,4 @@
+function webUserAgent(): string {
+  const slug = channelCore.packagedSlug()
+  return `Mercury/${requestHeaders.VERSION} (+https://mercury-cli.ai${slug == null ? "" : `; ${ghIssue.issuesPageUrl(slug)}`})`
+}

@@ -1,0 +1,62 @@
+failure EmbedFailed { note: string }
+
+const IDLE_MS = 300000
+const GPU_IDLE_MS = 10000
+
+type Loaded = { path: string, model: ggufBert.Model }
+type Response = { dimension: int, rows: float[][] }
+
+let current: Loaded | null = null
+let deadline: clock.Awake | null = null
+let gpuDeadline: clock.Awake | null = null
+
+door function expire(): int uses clock, shell {
+  const now = clock.awake()
+  const held = current
+  const rest = gpuDeadline
+  if (held != null && rest != null && now >= rest) {
+    bertCompute.rest(held.model)
+    gpuDeadline = null
+  }
+  const wait = (deadline ?? now) - now
+  if (wait > 0) {
+    return wait
+  }
+  const loaded = current
+  if (loaded != null) {
+    ggufBert.close(loaded.model)
+    current = null
+  }
+  return 0
+}
+
+function retire() uses clock, shell {
+  let delay = IDLE_MS
+  while (delay > 0) {
+    clock.sleep(min(delay, GPU_IDLE_MS))
+    delay = expire()
+  }
+}
+
+door function encode(path: string, texts: string[], query: bool): Response uses files, shell, clock fails EmbedFailed {
+  const previous = current
+  if (previous != null && previous.path == path) {
+    const rows = bertEncoder.encode(previous.model, texts, query)
+    deadline = clock.awake() + IDLE_MS
+    gpuDeadline = clock.awake() + GPU_IDLE_MS
+    return { dimension: previous.model.meta.dim, rows }
+  }
+  const model = ggufBert.open(path) catch (e: ggufBert.Malformed) {
+    fail EmbedFailed { note: e.note }
+  }
+  if (previous != null) {
+    ggufBert.close(previous.model)
+  } else {
+    jobs.kept(spawn retire())
+  }
+  current = { path, model }
+  const rows = bertEncoder.encode(model, texts, query)
+  deadline = clock.awake() + IDLE_MS
+  gpuDeadline = clock.awake() + GPU_IDLE_MS
+  return { dimension: model.meta.dim, rows }
+}

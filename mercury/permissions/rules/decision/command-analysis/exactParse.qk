@@ -1,0 +1,37 @@
+const ABORT_KIND = "PARSE_ABORT"
+const ABORT_REASON = "the shell parser did not finish reading this command; split it into simpler commands, or approve"
+const REFUSED_NODE_TYPES = ["command_substitution", "process_substitution", "expansion", "simple_expansion", "brace_expression", "subshell", "compound_statement", "for_statement", "while_statement", "until_statement", "if_statement", "case_statement", "function_definition", "test_command", "ansi_c_string", "translated_string", "herestring_redirect", "heredoc_redirect"]
+
+function settle(command: string, root: parser.RawParse): reading.SimpleCommand[] uses random fails exactWords.Refusal {
+  const reason = preCheck.preCheckReason(command, root)
+  if (reason != null) {
+    fail exactWords.Refusal { reason, nodeType: "" }
+  }
+  if (command.trim() == "") {
+    return []
+  }
+  if (root.kind == "tree") {
+    let walk: exactWords.Walked = { commands: [] }
+    let scope: Map<string, string> = new Map()
+    exactCommands.walkNode(walk, root.root, scope)
+    return walk.commands
+  }
+  fail exactWords.Refusal { reason: ABORT_REASON, nodeType: ABORT_KIND }
+}
+
+function parseForSecurityFromAst(command: string, root: parser.RawParse): reading.ParseForSecurityResult uses random {
+  const commands = settle(command, root) catch (e: exactWords.Refusal) {
+    return { kind: "too-complex", reason: e.reason, nodeType: e.nodeType }
+  }
+  return { kind: "simple", commands }
+}
+
+function nodeTypeId(nodeType: string): int {
+  if (nodeType == "") {
+    return -2
+  }
+  if (nodeType == "ERROR") {
+    return -1
+  }
+  return REFUSED_NODE_TYPES.indexOf(nodeType) + 1
+}

@@ -1,0 +1,10 @@
+function getSettingsWithAllErrors(): settings.Parsed uses files, shell {
+  const base = settings.getSettingsWithErrors()
+  let errors = base.errors
+  for (const scope of ["user", "project", "local"]) {
+    for (const fault of serverConfigs.getMcpConfigsByScope(scope).errors) {
+      errors.push({ file: fault.filePath, path: fault.path, message: fault.message, suggestion: fault.suggestion, severity: fault.severity })
+    }
+  }
+  return { settings: base.settings, errors }
+}

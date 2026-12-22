@@ -1,0 +1,206 @@
+type ProcessPresence = { keyed: bool }
+
+type SignInRefused = { status: int, at: int }
+
+type SignInFamilyView = {
+  family: string,
+  credentialed: bool,
+  label?: string,
+  usable: bool,
+  row?: string,
+  why?: string,
+  unfetched?: bool,
+  unprobed?: bool,
+  processPresence?: ProcessPresence,
+  catalogueReadAt?: int,
+  signedInAt?: int,
+  refused?: SignInRefused,
+}
+
+type DaemonSignInView = { home: string, store: string, defaultFamily: string | null, readAt: int, refreshed: bool, families: SignInFamilyView[] }
+
+type SignInViewDifference = { family: string, client: string, daemon: string }
+
+const LIVE_READ_TTL_MS = 2000
+
+let lastLiveReadAt = 0
+
+door function liveReadDue(now: int, force: bool): bool {
+  if (!force && now - lastLiveReadAt < LIVE_READ_TTL_MS) {
+    return false
+  }
+  lastLiveReadAt = now
+  return true
+}
+
+door function credentialStore(): string uses secrets {
+  return secrets.store()
+}
+
+function refreshSignInReads(force: bool): bool uses clock {
+  return liveReadDue(clock.now(), force)
+}
+
+function composeSignInView(refresh: bool): DaemonSignInView uses files, shell, clock, secrets {
+  const refreshed = refreshSignInReads(refresh)
+  const decision = computedDefault.computedDefault()
+  const presences = providerUsage.familyPresences()
+  let catalogueTimes: Map<string, int> = new Map()
+  for (const fact of typedModelIds.readModelListFacts()) {
+    const at = fact.list.fetchedAtMs
+    if (fact.list.kind != "list" || at == null) {
+      continue
+    }
+    catalogueTimes.set(fact.family, at)
+  }
+  let families: SignInFamilyView[] = []
+  let considered: string[] = []
+  for (const c of decision.considered) {
+    considered.push(c.family)
+    let row: SignInFamilyView = { family: c.family, credentialed: true, usable: c.verdict.usable, why: c.verdict.why, unprobed: unprobedOf(presences, c.family) }
+    const label = c.label
+    if (label != null) {
+      row.label = label
+    }
+    if (c.verdict.usable) {
+      row.row = c.verdict.row
+    } else if (c.verdict.unfetched == true) {
+      row.unfetched = true
+    }
+    const at = c.at
+    if (at != null) {
+      row.signedInAt = at
+    }
+    const read = catalogueTimes.get(c.family)
+    if (read != null) {
+      row.catalogueReadAt = read
+    }
+    const refused = signInRefusal.readSignInRefusal(c.family)
+    if (refused != null) {
+      row.refused = { status: refused.status, at: refused.at }
+    }
+    families.push(row)
+  }
+  for (const presence of presences) {
+    if (considered.includes(presence.id)) {
+      continue
+    }
+    const unprobed = unprobedOf(presences, presence.id)
+    let row: SignInFamilyView = { family: presence.id, credentialed: presence.credentialed, usable: false, unprobed }
+    const label = presence.credentialLabel
+    if (label != null) {
+      row.label = label
+    }
+    row.why = !presence.credentialed ? unprobed ? "not probed yet" : "no credential" : providerUsage.presenceSignedIn(presence) ? "a credential is present but the read did not enumerate it" : `${label ?? "its key"} is a variable other tools read too, so it is no sign-in`
+    families.push(row)
+  }
+  return { home: envUtils.getAuthConfigHomeDir(), store: credentialStore(), defaultFamily: decision.provider, readAt: clock.now(), refreshed, families }
+}
+
+function unprobedOf(presences: providerUsage.FamilyPresence[], family: string): bool {
+  const presence = presences.find(p => p.id == family)
+  return presence != null && (presence.reason ?? "").startsWith("discovery-pending:")
+}
+
+function describeSignInRead(family: string): string uses files, shell, clock, secrets {
+  const view = composeSignInView(false)
+  const where = `the daemon read the ${view.store} credential store in ${view.home}`
+  const entry = view.families.find(f => f.family == family)
+  if (entry == null) {
+    return where
+  }
+  const refused = entry.refused
+  if (refused != null) {
+    return `${where}; ${signInRefusal.signInRefusalWords({ status: refused.status, at: refused.at }, family)}`
+  }
+  if (entry.credentialed && !entry.usable) {
+    return `${where}; a credential is present for ${family} but no usable row (${entry.why ?? "no row"}) \u{2014} a catalogue fix, not a sign-in`
+  }
+  return where
+}
+
+function summarizeSignInView(view: DaemonSignInView): string {
+  let words: string[] = []
+  let unprobed: string[] = []
+  let missing: string[] = []
+  for (const f of view.families) {
+    if (f.credentialed) {
+      const refused = f.refused
+      words.push(`${f.family}: ${refused != null ? signInRefusal.signInRefusalWords({ status: refused.status, at: refused.at }, f.family) : f.usable ? `usable (${f.row ?? "?"})` : `no usable row (${f.why ?? "?"})`}`)
+    } else if (f.unprobed == true) {
+      unprobed.push(f.family)
+    } else {
+      missing.push(f.family)
+    }
+  }
+  let parts: string[] = [words.length > 0 ? words.join(itemGap.GAP) : "no family signed in"]
+  if (unprobed.length > 0) {
+    parts.push(`not probed yet: ${unprobed.join(", ")}`)
+  }
+  if (missing.length > 0) {
+    parts.push(`no credential: ${missing.join(", ")}`)
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function viewWords(f: SignInFamilyView | null, compareKeyOnly: bool): string {
+  if (f == null) {
+    return "not listed"
+  }
+  if (compareKeyOnly) {
+    return f.processPresence?.keyed == true ? "API key present" : "no API key"
+  }
+  const refused = f.refused
+  if (refused != null) {
+    return signInRefusal.signInRefusalWords({ status: refused.status, at: refused.at }, f.family)
+  }
+  if (f.unprobed == true && !f.credentialed) {
+    return "not probed yet"
+  }
+  return !f.credentialed ? "no credential" : f.usable ? `signed in, usable (${f.row ?? "?"})` : `signed in, no usable row (${f.why ?? "?"})`
+}
+
+function refusedStatus(f: SignInFamilyView | null): int {
+  return f?.refused?.status ?? 0
+}
+
+function sameView(a: SignInFamilyView | null, b: SignInFamilyView | null): bool {
+  if (refusedStatus(a) != refusedStatus(b)) {
+    return false
+  }
+  const aKeyed = a?.processPresence
+  const bKeyed = b?.processPresence
+  if (aKeyed != null || bKeyed != null) {
+    return aKeyed == null || bKeyed == null || aKeyed.keyed == bKeyed.keyed
+  }
+  if (a?.unprobed == true || b?.unprobed == true) {
+    return true
+  }
+  if ((a?.credentialed ?? false) != (b?.credentialed ?? false)) {
+    return false
+  }
+  if ((a?.usable ?? false) == (b?.usable ?? false)) {
+    return true
+  }
+  return a?.unfetched == true || b?.unfetched == true
+}
+
+function compareSignInViews(client: DaemonSignInView, daemon: DaemonSignInView): SignInViewDifference[] {
+  let names: string[] = []
+  for (const f of client.families.concat(daemon.families)) {
+    if (!names.includes(f.family)) {
+      names.push(f.family)
+    }
+  }
+  let out: SignInViewDifference[] = []
+  for (const family of names) {
+    const mine = client.families.find(f => f.family == family)
+    const theirs = daemon.families.find(f => f.family == family)
+    if (sameView(mine, theirs)) {
+      continue
+    }
+    const keyOnly = refusedStatus(mine) == refusedStatus(theirs) && mine?.processPresence != null && theirs?.processPresence != null
+    out.push({ family, client: viewWords(mine, keyOnly), daemon: viewWords(theirs, keyOnly) })
+  }
+  return out
+}

@@ -1,0 +1,40 @@
+type Glyphs = { level: string, reducedMotion: bool, typing: bool, now: int }
+
+function sampled(now: int, tick: int): int {
+  return (now / tick) * tick
+}
+
+function WorkingGlyph(hue: int, active: bool, g: Glyphs): string {
+  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.WORK_TICK_MS)
+  if (!active || g.reducedMotion || tick == null) {
+    return color.paint(glyphs.GLYPH.inProgress, hue)
+  }
+  return color.paint(liveGlyphs.workGlyphForTime(sampled(g.now, tick) * liveGlyphs.WORK_TICK_MS / tick), hue)
+}
+
+function AttentionPulse(text: string, active: bool, bold: bool, g: Glyphs): string {
+  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.ATTENTION_TICK_MS)
+  const animate = active && !g.reducedMotion && tick != null
+  const shade = animate ? themeTheme.lerpHex(mercuryPalette.FAINT, mercuryPalette.AMBER, liveGlyphs.attentionBucket(sampled(g.now, tick ?? liveGlyphs.ATTENTION_TICK_MS)) * 100 / liveGlyphs.ATTENTION_BUCKETS) : mercuryPalette.AMBER
+  return style.paint(text, { ...color.ink(shade), bold })
+}
+
+function TwinkleSpark(hue: int, active: bool, g: Glyphs): string {
+  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.TWINKLE_TICK_MS)
+  const animate = active && !g.reducedMotion && !g.typing && tick != null
+  const glint = animate && liveGlyphs.twinkleBright(sampled(g.now, tick ?? liveGlyphs.TWINKLE_TICK_MS))
+  return glint ? style.paint(glyphs.GLYPH.sparkBright, color.ink(useMercuryTokens.tokens().accentSoft)) : color.paint(glyphs.GLYPH.spark, hue)
+}
+
+const VALUE_GLOW_MS = 900
+
+const CURSOR_NUDGE_MS = 380
+
+function ValueGlow(text: string, hue: int, changedAt: int, ms: int, g: Glyphs): string {
+  const glowing = changedAt > 0 && g.level != "off" && !g.reducedMotion && g.now - changedAt < ms
+  return glowing ? color.bold(text, mercuryPalette.IVORY) : color.paint(text, hue)
+}
+
+function CursorCell(focused: bool, hue: int, landedAt: int, g: Glyphs): string {
+  return ValueGlow(focused ? `${glyphs.GLYPH.cursor} ` : "  ", hue, focused ? landedAt : 0, CURSOR_NUDGE_MS, g)
+}

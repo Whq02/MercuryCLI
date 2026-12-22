@@ -1,0 +1,153 @@
+const NEXT_CARD_MS = 1500
+
+type Held = { session: string, shown: string, answered: string[], standsUntil: int }
+
+let held: Held = { session: "", shown: "", answered: [], standsUntil: 0 }
+cache(8) let halves: Map<string, string> = new Map()
+let looping = false
+
+door function loopTaken(): bool {
+  if (looping) {
+    return false
+  }
+  looping = true
+  return true
+}
+
+type Turn = { clear: bool, next: string }
+
+door function heldNow(): Held {
+  return held
+}
+
+door function turned(session: string, waiting: string[], projected: string[] | null, now: int): Turn {
+  let clear = false
+  if (held.session != session) {
+    clear = held.shown != ""
+    held = { session, shown: "", answered: [], standsUntil: 0 }
+  }
+  if (projected != null) {
+    held.answered = held.answered.filter(id => projected.includes(id))
+  }
+  const next = waiting.find(id => !held.answered.includes(id)) ?? ""
+  if (next == "" && held.shown != "" && now >= held.standsUntil) {
+    clear = true
+    held.shown = ""
+  }
+  return { clear, next: next == held.shown ? "" : next }
+}
+
+door function showing(id: string) {
+  held.shown = id
+}
+
+door function answeredAsk(id: string) {
+  held = { ...held, answered: [...held.answered, id], shown: held.shown == id ? "" : held.shown }
+}
+
+door function standing(id: string, now: int) {
+  held = { ...held, answered: [...held.answered, id], standsUntil: now + NEXT_CARD_MS }
+}
+
+door function halfKept(id: string, half: string) {
+  halves.set(id, half)
+}
+
+door function halfOf(id: string): string {
+  return halves.get(id) ?? ""
+}
+
+function present(session: string, waiting: CloudSeatAskCard.State[], projected: string[] | null, now: int) uses files, shell, clock, screen {
+  const turn = turned(session, waiting.map(card => card.id), projected, now)
+  if (turn.clear) {
+    chat.clearCloudSeat()
+    chat.repaint(now)
+  }
+  const next = waiting.find(card => card.id == turn.next)
+  if (next == null || operatorCaller.callerInsideMercury() != null || !chat.surfaceCloudSeat({ kind: "cloudSeatAsk", cloudSeatAsk: next })) {
+    return
+  }
+  showing(next.id)
+  chat.repaint(now)
+}
+
+function follow(session: string, asks: seatProjections.SessionCloudSeatAskProjectionV1[], now: int) uses files, shell, clock, screen {
+  let waiting: CloudSeatAskCard.State[] = []
+  for (const ask of asks) {
+    const plan = seatAsk.sanitizeCloudSeatCardPlan(wirecore.parse(json.stringify(ask.card)))
+    if (plan == null) {
+      continue
+    }
+    waiting.push(CloudSeatAskCard.start(ask.requestId, "daemon", plan))
+  }
+  present(session, waiting, asks.map(ask => ask.requestId), now)
+}
+
+function localAsks(): int uses files, shell, clock, random, screen {
+  while (chat.alive()) {
+    const ticket = seatAsk.listen()
+    const session = processState.getSessionId()
+    const now = clock.now()
+    const asks = seatAsk.pendingLocalCloudSeatAsks(session)
+    let waiting: CloudSeatAskCard.State[] = []
+    for (const ask of asks) {
+      waiting.push(CloudSeatAskCard.start(ask.id, "in-process", ask.plan))
+    }
+    if (waiting.length > 0 || heldNow().session == session) {
+      present(session, waiting, null, now)
+    }
+    clock.wait(ticket, heldNow().standsUntil > now ? heldNow().standsUntil - now : clock.NO_DEADLINE)
+  }
+  seatAsk.drawsCards(false)
+  return 0
+}
+
+door function started(): int uses files, shell, clock, random, screen {
+  if (!screen.isTerminal() || !loopTaken()) {
+    return 0
+  }
+  seatAsk.drawsCards(true)
+  return jobs.kept(spawn localAsks())
+}
+
+function answered(id: string, source: string, approved: bool) uses files, shell, network, clock {
+  if (source == "in-process") {
+    seatAsk.answerLocalCloudSeatAsk(id, approved)
+  } else {
+    seatAsk.answerCloudSeatAskThroughDaemon(heldNow().session, id, approved)
+  }
+}
+
+function keeping(id: string, source: string, vendor: hostVendors.HostVendorId): int uses files, shell, screen, network, clock, random, secrets {
+  const kept = vendorKeys.keepVendorKey(vendor, CloudSeatAskCard.takeKey(id), halfOf(id))
+  halfKept(id, kept.half)
+  const now = clock.now()
+  if (kept.words != "") {
+    chat.changeCloudSeat(id, card => CloudSeatAskCard.refused(card, kept.words))
+  } else {
+    standing(id, now)
+    answered(id, source, true)
+  }
+  chat.repaint(now)
+  return 0
+}
+
+door function kept(id: string, source: string, vendor: hostVendors.HostVendorId): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn keeping(id, source, vendor))
+}
+
+function obeyed(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const parts = order.split(CloudSeatAskCard.FIELD)
+  if (parts.length < 3) {
+    return "done"
+  }
+  const [id, source, words] = [parts[0], parts[1], parts[2]]
+  const vendor = words.startsWith(CloudSeatAskCard.KEY_WORD) ? hostVendors.HOST_VENDORS.find(each => each == words.slice(CloudSeatAskCard.KEY_WORD.length)) : null
+  if (vendor != null) {
+    kept(id, source, vendor)
+    return "done"
+  }
+  answeredAsk(id)
+  answered(id, source, words == "yes")
+  return "done"
+}

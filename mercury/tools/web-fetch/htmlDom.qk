@@ -1,0 +1,560 @@
+type Node = {
+  element: bool,
+  name: string,
+  attrs: string[][],
+  data: string,
+  parent: int,
+  children: int[]
+}
+
+type Dom = { nodes: Node[] }
+
+const VOID = ["AREA", "BASE", "BR", "COL", "EMBED", "HR", "IMG", "INPUT", "KEYGEN", "LINK", "META", "PARAM", "SOURCE", "TRACK", "WBR"]
+const RAW_TEXT = ["SCRIPT", "STYLE", "XMP", "IFRAME", "NOEMBED", "NOFRAMES"]
+const ESCAPABLE_RAW = ["TEXTAREA", "TITLE"]
+const CLOSES_P = ["ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "CENTER", "DETAILS", "DIALOG", "DIR", "DIV", "DL", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HGROUP", "HR", "MAIN", "MENU", "NAV", "OL", "P", "PRE", "SEARCH", "SECTION", "SUMMARY", "TABLE", "UL", "LI", "DD", "DT", "LISTING", "PLAINTEXT"]
+const HEADINGS = ["H1", "H2", "H3", "H4", "H5", "H6"]
+const FORMATTING = ["A", "B", "BIG", "CODE", "EM", "FONT", "I", "NOBR", "S", "SMALL", "STRIKE", "STRONG", "TT", "U"]
+const SPECIAL = ["ADDRESS", "APPLET", "AREA", "ARTICLE", "ASIDE", "BASE", "BASEFONT", "BGSOUND", "BLOCKQUOTE", "BUTTON", "CAPTION", "CENTER", "COL", "COLGROUP", "DD", "DETAILS", "DIR", "DIV", "DL", "DT", "EMBED", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "FRAME", "FRAMESET", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HGROUP", "HR", "IFRAME", "IMG", "INPUT", "KEYGEN", "LI", "LINK", "LISTING", "MAIN", "MARQUEE", "MENU", "META", "NAV", "NOEMBED", "NOFRAMES", "NOSCRIPT", "OBJECT", "OL", "P", "PARAM", "PLAINTEXT", "PRE", "SCRIPT", "SEARCH", "SECTION", "SELECT", "SOURCE", "STYLE", "SUMMARY", "TABLE", "TBODY", "TD", "TEMPLATE", "TEXTAREA", "TFOOT", "TH", "THEAD", "TITLE", "TR", "TRACK", "UL", "WBR", "XMP"]
+const TABLE_SECTIONS = ["TBODY", "THEAD", "TFOOT"]
+const IGNORED = ["HTML", "HEAD", "BODY"]
+
+const ENTITIES = [
+  ["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", "\""], ["apos", "'"], ["nbsp", "\u{a0}"],
+  ["iexcl", "\u{a1}"], ["cent", "\u{a2}"], ["pound", "\u{a3}"], ["curren", "\u{a4}"], ["yen", "\u{a5}"], ["brvbar", "\u{a6}"],
+  ["sect", "\u{a7}"], ["uml", "\u{a8}"], ["copy", "\u{a9}"], ["ordf", "\u{aa}"], ["laquo", "\u{ab}"], ["not", "\u{ac}"],
+  ["shy", "\u{ad}"], ["reg", "\u{ae}"], ["macr", "\u{af}"], ["deg", "\u{b0}"], ["plusmn", "\u{b1}"], ["sup2", "\u{b2}"],
+  ["sup3", "\u{b3}"], ["acute", "\u{b4}"], ["micro", "\u{b5}"], ["para", "\u{b6}"], ["middot", "\u{b7}"], ["cedil", "\u{b8}"],
+  ["sup1", "\u{b9}"], ["ordm", "\u{ba}"], ["raquo", "\u{bb}"], ["frac14", "\u{bc}"], ["frac12", "\u{bd}"], ["frac34", "\u{be}"],
+  ["iquest", "\u{bf}"], ["Agrave", "\u{c0}"], ["Aacute", "\u{c1}"], ["Acirc", "\u{c2}"], ["Atilde", "\u{c3}"], ["Auml", "\u{c4}"],
+  ["Aring", "\u{c5}"], ["AElig", "\u{c6}"], ["Ccedil", "\u{c7}"], ["Egrave", "\u{c8}"], ["Eacute", "\u{c9}"], ["Ecirc", "\u{ca}"],
+  ["Euml", "\u{cb}"], ["Igrave", "\u{cc}"], ["Iacute", "\u{cd}"], ["Icirc", "\u{ce}"], ["Iuml", "\u{cf}"], ["ETH", "\u{d0}"],
+  ["Ntilde", "\u{d1}"], ["Ograve", "\u{d2}"], ["Oacute", "\u{d3}"], ["Ocirc", "\u{d4}"], ["Otilde", "\u{d5}"], ["Ouml", "\u{d6}"],
+  ["times", "\u{d7}"], ["Oslash", "\u{d8}"], ["Ugrave", "\u{d9}"], ["Uacute", "\u{da}"], ["Ucirc", "\u{db}"], ["Uuml", "\u{dc}"],
+  ["Yacute", "\u{dd}"], ["THORN", "\u{de}"], ["szlig", "\u{df}"], ["agrave", "\u{e0}"], ["aacute", "\u{e1}"], ["acirc", "\u{e2}"],
+  ["atilde", "\u{e3}"], ["auml", "\u{e4}"], ["aring", "\u{e5}"], ["aelig", "\u{e6}"], ["ccedil", "\u{e7}"], ["egrave", "\u{e8}"],
+  ["eacute", "\u{e9}"], ["ecirc", "\u{ea}"], ["euml", "\u{eb}"], ["igrave", "\u{ec}"], ["iacute", "\u{ed}"], ["icirc", "\u{ee}"],
+  ["iuml", "\u{ef}"], ["eth", "\u{f0}"], ["ntilde", "\u{f1}"], ["ograve", "\u{f2}"], ["oacute", "\u{f3}"], ["ocirc", "\u{f4}"],
+  ["otilde", "\u{f5}"], ["ouml", "\u{f6}"], ["divide", "\u{f7}"], ["oslash", "\u{f8}"], ["ugrave", "\u{f9}"], ["uacute", "\u{fa}"],
+  ["ucirc", "\u{fb}"], ["uuml", "\u{fc}"], ["yacute", "\u{fd}"], ["thorn", "\u{fe}"], ["yuml", "\u{ff}"], ["OElig", "\u{152}"],
+  ["oelig", "\u{153}"], ["Scaron", "\u{160}"], ["scaron", "\u{161}"], ["Yuml", "\u{178}"], ["fnof", "\u{192}"], ["circ", "\u{2c6}"],
+  ["tilde", "\u{2dc}"], ["Alpha", "\u{391}"], ["Beta", "\u{392}"], ["Gamma", "\u{393}"], ["Delta", "\u{394}"], ["Epsilon", "\u{395}"],
+  ["Zeta", "\u{396}"], ["Eta", "\u{397}"], ["Theta", "\u{398}"], ["Iota", "\u{399}"], ["Kappa", "\u{39a}"], ["Lambda", "\u{39b}"],
+  ["Mu", "\u{39c}"], ["Nu", "\u{39d}"], ["Xi", "\u{39e}"], ["Omicron", "\u{39f}"], ["Pi", "\u{3a0}"], ["Rho", "\u{3a1}"],
+  ["Sigma", "\u{3a3}"], ["Tau", "\u{3a4}"], ["Upsilon", "\u{3a5}"], ["Phi", "\u{3a6}"], ["Chi", "\u{3a7}"], ["Psi", "\u{3a8}"],
+  ["Omega", "\u{3a9}"], ["alpha", "\u{3b1}"], ["beta", "\u{3b2}"], ["gamma", "\u{3b3}"], ["delta", "\u{3b4}"], ["epsilon", "\u{3b5}"],
+  ["zeta", "\u{3b6}"], ["eta", "\u{3b7}"], ["theta", "\u{3b8}"], ["iota", "\u{3b9}"], ["kappa", "\u{3ba}"], ["lambda", "\u{3bb}"],
+  ["mu", "\u{3bc}"], ["nu", "\u{3bd}"], ["xi", "\u{3be}"], ["omicron", "\u{3bf}"], ["pi", "\u{3c0}"], ["rho", "\u{3c1}"],
+  ["sigmaf", "\u{3c2}"], ["sigma", "\u{3c3}"], ["tau", "\u{3c4}"], ["upsilon", "\u{3c5}"], ["phi", "\u{3c6}"], ["chi", "\u{3c7}"],
+  ["psi", "\u{3c8}"], ["omega", "\u{3c9}"], ["thetasym", "\u{3d1}"], ["upsih", "\u{3d2}"], ["piv", "\u{3d6}"], ["ensp", "\u{2002}"],
+  ["emsp", "\u{2003}"], ["thinsp", "\u{2009}"], ["zwnj", "\u{200c}"], ["zwj", "\u{200d}"], ["lrm", "\u{200e}"], ["rlm", "\u{200f}"],
+  ["ndash", "\u{2013}"], ["mdash", "\u{2014}"], ["lsquo", "\u{2018}"], ["rsquo", "\u{2019}"], ["sbquo", "\u{201a}"], ["ldquo", "\u{201c}"],
+  ["rdquo", "\u{201d}"], ["bdquo", "\u{201e}"], ["dagger", "\u{2020}"], ["Dagger", "\u{2021}"], ["bull", "\u{2022}"], ["hellip", "\u{2026}"],
+  ["permil", "\u{2030}"], ["prime", "\u{2032}"], ["Prime", "\u{2033}"], ["lsaquo", "\u{2039}"], ["rsaquo", "\u{203a}"], ["oline", "\u{203e}"],
+  ["frasl", "\u{2044}"], ["euro", "\u{20ac}"], ["image", "\u{2111}"], ["weierp", "\u{2118}"], ["real", "\u{211c}"], ["trade", "\u{2122}"],
+  ["alefsym", "\u{2135}"], ["larr", "\u{2190}"], ["uarr", "\u{2191}"], ["rarr", "\u{2192}"], ["darr", "\u{2193}"], ["harr", "\u{2194}"],
+  ["crarr", "\u{21b5}"], ["lArr", "\u{21d0}"], ["uArr", "\u{21d1}"], ["rArr", "\u{21d2}"], ["dArr", "\u{21d3}"], ["hArr", "\u{21d4}"],
+  ["forall", "\u{2200}"], ["part", "\u{2202}"], ["exist", "\u{2203}"], ["empty", "\u{2205}"], ["nabla", "\u{2207}"], ["isin", "\u{2208}"],
+  ["notin", "\u{2209}"], ["ni", "\u{220b}"], ["prod", "\u{220f}"], ["sum", "\u{2211}"], ["minus", "\u{2212}"], ["lowast", "\u{2217}"],
+  ["radic", "\u{221a}"], ["prop", "\u{221d}"], ["infin", "\u{221e}"], ["ang", "\u{2220}"], ["and", "\u{2227}"], ["or", "\u{2228}"],
+  ["cap", "\u{2229}"], ["cup", "\u{222a}"], ["int", "\u{222b}"], ["there4", "\u{2234}"], ["sim", "\u{223c}"], ["cong", "\u{2245}"],
+  ["asymp", "\u{2248}"], ["ne", "\u{2260}"], ["equiv", "\u{2261}"], ["le", "\u{2264}"], ["ge", "\u{2265}"], ["sub", "\u{2282}"],
+  ["sup", "\u{2283}"], ["nsub", "\u{2284}"], ["sube", "\u{2286}"], ["supe", "\u{2287}"], ["oplus", "\u{2295}"], ["otimes", "\u{2297}"],
+  ["perp", "\u{22a5}"], ["sdot", "\u{22c5}"], ["lceil", "\u{2308}"], ["rceil", "\u{2309}"], ["lfloor", "\u{230a}"], ["rfloor", "\u{230b}"],
+  ["lang", "\u{27e8}"], ["rang", "\u{27e9}"], ["loz", "\u{25ca}"], ["spades", "\u{2660}"], ["clubs", "\u{2663}"], ["hearts", "\u{2665}"],
+  ["diams", "\u{2666}"], ["check", "\u{2713}"], ["cross", "\u{2717}"], ["star", "\u{2606}"], ["starf", "\u{2605}"], ["Tab", "\t"],
+  ["NewLine", "\n"], ["excl", "!"], ["num", "#"], ["dollar", "$"], ["percnt", "%"], ["lpar", "("], ["rpar", ")"], ["ast", "*"],
+  ["plus", "+"], ["comma", ","], ["period", "."], ["sol", "/"], ["colon", ":"], ["semi", ";"], ["equals", "="], ["quest", "?"],
+  ["commat", "@"], ["lsqb", "["], ["lbrack", "["], ["bsol", "\\"], ["rsqb", "]"], ["rbrack", "]"], ["Hat", "^"], ["lowbar", "_"],
+  ["grave", "`"], ["lcub", "{"], ["lbrace", "{"], ["verbar", "|"], ["vert", "|"], ["rcub", "}"], ["rbrace", "}"], ["hyphen", "\u{2010}"],
+  ["dash", "\u{2010}"], ["horbar", "\u{2015}"], ["nbhy", "\u{2011}"], ["ZeroWidthSpace", "\u{200b}"], ["NoBreak", "\u{2060}"], ["hairsp", "\u{200a}"],
+  ["numsp", "\u{2007}"], ["puncsp", "\u{2008}"], ["emsp13", "\u{2004}"], ["emsp14", "\u{2005}"], ["MediumSpace", "\u{205f}"], ["caret", "\u{2041}"],
+  ["AMP", "&"], ["LT", "<"], ["GT", ">"], ["QUOT", "\""], ["COPY", "\u{a9}"], ["REG", "\u{ae}"],
+]
+
+const LEGACY = ["amp", "lt", "gt", "quot", "nbsp", "copy", "reg", "AMP", "LT", "GT", "QUOT", "COPY", "REG"]
+
+const WINDOWS_1252 = [0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178]
+
+type Parser = { dom: Dom, stack: int[], svg: int, freshPre: int }
+
+function element(name: string, attrs: string[][], parent: int): Node {
+  return { element: true, name, attrs, data: "", parent, children: [] }
+}
+
+function parse(html: string, rootName: string): Dom {
+  let p: Parser = { dom: { nodes: [element(rootName, [], -1)] }, stack: [0], svg: 0, freshPre: -1 }
+  let i = 0
+  const n = html.length
+  while (i < n) {
+    const lt = html.indexOf("<", i)
+    if (lt == -1) {
+      text(p, html.slice(i), true)
+      break
+    }
+    if (lt > i) {
+      text(p, html.slice(i, lt), true)
+      i = lt
+    }
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i + 4)
+      i = end == -1 ? n : end + 3
+      continue
+    }
+    const next = i + 1 < n ? html.charCodeAt(i + 1) : 0
+    if (next == 33 || next == 63) {
+      const end = html.indexOf(">", i + 2)
+      i = end == -1 ? n : end + 1
+      continue
+    }
+    if (next == 47 && i + 2 < n && letter(html.charCodeAt(i + 2))) {
+      let j = i + 2
+      while (j < n && !space(html.charCodeAt(j)) && html[j] != "/" && html[j] != ">") {
+        j += 1
+      }
+      const name = html.slice(i + 2, j).toUpperCase()
+      const end = html.indexOf(">", j)
+      i = end == -1 ? n : end + 1
+      closing(p, name)
+      continue
+    }
+    if (!letter(next)) {
+      text(p, "<", false)
+      i += 1
+      continue
+    }
+    let j = i + 1
+    while (j < n && !space(html.charCodeAt(j)) && html[j] != "/" && html[j] != ">") {
+      j += 1
+    }
+    const name = html.slice(i + 1, j).toUpperCase()
+    let attrs: string[][] = []
+    let selfClosing = false
+    while (j < n) {
+      while (j < n && (space(html.charCodeAt(j)) || html[j] == "/")) {
+        if (html[j] == "/") {
+          selfClosing = j + 1 < n && html[j + 1] == ">"
+        }
+        j += 1
+      }
+      if (j >= n || html[j] == ">") {
+        break
+      }
+      let k = j
+      while (k < n && !space(html.charCodeAt(k)) && html[k] != "/" && html[k] != ">" && (html[k] != "=" || k == j)) {
+        k += 1
+      }
+      const attrName = html.slice(j, k).toLowerCase()
+      j = k
+      while (j < n && space(html.charCodeAt(j))) {
+        j += 1
+      }
+      let value = ""
+      if (j < n && html[j] == "=") {
+        j += 1
+        while (j < n && space(html.charCodeAt(j))) {
+          j += 1
+        }
+        if (j < n && (html[j] == "\"" || html[j] == "'")) {
+          const quote = html[j]
+          const close = html.indexOf(quote, j + 1)
+          const stop = close == -1 ? n : close
+          value = decode(html.slice(j + 1, stop), true)
+          j = close == -1 ? n : close + 1
+        } else {
+          let m = j
+          while (m < n && !space(html.charCodeAt(m)) && html[m] != ">") {
+            m += 1
+          }
+          value = decode(html.slice(j, m), true)
+          j = m
+        }
+      }
+      if (attrName != "" && !hasAttr(attrs, attrName)) {
+        attrs.push([attrName, value])
+      }
+    }
+    i = j < n ? j + 1 : n
+    if (RAW_TEXT.includes(name) || ESCAPABLE_RAW.includes(name)) {
+      const closer = `</${name.toLowerCase()}`
+      const lower = html.toLowerCase()
+      let end = lower.indexOf(closer, i)
+      while (end != -1 && end + closer.length < n && !space(html.charCodeAt(end + closer.length)) && html[end + closer.length] != ">" && html[end + closer.length] != "/") {
+        end = lower.indexOf(closer, end + 1)
+      }
+      const body = html.slice(i, end == -1 ? n : end)
+      opening(p, name, attrs, false)
+      if (body != "") {
+        text(p, ESCAPABLE_RAW.includes(name) ? decode(body, false) : body, false)
+      }
+      closing(p, name)
+      if (end == -1) {
+        i = n
+      } else {
+        const gt = html.indexOf(">", end)
+        i = gt == -1 ? n : gt + 1
+      }
+      continue
+    }
+    opening(p, name, attrs, selfClosing)
+  }
+  return p.dom
+}
+
+function hasAttr(attrs: string[][], name: string): bool {
+  for (const a of attrs) {
+    if (a[0] == name) {
+      return true
+    }
+  }
+  return false
+}
+
+function letter(c: int): bool {
+  return c >= 65 && c <= 90 || c >= 97 && c <= 122
+}
+
+function space(c: int): bool {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13
+}
+
+function current(p: Parser): int {
+  return p.stack[p.stack.length - 1]
+}
+
+function nameOf(p: Parser, at: int): string {
+  return p.dom.nodes[at].name
+}
+
+function append(mut p: Parser, node: Node): int {
+  const at = p.dom.nodes.length
+  p.dom.nodes.push(node)
+  p.dom.nodes[node.parent].children.push(at)
+  return at
+}
+
+function text(mut p: Parser, raw: string, entities: bool) {
+  let data = entities ? decode(raw, false) : raw
+  const parent = current(p)
+  if (p.freshPre == parent) {
+    p.freshPre = -1
+    if (data.startsWith("\n")) {
+      data = data.slice(1)
+    }
+  }
+  if (data == "") {
+    return
+  }
+  const kids = p.dom.nodes[parent].children
+  if (kids.length > 0) {
+    const last = kids[kids.length - 1]
+    if (!p.dom.nodes[last].element) {
+      p.dom.nodes[last].data += data
+      return
+    }
+  }
+  append(p, { element: false, name: "#text", attrs: [], data, parent, children: [] })
+}
+
+function inStack(p: Parser, name: string, stops: string[]): int {
+  for (let k = p.stack.length - 1; k > 0; k -= 1) {
+    const here = nameOf(p, p.stack[k])
+    if (here == name) {
+      return k
+    }
+    if (stops.includes(here)) {
+      return -1
+    }
+  }
+  return -1
+}
+
+function popTo(mut p: Parser, depth: int) {
+  while (p.stack.length > depth && p.stack.length > 1) {
+    const gone = p.stack.pop() ?? 0
+    if (nameOf(p, gone) == "SVG" || nameOf(p, gone) == "MATH") {
+      p.svg -= 1
+    }
+  }
+}
+
+function closeP(mut p: Parser) {
+  const at = inStack(p, "P", ["BUTTON", "TABLE", "TD", "TH", "CAPTION", "HTML", "TEMPLATE", "APPLET", "MARQUEE", "OBJECT"])
+  if (at > 0) {
+    popTo(p, at)
+  }
+}
+
+function opening(mut p: Parser, name: string, attrs: string[][], selfClosing: bool) {
+  p.freshPre = -1
+  if (IGNORED.includes(name)) {
+    return
+  }
+  if (p.svg == 0) {
+    if (CLOSES_P.includes(name)) {
+      closeP(p)
+    }
+    if (HEADINGS.includes(name) && HEADINGS.includes(nameOf(p, current(p)))) {
+      popTo(p, p.stack.length - 1)
+    }
+    if (name == "LI") {
+      const at = inStack(p, "LI", ["UL", "OL", "TABLE", "TD", "TH"])
+      if (at > 0) {
+        popTo(p, at)
+      }
+    }
+    if (name == "DD" || name == "DT") {
+      const dd = inStack(p, "DD", ["DL", "TABLE", "TD", "TH"])
+      const dt = inStack(p, "DT", ["DL", "TABLE", "TD", "TH"])
+      const at = dd > dt ? dd : dt
+      if (at > 0) {
+        popTo(p, at)
+      }
+    }
+    if (name == "OPTION" && nameOf(p, current(p)) == "OPTION") {
+      popTo(p, p.stack.length - 1)
+    }
+    if (name == "A") {
+      const at = inStack(p, "A", [])
+      if (at > 0) {
+        popTo(p, at)
+      }
+    }
+    if (TABLE_SECTIONS.includes(name) || name == "CAPTION" || name == "COLGROUP") {
+      const table = inStack(p, "TABLE", [])
+      if (table > 0) {
+        popTo(p, table + 1)
+      }
+    }
+    if (name == "TR") {
+      const table = inStack(p, "TABLE", [])
+      if (table > 0) {
+        const section = table + 1 < p.stack.length && TABLE_SECTIONS.includes(nameOf(p, p.stack[table + 1]))
+        popTo(p, section ? table + 2 : table + 1)
+        if (!section) {
+          p.stack.push(append(p, element("TBODY", [], current(p))))
+        }
+      }
+    }
+    if (name == "TD" || name == "TH") {
+      const table = inStack(p, "TABLE", [])
+      if (table > 0) {
+        const row = inStack(p, "TR", ["TABLE"])
+        if (row > 0) {
+          popTo(p, row + 1)
+        } else {
+          const section = table + 1 < p.stack.length && TABLE_SECTIONS.includes(nameOf(p, p.stack[table + 1]))
+          popTo(p, section ? table + 2 : table + 1)
+          if (!section) {
+            p.stack.push(append(p, element("TBODY", [], current(p))))
+          }
+          p.stack.push(append(p, element("TR", [], current(p))))
+        }
+      }
+    }
+  }
+  const at = append(p, element(name, attrs, current(p)))
+  if (VOID.includes(name) || p.svg > 0 && selfClosing) {
+    return
+  }
+  p.stack.push(at)
+  if (name == "SVG" || name == "MATH") {
+    p.svg += 1
+  }
+  if (name == "PRE" || name == "LISTING" || name == "TEXTAREA") {
+    p.freshPre = at
+  }
+}
+
+function closing(mut p: Parser, name: string) {
+  p.freshPre = -1
+  if (IGNORED.includes(name)) {
+    return
+  }
+  if (name == "BR") {
+    opening(p, "BR", [], false)
+    return
+  }
+  if (name == "P" && inStack(p, "P", ["BUTTON", "TABLE", "TD", "TH", "CAPTION", "HTML", "TEMPLATE", "APPLET", "MARQUEE", "OBJECT"]) <= 0) {
+    append(p, element("P", [], current(p)))
+    return
+  }
+  if (FORMATTING.includes(name)) {
+    const at = inStack(p, name, [])
+    if (at > 0) {
+      popTo(p, at)
+    }
+    return
+  }
+  for (let k = p.stack.length - 1; k > 0; k -= 1) {
+    const here = nameOf(p, p.stack[k])
+    if (here == name) {
+      popTo(p, k)
+      return
+    }
+    if (p.svg == 0 && SPECIAL.includes(here)) {
+      return
+    }
+  }
+}
+
+function named(name: string): string | null {
+  for (const e of ENTITIES) {
+    if (e[0] == name) {
+      return e[1]
+    }
+  }
+  return null
+}
+
+function codePoint(n: int): string {
+  if (n == 0 || n > 0x10ffff || n >= 0xd800 && n <= 0xdfff) {
+    return "\u{fffd}"
+  }
+  if (n >= 0x80 && n <= 0x9f) {
+    return String.fromCodePoint(WINDOWS_1252[n - 0x80])
+  }
+  return String.fromCodePoint(n)
+}
+
+function decode(raw: string, attribute: bool): string {
+  if (!raw.includes("&")) {
+    return raw
+  }
+  let out = ""
+  let i = 0
+  while (i < raw.length) {
+    const amp = raw.indexOf("&", i)
+    if (amp == -1) {
+      out += raw.slice(i)
+      break
+    }
+    out += raw.slice(i, amp)
+    i = amp + 1
+    if (i < raw.length && raw[i] == "#") {
+      let j = i + 1
+      const hex = j < raw.length && (raw[j] == "x" || raw[j] == "X")
+      if (hex) {
+        j += 1
+      }
+      const start = j
+      while (j < raw.length && (hex ? parseInt(raw[j], 16) != null : raw.charCodeAt(j) >= 48 && raw.charCodeAt(j) <= 57)) {
+        j += 1
+      }
+      if (j == start) {
+        out += "&"
+        continue
+      }
+      const value = parseInt(raw.slice(start, j), hex ? 16 : 10) ?? 0x110000
+      out += codePoint(value)
+      i = j < raw.length && raw[j] == ";" ? j + 1 : j
+      continue
+    }
+    let j = i
+    while (j < raw.length && j - i < 32 && (letter(raw.charCodeAt(j)) || raw.charCodeAt(j) >= 48 && raw.charCodeAt(j) <= 57)) {
+      j += 1
+    }
+    const word = raw.slice(i, j)
+    const found = named(word)
+    if (found != null && j < raw.length && raw[j] == ";") {
+      out += found
+      i = j + 1
+      continue
+    }
+    let legacy = ""
+    for (const name of LEGACY) {
+      if (word.startsWith(name) && name.length > legacy.length) {
+        legacy = name
+      }
+    }
+    const after = i + legacy.length < raw.length ? raw.charCodeAt(i + legacy.length) : 0
+    if (legacy != "" && !(attribute && (letter(after) || after >= 48 && after <= 57 || after == 61))) {
+      out += named(legacy) ?? ""
+      i += legacy.length
+      continue
+    }
+    out += "&"
+  }
+  return out
+}
+
+function textContent(dom: Dom, at: int): string {
+  const node = dom.nodes[at]
+  if (!node.element) {
+    return node.data
+  }
+  let out = ""
+  for (const child of node.children) {
+    out += textContent(dom, child)
+  }
+  return out
+}
+
+function attribute(dom: Dom, at: int, name: string): string | null {
+  for (const a of dom.nodes[at].attrs) {
+    if (a[0] == name) {
+      return a[1]
+    }
+  }
+  return null
+}
+
+function indexIn(dom: Dom, at: int): int {
+  const parent = dom.nodes[at].parent
+  return parent < 0 ? -1 : dom.nodes[parent].children.indexOf(at)
+}
+
+function nextSibling(dom: Dom, at: int): int {
+  const parent = dom.nodes[at].parent
+  if (parent < 0) {
+    return -1
+  }
+  const kids = dom.nodes[parent].children
+  const k = kids.indexOf(at)
+  return k + 1 < kids.length ? kids[k + 1] : -1
+}
+
+function previousSibling(dom: Dom, at: int): int {
+  const parent = dom.nodes[at].parent
+  if (parent < 0) {
+    return -1
+  }
+  const kids = dom.nodes[parent].children
+  const k = kids.indexOf(at)
+  return k > 0 ? kids[k - 1] : -1
+}
+
+function firstChild(dom: Dom, at: int): int {
+  const kids = dom.nodes[at].children
+  return kids.length > 0 ? kids[0] : -1
+}
+
+function elementChildren(dom: Dom, at: int): int[] {
+  let out: int[] = []
+  for (const child of dom.nodes[at].children) {
+    if (dom.nodes[child].element) {
+      out.push(child)
+    }
+  }
+  return out
+}
+
+function hasDescendant(dom: Dom, at: int, names: string[]): bool {
+  for (const child of dom.nodes[at].children) {
+    if (dom.nodes[child].element && (names.includes(dom.nodes[child].name) || hasDescendant(dom, child, names))) {
+      return true
+    }
+  }
+  return false
+}
+
+function remove(mut dom: Dom, at: int): int {
+  const next = nextSibling(dom, at)
+  const parent = dom.nodes[at].parent
+  const k = indexIn(dom, at)
+  if (k >= 0) {
+    dom.nodes[parent].children = dom.nodes[parent].children.slice(0, k).concat(dom.nodes[parent].children.slice(k + 1))
+  }
+  dom.nodes[at].parent = -1
+  return next != -1 ? next : parent
+}

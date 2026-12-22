@@ -1,0 +1,65 @@
+type History = { rows: sessionPickerModel.SessionPickerFlatRow[], pending: int, notice: string | null }
+
+let serial = 0
+let held: History | null = null
+let fresh = false
+let live = false
+
+door function publish(at: int, next: History) {
+  if (at == serial) {
+    held = next
+    fresh = true
+    live = next.pending > 0
+  }
+}
+
+door function current(): int {
+  return serial
+}
+
+function listed(all: transcriptEntries.SessionListing[], here: string, dir: string, pending: int, failures: sessionListings.SessionReadFailures | null): History uses files, shell, clock {
+  const rows = sessionPickerModel.projectSessionPickerRows(sessionPickerModel.resumableNewestFirst(all, here), "all", dir, queries.boardHomedSessionIds(), null, clock.now())
+  return { rows: rows.flat, pending: max(0, pending), notice: sessionListings.formatSessionReadFailures(failures) }
+}
+
+function reading(at: int, here: string, dir: string): int uses files, shell, clock {
+  const first = sessionListings.listSessionsAcrossProjectsProgressive(clock.now())
+  let all = first.logs
+  let next = first.nextIndex
+  let failures = first.readFailures
+  publish(at, listed(all, here, dir, first.allStatLogs.length - next, failures))
+  while (current() == at && next < first.allStatLogs.length) {
+    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, clock.now())
+    next = batch.nextIndex
+    all = [...all, ...batch.logs]
+    failures = sessionListings.mergeSessionReadFailures(failures, batch.readFailures)
+    publish(at, listed(all, here, dir, first.allStatLogs.length - next, failures))
+  }
+  return 0
+}
+
+door function read(here: string, dir: string): int uses files, shell, clock {
+  serial += 1
+  held = null
+  fresh = false
+  live = true
+  jobs.kept(spawn reading(serial, here, dir))
+  return serial
+}
+
+door function stop() {
+  serial += 1
+  held = null
+  fresh = false
+  live = false
+}
+
+door function busy(): bool {
+  return live
+}
+
+door function take(): History | null {
+  if (!fresh) return null
+  fresh = false
+  return held
+}

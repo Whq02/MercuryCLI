@@ -1,0 +1,275 @@
+type Skipped = { file: string, reason: string }
+
+type HandoverReceipt = { version: int, ranAt: string, memoryDir: string, notes: int, facts: int, pinned: int, pages: Map<string, int>, skipped: Skipped[], consolidated: bool }
+
+const HANDOVER_FILE = "handover.json"
+
+function listOldNotes(memoryDir: string): string[] uses files {
+  const entries = files.list(memoryDir) catch {
+    return []
+  }
+  let names: string[] = []
+  for (const entry of entries) {
+    const n = entry.name
+    if (entry.kind == "file" && n.endsWith(".md") && n != "MEMORY.md" && n != "TASTE.md" && !n.includes(".superseded.")) {
+      names.push(n)
+    }
+  }
+  return names.sort()
+}
+
+function handoverReceiptPath(dir: string): string uses files {
+  return paths.join(gitRoot.style(), dir, HANDOVER_FILE)
+}
+
+function receiptOf(raw: string): HandoverReceipt | null {
+  const parsed = json.parse(raw) catch {
+    return null
+  }
+  const ranAt = wirecore.at(parsed, "ranAt")
+  const notes = wirecore.at(parsed, "notes")
+  if (ranAt == null || ranAt.kind != "string" || notes == null || notes.kind != "int") {
+    return null
+  }
+  let pages: Map<string, int> = new Map()
+  const listed = wirecore.at(parsed, "pages")
+  if (listed != null && listed.kind == "map") {
+    for (const [slug, n] of listed.map) {
+      if (n == null || n.kind != "int") {
+        continue
+      }
+      pages.set(slug, n)
+    }
+  }
+  let skipped: Skipped[] = []
+  const left = wirecore.at(parsed, "skipped")
+  if (left != null && left.kind == "list") {
+    for (const row of left.list) {
+      skipped.push({ file: wirecore.text(row, "file"), reason: wirecore.text(row, "reason") })
+    }
+  }
+  const consolidated = wirecore.at(parsed, "consolidated")
+  return {
+    version: 1,
+    ranAt,
+    memoryDir: wirecore.text(parsed, "memoryDir"),
+    notes,
+    facts: transcriptMessages.number(wirecore.at(parsed, "facts")),
+    pinned: transcriptMessages.number(wirecore.at(parsed, "pinned")),
+    pages,
+    skipped,
+    consolidated: consolidated != null && consolidated.kind == "bool" && consolidated
+  }
+}
+
+function readHandoverReceipt(dir: string): HandoverReceipt | null uses files {
+  const p = handoverReceiptPath(dir)
+  let raw = ""
+  try {
+    raw = files.read(p)
+  } catch (e: files.NotFound) {
+    mnemeUnread.clearMnemeUnread(p)
+    return null
+  } catch (e: files.Denied) {
+    mnemeUnread.recordMnemeUnread(p, mnemeUnread.deniedWords(p))
+    return null
+  }
+  const receipt = receiptOf(raw)
+  if (receipt == null) {
+    mnemeUnread.recordMnemeUnread(p, `handover receipt at ${p} is malformed`)
+    return null
+  }
+  mnemeUnread.clearMnemeUnread(p)
+  return receipt
+}
+
+function handoverDue(memoryDir: string): bool uses files, shell {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return false
+  }
+  const library = paths.join(gitRoot.style(), memoryDir, "library")
+  const p = handoverReceiptPath(library)
+  const there = files.stat(p) catch {
+    return listOldNotes(memoryDir).length > 0
+  }
+  return there.kind != "file" && listOldNotes(memoryDir).length > 0
+}
+
+type IntakeResult = { receipt: HandoverReceipt | null, problem: string | null }
+
+function intakeFailed(problem: string): IntakeResult {
+  return { receipt: null, problem }
+}
+
+type NoteHead = { name: string, description: string, type: string, card: bool }
+
+type OldNote = { head: NoteHead, body: string }
+
+type Route = { topic: string, pin: bool }
+
+const CHUNK_CHARS = 1900
+const HANDOVER_PAGES: Map<string, string> = {
+  preferences: "how the user wants to work: standing rules and preferences",
+  project: "ongoing project facts, goals and decisions",
+  references: "where things live outside this repository",
+  lessons: "lessons worth keeping across sessions",
+  notes: "notes",
+}
+const FRONT_MATTER = regex.compile("^---\\n([\\s\\S]*?)\\n---\\n?", "")
+const HEAD_FIELD = regex.compile("^(name|description|type):\\s*(.*)$", "")
+const CARD_TYPE = regex.compile("^\\s+type:\\s*experience-card\\s*$", "")
+const SPACES = regex.compile("\\s+", "")
+
+function readNote(raw: string): OldNote {
+  const text = utf8.unmarked(raw).split("\r\n").join("\n")
+  let head: NoteHead = { name: "", description: "", type: "", card: false }
+  const front = regex.find(FRONT_MATTER, text, 0)
+  if (front == null) {
+    return { head, body: text }
+  }
+  for (const line of (regex.group(front, text, 1) ?? "").split("\n")) {
+    const top = regex.find(HEAD_FIELD, line, 0)
+    if (top != null) {
+      const value = (regex.group(top, line, 2) ?? "").trim()
+      switch (regex.group(top, line, 1) ?? "") {
+        case "name": head.name = value
+        case "description": head.description = value
+        case "type": head.type = value
+      }
+    }
+    if (regex.test(CARD_TYPE, line)) {
+      head.card = true
+    }
+  }
+  return { head, body: text.slice(front.end) }
+}
+
+function flattenNote(body: string): string {
+  return regex.replace(SPACES, body.split("\n").map(line => line.trim()).filter(line => line.length > 0).join(" "), " ").trim()
+}
+
+function chunkNote(text: string): string[] {
+  if (text.length <= CHUNK_CHARS) {
+    return [text]
+  }
+  let parts: string[] = []
+  let rest = text
+  while (rest.length > CHUNK_CHARS) {
+    let cut = rest.lastIndexOf(". ", CHUNK_CHARS)
+    if (cut < CHUNK_CHARS / 2) {
+      cut = rest.lastIndexOf(" ", CHUNK_CHARS)
+    }
+    if (cut < CHUNK_CHARS / 2) {
+      cut = CHUNK_CHARS
+      while (cut > 0 && (rest.charCodeAt(cut + 1) & 0xc0) == 0x80) {
+        cut -= 1
+      }
+    }
+    parts.push(rest.slice(0, cut + 1).trim())
+    rest = rest.slice(cut + 1).trim()
+  }
+  if (rest != "") {
+    parts.push(rest)
+  }
+  let out: string[] = []
+  for (let i = 0; i < parts.length; i += 1) {
+    out.push(`${parts[i]} (part ${i + 1}/${parts.length})`)
+  }
+  return out
+}
+
+function routeNote(head: NoteHead): Route {
+  if (head.card) {
+    return { topic: "lessons", pin: false }
+  }
+  switch (head.type) {
+    case "feedback", "user": return { topic: "preferences", pin: true }
+    case "project": return { topic: "project", pin: false }
+    case "reference": return { topic: "references", pin: false }
+  }
+  return { topic: "notes", pin: false }
+}
+
+function handoverRewriter(rows: mnemeConsolidate.AssignedRow[], catalog: mnemeConsolidate.CatalogRow[]): mnemeConsolidate.MnemeDraft {
+  let draft = mnemeConsolidate.deterministicRewriter(rows, catalog)
+  for (let i = 0; i < draft.blocks.length; i += 1) {
+    const summary = HANDOVER_PAGES.get(draft.blocks[i].topicSlug)
+    if (summary == null) {
+      continue
+    }
+    draft.blocks[i].summary = summary
+  }
+  return draft
+}
+
+function stageNotes(memoryDir: string, dir: string): IntakeResult uses files, shell, clock, random {
+  const prior = readHandoverReceipt(dir)
+  if (prior != null) return { receipt: prior, problem: null }
+  const names = listOldNotes(memoryDir)
+  if (names.length == 0) return intakeFailed("no notes to take in")
+  let receipt: HandoverReceipt = { version: 1, ranAt: dates.iso(clock.now()), memoryDir, notes: 0, facts: 0, pinned: 0, pages: new Map(), skipped: [], consolidated: false }
+  for (const name of names) {
+    const raw = files.read(paths.join(gitRoot.style(), memoryDir, name)) catch {
+      receipt.skipped.push({ file: name, reason: "unreadable" })
+      continue
+    }
+    const note = readNote(raw)
+    const flat = flattenNote(note.body)
+    const text = flat != "" ? flat : flattenNote(note.head.description)
+    if (text == "") {
+      receipt.skipped.push({ file: name, reason: "empty" })
+      continue
+    }
+    const route = routeNote(note.head)
+    const stem = name.endsWith(".md") ? name.slice(0, name.length - 3) : name
+    const outcomes = memoryVerbs.retainItems(chunkNote(text).map(content => ({ content, topic: route.topic })), { session: "handover", crewmate: "", pinIntent: null, authority: "", source: `handover:${stem.slice(0, 48)}`, pin: route.pin }, dir, false)
+    const stored = outcomes.filter(o => o.status == "stored" || o.status == "already-staged").length
+    if (stored == 0) {
+      receipt.skipped.push({ file: name, reason: outcomes.map(o => o.status == "refused" ? o.reason : o.status).join("; ") })
+      continue
+    }
+    receipt.notes += 1
+    receipt.facts += stored
+    if (route.pin) receipt.pinned += stored
+    receipt.pages.set(route.topic, (receipt.pages.get(route.topic) ?? 0) + stored)
+  }
+  receipt.consolidated = receipt.facts == 0
+  if (!mnemeLibrary.publishLibraryFile(handoverReceiptPath(dir), json.stringify(receipt))) {
+    return intakeFailed("could not save the intake receipt")
+  }
+  return { receipt, problem: null }
+}
+
+function takeNotesIn(): IntakeResult uses files, shell, clock, random {
+  const home = mnemePaths.getMnemeHome()
+  if (home == null || !mnemePaths.isMnemeEnabled()) return intakeFailed("memory off")
+  const dir = paths.join(gitRoot.style(), home, "library")
+  const staged = stageNotes(home, dir)
+  const receipt = staged.receipt
+  if (receipt == null || receipt.consolidated) return staged
+  const out = mnemeConsolidate.maybeConsolidate(dir, true, handoverRewriter)
+  if (out.reason.startsWith("error: ")) return intakeFailed(out.reason.slice(7))
+  if (!out.consolidated) return staged
+  const done = { ...receipt, consolidated: true }
+  if (!mnemeLibrary.publishLibraryFile(handoverReceiptPath(dir), json.stringify(done))) {
+    return intakeFailed("could not save the intake receipt")
+  }
+  return { receipt: done, problem: null }
+}
+
+function renderHandoverReceipt(receipt: HandoverReceipt, zone: localtime.Zone): string[] {
+  let slugs = [...receipt.pages.keys()]
+  slugs.sort()
+  const pages = slugs.map(slug => `${slug} ${receipt.pages.get(slug) ?? 0}`).join(" \u{b7} ")
+  let lines = [
+    `${receipt.notes} note${receipt.notes == 1 ? "" : "s"} \u{2192} ${receipt.facts} fact${receipt.facts == 1 ? "" : "s"} (${receipt.pinned} pinned) on ${entryPage.stampLocalIso(zone, receipt.ranAt)}`,
+    `pages: ${pages == "" ? "none" : pages}`
+  ]
+  if (receipt.skipped.length > 0) {
+    lines.push(`skipped: ${receipt.skipped.map(s => `${s.file} (${s.reason})`).join(", ")}`)
+  }
+  if (!receipt.consolidated && receipt.facts > 0) {
+    lines.push("the facts wait in the buffer \u{2014} run maintenance")
+  }
+  return lines
+}

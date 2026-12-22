@@ -1,0 +1,62 @@
+const CREWMATE_SEAT = "a crewmate"
+
+function crewmateFanoutCap(): int | null uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_AGENT_FANOUT_CAP")
+  if (raw == null || raw.trim() == "") {
+    return null
+  }
+  const parsed = parseInt(raw, 10)
+  return parsed != null && parsed > 0 ? parsed : null
+}
+
+function crewmateDoctrineFor(seat: string): string {
+  return `<subagent-doctrine>\n${mercuryContract.mercuryCrewmateContract(seat)}\n</subagent-doctrine>`
+}
+
+function buildCrewmateMercurySections(toolNames: string[]): string[] uses files, shell {
+  let sections = [mercuryContract.MERCURY_CONSTITUTION, crewmateDoctrineFor(CREWMATE_SEAT)]
+  const posture = runtimePosture.getRuntimePostureDoctrineLine()
+  if (posture != null) {
+    sections.push(posture)
+  }
+  const memory = mnemeFrontPage.loadMemoryPrompt(!toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? "read" : "all", "child") ?? ""
+  if (memory != "") {
+    sections.push(memory)
+  }
+  return sections
+}
+
+function boardBriefAtLaunch(agentId: string, name: string, model: string): string uses files, shell, random {
+  const kept = crew.boardBriefOf(name)
+  if (kept != null) {
+    return kept
+  }
+  const words = boardSeam.brief(agentId, name, promptTier.promptTierOf(model) == "short")
+  crew.keepBoardBrief(name, words, null)
+  return words
+}
+
+function boardBriefAfterFold(name: string, model: string, prompt: string[]): string[] uses files, shell, random {
+  const agent = crew.agentNamed(name)
+  const told = crew.boardBriefOf(name)
+  if (agent == null || told == null || !prompt.includes(told)) {
+    return prompt
+  }
+  const words = boardSeam.brief(agent.id, name, promptTier.promptTierOf(model) == "short")
+  if (words == told) {
+    return prompt
+  }
+  crew.keepBoardBrief(name, words, told)
+  return prompt.map(part => part == told ? words : part)
+}
+
+function systemPrompt(agentId: string, name: string, model: string, toolNames: string[]): string[] uses files, shell, clock, random {
+  const prompt = defaultSystemPrompt.enhanceSystemPromptWithEnvDetails(buildCrewmateMercurySections(toolNames), model, toolNames, agentId)
+  const review = crew.reviewOf(name)
+  let contracted: string[] = []
+  if (crew.agentNamed(name)?.fork != true) {
+    contracted.push(structuredResult.contractLine(crew.contractOf(name)))
+  }
+  const briefed = (review == null ? prompt : prompt.concat([reviewerPolicy.REVIEW_BRIEF, reviewerPolicy.receiptLine(review.receipt)])).concat(contracted).concat([boardBriefAtLaunch(agentId, name, model)])
+  return codeMode.codeModeOfSession() && toolNames.includes(EvalTool.TOOL.name) ? briefed.concat([codeMode.CODE_MODE_WORDS]) : briefed
+}

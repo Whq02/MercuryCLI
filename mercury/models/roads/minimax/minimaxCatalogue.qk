@@ -1,0 +1,71 @@
+const MINIMAX_AUTH_CODES = [1004, 2049]
+
+type MinimaxModelFacts = { contextWindow?: int, outputMax?: int, thinking?: minimaxPins.MinimaxThinkingDial, images?: bool, tools?: bool, efforts: string[] }
+
+function decodeMinimaxModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = wirecore.text(raw, "id")
+  if (!minimaxPins.isMinimaxTextModelId(id)) {
+    return null
+  }
+  return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
+}
+
+function minimaxPlanAnswerVerdict(vendor: completions.MinimaxVendorFailure | null): "refused" | "other-group" | null {
+  if (vendor == null || !MINIMAX_AUTH_CODES.includes(vendor.code)) {
+    return null
+  }
+  return vendor.code == 1004 && vendor.message.toLowerCase().includes("not match group") ? "other-group" : "refused"
+}
+
+function minimaxRefusedBody(parsed: json.Value): int {
+  const failure = completions.minimaxBaseRespFailure(parsed)
+  if (failure == null) {
+    return 0
+  }
+  return MINIMAX_AUTH_CODES.includes(failure.code) ? 401 : 502
+}
+
+function minimaxRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
+  for (let index = 0; index < minimaxPins.MINIMAX_DISPLAY_PINS.length; index += 1) {
+    if (minimaxPins.MINIMAX_DISPLAY_PINS[index].id == wanted) {
+      return index
+    }
+  }
+  return minimaxPins.MINIMAX_DISPLAY_PINS.length
+}
+
+function minimaxRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = minimaxPins.minimaxDisplayPin(model.id)
+  return { id: model.id, displayName: minimaxPins.minimaxDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
+}
+
+function minimaxPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = minimaxPins.minimaxDisplayPin(id)
+  return pin == null ? null : { id: pin.wireId, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
+}
+
+function minimaxLookupId(model: string): string {
+  return builtInModelTable.stripContextAnnotations(model.trim())
+}
+
+function minimaxWireId(model: string): string {
+  const asked = minimaxLookupId(model)
+  return compatRoadCatalogue.listedModel("minimax", compatRoadCatalogue.held("minimax"), asked)?.id ?? minimaxPins.minimaxDisplayPin(asked)?.wireId ?? asked
+}
+
+function minimaxModelFacts(id: string): MinimaxModelFacts {
+  const pin = minimaxPins.minimaxDisplayPin(id)
+  if (pin == null) {
+    return { efforts: [] }
+  }
+  return { contextWindow: pin.contextWindow, outputMax: pin.outputMax, images: pin.images, tools: pin.tools, thinking: pin.thinking, efforts: pin.efforts }
+}
+
+function minimaxEfforts(id: string): string[] {
+  return minimaxModelFacts(id).efforts
+}
+
+function minimaxImages(id: string): bool {
+  return minimaxModelFacts(id).images ?? true
+}

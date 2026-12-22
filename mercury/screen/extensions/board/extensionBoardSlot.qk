@@ -1,0 +1,223 @@
+type SlotPressed = { slot: extensionBoardShapes.Slot | null, filterText: string, order: string }
+
+type SlotFace = { lines: string[], rows: int, paints: int | null }
+
+function kept(slot: extensionBoardShapes.Slot, filterText: string): SlotPressed {
+  return { slot, filterText, order: "" }
+}
+
+function erased(text: string): string {
+  return text.slice(0, max(0, text.length - 1))
+}
+
+function slotInput(slot: extensionBoardShapes.Slot, key: keys.Key, filterText: string): SlotPressed {
+  if (key.ctrl || key.alt) {
+    return kept(slot, filterText)
+  }
+  const typed = key.name == "text" || key.name == "paste" ? key.text : ""
+  const erase = key.name == "backspace" || key.name == "delete"
+  const enter = key.name == "enter"
+  switch (slot.kind) {
+    case "add": {
+      if (slot.busy != null) {
+        return kept(slot, filterText)
+      }
+      if (enter) {
+        return { slot, filterText, order: "add" }
+      }
+      if (erase) {
+        return kept({ kind: "add", text: erased(slot.text), busy: null, error: null }, filterText)
+      }
+      if (typed != "") {
+        return kept({ kind: "add", text: slot.text + typed, busy: null, error: null }, filterText)
+      }
+      return kept(slot, filterText)
+    }
+    case "filter": {
+      if (enter) {
+        return { slot: null, filterText, order: "" }
+      }
+      const next = erase ? erased(slot.text) : typed != "" ? slot.text + typed : slot.text
+      return { slot: { kind: "filter", text: next }, filterText: next, order: "" }
+    }
+    case "uninstall": {
+      if (!deliberateAnswerKey.deliberateAnswerKey(key)) {
+        return kept(slot, filterText)
+      }
+      if (typed == "y") {
+        return { slot, filterText, order: "uninstall-now:drop" }
+      }
+      if (typed == "k" && slot.dataBytes > 0 && !slot.inPlace) {
+        return { slot, filterText, order: "uninstall-now:keep" }
+      }
+      if (enter && (slot.inPlace || slot.dataBytes == 0)) {
+        return { slot, filterText, order: "uninstall-now:drop" }
+      }
+      return kept(slot, filterText)
+    }
+    case "remove-source": {
+      if (!deliberateAnswerKey.deliberateAnswerKey(key)) {
+        return kept(slot, filterText)
+      }
+      if (enter) {
+        return { slot, filterText, order: "remove-source-now:only" }
+      }
+      if (typed == "y" && slot.installedIds.length > 0) {
+        return { slot, filterText, order: "remove-source-now:all" }
+      }
+      return kept(slot, filterText)
+    }
+    case "fetch":
+      return enter ? { slot, filterText, order: "fetch" } : kept(slot, filterText)
+    case "option": {
+      if (enter) {
+        return { slot, filterText, order: "option-save" }
+      }
+      if (erase) {
+        return kept({ kind: "option", id: slot.id, schema: slot.schema, keys: slot.keys, index: slot.index, text: erased(slot.text) }, filterText)
+      }
+      if (typed != "") {
+        return kept({ kind: "option", id: slot.id, schema: slot.schema, keys: slot.keys, index: slot.index, text: slot.text + typed }, filterText)
+      }
+      return kept(slot, filterText)
+    }
+  }
+  return kept(slot, filterText)
+}
+
+function slotEscape(slot: extensionBoardShapes.Slot, filterText: string): SlotPressed {
+  if (slot.kind == "add" && slot.busy != null) {
+    return kept(slot, filterText)
+  }
+  if (slot.kind == "filter" && slot.text != "") {
+    return { slot: { kind: "filter", text: "" }, filterText: "", order: "" }
+  }
+  return { slot: null, filterText, order: "" }
+}
+
+function optionValue(declared: json.Value, text: string): json.Value {
+  const type = declared == null || declared.kind != "map" ? "" : extensionRecords.textOr(declared.map, "type")
+  if (type == "number") {
+    const trimmed = text.trim()
+    if (trimmed == "") {
+      return 0
+    }
+    const n = float(trimmed)
+    if (n == null) {
+      return null
+    }
+    const whole = Math.round(n)
+    return whole * 1.0 == n ? whole : { kind: "decimal", literal: `${n}` }
+  }
+  if (type == "boolean") {
+    return { kind: "bool", bool: text.trim() == "true" }
+  }
+  return { kind: "string", string: text }
+}
+
+function face(lines: string[]): SlotFace {
+  return { lines, rows: lines.length, paints: null }
+}
+
+function confirmFace(first: string, second: string[], cols: int, t: mercuryTokens.Tokens): SlotFace {
+  const inner = max(1, cols - 4)
+  const answers = itemGap.join(second)
+  if (wrap.width(first) + itemGap.GAP.length + wrap.width(answers) <= max(20, cols - 6)) {
+    return face([color.paint(`${first}${itemGap.GAP}${answers}`, t.textSecondary)])
+  }
+  return face([...wrap.lines(first, inner), ...itemGap.rows(second, inner)].map(row => color.paint(row, t.textSecondary)))
+}
+
+function inputFace(hints: string[], hintTone: int, prompt: string, text: string, cols: int, t: mercuryTokens.Tokens): SlotFace {
+  const inner = max(1, cols - 4)
+  const lead = `${prompt} \u{203a} `
+  const room = max(1, inner - wrap.width(lead) - 1)
+  const over = wrap.width(text) - room
+  const shown = over > 0 ? `\u{2026}${wrap.drop(text, over + 1)}` : text
+  return face([...itemGap.rows(hints, inner).map(row => color.paint(row, hintTone)), color.paint(lead, t.accent) + color.paint(shown, t.textPrimary) + color.paint("\u{258c}", t.accent)])
+}
+
+function noteFace(note: string, cols: int, spareRows: int, t: mercuryTokens.Tokens): SlotFace {
+  const budget = max(20, cols - 6)
+  let noteRows: string[] = []
+  let current = ""
+  for (const piece of note.split(" \u{2014} ")) {
+    const candidate = current == "" ? piece : `${current} \u{2014} ${piece}`
+    if (wrap.width(candidate) <= budget || current == "") {
+      current = candidate
+    } else {
+      noteRows.push(current)
+      current = piece
+    }
+  }
+  noteRows.push(current)
+  let wrapped: string[] = []
+  for (const row of noteRows) {
+    if (wrap.width(row) <= budget) {
+      wrapped.push(row)
+    } else {
+      wrapped.push(...wrap.lines(row, budget))
+    }
+  }
+  const shown = wrapped.length > 3 ? [wrapped[0], wrapped[1], wrap.clip(`${wrapped[2]}\u{2026}`, budget, "\u{2026}")] : wrapped
+  return { lines: shown.map(line => wrap.clip(color.paint(line, t.textMuted), max(1, cols - 4), "\u{2026}")), rows: max(0, shown.length - spareRows), paints: shown.length }
+}
+
+function slotFace(slot: extensionBoardShapes.Slot | null, note: string | null, cols: int, spareRows: int, t: mercuryTokens.Tokens): SlotFace | null {
+  if (slot != null) {
+    switch (slot.kind) {
+      case "add": {
+        const err = slot.error
+        const said = slot.busy ?? err
+        return inputFace(said != null ? [said] : ["a git URL, a folder or an archive", "\u{21b5} adds", "esc cancels"], err != null ? t.failure : t.textMuted, "add", slot.text, cols, t)
+      }
+      case "filter":
+        return inputFace(["typing narrows both sections", "esc clears, then closes"], t.textMuted, "filter", slot.text, cols, t)
+      case "uninstall":
+        if (slot.inPlace) {
+          return confirmFace(`forget ${slot.name}? the folder stays in the repo`, ["\u{21b5} forget", "esc cancel"], cols, t)
+        }
+        if (slot.dataBytes > 0) {
+          return confirmFace(`uninstall ${slot.name} ${slot.version} (${slot.label})${itemGap.GAP}data ${ExtensionView.bytesWord(slot.dataBytes)}`, ["y delete data", "k keep data", "esc cancel"], cols, t)
+        }
+        return confirmFace(`uninstall ${slot.name} ${slot.version} (${slot.label})`, ["\u{21b5} uninstall", "esc cancel"], cols, t)
+      case "remove-source": {
+        const names = slot.installedIds.map(id => id.split("@")[0])
+        const shown = names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2} more` : "")
+        if (slot.installedIds.length > 0) {
+          return confirmFace(`remove ${slot.label}?${itemGap.GAP}${slot.installedIds.length} installed from it: ${shown}`, ["\u{21b5} remove the source only", "y also uninstall them", "esc cancel"], cols, t)
+        }
+        return confirmFace(`remove ${slot.label}?`, ["\u{21b5} remove", "esc cancel"], cols, t)
+      }
+      case "fetch":
+        return confirmFace(`fetch ${slot.name} from ${slot.url} to inspect?`, ["\u{21b5} fetch", "esc not now"], cols, t)
+      case "option": {
+        const keyName = slot.keys[slot.index]
+        const declared = slot.schema.get(keyName)
+        const fields = declared != null && declared.kind == "map" ? declared.map : new Map()
+        const sensitive = extensionRecords.flag(fields, "sensitive")
+        const description = extensionRecords.textOr(fields, "description")
+        const masked = sensitive ? "\u{2022}".repeat(slot.text.length) : slot.text
+        let hints = [`option ${slot.index + 1}/${slot.keys.length}`, `${keyName}${sensitive ? " (sensitive)" : ""}`]
+        if (extensionRecords.flag(fields, "required")) {
+          hints.push("required")
+        }
+        if (description != "") {
+          hints.push(description)
+        }
+        return inputFace([...hints, "\u{21b5} saves", "esc skips"], t.textMuted, keyName, masked, cols, t)
+      }
+    }
+  }
+  if (note != null) {
+    return noteFace(note, cols, spareRows, t)
+  }
+  return null
+}
+
+function composerSlotOf(face: SlotFace | null, active: bool): navigablePanesViews.ComposerSlot | null {
+  if (face == null) {
+    return null
+  }
+  return { active, node: face.lines, rows: face.rows, paints: face.paints, escape: "" }
+}

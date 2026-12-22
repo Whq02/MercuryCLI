@@ -1,0 +1,63 @@
+const CHOICES = ["Use these settings", "Keep the approved settings"]
+const USE = 0
+const KEEP = 1
+
+type Pressed = { cursor: int, done: bool, approved: bool }
+
+function changeRows(changes: projectConsent.ConsentChange[]): string[] {
+  let lines: string[] = []
+  for (const change of changes) {
+    for (const row of change.rows) {
+      lines.push(row)
+    }
+  }
+  return lines
+}
+
+function fits(changes: projectConsent.ConsentChange[], rows: int): bool {
+  return changeRows(changes).length + CHOICES.length + 4 <= rows
+}
+
+function painted(mut out: string[], text: string, columns: int, ink: int) {
+  for (const line of wrap.lines(text, max(1, columns))) {
+    out.push(color.paint(line.trimEnd(), ink))
+  }
+}
+
+function ProjectSettingsChangedDialog(folder: string, changes: projectConsent.ConsentChange[], cursor: int, rows: int, columns: int): string[] {
+  const t = useMercuryTokens.tokens()
+  let out = [color.bold(wrap.clip(`Project settings changed${itemGap.GAP}${hiddenCodePoints.escapeControlCharacters(folder, false)}`, max(1, columns), "\u{2026}"), t.textPrimary)]
+  if (!fits(changes, rows)) {
+    painted(out, `Make the window larger to see every change${itemGap.GAP}esc keeps the approved settings`, columns, t.warning)
+    return out
+  }
+  painted(out, "These settings are different from the settings that you approved. Until you approve them, the old settings apply.", columns, t.textSecondary)
+  for (const line of changeRows(changes)) {
+    painted(out, line, columns, t.textSecondary)
+  }
+  for (let i = 0; i < CHOICES.length; i += 1) {
+    out.push(i == cursor ? color.bold(`\u{203a} ${CHOICES[i]}`, t.textPrimary) : color.paint(`  ${CHOICES[i]}`, t.textSecondary))
+  }
+  out.push(color.paint(`\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc keeps the approved settings`, t.textMuted))
+  return out
+}
+
+function start(): int {
+  return KEEP
+}
+
+function press(changes: projectConsent.ConsentChange[], cursor: int, key: keys.Key, rows: int): Pressed {
+  if (key.name == "escape") {
+    return { cursor, done: true, approved: false }
+  }
+  if (!fits(changes, rows)) {
+    return { cursor, done: false, approved: false }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { cursor: key.name == "down" ? KEEP : USE, done: false, approved: false }
+  }
+  if (key.name == "enter") {
+    return { cursor, done: true, approved: cursor == USE }
+  }
+  return { cursor, done: false, approved: false }
+}

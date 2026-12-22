@@ -1,0 +1,34 @@
+let sovereignCheckRan = false
+
+door function resetSovereignCheck() {
+  sovereignCheckRan = false
+}
+
+door function sovereignCheckDue(): bool {
+  return !sovereignCheckRan
+}
+
+door function sovereignCheckDone() {
+  sovereignCheckRan = true
+}
+
+function checkAndDisableSovereignIfNeeded(): notificationQueue.Notification | null uses files, shell, clock, random, screen {
+  const context = permissionDoor.toolPermissionContext()
+  if (!sovereignCheckDue() || !context.isBypassPermissionsModeAvailable) {
+    return null
+  }
+  sovereignCheckDone()
+  if (!permissionSetup.isSovereignDisabled()) {
+    return null
+  }
+  const disabled = permissionSetup.createSovereignDisabledContext(context)
+  permissionDoor.setToolPermissionContext(disabled)
+  onChangeAppState.permissionModeChanged(context.mode, disabled.mode)
+  return {
+    key: "bypass-killswitch",
+    text: permissionMode.modeBypassesPermissions(context.mode) ? "bypass permissions was turned off by your organization's security policy \u{2014} this session's mode is reset to default" : "bypass permissions was turned off by your organization's security policy",
+    priority: "high",
+    color: "warning",
+    timeoutMs: 30000
+  }
+}

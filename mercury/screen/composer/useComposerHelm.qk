@@ -1,0 +1,15 @@
+function activate(mut state: AppStateStore.AppState, activation: helmFocus.HelmRow, now: int): string {
+  state.helm = helmFocus.setHelmFocus(state.helm, "prompt", now)
+  switch (activation.kind) {
+    case "crewmate":
+      crewmateView.enterCrewmateView(state, activation.id)
+    case "main":
+      crewmateView.exitCrewmateView(state)
+    case "command":
+      return activation.command
+    case "files":
+      state.composer = composer.popped(state.composer, filesMenu.openFilesMenu(""))
+      state.order = MercuryFilesMenu.ORDER
+  }
+  return ""
+}

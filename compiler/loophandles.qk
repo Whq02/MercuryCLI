@@ -1,0 +1,273 @@
+const CLOSED = -1
+const EXIT = -2
+
+type Resource = { open: int, root: int, field: string, release: string, stack: int[] }
+type Path = { stop: int, again: int, faults: Map<string, int> }
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let errors: string[] = []
+  for (let i = 0; i < b.issued.length; i += 2) {
+    const fn = b.issued[i]
+    const open = b.issued[i + 1]
+    const body = t.nodes[fn].tag == tag.ARROW ? t.nodes[fn].kids[1] : t.nodes[fn].kids[3]
+    let parents: int[] = []
+    if (!locate(t, body, open, parents)) { continue }
+    let loop = -1
+    for (let j = 0; j < parents.length; j += 1) {
+      const p = parents[j]
+      const next = j + 1 == parents.length ? open : parents[j + 1]
+      const kind = t.nodes[p].tag
+      if (kind == tag.WHILE_STMT || ((kind == tag.FOR_STMT || kind == tag.FOR_OF) && next != t.nodes[p].kids[0])) { loop = j }
+    }
+    if (loop < 0) { continue }
+    const name = doortable.called(t.doors, t.nodes[open].target).name
+    const release = name.startsWith("network.") ? "network.close" : name.startsWith("files.") ? "files.unwatch" : "shell.wait"
+    let h: Resource = { open: open, root: -1, field: "", release: release, stack: [fn] }
+    const leak = missed(t, b, parents, loop, h)
+    if (leak < 0) { continue }
+    const owner = h.root < 0 ? "handle" : t.nodes[h.root].text + h.field
+    const fix = h.root < 0 ? `bind the result to const handle and call ${release}(handle)` : `call ${release}(${owner})`
+    const end = leak == parents[loop] ? "the next iteration" : diag.where(t, t.nodes[leak].tok)
+    errors.push(diag.at(t, t.nodes[open].tok, `${name} leaves ${owner} open on the path to ${end}: ${fix} on every exit, or return the handle to its next owner`))
+  }
+  b.error = errors.join("\n")
+}
+
+function locate(t: schema.Tree, id: int, open: int, mut parents: int[]): bool {
+  if (id == open) { return true }
+  if (id < 0 || t.nodes[id].tag == tag.FN || t.nodes[id].tag == tag.ARROW || t.nodes[id].kids.length == 0) { return false }
+  parents.push(id)
+  for (const kid of t.nodes[id].kids) {
+    if (locate(t, kid, open, parents)) { return true }
+  }
+  parents.pop()
+  return false
+}
+
+function missed(t: schema.Tree, b: schema.Table, parents: int[], loop: int, mut h: Resource): int {
+  let first = parents.length
+  while (first > loop + 1) {
+    first -= 1
+    const id = parents[first]
+    const kind = t.nodes[id].tag
+    if (kind == tag.RETURN_STMT || kind == tag.UNARY && t.nodes[id].text == "spawn") { return CLOSED }
+    if (kind == tag.CALL) {
+      if (consumes(t, b, h, id)) { return CLOSED }
+      return id
+    }
+    if (kind == tag.UNARY && t.nodes[id].text == "catch") { h.field = ".value" + h.field }
+    if (kind == tag.ENTRY) { h.field = "." + t.nodes[id].text + h.field }
+    if (kind == tag.LET_DECL || kind == tag.CONST_DECL) {
+      h.root = id
+      break
+    }
+    if (kind == tag.ASSIGN) {
+      let left = t.nodes[id].kids[0]
+      while (t.nodes[left].tag == tag.MEMBER || t.nodes[left].tag == tag.INDEX) {
+        h.field = (t.nodes[left].tag == tag.INDEX ? "[]" : "." + t.nodes[left].text) + h.field
+        left = t.nodes[left].kids[0]
+      }
+      if (t.nodes[left].tag == tag.NAME) { h.root = t.nodes[left].ref }
+      break
+    }
+    if (kind == tag.BLOCK) { return h.open }
+  }
+  if (h.root < 0) { return h.open }
+  const cycle = parents[loop]
+  const parts = t.nodes[cycle].kids
+  const control = t.nodes[cycle].tag == tag.FOR_STMT ? parts[1] : t.nodes[cycle].tag == tag.WHILE_STMT ? parts[0] : -1
+  const leaves = control >= 0 && present(t, h, control) < 0
+  const outside = t.nodes[h.root].tok < t.nodes[cycle].tok ? suffix(t, b, parents, 0, loop, h, cycle, EXIT) : cycle
+  const next = outside == cycle ? EXIT : outside
+  return suffix(t, b, parents, loop + 1, first, h, leaves ? outside : cycle, next)
+}
+
+function suffix(t: schema.Tree, b: schema.Table, parents: int[], start: int, first: int, h: Resource, end: int, stop: int): int {
+  let path: Path = { stop: stop, again: EXIT, faults: new Map() }
+  let after = end
+  if (start > 0 && after >= 0 && t.nodes[after].tag == tag.FOR_STMT && parents[start] == t.nodes[after].kids[3]) {
+    after = through(t, b, h, path, t.nodes[after].kids[2], after)
+    if (after == CLOSED) { path.again = CLOSED }
+  }
+  for (let i = start; i < first; i += 1) {
+    const id = parents[i]
+    const next = parents[i + 1]
+    const kids = t.nodes[id].kids
+    const kind = t.nodes[id].tag
+    if (kind == tag.BLOCK) {
+      for (let k = kids.length - 1; k >= 0 && kids[k] != next; k -= 1) {
+        after = through(t, b, h, path, kids[k], after)
+      }
+    } else if (kind == tag.SWITCH_STMT) {
+      path.stop = after
+    } else if (kind == tag.TRY_STMT && next == kids[0]) {
+      path = caught(t, b, h, path, id, after)
+    }
+  }
+  return after
+}
+
+function same(t: schema.Tree, h: Resource, id: int): bool {
+  if (id < 0) { return false }
+  if (h.open >= 0 && id == h.open) { return true }
+  let left = id
+  let field = ""
+  while (t.nodes[left].tag == tag.MEMBER) {
+    field = "." + t.nodes[left].text + field
+    left = t.nodes[left].kids[0]
+  }
+  if (t.nodes[left].tag != tag.NAME || t.nodes[left].ref < 0) { return false }
+  const root = t.nodes[left].ref
+  if (root == h.root) { return field == h.field }
+  if (field != "" || t.nodes[root].tag != tag.CONST_DECL) { return false }
+  return same(t, h, ast.initializer(t, root, -1))
+}
+
+function gives(t: schema.Tree, h: Resource, id: int): bool {
+  if (id < 0) { return false }
+  if (same(t, h, id)) { return true }
+  const kind = t.nodes[id].tag
+  if (kind == tag.ENTRY || kind == tag.LIST_LIT || kind == tag.RECORD_LIT) {
+    for (const kid of t.nodes[id].kids) {
+      if (gives(t, h, kid)) { return true }
+    }
+  }
+  return false
+}
+
+function consumes(t: schema.Tree, b: schema.Table, h: Resource, id: int): bool {
+  const kids = t.nodes[id].kids
+  const target = t.nodes[id].target
+  if (target == "#" + h.release && kids.length > 1 && same(t, h, kids[1])) { return true }
+  if (target == builtin.PUSH || target == builtin.SET) {
+    const base = t.nodes[kids[0]].kids[0]
+    const root = t.nodes[base].ref
+    if (root >= 0 && (t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.MUT_PARAM) && gives(t, h, kids[kids.length - 1])) { return true }
+  }
+  const fn = t.nodes[id].ref
+  if (fn < 0 || t.nodes[fn].tag != tag.FN || h.stack.indexOf(fn) >= 0) { return false }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+    if (!same(t, h, kids[i])) { continue }
+    let inner: Resource = { open: -1, root: params[i - 1], field: "", release: h.release, stack: h.stack }
+    inner.stack.push(fn)
+    const path: Path = { stop: EXIT, again: EXIT, faults: new Map() }
+    if (through(t, b, inner, path, t.nodes[fn].kids[3], fn) == CLOSED) { return true }
+  }
+  return false
+}
+
+function caught(t: schema.Tree, b: schema.Table, h: Resource, path: Path, id: int, after: int): Path {
+  let inner = path
+  for (const handler of ast.tail(t, id, 1)) {
+    const route = through(t, b, h, path, ast.catchBody(t, handler), after)
+    for (const failure of syntax.members(t.types[t.nodes[handler].ty])) { inner.faults.set(failure, route) }
+  }
+  return inner
+}
+
+function failed(routes: Map<string, int>, errors: string[], id: int, after: int): int {
+  for (const error of errors) {
+    const route = routes.get(error)
+    if (route == null || route == EXIT) { return id }
+    if (route != CLOSED) { return route }
+  }
+  return after
+}
+
+function raises(t: schema.Tree, b: schema.Table, id: int): string[] {
+  const fn = t.nodes[id].ref
+  if (fn >= 0 && t.nodes[fn].tag == tag.FN) { return needs.thrown(t, b, fn) }
+  const target = t.nodes[id].target
+  if (target == closures.ARROW) { return typekey.texts(t, t.sigs[t.outer[t.nodes[t.nodes[id].kids[0]].ty]].failures) }
+  const who = target == builtin.TO_NUMBER ? "rt_num.checked" : doortable.called(t.doors, target).raiser
+  if (who == "") { return [] }
+  const known = t.index.throws.get(who)
+  if (known != null) { return known }
+  const found = bindings.found(b, who)
+  return found < 0 ? [] : needs.thrown(t, b, found)
+}
+
+function present(t: schema.Tree, h: Resource, test: int): int {
+  const kind = t.nodes[test].tag
+  const kids = t.nodes[test].kids
+  const op = t.nodes[test].text
+  if (kind == tag.BINARY && (op == "&&" || op == "||")) {
+    const a = present(t, h, kids[0])
+    const b = present(t, h, kids[1])
+    if (a == b) { return a }
+    if (op == "&&" && (a < 0 || b < 0)) { return -1 }
+    return op == "||" && (a > 0 || b > 0) ? 1 : 0
+  }
+  if (kind == tag.UNARY && op == "!") { return -present(t, h, kids[0]) }
+  if (kind == tag.MEMBER && op == "ok" && h.field == ".value" && t.nodes[kids[0]].ref == h.root) { return 1 }
+  if (kind == tag.BINARY && same(t, h, kids[0]) && (t.nodes[kids[1]].tag == tag.NONE_LIT || t.nodes[kids[1]].tag == tag.INTEGER && t.nodes[kids[1]].text == "0")) {
+    if (op == "!=" || op == ">" || op == ">=") { return 1 }
+    if (op == "==" || op == "<" || op == "<=") { return -1 }
+  }
+  return 0
+}
+
+function through(t: schema.Tree, b: schema.Table, h: Resource, path: Path, id: int, after: int): int {
+  if (id < 0) { return after }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.FN || kind == tag.ARROW) { return after }
+  if (kind == tag.BREAK_STMT) { return path.stop == EXIT ? id : path.stop }
+  if (kind == tag.CONTINUE_STMT) { return path.again == EXIT ? id : path.again }
+  if (kind == tag.FAIL_STMT) { return failed(path.faults, needs.failing(t, b, id), id, after) }
+  if (kind == tag.RETURN_STMT) {
+    const exported = h.open >= 0 && h.field != "" && t.nodes[h.root].tag == tag.MUT_PARAM
+    const leaves = exported || (h.open >= 0 || kids[0] >= 0 && t.nodes[kids[0]].tag == tag.RECORD_LIT) && gives(t, h, kids[0])
+    return through(t, b, h, path, kids[0], leaves ? CLOSED : id)
+  }
+  if (kind == tag.ASSIGN && same(t, h, kids[0]) && !same(t, h, kids[1])) { return through(t, b, h, path, kids[1], id) }
+  if (kind == tag.IF_STMT || kind == tag.TERNARY) {
+    const branch = present(t, h, kids[0])
+    let left = branch < 0 ? CLOSED : through(t, b, h, path, kids[1], after)
+    if (left == CLOSED && branch <= 0) { left = through(t, b, h, path, kids[2], after) }
+    return through(t, b, h, path, kids[0], left)
+  }
+  if (kind == tag.SWITCH_STMT || kind == tag.MATCH) {
+    let inside = path
+    if (kind == tag.SWITCH_STMT) { inside.stop = after }
+    let full = kind == tag.MATCH
+    let out = CLOSED
+    for (let i = 1; i < kids.length && out == CLOSED; i += 1) {
+      const arm = t.nodes[kids[i]].kids
+      if (arm[0] < 0) { full = true }
+      const body = arm[arm.length - 1]
+      if (kind == tag.SWITCH_STMT && i + 1 < kids.length && t.nodes[body].kids.length == 0) { continue }
+      out = through(t, b, h, inside, body, after)
+    }
+    return through(t, b, h, path, kids[0], !full && out == CLOSED ? after : out)
+  }
+  if (kind == tag.TRY_STMT) { return through(t, b, h, caught(t, b, h, path, id, after), kids[0], after) }
+  if (kind == tag.UNARY && t.nodes[id].text == "spawn") {
+    for (const arg of ast.tail(t, kids[0], 1)) {
+      if (gives(t, h, arg)) { return CLOSED }
+    }
+    return after
+  }
+  if (kind == tag.UNARY && t.nodes[id].text == "catch") {
+    let inner = path
+    if (t.nodes[kids[0]].tag == tag.CALL) {
+      for (const error of raises(t, b, kids[0])) { inner.faults.set(error, after) }
+    }
+    return through(t, b, h, inner, kids[0], after)
+  }
+  if (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF) {
+    const body = kind == tag.FOR_STMT ? kids[3] : kids[1]
+    const condition = kind == tag.FOR_STMT ? kids[1] : kids[0]
+    const always = condition < 0 || t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true"
+    const inner: Path = { stop: after, again: CLOSED, faults: path.faults }
+    const out = through(t, b, h, inner, body, CLOSED)
+    return through(t, b, h, path, condition, out == CLOSED && !always ? after : out)
+  }
+  let next = after
+  if (kind == tag.CALL) {
+    next = consumes(t, b, h, id) ? CLOSED : failed(path.faults, raises(t, b, id), id, after)
+  }
+  for (let i = kids.length - 1; i >= 0; i -= 1) { next = through(t, b, h, path, kids[i], next) }
+  return next
+}

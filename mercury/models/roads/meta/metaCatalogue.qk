@@ -1,0 +1,34 @@
+function decodeMetaModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = wirecore.text(raw, "id")
+  const created = catalogueBody.whole(wirecore.at(raw, "created"))
+  if (!metaPins.isMetaChatModelId(id) || created == null || created < 0) {
+    return null
+  }
+  return { id: id.trim(), created, ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
+}
+
+function metaRank(model: compatRoadCatalogue.Live): int {
+  return metaPins.isMetaContributorModel(model.id) ? 1 : 0
+}
+
+function metaRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = metaPins.metaDisplayPin(model.id)
+  return { id: model.id, displayName: metaPins.metaDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
+}
+
+function metaPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = metaPins.metaDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow }
+}
+
+function metaWireId(model: string): string {
+  return model.trim()
+}
+
+function metaEfforts(id: string): string[] {
+  return metaPins.metaDisplayPin(id)?.efforts ?? []
+}
+
+function metaImages(id: string): bool {
+  return metaPins.metaDisplayPin(id)?.images ?? true
+}

@@ -1,0 +1,79 @@
+const HELD_FOR_FOLD_LINE = "held until the compaction lands \u{2014} it delivers once, on its own (\u{2191} takes it back)"
+
+const QUEUED_PLATE = "queued  "
+const HELD_PLATE = "held    "
+
+function formatClock(zone: localtime.Zone, at: int | null): string | null {
+  if (at == null) {
+    return null
+  }
+  const c = localtime.civil(zone, at)
+  if (c == null) {
+    return null
+  }
+  return `${numerals.two(c.hour)}:${numerals.two(c.minute)}:${numerals.two(c.second)}`
+}
+
+function userHandle(user: string): string {
+  const handle = glyphs.truncateToWidth(user.trim(), 16)
+  return handle == "" ? "you" : handle
+}
+
+let accountName: string | null = null
+
+door function heldAccount(): string | null {
+  return accountName
+}
+
+door function keepAccount(name: string) {
+  accountName = name
+}
+
+function operatorName(): string uses files, shell {
+  const named = (flagRegistry.flagEnv("MERCURY_OPERATOR") ?? "").trim()
+  if (named != "") {
+    return named
+  }
+  const fallback = (shell.env("USER") ?? shell.env("LOGNAME") ?? "").trim()
+  if (files.system() == "windows") {
+    const account = (shell.env("USERNAME") ?? "").trim()
+    return account != "" ? account : fallback
+  }
+  const held = heldAccount()
+  if (held != null) {
+    return held
+  }
+  const name = accountAsked() ?? fallback
+  keepAccount(name)
+  return name
+}
+
+function accountAsked(): string | null uses shell {
+  const answer = shell.run(["id", "-un"], { timeout: 2s, env: shell.environ() }) catch {
+    return null
+  }
+  const name = answer.code == 0 ? answer.stdout.trim() : ""
+  return name == "" ? null : name
+}
+
+type CrewmatePlate = { agent: string, user: string, main: string }
+
+type MessageMeta = { at: int | null, agent: bool, queued: bool, main?: bool }
+
+function clockColumnOf(zone: localtime.Zone, meta: MessageMeta): string | null {
+  if (meta.queued) {
+    return `${QUEUED_PLATE} `
+  }
+  const clock = formatClock(zone, meta.at)
+  return clock == null ? null : `${clock} `
+}
+
+function TranscriptNameplate(tok: mercuryTokens.Tokens, zone: localtime.Zone, meta: MessageMeta, user: string, crewmatePlate: CrewmatePlate | null): string {
+  const column = clockColumnOf(zone, meta)
+  if (column == null && crewmatePlate == null) {
+    return ""
+  }
+  const name = crewmatePlate != null ? (meta.agent ? crewmatePlate.agent : meta.main == true ? crewmatePlate.main : crewmatePlate.user) : (meta.agent ? "Mercury" : userHandle(user))
+  const nameColor = meta.agent ? tok.accent : tok.accentSoft
+  return (column == null ? "" : color.paint(column, mercuryPalette.FAINT)) + color.paint("[", mercuryPalette.FAINT) + color.paint(name, nameColor) + color.paint("] ", mercuryPalette.FAINT)
+}

@@ -1,0 +1,803 @@
+const STATE = 64
+const FD = 0
+const AT = 8
+const LIMIT = 16
+const CHAIN = 24
+const BASE = 32
+const END_TASK = 40
+const END_OPERATION = 48
+const MISSING = 56
+const KINDS = 64
+const PLAN = 72
+const SAVED = 80
+const OWED = 88
+const HELD = 96
+const USED = 104
+const ROOM = 112
+const END_TURN = 120
+const SIMULATION = 128
+const KEEP = 0
+const SYNC = 1
+const WRITE = 2
+const MOST = 1048576
+const FUNCTION = 100
+const SEED = 0x44524f4345525351
+const HEAD = 1
+const ASK = 2
+const ANSWER = 3
+const LOST = 4
+const NAMED = 5
+const LATE = 6
+const LOCK = 7
+const BUFFERED = 0x4000000000000000
+const WAITS = -2
+const STORED = 1
+const INHERITED = 2
+const TYPED = 3
+const TEXT = 1
+const INTS = 2
+const LISTS = 4
+const NOTHING = 8
+
+function begin(h: block, args: int, program: int, simulate: bool): int {
+  const given = load(args + layout.LENGTH)
+  const count = simulate ? 2 : given
+  const words = load(args + layout.DATA)
+  if (simulate && (given < 2 || given > 5)) return rt_simulation.usage()
+  if (!simulate && (given < 2 || rt_text.alike(load(words), literal("--record")) == 0)) {
+    return stop(0x65722d2d20747570, 0x5441502064726f63, 0xa74737269662048, 24)
+  }
+  const path = load(words + 8)
+  const fd = rt_bytes.strlen(path + layout.TEXT) != load(path + layout.LENGTH) ? -1 : simulate ? rt_ospath.reader(h, path) : rt_ospath.record(h, path)
+  if (fd == rt_ospath.EXPOSED_RECORD) {
+    const why = literal("record: the record would let another account in; give the record a folder elsewhere\n")
+    rt_stream.send(2, why + layout.TEXT, load(why + layout.LENGTH))
+  }
+  const tape = fd < 0 ? 0 : rt_files.take(h, fd)
+  if (tape > 0) {
+    const base = tape + layout.TEXT
+    const length = load(tape + layout.LENGTH)
+    const j = rt_heap.alloc(h, SIMULATION + 8)
+    store(j + SIMULATION, simulate ? rt_simulation.plan(h, args) : 0)
+    store(j + END_TURN, 0)
+    store(j + PLAN, 0)
+    store(j + SAVED, 0)
+    store(j + OWED, 0)
+    store(j + HELD, 0)
+    store(j + USED, 0)
+    store(j + ROOM, 0)
+    store(h + STATE, j)
+    rt_codec.recording(h, 1)
+    store(j + FD, fd)
+    store(j + AT, base)
+    store(j + LIMIT, base + length)
+    store(j + CHAIN, SEED)
+    store(j + BASE, base)
+    store(j + END_TASK, 0)
+    store(j + MISSING, 0)
+    let size = 40
+    for (let i = 2; i < count; i += 1) {
+      size += span(load(words + i * 8))
+    }
+    const head = rt_heap.alloc(h, size)
+    store(head, size + HEAD)
+    store(head + 16, program)
+    store(head + 24, count - 2)
+    let at = head + 32
+    for (let i = 2; i < count; i += 1) {
+      at = put(h, at, load(words + i * 8))
+    }
+    const past = take(h, j)
+    if (past != 0) {
+      if ((load(past) & 7) != HEAD || load(past + 16) != program) {
+        return wrong()
+      }
+      if (count > 2 && !same(past, head, size)) {
+        return stop(0x203a64726f636572, 0x726120676e6f7277, 0xa73746e656d7567, 24)
+      }
+      rt_heap.free(h, head)
+      store(j + KINDS, table(h))
+      if (simulate) rt_simulation.selectPoint(h, j)
+      return users(h, past)
+    }
+    if (simulate) return damaged()
+    if (length == 0 || length >= 16) {
+      append(h, j, head, size, WRITE)
+      const given = users(h, head)
+      rt_heap.free(h, head)
+      return given
+    }
+  }
+  return stop(0x6f20746f6e6e6163, 0x20656874206e6570, 0xa64726f636572, 23)
+}
+
+function call(h: block, task: block, word: number, a: int, b: int): int {
+  const operation = word & layout.OPERATION
+  const j = load(h + STATE)
+  pendingEnd(h, j)
+  if ((word & layout.ENDS) != 0 && settle(h, j) == 0 && load(j + AT) == load(j + LIMIT)) {
+    if (load(j + SIMULATION) != 0) return rt_simulation.unrecorded(h, operation)
+    armed(j)
+    const line = rt_door.perform(h, operation, a, b)
+    if (line == 0) {
+      store(j + END_TASK, task)
+      store(j + END_OPERATION, operation)
+    } else {
+      seek(h, task, operation, 0, 0, KEEP)
+      conclude(h, line, WRITE)
+    }
+    return line
+  }
+  const first = (word & layout.WORD) != 0 ? rt_heap.box(h, a) : a
+  const second = (word & (layout.PAIR | layout.TEXTS)) != 0 ? pair(h, b, (word & layout.TEXTS) != 0 ? 1 : 0) : b
+  const effect = (word & layout.QUIET) == 0
+  const found = seek(h, task, operation, first, second, effect ? SYNC : KEEP)
+  if (first != a) {
+    rt_heap.free(h, first)
+  }
+  if (second != b) {
+    rt_heap.free(h, second)
+  }
+  if (found < 0) {
+    return 0
+  }
+  if (found != 0) {
+    return replayed(h, found + 16, edge(found), word)
+  }
+  if ((word & layout.LINK) != 0 && rt_handles.find(h, a) == rt_handles.RETIRED) {
+    lose(h, operation, 0)
+    return 0
+  }
+  return answer(h, rt_door.perform(h, operation, a, b), word)
+}
+
+function answer(h: block, result: int, word: number): int {
+  const boxed = result < 0 || (word & layout.SCALAR) != 0 ? rt_heap.box(h, result) : result
+  conclude(h, boxed, (word & layout.QUIET) == 0 ? WRITE : KEEP)
+  if (boxed != result) {
+    rt_heap.free(h, boxed)
+  }
+  return result
+}
+
+function ask(h: block, task: block, word: number, a: int, b: int, deferred: bool): int {
+  const operation = word & layout.OPERATION
+  const j = load(h + STATE)
+  pendingEnd(h, j)
+  const first = (word & layout.WORD) != 0 ? rt_heap.box(h, a) : a
+  const second = (word & (layout.PAIR | layout.TEXTS)) != 0 ? pair(h, b, (word & layout.TEXTS) != 0 ? 1 : 0) : b
+  const size = 40 + span(first) + span(second)
+  const frame = rt_heap.alloc(h, size)
+  store(frame, size + ASK)
+  store(frame + 16, task)
+  store(frame + 24, operation)
+  put(h, put(h, frame + 32, first), second)
+  const past = take(h, j)
+  let found = 0
+  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, frame, size)) {
+    found = -1
+  } else if (past == 0) {
+    append(h, j, frame, size, (word & layout.QUIET) != 0 ? KEEP : deferred ? WRITE : SYNC)
+  } else if (!same(past, frame, size)) {
+    return strayed(operation)
+  } else {
+    const after = settle(h, j)
+    const kind = after == 0 ? LOST : load(after) & 7
+    if (after == 0 && load(j + SIMULATION) != 0) return rt_simulation.unrecorded(h, operation)
+    found = after == 0 && (word & layout.ENDS) != 0 ? 0 : kind == ANSWER ? pass(j, after) : kind == LOST ? lose(h, operation, after == 0 ? 0 : pass(j, after)) : WAITS
+  }
+  rt_heap.free(h, frame)
+  if (first != a) {
+    rt_heap.free(h, first)
+  }
+  if (second != b) {
+    rt_heap.free(h, second)
+  }
+  return found
+}
+
+function late(h: block, task: block, turn: number, result: int, word: number): int {
+  const boxed = result < 0 || (word & layout.SCALAR) != 0 ? rt_heap.box(h, result) : result
+  const size = 40 + span(boxed)
+  const frame = rt_heap.alloc(h, size)
+  store(frame, size + LATE)
+  store(frame + 16, task)
+  store(frame + 24, turn | (word & BUFFERED))
+  put(h, frame + 32, boxed)
+  append(h, load(h + STATE), frame, size, (word & layout.QUIET) == 0 ? WRITE : KEEP)
+  rt_heap.free(h, frame)
+  if (boxed != result) {
+    rt_heap.free(h, boxed)
+  }
+  return result
+}
+
+function cut(h: block, task: block, turn: number): int {
+  const frame = rt_heap.alloc(h, 40)
+  store(frame, 40 + LATE)
+  store(frame + 16, task)
+  store(frame + 24, turn)
+  append(h, load(h + STATE), frame, 40, WRITE)
+  rt_heap.free(h, frame)
+  return 0
+}
+
+function waited(h: block, task: block): int {
+  const frame = settle(h, load(h + STATE))
+  if (frame == 0) {
+    return 0
+  }
+  if ((load(frame) & 7) != LATE || load(frame + 16) != task) return -1
+  const turn = load(frame + 24)
+  if ((turn & BUFFERED) != 0 && load(load(h + STATE) + SIMULATION) != 0) {
+    return rt_simulation.refuse(h, literal(" parked before intent reached record"))
+  }
+  return turn & ~BUFFERED
+}
+
+function arrived(h: block, task: block, word: number): int {
+  const j = load(h + STATE)
+  const frame = settle(h, j)
+  if (frame == 0 || (load(frame) & 7) != LATE || load(frame + 16) != task) {
+    return strayed(word & layout.OPERATION)
+  }
+  pass(j, frame)
+  if (edge(frame) == frame + 32) {
+    rt_job.interrupt(h, word & layout.OPERATION)
+    return 0
+  }
+  return replayed(h, frame + 32, edge(frame), word)
+}
+
+function pendingEnd(h: block, j: number): int {
+  const task = load(j + END_TASK)
+  const turn = load(j + END_TURN)
+  if (task != 0 && turn != 0) {
+    store(j + END_TASK, 0)
+    store(j + END_TURN, 0)
+    late(h, task, turn, 0, load(j + END_OPERATION))
+  } else if (task != 0) {
+    store(j + END_TASK, 0)
+    seek(h, task, load(j + END_OPERATION), 0, 0, KEEP)
+    conclude(h, 0, WRITE)
+  }
+  return 0
+}
+
+function ended(h: block, task: block, turn: number, word: number): int {
+  const j = load(h + STATE)
+  pendingEnd(h, j)
+  store(j + END_TASK, task)
+  store(j + END_OPERATION, word)
+  store(j + END_TURN, turn)
+  return 0
+}
+
+function inspect(h: block, task: block, operation: number, key: number): int {
+  pendingEnd(h, load(h + STATE))
+  const found = seek(h, task, operation, key, 0, KEEP)
+  return found > 0 ? due(h, found + 16, edge(found), TEXT) : 0
+}
+
+function settled(h: block): int {
+  const j = load(h + STATE)
+  return j != 0 && load(j + OWED) != 0 ? sure(j) : 0
+}
+
+function sure(j: number): int {
+  store(j + OWED, 0)
+  return spill(j) != 0 || rt_os.jobSync(load(j + FD)) != 0 ? unwritten() : 0
+}
+
+function spilled(h: block): int {
+  const j = load(h + STATE)
+  return j != 0 && load(j + USED) != 0 && spill(j) != 0 ? unwritten() : 0
+}
+
+function spill(j: number): int {
+  const used = load(j + USED)
+  store(j + USED, 0)
+  return used == 0 ? 0 : rt_stream.send(load(j + FD), load(j + HELD), used)
+}
+
+function hold(h: block, j: number, frame: block, size: number) {
+  const used = load(j + USED)
+  if (used + size > load(j + ROOM)) {
+    const room = used + size > 32768 ? (used + size) * 2 : 65536
+    const wider = rt_heap.alloc(h, room)
+    rt_bytes.copy(wider, load(j + HELD), used)
+    if (load(j + HELD) != 0) {
+      rt_heap.free(h, load(j + HELD))
+    }
+    store(j + HELD, wider)
+    store(j + ROOM, room)
+  }
+  rt_bytes.copy(load(j + HELD) + used, frame, size)
+  store(j + USED, used + size)
+}
+
+function replayed(h: block, at: block, end: number, word: number): int {
+  const scalar = (word & layout.SCALAR) != 0
+  let value = 0
+  if (load(at) == 3 && end - at == 16) {
+    const result = load(at + 8)
+    value = (scalar || result < 0) ? result : rt_codec.damaged()
+  } else {
+    value = scalar ? rt_codec.damaged() : due(h, at, end, rt_list.get(load(load(h + STATE) + KINDS), word & layout.OPERATION))
+  }
+  if ((word & layout.ISSUES) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
+    return wrong()
+  }
+  const op = word & layout.OPERATION
+  const sim = load(load(h + STATE) + SIMULATION)
+  if (sim != 0 && (op == 11 || op == 112)) return value + load(sim + rt_simulation.SHIFT)
+  if (sim != 0 && op == 46) return value + load(sim + rt_simulation.SHIFT) * 1000000
+  return value
+}
+
+function due(h: block, at: block, end: number, kinds: int): int {
+  const value = get(h, at, end)
+  return fits(value, kinds) ? value : rt_codec.damaged()
+}
+
+function fits(value: int, kinds: int): bool {
+  if (value == 0) {
+    return (kinds & NOTHING) != 0
+  }
+  const kind = rt_share.kind(value)
+  if (kind == layout.REFS_TAG && (kinds & LISTS) != 0) {
+    for (let i = 0; i < load(value + layout.LENGTH); i += 1) {
+      const item = rt_list.get(value, i)
+      if (item == 0 || rt_share.kind(item) != layout.INTS_TAG) {
+        return false
+      }
+    }
+    return true
+  }
+  return kind == layout.STRING_TAG ? (kinds & TEXT) != 0 : kind == layout.INTS_TAG && (kinds & INTS) != 0
+}
+
+function table(h: block): list {
+  const kinds = rt_list.make(h, 0, layout.OPERATION + 1)
+  for (let i = 0; i <= layout.OPERATION; i += 1) {
+    rt_list.push(h, kinds, NOTHING)
+  }
+  for (const row of layout.doors()) {
+    const door = layout.read(row)
+    rt_list.set(kinds, door.operation, given(door))
+  }
+  return kinds
+}
+
+function given(door: layout.Door): number {
+  if (door.then != "" || door.gives == "string") {
+    return TEXT
+  }
+  if (door.gives == "string|null") {
+    return TEXT | NOTHING
+  }
+  if (door.gives == "int[]") {
+    return INTS
+  }
+  return door.gives == "int[][]|null" ? LISTS | NOTHING : NOTHING
+}
+
+function conclude(h: block, value: int, flush: number): int {
+  restoreScreen(h)
+  const size = 24 + span(value)
+  const answer = rt_heap.alloc(h, size)
+  store(answer, size + ANSWER)
+  put(h, answer + 16, value)
+  const done = append(h, load(h + STATE), answer, size, flush)
+  rt_heap.free(h, answer)
+  return done
+}
+
+function close(h: block): int {
+  restoreScreen(h)
+  const j = load(h + STATE)
+  const fd = load(j + FD)
+  if (load(j + SIMULATION) != 0) {
+    rt_simulation.complete(h, j)
+  } else {
+    spill(j)
+    rt_os.jobSync(fd)
+    rt_ospath.released(h, fd)
+  }
+  if (load(j + HELD) != 0) {
+    rt_heap.free(h, load(j + HELD))
+  }
+  rt_heap.free(h, load(j + BASE) - layout.TEXT)
+  rt_share.lose(h, load(j + KINDS))
+  rt_heap.free(h, j)
+  const result = rt_os.close(fd)
+  rt_codec.recording(h, -1)
+  return result
+}
+
+function seek(h: block, task: block, operation: number, first: number, second: number, flush: number): int {
+  const j = load(h + STATE)
+  const size = 40 + span(first) + span(second)
+  const ask = rt_heap.alloc(h, size)
+  store(ask, size + ASK)
+  store(ask + 16, task)
+  store(ask + 24, operation)
+  put(h, put(h, ask + 32, first), second)
+  const past = take(h, j)
+  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, ask, size)) return rt_heap.freed(h, ask, -1)
+  const prompt = operation == FUNCTION ? load(j + PLAN) : 0
+  if (prompt != 0) {
+    store(j + PLAN, 0)
+  }
+  if (past == 0) {
+    if (prompt != 0 && rt_screen.asking(h) != 0) {
+      append(h, j, ask, size, KEEP)
+      rt_heap.free(h, ask)
+      marker(h, j, TYPED, 0, KEEP)
+      const saved = rt_screen.show(h, prompt)
+      rt_share.lose(h, prompt)
+      store(j + SAVED, saved == 0 ? -1 : saved)
+      if (spill(j) != 0 || rt_os.jobSync(load(j + FD)) != 0) {
+        restoreScreen(h)
+        return unwritten()
+      }
+      store(j + OWED, 0)
+      return 0
+    }
+    rt_share.lose(h, prompt)
+    const done = append(h, j, ask, size, flush)
+    rt_heap.free(h, ask)
+    return done
+  }
+  rt_share.lose(h, prompt)
+  if (!same(past, ask, size)) {
+    return strayed(operation)
+  }
+  rt_heap.free(h, ask)
+  return afterIntent(h, j, operation)
+}
+
+function afterIntent(h: block, j: int, operation: number): int {
+  const after = take(h, j)
+  if (after != 0 && (load(after) & 7) == ANSWER) {
+    return after
+  }
+  return lose(h, operation, after)
+}
+
+function lose(h: block, operation: number, after: int): int {
+  if (after == 0 && load(load(h + STATE) + SIMULATION) == 0) {
+    const lost = rt_heap.alloc(h, 24)
+    store(lost, 24 + LOST)
+    append(h, load(h + STATE), lost, 24, WRITE)
+    rt_heap.free(h, lost)
+  }
+  rt_job.interrupt(h, operation)
+  return -1
+}
+
+function edge(frame: block): int {
+  return frame + ((load(frame) >> 3) << 3) - 8
+}
+
+function pair(h: block, b: int, refs: block): list {
+  const list = rt_list.make(h, refs, 2)
+  rt_list.push(h, list, load(b))
+  rt_list.push(h, list, load(b + 8))
+  return list
+}
+
+function take(h: block, j: int): int {
+  const frame = settle(h, j)
+  return frame == 0 ? 0 : pass(j, frame)
+}
+
+function settle(h: block, j: number): int {
+  let frame = read(j)
+  while (frame != 0 && ((load(frame) & 7) == NAMED || ((load(frame) & 7) == LOCK && load(j + SIMULATION) == 0))) {
+    if ((load(frame) & 7) == NAMED && load(j + SIMULATION) == 0) restore(h, j, frame)
+    pass(j, frame)
+    frame = read(j)
+  }
+  return frame
+}
+
+function read(j: int): int {
+  const at = load(j + AT)
+  const room = load(j + LIMIT) - at
+  if (room < 16) {
+    return 0
+  }
+  const seal = fold(load(j + CHAIN), at, at + 8)
+  const size = (load(at) >> 3) << 3
+  const last = at + size - 8
+  if (seal != load(at + 8) || size < 24 || (size <= room && fold(seal, at + 16, last) != load(last))) {
+    return damaged()
+  }
+  return size > room ? 0 : at
+}
+
+function pass(j: int, frame: block): block {
+  const state = load(j + SIMULATION)
+  if (state != 0 && load(state + rt_simulation.ACTION) == rt_simulation.SWEEP && (load(frame) & 7) == ASK) {
+    store(state + rt_simulation.PREVIOUS, load(j + CHAIN))
+  }
+  store(j + AT, edge(frame) + 8)
+  store(j + CHAIN, load(edge(frame)))
+  return frame
+}
+
+function named(h: block, source: block, name: int, value: int): int {
+  if (value > 0 && load(value + layout.LENGTH) > 0) {
+    announce(h, source, name)
+  }
+  return value
+}
+
+function announce(h: block, source: block, name: int): int {
+  const j = load(h + STATE)
+  if (rt_job.inside(h) != 0 && load(j + AT) == load(j + LIMIT)) {
+    return marker(h, j, source, name, SYNC)
+  }
+  return 0
+}
+
+function marker(h: block, j: number, source: block, name: int, flush: number): int {
+  const size = 32 + span(name)
+  const frame = rt_heap.alloc(h, size)
+  store(frame, size + NAMED)
+  store(frame + 16, source)
+  put(h, frame + 24, name)
+  const done = append(h, j, frame, size, flush)
+  rt_heap.free(h, frame)
+  return done
+}
+
+function lockResult(h: block, path: int, at: block, size: number, exclusive: int, actual: int): int {
+  const j = load(h + STATE)
+  const simulate = load(j + SIMULATION) != 0
+  if (!simulate && load(j + AT) != load(j + LIMIT)) return actual
+  const bytes = 56 + span(path)
+  const frame = rt_heap.alloc(h, bytes)
+  store(frame, bytes + LOCK)
+  store(frame + 16, at)
+  store(frame + 24, size)
+  store(frame + 32, exclusive)
+  store(frame + 40, actual)
+  put(h, frame + 48, path)
+  if (simulate) {
+    const past = take(h, j)
+    if (past == 0 || load(past) != bytes + LOCK) return rt_simulation.refuse(h, literal(" lock not recorded"))
+    const result = load(past + 40)
+    store(frame + 40, result)
+    if (!same(past, frame, bytes)) return rt_simulation.refuse(h, literal(" lock request differs"))
+    return rt_heap.freed(h, frame, result)
+  }
+  append(h, j, frame, bytes, KEEP)
+  return rt_heap.freed(h, frame, actual)
+}
+
+function hidden(h: block): int {
+  const j = load(h + STATE)
+  if (j == 0) {
+    return 0
+  }
+  const saved = load(j + SAVED)
+  store(j + SAVED, 0)
+  return saved
+}
+
+function restoreScreen(h: block): int {
+  const saved = hidden(h)
+  return saved > 0 ? rt_os.screen(0, saved, 2) : 0
+}
+
+function restore(h: block, j: number, frame: block): int {
+  const source = load(frame + 16)
+  const name = due(h, frame + 24, edge(frame), source == TYPED ? NOTHING : TEXT)
+  const value = name == 0 ? 0 : source == STORED ? rt_secrets.get(h, name) : source == INHERITED ? rt_secrets.env(h, name) : 0
+  rt_share.lose(h, name)
+  if (value <= 0) {
+    store(j + MISSING, 1)
+  }
+  return value
+}
+
+function armed(j: number): int {
+  return load(j + MISSING) == 0 ? 0 : stop(0x203a64726f636572, 0x6d20746572636573, 0xa676e69737369, 23)
+}
+
+function unwritten(): int {
+  return rt_segment.exit(lost())
+}
+
+function lost(): int {
+  rt_fail.say(0x7720746f6e6e6163, 0x6568742065746972, 0xa64726f63657220, 24)
+  return 70
+}
+
+function flushed(h: block, status: number): int {
+  const j = load(h + STATE)
+  return j == 0 || load(j + USED) == 0 || spill(j) == 0 ? status : lost()
+}
+
+function append(h: block, j: int, frame: int, size: number, flush: number): int {
+  if (load(j + SIMULATION) != 0) return rt_simulation.refuse(h, literal("record exhausted"))
+  armed(j)
+  const fd = load(j + FD)
+  const at = load(j + AT)
+  const last = frame + size - 8
+  const seal = fold(load(j + CHAIN), frame, frame + 8)
+  store(frame + 8, seal)
+  store(last, fold(seal, frame + 16, last))
+  rt_codec.guard(h, frame, size)
+  const cut = at == load(j + LIMIT) ? 0 : rt_os.jobTrim(fd, at - load(j + BASE))
+  store(j + CHAIN, load(last))
+  store(j + LIMIT, at)
+  store(j + OWED, flush == SYNC ? 0 : 1)
+  if (cut != 0) {
+    return unwritten()
+  }
+  if (size > 65536) {
+    return spill(j) != 0 || rt_stream.send(fd, frame, size) != 0 || (flush == SYNC && rt_os.jobSync(fd) != 0) ? unwritten() : 0
+  }
+  hold(h, j, frame, size)
+  if (flush == KEEP && load(j + USED) < MOST) {
+    return 0
+  }
+  return spill(j) != 0 || (flush == SYNC && rt_os.jobSync(fd) != 0) ? unwritten() : 0
+}
+
+function fold(chain: int, at: block, end: int): int {
+  let value = chain
+  for (let p = at; p < end; p += 8) {
+    value = (value ^ load(p)) * 1099511628211
+    value = value ^ ((value >> 32) & 0xffffffff)
+  }
+  return value
+}
+
+function same(past: int, frame: block, size: number): bool {
+  return load(past) == load(frame) && rt_bytes.compare(past + 16, frame + 16, size - 24) == 0
+}
+
+function span(value: int): int {
+  if (value == 0 || rt_share.kind(value) != layout.REFS_TAG) {
+    return single(value)
+  }
+  let size = 8
+  for (let i = 0; i < load(value + layout.LENGTH); i += 1) {
+    size += single(rt_list.get(value, i))
+  }
+  return size
+}
+
+function single(value: int): int {
+  if (value == 0) {
+    return 8
+  }
+  const kind = rt_share.kind(value)
+  const count = load(value + layout.LENGTH)
+  if (kind == layout.BOX_TAG) {
+    return 16
+  }
+  if (kind == layout.STRING_TAG) {
+    return 8 + (((count + 7) >> 3) << 3)
+  }
+  if (kind == layout.REFS_TAG) {
+    return rt_codec.damaged()
+  }
+  return 8 + count * 8
+}
+
+function put(h: block, at: block, value: int): int {
+  if (value == 0 || rt_share.kind(value) != layout.REFS_TAG) {
+    return placed(h, at, value)
+  }
+  const count = load(value + layout.LENGTH)
+  store(at, count * 4 + 7)
+  let p = at + 8
+  for (let i = 0; i < count; i += 1) {
+    p = placed(h, p, rt_list.get(value, i))
+  }
+  return p
+}
+
+function placed(h: block, at: block, value: int): int {
+  if (value != 0) {
+    const kind = rt_share.kind(value)
+    const count = load(value + layout.LENGTH)
+    if (kind == layout.BOX_TAG) {
+      store(at, 3)
+      store(at + 8, rt_heap.unbox(value))
+    } else if (kind == layout.STRING_TAG) {
+      store(at, count * 4 + 1)
+      rt_codec.guard(h, value + layout.TEXT, count)
+      rt_bytes.copy(at + 8, value + layout.TEXT, count)
+    } else if (kind == layout.REFS_TAG) {
+      return rt_codec.damaged()
+    } else {
+      store(at, count * 4 + 2)
+      rt_codec.guard(h, load(value + layout.DATA), count * 8)
+      rt_bytes.copy(at + 8, load(value + layout.DATA), count * 8)
+    }
+  }
+  return at + single(value)
+}
+
+function get(h: block, at: block, end: number): int {
+  const room = end - at - 8
+  const cell = room < 0 ? -1 : load(at)
+  const count = cell >> 2
+  if (count > 0 && (cell & 3) == 3 && count <= (room >> 3) + 1) {
+    const list = rt_list.make(h, 1, count - 1)
+    let p = at + 8
+    for (let i = 1; i < count; i += 1) {
+      const item = taken(h, p, end)
+      rt_list.push(h, list, item)
+      p += single(item)
+    }
+    return list
+  }
+  return taken(h, at, end)
+}
+
+function taken(h: block, at: block, end: number): int {
+  const room = end - at - 8
+  const cell = room < 0 ? -1 : load(at)
+  const count = cell >> 2
+  if (cell == 0) {
+    return 0
+  }
+  if (count >= 0 && (cell & 3) == 1 && count <= room) {
+    return rt_text.from(h, at + 8, count)
+  }
+  if (count >= 0 && (cell & 3) == 2 && count <= (room >> 3)) {
+    const list = rt_list.make(h, 0, count)
+    rt_bytes.copy(load(list + layout.DATA), at + 8, count * 8)
+    store(list + layout.LENGTH, count)
+    return list
+  }
+  return damaged()
+}
+
+function users(h: block, frame: block): list {
+  const end = edge(frame)
+  const count = load(frame + 24)
+  let at = frame + 32
+  if (count < 0 || count > ((end - at) >> 3)) {
+    return damaged()
+  }
+  const list = rt_list.make(h, 1, count)
+  for (let i = 0; i < count; i += 1) {
+    const text = due(h, at, end, TEXT)
+    rt_list.push(h, list, text)
+    at += span(text)
+  }
+  return list
+}
+
+function damaged(): int {
+  return stop(0x203a64726f636572, 0xa646567616d6164, 0, 16)
+}
+
+function wrong(): int {
+  return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+}
+
+function strayed(operation: number): int {
+  const line = `record: wrong program at ${operation == FUNCTION ? "a door function" : layout.named(operation)}\n`
+  const page = rt_os.reserve(line.length)
+  if (page != 0) {
+    for (let i = 0; i < line.length; i += 1) {
+      store8(page + i, line.charCodeAt(i))
+    }
+    rt_stream.send(2, page, line.length)
+  }
+  return rt_segment.exit(70)
+}
+
+function stop(first: number, second: number, third: number, size: number): int {
+  rt_fail.say(first, second, third, size)
+  return rt_segment.exit(70)
+}

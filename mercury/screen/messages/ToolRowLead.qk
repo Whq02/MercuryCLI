@@ -1,0 +1,27 @@
+type ToolRowState = "pending" | "done" | "error" | "denied"
+
+function stopped(result: dialog.Part | null): bool {
+  if (result == null || result.kind != "result" || !result.failed || rejectionText.endedFromOutside(result.text)) {
+    return false
+  }
+  const code = wirecore.at(result.toolUseResult, "code")
+  const cut = wirecore.at(result.toolUseResult, "interrupted")
+  return code == null || code.kind != "int" || code.int < 1 || code.int > 127 || cut != null && cut.kind == "bool" && cut.bool
+}
+
+function toolRowStateOf(resolved: bool, errored: bool, denied: bool): ToolRowState {
+  if (denied) {
+    return "denied"
+  }
+  if (errored) {
+    return "error"
+  }
+  return resolved ? "done" : "pending"
+}
+
+function ToolRowLead(tok: mercuryTokens.Tokens, state: ToolRowState): string {
+  if (state == "denied" || state == "error") {
+    return color.paint(`${glyphs.GLYPH.failed} `, tok.failure)
+  }
+  return "  "
+}

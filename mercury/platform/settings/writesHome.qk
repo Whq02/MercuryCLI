@@ -1,0 +1,189 @@
+const MIRROR_ENTRIES = 20000
+const COPIED_BYTES = 1048576
+const LEFT_BEHIND = ["daemon"]
+const TEMPORARY_PREFIX = "quicksilver-home-"
+const MADE_HERE = ".temporary-home"
+
+ring(64) let told: string[] = []
+
+door function toldFirst(session: string): bool {
+  if (told.includes(session)) {
+    return false
+  }
+  told.push(session)
+  return true
+}
+
+function protect(home: string) uses files fails NotFound | Denied {
+  folders.make(paths.dirname(filesPath.style(), home))
+  try {
+    files.privateDir(home)
+  } catch (e: Denied) {
+    const linked = (e.code == "ELOOP" || e.code == "ENOTDIR") && files.lstat(home).kind == "link"
+    if ((!linked && e.code != "EPERM") || !folders.folder(home)) {
+      fail e
+    }
+  }
+}
+
+function sharedHomeRefusal(): string | null uses files, shell {
+  const first = settings.primaryHome()
+  if (first == null || first == settings.home()) {
+    return null
+  }
+  protect(first) catch {
+    return `Mercury cannot keep the installation folder ${first} private.`
+  }
+  return null
+}
+
+function closedHome(named: string): string | null uses files, shell {
+  const seen = files.stat(named) catch {
+    return null
+  }
+  try {
+    files.list(named)
+    return null
+  } catch {
+    if (files.system() == "windows") {
+      return `Mercury cannot open ${named}. Check who may open that folder.`
+    }
+    const whose = seen.owner == 0 ? "root, and one earlier run as root leaves it so" : "another user"
+    return `Mercury cannot open ${named}: the folder belongs to ${whose}. Take it back with: sudo chown -R ${userinfo.read().name} ${named}`
+  }
+}
+
+function settleWritableHome(shared: bool): string | null uses files, shell, random {
+  if (shared) {
+    const refused = sharedHomeRefusal()
+    if (refused != null) {
+      return refused
+    }
+  }
+  const held = settings.writesHome()
+  if (held != null) {
+    syncExit.registerSyncExit(_code => {
+      if (!ownerWatch.isProcessAlive(makerOf(held))) {
+        discard(held)
+      }
+    })
+    return null
+  }
+  const named = settings.namedHome()
+  if (named == null) {
+    return null
+  }
+  const style = filesPath.style()
+  if (settings.runnerHome() != null) {
+    if (writable(named)) {
+      return null
+    }
+  } else {
+    try {
+      protect(named)
+      if (diskRoom.refusal(named) == "") {
+        return null
+      }
+    } catch {
+    }
+  }
+  const closed = closedHome(named)
+  if (closed != null) {
+    return closed
+  }
+  const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
+  if (!opened(temporary)) {
+    return diskRoom.full(diskRoom.refusal(named)) ? `The disk is full: Mercury can write neither in ${named} nor in ${paths.dirname(style, temporary)}. Make room on it, then start again.` : `Mercury cannot write in ${named} or open a private temporary folder at ${temporary}.`
+  }
+  let left = [MIRROR_ENTRIES]
+  mirror(named, temporary, true, left)
+  shell.setenv(settings.WRITES_HOME, temporary)
+  syncExit.registerSyncExit(_code => discard(temporary))
+  return null
+}
+
+function opened(temporary: string): bool uses files {
+  files.mkdir(temporary) catch {
+    return false
+  }
+  try {
+    files.privateDir(temporary)
+    files.writeNew(paths.join(filesPath.style(), temporary, MADE_HERE), identityOf(files.lstat(temporary)), 0o600)
+    return true
+  } catch {
+    files.remove(temporary) catch {}
+    return false
+  }
+}
+
+function makerOf(temporary: string): int uses files {
+  const name = paths.basename(filesPath.style(), temporary)
+  return name.startsWith(TEMPORARY_PREFIX) ? int(name.slice(TEMPORARY_PREFIX.length).split("-")[0]) ?? 0 : 0
+}
+
+function identityOf(folder: files.Stat): string {
+  return `${folder.device}:${folder.inode}`
+}
+
+function discard(temporary: string) uses files, shell {
+  const daemon = daemonHome.readDaemonState()
+  if (daemon != null && daemon.pid != shell.self() && ownerWatch.isProcessAlive(daemon.pid)) {
+    return
+  }
+  const now = files.lstat(temporary) catch {
+    return
+  }
+  const made = files.read(paths.join(filesPath.style(), temporary, MADE_HERE)) catch {
+    return
+  }
+  if (now.kind == "folder" && made == identityOf(now)) {
+    folders.remove(temporary) catch {}
+  }
+}
+
+function writable(home: string): bool uses files, shell {
+  folders.make(home) catch {
+    return false
+  }
+  return diskRoom.refusal(home) == ""
+}
+
+function mirror(from: string, to: string, top: bool, mut left: int[]) uses files {
+  const style = filesPath.style()
+  const entries = files.list(from) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (top && LEFT_BEHIND.includes(entry.name)) {
+      continue
+    }
+    const source = paths.join(style, from, entry.name)
+    const target = paths.join(style, to, entry.name)
+    try {
+      if (entry.kind == "link") {
+        files.symlink(files.readlink(source), target)
+      } else if (entry.kind == "folder" && left[0] > 0) {
+        left[0] -= 1
+        folders.make(target)
+        files.chmod(target, (files.stat(source).mode & 0o777) | 0o700)
+        mirror(source, target, false, left)
+      } else if (entry.kind == "file" && left[0] > 0 && files.lstat(source).size <= COPIED_BYTES) {
+        left[0] -= 1
+        files.copy(source, target)
+        files.chmod(target, (files.stat(source).mode & 0o777) | 0o600)
+      } else {
+        files.symlink(source, target)
+      }
+    } catch {
+    }
+  }
+}
+
+function unsavedHomeLine(): string | null uses files, shell {
+  if (settings.writesHome() == null) {
+    return null
+  }
+  const named = settings.namedHome() ?? ""
+  const why = diskRoom.full(diskRoom.refusal(named)) ? `The disk that holds ${named} is full` : `The home ${named} cannot be written`
+  return `${why}, so this session is not saved: it goes on from memory, and what it changes lasts until Mercury closes.`
+}

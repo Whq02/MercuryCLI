@@ -1,0 +1,245 @@
+const NEWLINES_TABS = regex.compile("[\\n\\t]+", "")
+
+type StateWord = { glyph: string, word: string, role: "success" | "warning" | "failure" | "textMuted" | "textSecondary" }
+
+function roleColor(t: mercuryTokens.Tokens, role: string): int {
+  return role == "success" ? t.success : role == "warning" ? t.warning : role == "failure" ? t.failure : role == "textSecondary" ? t.textSecondary : t.textMuted
+}
+
+function trustWord(state: string, health: extensionHealth.Health | null): StateWord {
+  switch (state) {
+    case "on": {
+      const outcome = health?.outcome ?? "loads"
+      if (outcome == "partial") {
+        return { glyph: glyphs.STATE.partial, word: "partial", role: "warning" }
+      }
+      if (outcome == "broken") {
+        return { glyph: glyphs.STATE.failed, word: "broken", role: "failure" }
+      }
+      return { glyph: glyphs.STATE.done, word: extensionHealth.healthWord("loads"), role: "success" }
+    }
+    case "pending":
+      return { glyph: glyphs.STATE.waiting, word: "reload", role: "warning" }
+    case "off":
+      return { glyph: glyphs.STATE.queued, word: "off", role: "textMuted" }
+    case "found":
+      return { glyph: "\u{25c7}", word: "found", role: "textSecondary" }
+    case "blocked":
+      return { glyph: glyphs.STATE.held, word: "blocked", role: "failure" }
+  }
+  return { glyph: "\u{2014}", word: "", role: "textMuted" }
+}
+
+type Note = { lead: string, act: string, short: string, extra: string[] }
+
+const CHANGED = "changed \u{2014} re-approve"
+
+function pendingWords(entry: extensionRoster.RosterEntry): string {
+  if (entry.pending != "update") {
+    return entry.pending == "on" ? "turned on" : "turned off"
+  }
+  const before = entry.previous?.version ?? entry.version
+  return before == entry.version ? "changed" : `${before} \u{2192} ${entry.version}`
+}
+
+function noteOf(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null): Note {
+  const state = extensionRoster.trustStateOf(entry)
+  let note: Note = { lead: "", act: "", short: "", extra: [] }
+  if (entry.id == "mercury-media@mercury" && state == "off") {
+    return { ...note, act: "/config \u{2192} Local media \u{2192} on", short: "/config \u{2192} Local media" }
+  }
+  const record = entry.record
+  switch (state) {
+    case "on": {
+      const outcome = health?.outcome ?? "loads"
+      if (outcome != "loads") {
+        note.act = "\u{21b5} details"
+      } else if (entry.availableVersion != null) {
+        note.act = `\u{2191} ${entry.availableVersion} available`
+      }
+    }
+    case "pending": {
+      if (entry.changedSinceApproval) {
+        note.act = CHANGED
+      } else {
+        note.lead = pendingWords(entry)
+        note.act = "r reloads"
+      }
+    }
+    case "off": {
+      if (entry.shadowedBy != null) {
+        note.act = "shadowed by project"
+      } else if (entry.changedSinceApproval) {
+        note.act = CHANGED
+      } else if (!entry.approved) {
+        note.lead = "not approved"
+        note.act = "i approves"
+      } else if (entry.untrustedFolder) {
+        note.lead = "folder not trusted"
+        note.act = "start Mercury here once"
+      }
+    }
+    case "found": {
+      note.lead = entry.home == "proposal" ? "proposed" : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}`
+      note.act = entry.home == "proposal" ? "i fetches" : "i installs"
+    }
+    case "blocked":
+      note.act = entry.blockedBy == "policy" ? "blocked by policy" : "b unblocks"
+  }
+  if (state != "on" && state != "pending" && entry.availableVersion != null) {
+    note.extra.push(`\u{2191} ${entry.availableVersion} available`)
+  }
+  if (entry.noLongerOffered) {
+    note.extra.push(`no longer offered by ${entry.label}`)
+  }
+  if (entry.sourceRemoved && entry.home == "installed") {
+    note.extra.push(`from ${entry.label} (removed)`)
+  }
+  if (entry.changedOnDisk) {
+    note.extra.push("changed on disk")
+  }
+  const previous = entry.previous
+  if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && previous != null) {
+    note.extra.push(`previous ${previous.version} kept`)
+  }
+  return note
+}
+
+function told(note: Note, extras: int): string {
+  return itemGap.join([note.lead, note.act, ...note.extra.slice(0, extras)].filter(part => part != ""))
+}
+
+function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null): string {
+  const note = noteOf(entry, health)
+  return told(note, note.extra.length)
+}
+
+function noteFitted(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, width: int): string {
+  const note = noteOf(entry, health)
+  for (let extras = note.extra.length; extras >= 0; extras -= 1) {
+    const words = told(note, extras)
+    if (wrap.width(words) <= width) {
+      return words
+    }
+  }
+  const act = note.act != "" ? note.act : told(note, 1)
+  return wrap.width(act) > width && note.short != "" ? note.short : act
+}
+
+function sourceStateWord(state: string): StateWord {
+  switch (state) {
+    case "ok":
+      return { glyph: glyphs.STATE.done, word: "ok", role: "success" }
+    case "stale":
+      return { glyph: "\u{21bb}", word: "stale", role: "warning" }
+    case "unreachable":
+      return { glyph: glyphs.STATE.failed, word: "unreach", role: "failure" }
+  }
+  return { glyph: glyphs.STATE.queued, word: "unchecked", role: "textMuted" }
+}
+
+function switchWords(entry: extensionRoster.RosterEntry): string {
+  if (entry.home == "session") {
+    return "this session"
+  }
+  const now = extensionRoster.switchNow(entry)
+  return now == "everywhere" ? "everywhere" : now == "project" ? "this project" : "off"
+}
+
+function age(iso: string | null, now: int): string {
+  if (iso == null || iso == "") {
+    return "never"
+  }
+  let at = 0
+  try {
+    at = dates.parse(iso)
+  } catch {
+    return "never"
+  }
+  const s = max(0, (now - at) / 1000)
+  if (s < 60) {
+    return "just now"
+  }
+  if (s < 3600) {
+    return `${s / 60}m ago`
+  }
+  if (s < 86400) {
+    return `${s / 3600}h ago`
+  }
+  return `${s / 86400}d ago`
+}
+
+function plainRowText(text: string): string {
+  return regex.replace(NEWLINES_TABS, strings.stripTerminalControls(text), " ")
+}
+
+function sourceWhereWords(row: extensionSources.SourceRow, now: int): string {
+  let parts: string[] = []
+  const where = extensionRecords.textOr(row.record, "where")
+  const lastError = extensionRecords.text(row.record, "lastError")
+  if (row.state == "unreachable") {
+    parts.push(lastError != null ? plainRowText(lastError) : "unreachable", "u retries", where)
+    if (row.catalogue != null) {
+      parts.push("cached catalogue still lists")
+    }
+  } else {
+    parts.push(where)
+    const reason = row.reason
+    if (reason != null) {
+      parts.push(plainRowText(reason))
+    }
+  }
+  if (row.catalogue != null) {
+    parts.push(`${row.offered} offered`, `${row.installed} installed`)
+  }
+  if (extensionRecords.textOr(row.record, "kind") != "folder") {
+    parts.push(age(extensionRecords.text(row.record, "checkedAt"), now))
+  }
+  return parts.join(itemGap.GAP)
+}
+
+function installedRollup(summary: extensionRoster.RosterSummary, wide: bool): string {
+  const total = `${summary.total} extension${summary.total == 1 ? "" : "s"}`
+  let parts: string[] = wide ? [total] : []
+  if (summary.on > 0) {
+    parts.push(`${summary.on} on`)
+  }
+  if (summary.partial > 0) {
+    parts.push(`${summary.partial} partial`)
+  }
+  if (summary.broken > 0) {
+    parts.push(`${summary.broken} broken`)
+  }
+  if (summary.pending > 0) {
+    parts.push(`${summary.pending} reload`)
+  }
+  if (summary.updates > 0) {
+    parts.push(`${summary.updates} update${summary.updates == 1 ? "" : "s"}`)
+  }
+  if (wide) {
+    parts.push(`${summary.sources} source${summary.sources == 1 ? "" : "s"}`)
+  }
+  return parts.length > 0 ? itemGap.join(parts) : total
+}
+
+function sourcesRollup(rows: extensionSources.SourceRow[]): string {
+  let offered = 0
+  let installed = 0
+  let updates = 0
+  for (const r of rows) {
+    offered += r.offered
+    installed += r.installed
+    updates += r.updates
+  }
+  let parts = [`${rows.length} source${rows.length == 1 ? "" : "s"}`]
+  if (offered > 0) {
+    parts.push(`${offered} offered`)
+  }
+  if (installed > 0) {
+    parts.push(`${installed} installed`)
+  }
+  if (updates > 0) {
+    parts.push(`${updates} update${updates == 1 ? "" : "s"}`)
+  }
+  return parts.join(itemGap.GAP)
+}

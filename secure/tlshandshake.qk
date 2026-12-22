@@ -1,0 +1,774 @@
+type State = {
+  hello: int[],
+  error: string,
+  protocol: string,
+  agreed: bool,
+  asked: bool,
+  context: int[],
+  ready: bool,
+  group: int,
+  read: tlsrecord.Keys,
+  write: tlsrecord.Keys,
+  host: string,
+  random: int[],
+  retry: tlshello.Retry | null,
+  kem: mlkem768.Session | null,
+  hybrid: int[],
+  ps: int[],
+  expect: int,
+  master: int[],
+  transcript: int[],
+  pending: int[][],
+  buffered: int,
+  received: int,
+  leaf: x509.Certificate | null,
+  legacy: tlshello.Server12 | null,
+  nextRead: tlsrecord.Keys,
+  schemes: int[]
+}
+
+type Agreement = { alert: int, secret: int[] }
+
+const MAX_RECORDS = 1024
+const MAX_MESSAGE = 65_536
+const MAX_CERTIFICATE = 263_168
+
+function start(host: string, randomBytes: int[], entropy: int[]): State | null {
+  return begin(host, randomBytes, entropy, tlshello.PROTOCOL)
+}
+
+function begin(host: string, randomBytes: int[], entropy: int[], protocol: string): State | null {
+  const name = certnames.host(host)
+  if (name == null || entropy.length != 160 || !octets(entropy)) {
+    return null
+  }
+  const pair = mlkem768.generate(entropy.slice(0, 64))
+  if (pair == null) {
+    return null
+  }
+  const hybrid = entropy.slice(64, 96)
+  const classic = x25519.publicKey(hybrid)
+  let hybridShare = pair.publicKey
+  for (const b of classic) {
+    hybridShare.push(b)
+  }
+  const message = tlshello.client(name, randomBytes, hybridShare, classic, protocol)
+  if (message == null) {
+    return null
+  }
+  const hello = tlsrecord.hello(message)
+  if (hello == null) {
+    return null
+  }
+  return {
+    hello,
+    error: "",
+    protocol,
+    agreed: false,
+    asked: false,
+    context: [],
+    ready: false,
+    group: 0,
+    read: tlsrecord.inactive(),
+    write: tlsrecord.inactive(),
+    host: name,
+    random: randomBytes,
+    retry: null,
+    kem: pair,
+    hybrid,
+    ps: entropy.slice(128, 160),
+    expect: 2,
+    master: [],
+    transcript: message,
+    pending: [],
+    buffered: 0,
+    received: 0,
+    leaf: null,
+    legacy: null,
+    nextRead: tlsrecord.inactive(),
+    schemes: []
+  }
+}
+
+function receive(mut s: State, wire: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
+  if (s.error != "") {
+    return []
+  }
+  if (s.ready) {
+    return abort(s, 10, "handshake already complete")
+  }
+  s.received += 1
+  if (s.received > MAX_RECORDS) {
+    return abort(s, 10, "too many handshake records")
+  }
+  if (tlsrecord.size(wire) != wire.length) {
+    return refuse(s, wire)
+  }
+  if (wire[0] == 23 || (s.legacy != null && tlsrecord.active(s.read))) {
+    if (s.expect == 2) {
+      return abort(s, 10, "encrypted record before ServerHello")
+    }
+    let keys = s.read
+    const opened = tlsrecord.open(keys, wire)
+    if (opened == null) {
+      return refuse(s, wire)
+    }
+    s.read = keys
+    return accept(s, opened.kind, opened.data, nowMs, deadline)
+  }
+  const plain = tlsrecord.unplain(wire)
+  if (plain == null) {
+    return refuse(s, wire)
+  }
+  if (s.legacy != null && plain.kind == 20) {
+    if (s.expect != 0 || s.buffered != 0 || !tlsrecord.active(s.nextRead)) {
+      return abort(s, 10, "unexpected change_cipher_spec")
+    }
+    s.read = s.nextRead
+    s.nextRead = tlsrecord.inactive()
+    s.expect = 20
+    return []
+  }
+  if (plain.kind == 20) {
+    return s.buffered == 0 ? [] : abort(s, 10, "change_cipher_spec inside a handshake message")
+  }
+  if (plain.kind == 22 && (s.expect == 0 || (s.expect != 2 && s.legacy == null))) {
+    return abort(s, 10, "unencrypted handshake record after ServerHello")
+  }
+  return accept(s, plain.kind, plain.data, nowMs, deadline)
+}
+
+function accept(mut s: State, kind: int, data: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
+  if (kind == 21) {
+    const reason = tlsalerts.reason(data)
+    if (reason != "close_notify" && data[1] != 90) {
+      s.error = reason
+      return []
+    }
+    return abort(s, 0, reason == "close_notify" ? "server closed the connection during the handshake" : reason)
+  }
+  if (kind != 22) {
+    return abort(s, 10, "application data before the handshake completed")
+  }
+  s.pending.push(data)
+  s.buffered += data.length
+  while (s.buffered >= 4) {
+    const front = s.pending[0]
+    const head = front.length >= 4 ? front : gather(s.pending, 4)
+    const length = (head[1] << 16) | (head[2] << 8) | head[3]
+    const requestAt = s.legacy == null ? 11 : 14
+    if (head[0] != s.expect && (head[0] != 13 || s.expect != requestAt || s.asked)) {
+      return abort(s, 10, `unexpected handshake message ${head[0]}`)
+    }
+    if (length > (head[0] == 11 ? MAX_CERTIFICATE : MAX_MESSAGE)) {
+      return abort(s, 50, "handshake message too long")
+    }
+    if (s.buffered < 4 + length) {
+      return []
+    }
+    const size = 4 + length
+    const message = front.length == size ? front : front.length > size ? front.slice(0, size) : gather(s.pending, size)
+    s.buffered -= size
+    s.pending = s.buffered == 0 ? [] : consume(s.pending, size)
+    const out = handle(s, message, nowMs, deadline)
+    if (s.error != "" || out.length > 0) {
+      return out
+    }
+  }
+  return []
+}
+
+function handle(mut s: State, message: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
+  const legacy = s.legacy
+  if (legacy != null) {
+    switch (message[0]) {
+      case 11: return certificate12(s, message, nowMs, deadline)
+      case 12: return exchange12(s, legacy, message, deadline)
+      case 13: return request12(s, message)
+      case 14: return flight12(s, legacy, message)
+      case 20: return finish12(s, legacy, message)
+    }
+    return abort(s, 10, "unexpected handshake message")
+  }
+  switch (message[0]) {
+    case 2:
+      return serverHello(s, message)
+    case 8:
+      return encrypted(s, message)
+    case 11:
+      return certificate(s, message, nowMs, deadline)
+    case 13:
+      return requested(s, message)
+    case 15:
+      return verify(s, message, deadline)
+  }
+  return finish(s, message)
+}
+
+function serverHello(mut s: State, message: int[]): int[] {
+  const hrr = tlshello.retry(message)
+  if (hrr != null) {
+    return retried(s, message, hrr)
+  }
+  if (s.retry == null) {
+    const legacy = tlshello.server12(message, s.protocol)
+    if (legacy != null) {
+      return hello12(s, message, legacy)
+    }
+  }
+  const server = tlshello.server(message, s.retry)
+  if (server == null) {
+    return abort(s, 47, "unacceptable ServerHello")
+  }
+  if (s.buffered != 0) {
+    return abort(s, 10, "ServerHello does not end its record")
+  }
+  const agreed = exchange(s, server.group, server.share)
+  discard(s)
+  if (agreed.alert != 0) {
+    return abort(s, agreed.alert, agreed.alert == 80 ? "ML-KEM decapsulation failed" : "invalid server key share")
+  }
+  append(s, message)
+  const bits = tlsrecord.hashBits(server.suite)
+  const secrets = tlsschedule.handshake(bits, agreed.secret, shmac.digest(bits, s.transcript))
+  if (secrets == null) {
+    return abort(s, 80, "handshake key schedule failed")
+  }
+  const read = tlsrecord.keys(server.suite, secrets.server)
+  const write = tlsrecord.keys(server.suite, secrets.client)
+  if (read == null || write == null) {
+    return abort(s, 80, "handshake key schedule failed")
+  }
+  s.read = read
+  s.write = write
+  s.master = secrets.master
+  s.group = server.group
+  s.expect = 8
+  return []
+}
+
+function retried(mut s: State, message: int[], hrr: tlshello.Retry): int[] {
+  if (s.retry != null) {
+    return abort(s, 10, "second HelloRetryRequest")
+  }
+  if (s.buffered != 0) {
+    return abort(s, 10, "HelloRetryRequest does not end its record")
+  }
+  const pShare = p256.publicKey(s.ps)
+  if (pShare == null) {
+    return abort(s, 80, "P-256 key generation failed")
+  }
+  const again = tlshello.second(s.host, s.random, pShare, hrr.cookie, s.protocol)
+  if (again == null) {
+    return abort(s, 80, "second ClientHello could not be built")
+  }
+  const sent = tlsrecord.plain(22, again)
+  if (sent == null) {
+    return abort(s, 80, "second ClientHello could not be built")
+  }
+  const bits = tlsrecord.hashBits(hrr.suite)
+  let transcript = [254, 0, 0, bits / 8]
+  for (const b of shmac.digest(bits, s.transcript)) {
+    transcript.push(b)
+  }
+  s.transcript = transcript
+  append(s, message)
+  append(s, again)
+  s.retry = hrr
+  s.kem = null
+  s.hybrid = []
+  return sent
+}
+
+function exchange(s: State, group: int, share: int[]): Agreement {
+  if (group == tlshello.HYBRID) {
+    const held = s.kem
+    let kem: int[] | null = null
+    if (held != null) {
+      kem = mlkem768.open(held, share.slice(0, 1088))
+    }
+    const classic = x25519.shared(s.hybrid, share.slice(1088, share.length))
+    if (kem == null) {
+      return { alert: 80, secret: [] }
+    }
+    if (classic == null) {
+      return { alert: 47, secret: [] }
+    }
+    let secret = kem
+    for (const b of classic) {
+      secret.push(b)
+    }
+    return { alert: 0, secret }
+  }
+  let ecdh: int[] | null = null
+  if (group == tlshello.X25519) {
+    ecdh = x25519.shared(s.hybrid, share)
+  } else if (group == tlshello.P256) {
+    ecdh = p256.shared(s.ps, share)
+  }
+  return ecdh == null ? { alert: 47, secret: [] } : { alert: 0, secret: ecdh }
+}
+
+function discard(mut s: State) {
+  s.kem = null
+  s.hybrid = []
+  s.ps = []
+}
+
+function requested(mut s: State, message: int[]): int[] {
+  const size = message.length < 5 ? -1 : message[4]
+  if (size < 0 || message.length < 7 + size) {
+    return abort(s, 50, "malformed CertificateRequest")
+  }
+  append(s, message)
+  s.asked = true
+  s.context = message.slice(5, 5 + size)
+  return []
+}
+
+function shown(mut s: State, bits: int): int[][] | null uses network {
+  const chain = clientcert.chain()
+  let list: int[] = []
+  for (const cert of chain) {
+    list = [...list, cert.length >> 16, cert.length >> 8 & 255, cert.length & 255, ...cert, 0, 0]
+  }
+  const body = [s.context.length, ...s.context, list.length >> 16, list.length >> 8 & 255, list.length & 255, ...list]
+  const mine = [11, body.length >> 16, body.length >> 8 & 255, body.length & 255, ...body]
+  append(s, mine)
+  if (chain.length == 0) {
+    return [mine]
+  }
+  const proof = clientcert.proof(content(shmac.digest(bits, s.transcript), "client"))
+  if (proof == null) {
+    return null
+  }
+  const n = proof.signature.length
+  const said = [15, 0, (n + 4) >> 8, (n + 4) & 255, proof.scheme >> 8, proof.scheme & 255, n >> 8, n & 255, ...proof.signature]
+  append(s, said)
+  return [mine, said]
+}
+
+function encrypted(mut s: State, message: int[]): int[] {
+  if (!tlshello.extensions(message, s.protocol)) {
+    return abort(s, 110, "unacceptable EncryptedExtensions")
+  }
+  s.agreed = tlshello.chose(message, s.protocol)
+  append(s, message)
+  s.expect = 11
+  return []
+}
+
+function certificate(mut s: State, message: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
+  const end = message.length
+  if (end < 8) {
+    return abort(s, 50, "malformed Certificate")
+  }
+  if (message[4] != 0) {
+    return abort(s, 47, "server Certificate carries a request context")
+  }
+  if (((message[5] << 16) | (message[6] << 8) | message[7]) != end - 8) {
+    return abort(s, 50, "malformed Certificate")
+  }
+  let chain: int[][] = []
+  let at = 8
+  while (at < end) {
+    const size = end - at < 5 ? 0 : (message[at] << 16) | (message[at + 1] << 8) | message[at + 2]
+    if (size == 0 || size > end - at - 5) {
+      return abort(s, 50, "malformed Certificate")
+    }
+    chain.push(message.slice(at + 3, at + 3 + size))
+    at += 3 + size
+    const extra = (message[at] << 8) | message[at + 1]
+    if (extra > end - at - 2) {
+      return abort(s, 50, "malformed Certificate")
+    }
+    if (extra != 0) {
+      return abort(s, 110, "unrequested certificate entry extension")
+    }
+    at += 2
+  }
+  return trustedCertificate(s, message, chain, nowMs, deadline)
+}
+
+function trustedCertificate(mut s: State, message: int[], mut chain: int[][], nowMs: int, deadline: clock.Mark): int[] uses network {
+  if (chain.length == 0) {
+    return abort(s, 50, "empty server Certificate")
+  }
+  const anchors = sysroots.candidates(chain)
+  const result = certchain.check(s.host, chain, anchors, nowMs, deadline)
+  const leaf = result.leaf
+  if (leaf == null || result.error != "") {
+    return abort(s, result.error == certchain.TIMEOUT ? 80 : 42, result.error == "" ? "certificate rejected" : result.error)
+  }
+  append(s, message)
+  s.leaf = leaf
+  s.expect = s.legacy != null ? 12 : 15
+  return []
+}
+
+function verify(mut s: State, message: int[], deadline: clock.Mark): int[] uses network {
+  const leaf = s.leaf
+  if (leaf == null || message.length < 8 || ((message[6] << 8) | message[7]) != message.length - 8) {
+    return abort(s, 50, "malformed CertificateVerify")
+  }
+  const scheme = (message[4] << 8) | message[5]
+  let offered = false
+  for (const each of tlshello.signatures()) {
+    offered = offered || each == scheme
+  }
+  if (!offered) {
+    return abort(s, 47, "CertificateVerify uses a signature scheme that was not offered")
+  }
+  const bits = tlsrecord.hashBits(s.read.suite)
+  if (!certchain.proof(leaf, scheme, content(shmac.digest(bits, s.transcript), "server"), message.slice(8, message.length))) {
+    return abort(s, 51, "invalid CertificateVerify signature")
+  }
+  if (network.mark() >= deadline) {
+    return abort(s, 80, certchain.TIMEOUT)
+  }
+  append(s, message)
+  s.leaf = null
+  s.expect = 20
+  return []
+}
+
+function content(hash: int[], side: string): int[] {
+  let out: int[] = []
+  while (out.length < 64) {
+    out.push(32)
+  }
+  const label = "TLS 1.3, " + side + " CertificateVerify"
+  for (let i = 0; i < label.length; i += 1) {
+    out.push(label.charCodeAt(i))
+  }
+  out.push(0)
+  for (const b of hash) {
+    out.push(b)
+  }
+  return out
+}
+
+function finish(mut s: State, message: int[]): int[] uses network {
+  const suite = s.read.suite
+  const bits = tlsrecord.hashBits(suite)
+  if (message.length != 4 + bits / 8) {
+    return abort(s, 50, "malformed server Finished")
+  }
+  if (s.buffered != 0) {
+    return abort(s, 10, "server Finished does not end its record")
+  }
+  if (!tlsschedule.verify(bits, s.read.secret, shmac.digest(bits, s.transcript), message.slice(4, message.length))) {
+    return abort(s, 51, "server Finished verification failed")
+  }
+  append(s, message)
+  const hash = shmac.digest(bits, s.transcript)
+  const secrets = tlsschedule.application(bits, s.master, hash)
+  const flight = s.asked ? shown(s, bits) : []
+  if (flight == null) {
+    return abort(s, 80, "the client certificate's key could not sign")
+  }
+  const done = tlsschedule.finished(bits, s.write.secret, s.asked ? shmac.digest(bits, s.transcript) : hash)
+  if (secrets == null || done.length != bits / 8) {
+    return abort(s, 80, "application key schedule failed")
+  }
+  let reply = [20, 0, 0, done.length]
+  for (const b of done) {
+    reply.push(b)
+  }
+  let keys = s.write
+  let sealed: int[] = []
+  let whole = true
+  for (const part of [...flight, reply]) {
+    for (let at = 0; at < part.length; at += 16000) {
+      const piece = tlsrecord.seal(keys, 22, part.slice(at, at + 16000 < part.length ? at + 16000 : part.length))
+      whole = whole && piece != null
+      if (piece == null) {
+        continue
+      }
+      sealed = [...sealed, ...piece]
+    }
+  }
+  s.write = keys
+  const read = tlsrecord.keys(suite, secrets.server)
+  const write = tlsrecord.keys(suite, secrets.client)
+  if (!whole || read == null || write == null) {
+    return abort(s, 80, "application key schedule failed")
+  }
+  s.read = read
+  s.write = write
+  s.master = []
+  s.transcript = []
+  s.ready = true
+  return sealed
+}
+
+function octets(data: int[]): bool {
+  let bits = 0
+  for (const b of data) {
+    bits = bits | b
+  }
+  return bits >> 8 == 0
+}
+
+function append(mut s: State, message: int[]) {
+  s.transcript = [...s.transcript, ...message]
+}
+
+function gather(chunks: int[][], count: int): int[] {
+  let out: int[] = []
+  for (const chunk of chunks) {
+    for (const b of chunk) {
+      if (out.length == count) {
+        return out
+      }
+      out.push(b)
+    }
+  }
+  return out
+}
+
+function consume(chunks: int[][], count: int): int[][] {
+  let out: int[][] = []
+  let skip = count
+  for (const chunk of chunks) {
+    if (skip >= chunk.length) {
+      skip -= chunk.length
+    } else {
+      out.push(skip == 0 ? chunk : chunk.slice(skip, chunk.length))
+      skip = 0
+    }
+  }
+  return out
+}
+
+function refuse(mut s: State, wire: int[]): int[] {
+  const code = tlsrecord.alert(s.read, wire)
+  return abort(s, code, code == 20 ? "TLS record authentication failed" : "malformed TLS record")
+}
+
+function abort(mut s: State, code: int, error: string): int[] {
+  s.error = error
+  s.ready = false
+  const alert = tlsalerts.encode(code)
+  let keys = s.write
+  const sealed = !tlsrecord.active(keys) ? tlsrecord.plain(21, alert) : tlsrecord.seal(keys, 21, alert)
+  discard(s)
+  s.read = tlsrecord.inactive()
+  s.nextRead = tlsrecord.inactive()
+  s.write = tlsrecord.inactive()
+  s.master = []
+  s.transcript = []
+  s.pending = []
+  s.buffered = 0
+  s.leaf = null
+  return sealed == null ? [] : sealed
+}
+
+function hello12(mut s: State, message: int[], server: tlshello.Server12): int[] {
+  s.legacy = server
+  s.agreed = server.agreed
+  s.kem = null
+  s.expect = 11
+  append(s, message)
+  return []
+}
+
+function certificate12(mut s: State, message: int[], nowMs: int, deadline: clock.Mark): int[] uses network {
+  const end = message.length
+  if (end < 7 || tlshello.number(message, 4, 3) != end - 7) {
+    return abort(s, 50, "malformed Certificate")
+  }
+  let chain: int[][] = []
+  let at = 7
+  while (at < end) {
+    if (at + 3 > end) {
+      return abort(s, 50, "malformed Certificate")
+    }
+    const size = tlshello.number(message, at, 3)
+    at += 3
+    if (size == 0 || size > end - at) {
+      return abort(s, 50, "malformed Certificate")
+    }
+    chain.push(message.slice(at, at + size))
+    at += size
+  }
+  return trustedCertificate(s, message, chain, nowMs, deadline)
+}
+
+function signed12(leaf: x509.Certificate, scheme: int, text: int[], signature: int[]): bool {
+  if (scheme == 0x0401 || scheme == 0x0501) {
+    const bits = scheme == 0x0401 ? 256 : 384
+    return leaf.key == "rsa" && rsapkcs.verify(bits, leaf.modulus, leaf.exponent, shmac.digest(bits, text), signature)
+  }
+  if (scheme == 0x0403 || scheme == 0x0503) {
+    const hash = shmac.digest(scheme == 0x0403 ? 256 : 384, text)
+    return leaf.key == "p256" ? p256verify.verify(leaf.point, hash, signature) : leaf.key == "p384" && p384verify.verify(leaf.point, hash, signature)
+  }
+  return tlshello.member(tlshello.signatures(), scheme) && certchain.proof(leaf, scheme, text, signature)
+}
+
+function exchange12(mut s: State, server: tlshello.Server12, message: int[], deadline: clock.Mark): int[] uses network {
+  const leaf = s.leaf
+  if (leaf == null || message.length < 12 || message[4] != 3) {
+    return abort(s, 50, "malformed ServerKeyExchange")
+  }
+  const group = tlshello.number(message, 5, 2)
+  const end = 8 + message[7]
+  if ((group != tlshello.X25519 && group != tlshello.P256) || message[7] != tlshello.answer(group) || end + 4 > message.length || (group == tlshello.P256 && message[8] != 4)) {
+    return abort(s, 47, "unacceptable server key share")
+  }
+  if (tlshello.number(message, end + 2, 2) != message.length - end - 4) {
+    return abort(s, 50, "malformed ServerKeyExchange signature")
+  }
+  const scheme = tlshello.number(message, end, 2)
+  const content = [...s.random, ...server.random, ...message.slice(4, end)]
+  if (tlshello.rsa12(server.suite) != (leaf.key == "rsa") || !signed12(leaf, scheme, content, message.slice(end + 4))) {
+    return abort(s, 51, "invalid ServerKeyExchange signature")
+  }
+  if (network.mark() >= deadline) {
+    return abort(s, 80, certchain.TIMEOUT)
+  }
+  const agreement = exchange(s, group, message.slice(8, end))
+  if (agreement.alert != 0) {
+    return abort(s, agreement.alert, "invalid server key share")
+  }
+  const point = group == tlshello.X25519 ? x25519.publicKey(s.hybrid) : p256.publicKey(s.ps)
+  discard(s)
+  if (point == null || point.length != tlshello.offer(group)) {
+    return abort(s, 80, "key agreement failed")
+  }
+  append(s, message)
+  s.group = group
+  s.context = point
+  s.master = agreement.secret
+  s.leaf = null
+  s.expect = 14
+  return []
+}
+
+function request12(mut s: State, message: int[]): int[] {
+  if (message.length < 12 || message[4] == 0 || message[4] + 9 > message.length) {
+    return abort(s, 50, "malformed CertificateRequest")
+  }
+  let at = 5 + message[4]
+  const types = message.slice(5, at)
+  const size = tlshello.number(message, at, 2)
+  at += 2
+  if (size < 2 || size % 2 != 0 || at + size + 2 > message.length) {
+    return abort(s, 50, "malformed CertificateRequest")
+  }
+  const stop = at + size
+  let schemes: int[] = []
+  while (at < stop) {
+    const scheme = tlshello.number(message, at, 2)
+    if ((scheme == 0x0403 && tlshello.member(types, 64)) || ((scheme == 0x0804 || scheme == 0x0401) && tlshello.member(types, 1))) {
+      schemes.push(scheme)
+    }
+    at += 2
+  }
+  if (tlshello.number(message, at, 2) != message.length - at - 2) {
+    return abort(s, 50, "malformed CertificateRequest")
+  }
+  at += 2
+  while (at < message.length) {
+    if (at + 2 > message.length) {
+      return abort(s, 50, "malformed CertificateRequest")
+    }
+    const len = tlshello.number(message, at, 2)
+    if (len == 0 || len > message.length - at - 2) {
+      return abort(s, 50, "malformed CertificateRequest")
+    }
+    at += 2 + len
+  }
+  s.asked = true
+  s.schemes = schemes
+  append(s, message)
+  return []
+}
+
+function frame12(kind: int, body: int[]): int[] {
+  return [kind, body.length >> 16, (body.length >> 8) & 255, body.length & 255, ...body]
+}
+
+function flight12(mut s: State, server: tlshello.Server12, message: int[]): int[] uses network {
+  if (message.length != 4 || s.buffered != 0) {
+    return abort(s, 50, "malformed ServerHelloDone")
+  }
+  append(s, message)
+  let flight: int[] = []
+  const scheme = s.asked ? clientcert.choose12(s.schemes) : 0
+  if (s.asked) {
+    let list: int[] = []
+    if (scheme != 0) {
+      for (const cert of clientcert.chain()) {
+        list = [...list, cert.length >> 16, (cert.length >> 8) & 255, cert.length & 255, ...cert]
+      }
+    }
+    const mine = frame12(11, [list.length >> 16, (list.length >> 8) & 255, list.length & 255, ...list])
+    append(s, mine)
+    flight = mine
+  }
+  const offered = frame12(16, tlshello.vector(1, s.context))
+  s.context = []
+  append(s, offered)
+  flight = [...flight, ...offered]
+  const material = tlsschedule.handshake12(server, s.random, s.master, s.transcript)
+  if (material == null) {
+    return abort(s, 80, "handshake key schedule failed")
+  }
+  if (scheme != 0) {
+    const proof = clientcert.proof12(scheme, s.transcript)
+    if (proof == null) {
+      return abort(s, 80, "the client certificate's key could not sign")
+    }
+    const signed = frame12(15, [scheme >> 8, scheme & 255, ...tlshello.vector(2, proof.signature)])
+    append(s, signed)
+    flight = [...flight, ...signed]
+  }
+  let out: int[] = []
+  for (let pos = 0; pos < flight.length; pos += tlsrecord.LIMIT) {
+    const next = pos + tlsrecord.LIMIT
+    const part = tlsrecord.plain(22, flight.slice(pos, next < flight.length ? next : flight.length))
+    if (part == null) {
+      return abort(s, 80, "could not frame client handshake")
+    }
+    out = [...out, ...part]
+  }
+  s.master = material.master
+  const verify = tlsschedule.finished12(server.suite, s.master, s.transcript, true)
+  if (verify.length != 12) {
+    return abort(s, 80, "could not calculate client Finished")
+  }
+  const done = frame12(20, verify)
+  append(s, done)
+  let write = tlsrecord.traffic12(server.suite, material.client)
+  const protected = tlsrecord.seal(write, 22, done)
+  if (protected == null) {
+    return abort(s, 80, "could not protect client Finished")
+  }
+  s.write = write
+  s.nextRead = tlsrecord.traffic12(server.suite, material.server)
+  s.expect = 0
+  return [...out, 20, 3, 3, 0, 1, 1, ...protected]
+}
+
+function finish12(mut s: State, server: tlshello.Server12, message: int[]): int[] {
+  if (s.buffered != 0 || message.length != 16 || !tlsrecord.active(s.read)) {
+    return abort(s, 50, "malformed server Finished")
+  }
+  const expected = tlsschedule.finished12(server.suite, s.master, s.transcript, false)
+  if (expected.length != 12) {
+    return abort(s, 80, "could not calculate server Finished")
+  }
+  let diff = 0
+  for (let i = 0; i < 12; i += 1) {
+    diff = diff | (expected[i] ^ message[4 + i])
+  }
+  if (diff != 0) {
+    return abort(s, 51, "server Finished verification failed")
+  }
+  s.master = []
+  s.transcript = []
+  s.ready = true
+  return []
+}

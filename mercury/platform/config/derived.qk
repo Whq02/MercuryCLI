@@ -1,0 +1,17 @@
+let copyOnSelect = true
+
+door function isCopyOnSelectEnabled(): bool {
+  return copyOnSelect
+}
+
+door function noteCopyOnSelect(on: bool) {
+  copyOnSelect = on
+}
+
+function loadCopyOnSelect() uses files, shell {
+  noteCopyOnSelect(globalConfig.getGlobalConfig().copyOnSelect != false)
+}
+
+function isMercurySubstrateProfileOn(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SUBSTRATE"))
+}

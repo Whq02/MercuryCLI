@@ -1,0 +1,162 @@
+type NavLevel = "list" | "detail"
+
+type Remembered = { key: string | null, index: int }
+
+type NavState = { section: int, sel: int, level: NavLevel, detailRows: int, sectionId: string | null, remembered: Map<string, Remembered> }
+
+type NavShape = { sectionIds: string[], rowKeys: string[][], pageSize: int, active: bool, activates: bool, escapeOwned: bool }
+
+type NavPressed = { state: NavState, act: "none" | "close" | "activate" | "escape" | "pass" }
+
+type Crossed = { section: int, sel: int }
+
+const DETAIL_FLOOR = 3
+
+const DETAIL_CEIL = 18
+
+function crossSectionAtEdge(counts: int[], section: int, sel: int, dir: int): Crossed | null {
+  const count = counts[section] ?? 0
+  const atEdge = dir == -1 ? sel <= 0 : sel >= count - 1
+  if (!atEdge) {
+    return null
+  }
+  const t = section + dir
+  if (t < 0 || t >= counts.length) {
+    return null
+  }
+  const n = counts[t] ?? 0
+  return { section: t, sel: dir == -1 ? max(0, n - 1) : 0 }
+}
+
+function useNavigablePanes(initialSection: int, initialSel: int): NavState {
+  return { section: initialSection, sel: initialSel, level: "list", detailRows: DETAIL_FLOOR, sectionId: null, remembered: new Map() }
+}
+
+function sectionCount(shape: NavShape): int {
+  return max(1, shape.sectionIds.length)
+}
+
+function rowCount(shape: NavShape, section: int): int {
+  return (shape.rowKeys[section] ?? []).length
+}
+
+function settled(s: NavState, shape: NavShape): NavState {
+  const id = s.sectionId
+  const resolved = id != null ? shape.sectionIds.indexOf(id) : -1
+  const section = resolved >= 0 ? resolved : min(s.section, sectionCount(shape) - 1)
+  return { ...s, section, sel: min(s.sel, max(0, rowCount(shape, section) - 1)) }
+}
+
+function memoKey(shape: NavShape, i: int): string {
+  return shape.sectionIds[i] ?? String(i)
+}
+
+function remembered(s: NavState, shape: NavShape): NavState {
+  let out = s
+  out.remembered.set(memoKey(shape, s.section), { key: (shape.rowKeys[s.section] ?? [])[s.sel] ?? null, index: s.sel })
+  return out
+}
+
+function setSection(s: NavState, shape: NavShape, i: int): NavState {
+  const next = min(max(0, i), sectionCount(shape) - 1)
+  const held = remembered(s, shape)
+  const memo = held.remembered.get(memoKey(shape, next))
+  const key = memo?.key
+  const byKey = key != null ? (shape.rowKeys[next] ?? []).indexOf(key) : -1
+  return { ...held, section: next, sectionId: shape.sectionIds[next] ?? null, sel: byKey >= 0 ? byKey : memo?.index ?? 0, level: "list", detailRows: DETAIL_FLOOR }
+}
+
+function selectRow(s: NavState, shape: NavShape, i: int): NavState {
+  return { ...s, sel: min(max(0, i), max(0, rowCount(shape, s.section) - 1)) }
+}
+
+function activateCurrent(s: NavState, shape: NavShape): NavPressed {
+  if (rowCount(shape, s.section) == 0) {
+    return { state: s, act: "none" }
+  }
+  if (shape.activates) {
+    return { state: s, act: "activate" }
+  }
+  return { state: { ...s, level: "detail", detailRows: DETAIL_FLOOR }, act: "none" }
+}
+
+function kept(s: NavState): NavPressed {
+  return { state: s, act: "none" }
+}
+
+function press(start: NavState, shape: NavShape, key: keys.Key): NavPressed {
+  const s = settled(start, shape)
+  const sections = sectionCount(shape)
+  const typed = key.name == "text" ? key.text : ""
+  const maxSel = max(0, rowCount(shape, s.section) - 1)
+  const cancel = navSemantics.decodeNavKey(key, { orientation: "vertical", hierarchy: false, leftCloses: s.level == "list" && sections <= 1, spaceToggles: false, pageKeys: false, tabFocus: false })
+  if (cancel == "cancel") {
+    if (shape.escapeOwned) {
+      return { state: s, act: "escape" }
+    }
+    return s.level == "detail" ? kept({ ...s, level: "list", detailRows: DETAIL_FLOOR }) : { state: s, act: "close" }
+  }
+  if (shape.active && sections > 1) {
+    const across = navSemantics.decodeNavKey(key, { orientation: "horizontal", hierarchy: false, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: true })
+    if (across == "focusNext" || across == "focusPrevious" || (across == "moveLeft" && s.level == "list")) {
+      const dir = across == "focusNext" ? 1 : -1
+      return kept(setSection(s, shape, (s.section + dir + sections) % sections))
+    }
+    if (s.level == "list" && typed.length == 1 && typed >= "1" && typed <= "9") {
+      const target = Number(typed) - 1
+      if (target < sections) {
+        return kept(setSection(s, shape, target))
+      }
+    }
+  }
+  if (!shape.active || (rowCount(shape, s.section) == 0 && sections <= 1)) {
+    return { state: s, act: "pass" }
+  }
+  const paged = popupList.usePopupListPaging(key, s.sel, maxSel + 1, shape.pageSize)
+  if (paged != null) {
+    return kept({ ...s, sel: paged })
+  }
+  const action = navSemantics.decodeNavKey(key, { orientation: "vertical", hierarchy: true, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: false })
+  if (s.level == "detail") {
+    if (action == "movePrevious") {
+      return kept({ ...s, sel: max(0, s.sel - 1) })
+    }
+    if (action == "moveNext") {
+      return kept({ ...s, sel: min(maxSel, s.sel + 1) })
+    }
+    if (action == "first") {
+      return kept({ ...s, sel: 0 })
+    }
+    if (action == "last") {
+      return kept({ ...s, sel: maxSel })
+    }
+    if (typed == "+") {
+      return kept({ ...s, detailRows: min(DETAIL_CEIL, s.detailRows + 1) })
+    }
+    if (typed == "-" && s.detailRows > DETAIL_FLOOR) {
+      return kept({ ...s, detailRows: max(DETAIL_FLOOR, s.detailRows - 1) })
+    }
+    if (action == "leaveChild" || typed == "-") {
+      return kept({ ...s, level: "list", detailRows: DETAIL_FLOOR })
+    }
+    return { state: s, act: "pass" }
+  }
+  if (action == "movePrevious" || action == "moveNext") {
+    const dir = action == "movePrevious" ? -1 : 1
+    const cross = key.mouse == null ? crossSectionAtEdge(shape.rowKeys.map(k => k.length), s.section, s.sel, dir) : null
+    if (cross != null) {
+      return kept({ ...remembered(s, shape), section: cross.section, sectionId: shape.sectionIds[cross.section] ?? null, sel: cross.sel })
+    }
+    return kept({ ...s, sel: dir == -1 ? max(0, s.sel - 1) : min(maxSel, s.sel + 1) })
+  }
+  if (action == "first") {
+    return kept({ ...s, sel: 0 })
+  }
+  if (action == "last") {
+    return kept({ ...s, sel: maxSel })
+  }
+  if (action == "activate" || action == "enterChild") {
+    return activateCurrent(s, shape)
+  }
+  return { state: s, act: "pass" }
+}

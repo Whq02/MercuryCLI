@@ -1,0 +1,200 @@
+const NO_RESPONSE_REQUESTED = "No response requested."
+
+const KEYCHAIN_LOCKED_WORDS = "The macOS keychain is locked \u{2014} run `security unlock-keychain` in another terminal, then retry."
+
+type Facts = { providers: string[], switchTarget: string, switchProvider?: string, timeoutConfigured: string | null, timeoutParsed: int | null, opus1m: bool, sonnet1m: bool, keychainLocked: bool }
+
+function idleFacts(): Facts {
+  return { providers: [], switchTarget: "", timeoutConfigured: null, timeoutParsed: null, opus1m: false, sonnet1m: false, keychainLocked: false }
+}
+
+function readFacts(): Facts uses files, shell, secrets {
+  let providers: string[] = []
+  for (const entry of wallet.walletEntries()) {
+    if (!providers.includes(entry.provider)) {
+      providers.push(entry.provider)
+    }
+  }
+  const decision = providers.length > 0 ? computedDefault.computedDefault() : null
+  const configured = flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS")
+  return { providers, switchTarget: decision?.row ?? "", switchProvider: decision?.provider, timeoutConfigured: configured == "" ? null : configured, timeoutParsed: envValidation.apiTimeoutMsOverride(configured), opus1m: check1mAccess.checkOpus1mAccess(), sonnet1m: check1mAccess.checkSonnet1mAccess(), keychainLocked: macOsKeychainStorage.isMacOsKeychainLocked() }
+}
+
+function errored(theme: themeTheme.Theme, text: string, width: int): string[] {
+  return wrap.flowed(color.paint(text, theme.error), width)
+}
+
+function dimmed(text: string, width: int): string[] {
+  return wrap.flowed(ThemedText.dimColor(text), width)
+}
+
+function upgradeTip(model: string, facts: Facts): string | null {
+  return contextWindowUpgradeCheck.upgradeMessageWith(model, facts.opus1m, facts.sonnet1m)?.tip
+}
+
+function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens, text: string, leadingPlate: string, facts: Facts, mainModel: string, verbose: bool, crewmate: bool, width: int): string[] {
+  if (text.trim() == "" || text == NO_RESPONSE_REQUESTED) {
+    return []
+  }
+  if (rateLimitMessages.isRateLimitErrorMessage(text)) {
+    return RateLimitMessage.RateLimitMessage(theme, text, width)
+  }
+  if (text == apiErrorRows.PROMPT_TOO_LONG_ERROR_MESSAGE) {
+    const tip = upgradeTip(mainModel, facts)
+    return [...errored(theme, "Context limit reached. Run /compact to continue with a summarized history, or /clear to start fresh.", width), ...(tip == null ? [] : dimmed(tip, width))]
+  }
+  if (text == apiErrorRows.CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE) {
+    return errored(theme, `Anthropic says this account's credit balance is too low${itemGap.GAP}Add funds at https://${providerPages.CLAUDE_BILLING}`, width)
+  }
+  const missing = apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
+  const recorded = text.startsWith(`${missing} `) ? text.slice(missing.length + 1) : ""
+  if (text == missing || (recorded != "" && credentialWall.LOGINS_FAMILY_WORDS.includes(recorded))) {
+    const locked = facts.keychainLocked ? dimmed(KEYCHAIN_LOCKED_WORDS, width) : []
+    const family = recorded != "" ? recorded : callModelRouter.declaredRouteOf(mainModel)?.family
+    if (family == null) {
+      return [...errored(theme, text, width), ...locked]
+    }
+    const others = facts.providers.filter(id => id != family).map(id => routeLaw.providerDisplayName(id))
+    const route = accountSlotsSignin.familyRouteWords(family)
+    const target = facts.switchProvider != null && facts.switchProvider != family && facts.switchTarget != "" ? facts.switchTarget : "their models"
+    const offer = others.length == 0 ? "" : `${others.join(itemGap.GAP)} ${others.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${target}, or `
+    return [
+      ...errored(theme, `No ${routeLaw.providerDisplayName(family)} account for this model`, width),
+      ...dimmed(`${offer}${route} adds one.`, width),
+      ...locked
+    ]
+  }
+  if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR || text == sessionSignIn.KEY_REFUSED_LINE || text.startsWith(apiErrorRows.OWN_FAULT_HEAD)) {
+    return errored(theme, text, width)
+  }
+  if (text == apiErrorRows.API_TIMEOUT_ERROR_MESSAGE) {
+    const configured = facts.timeoutConfigured
+    const hint = configured != null
+      ? (facts.timeoutParsed == null
+        ? `MERCURY_API_TIMEOUT_MS is set to ${configured}, which is not a whole number of milliseconds \u{2014} the default applied; unset it or set e.g. 120000.`
+        : `MERCURY_API_TIMEOUT_MS is set to ${configured} \u{2014} increase it to allow slower responses.`)
+      : `Set the MERCURY_API_TIMEOUT_MS environment variable to raise the request budget (current default: ${envValidation.DEFAULT_API_BUDGET_MS} ms).`
+    return [...errored(theme, text, width), ...dimmed(hint, width)]
+  }
+  if (text == apiErrorRows.CUSTOM_OFF_SWITCH_MESSAGE) {
+    return wrap.flowed(color.paint(text, theme.warning), width)
+  }
+  if (text == prompts.INTERRUPT_MESSAGE || text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+    return [InterruptedByUser.InterruptedByUser("")]
+  }
+  if (apiErrorPrefix.startsWithApiErrorPrefix(text)) {
+    return ErrorCard(tok, text, verbose, width)
+  }
+  let proseText = text
+  let note: string | null = null
+  if (crewmate && savedCloseNote.holdsSavedCloseNote(text)) {
+    const parsed = savedCloseNote.savedCloseNoteIn(text)
+    proseText = parsed.prose
+    const declared = parsed.declared
+    const raw = parsed.malformedRaw
+    if (declared != null) {
+      note = closeNote.crewmateCloseNoteOf(declared)
+    } else if (raw != null) {
+      note = `close note (unreadable) \u{2014} ${raw}`
+    }
+  }
+  const cleanProse = sentinel.withoutMissionMetSentinel(proseText)
+  const hasProse = cleanProse.trim() != ""
+  if (!hasProse) {
+    return note == null ? [] : wrap.flowed(leadingPlate + ThemedText.dimColor(note), width)
+  }
+  return [...messagesMarkdown.Markdown(theme, cleanProse, leadingPlate, theme.text, width), ...(note == null ? [] : dimmed(note, width))]
+}
+
+const ERROR_CARD_TRUNCATE = 1000
+const DECODED_DIAGNOSIS_CAP = 240
+
+type Split = { head: string, rest: string }
+
+function blobAt(text: string, from: int): int {
+  let at = text.indexOf("{", from)
+  while (at >= 0) {
+    let next = at + 1
+    while (next < text.length && (text[next] == " " || text[next] == "\n" || text[next] == "\t" || text[next] == "\r")) {
+      next += 1
+    }
+    if (next < text.length && text[next] == "\"") {
+      return at
+    }
+    at = text.indexOf("{", at + 1)
+  }
+  return -1
+}
+
+function splitErrorBody(body: string): Split {
+  let at = -1
+  const sentence = body.indexOf(". ")
+  if (sentence >= 0) {
+    at = sentence + 1
+  }
+  const newline = body.indexOf("\n")
+  if (newline >= 0 && (at < 0 || newline < at)) {
+    at = newline
+  }
+  const blob = blobAt(body, 0)
+  if (blob > 0 && (at < 0 || blob < at)) {
+    at = blob
+  }
+  if (at < 0) {
+    return { head: body, rest: "" }
+  }
+  return { head: body.slice(0, at).trimEnd(), rest: body.slice(at).trimStart() }
+}
+
+function decodedMessage(blob: string): string {
+  const parsed = json.parse(blob) catch {
+    return ""
+  }
+  for (const value of [parsed["message"], parsed["error"]["message"], parsed["error"]]) {
+    if (value == null || value.kind != "string" || value.string == "") {
+      continue
+    }
+    return value.string
+  }
+  return ""
+}
+
+function foldJsonBlobs(rest: string, shownElsewhere: string): Split {
+  const at = blobAt(rest, 0)
+  if (at < 0) {
+    return { head: rest, rest: "" }
+  }
+  const blob = rest.slice(at)
+  const before = rest.slice(0, at)
+  const note = `[${blob.length} characters of error detail]`
+  const decoded = decodedMessage(blob)
+  if (decoded != "" && !`${shownElsewhere} ${before}`.includes(decoded)) {
+    const capped = decoded.length > DECODED_DIAGNOSIS_CAP ? `${decoded.slice(0, utf8.start(decoded, DECODED_DIAGNOSIS_CAP))}\u{2026}` : decoded
+    return { head: `${before}${capped} ${note}`, rest: "folded" }
+  }
+  return { head: `${before}${note}`, rest: "folded" }
+}
+
+function ErrorCard(tok: mercuryTokens.Tokens, text: string, verbose: bool, width: int): string[] {
+  let body = wrap.plain(text)
+  let truncated = false
+  if (!verbose && body.length > ERROR_CARD_TRUNCATE) {
+    body = `${body.slice(0, utf8.start(body, ERROR_CARD_TRUNCATE))}\u{2026}`
+    truncated = true
+  }
+  if (body.trim() == apiErrorPrefix.API_ERROR_MESSAGE_PREFIX) {
+    body = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: wait a moment, then try again.`
+  }
+  const split = splitErrorBody(body)
+  const folded: Split = verbose ? { head: split.rest, rest: "" } : foldJsonBlobs(split.rest, split.head)
+  let out = wrap.flowed(color.bold(split.head, tok.failure), width)
+  if (folded.head != "") {
+    for (const row of wrap.flowed(ThemedText.dimColor(folded.head), width)) {
+      out.push(row)
+    }
+  }
+  if (!verbose && (folded.rest != "" || truncated)) {
+    out.push(CtrlOToExpand.CtrlOToExpand(true))
+  }
+  return out
+}

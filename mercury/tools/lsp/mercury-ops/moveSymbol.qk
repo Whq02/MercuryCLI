@@ -1,0 +1,48 @@
+function failedMove(result: ideResult.Note, evidence: string): opsTypes.OpOutput {
+  let out = opsTypes.paired(result, 0, 0, "failed", evidence)
+  out.applied = 0
+  return out
+}
+
+function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
+  const input = env.input
+  const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
+  const rawTarget = (input.targetPath ?? "").trim()
+  if (rawTarget == "") {
+    return failedMove(ideLspWords.LSP_MOVE_NEEDS_TARGET, "missing targetPath")
+  }
+  const target = filesPath.expandPath(rawTarget, env.cwd)
+  if (target == env.absolutePath) {
+    return failedMove(ideLspText.lspMoveIntoItself(display), "target is the source")
+  }
+  const claimant = lspServerManager.getServerForFile(w, env.absolutePath)
+  const extension = lspServerManager.extensionOf(env.absolutePath)
+  if (claimant < 0) {
+    return opsTypes.paired(ideLspText.lspMoveUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "no-change", `no language server claims '${extension}'`)
+  }
+  const claimantName = w.servers[claimant].name
+  let language = ""
+  for (const [key, value] of w.servers[claimant].config.extensionToLanguage) {
+    if (key == extension) {
+      language = value
+    }
+  }
+  if (["go", "cpp", "c", "python"].includes(language)) {
+    return opsCodeActions.opCodeActions(w, env, target, useId)
+  }
+  const source = opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  const uri = hostPaths.pathToFileURL(env.absolutePath)
+  const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}},"targetUri":${json.stringify(hostPaths.pathToFileURL(target))}}`
+  const request = language == "rust" ? opsPrepare.rustRequest(target) : opsPrepare.managerRequest("mercury/moveToFile", params)
+  const prepared = tsRefactors.native(w, claimant) ? tsMove.prepare(w, env, source, target) : opsPrepare.prepareApply(w, env, request, true, "")
+  if (!prepared.ok) {
+    if (opsShared.isMethodNotFoundError(prepared.reason)) {
+      return opsTypes.paired(ideLspText.lspNoSymbolMove(claimantName), 0, 0, "no-change", "symbol move unsupported by the claimant")
+    }
+    return failedMove(ideLspText.lspMoveFailed(prepared.reason), "move preparation failed \u{2014} nothing written")
+  }
+  if (input.apply != true) {
+    return opsPreview.previewOf(env, "moveSymbol", prepared.files, prepared.snapshots, prompts.lspMovePurpose(opsShared.displayPathFor(env.cwd, target)))
+  }
+  return opsApply.applyPrepared(w, env, "moveSymbol", prepared.files, prepared.snapshots, "", useId)
+}

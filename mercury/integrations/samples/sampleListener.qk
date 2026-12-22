@@ -1,0 +1,224 @@
+const ROUTE = regex.compile("^/s/([a-z0-9]{6,32})(?:/(versions|marks)|/v/(\\d{1,6})\\.html)?$", "")
+
+const ACCEPT_BEAT_MS = 1000
+
+const HTML = "text/html; charset=utf-8"
+
+const JSON_TYPE = "application/json; charset=utf-8"
+
+let attempted = false
+
+let served = 0
+
+let serving: Map<int, int> = new Map()
+
+let finished: int[] = []
+
+door function claimAttempt(): bool {
+  if (attempted) {
+    return false
+  }
+  attempted = true
+  return true
+}
+
+door function settle(serial: int) {
+  finished.push(serial)
+}
+
+door function settledTokens(): int[] {
+  let out: int[] = []
+  for (const serial of finished) {
+    const token = serving.get(serial)
+    if (token == null) {
+      continue
+    }
+    out.push(token)
+    serving.delete(serial)
+  }
+  finished = []
+  return out
+}
+
+door function spawnAccept(listening: int, token: string) uses files, shell, network, clock, random, screen {
+  served += 1
+  serving.set(served, jobs.kept(spawn accepting(listening, token)))
+}
+
+door function spawnConnection(fd: int, token: string) uses files, shell, network, clock, random, screen {
+  served += 1
+  serving.set(served, jobs.kept(spawn connection(fd, token, served)))
+}
+
+door function reaped(token: int) uses files, shell, network, clock, random, screen {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job == null) {
+    return
+  }
+  try {
+    await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`samples: a request failed \u{2014} ${e.what} at ${e.at}`, "warn")
+  }
+}
+
+function ensureSampleListener(): sampleStore.ListenerAddress | null uses files, shell, network, clock, random, screen {
+  if (!claimAttempt()) {
+    return sampleStore.sampleListenerAddress()
+  }
+  const token = sampleStore.hexOf(random.bytes(16))
+  let listening = -1
+  try {
+    listening = network.listen("127.0.0.1", 0)
+  } catch (e: network.Taken | network.Untrusted | network.Closed) {
+    debugLog.logForDebugging("samples: no loopback port could be bound; samples are written as self-contained pages and marks travel by the clipboard", "warn")
+    return null
+  }
+  const address: sampleStore.ListenerAddress = { port: network.port(listening), token }
+  sampleStore.setSampleListenerAddress(address)
+  spawnAccept(listening, token)
+  return address
+}
+
+function accepting(listening: int, token: string): int uses files, shell, network, clock, random, screen {
+  while (true) {
+    try {
+      spawnConnection(network.accept(listening, ACCEPT_BEAT_MS), token)
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      break
+    }
+    for (const kept of settledTokens()) {
+      reaped(kept)
+    }
+  }
+  return 0
+}
+
+function connection(fd: int, token: string, serial: int): int uses files, shell, network, clock, random, screen {
+  let w = listener.wire(fd)
+  while (true) {
+    const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, sampleContracts.SAMPLE_MARKS_BODY_CAP_BYTES)
+    if (read.kind == "ended") {
+      break
+    }
+    if (read.kind == "bad") {
+      listener.written(fd, { status: read.status, headers: [["Connection", "close"]], body: "", close: true }, "GET", clock.now())
+      break
+    }
+    const r = read.request
+    let answer = handle(r, token)
+    if (r.close) {
+      answer.close = true
+    }
+    if (!listener.written(fd, answer, r.method, clock.now()) || answer.close) {
+      break
+    }
+  }
+  network.close(fd)
+  settle(serial)
+  return serial
+}
+
+function plain(status: int): listener.Answer {
+  return { status, headers: [["Cache-Control", "no-store"], ["Referrer-Policy", "no-referrer"], ["Content-Length", "0"]], body: "", close: false }
+}
+
+function typed(status: int, contentType: string, body: string): listener.Answer {
+  return { status, headers: [["Cache-Control", "no-store"], ["Referrer-Policy", "no-referrer"], ["Content-Type", contentType], ["Content-Length", `${body.length}`]], body, close: false }
+}
+
+function queryValue(target: string, name: string): string | null {
+  const at = target.indexOf("?")
+  if (at < 0) {
+    return null
+  }
+  let query = target.slice(at + 1)
+  const hash = query.indexOf("#")
+  if (hash >= 0) {
+    query = query.slice(0, hash)
+  }
+  for (const pair of query.split("&")) {
+    const equals = pair.indexOf("=")
+    const key = equals < 0 ? pair : pair.slice(0, equals)
+    if (key == name) {
+      return equals < 0 ? "" : pair.slice(equals + 1)
+    }
+  }
+  return null
+}
+
+function tokenMatches(given: string | null, token: string): bool {
+  if (given == null || given.length != token.length) {
+    return false
+  }
+  let differ = 0
+  for (let i = 0; i < token.length; i += 1) {
+    differ = differ | (given.charCodeAt(i) ^ token.charCodeAt(i))
+  }
+  return differ == 0
+}
+
+function handle(r: listener.Request, token: string): listener.Answer uses files, shell, clock, random, screen {
+  if (!tokenMatches(queryValue(r.target, "t"), token)) {
+    return plain(404)
+  }
+  const path = listener.pathOf(r.target)
+  const m = regex.find(ROUTE, path, 0)
+  if (m == null) {
+    return plain(404)
+  }
+  const id = regex.group(m, path, 1) ?? ""
+  const sub = regex.group(m, path, 2)
+  const versionText = regex.group(m, path, 3)
+  const sessionId = sampleStore.sessionOfSample(id)
+  if (sessionId == null) {
+    return plain(404)
+  }
+  const record = sampleStore.getSample(sessionId, id)
+  if (record == null) {
+    return plain(404)
+  }
+  if (r.method == "GET" && sub == null && versionText == null) {
+    return typed(200, HTML, sampleShell.renderSampleShell({ record, versions: record.versions, token, inline: false, versionHtml: new Map() }))
+  }
+  if (r.method == "GET" && versionText != null) {
+    const html = sampleStore.readVersion(sessionId, id, int(versionText) ?? 0)
+    return html == null ? plain(404) : typed(200, HTML, html)
+  }
+  if (r.method == "GET" && sub == "versions") {
+    return typed(200, JSON_TYPE, `{"latestVersion":${record.latestVersion},"versions":${json.stringify(record.versions)}}`)
+  }
+  if (r.method == "POST" && sub == "marks") {
+    if (r.oversize) {
+      return plain(413)
+    }
+    let raw: json.Value = null
+    try {
+      raw = json.parse(r.body)
+    } catch (e: JsonError) {
+    }
+    const marks = sampleMarks.parseMarksBody(raw, record.latestVersion)
+    if (marks == null) {
+      return plain(400)
+    }
+    let appended: sampleStore.Marked | null = null
+    try {
+      appended = sampleStore.appendMarks(sessionId, id, marks)
+    } catch (e: sampleStore.SampleStoreFailed) {
+      debugLog.logForDebugging(`samples: a request failed \u{2014} ${e.message}`, "warn")
+      return plain(500)
+    }
+    if (appended == null) {
+      return plain(500)
+    }
+    const delivered = deliverOperatorMessage(operatorInput.prompt(sampleMarks.formatMarksMessage(appended.record.title, marks)))
+    return typed(200, JSON_TYPE, `{"ok":true,"delivered":${delivered ? "true" : "false"},"state":${json.stringify(appended.record.state)},"count":${appended.count}}`)
+  }
+  return plain(404)
+}
+
+function deliverOperatorMessage(input: operatorInput.Input): bool uses clock, random {
+  commandQueue.enqueue({ value: input, uuid: oauthLifecycle.uuid(random.bytes(16)) }, clock.now())
+  return true
+}

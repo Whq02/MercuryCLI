@@ -1,0 +1,632 @@
+type RenameTree = { keys: Map<string, string>, children: Map<string, RenameTree> }
+
+let renamedByTool: Map<string, RenameTree> = new Map()
+
+door function rememberRenamedArgumentKeys(toolName: string, renamed: RenameTree | null) {
+  if (renamed == null) {
+    renamedByTool.delete(toolName)
+  } else {
+    renamedByTool.set(toolName, renamed)
+  }
+}
+
+door function renamedFor(toolName: string): RenameTree | null {
+  return renamedByTool.get(toolName)
+}
+
+function restoreWith(tree: RenameTree, value: json.Value): json.Value {
+  if (value != null && value.kind == "list") {
+    const items = tree.children.get("*")
+    if (items == null) {
+      return value
+    }
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      out.push(restoreWith(items, item))
+    }
+    return { kind: "list", list: out }
+  }
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [wire, child] of value.map) {
+    const original = tree.keys.get(wire) ?? wire
+    let below = tree.children.get(original)
+    if (below == null) {
+      below = tree.children.get("**")
+    }
+    if (below == null) {
+      out.set(original, child)
+    } else {
+      out.set(original, restoreWith(below, child))
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function restoreRenamedArgumentKeys(toolName: string, args: json.Value): json.Value {
+  const tree = renamedFor(toolName)
+  return tree == null ? args : restoreWith(tree, args)
+}
+
+const PROPERTY_KEY_PATTERN = regex.compile("^[a-zA-Z0-9_.-]{1,64}$", "")
+const ILLEGAL_KEY_CHARACTER = regex.compile("[^a-zA-Z0-9_.-]", "g")
+const JSON_TYPES = ["object", "array", "string", "number", "integer", "boolean", "null"]
+const WALK_DEPTH_MOST = 64
+
+type Normalized = { schema: json.Value, renamed: RenameTree | null }
+
+type Walked = { value: json.Value, tree: RenameTree, changed: bool }
+
+function schemaLaneFor(route: string): string {
+  if (route == "anthropic") {
+    return "anthropic-strict"
+  }
+  if (route == "local") {
+    return "llama-grammar"
+  }
+  if (route == "openai-compat" || route == "openrouter" || route == "together") {
+    return "ref-default"
+  }
+  return route == "openai" ? "responses" : ""
+}
+
+function legalPropertyKey(key: string, taken: string[]): string {
+  if (regex.test(PROPERTY_KEY_PATTERN, key) && !taken.includes(key)) {
+    return key
+  }
+  const cleaned = regex.replace(ILLEGAL_KEY_CHARACTER, key, "_").slice(0, 64)
+  const base = (cleaned == "" ? "key" : cleaned).slice(0, 64)
+  let candidate = base
+  let n = 2
+  while (taken.includes(candidate) || candidate == "") {
+    const suffix = `_${n}`
+    candidate = `${base.slice(0, 64 - suffix.length)}${suffix}`
+    n += 1
+  }
+  return candidate
+}
+
+function isMap(node: json.Value): bool {
+  return node != null && node.kind == "map"
+}
+
+function emptyTree(): RenameTree {
+  return { keys: new Map(), children: new Map() }
+}
+
+function treeUsed(tree: RenameTree): bool {
+  return tree.keys.size > 0 || tree.children.size > 0
+}
+
+function splitTypeArray(node: Map<string, json.Value>): Map<string, json.Value> | null {
+  const types = node.get("type")
+  if (types == null || types.kind != "list") {
+    return null
+  }
+  let distinct: string[] = []
+  for (const item of types.list) {
+    if (item == null || item.kind != "string" || distinct.includes(item.string)) {
+      continue
+    }
+    distinct.push(item.string)
+  }
+  if (distinct.length == 0) {
+    return null
+  }
+  let out = node
+  if (distinct.length == 1) {
+    out.set("type", distinct[0])
+    return out
+  }
+  out.delete("type")
+  let branches: json.Value[] = []
+  for (const type of distinct) {
+    let branch = out
+    branch.set("type", type)
+    branches.push({ kind: "map", map: branch })
+  }
+  let split: Map<string, json.Value> = new Map()
+  split.set("anyOf", branches)
+  return split
+}
+
+function walkLane(lane: string, node: json.Value, track: bool, depth: int): Walked {
+  let tree = emptyTree()
+  if (depth > WALK_DEPTH_MOST) {
+    return { value: node, tree, changed: false }
+  }
+  let changed = false
+  let bare = node
+  if (node != null && node.kind == "bool" && node.bool) {
+    bare = { kind: "map", map: new Map() }
+    changed = true
+  } else if (node != null && node.kind == "string") {
+    let typed: Map<string, json.Value> = new Map()
+    if (JSON_TYPES.includes(node.string)) {
+      typed.set("type", node.string)
+    }
+    bare = { kind: "map", map: typed }
+    changed = true
+  }
+  if (bare == null || bare.kind != "map") {
+    return { value: bare, tree, changed }
+  }
+  let out = bare.map
+  if (lane == "llama-grammar") {
+    const split = splitTypeArray(out)
+    if (split != null) {
+      out = split
+      changed = true
+    }
+    if (wirecore.text({ kind: "map", map: out }, "type") == "object" && !isMap(out.get("properties"))) {
+      out.set("properties", { kind: "map", map: new Map() })
+      changed = true
+    }
+  }
+  const pointer = out.get("$ref")
+  if (lane == "ref-default" && pointer != null && pointer.kind == "string" && out.has("default")) {
+    out.delete("default")
+    changed = true
+  }
+  const given = out.get("properties")
+  if (given != null && given.kind == "map") {
+    let properties: Map<string, json.Value> = new Map()
+    let taken: string[] = []
+    let renames: Map<string, string> = new Map()
+    let moved = false
+    for (const [key, child] of given.map) {
+      const wire = lane == "anthropic-strict" ? legalPropertyKey(key, taken) : key
+      taken.push(wire)
+      if (wire != key) {
+        renames.set(wire, key)
+      }
+      const walked = walkLane(lane, child, track, depth + 1)
+      if (wire != key || walked.changed) {
+        moved = true
+      }
+      properties.set(wire, walked.value)
+      if (track && treeUsed(walked.tree)) {
+        tree.children.set(key, walked.tree)
+      }
+    }
+    if (track) {
+      for (const [wire, original] of renames) {
+        tree.keys.set(wire, original)
+      }
+    }
+    if (moved) {
+      out.set("properties", { kind: "map", map: properties })
+      const required = out.get("required")
+      if (required != null && required.kind == "list" && renames.size > 0) {
+        let renamedRequired: json.Value[] = []
+        for (const name of required.list) {
+          let wireName: string | null = null
+          for (const [wire, original] of renames) {
+            if (wireName != null || name == null || name.kind != "string" || original != name.string) {
+              continue
+            }
+            wireName = wire
+          }
+          renamedRequired.push(wireName != null ? { kind: "string", string: wireName } : name)
+        }
+        out.set("required", renamedRequired)
+      }
+      changed = true
+    }
+  }
+  for (const key of ["items", "additionalProperties"]) {
+    const child = out.get(key)
+    if (child != null && child.kind == "map" || child != null && (child.kind == "bool" && child.bool || child.kind == "string")) {
+      const walked = walkLane(lane, child, track, depth + 1)
+      if (walked.changed) {
+        out.set(key, walked.value)
+        changed = true
+      }
+      if (track && treeUsed(walked.tree)) {
+        tree.children.set(key == "items" ? "*" : "**", walked.tree)
+      }
+    }
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"]) {
+    const branches = out.get(key)
+    if (branches == null || branches.kind != "list") {
+      continue
+    }
+    let walkedBranches: json.Value[] = []
+    let any = false
+    for (const child of branches.list) {
+      const walked = walkLane(lane, child, track, depth + 1)
+      walkedBranches.push(walked.value)
+      any = any || walked.changed
+      if (track) {
+        for (const [wire, original] of walked.tree.keys) {
+          tree.keys.set(wire, original)
+        }
+        for (const [name, below] of walked.tree.children) {
+          tree.children.set(name, below)
+        }
+      }
+    }
+    if (any) {
+      out.set(key, walkedBranches)
+      changed = true
+    }
+  }
+  return { value: { kind: "map", map: out }, tree, changed }
+}
+
+function objectBranches(branches: json.Value, intersection: bool): Map<string, json.Value>[] | null {
+  if (branches == null || branches.kind != "list") {
+    return null
+  }
+  let kept: Map<string, json.Value>[] = []
+  for (const branch of branches.list) {
+    if (branch == null || branch.kind != "map" || !(intersection || wirecore.text(branch, "type") != "null")) {
+      continue
+    }
+    kept.push(branch.map)
+  }
+  if (kept.length == 0) {
+    return null
+  }
+  for (const branch of kept) {
+    if (wirecore.text({ kind: "map", map: branch }, "type") != "object" && !isMap(branch.get("properties"))) {
+      return null
+    }
+  }
+  return kept
+}
+
+function requiredOf(branch: Map<string, json.Value>): string[] {
+  let names: string[] = []
+  const required = branch.get("required")
+  if (required != null && required.kind == "list") {
+    for (const name of required.list) {
+      if (name == null || name.kind != "string") {
+        continue
+      }
+      names.push(name.string)
+    }
+  }
+  return names
+}
+
+function rootForLane(lane: string, node: Map<string, json.Value>): Map<string, json.Value> {
+  if (lane != "anthropic-strict" && lane != "responses") {
+    return node
+  }
+  let out = node
+  for (const combinator of ["anyOf", "oneOf", "allOf"]) {
+    const branches = objectBranches(out.get(combinator), combinator == "allOf")
+    if (branches == null) {
+      continue
+    }
+    let rest = out
+    rest.delete(combinator)
+    let variantKeys: string[] = []
+    let variants: Map<string, json.Value[]> = new Map()
+    for (const branch of branches) {
+      const props = branch.get("properties")
+      if (props == null || props.kind != "map") {
+        continue
+      }
+      for (const [key, child] of props.map) {
+        let values = variants.get(key) ?? []
+        if (!values.some(value => json.stringify(value) == json.stringify(child))) {
+          values.push(child)
+        }
+        if (!variantKeys.includes(key)) {
+          variantKeys.push(key)
+        }
+        variants.set(key, values)
+      }
+    }
+    const restProps = rest.get("properties")
+    let properties: Map<string, json.Value> = restProps != null && restProps.kind == "map" ? restProps.map : new Map()
+    for (const key of variantKeys) {
+      const values = variants.get(key) ?? []
+      let merged: json.Value = values[0]
+      if (values.length != 1) {
+        let combined: Map<string, json.Value> = new Map()
+        combined.set(combinator == "allOf" ? "allOf" : "anyOf", values)
+        merged = { kind: "map", map: combined }
+      }
+      const prior = properties.get(key)
+      if (properties.has(key) && json.stringify(prior) != json.stringify(merged)) {
+        let both: Map<string, json.Value> = new Map()
+        both.set("allOf", [prior, merged])
+        properties.set(key, { kind: "map", map: both })
+      } else {
+        properties.set(key, merged)
+      }
+    }
+    let required: string[] = []
+    let picked = requiredOf(rest)
+    if (combinator == "allOf") {
+      for (const branch of branches) {
+        picked = picked.concat(requiredOf(branch))
+      }
+    } else {
+      picked = picked.concat(requiredOf(branches[0]).filter(key => branches.every(branch => requiredOf(branch).includes(key))))
+    }
+    for (const name of picked) {
+      if (!required.includes(name)) {
+        required.push(name)
+      }
+    }
+    let next = rest
+    if (branches.length == 1) {
+      for (const [key, value] of branches[0]) {
+        next.set(key, value)
+      }
+    }
+    next.set("type", "object")
+    next.set("properties", { kind: "map", map: properties })
+    if (required.length > 0) {
+      let names: json.Value[] = []
+      for (const name of required) {
+        names.push(name)
+      }
+      next.set("required", names)
+    }
+    out = next
+  }
+  return out
+}
+
+const COUNT_KEYWORDS = ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties", "minContains", "maxContains"]
+const NUMBER_KEYWORDS = ["minimum", "maximum", "multipleOf"]
+const VALUE_KEYWORDS = ["default", "const", "example"]
+
+function numberOf(value: json.Value): json.Value {
+  if (value == null || value.kind == "int" || value.kind == "decimal") {
+    return value
+  }
+  const read = value.kind == "string" ? wirecore.parse(value.string.trim()) : null
+  return read != null && (read.kind == "int" || read.kind == "decimal") ? read : null
+}
+
+function typeWord(value: json.Value): string | null {
+  if (value == null || value.kind != "string") {
+    return null
+  }
+  const word = value.string.toLowerCase()
+  return JSON_TYPES.includes(word) ? word : null
+}
+
+function typeOfValue(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  return match (value.kind) {
+    "map" => "object",
+    "list" => "array",
+    "int" => "integer",
+    "decimal" => "number",
+    "bool" => "boolean",
+    "string" => "string",
+  }
+}
+
+function standardTypes(mut node: Map<string, json.Value>) {
+  const stated = node.get("type")
+  if (stated != null && stated.kind == "list") {
+    let words: json.Value[] = []
+    for (const each of stated.list) {
+      const word = typeWord(each)
+      if (word == null) {
+        continue
+      }
+      words.push(word)
+    }
+    if (words.length == 0) {
+      node.delete("type")
+    } else {
+      node.set("type", words)
+    }
+  } else if (stated != null) {
+    const word = typeWord(stated)
+    if (word == null) {
+      node.delete("type")
+    } else {
+      node.set("type", word)
+    }
+  }
+  if (node.has("const") && !node.has("type")) {
+    node.set("type", typeOfValue(node.get("const") ?? null))
+  }
+}
+
+function standardBounds(mut node: Map<string, json.Value>) {
+  for (const key of [...COUNT_KEYWORDS, ...NUMBER_KEYWORDS]) {
+    const bound = numberOf(node.get(key) ?? null)
+    if (bound == null || COUNT_KEYWORDS.includes(key) && bound.kind != "int") {
+      node.delete(key)
+    } else {
+      node.set(key, bound)
+    }
+  }
+  for (const [exclusive, inclusive] of [["exclusiveMinimum", "minimum"], ["exclusiveMaximum", "maximum"]]) {
+    const given = node.get(exclusive)
+    const marked = given != null && given.kind == "bool" && given.bool
+    const bound = marked ? node.get(inclusive) ?? null : numberOf(given ?? null)
+    if (marked) {
+      node.delete(inclusive)
+    }
+    if (bound == null) {
+      node.delete(exclusive)
+    } else {
+      node.set(exclusive, bound)
+    }
+  }
+}
+
+function standardTuple(mut node: Map<string, json.Value>) {
+  const items = node.get("items")
+  if (items == null || items.kind != "list") {
+    return
+  }
+  const rest = node.get("additionalItems")
+  node.set("prefixItems", items)
+  node.delete("items")
+  node.delete("additionalItems")
+  if (rest == null) {
+    return
+  }
+  node.set("items", rest)
+}
+
+function standardRequired(mut node: Map<string, json.Value>, marked: string[]) {
+  const stated = node.get("required")
+  let names: string[] = marked
+  if (stated != null && stated.kind == "list") {
+    for (const name of stated.list) {
+      if (name == null || name.kind != "string" || names.includes(name.string)) {
+        continue
+      }
+      names.push(name.string)
+    }
+  }
+  if (names.length == 0) {
+    if (stated == null || stated.kind != "list") {
+      node.delete("required")
+    }
+    return
+  }
+  const listed = node.get("properties")
+  if (listed != null && listed.kind == "map") {
+    let properties = listed.map
+    for (const name of names) {
+      if (!properties.has(name)) {
+        properties.set(name, new Map())
+      }
+    }
+    node.set("properties", properties)
+  }
+  let required: json.Value[] = []
+  for (const name of names) {
+    required.push(name)
+  }
+  node.set("required", required)
+}
+
+function plainPattern(pattern: string): bool {
+  for (const mark of ["(?", "[]", "[^]"]) {
+    if (pattern.includes(mark)) {
+      return false
+    }
+  }
+  for (let i = 0; i + 1 < pattern.length; i += 1) {
+    if (pattern[i] != "\\") {
+      continue
+    }
+    i += 1
+    if ("123456789pPuckK".includes(pattern[i])) {
+      return false
+    }
+  }
+  try {
+    regex.compile(pattern, "")
+    return true
+  } catch {
+    return false
+  }
+}
+
+function said(mut node: Map<string, json.Value>, words: string) {
+  const description = wirecore.text({ kind: "map", map: node }, "description")
+  node.set("description", description == "" ? words : `${description} ${words}`)
+}
+
+function openaiForm(mut node: Map<string, json.Value>) {
+  const pattern = node.get("pattern")
+  if (pattern != null && pattern.kind == "string" && !plainPattern(pattern.string)) {
+    node.delete("pattern")
+    said(node, `Pattern: ${pattern.string}`)
+  }
+  const order = node.get("x-order")
+  if (order == null || order.kind == "list") {
+    return
+  }
+  node.delete("x-order")
+}
+
+function standardReference(mut node: Map<string, json.Value>) {
+  const ref = node.get("$ref")
+  if (ref == null || (ref.kind == "string" && ref.string.startsWith("#"))) {
+    return
+  }
+  node.delete("$ref")
+  if (ref.kind == "string") {
+    said(node, `Schema: ${ref.string}`)
+  }
+}
+
+function standardForm(lane: string, schema: json.Value, depth: int): json.Value {
+  if (schema == null || schema.kind != "map" || depth > WALK_DEPTH_MOST) {
+    return schema
+  }
+  let out: Map<string, json.Value> = new Map()
+  let marked: string[] = []
+  for (const [key, value] of schema.map) {
+    if (value == null && !VALUE_KEYWORDS.includes(key)) {
+      continue
+    }
+    if (inlineSchemaRefs.SCHEMA_TABLES.includes(key) || inlineSchemaRefs.DEFINITION_TABLES.includes(key)) {
+      let table: Map<string, json.Value> = new Map()
+      if (value != null && value.kind == "map") {
+        for (const [name, child] of value.map) {
+          const flag = wirecore.at(child, "required")
+          if (key == "properties" && flag != null && flag.kind == "bool" && flag.bool) {
+            marked.push(name)
+          }
+          table.set(name, standardForm(lane, child, depth + 1))
+        }
+      }
+      out.set(key, table)
+    } else if ((inlineSchemaRefs.SCHEMA_LISTS.includes(key) || key == "items") && value != null && value.kind == "list") {
+      out.set(key, value.list.map(child => standardForm(lane, child, depth + 1)))
+    } else if (inlineSchemaRefs.SCHEMA_SINGLES.includes(key)) {
+      out.set(key, standardForm(lane, value, depth + 1))
+    } else {
+      out.set(key, value)
+    }
+  }
+  standardReference(out)
+  standardTypes(out)
+  standardBounds(out)
+  standardTuple(out)
+  standardRequired(out, marked)
+  if (lane == "responses") {
+    openaiForm(out)
+  }
+  return { kind: "map", map: out }
+}
+
+function normalizeToolSchemaFor(lane: string, schema: json.Value): Normalized {
+  if (lane == "" || schema == null || schema.kind != "map") {
+    return { schema, renamed: null }
+  }
+  const strict = lane == "anthropic-strict"
+  const walked = walkLane(lane, { kind: "map", map: rootForLane(lane, schema.map) }, strict, 0)
+  return { schema: isMap(walked.value) ? walked.value : schema, renamed: strict && treeUsed(walked.tree) ? walked.tree : null }
+}
+
+function wireSchema(t: tool.Tool, model: string): string uses files, shell fails FileError | ShellError {
+  const shape = tool.shape(t)
+  if (t.mcpInfo == null) {
+    return shape
+  }
+  const parsed = wirecore.parse(shape)
+  if (!isMap(parsed)) {
+    return shape
+  }
+  const lane = schemaLaneFor(routeLaw.declaredRouteOf(model) ?? "anthropic")
+  const normalized = normalizeToolSchemaFor(lane, standardForm(lane, inlineSchemaRefs.inlineLocalSchemaRefs(parsed, shape), 0))
+  if (lane == "anthropic-strict") {
+    rememberRenamedArgumentKeys(t.name, normalized.renamed)
+  }
+  return json.stringify(normalized.schema)
+}

@@ -1,0 +1,78 @@
+type SampleItem = { id: string, title: string, version: int, url: string, ask?: string }
+
+type SampleState = "open" | "approved" | "changes-needed"
+
+type SampleVersionV1 = { n: int, createdAt: string }
+
+type SampleRecordV1 = { id: string, slug: string, title: string, sessionId: string, createdAt: string, updatedAt: string, latestVersion: int, state: SampleState, glyph: string, versions: SampleVersionV1[] }
+
+type SampleVerdict = "approve" | "changes-needed" | null
+
+type SamplePinV1 = { x: float, y: float, target: string, text: string }
+
+type SampleMarksV1 = { version: int, pins: SamplePinV1[], note: string, verdict: SampleVerdict }
+
+type SampleShellInput = { record: SampleRecordV1, versions: SampleVersionV1[], token: string | null, inline: bool, versionHtml: Map<int, string> }
+
+type SampleHtmlSource = "product" | "doc"
+
+const SAMPLE_PART_KINDS = ["verdict", "section", "cards", "table", "diff", "terminal", "figure", "checklist", "question"]
+
+const SAMPLE_VERDICT_STATUSES = ["approved", "changes-needed", "warning", "info", "halted"]
+
+const SAMPLE_TONES = ["default", "ok", "warn", "danger", "accent"]
+
+const SAMPLE_CELL_TONES = ["default", "ok", "warn", "danger", "mono", "accent"]
+
+const SAMPLE_LINE_TONES = ["default", "dim", "add", "del", "warn", "accent"]
+
+const SAMPLE_CHECK_STATES = ["done", "pending", "failed", "skipped"]
+
+type SampleCardV1 = { label?: string, value?: string, title?: string, body?: string, tone: string }
+
+type SampleCellV1 = { text: string, tone: string }
+
+type SampleDiffSideV1 = { label: string, meta?: string, start: int, lines: string[] }
+
+type SampleTermLineV1 = { text: string, tone: string }
+
+type SampleStepV1 = { label: string, text?: string, detail?: string }
+
+type SampleCheckV1 = { text: string, state: string, detail?: string }
+
+type SampleOptionV1 = { label: string, description?: string, recommended: bool }
+
+type SamplePartV1 =
+  | { kind: "verdict", status: string, label: string, summary: string, detail?: string }
+  | { kind: "section", id?: string, heading?: string, prose: string[], items: string[], note?: string }
+  | { kind: "cards", id?: string, heading?: string, columns: int, items: SampleCardV1[] }
+  | { kind: "table", id?: string, heading?: string, caption?: string, columns: string[], rows: SampleCellV1[][] }
+  | { kind: "diff", id?: string, heading?: string, caption?: string, before: SampleDiffSideV1, after: SampleDiffSideV1 }
+  | { kind: "terminal", id?: string, heading?: string, title: string, command?: string, lines: SampleTermLineV1[], caption?: string }
+  | { kind: "figure", id?: string, heading?: string, steps: SampleStepV1[], svg?: string, src?: string, alt: string, caption?: string }
+  | { kind: "checklist", id?: string, heading?: string, items: SampleCheckV1[] }
+  | { kind: "question", id?: string, heading: string, prompt?: string, options: SampleOptionV1[] }
+
+type SampleDocV1 = { title?: string, subtitle?: string, eyebrow?: string, meta: string[], parts: SamplePartV1[] }
+
+const SAMPLE_GLYPH_DEFAULT = "\u{29c9}"
+
+const SAMPLE_MARKS_BODY_CAP_BYTES = 262144
+
+const SAMPLE_HTML_CAP_BYTES = 8388608
+
+const SAMPLE_VERSIONS_POLL_MS = 2000
+
+function stateAfterVerdict(current: SampleState, verdict: SampleVerdict): SampleState {
+  if (verdict == "approve") {
+    return "approved"
+  }
+  if (verdict == "changes-needed") {
+    return "changes-needed"
+  }
+  return current
+}
+
+function sampleStateWord(state: SampleState): string {
+  return state == "changes-needed" ? "changes needed" : state
+}

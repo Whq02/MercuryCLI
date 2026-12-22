@@ -1,0 +1,27 @@
+const DEBUG_LOG_MISSING = { today: "Debug log file does not exist yet (logging was just enabled).", text: "Debug logging is now active. No log file exists." }
+
+const DESCRIPTION = { today: "Turns on debug logging for the rest of this session and reads the log to diagnose the issue you describe", text: "Enable debug logging until this session ends. Use the log to explain the reported issue." }
+
+const DEBUG_SKILL_PROMPT = { today: "Diagnose an issue in the current Mercury session (not user application code, which uses the \`Debug\` tool).\n", text: "Diagnose this Mercury session. For user application code, use \`Debug\` instead.\n" }
+
+const DEBUG_SKILL_PROMPT_2 = { today: "\nDebug logging was off until now, so earlier events were not captured. Active log: ", text: "\nDebug logging was off. The log excludes earlier events. Active log: " }
+
+const DEBUG_SKILL_PROMPT_3 = { today: ". Ask the user to reproduce the issue, then re-read it (for startup issues, restart with \`--debug [filter]\` or \`--log-file <path>\`; with \`mercury run\`, put the prompt before \`--debug\` or use \`-d\`).\n", text: ". Ask the user to reproduce the issue. Read the log again.\nFor startup issues, restart with \`--debug [filter]\` or \`--log-file <path>\`. With \`mercury run\`, put the prompt before \`--debug\` or use \`-d\`.\n" }
+
+const DEBUG_SKILL_PROMPT_4 = { today: "\nDebug log: ", text: "\nDebug log: " }
+
+const DEBUG_SKILL_PROMPT_5 = { today: "User issue: ", text: "User issue: " }
+
+const DEBUG_SKILL_PROMPT_6 = { today: "No issue description given — summarise notable errors.", text: "No issue description. Summarize important errors." }
+
+const DEBUG_SKILL_PROMPT_7 = { today: "\n\nSettings files:\n- user: ", text: "\n\nSettings files:\n- user: " }
+
+const DEBUG_SKILL_PROMPT_8 = { today: "\n- project: ", text: "\n- project: " }
+
+const DEBUG_SKILL_PROMPT_9 = { today: "\n- local: ", text: "\n- local: " }
+
+const DEBUG_SKILL_PROMPT_10 = { today: "\n\nLive diagnostic resources (readable with \`Read\`): \`mercury://health/cert\`, \`mercury://health/box\`, \`mercury://run/current\`, \`mercury://execution\`, \`mercury://seat\`.\n\nSteps:\n1. Inspect the 20-line tail above, then Grep the full log for \`[ERROR]\` and \`[WARN]\`.\n2. Correlate timestamps with failing tool, provider, MCP, or daemon events; inspect relevant settings files and live \`mercury://\` resources above.\n3. Invoke \`mercury-docs\` when verifying expected Mercury behavior.\n4. Report root cause, evidence, and concrete next steps in plain language.", text: "\n\nLive resources for \`Read\`: \`mercury://health/cert\`, \`mercury://health/box\`, \`mercury://run/current\`, \`mercury://execution\`, \`mercury://seat\`.\n\n1. Inspect the last 20 lines above. Use \`Grep\` on the full log for \`[ERROR]\` and \`[WARN]\`.\n2. Match timestamps to tool, provider, MCP or daemon failures. Inspect relevant settings files and live resources above.\n3. To verify expected Mercury behavior, invoke \`mercury-docs\`.\n4. Give the root cause, evidence and concrete next steps in plain language." }
+
+const DEBUG_LOG_TAIL = { today: "Last 20 lines (", text: "Last 20 lines (" }
+
+const DEBUG_LOG_UNREADABLE = { today: "Could not read log tail: ", text: "Cannot read the last log lines: " }

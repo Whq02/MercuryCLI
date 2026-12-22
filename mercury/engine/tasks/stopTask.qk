@@ -1,0 +1,12 @@
+function endedWord(task: shellTaskState.LocalShellTaskState): string {
+  return task.status == "killed" ? "been stopped" : task.status == "failed" ? "failed" : "completed"
+}
+
+function finishedShellWords(task: shellTaskState.LocalShellTaskState): resultText.Pair {
+  const done = resultText.format(taskResultWords.DONE, [["id", task.id], ["command", task.command], ["ended", endedWord(task)], ["code", `${task.code}`], ["at", dates.format(task.endTime > 0 ? task.endTime : task.startTime) ?? ""]])
+  return resultText.append(done, task.outputFile == "" ? taskResultWords.NO_FILE : resultText.format(taskResultWords.FILE, [["path", task.outputFile]]))
+}
+
+function bareMissWords(taskId: string): string {
+  return resultText.fill(taskResultWords.NO_ID.today, [["id", taskId]])
+}

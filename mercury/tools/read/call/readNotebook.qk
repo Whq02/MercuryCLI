@@ -1,0 +1,26 @@
+function readNotebookLane(resolvedPath: string, keyPath: string, input: readSchema.Input, seat: string, mut room: fileReadLimits.Reservation): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed {
+  let cells: readSchema.NotebookCell[] = []
+  try {
+    cells = notebook.readNotebook(resolvedPath, "")
+  } catch (e: notebook.InvalidNotebook) {
+    fail textLane.Failed { message: e.message, modelMessage: readResultText.notebookUnreadable(e.at, true) }
+  } catch (e: notebook.NotFound) {
+    fail textLane.Failed { message: readResultText.notebookCellNotFound(e.id), modelMessage: readResultText.notebookCellNotFound(e.id, true) }
+  }
+  const content = notebook.cellsJson(cells)
+  const declared = room.granted ?? fileReadLimits.getDefaultFileReadingLimits()
+  if (content.length > declared.maxSizeBytes) {
+    fail textLane.Failed { message: readResultText.notebookTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(declared.maxSizeBytes), readResultText.notebookSliceRemedy(keyPath)), modelMessage: readResultText.notebookTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(declared.maxSizeBytes), readResultText.notebookSliceRemedy(keyPath, true), true) }
+  }
+  const limits = fileReadLimits.reserve(seat, room)
+  const tokens = readWindow.tokensOverCap(content, "json", limits)
+  if (tokens >= 0) {
+    fail textLane.Failed { message: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.notebookOverCap(readResultText.notebookSliceRemedy(keyPath))), modelMessage: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.notebookOverCap(readResultText.notebookSliceRemedy(keyPath, true), true), true) }
+  }
+  const modified = files.stat(resolvedPath).modified / 1000000
+  fileStateCache.put(seat, keyPath, fileStateCache.held(content, modified, input.offset ?? 0, input.limit, false, false), input.calledByProgram == true)
+  if (!target.isRemotePath(keyPath)) {
+    nestedInstructions.trigger(seat, keyPath)
+  }
+  return { type: "notebook", filePath: resolvedPath, cells }
+}

@@ -1,0 +1,64 @@
+const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, name: "ListMcpResources", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.LIST_MCP_RESOURCES_PROMPT, modelDescription: listMcpResourcesWords.DESCRIPTION.text, schema: deferredPrompts.LIST_MCP_RESOURCES_SCHEMA, call: listMcpResourcesCall, deferred: true, searchHint: deferredWords.LIST_MCP_RESOURCES, checkPermissions }
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const server = wirecore.at(given, "server")
+  if (server != null && server.kind == "string") {
+    const denied = ruleReason.mcpServerDenyDecision(context, "ListMcpResources", server.string)
+    if (denied != null) {
+      return denied
+    }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
+}
+
+function listMcpResourcesCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const asked = wirecore.text(given, "server")
+  let eligible: mcpClient.Conn[] = []
+  for (const conn of mcpClient.connections()) {
+    eligible.push(conn)
+  }
+  let selected: mcpClient.Conn[] = []
+  let names: string[] = []
+  for (const conn of eligible) {
+    const name = conn.name
+    names.push(name)
+    if (asked == "" || name == asked) {
+      selected.push(conn)
+    }
+  }
+  if (asked != "" && selected.length == 0) {
+    fail tools.Refused { why: prompts.mcpServerNotFound(asked, names.join(", ")) }
+  }
+  let rows: string[] = []
+  for (const conn of selected) {
+    if (conn.type != "connected") {
+      continue
+    }
+    try {
+      mcpClient.ensureConnectedClient(conn.name, conn.config)
+      for (const resource of mcpClient.fetchResourcesForClient(conn.name)) {
+        rows.push(row(resource, conn.name))
+      }
+    } catch (e: mcpClient.Failed) {
+      if (asked != "") {
+        fail tools.Refused { why: e.message }
+      }
+    }
+  }
+  return tool.answer(use, rows.length == 0 ? prompts.LIST_MCP_RESOURCES_NONE : `[${rows.join(",")}]`)
+}
+
+const RESOURCE_FIELDS = ["name", "title", "icons", "uri", "description", "mimeType", "size", "annotations", "_meta"]
+
+function row(resource: json.Value, server: string): string {
+  let out: Map<string, json.Value> = new Map()
+  for (const field of RESOURCE_FIELDS) {
+    const value = wirecore.at(resource, field)
+    if (value == null) {
+      continue
+    }
+    out.set(field, value)
+  }
+  out.set("server", { kind: "string", string: server })
+  return json.stringify({ kind: "map", map: out })
+}

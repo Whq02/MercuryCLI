@@ -1,0 +1,13 @@
+let haltStanddown = false
+
+door function markDaemonHaltStanddown() {
+  haltStanddown = true
+}
+
+door function daemonHaltStanddownActive(): bool {
+  return haltStanddown
+}
+
+door function endDaemonHaltStanddown() {
+  haltStanddown = false
+}

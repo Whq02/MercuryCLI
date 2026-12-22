@@ -1,0 +1,127 @@
+const ELAPSED_VISIBLE_MS = 10000
+const INLINE_SUMMARY_MAX_CELLS = 32
+const HEAD_RESERVATION_CELLS = 38
+
+type ToolUse = { call: dialog.Part, hook?: hookWait.HookWait, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string, crewmate: crewFacts.CrewmateFacts | null, backgroundChord: string | null, waitingFor?: string[] }
+
+function RunningShellBackgroundHint(chord: string | null, startedAt: int, now: int): string | null {
+  if (chord == null || startedAt <= 0 || now - startedAt < interruptKeys.BACKGROUND_HINT_AFTER_MS) {
+    return null
+  }
+  return ThemedText.dimColor(KeyboardShortcutHint.KeyboardShortcutHint(chord, interruptKeys.BACKGROUND_HINT_WORDS, false))
+}
+
+function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, use: ToolUse, plate: string, verbose: bool, width: int): string[] {
+  const call = use.call
+  if (call.kind != "call") {
+    return []
+  }
+  const input = toolViewsRegistry.parsed(call.text)
+  const displayName = toolViewsRegistry.userFacingName(call.name, input)
+  if (displayName == "") {
+    return []
+  }
+  const result = use.result
+  const resolved = result != null && result.kind == "result"
+  const errored = ToolRowLead.stopped(result)
+  const rawResult: json.Value = result != null && result.kind == "result" ? result.toolUseResult ?? null : null
+  const showCompactMeta = resolved && !errored && !verbose && rawResult != null
+  const target = toolViewsRegistry.renderToolUseMessage(call.name, input, verbose)
+  if (target == null) {
+    return []
+  }
+  const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
+  const settled = showCompactMeta ? toolViewsRegistry.settledToolUseHead(call.name, input, rawResult) : null
+  const nameStyle: style.Style = { ...style.plain(), bold: true }
+  let head = style.paint(settled != null ? settled.verb : displayName, nameStyle)
+  if (settled != null && settled.count >= 0) {
+    head += ` ${color.bold(`${settled.count}`, theme.text)}`
+  }
+  if (settled != null && settled.words != "") {
+    head += ` ${settled.words}`
+  }
+  if (target != "") {
+    head += color.paint(` ${target}`, theme.subtle)
+  }
+  if (use.hook == null && use.running && use.now - use.startedAt >= ELAPSED_VISIBLE_MS && use.startedAt > 0) {
+    head += ThemedText.dimColor(`${itemGap.GAP}${(use.now - use.startedAt) / 1000}s`)
+  }
+  let editMeta = ""
+  if (showCompactMeta && (call.name == "Edit" || call.name == "Write" || call.name == "MultiEdit")) {
+    const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(rawResult))
+    const text = `${itemGap.GAP}+${added}/-${removed}`
+    if ((added > 0 || removed > 0) && (settled != null || HEAD_RESERVATION_CELLS + wrap.width(text) <= width)) {
+      editMeta = ThemedText.dimColor(itemGap.GAP) + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
+    }
+  }
+  if (settled != null && settled.note != "") {
+    editMeta += ThemedText.dimColor(itemGap.GAP) + settled.note
+  }
+  const invalidInput = errored && !verbose && result != null && toolErrors.isSchemaValidationRefusal(call.name, dialog.textOf(result))
+  const summary = invalidInput ? "  invalid input" : showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
+  const summaryWidth = wrap.width(summary)
+  const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width
+  const tag = toolViewsRegistry.renderToolUseTag(call.name, input, use.sessionModel)
+  const tailText = editMeta + (showInlineSummary ? ThemedText.dimColor(` ${summary}`) : "") + (tag == "" ? "" : ` ${tag}`)
+  const room = max(1, width - wrap.width(lead) - wrap.width(plate) - wrap.width(tailText))
+  let rows: string[] = []
+  if (verbose && target.includes("\n")) {
+    const lines = wrap.flowed(head, max(1, width - wrap.width(lead) - wrap.width(plate)))
+    for (let i = 0; i < lines.length; i += 1) {
+      rows.push(i == 0 ? lead + plate + lines[i] : `  ${lines[i]}`)
+    }
+    if (tailText != "") {
+      rows[rows.length - 1] += tailText
+    }
+  } else {
+    rows.push(lead + plate + wrapText.wrapped(head, room, "truncate-middle") + tailText)
+  }
+  if (summary != "" && !showInlineSummary) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(summary), max(1, width - 2), 1)) {
+      rows.push(`  ${row}`)
+    }
+  }
+  const hook = use.hook
+  if (hook != null) {
+    const frame = hookWait.frame(hook, use.now)
+    const line = HookProgressMessage.HookProgressMessage(hook.event, hook.names.length, 0, [frame], verbose)
+    if (line != null) rows.push("  " + wrap.clip(line, max(1, width - 2), "\u{2026}"))
+  } else if (use.running && (call.name == "Bash" || call.name == "PowerShell")) {
+    const progress = ShellProgressMessage.shellProgressOf(call.id, call.name, input, use.now)
+    const live = progress == null ? MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("running\u{2026}", mercuryPalette.FAINT)), max(1, width - 2), 1) : ShellProgressMessage.ShellProgressMessage(call.id, progress, verbose, max(1, width - 2))
+    for (const row of live) {
+      rows.push(`  ${row}`)
+    }
+    const hint = call.name == "Bash" ? RunningShellBackgroundHint(use.backgroundChord, use.startedAt, use.now) : null
+    if (hint != null) {
+      rows.push(`      ${hint}`)
+    }
+  } else if (use.running && call.name == "Eval") {
+    for (const row of toolViewsEval.progress(call.id, use.now, max(1, width - 2))) {
+      rows.push(`  ${row}`)
+    }
+  } else if (use.running) {
+    const words = call.name == "Crewmate" ? toolViewsCrewmate.CrewmateFactsOrInitialising(use.crewmate, use.now) : toolViewsRegistry.progressWords(call.name)
+    if (words != null) {
+      for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(words), max(1, width - 2), 1)) {
+        rows.push(`  ${row}`)
+      }
+    }
+  }
+  const waiting = use.queued ? "waiting for your answer" : waitingForWords(use.waitingFor ?? [])
+  if (waiting != "") {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(waiting), max(1, width - 2), 1)) {
+      rows.push(`  ${row}`)
+    }
+  }
+  return rows
+}
+
+function waitingForWords(names: string[]): string {
+  return match (names.length) {
+    0 => "",
+    1 => `waiting for ${names[0]} to finish`,
+    2 => `waiting for ${names[0]} and ${names[1]} to finish`,
+    _ => `waiting for ${names[0]} and ${names.length - 1} more to finish`
+  }
+}

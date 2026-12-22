@@ -1,0 +1,49 @@
+function deriveDisplayedError(text: string): string {
+  const plain = wrap.plain(text)
+  const open = plain.indexOf(prompts.TOOL_USE_ERROR_OPEN)
+  const close = open < 0 ? -1 : plain.indexOf(prompts.TOOL_USE_ERROR_CLOSE, open)
+  const extracted = close < 0 ? plain : plain.slice(open + prompts.TOOL_USE_ERROR_OPEN.length, close)
+  const trimmed = extracted.split("<error>").join("").split("</error>").join("").trim()
+  if (trimmed == "") {
+    return "Tool execution failed"
+  }
+  if (trimmed.startsWith("Error: ") || trimmed.startsWith("Cancelled: ")) {
+    return trimmed
+  }
+  return `Error: ${trimmed}`
+}
+
+function FallbackToolUseErrorMessage(result: string, verbose: bool, tok: mercuryTokens.Tokens, width: int): string[] {
+  const raw = wrap.plain(result)
+  if (raw.trim() != "" && rejectionText.isDenialResultText(raw)) {
+    const said = verbose ? rejectionText.unwrapToolUseError(raw).split(prompts.DENIAL_WORKAROUND_GUIDANCE).join("").trim() : rejectionText.denialLineOf(raw)
+    return MessageResponse.MessageResponse(color.bold(`${glyphs.GLYPH.failed} ${said}`, tok.failure), width, 0)
+  }
+  const error = deriveDisplayedError(result)
+  if (verbose) {
+    return MessageResponse.MessageResponse(color.paint(`${glyphs.GLYPH.warn} ${error}`, tok.warning), width, 0)
+  }
+  const classified = classifyToolError.classifyToolError(error, classifyToolError.DEFAULT_BODY_CAP)
+  let out = MessageResponse.MessageResponse(color.bold(`${glyphs.GLYPH.warn} ${classified.firstLine}`, tok.warning), width, 0)
+  for (const line of classified.bodyLines) {
+    for (const row of wrap.flowed(color.paint(line, tok.textMuted), max(1, width - 4))) {
+      out.push(`    ${row}`)
+    }
+  }
+  const hiddenLines = classifyToolError.classifyToolError(error, classifyToolError.UNCAPPED).bodyLines.length - classified.bodyLines.length
+  if (hiddenLines > 0) {
+    out.push(`    ${color.paint(`\u{2026} +${hiddenLines} ${hiddenLines == 1 ? "line" : "lines"} `, tok.textMuted)}${CtrlOToExpand.CtrlOToExpand(true)}`)
+  }
+  if (classified.stackFrameCount > 0) {
+    out.push(`    ${color.paint(`${rowGlyphs.OUTPUT_CONNECTOR}+${classified.stackFrameCount} stack ${classified.stackFrameCount == 1 ? "frame" : "frames"} `, tok.textMuted)}${CtrlOToExpand.CtrlOToExpand(true)}`)
+  }
+  const hint = classified.hint
+  if (hint != null) {
+    out.push(`    ${color.paint(`${rowGlyphs.OUTPUT_CONNECTOR}${hint}`, tok.textMuted)}`)
+  }
+  return out
+}
+
+function ShortErrorLine(text: string, tok: mercuryTokens.Tokens, width: int): string[] {
+  return MessageResponse.MessageResponse(color.paint(`${glyphs.GLYPH.warn} ${text}`, tok.warning), width, 0)
+}

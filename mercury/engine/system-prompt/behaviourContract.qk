@@ -1,0 +1,468 @@
+const USER_TEXT_SECTIONS = ["memory", "constitution-override", "head", "env_info_simple", "local_env", "mission"]
+const CACHE_CLASSES: BehaviourCacheClass[] = ["product", "project", "session", "turn"]
+const ANTHROPIC_ONLY_SECTION_NAMES: string[] = []
+const OPENAI_ONLY_SECTION_NAMES: string[] = []
+const SECTION_OWNERS: Map<string, string> = {
+  "static:constitution": "src/engine/system-prompt/mercuryContract.ts",
+  "dynamic:memory": "src/sessions/mneme/mnemeFrontPage.ts",
+  "dynamic:memory_at_start": "src/sessions/mneme/entryKnapsack.ts",
+  "dynamic:harness_map": "src/screen/cockpit-gauges/harnessMap.ts",
+  "dynamic:runtime_posture": "src/engine/posture/runtimePosture.ts"
+}
+const GROUP_OWNERS: Map<string, string> = {
+  static: "src/engine/system-prompt/defaultSystemPrompt.ts",
+  boundary: "src/engine/system-prompt/defaultSystemPrompt.ts",
+  dynamic: "src/engine/system-prompt/defaultSystemPrompt.ts",
+  wrapper: "src/engine/system-prompt/mercuryContract.ts",
+  mode: "src/engine/system-prompt/defaultSystemPrompt.ts",
+  antisyc: "src/engine/system-prompt/antiSycophancy.ts",
+  context: "runtime (appendSystemContext)",
+  segment: "unresolved (raw decode)"
+}
+const REGISTRY_MAX = 8
+const HEX = "0123456789abcdef"
+
+type BehaviourGroup = "static" | "boundary" | "dynamic" | "wrapper" | "mode" | "antisyc" | "context" | "segment"
+
+type BehaviourScope = "all" | "anthropic-only" | "openai-only"
+
+type BehaviourCacheClass = "product" | "project" | "session" | "turn"
+
+type BehaviourSection = { group: BehaviourGroup, name: string, scope: BehaviourScope, owner: string, cacheClass: BehaviourCacheClass, text: string }
+
+type SharedPrefixViolation = { name: string, cacheClass: BehaviourCacheClass, reason: string }
+
+type BehaviourContract = { sections: BehaviourSection[], digest: string }
+
+type ContractRenderFamily = "anthropic" | "openai" | "generic"
+
+type Lifetimes = { shared: string, session: string, turn: string }
+
+type Registered = { key: string, contract: BehaviourContract }
+
+let registry: Registered[] = []
+
+function isSharedPrefixClass(cacheClass: BehaviourCacheClass): bool {
+  return cacheClass == "product" || cacheClass == "project"
+}
+
+function wordAt(text: string, at: int): bool {
+  if (at < 0 || at >= text.length) {
+    return false
+  }
+  const c = text.charCodeAt(at)
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function digitAt(text: string, at: int): bool {
+  return at < text.length && text.charCodeAt(at) >= 48 && text.charCodeAt(at) <= 57
+}
+
+function digits(text: string, at: int, count: int): bool {
+  for (let i = 0; i < count; i += 1) {
+    if (!digitAt(text, at + i)) {
+      return false
+    }
+  }
+  return true
+}
+
+function hexes(text: string, at: int, count: int): bool {
+  for (let i = 0; i < count; i += 1) {
+    if (at + i >= text.length) {
+      return false
+    }
+    const c = text.charCodeAt(at + i)
+    if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102))) {
+      return false
+    }
+  }
+  return true
+}
+
+function spaceAt(text: string, at: int): int {
+  const c = text.charCodeAt(at)
+  if (c == 32 || (c >= 9 && c <= 13)) {
+    return 1
+  }
+  if (c < 128) {
+    return 0
+  }
+  const point = utf8.point(text, at)
+  const wide = point == 160 || point == 5760 || (point >= 8192 && point <= 8202) || point == 8232 || point == 8233 || point == 8239 || point == 8287 || point == 12288 || point == 65279
+  return wide ? utf8.next(text, at) - at : 0
+}
+
+function segment(text: string, at: int): int {
+  let end = at
+  while (end < text.length && text.charCodeAt(end) != 47 && spaceAt(text, end) == 0) {
+    end += 1
+  }
+  return end > at && end < text.length && text.charCodeAt(end) == 47 ? end + 1 : -1
+}
+
+function lineStart(text: string, at: int): bool {
+  if (at == 0) {
+    return true
+  }
+  const c = text.charCodeAt(at - 1)
+  return c == 10 || c == 13 || (at >= 3 && text.charCodeAt(at - 3) == 226 && text.charCodeAt(at - 2) == 128 && (c == 168 || c == 169))
+}
+
+function namesScratchpad(text: string): bool {
+  let at = text.indexOf("Scratchpad directory:")
+  while (at >= 0) {
+    if (lineStart(text, at)) {
+      return true
+    }
+    at = text.indexOf("Scratchpad directory:", at + 1)
+  }
+  at = text.indexOf("mercury-")
+  while (at >= 0) {
+    let end = at + 8
+    while (digitAt(text, end)) {
+      end += 1
+    }
+    if (end > at + 8 && end < text.length && text.charCodeAt(end) == 47) {
+      const first = segment(text, end + 1)
+      const second = first < 0 ? -1 : segment(text, first)
+      if (second >= 0 && text.startsWith("scratchpad/", second)) {
+        return true
+      }
+    }
+    at = text.indexOf("mercury-", at + 1)
+  }
+  return false
+}
+
+function namesLineage(text: string): bool {
+  if (text.includes("# Lineage") || text.includes("First session of this work")) {
+    return true
+  }
+  let at = text.indexOf("Session ")
+  while (at >= 0) {
+    if (!wordAt(text, at - 1)) {
+      let end = at + 8
+      while (digitAt(text, end)) {
+        end += 1
+      }
+      if (end > at + 8 && text.startsWith(" of this work", end) && !wordAt(text, end + 13)) {
+        return true
+      }
+    }
+    at = text.indexOf("Session ", at + 1)
+  }
+  for (let start = 0; start < text.length; start += 1) {
+    if (digitAt(text, start) && !wordAt(text, start - 1)) {
+      let end = start
+      while (digitAt(text, end)) {
+        end += 1
+      }
+      if (text.startsWith(" session", end)) {
+        const plural = text.startsWith("s", end + 8) && text.startsWith(" before it", end + 9)
+        const after = plural ? end + 19 : end + 18
+        if ((plural || text.startsWith(" before it", end + 8)) && !wordAt(text, after)) {
+          return true
+        }
+      }
+      start = end
+    }
+  }
+  return false
+}
+
+function namesTimestamp(text: string): bool {
+  let at = text.indexOf("20")
+  while (at >= 0) {
+    if (!wordAt(text, at - 1) && digits(text, at + 2, 2) && text.startsWith("-", at + 4) && digits(text, at + 5, 2) && text.startsWith("-", at + 7) && digits(text, at + 8, 2) && (text.startsWith(" ", at + 10) || text.startsWith("T", at + 10)) && digits(text, at + 11, 2) && text.startsWith(":", at + 13) && digits(text, at + 14, 2) && !wordAt(text, at + 16)) {
+      return true
+    }
+    at = text.indexOf("20", at + 1)
+  }
+  return false
+}
+
+function namesUuid(text: string): bool {
+  for (let at = 0; at + 36 <= text.length; at += 1) {
+    if (!wordAt(text, at - 1) && hexes(text, at, 8) && text.startsWith("-", at + 8) && hexes(text, at + 9, 4) && text.startsWith("-", at + 13) && hexes(text, at + 14, 4) && text.startsWith("-", at + 18) && hexes(text, at + 19, 4) && text.startsWith("-", at + 23) && hexes(text, at + 24, 12) && !wordAt(text, at + 36)) {
+      return true
+    }
+  }
+  return false
+}
+
+function findSharedPrefixViolations(sections: BehaviourSection[], sessionId: string): SharedPrefixViolation[] {
+  let violations: SharedPrefixViolation[] = []
+  for (const section of sections) {
+    if (!isSharedPrefixClass(section.cacheClass)) {
+      continue
+    }
+    if (sessionId.length >= 8 && section.text.includes(sessionId)) {
+      violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names the live session id" })
+    }
+    if (namesScratchpad(section.text)) {
+      violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a scratchpad path" })
+    }
+    if (namesLineage(section.text)) {
+      violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a session count or lineage" })
+    }
+    if (!USER_TEXT_SECTIONS.includes(section.name)) {
+      if (namesTimestamp(section.text)) {
+        violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a timestamp" })
+      }
+      if (namesUuid(section.text)) {
+        violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a session/UUID identifier" })
+      }
+    }
+  }
+  return violations
+}
+
+function scopeFor(name: string): BehaviourScope {
+  if (ANTHROPIC_ONLY_SECTION_NAMES.includes(name)) {
+    return "anthropic-only"
+  }
+  if (OPENAI_ONLY_SECTION_NAMES.includes(name)) {
+    return "openai-only"
+  }
+  return "all"
+}
+
+function ownerFor(group: BehaviourGroup, name: string): string {
+  return SECTION_OWNERS.get(`${group}:${name}`) ?? GROUP_OWNERS.get(group) ?? ""
+}
+
+function hex(bytes: int[], digits: int): string {
+  let out = ""
+  for (let i = 0; i * 2 < digits; i += 1) {
+    out += HEX[bytes[i] >> 4]
+    out += HEX[bytes[i] & 15]
+  }
+  return out.slice(0, digits)
+}
+
+function digestOf(sections: BehaviourSection[], stable: bool): string {
+  let fed: string[] = []
+  for (const section of sections) {
+    if (stable ? !isSharedPrefixClass(section.cacheClass) : section.group == "context") {
+      continue
+    }
+    fed.push(`${section.group}\x1f${section.name}\x1f${section.scope}\x1f${section.text}\x1e`)
+  }
+  return `bc1-${hex(hash.sha256Digest(fed.join("")), 24)}`
+}
+
+function stableBehaviourDigest(contract: BehaviourContract): string {
+  return digestOf(contract.sections, true)
+}
+
+function byCacheClass(sections: BehaviourSection[]): BehaviourSection[] {
+  let ordered: BehaviourSection[] = []
+  for (const cacheClass of CACHE_CLASSES) {
+    for (const section of sections) {
+      if (section.cacheClass == cacheClass) {
+        ordered.push(section)
+      }
+    }
+  }
+  return ordered
+}
+
+function withCrewmatePrefix(contract: BehaviourContract, sessionId: string): BehaviourContract | null {
+  if (contract.sections.some(section => section.group != "segment")) {
+    return null
+  }
+  let environment = -1
+  for (let i = 0; i < contract.sections.length && environment < 0; i += 1) {
+    if (namesScratchpad(contract.sections[i].text)) {
+      environment = i
+    }
+  }
+  if (environment <= 0) {
+    return null
+  }
+  let rules: BehaviourSection[] = []
+  for (const section of contract.sections.slice(0, environment)) {
+    rules.push({ ...section, cacheClass: "project" })
+  }
+  if (findSharedPrefixViolations(rules, sessionId).length > 0) {
+    return null
+  }
+  return { ...contract, sections: [...rules, ...contract.sections.slice(environment)] }
+}
+
+function section(group: BehaviourGroup, name: string, cacheClass: BehaviourCacheClass, text: string): BehaviourSection {
+  return { group, name, scope: scopeFor(name), owner: ownerFor(group, name), cacheClass, text }
+}
+
+function buildBehaviourContract(parts: systemPromptComposer.PromptParts, sessionId: string): BehaviourContract uses files, clock, shell, screen, random {
+  let raw: BehaviourSection[] = []
+  for (const part of parts.staticSections) {
+    const text = part.text
+    if (text == null) {
+      continue
+    }
+    raw.push(section("static", part.name, part.cacheClass, text))
+  }
+  for (const text of parts.dynamicBoundary) {
+    raw.push(section("boundary", "cache-boundary", "project", text))
+  }
+  for (let index = 0; index < parts.dynamicResolved.length; index += 1) {
+    const text = parts.dynamicResolved[index].text
+    if (text == null) {
+      continue
+    }
+    const spec: systemPromptComposer.ComposerDynamicSpec | null = index < parts.dynamicSpecs.length ? parts.dynamicSpecs[index] : null
+    raw.push(section("dynamic", spec == null ? `dynamic-${index}` : spec.name, spec == null ? "session" : spec.cacheClass, text))
+  }
+  for (const part of parts.wrapperSections) {
+    raw.push(section("wrapper", part.name, "product", part.text))
+  }
+  for (const part of parts.modeSections) {
+    raw.push(section("mode", part.name, "project", part.text))
+  }
+  for (let index = 0; index < parts.antiSycSections.length; index += 1) {
+    raw.push(section("antisyc", parts.antiSycSections.length == 1 ? "anti-sycophancy" : `anti-sycophancy-${index}`, "product", parts.antiSycSections[index]))
+  }
+  let sections = byCacheClass(raw)
+  const violations = findSharedPrefixViolations(sections, sessionId)
+  if (violations.length > 0) {
+    let badNames: string[] = []
+    let reasons: string[] = []
+    for (const violation of violations) {
+      if (!badNames.includes(violation.name)) {
+        badNames.push(violation.name)
+      }
+      reasons.push(`${violation.name}: ${violation.reason}`)
+    }
+    debugLog.logForDebugging(`shared prompt prefix: demoted ${badNames.join(", ")} to session (${reasons.join("; ")})`, "debug")
+    let demoted: BehaviourSection[] = []
+    for (const each of sections) {
+      demoted.push(badNames.includes(each.name) && isSharedPrefixClass(each.cacheClass) ? { ...each, cacheClass: "session" } : each)
+    }
+    sections = byCacheClass(demoted)
+  }
+  return { sections, digest: digestOf(sections, false) }
+}
+
+function sectionsFor(contract: BehaviourContract, family: ContractRenderFamily): BehaviourSection[] {
+  return contract.sections.filter(each => each.scope == "all" || (each.scope == "anthropic-only" && family == "anthropic") || (each.scope == "openai-only" && family == "openai"))
+}
+
+function renderContractSections(contract: BehaviourContract, family: ContractRenderFamily): string[] {
+  let texts: string[] = []
+  for (const each of sectionsFor(contract, family)) {
+    texts.push(each.text)
+  }
+  return texts
+}
+
+function renderAnthropicSections(contract: BehaviourContract): string[] {
+  return renderContractSections(contract, "anthropic")
+}
+
+function renderOpenaiInstructions(contract: BehaviourContract): string {
+  return renderContractSections(contract, "openai").join("\n\n")
+}
+
+function joined(sections: BehaviourSection[], wanted: BehaviourCacheClass[]): string {
+  let texts: string[] = []
+  for (const each of sections) {
+    if (wanted.includes(each.cacheClass)) {
+      texts.push(each.text)
+    }
+  }
+  return texts.join("\n\n")
+}
+
+function splitContractByPrefix(contract: BehaviourContract, family: ContractRenderFamily): Lifetimes {
+  const sections = sectionsFor(contract, family)
+  return { shared: joined(sections, ["product", "project"]), session: joined(sections, ["session"]), turn: joined(sections, ["turn"]) }
+}
+
+function renderOpenaiSystemText(contract: BehaviourContract): Lifetimes {
+  return splitContractByPrefix(contract, "openai")
+}
+
+function renderGenericInstructions(contract: BehaviourContract): string {
+  return renderContractSections(contract, "generic").join("\n\n")
+}
+
+function afterShared(split: Lifetimes): string {
+  return split.shared == "" ? "" : [split.session, split.turn].filter(part => part != "").join("\n\n")
+}
+
+function renderGenericInstructionsByLifetime(contract: BehaviourContract): Lifetimes {
+  return splitContractByPrefix(contract, "generic")
+}
+
+cache(8) let contentKeys: Map<string, string> = new Map()
+
+door function contentKeyKnown(fed: string): string | null {
+  return contentKeys.get(fed)
+}
+
+door function keepContentKey(fed: string, key: string) {
+  contentKeys.set(fed, key)
+}
+
+function contentKey(segments: string[]): string {
+  let pieces: string[] = []
+  for (const segment of segments) {
+    pieces.push(`${segment}\x1e`)
+  }
+  const fed = pieces.join("")
+  const known = contentKeyKnown(fed)
+  if (known != null) {
+    return known
+  }
+  const key = hex(hash.sha256Digest(fed), 64)
+  keepContentKey(fed, key)
+  return key
+}
+
+door function registerComposedContract(contract: BehaviourContract) {
+  const key = contentKey(renderAnthropicSections(contract))
+  registry = [...registry.filter(kept => kept.key != key), { key, contract }]
+  while (registry.length > REGISTRY_MAX) {
+    registry = registry.slice(1)
+  }
+}
+
+door function registered(key: string): BehaviourContract | null {
+  for (const kept of registry) {
+    if (kept.key == key) {
+      return kept.contract
+    }
+  }
+  return null
+}
+
+function contractFromSegments(segments: string[]): BehaviourContract {
+  let sections: BehaviourSection[] = []
+  for (let index = 0; index < segments.length; index += 1) {
+    sections.push({ group: "segment", name: `segment-${index}`, scope: "all", owner: GROUP_OWNERS.get("segment") ?? "", cacheClass: "session", text: segments[index] })
+  }
+  return { sections, digest: digestOf(sections, false) }
+}
+
+function resolveBehaviourContract(segments: string[]): BehaviourContract {
+  const exact = registered(contentKey(segments))
+  if (exact != null) {
+    return exact
+  }
+  for (let tailCount = 1; tailCount <= 3 && segments.length > tailCount; tailCount += 1) {
+    const base = registered(contentKey(segments.slice(0, segments.length - tailCount)))
+    if (base == null) {
+      continue
+    }
+    let extra: BehaviourSection[] = []
+    for (const text of segments.slice(segments.length - tailCount)) {
+      const isGitRules = text.startsWith("gitRules:")
+      const isClosing = text == prompts.CHECK_AFTER_CHANGE
+      extra.push({ group: "context", name: isGitRules ? "git-rules" : isClosing ? "closing" : "system-context", scope: "all", owner: GROUP_OWNERS.get("context") ?? "", cacheClass: isGitRules || isClosing ? "project" : "session", text })
+    }
+    return { sections: byCacheClass([...base.sections, ...extra]), digest: base.digest }
+  }
+  return contractFromSegments(segments)
+}

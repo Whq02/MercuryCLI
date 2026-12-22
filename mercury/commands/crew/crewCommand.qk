@@ -1,0 +1,218 @@
+const ATTACH_NOTE = "runs its own tools and permissions; Mercury only handles permission requests"
+const SEND = regex.compile("^send\\s+(\\S+)\\s+([\\s\\S]+)$", "")
+const SPACES = regex.compile("\\s+", "")
+
+function attachedLine(seat: seatBridge.AttachedSeat, runs: string): string {
+  return `  attached ${seat.displayName} \u{2014} seat ${seat.seatId}${itemGap.GAP}agent ${seat.agentId}${itemGap.GAP}${seat.protocol}${itemGap.GAP}${seat.revision}${runs}`
+}
+
+function ownToolsLine(seat: seatBridge.AttachedSeat): string {
+  return `  ${seat.displayName} ${ATTACH_NOTE} ${seat.displayName} sends and enforces your path deny rules on them.`
+}
+
+function livePermissions(): permissions.ToolPermissionContext {
+  return permissionDoor.toolPermissionContext()
+}
+
+function attach(rest: string[]): string uses files, shell, screen, network, clock, random, secrets {
+  const kind = rest.length > 0 ? rest[0] : null
+  if (kind == "codex") {
+    const seat = seatBridge.attachExternalSeat(codex.codexSeatTransport(), null) catch (e: seatBridge.AttachRefused) {
+      return `  attach refused \u{2014} ${e.message}`
+    }
+    return attachedLine(seat, "")
+  }
+  if (kind == "opencode" || kind == "goose") {
+    const named = kind == "opencode" ? "opencode" : "goose"
+    const display = kind == "opencode" ? "OpenCode" : "goose"
+    const seat = seatBridge.attachExternalSeat(acpProfile.acpSeatTransport(named, display, [named, "acp"], filesCwd.getCwd(""), livePermissions), null) catch (e: seatBridge.AttachRefused) {
+      return `  attach refused \u{2014} ${e.message}`
+    }
+    return `${attachedLine(seat, "")}\n${ownToolsLine(seat)}`
+  }
+  if (kind == "antigravity") {
+    const held = agyFailures.agySuspension()
+    if (held != null) {
+      return `  attach refused \u{2014} ${agyFailures.agyFailureLine(held)}`
+    }
+    const found = agyBinary.findAgy()
+    if (found == null) {
+      return `  attach refused \u{2014} Google's agy is not installed. Google's install command: ${agyBinary.agyInstallCommand()}`
+    }
+    const made = antigravity.antigravitySeatTransport({ path: found.path, cwd: filesCwd.getCwd(""), model: rest.length > 1 ? rest[1] : null, thoughtLevel: rest.length > 2 ? rest[2] : null, getPermissionContext: livePermissions })
+    const seat = seatBridge.attachExternalSeat(made.transport, null) catch (e: seatBridge.AttachRefused) {
+      return `  attach refused \u{2014} ${e.message}`
+    }
+    const runsOn = made.runsOn()
+    const model = runsOn.model
+    const level = runsOn.thoughtLevel
+    const runs = `${model != null ? `${itemGap.GAP}model ${model}` : ""}${level != null ? `${itemGap.GAP}thinking ${level}` : ""}`
+    return `${attachedLine(seat, runs)}\n${ownToolsLine(seat)}`
+  }
+  return `/crew attach <codex|opencode|goose> or /crew attach antigravity [model] [thinking level] \u{2014} '${kind ?? ""}' is not an attachable adapter`
+}
+
+function hex(bytes: int[]): string {
+  let out = ""
+  for (const byte of bytes) {
+    out += "0123456789abcdef"[byte >> 4] + "0123456789abcdef"[byte & 15]
+  }
+  return out
+}
+
+function send(trimmed: string): string uses files, shell, screen, network, clock, random, secrets {
+  const m = regex.find(SEND, trimmed, 0)
+  if (m == null) {
+    return "/crew send <seat-id> <prompt>"
+  }
+  const seatId = regex.group(m, trimmed, 1) ?? ""
+  const prompt = regex.group(m, trimmed, 2) ?? ""
+  const seat = seatBridge.attachedSeatOf(seatId)
+  if (seat == null) {
+    return `  no attached seat '${seatId}'`
+  }
+  const receipt = dispatch.dispatchToAgent({ clientMessageId: `crew-${hex(random.bytes(6))}`, requestedAddress: { agentId: seat.agentId, seatId: seat.seatId }, requestedDisposition: "start-turn", instruction: prompt, attachments: [] }, false)
+  if (receipt.state == "delivered") {
+    return `  dispatched to ${seat.displayName} (${seat.seatId}) \u{2014} ${receipt.disposition ?? "started-turn"}${itemGap.GAP}${receipt.clientMessageId} (use /crew activity or /crew seats for completion)`
+  }
+  return `  send ${receipt.state} to ${seat.displayName} (${seat.seatId}) \u{2014} ${receipt.reason ?? "not delivered"}`
+}
+
+function receiptLine(r: dispatch.DeliveryReceiptV1): string {
+  const accepted = r.attachmentOutcomes.filter(a => a.outcome == "accepted").length
+  const parts = r.attachmentOutcomes.length > 0 ? `${itemGap.GAP}parts ${accepted}/${r.attachmentOutcomes.length} accepted` : ""
+  const disposition = r.disposition
+  const reason = r.reason
+  return `${r.clientMessageId} \u{2014} ${r.state}${disposition != null ? `${itemGap.GAP}${disposition}` : ""}${parts}${reason != null && reason != "" ? `${itemGap.GAP}${reason.slice(0, 60)}` : ""}`
+}
+
+function overflowNoteOf(last: seatBridge.SeatTurnSettlement): string {
+  if (last.replyTruncated != true) {
+    return ""
+  }
+  const path = last.replyOverflowPath
+  const saveError = last.replySaveError
+  const omitted = last.replyOmittedChars ?? 0
+  const detail = path != null ? omitted > 0 ? `; ${last.replySavedChars ?? 0} chars saved at ${path}, ${omitted} chars omitted above cap` : `; full ${last.replySavedChars ?? 0} chars saved at ${path}` : `; overflow save failed${saveError != null && saveError != "" ? `: ${saveError}` : ""}`
+  return `\n    reply truncated (showing ${(last.reply ?? "").length} of ${last.replyChars ?? 0} chars${detail})`
+}
+
+function seatLine(s: seatBridge.AttachedSeat): string uses files, shell {
+  const caps = crewCapabilities.capabilitiesOf(s.seatId)
+  let supported: string[] = []
+  if (caps != null) {
+    for (const fact of caps.facts.values()) {
+      if (fact.state == "supported") {
+        supported.push(fact.kind)
+      }
+    }
+  }
+  const stale = caps != null && caps.invalidatedAt != null ? `${itemGap.GAP}observations EXPIRED` : ""
+  const last = seatBridge.lastSeatTurn(s.seatId)
+  let turnLine = ""
+  if (last != null) {
+    const reply = last.reply
+    const replyLine = reply != null && reply != "" ? `\n    reply: ${reply}${overflowNoteOf(last)}` : ""
+    const stopReason = last.stopReason
+    const reason = last.reason
+    turnLine = `\n    last turn [${last.clientMessageId}]: ${last.status}${stopReason != null && stopReason != "" ? ` (${stopReason})` : ""}${reason != null && reason != "" ? ` \u{2014} ${reason}` : ""}${replyLine}`
+  }
+  return `${s.seatId} \u{2014} ${s.displayName} (${s.adapterKind})${itemGap.GAP}${s.lifecycle}${itemGap.GAP}${s.revision}${stale}\n    supported: ${supported.length > 0 ? supported.join(", ") : "(none observed)"}${turnLine}`
+}
+
+function told(args: string, text: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  return processSlashCommand.said("crew", args, text, false, chatting)
+}
+
+function directory(): string uses files, shell, clock, random, screen {
+  const snap = crewProjection.resolveCrewSnapshot()
+  if (snap.members.length == 0) {
+    return "the crew directory is empty \u{2014} it fills as this session and attached agents register"
+  }
+  const picker = targetPicker.targetPickerRows(snap)
+  const descriptors = descriptor.listSessionDescriptors()
+  let rows: string[] = []
+  for (const member of snap.members) {
+    const lifecycle = member.lifecycle
+    const focus = member.focus
+    const picked = picker.find(row => row.agentId == member.agentId)
+    const described = descriptors.find(one => one.agentId == member.agentId && one.retiredAt == null)
+    let title = ""
+    if (described != null) {
+      let labels: descriptor.SessionLabels = { agentLabel: member.label }
+      const mission = described.missionRef
+      if (mission != null) {
+        labels.missionLabel = mission
+      }
+      const worktree = described.worktreeRef
+      if (worktree != null) {
+        labels.worktreeLabel = worktree
+      }
+      title = `${itemGap.GAP}${descriptor.renderSessionTitle(labels)}`
+    }
+    rows.push(`${member.label} \u{2014} ${member.presence.state}${lifecycle == null ? "" : `${itemGap.GAP}${lifecycle.state}`}${focus == null ? "" : `${itemGap.GAP}${focus.label}`}${picked != null && picked.dispatchable ? `${itemGap.GAP}sendable (${picked.endpoint})` : ""}${title}`)
+  }
+  return `${rows.join("\n")}\n(sources: identity ${snap.sources.identity.state}${itemGap.GAP}workbench ${snap.sources.workbench.state})`
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets fails command.NotYet {
+  const trimmed = args.trim()
+  const words = regex.split(SPACES, trimmed).filter(word => word != "")
+  const verb = words.length > 0 ? words[0] : ""
+  const rest = words.slice(1)
+  if (verb == "attach") {
+    return told(args, attach(rest), chatting)
+  }
+  if (verb == "detach") {
+    if (rest.length == 0) {
+      return told(args, "/crew detach <seat-id>", chatting)
+    }
+    const ok = seatBridge.detachExternalSeat(rest[0])
+    return told(args, ok ? `  detached ${rest[0]} \u{2014} its capability observations are expired` : `  no attached seat '${rest[0]}'`, chatting)
+  }
+  if (verb == "send") {
+    return told(args, send(trimmed), chatting)
+  }
+  if (verb == "cancel") {
+    if (rest.length == 0) {
+      return told(args, "/crew cancel <seat-id>", chatting)
+    }
+    const outcome = seatBridge.cancelSeatTurn(rest[0])
+    return told(args, outcome.result == "accepted" ? `  cancel accepted by ${rest[0]} (${outcome.adapterOutcome ?? "interrupted"})` : `  cancel ${outcome.result} \u{2014} ${outcome.reason}`, chatting)
+  }
+  if (verb == "renegotiate") {
+    if (rest.length == 0) {
+      return told(args, "/crew renegotiate <seat-id>", chatting)
+    }
+    const seat = seatBridge.renegotiateSeat(rest[0]) catch (e: seatBridge.TransportFailed) {
+      return told(args, `  renegotiation failed \u{2014} ${`Error: ${e.message}`.slice(0, 140)}`, chatting)
+    }
+    return told(args, seat != null ? `  renegotiated ${rest[0]} \u{2014} fresh capability set recorded (${seat.protocol}${itemGap.GAP}${seat.revision})` : `  no attached seat '${rest[0]}'`, chatting)
+  }
+  if (verb == "receipts") {
+    const receipts = dispatch.listDeliveryReceipts()
+    if (receipts.length == 0) {
+      return told(args, "no delivery receipts yet \u{2014} dispatches record here", chatting)
+    }
+    return told(args, receipts.slice(max(0, receipts.length - 15)).map(r => receiptLine(r)).join("\n"), chatting)
+  }
+  if (verb == "seats") {
+    const seats = seatBridge.listAttachedSeats()
+    if (seats.length == 0) {
+      return told(args, "no attached external seats \u{2014} /crew attach <codex|opencode|goose|antigravity>", chatting)
+    }
+    let lines: string[] = []
+    for (const seat of seats) {
+      lines.push(seatLine(seat))
+    }
+    return processSlashCommand.said("crew", args, lines.join("\n"), true, chatting)
+  }
+  if (verb == "activity") {
+    const rows = activity.activityRows(activity.cachedActivityFeed())
+    if (rows.length == 0) {
+      return told(args, "no external activity yet \u{2014} attach a seat (/crew attach \u{2026}) and give it work", chatting)
+    }
+    return told(args, rows.slice(max(0, rows.length - 20)).map(r => `${r.class.padEnd(17)} ${activity.activityLineOf(r, null)}`).join("\n"), chatting)
+  }
+  return told(args, directory(), chatting)
+}

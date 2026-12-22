@@ -1,0 +1,51 @@
+type Choice = { tail: verbatimTail.Tail | null, foldTarget: int | null }
+
+type TailChoice = { maxRounds?: int, fits?: (keep: dialog.Turn[]) => bool }
+
+type TailSelector = (opts: TailChoice) => verbatimTail.Tail | null fails foldLimits.Failed
+
+type FitsUnder = (limit: int | null, resultsFolded: bool, base: int) => (keep: dialog.Turn[]) => bool
+
+type Needs = {
+  keepTail: bool,
+  tokenBudget: int,
+  density: float,
+  ask: verbatimTail.Ask | null,
+  selectTail: TailSelector,
+  fitsUnder: FitsUnder,
+  base: int,
+  landing: int | null,
+  ceiling: int | null,
+  wall: int | null
+}
+
+type Probe = { limit: int | null, resultsFolded: bool, target: int | null }
+
+function chooseFoldTail(n: Needs): Choice fails foldLimits.Failed {
+  if (!n.keepTail) {
+    return { tail: null, foldTarget: null }
+  }
+  const fits = (limit: int | null, resultsFolded: bool) => n.fitsUnder(limit, resultsFolded, n.base)
+  let probes: Probe[] = [
+    { limit: n.landing, resultsFolded: false, target: null },
+    { limit: n.ceiling, resultsFolded: false, target: null },
+    { limit: n.landing, resultsFolded: true, target: n.landing },
+    { limit: n.ceiling, resultsFolded: true, target: n.ceiling }
+  ]
+  const wall = n.wall
+  if (wall != null) {
+    probes.push({ limit: wall, resultsFolded: false, target: null })
+    probes.push({ limit: wall, resultsFolded: true, target: wall })
+  }
+  for (let at = 0; at < probes.length; at += 1) {
+    const { limit, resultsFolded, target } = probes[at]
+    try {
+      return { tail: n.selectTail({ fits: fits(limit, resultsFolded) }), foldTarget: target }
+    } catch (e: foldLimits.Failed) {
+      if (n.landing == null || at == probes.length - 1) {
+        fail e
+      }
+    }
+  }
+  return { tail: null, foldTarget: null }
+}

@@ -1,0 +1,79 @@
+const DONE = "Logged out of all your accounts."
+
+const SHUTDOWN_DELAY_MS = 200
+
+door function heldRefreshToken(): string | null uses secrets, files, shell {
+  return secureStorage.get(oauthLifecycle.REFRESH) catch {
+    return null
+  }
+}
+
+door function signOutEveryEngineCredential(): string[] uses files, shell, clock, random, screen, secrets {
+  let refused: string[] = []
+  modelRegistry.buildProviderSnapshot()
+  for (const group of accountSlots.deriveFamilySlotGroups()) {
+    for (const slot of group.slots) {
+      if ((slot.signedIn || slot.expired == true) && !slot.envPinned) {
+        const signIn = accountSlotsCompat.signInOfSlot(slot.id)
+        const removal = slot.removal
+        const store = removal.kind == "compat-stored-key" ? removal.store : slot.kind == "api-key" ? route.login(slot.family) ?? slot.family : slot.family
+        const outcome = signIn != null ? accountSlotsCompat.forgetSlotSignIn(signIn) : signin.forgot(store, slot.kind)
+        if (!outcome.mutated && !refused.includes(outcome.note)) {
+          refused.push(outcome.note)
+        }
+      }
+    }
+  }
+  for (const row of route.logins()) {
+    try {
+      if (secureStorage.get(row[0]) != null) {
+        secureStorage.remove(row[0])
+      }
+    } catch {
+      refused.push(`Could not sign out: the saved ${modelaccess.loginName(row[0])} sign-in could not be removed`)
+    }
+  }
+  return refused
+}
+
+function performLogout(clearOnboarding: bool): string[] uses files, shell, network, secrets, clock, random, screen {
+  theirStore.cancelManagedKey()
+  anthropicLimits.resetLimitsForCredentialSwitch()
+  const refreshToken = heldRefreshToken()
+  if (refreshToken != null) {
+    oauthClient.revokeOAuthToken(refreshToken, null)
+  }
+  const refused = signOutEveryEngineCredential()
+  const dir = scopeScan.sessionHome()
+  accountIdentity.clearScopeIdentitySnapshot(dir)
+  accountIdentity.forgetScopeIdentity(dir)
+  signInLedger.noteCredentialChange()
+  globalConfig.updateGlobalConfig(config => {
+    let next = config
+    next.delete("oauthAccount")
+    if (clearOnboarding) {
+      next.set("hasCompletedOnboarding", false)
+      next.set("customApiKeyResponses", { approved: [], rejected: wirecore.list(config.get("customApiKeyResponses"), "rejected") })
+    }
+    return next
+  })
+  if (clearOnboarding) {
+    credentialsAuth.noteEnvironmentApiKeyApproved(false)
+  }
+  return refused
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, secrets, clock, random {
+  const refused = performLogout(true)
+  chatting.status = refused.length > 0 ? 1 : 0
+  chat.note(refused.length > 0 ? refused.join("\n") : DONE)
+  chat.repaint(clock.now())
+  clock.sleep(SHUTDOWN_DELAY_MS)
+  chat.end()
+  if (refused.length > 0) {
+    screen.error(refused.join("\n"))
+  } else {
+    screen.print(DONE)
+  }
+  return "close"
+}

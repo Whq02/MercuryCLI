@@ -1,0 +1,46 @@
+:shaput !n D @n X v #4 + ;
+
+:container
+ rtend !n @n #3fff + #ffffffffffffc000 & !t
+ image
+ #feedfacf shaput #01000007 shaput #3 shaput #2 shaput
+ #a shaput #248 shaput #200085 shaput #0 shaput
+ #19 shaput #48 shaput #41505f5f shaput #455a4547 shaput
+ #4f52 shaput #0 shaput #0 shaput #0 shaput
+ #0 shaput #1 shaput #20 +
+ #19 shaput #98 shaput #45545f5f shaput #5458 shaput #0 shaput #0 shaput
+ #0 shaput #1 shaput @t shaput #0 shaput
+ #0 shaput #0 shaput @t shaput #0 shaput
+ #5 shaput #5 shaput #1 shaput #0 shaput
+ #65745f5f shaput #7478 shaput #0 shaput #0 shaput
+ #45545f5f shaput #5458 shaput #0 shaput #0 shaput
+ #400 shaput #1 shaput @n #400 - shaput #0 shaput
+ #400 shaput #2 shaput #0 shaput #0 shaput
+ #80000400 shaput #0 shaput #0 shaput #0 shaput
+ #19 shaput #48 shaput #494c5f5f shaput #44454b4e shaput #5449 shaput #0 shaput
+ @t shaput #1 shaput #4000 shaput #0 shaput
+ @t shaput #0 shaput #10 shaput #0 shaput
+ #1 shaput #1 shaput #0 shaput #0 shaput
+ #80000022 shaput #30 shaput #28 +
+ #2 shaput #18 shaput @t shaput #0 shaput @t shaput #10 shaput
+ #b shaput #50 shaput #48 +
+ #e shaput #20 shaput #c shaput #7273752f shaput
+ #62696c2f shaput #6c79642f shaput #64 shaput #0 shaput
+ #c shaput #38 shaput #18 shaput #2 shaput #10000 shaput #10000 shaput
+ #7273752f shaput #62696c2f shaput #62696c2f shaput #74737953 shaput
+ #422e6d65 shaput #6c79642e shaput #6269 shaput #0 shaput
+ #80000028 shaput #18 shaput #400 shaput #0 shaput #0 shaput #0 shaput
+ #32 shaput #18 shaput #1 shaput #d0000 shaput #d0000 shaput #0 shaput P
+ @t #10 +
+;
+
+:mtboot
+ #e58948 #3 mtbytes #fc8949 #3 mtbytes #f58949 #3 mtbytes #ff31 #2 mtbytes #be put #21000000 emit #ba put #3 emit
+ #ba41 #2 mtbytes #1002 emit #ffc88349 #4 mtbytes #c93145 #3 mtbytes #b8 put #20000c5 emit
+ #050f #2 mtbytes #2772 #2 mtbytes #c38948 #3 mtbytes #a08d48 #3 mtbytes #20fff000 emit
+ #a3894c #3 mtbytes #800 emit #ab894c #3 mtbytes #808 emit
+;
+
+:mtstop #c789 #2 mtbytes #b8 put #2000001 emit #050f #2 mtbytes ;
+
+:mtsize #5b ;

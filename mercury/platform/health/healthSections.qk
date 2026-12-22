@@ -1,0 +1,15 @@
+const HEALTH_SECTIONS: healthReport.HealthSectionRows[] = [
+  { id: "identity", title: "IDENTITY", checks: healthIdentity.identityChecks },
+  { id: "git", title: "GIT", checks: healthGit.gitChecks },
+  { id: "crew", title: "CREW & DAEMONS", checks: healthCrew.crewChecks },
+  { id: "memory", title: "MEMORY & CONTEXT", checks: healthMemory.memoryChecks },
+  { id: "settings", title: "SETTINGS & FLAGS", checks: healthSettings.settingsChecks },
+  { id: "auth", title: "AUTH", checks: healthAuth.authChecks },
+  { id: "interface", title: "INTERFACE", checks: healthInterface.interfaceChecks },
+  { id: "runtime", title: "RUNTIME", checks: healthRuntime.runtimeChecks },
+  { id: "durability", title: "DURABILITY", checks: healthDurability.durabilityChecks },
+  { id: "native-ownership", title: "TERMINAL RUNTIME", checks: healthNativeOwnership.nativeOwnershipChecks },
+  { id: "profile", title: "PROFILE", checks: healthProfile.profileChecks },
+  { id: "coding-loop-fast", title: "CODING LOOP", checks: healthCodingLoopFast.codingLoopFastChecks },
+  { id: "tool-capability-fast", title: "TOOL CAPABILITY", checks: healthToolCapabilityFast.toolCapabilityFastChecks },
+]

@@ -1,0 +1,16 @@
+let shown = false
+
+door function firstRootNotice(): bool {
+  if (shown) {
+    return false
+  }
+  shown = true
+  return true
+}
+
+function rootSovereignWords(mode: permissionMode.PermissionMode): string uses files, shell {
+  if (mode != "sovereign" || files.system() == "windows" || shell.uid() != 0 || !firstRootNotice()) {
+    return ""
+  }
+  return "Running as root in sovereign mode: the agent can change any file on this machine without asking."
+}

@@ -1,0 +1,92 @@
+function validateXaiModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("xai")) {
+    return validateModelResult.refused("xAI is unavailable \u{2014} no API key (/logins xai, or set XAI_API_KEY).")
+  }
+  return validateModelResult.admitted("xai", trimmed)
+}
+
+function validateMetaModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("meta")) {
+    return validateModelResult.refused("Meta is unavailable \u{2014} no API key (/logins meta, or set MODEL_API_KEY).")
+  }
+  return validateModelResult.admitted("meta", trimmed)
+}
+
+function validateMistralModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("mistral")) {
+    return validateModelResult.refused("Mistral is unavailable \u{2014} no API key (/logins mistral, or set MISTRAL_API_KEY).")
+  }
+  return validateModelResult.admitted("mistral", trimmed)
+}
+
+function validateZenModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("zen")) {
+    return validateModelResult.refused("OpenCode Zen is unavailable \u{2014} no API key (/logins zen, or set OPENCODE_API_KEY).")
+  }
+  return validateModelResult.admitted("zen", trimmed)
+}
+
+function validateMinimaxModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("minimax")) {
+    return validateModelResult.refused("MiniMax is unavailable \u{2014} no API key (/logins minimax, or set MINIMAX_API_KEY).")
+  }
+  return validateModelResult.admitted("minimax", trimmed)
+}
+
+function validateQwenModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (qwenAccounts.resolveQwenAccount() == null) {
+    return validateModelResult.refused("Qwen is unavailable \u{2014} no QwenCloud or Model Studio API key (/logins qwen, or set DASHSCOPE_API_KEY).")
+  }
+  const refusal = qwenCallModel.modelRefusal(trimmed, clock.now())
+  return refusal == "" ? validateModelResult.valid() : validateModelResult.refused(refusal)
+}
+
+function validateTogetherModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("together")) {
+    return validateModelResult.refused("Together AI is unavailable \u{2014} no API key (/logins together, or set TOGETHER_API_KEY).")
+  }
+  return validateModelResult.admitted("together", trimmed)
+}
+
+function validateCohereModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("cohere")) {
+    return validateModelResult.refused("Cohere is unavailable \u{2014} no API key (/logins cohere, or set COHERE_API_KEY).")
+  }
+  return validateModelResult.admitted("cohere", trimmed)
+}
+
+function validateGroqModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("groq")) {
+    return validateModelResult.refused("Groq is unavailable \u{2014} no API key (/logins groq, or set GROQ_API_KEY).")
+  }
+  return validateModelResult.admitted("groq", trimmed)
+}
+
+function validateMeliousModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("melious")) {
+    return validateModelResult.refused("Melious is unavailable \u{2014} no API key (/logins melious, or set MELIOUS_API_KEY).")
+  }
+  return validateModelResult.admitted("melious", trimmed)
+}
+
+function validateCerebrasModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("cerebras")) {
+    return validateModelResult.refused("Cerebras is unavailable \u{2014} no API key (/logins cerebras, or set CEREBRAS_API_KEY).")
+  }
+  return validateModelResult.admitted("cerebras", trimmed)
+}
+
+function validateDevinModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (devinAccounts.resolveDevinAccount() == null) {
+    return validateModelResult.refused("Devin is unavailable \u{2014} no sign-in or API key (/logins devin, or set WINDSURF_API_KEY).")
+  }
+  const refusal = devinCallModel.modelRefusal(trimmed, clock.now())
+  return refusal == "" ? validateModelResult.valid() : validateModelResult.refused(refusal)
+}
+
+function validateFireworksModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  if (!compatChatCallModel.credentialed("fireworks")) {
+    return validateModelResult.refused("Fireworks is unavailable \u{2014} no API key (/logins fireworks, or set FIREWORKS_API_KEY).")
+  }
+  return validateModelResult.admitted("fireworks", trimmed)
+}

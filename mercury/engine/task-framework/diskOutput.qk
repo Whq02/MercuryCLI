@@ -1,0 +1,50 @@
+const MAX_TASK_OUTPUT_BYTES = 5368709120
+const MAX_TASK_OUTPUT_BYTES_DISPLAY = "5GB"
+const SUFFIX = ".output"
+const ASK = 5s
+
+let folder = ""
+let folderOf = ""
+
+door function known(session: string): string {
+  return folderOf == session ? folder : ""
+}
+
+door function keep(session: string, path: string) {
+  folder = path
+  folderOf = session
+}
+
+function getTaskOutputDir(): string uses files, shell, random {
+  const run = processState.getSessionId()
+  const had = known(run)
+  if (had != "" && folders.folder(had)) {
+    return had
+  }
+  const windows = files.system() == "windows"
+  const wanted = `${filesystem.getProjectTempDir()}${run}${windows ? "\\" : "/"}tasks`
+  let made = ""
+  if (windows) {
+    made = wanted
+    folders.make(made) catch {
+      made = "."
+    }
+  } else {
+    made = "."
+    try {
+      const said = shell.run(["/bin/sh", "-c", "umask 077; mkdir -p \"$1\" && cd \"$1\" && pwd -P", "sh", wanted], { timeout: ASK, env: shell.environ() })
+      const line = said.stdout.split("\n")[0]
+      if (said.code == 0 && line.startsWith("/")) {
+        made = line
+      }
+    } catch (e: shell.TimedOut | shell.NotStarted) {
+      made = "."
+    }
+  }
+  keep(run, made)
+  return made
+}
+
+function getTaskOutputPath(taskId: string): string uses files, shell, random {
+  return `${getTaskOutputDir()}${files.system() == "windows" ? "\\" : "/"}${taskId}${SUFFIX}`
+}

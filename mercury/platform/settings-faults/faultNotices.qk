@@ -1,0 +1,31 @@
+let told: string[] = []
+
+function faultKey(fault: validation.ValidationError): string {
+  return `${fault.file ?? ""}|${fault.path}|${fault.message}|${fault.severity ?? ""}`
+}
+
+function currentSettingsFaults(): validation.ValidationError[] uses files, shell {
+  return settings.getSettingsWithErrors().errors
+}
+
+door function freshOf(faults: validation.ValidationError[]): validation.ValidationError[] {
+  const present = faults.map(faultKey)
+  told = told.filter(key => present.includes(key))
+  let fresh: validation.ValidationError[] = []
+  for (const fault of faults) {
+    const key = faultKey(fault)
+    if (!told.includes(key)) {
+      told.push(key)
+      fresh.push(fault)
+    }
+  }
+  return fresh
+}
+
+function untoldSettingsFaults(): validation.ValidationError[] uses files, shell {
+  return freshOf(currentSettingsFaults())
+}
+
+function untoldSettingsFaultLines(): string[] uses files, shell {
+  return untoldSettingsFaults().map(validation.settingsFaultLine)
+}

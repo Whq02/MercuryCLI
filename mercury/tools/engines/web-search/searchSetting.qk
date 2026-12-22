@@ -1,0 +1,14 @@
+const DUCKDUCKGO_SETTING_KEY = "duckduckgoScraping"
+const DUCKDUCKGO_SETTING_LABEL = "DuckDuckGo page scraping"
+const DUCKDUCKGO_TERMS = webSearchResultWords.TERMS.today
+
+function duckduckgoScrapingEnabled(): bool uses files, shell {
+  if (duckduckgoScrapingPinned()) {
+    return flagRegistry.flagEnabled("MERCURY_SEARCH_KEYLESS")
+  }
+  return globalConfig.getGlobalConfig().duckduckgoScraping != false
+}
+
+function duckduckgoScrapingPinned(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_SEARCH_KEYLESS") != null
+}

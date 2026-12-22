@@ -1,0 +1,68 @@
+type HookRow = { id: string, event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource, match: string }
+
+function listHooks(): HookRow[] uses files, shell, random {
+  const scope: sessionHooks.HookScope = { sessionId: processState.getSessionId(), crewmateId: "", cwd: "" }
+  let rows: HookRow[] = []
+  for (const event of contract.hookEvents()) {
+    for (const hook of hookMatching.dedupeHooks(hookMatching.hooksFor(event, scope))) {
+      rows.push({ id: hook.id, event: hook.event, entry: hook.entry, source: hook.source, match: hook.entry.match ?? "" })
+    }
+  }
+  return rows
+}
+
+function layerWords(layer: string): string {
+  return match (layer) {
+    "user" => "User",
+    "project" => "Project",
+    "local" => "Local",
+    "flag" => "Flag",
+    _ => "Managed",
+  }
+}
+
+function hookSourceShortWords(source: hookAnswer.HookSource): string {
+  switch (source.kind) {
+    case "settings": return layerWords(source.layer)
+    case "extension": return "Extension"
+    case "skill": return "Skill"
+    case "agent": return "Agent"
+  }
+}
+
+function layerSourceWords(layer: string): string uses files, shell {
+  switch (layer) {
+    case "user": {
+      const path = settings.getSettingsFilePathForSource("userSettings")
+      return `User settings (${path != null ? filesPath.toTildePath(path) : "unavailable"})`
+    }
+    case "project": return `Project settings (${settings.getRelativeSettingsFilePathForSource("projectSettings")})`
+    case "local": return `Local settings (${settings.getRelativeSettingsFilePathForSource("localSettings")})`
+    case "flag": return "Flag settings (--settings)"
+  }
+  return "Managed settings"
+}
+
+function hookSourceWords(source: hookAnswer.HookSource): string uses files, shell {
+  switch (source.kind) {
+    case "settings": return layerSourceWords(source.layer)
+    case "extension": return `Extension ${source.name}`
+    case "skill": return `Skill ${source.name}`
+    case "agent": return `Agent ${source.name}`
+  }
+}
+
+function hookSourceRank(source: hookAnswer.HookSource): int {
+  if (source.kind == "settings") {
+    return hooksConfigSnapshot.HOOK_LAYERS.indexOf(source.layer)
+  }
+  return hooksConfigSnapshot.HOOK_LAYERS.length + ["extension", "skill", "agent"].indexOf(source.kind)
+}
+
+function hookRowName(row: HookRow): string {
+  return hookSchema.hookEntryName(row.entry)
+}
+
+function hookRowKind(row: HookRow): string {
+  return hookSchema.hookKindOf(row.entry)
+}

@@ -1,0 +1,245 @@
+const STATUS_ROW_MIN_WORDS = 24
+const STATUS_ROW_WORDS_FLOOR = 12
+
+type StatusRowPlanV1 = { rest: string, right: string, folderShown: bool, branchShown: bool, fixedWidth: int }
+
+type StatusRowFit = { columns: int, head: string, rest: string, samples: connectorTypes.SampleRowV1[], folder: string, branch: string, backHint: string }
+
+function modelStatusWords(modelLabel: string, effortLabel: string): string {
+  const model = modelLabel.trim()
+  if (model == "") {
+    return ""
+  }
+  const effort = effortLabel.trim()
+  return effort == "" ? model : `${model}${itemGap.GAP}${effort}`
+}
+
+function restingStatusWords(modelLabel: string, effortLabel: string): string {
+  const words = modelStatusWords(modelLabel, effortLabel)
+  return words == "" ? "ready" : `ready${itemGap.GAP}${words}`
+}
+
+function rightWords(fit: StatusRowFit, folderShown: bool, branchShown: bool): string {
+  const chip = branchShown && fit.branch != "" ? glyphs.branchChip(fit.branch) : ""
+  const name = folderShown ? fit.folder : ""
+  if (name != "" && chip != "") {
+    return `${name} ${chip}`
+  }
+  return name != "" ? name : chip
+}
+
+function fixedWidthOf(fit: StatusRowFit, restFloor: int, right: string): int {
+  const seam = restFloor > 0 && fit.head != "" ? 3 : 0
+  const side = right != "" ? 1 + wrap.width(right) + 1 : 0
+  return 1 + wrap.width(fit.head) + seam + side + 2 + wrap.width(fit.backHint)
+}
+
+function statusRowPlan(fit: StatusRowFit): StatusRowPlanV1 {
+  const spoken = workCounts.withSampleWords(fit.rest, fit.samples)
+  const clause = fit.rest.includes(" \u{2014} ") ? fit.rest.slice(fit.rest.lastIndexOf(" \u{2014} ")) : ""
+  const restFloor = spoken == "" ? 0 : min(wrap.width(spoken), max(STATUS_ROW_MIN_WORDS, wrap.width(clause) + 1))
+  let folderShown = false
+  let branchShown = false
+  for (const shape of [[true, true], [false, true], [false, false]]) {
+    if (fixedWidthOf(fit, restFloor, rightWords(fit, shape[0], shape[1])) + restFloor <= fit.columns) {
+      folderShown = shape[0]
+      branchShown = shape[1]
+      break
+    }
+  }
+  const right = rightWords(fit, folderShown, branchShown)
+  const fixedWidth = fixedWidthOf(fit, restFloor, right)
+  const fitted = fit.columns - fixedWidth < STATUS_ROW_WORDS_FLOOR ? "" : fitStatusWords(fit.rest, fit.samples, fit.columns, fixedWidth)
+  return { rest: fitted, right, folderShown: folderShown && right != "", branchShown: branchShown && fit.branch != "" && right != "", fixedWidth }
+}
+
+function statusLineBudget(columns: int, fixedWidth: int): int {
+  return max(12, columns - fixedWidth)
+}
+
+function fitStatusWords(line: string, samples: connectorTypes.SampleRowV1[], columns: int, fixedWidth: int): string {
+  const spoken = workCounts.withSampleWords(line, samples)
+  return wrap.width(spoken) <= statusLineBudget(columns, fixedWidth) ? spoken : fitStatusLine(line, columns, fixedWidth)
+}
+
+function fitStatusLine(line: string, columns: int, fixedWidth: int): string {
+  const budget = statusLineBudget(columns, fixedWidth)
+  if (wrap.width(line) <= budget) {
+    return line
+  }
+  const shortened = streamIdleBudget.shortenRequestWaitLine(line, candidate => wrap.width(candidate) <= budget)
+  if (shortened != null) {
+    return shortened
+  }
+  if (line.includes(" \u{2014} ")) {
+    return truncate.truncateKeepingTail(line, budget, null)
+  }
+  const count = streamIdleBudget.requestWaitLinePastEstimate(line) ? regex.find(streamIdleBudget.WAIT_ELAPSED_SUFFIX, line, 0) : null
+  return count != null ? truncate.truncateKeepingTail(line, budget, wrap.width(line.slice(count.start))) : line
+}
+
+function statusDuration(ms: int): string {
+  return ms < 60000 ? `${ms / 1000}s` : `${ms / 60000}m`
+}
+
+function statusRowWarns(seat: AppStateStore.Seat): bool {
+  const s = seat.status
+  return s.hardStopping || s.interrupting || s.runner != null || (seat.live.inFlight && (s.wait != null || s.stuck))
+}
+
+function runnerStatusWords(runner: seatProjections.RunnerStateFactV1, nowMs: int): string {
+  const since = statusDuration(max(0, nowMs - runner.sinceMs))
+  switch (runner.state) {
+    case "starting":
+      return runner.respawns == 0 ? `runner starting${itemGap.GAP}${since}` : `runner restarting (${runner.respawns}/${runner.maxRespawns})${itemGap.GAP}${since}`
+    case "crashed":
+      const reason = runner.reason
+      return `the runner crashed${reason != null ? ` (${reason})` : ""} \u{2014} restarting (${runner.respawns}/${runner.maxRespawns})`
+  }
+  return `the runner crashed ${runner.respawns} times \u{2014} the session has no live runner${itemGap.GAP}\u{21b5} revives it`
+}
+
+function waitingStatusWords(live: seatLive.SessionLiveV1): string {
+  const counts = live.waitingOn
+  return (counts != null ? workCounts.workWaitingWords(counts) : null) ?? crewFacts.crewWaitingWords(live.agentsWaiting) ?? "waiting on crewmates"
+}
+
+function requestWaitStatusLine(wait: streamIdleBudget.RequestWait, s: seatLive.SeatStatusV1, now: int): string {
+  if (wait.kind == "silence") {
+    return streamIdleBudget.requestWaitLine(wait, false, 0)
+  }
+  const quiet = s.quietMs ?? 0
+  const ownClock = wait.kind == "first-byte" && wait.checkedMs != null
+  const late = wait.kind == "first-byte" && wait.promise != true && quiet > wait.budgetMs ? " \u{2014} the budget is up; the lane reissues or aborts now" : ""
+  const age = wait.kind == "first-byte" ? now - wait.sinceMs : quiet
+  const waited = !ownClock && age >= 10000 ? `${itemGap.GAP}${statusDuration(age)} so far` : ""
+  return `${streamIdleBudget.requestWaitLine(wait, false, quiet)}${waited}${late}`
+}
+
+function seatStatusLine(seat: AppStateStore.Seat, crew: string, now: int): string {
+  const live = seat.live
+  const s = seat.status
+  if (s.hardStopping) {
+    return "interrupting again \u{2014} the request is torn down once more; x on its row stops the runner"
+  }
+  if (s.interrupting) {
+    return "interrupting \u{2014} the request is torn down"
+  }
+  const runner = s.runner
+  if (runner != null) {
+    return runnerStatusWords(runner, now)
+  }
+  if (live.inFlight) {
+    const wait = streamIdleBudget.decodeRequestWait(s.wait)
+    if (wait != null) {
+      return requestWaitStatusLine(wait, s, now)
+    }
+    if (live.phase == "waiting") {
+      return waitingStatusWords(live)
+    }
+    const quiet = s.quietMs
+    const watchdog = s.watchdogMs
+    if (s.stuck && quiet != null && watchdog != null) {
+      return `no stream events for ${statusDuration(quiet)} \u{2014} the session may be stuck (the watchdog aborts at ${statusDuration(watchdog)})`
+    }
+  }
+  if (crew != "") {
+    return crew
+  }
+  return live.inFlight ? "" : "ready"
+}
+
+function crewClockOf(seats: helmLanesModelTypes.CrewSeat[], nowMs: int): string {
+  let running = 0
+  let from = nowMs
+  for (const seat of seats) {
+    if (seat.state == "running") {
+      running += 1
+      from = min(from, seat.since)
+    }
+  }
+  return running == 0 ? "" : `${running == 1 ? "crewmate" : "crewmates"} thought for ${statusDuration(max(0, nowMs - from))}`
+}
+
+function statusLine(facts: useComposerState.Facts): string {
+  const seat = facts.seat
+  if (seat != null) {
+    return seatStatusLine(seat, facts.crew, facts.now)
+  }
+  if (facts.busy && facts.status != "") {
+    return facts.status
+  }
+  if (facts.crew != "") {
+    return facts.crew
+  }
+  return facts.busy ? "" : "ready"
+}
+
+function escBackHint(facts: useComposerState.Facts): string {
+  const seat = facts.seat
+  const rung = seat == null ? escRung.escRungOf(facts.busy, facts.waiting, false, false) : escRung.escRungOf(seat.live.inFlight, facts.waiting, seat.status.interrupting, seat.status.hardStopping)
+  const hint = facts.escapeOwned ? "" : escRung.escRungHint(rung)
+  const background = facts.shellRunning && rung == "in-flight" ? keyHintLabel.keyHintLabel("\u{21e7}b backgrounds", facts.system) : ""
+  const sends = facts.sendNow && rung == "in-flight" ? sendNowChord.SEND_NOW_HINT : ""
+  return `${hint != "" ? `${hint}${itemGap.GAP}` : ""}${background != "" ? `${background}${itemGap.GAP}` : ""}${sends != "" ? `${sends}${itemGap.GAP}` : ""}${keyHintLabel.boardKey(facts.system)} back`
+}
+
+type Receipt = { text: string, at: int }
+
+const STATUS_ROW_RECEIPT_MS = 8000
+
+function heldReceipt(receipt: Receipt | null, now: int): string {
+  return receipt == null || now - receipt.at >= STATUS_ROW_RECEIPT_MS ? "" : receipt.text
+}
+
+function backHintOf(facts: useComposerState.Facts): string {
+  const crewmate = facts.crewmate
+  return crewmate != null && crewmate.viewed ? `${keyHintLabel.boardKey(facts.system)} back` : escBackHint(facts)
+}
+
+function modelWordsOf(facts: useComposerState.Facts): string {
+  const crewmate = facts.crewmate
+  const modelName = crewmate == null ? useDisplayedSessionModel.compactModel(facts.model, facts.pendingModel) : crewmate.model
+  const shownEffort = crewmate == null ? facts.effort : (crewmate.effort ?? "")
+  return modelStatusWords(modelName, shownEffort) + (crewmate == null ? "" : crewmate.next)
+}
+
+function statusRowReceiptFits(facts: useComposerState.Facts, columns: int, text: string): bool {
+  const plan = statusRowPlan({ columns, head: [modelWordsOf(facts), motionGovernor.statusMotionWords(facts.motionState)].filter(words => words != "").join(itemGap.GAP), rest: text, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint: backHintOf(facts) })
+  return plan.rest == text || plan.rest == workCounts.withSampleWords(text, facts.samples)
+}
+
+function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): string {
+  const t = useMercuryTokens.tokens()
+  const crewmate = facts.crewmate
+  const line = crewmate == null ? statusLine(facts) : `${crewmate.address}${itemGap.GAP}${crewmate.running} crewmate${crewmate.running == 1 ? "" : "s"} running`
+  const backHint = backHintOf(facts)
+  const modelName = crewmate == null ? useDisplayedSessionModel.compactModel(facts.model, facts.pendingModel) : crewmate.model
+  const shownEffort = crewmate == null ? facts.effort : (crewmate.effort ?? "")
+  const modelWords = modelWordsOf(facts)
+  const seat = facts.seat
+  const held = seat != null && statusRowWarns(seat) ? "" : facts.receipt
+  const resting = held == "" && line == "ready"
+  const signedOut = resting && crewmate == null ? sessionSignIn.signedOutStatusWords(facts.signIn) : null
+  const head = [signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(itemGap.GAP) : resting ? restingStatusWords(modelName, shownEffort) : modelWords, motionGovernor.statusMotionWords(facts.motionState)].filter(words => words != "").join(itemGap.GAP)
+  const rest = held != "" ? held : resting ? "" : line
+  const plan = statusRowPlan({ columns, head, rest, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint })
+  let left = signedOut != null
+    ? color.paint(` ${signedOut}`, t.warning) + color.paint(head.slice(signedOut.length), t.textMuted)
+    : resting
+      ? color.paint(" ready", t.textInstruction) + color.paint(head.slice(5), t.textMuted)
+      : color.paint(` ${head}`, t.textMuted)
+  if (plan.rest != "") {
+    left += (head != "" ? color.paint(itemGap.GAP, t.textMuted) : "") + color.paint(plan.rest, held != "" || resting ? t.textMuted : t.textInstruction)
+  }
+  let right = ""
+  if (plan.right != "") {
+    right = (plan.folderShown ? color.paint(` ${facts.folder}`, t.textMuted) : "") + (plan.branchShown ? color.paint(` ${glyphs.branchChip(facts.branch)}`, t.textSecondary) : "") + " "
+  }
+  if (backHint != "") {
+    right += color.paint(` ${backHint} `, t.textMuted)
+  }
+  const room = max(0, columns - wrap.width(right))
+  const shown = wrap.clip(left, room, "\u{2026}")
+  return shown + glyphs.padTo("", room - wrap.width(shown)) + right
+}

@@ -1,0 +1,11 @@
+function getContextInputFromUsage(usage: dialog.Usage): int {
+  return usage.context ?? dialog.inputTokens(usage)
+}
+
+function getTokenCountFromUsage(usage: dialog.Usage): int {
+  return getContextInputFromUsage(usage) + max(0, usage.output)
+}
+
+function getSpentTokensFromUsage(usage: dialog.Usage): int {
+  return dialog.inputTokens(usage) + usage.output
+}

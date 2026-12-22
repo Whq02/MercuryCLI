@@ -1,0 +1,52 @@
+const MSYS_ARGUMENT_KEEPS = 8186
+
+const CARRIED = "__mercury_carried"
+
+function protectBackslashRunsFromMsysArgv(script: string): string {
+  let out = ""
+  let i = 0
+  while (i < script.length) {
+    if (script[i] != "\\") {
+      out += script[i]
+      i += 1
+      continue
+    }
+    let end = i
+    while (end < script.length && script[end] == "\\") {
+      end += 1
+    }
+    const run = script.slice(i, end)
+    const doubled = run.length >= 2 && end < script.length && script[end] != "\""
+    out += doubled ? run + run : run
+    i = end
+  }
+  return out
+}
+
+function msysArgvCarries(script: string, env: Map<string, string>): bool {
+  let options = ""
+  for (const [name, value] of env) {
+    if (options == "" && name.toUpperCase() == "MSYS") {
+      options = value
+    }
+  }
+  return !options.toLowerCase().includes("glob") && protectBackslashRunsFromMsysArgv(script).length <= MSYS_ARGUMENT_KEEPS
+}
+
+function singleQuoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function carriedByFile(text: string, mark: string): string {
+  return `${CARRIED}=${mark}\n${text}`
+}
+
+type Gone = { words: string, exit: int, mark: string }
+
+function msysSourceLine(fileInShell: string, gone: Gone | null): string {
+  const file = singleQuoted(fileInShell)
+  if (gone == null) {
+    return `source ${file}`
+  }
+  return `__mercury_left=${gone.exit}; [ -r ${file} ] && { source ${file}; __mercury_left=$?; }; [[ \${${CARRIED}-} == ${gone.mark} ]] || { echo ${singleQuoted(gone.words)} >&2; __mercury_left=${gone.exit}; }; __mercury_leave() { return $1; }; __mercury_leave $__mercury_left`
+}

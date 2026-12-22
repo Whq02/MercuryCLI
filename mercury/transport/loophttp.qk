@@ -1,0 +1,215 @@
+type Connection = {
+  fd: int,
+  lane: string,
+  retry: httpagent.Sent | null,
+  host: string,
+  idle: int,
+  began: clock.Mark,
+  heard: clock.Mark,
+  deadline: clock.Mark | null,
+  http: httpwire.Response,
+  stream: events.Stream,
+  status: string,
+  sse: bool,
+  raw: bool,
+  messages: events.Event[],
+  done: bool,
+  fault: string,
+  error: string,
+  code: string
+}
+
+const HOST = "127.0.0.1"
+
+const RECEIVE = 65536
+const PIECE = 65536
+const IDLE = 300000
+const LONGEST = 0x7fffffff
+
+function request(port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  return reach(HOST, port, method, path, headers, body, limitMs)
+}
+
+function reach(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, direct: bool = false, addresses?: string[]): Connection uses network {
+  const limit = limitMs == 0 ? IDLE : limitMs < LONGEST ? limitMs : LONGEST
+  let c: Connection = {
+    fd: -1,
+    lane: "",
+    retry: null,
+    host: host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`,
+    idle: limit,
+    began: network.mark(),
+    heard: network.mark(),
+    deadline: null,
+    http: httpwire.start(),
+    stream: events.start(),
+    status: "",
+    sse: false,
+    raw: false,
+    messages: [],
+    done: false,
+    fault: "",
+    error: "",
+    code: ""
+  }
+  c.http.wanted = httpwire.wanted(headers)
+  c.http.bare = method == "HEAD"
+  const closing = httpagent.closing(headers)
+  const message = httpwire.compose(c.host, method, path, headers, body, closing)
+  if (limitMs < 0) {
+    stop(c, "unreachable", "the idle limit must not be negative")
+    return c
+  }
+  if (message == null) {
+    stop(c, "unreachable", "invalid HTTP request")
+    return c
+  }
+  const sent: httpagent.Sent = { host, port, direct, addresses, message }
+  if (!closing) {
+    const lane = httpagent.key(false, host.toLowerCase(), port, direct, addresses)
+    const turn = httpagent.take(lane, c.began + limit)
+    if (turn == null) {
+      stop(c, "timeout", `${c.host} timed out before the request was sent`)
+      return c
+    }
+    c.lane = lane
+    const socket = turn.socket
+    if (socket != null) {
+      c.fd = socket.handle
+      if (httpagent.safeReplay(message)) c.retry = sent
+    }
+  }
+  send(c, sent)
+  return c
+}
+
+function send(mut c: Connection, sent: httpagent.Sent) uses network {
+  const now = network.mark()
+  const until = now + httpagent.budget(c.idle - (now - c.began))
+  try {
+    if (c.fd < 0) {
+      c.fd = tunnel.open(sent.host, sent.port, until - now, sent.addresses, sent.direct)
+    }
+    for (let at = 0; at < sent.message.length; at += PIECE) {
+      network.send(c.fd, sent.message.slice(at, at + PIECE).bytes(), until - network.mark())
+    }
+  } catch (e: network.TimedOut) {
+    stop(c, "timeout", `${c.host} timed out before the request was sent`)
+  } catch (e: network.Unreachable) {
+    stop(c, "unreachable", `${c.host} is unreachable`)
+    c.code = e.code
+  } catch (e: network.Closed) {
+    if (!retry(c)) { stop(c, "closed", `${c.host} closed the connection while the request was sent`) }
+  }
+}
+
+function retry(mut c: Connection): bool uses network {
+  const sent = c.retry
+  if (sent == null) { return false }
+  c.retry = null
+  network.close(c.fd)
+  c.fd = -1
+  send(c, sent)
+  return true
+}
+
+function next(mut c: Connection): int[] uses network {
+  return within(c, 0)
+}
+
+function within(mut c: Connection, cap: int): int[] uses network {
+  c.messages = []
+  let body: int[] = []
+  let r = c.http
+  let stream = c.stream
+  const shown = c.status
+  const streaming = shown != "" && httpwire.streaming(r)
+  const end = network.mark() + cap
+  let waiting = true
+  while (waiting && !c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
+    const now = network.mark()
+    const deadline = c.deadline
+    let wait = c.idle - (now - (streaming ? c.heard : c.began))
+    if (deadline != null && deadline - now < wait) {
+      wait = deadline - now
+    }
+    const glance = cap < 1 ? 0 : end > now ? end - now : 1
+    const patient = glance > 0 && glance < wait
+    let wire: int[] = []
+    try {
+      wire = network.receive(c.fd, RECEIVE, patient ? glance : wait)
+      c.heard = network.mark()
+    } catch (e: network.TimedOut) {
+      if (patient) {
+        waiting = false
+      } else {
+        stop(c, "timeout", `${c.host} timed out before the response completed`)
+      }
+    } catch (e: network.Closed) {
+      if (retry(c)) { continue }
+      stop(c, "closed", `${c.host} reset the connection before the response completed`)
+    }
+    if (waiting && !c.done) {
+      if (wire.length == 0 && retry(c)) { continue }
+      c.retry = null
+      body = deliver(c, r, stream, wire)
+    }
+  }
+  c.http = r
+  c.stream = stream
+  return body
+}
+
+function close(mut c: Connection) uses network {
+  if (!c.done) {
+    stop(c, "", "")
+  }
+}
+
+function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events.Stream, wire: int[]): int[] uses network {
+  let data: int[] = []
+  if (wire.length == 0) {
+    data = httpwire.finish(r)
+  } else {
+    data = httpwire.feed(r, wire)
+  }
+  c.status = r.status
+  c.sse = r.sse
+  if (r.error != "") {
+    stop(c, "closed", `invalid HTTP response: ${r.error}`)
+    return []
+  }
+  if (r.sse && !c.raw) {
+    const found = events.feed(stream, data)
+    if (found == null) {
+      stop(c, "closed", "the event stream held a value that is not a byte")
+      return []
+    }
+    c.messages = found
+    data = []
+  }
+  if (r.done && c.lane != "") {
+    httpagent.release(c.lane, c.fd, tlsrecord.inactive(), tlsrecord.inactive(), httpagent.idleMs(r))
+    c.lane = ""
+    c.fd = -1
+    c.done = true
+  } else if (r.done) {
+    stop(c, "", "")
+  }
+  return data
+}
+
+function stop(mut c: Connection, fault: string, error: string) uses network {
+  c.retry = null
+  if (c.lane != "") {
+    httpagent.failed(c.lane)
+    c.lane = ""
+  }
+  if (c.fd >= 0) {
+    network.close(c.fd)
+  }
+  c.fd = -1
+  c.done = true
+  c.fault = fault
+  c.error = error
+}

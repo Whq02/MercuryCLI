@@ -1,0 +1,157 @@
+type Wire = {
+  request: dialog.Request,
+  display: thinkingDisplay.ThinkingDisplay | null,
+  turnOwning: bool,
+  prefixKey: string,
+  prefixOwner: string,
+  thinkingPrefix: string | null
+}
+
+function thinkingPlan(model: string, config: thinking.ThinkingConfig): thinking.ThinkingConfig uses files, shell {
+  if (config.type == "disabled" || !factsCapabilities.modelSupportsThinking(model)) {
+    return thinking.disabled()
+  }
+  if (factsCapabilities.modelSupportsAdaptiveThinking(model)) {
+    return { type: "adaptive" }
+  }
+  return config.type == "enabled" ? config : { type: "enabled", budgetTokens: factsCapabilities.getMaxThinkingTokensForModel(model) }
+}
+
+function thinkingParam(plan: thinking.ThinkingConfig, betweenTools: bool, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string {
+  if (plan.type == "disabled") {
+    return betweenTools ? "{\"type\":\"between_tools\"}" : ""
+  }
+  const shown = display == null ? "" : `,"display":"${display}"`
+  if (plan.type == "adaptive") {
+    return `{"type":"adaptive"${shown}}`
+  }
+  return `{"budget_tokens":${min(plan.budgetTokens, maxTokens - 1)},"type":"enabled"${shown}}`
+}
+
+function fixedTokens(system: dialog.TextBlockParam[], tools: dialog.Tool[]): int {
+  let blocks: string[] = []
+  for (const block of system) {
+    blocks.push(`{"type":"text","text":${json.stringify(block.text)}}`)
+  }
+  let schemas: string[] = []
+  for (const tool of tools) {
+    schemas.push(`{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"input_schema":${tool.schema}}`)
+  }
+  return fixedEstimate(`{"system":[${blocks.join(",")}],"tools":[${schemas.join(",")}]}`)
+}
+
+cache(4) let fixedEstimates: Map<string, int> = new Map()
+
+door function fixedEstimateKnown(fixed: string): int | null {
+  return fixedEstimates.get(fixed)
+}
+
+door function keepFixedEstimate(fixed: string, tokens: int) {
+  fixedEstimates.set(fixed, tokens)
+}
+
+function fixedEstimate(fixed: string): int {
+  const known = fixedEstimateKnown(fixed)
+  if (known != null) {
+    return known
+  }
+  const tokens = roughTokenEstimation.estimateContentTokens(fixed)
+  keepFixedEstimate(fixed, tokens)
+  return tokens
+}
+
+function outsideMarkedPrefix(messages: dialog.Turn[]): int {
+  if (messages.length == 0) {
+    return 0
+  }
+  const last = messages[messages.length - 1]
+  if (last.role != "user" || last.parts.length < 2) {
+    return 0
+  }
+  const tail = last.parts[last.parts.length - 1]
+  return tail.kind == "text" && tail.text.startsWith(prompts.RULES_HEADING) ? 1 : 0
+}
+
+function configuredOutput(limits: factsCapabilities.OutputTokens): int uses shell {
+  const override = envValidation.wholePositive(flagRegistry.flagEnv("MERCURY_MAX_OUTPUT_TOKENS") ?? "")
+  return override == null ? limits.byDefault : min(override, limits.upperLimit)
+}
+
+function getMaxOutputTokensForModel(model: string): int uses files, shell {
+  return configuredOutput(factsCapabilities.getModelMaxOutputTokens(model))
+}
+
+function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets, network {
+  if (target.wire != "anthropic") {
+    return { request: given, display: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
+  }
+  const scoped = target.family == "anthropic" && factsCapabilities.modelSupportsMidConversationSystem(target.model)
+  const request = { ...given, history: thinkingBinding.stripUnsignedThinkingBlocks(apiPlan.requestConversationPlan(given.history, scoped)) }
+  const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
+  const reasoning = thinkingPlan(target.model, config)
+  const display = reasoning.type == "disabled" ? null : thinkingDisplay.applyThinkingDisplay(target, road, summaries)
+  const model = engineModel.parseUserSpecifiedModel(request.model)
+  const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
+  const plan = toolEconomy.planToolPayload(request, model)
+  const gateway = plan.wireWhy == "gateway-unprobed" ? deferralWire.gatewayHost() : null
+  if (gateway != null && toolSearch.modelSupportsToolReference(target.model) && toolSearch.isToolSearchToolAvailable(request.tools.map(tool => tool.name))) {
+    deferralProbe.startGatewayProbe(gateway, target.model, road)
+  }
+  const eager = providers.isFirstPartyAnthropicBaseUrl()
+  const offered = eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools
+  const planned = requestPlan.wireRequestOf(request, model, road, rosterOwnerKey, { ...request, tools: offered, deferral: plan.form }, config.type == "disabled")
+  const messages = apiPlan.scopeMessages(planned.messagesForAPI, scoped)
+  const limits = request.maxOutput == 0 ? factsCapabilities.modelLimits(target.model) : null
+  const asked = limits == null ? request.maxOutput : configuredOutput(limits.output)
+  const plannedBudget = reasoning.type == "enabled" ? reasoning.budgetTokens : 0
+  const fit = outputFit.fitOutputTokensForRequest(asked, given.history, target.model, fixedTokens(planned.system, request.tools), plannedBudget + 1, limits?.window)
+  if (fit.clamped) {
+    debugLog.logForDebugging(outputFit.outputFitWords(fit, target.model), "debug")
+  }
+  const maxTokens = fit.tokens
+  const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
+  const headControl = requestParams.headCacheControl()
+  const prefix: dialog.WirePrefix = {
+    system: headControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl: headControl } : block) : planned.system,
+    marker: cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, requestParams.CACHE_CONTROL, outsideMarkedPrefix(messages.turns)),
+    head: cacheAndUsage.headBreakpoint(messages.turns, planned.system, enablePromptCaching, headControl)
+  }
+  let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
+  if (messages.reminders.length > 0) betas.added(requested, firstPartyIds.TURN_SCOPE_BETA.value)
+  if ((request.outputFormat ?? "") != "" && factsCapabilities.modelSupportsStructuredOutputs(target.model)) {
+    betas.added(requested, betaHeaders.STRUCTURED_OUTPUTS_BETA_HEADER)
+  }
+  if (plan.form == "block") {
+    betas.added(requested, betaHeaders.TOOL_SEARCH_BETA_HEADER_1P)
+  }
+  if (plan.toolSteps.length > 0) {
+    betas.added(requested, firstPartyIds.INLINE_TOOLS_BETA.value)
+  }
+  if (display == "updates") {
+    betas.added(requested, betaHeaders.THINKING_DISPLAY_UPDATES_BETA_HEADER)
+  }
+  const betweenTools = config.type == "disabled" && factsCapabilities.modelThinkingOffIsBetweenTools(target.model, request.effort)
+  const effortSteps = !betweenTools && target.family == "anthropic" && factsCapabilities.modelSupportsMessageEffort(target.model) ? messageEffort.messageEffortSteps(target.model, planned.messagesForAPI, request.effort) : []
+  if (effortSteps.length > 0) {
+    betas.added(requested, betaHeaders.MESSAGE_EFFORT_BETA_HEADER)
+  }
+  const sent = thinkingParam(reasoning, betweenTools, display, maxTokens)
+  const bound = config.type == "disabled" ? sent : thinkingPolicy.applyThinkingBinding(sent, requested)
+  const keepThinking = target.family == "anthropic" && (road.kind == "key" || road.kind == "claude") && config.type != "disabled" && bound != "" &&
+    cataloguePins.KEEP_PRIOR_THINKING.value.includes(target.model)
+  if (keepThinking) {
+    betas.added(requested, betaHeaders.CONTEXT_MANAGEMENT_BETA_HEADER)
+  }
+  const tools = strictTools.withStrictTool(offered, requested, target.model, request.strictTool, request.seat ?? "", plain)
+  const temperature: int | null = config.type != "disabled" || !betas.modelSupportsTemperature(target.model) ? null : 1
+  const wired = { ...request, turnScope: messages.reminders.length > 0, history: planned.messagesForAPI, tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, keepThinking, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature, effortSteps, toolSteps: plan.toolSteps }
+  prefixLedger.judgeAndRecordPrefix(rosterOwnerKey, planned.prefixKey, prefix.system, wired, planned.turnOwning)
+  return {
+    request: wired,
+    display,
+    turnOwning: planned.turnOwning,
+    prefixKey: planned.prefixKey,
+    prefixOwner: rosterOwnerKey,
+    thinkingPrefix: thinkingBinding.thinkingPrefixDigest(prefix.system, { ...request, tools, deferral: plan.form })
+  }
+}

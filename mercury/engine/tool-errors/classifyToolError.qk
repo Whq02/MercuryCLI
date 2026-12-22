@@ -1,0 +1,55 @@
+type ClassifiedToolError = { firstLine: string, bodyLines: string[], stackFrameCount: int, hint: string | null }
+
+const STACK_FRAME = regex.compile("^\\s+at ", "")
+
+const DEFAULT_BODY_CAP = 9
+
+const UNCAPPED = 2147483647
+
+function hintsFor(): words.ErrorHint[] {
+  return [
+    { pattern: "\\bENOENT\\b", words: "path does not exist \u{2014} check the cwd/spelling" },
+    words.accessDeniedErrorHint(files.system() == "windows" ? "win32" : files.system()),
+    { pattern: "\\bETIMEDOUT\\b|timed out", words: "timed out \u{2014} retry or raise the timeout" },
+    { pattern: "\\bENOSPC\\b", words: "disk full" },
+  ]
+}
+
+function hintOf(text: string): string | null {
+  for (const hint of hintsFor()) {
+    const pattern = regex.compile(hint.pattern, hint.pattern.includes("timed out") ? "i" : "") catch {
+      continue
+    }
+    if (regex.test(pattern, text)) {
+      return hint.words
+    }
+  }
+  return null
+}
+
+function classifyToolError(text: string, cap: int): ClassifiedToolError {
+  let stackFrameCount = 0
+  let nonFrame: string[] = []
+  for (const line of text.split("\n")) {
+    if (regex.test(STACK_FRAME, line)) {
+      stackFrameCount += 1
+    } else {
+      nonFrame.push(line.trimEnd())
+    }
+  }
+  let headIdx = -1
+  for (let i = 0; i < nonFrame.length && headIdx < 0; i += 1) {
+    if (nonFrame[i].trim() != "") {
+      headIdx = i
+    }
+  }
+  const firstLine = headIdx >= 0 ? nonFrame[headIdx].trim() : ""
+  let body = headIdx >= 0 ? nonFrame.slice(headIdx + 1) : []
+  while (body.length > 0 && body[0].trim() == "") {
+    body = body.slice(1)
+  }
+  while (body.length > 0 && body[body.length - 1].trim() == "") {
+    body = body.slice(0, body.length - 1)
+  }
+  return { firstLine, bodyLines: body.slice(0, max(0, cap)), stackFrameCount, hint: hintOf(text) }
+}

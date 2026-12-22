@@ -1,0 +1,120 @@
+const SEPARATORS = ["&&", "||", ";", "&", "|", "|&", "\n"]
+const CONTAINERS = ["program", "list", "pipeline"]
+const WRITES = [">", ">>", ">|", "&>", "&>>", ">&"]
+const TARGET_KINDS = ["word", "number", "raw_string", "string", "concatenation"]
+
+type Span = { start: int, end: int }
+
+function isOutputWriteOperator(op: string): bool {
+  return WRITES.includes(op)
+}
+
+function partsOf(node: bashParser.TsNode, mut result: string[]) {
+  if (CONTAINERS.includes(node.type)) {
+    for (const child of node.children) {
+      partsOf(child, result)
+    }
+  } else if (SEPARATORS.includes(node.type)) {
+    result.push(node.type)
+  } else if (node.type != "comment") {
+    result.push(node.text)
+  }
+}
+
+function splitCommandWithOperators(command: string): string[] {
+  if (command.trim() == "") {
+    return []
+  }
+  const root = parser.preparedCommandRoot(command)
+  if (root == null || root.type == "ERROR") {
+    return [command]
+  }
+  let result: string[] = []
+  partsOf(root, result)
+  return result
+}
+
+function splitListSegments(command: string): string[] {
+  return splitCommandWithOperators(command).filter(part => !SEPARATORS.includes(part))
+}
+
+function pipesOf(node: bashParser.TsNode, mut spans: Span[]) {
+  if (!CONTAINERS.includes(node.type) && node.type != "redirected_statement" && node.type != "negated_command") {
+    return
+  }
+  for (const child of node.children) {
+    if (child.type == "|" || child.type == "|&") {
+      let at = spans.length
+      while (at > 0 && spans[at - 1].start > child.startIndex) {
+        at -= 1
+      }
+      spans = spans.slice(0, at).concat([{ start: child.startIndex, end: child.endIndex }], spans.slice(at))
+    } else {
+      pipesOf(child, spans)
+    }
+  }
+}
+
+function pipeSpans(root: bashParser.TsNode | null): Span[] {
+  let spans: Span[] = []
+  if (root != null) {
+    pipesOf(root, spans)
+  }
+  return spans
+}
+
+function redirectSpans(node: bashParser.TsNode, input: bool, mut spans: bashParser.TsNode[]) {
+  if (node.type == "file_redirect") {
+    const operator = node.children.filter(child => child.type == "<" || WRITES.includes(child.type))
+    const descriptor = node.children.filter(child => child.type == "file_descriptor")
+    const target = node.children.filter(child => TARGET_KINDS.includes(child.type))
+    if (operator.length > 0 && target.length > 0 && (input ? operator[0].type == "<" : WRITES.includes(operator[0].type))) {
+      const duplicate = operator[0].type == ">&" && target[0].text != "" && target[0].text.split("").every(c => c >= "0" && c <= "9")
+      if (!duplicate && (input || descriptor.length == 0 || descriptor[0].text == "1")) {
+        spans.push(node)
+      }
+    }
+    return
+  }
+  if (node.type == "command_substitution" || node.type == "process_substitution" || node.type == "heredoc_body") {
+    return
+  }
+  for (const child of node.children) {
+    redirectSpans(child, input, spans)
+  }
+}
+
+function withoutRedirects(command: string, input: bool): string {
+  const root = parser.preparedCommandRoot(command)
+  if (root == null) {
+    return command
+  }
+  let spans: bashParser.TsNode[] = []
+  redirectSpans(root, input, spans)
+  let ordered: bashParser.TsNode[] = []
+  for (const span of spans) {
+    let at = ordered.length
+    while (at > 0 && ordered[at - 1].startIndex < span.startIndex) {
+      at -= 1
+    }
+    ordered = ordered.slice(0, at).concat([span], ordered.slice(at))
+  }
+  let text = root.text
+  for (const span of ordered) {
+    text = text.slice(0, span.startIndex - root.startIndex) + text.slice(span.endIndex - root.startIndex)
+  }
+  const trimmed = text.trim()
+  return trimmed == "" ? command : trimmed
+}
+
+function parseValidCommandRoot(command: string): bashParser.TsNode | null {
+  const raw = parser.parseCommandRaw(command)
+  if (raw.kind != "tree") {
+    return null
+  }
+  return raw.root.type == "ERROR" ? null : raw.root
+}
+
+function retainPreparedCommand(command: string): bashParser.TsNode | null {
+  return parser.preparedCommandRoot(command)
+}

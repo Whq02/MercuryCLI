@@ -1,0 +1,603 @@
+type Ask = {
+  id: string,
+  callId: string,
+  source: "local" | "session" | "seat",
+  toolName: string,
+  kind: "shell" | "file" | "card",
+  title: string,
+  text: string,
+  description: string,
+  folder: string,
+  crewmate: string,
+  decided: permissions.PermissionResult,
+  debugHint: bool,
+  input?: json.Value,
+  shell?: ShellFacts,
+  file?: FilePermissionDialog.FileFacts,
+  card?: CardFacts
+}
+
+type CardChoice = { value: string, label: string, outcome: "allow" | "deny", rules: permissions.PermissionUpdate[], feedback: "" | "accept" | "reject", placeholder?: string, input?: json.Value, noteKey?: string, effect?: string, refusal?: string }
+
+type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[], changeSet?: ChangeSetPermissionRequest.ChangeSetFacts, unexplained?: bool, cancel?: string }
+
+type CardAsk = { toolName: string, given: json.Value, description: string, command: string | null, seat: string, suggestions: permissions.PermissionUpdate[], reasonType: string, reasonText: string, message: string }
+
+type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string, explainable: bool, explain?: permissionExplainer.ExplainSeed }
+
+type Explained = { asked: bool, settled: bool, value: permissionExplainer.PermissionExplanation | null }
+
+type Answer = { outcome: "allow" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[], interview?: QuestionPermissionRequest.Op[], contentBlocks?: json.Value[], effect?: string }
+
+type Seed = { prefix: string | null, hadWildcard: bool }
+
+type Answered = { id: string, source: "local" | "session" | "seat", answer: Answer }
+
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool, painted?: clock.Awake }
+
+type Pressed = { state: State, answer: Answer | null, edit?: string, explain?: bool, seed?: string, trim?: bool }
+
+const UNEXPLAINED: Explained = { asked: false, settled: false, value: null }
+
+const NO_LABEL = "No, and tell Mercury what to do differently (esc)"
+
+const MCP_SUFFIX = " (MCP)"
+
+const RUNS_PROJECT_PROGRAMS = ["Debug", "Eval", "Launch", "Test"]
+
+const SHELL_CARDS = ["Bash", "Monitor", POWERSHELL_TOOL_NAME]
+
+const SHELL_TOOL_NAME = "Bash"
+const POWERSHELL_TOOL_NAME = "PowerShell"
+
+function ruleToolOf(toolName: string): string {
+  return toolName == POWERSHELL_TOOL_NAME ? POWERSHELL_TOOL_NAME : SHELL_TOOL_NAME
+}
+
+function shellFacts(toolName: string, command: string, suggestions: permissions.PermissionUpdate[], reasonType: string, originalCwd: string): ShellFacts uses files, shell, random {
+  const powershell = toolName == POWERSHELL_TOOL_NAME
+  return {
+    suggestions,
+    suggestLabel: suggestions.length == 0 ? "" : (shellAskParts.generateShellSuggestionsLabel(suggestions, ruleToolOf(toolName), originalCwd, !powershell) ?? ""),
+    reasonType,
+    warning: powershell ? "" : destructiveCommandWarning.getDestructiveCommandWarning(command) ?? "",
+    explainable: permissionExplainer.isPermissionExplainerEnabled()
+  }
+}
+
+function suggestedBashRuleContents(suggestions: permissions.PermissionUpdate[]): string[] {
+  let contents: string[] = []
+  for (const update of suggestions) {
+    if (update.type != "addRules") {
+      continue
+    }
+    for (const rule of update.rules) {
+      const content = rule.ruleContent ?? ""
+      if (rule.toolName == SHELL_TOOL_NAME && content != "") {
+        contents.push(content)
+      }
+    }
+  }
+  return contents
+}
+
+function seedEditablePrefix(command: string, suggestions: permissions.PermissionUpdate[], reasonType: string): Seed {
+  let raw: string | null = null
+  if (reasonType == "subcommandResults") {
+    const contents = suggestedBashRuleContents(suggestions)
+    raw = contents.length == 1 ? contents[0] : null
+  } else {
+    const prefix = commandPrefix.suggestedCommandPrefix(command)
+    if (prefix != null) {
+      raw = `${prefix} *`
+    } else if (!command.includes("*")) {
+      raw = command
+    }
+  }
+  if (raw == null) {
+    return { prefix: null, hadWildcard: false }
+  }
+  return raw.endsWith(" *") ? { prefix: raw.slice(0, raw.length - 2), hadWildcard: true } : { prefix: raw, hadWildcard: false }
+}
+
+function editableCanRepresent(suggestions: permissions.PermissionUpdate[], ruleTool: string): bool {
+  return suggestions.some(update => update.type == "addRules" && update.rules.some(rule => rule.toolName == ruleTool && (rule.ruleContent ?? "").trim() != ""))
+    && suggestions.every(update => update.type == "addRules" && update.rules.every(rule => rule.toolName == ruleTool))
+}
+
+function powershellSeed(command: string): Seed {
+  if (command.includes("\n") || command.includes("\r")) {
+    return { prefix: null, hadWildcard: false }
+  }
+  const prefix = shellRuleMatching.knownShellCommandPrefix(command)
+  return prefix == null ? { prefix: command, hadWildcard: false } : { prefix: `${prefix} *`, hadWildcard: true }
+}
+
+function start(ask: Ask): State {
+  if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION) {
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+  }
+  const facts = ask.shell
+  if (facts == null || facts.suggestions.length == 0) {
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+  }
+  if (ask.toolName == POWERSHELL_TOOL_NAME) {
+    const seeded = powershellSeed(ask.text)
+    const text = seeded.prefix
+    const editable = text != null && editableCanRepresent(facts.suggestions, POWERSHELL_TOOL_NAME)
+    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+  }
+  const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
+  const prefix = seed.prefix
+  const canEdit = prefix != null && editableCanRepresent(facts.suggestions, SHELL_TOOL_NAME) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+}
+
+function options(s: State): PermissionPrompt.Option[] {
+  const ask = s.ask
+  const file = ask.file
+  if (file != null) {
+    return FilePermissionDialog.options(file)
+  }
+  const card = ask.card
+  if (card != null) {
+    return card.choices.map(choice => ({ value: choice.value, label: choice.label, feedback: choice.feedback, placeholder: choice.placeholder }))
+  }
+  const facts = ask.shell
+  let list: PermissionPrompt.Option[] = [{ value: "yes", label: "Yes", feedback: "accept" }]
+  if (facts != null && s.canEdit) {
+    list.push({ value: "yes-edited-prefix", label: shellAskParts.editedRuleLabel(s.hadWildcard), feedback: "", placeholder: ask.toolName == POWERSHELL_TOOL_NAME ? "Get-Process *" : "npm run *" })
+  } else if (facts != null && facts.suggestLabel != "") {
+    list.push({ value: "yes-apply-suggestions", label: facts.suggestLabel, feedback: "" })
+  }
+  list.push({ value: "no", label: NO_LABEL, feedback: "reject" })
+  return list
+}
+
+function editedRules(s: State, typed: string): permissions.PermissionUpdate[] {
+  const trimmed = typed.trim()
+  if (trimmed == "") {
+    return []
+  }
+  return [{ type: "addRules", rules: [{ toolName: ruleToolOf(s.ask.toolName), ruleContent: s.hadWildcard && !trimmed.includes("*") ? `${trimmed} *` : trimmed }], behavior: "allow", destination: "localSettings" }]
+}
+
+function declineRow(s: State): int | null {
+  const choices = options(s)
+  for (let i = 0; i < choices.length; i += 1) {
+    const choice = choices[i]
+    if ((choice.value == "no" || choice.value == "reject") && !PermissionPrompt.inInput(s.prompt, choice)) {
+      return i + 1
+    }
+  }
+  return null
+}
+
+function press(s: State, key: keys.Key, columns: int, words: string): Pressed {
+  const question = s.question
+  if (question != null) {
+    const out = QuestionPermissionRequest.press(question, key, columns)
+    return { state: { ...s, question: out.state }, answer: out.answer, edit: out.edit }
+  }
+  if (cardArrival.heldPastFirstPaint(s.painted, key)) {
+    return s.painted == null && composerSeed.isSeedableInput(key) ? { state: s, answer: null, seed: key.text } : { state: s, answer: null }
+  }
+  const choices = options(s)
+  const typing = choices.length > 0 && PermissionPrompt.focusedInInputMode(s.prompt, choices)
+  if (!typing && (key.name == "backspace" || key.name == "delete") && !key.ctrl && !key.alt) {
+    return { state: s, answer: null, trim: true }
+  }
+  if (!typing && key.name == "enter" && composerSeed.enterHeldByQueuedWords(words)) {
+    return { state: s, answer: null }
+  }
+  if (key.name == "text" && key.ctrl && key.text == "f" && !key.alt) {
+    return { state: { ...s, expanded: !s.expanded }, answer: null }
+  }
+  if (key.name == "text" && key.ctrl && key.text == "d" && !key.alt && s.ask.kind == "shell") {
+    return { state: { ...s, debug: !s.debug }, answer: null }
+  }
+  const shellFacts = s.ask.shell
+  if (key.name == "text" && key.ctrl && key.text == "e" && !key.alt && shellFacts != null && shellFacts.explainable) {
+    const asking = !s.explained.asked
+    return { state: { ...s, explaining: !s.explaining, explained: asking ? { ...UNEXPLAINED, asked: true } : s.explained }, answer: null, explain: asking }
+  }
+  const file = s.ask.file
+  const session = file?.session
+  if (key.name == "tab" && key.shift && session != null && FilePermissionDialog.canCycle(s.prompt)) {
+    return { state: s, answer: { outcome: "allow", feedback: "", rules: session.rules } }
+  }
+  const card = s.ask.card
+  const pressed = PermissionPrompt.press(s.prompt, choices, key, card?.cancel ?? "no", PermissionDialog.contentWidth(columns))
+  const next: State = { ...s, prompt: pressed.state }
+  if (!typing && pressed.chosen == "" && pressed.state == s.prompt && key.text != "j" && key.text != "k" && composerSeed.isSeedableInput(key)) {
+    return { state: next, answer: null, seed: key.text }
+  }
+  if (card != null && pressed.chosen != "") {
+    const choice = card.choices.find(one => one.value == pressed.chosen)
+    if (choice == null || choice.outcome == "deny") {
+      return { state: next, answer: { outcome: "deny", feedback: choice?.refusal ?? pressed.feedback } }
+    }
+    const typed = pressed.feedback.trim()
+    const noteKey = choice.noteKey
+    const chosenInput = choice.input
+    if (noteKey != null && chosenInput != null) {
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: choice.rules, input: typed == "" ? chosenInput : withField(chosenInput, noteKey, { kind: "string", string: typed }) } }
+    }
+    return { state: next, answer: { outcome: "allow", feedback: chosenInput == null ? pressed.feedback : typed, rules: choice.rules, input: chosenInput, effect: choice.effect } }
+  }
+  const facts = s.ask.shell
+  switch (pressed.chosen) {
+    case "":
+      return { state: next, answer: null }
+    case "yes-session":
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: session == null ? [] : session.rules } }
+    case "yes":
+      return { state: next, answer: { outcome: "allow", feedback: pressed.feedback } }
+    case "yes-apply-suggestions":
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: facts == null ? [] : facts.suggestions } }
+    case "yes-edited-prefix":
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: editedRules(s, pressed.feedback) } }
+    default:
+      return { state: next, answer: { outcome: "deny", feedback: pressed.feedback } }
+  }
+}
+
+function ConsentBodyText(text: string, tail: string, after: string, width: int, termRows: int, expanded: bool): string[] {
+  let budget = expanded ? text.length + 1 : consentBodyBudget.consentBodyBudget(termRows)
+  const lines = text.split("\n")
+  let out: string[] = []
+  let hidden = 0
+  for (let i = 0; i < lines.length; i += 1) {
+    const drawn = wrap.lines(lines[i], width)
+    if (drawn.length <= budget) {
+      for (const row of drawn) {
+        out.push(row)
+      }
+      budget -= drawn.length
+      continue
+    }
+    hidden = lines.length - i
+    if (budget > 0) {
+      for (let k = 0; k < budget; k += 1) {
+        out.push(k + 1 == budget ? wrap.clip(drawn[k], max(1, width - 1), "") + "\u{2026}" : drawn[k])
+      }
+    }
+    break
+  }
+  if (after != "" && out.length > 0) {
+    const last = out.pop() ?? ""
+    for (const row of wrap.lines(last + after, width)) {
+      out.push(row)
+    }
+  }
+  if (hidden > 0) {
+    out.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"}${itemGap.GAP}ctrl+f expands${tail}`))
+  }
+  if (expanded) {
+    out.push(ThemedText.dimColor("ctrl+f collapses the preview"))
+  }
+  return out
+}
+
+function dimmed(text: string, width: int): string[] {
+  return text == "" ? [] : wrap.lines(text, width).map(row => ThemedText.dimColor(row))
+}
+
+function explainedWith(s: State, value: permissionExplainer.PermissionExplanation | null): State {
+  return { ...s, explained: { asked: true, settled: true, value } }
+}
+
+function shimmered(message: string, now: int, t: themeTheme.Theme): string {
+  const sweep = (now / 60) % (wrap.width(message) + 10)
+  let out = ""
+  let column = 0
+  for (const ch of message) {
+    const distance = column > sweep ? column - sweep : sweep - column
+    out += color.paint(ch, distance <= 1 ? t.permissionShimmer : t.permission)
+    column += 1
+  }
+  return out
+}
+
+function explanationRows(s: State, description: string, width: int, now: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const explained = s.explained
+  if (!s.explaining || !explained.asked) {
+    return []
+  }
+  if (!explained.settled) {
+    return [shimmered("Loading explanation\u{2026}", now, theme)]
+  }
+  const value = explained.value
+  if (value == null) {
+    return dimmed(description, width)
+  }
+  const riskInk = value.riskLevel == "LOW" ? theme.success : value.riskLevel == "MEDIUM" ? theme.warning : theme.error
+  const riskLabel = value.riskLevel == "LOW" ? "Low risk" : value.riskLevel == "MEDIUM" ? "Med risk" : "High risk"
+  return [...wrap.lines(value.explanation, width), "", ...wrap.lines(value.reasoning, width), "", ...wrap.lines(color.paint(riskLabel, riskInk) + `: ${value.risk}`, width)]
+}
+
+function edited(s: State, content: string): State {
+  const question = s.question
+  return question == null ? s : { ...s, question: QuestionPermissionRequest.edited(question, content) }
+}
+
+function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, editor: string, columns: int, termRows: int, now: int): string[] {
+  const question = s.question
+  if (question != null) {
+    return QuestionPermissionRequest.QuestionPermissionRequest(question, editor, columns, termRows)
+  }
+  const t = useMercuryTokens.tokens()
+  const ask = s.ask
+  const file = ask.file
+  if (file != null) {
+    return FilePermissionDialog.FilePermissionDialog(file, s.prompt, ask.crewmate, queue, mode, s.expanded, PermissionRuleExplanation.PermissionRuleExplanation(ask.decided, mode, PermissionDialog.contentWidth(columns)), columns, termRows)
+  }
+  const width = PermissionDialog.contentWidth(columns)
+  const choices = options(s)
+  if (ask.kind == "shell") {
+    const explainable = ask.shell != null && ask.shell.explainable
+    const theme = useMercuryTokens.theme()
+    const command = ConsentBodyText(ask.text, " (the whole command runs)", "", width, termRows, s.expanded).map(row => s.explaining ? ThemedText.dimColor(row) : row)
+    const warning = ask.shell == null ? "" : ask.shell.warning
+    const besideTheReason = command.length + (s.explaining || ask.description == "" ? 0 : consentReasonBudget.drawnRows(ask.description, width)) + (ask.folder == "" ? 0 : consentReasonBudget.drawnRows(`in ${ask.folder}`, width)) + (ask.crewmate == "" ? 0 : 1) + (warning == "" ? 0 : consentReasonBudget.drawnRows(warning, width)) + choices.length
+    const cutReason = consentReasonBudget.reasonCutToFit(ask.decided.decisionReason ?? null, width, termRows - consentReasonBudget.ROWS_ROUND_THE_CARD_TEXT - besideTheReason)
+    const explained = cutReason == null ? ask.decided : { ...ask.decided, decisionReason: cutReason }
+    const body = [
+      ...command,
+      ...(s.explaining ? [] : dimmed(ask.description, width)),
+      ...dimmed(ask.folder == "" ? "" : `in ${ask.folder}`, width),
+      ...(ask.crewmate == "" ? [] : [ThemedText.dimColor(wrap.clip(ask.crewmate, width, "\u{2026}"))]),
+      ...explanationRows(s, ask.description, width, now),
+      ...(s.debug ? PermissionDecisionDebugInfo.PermissionDecisionDebugInfo(ask.decided, ask.toolName, width) : [
+        ...(warning == "" ? [] : wrap.lines(warning, width).map(row => color.paint(row, theme.warning))),
+        ...PermissionRuleExplanation.PermissionRuleExplanation(explained, mode, width),
+        style.paint(PermissionPrompt.QUESTION, { ...style.plain(), bold: true }),
+        ...PermissionPrompt.rows(s.prompt, choices, width, t)
+      ])
+    ]
+    const hints = `esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? `${itemGap.GAP}tab amend` : ""}${explainable ? `${itemGap.GAP}ctrl+e ${s.explaining ? "hide" : "explain"}` : ""}`
+    const debugHint = ask.debugHint ? "ctrl+d debug" : ""
+    const gap = max(1, columns - wrap.width(hints) - wrap.width(debugHint))
+    return [...PermissionDialog.PermissionDialog(ask.title, "", "", queue, mode, body, columns), "", color.paint(debugHint == "" ? hints : `${hints}${repeat(" ", gap).join("")}${debugHint}`, theme.subtle)]
+  }
+  const card = ask.card
+  if (card == null) {
+    return []
+  }
+  const nothing: string[] = []
+  const changeSet = card.changeSet
+  const body = [
+    ...(changeSet == null ? nothing : ChangeSetPermissionRequest.body(changeSet, columns, termRows, s.expanded)),
+    ...(card.body == "" ? nothing : ConsentBodyText(card.body, "", card.after, width, termRows, s.expanded)),
+    ...(card.started == "" ? nothing : ConsentBodyText(card.started, "", "", width, termRows, s.expanded)),
+    ...card.lines.flatMap(line => wrap.lines(line, width)),
+    ...(card.lead == "" ? nothing : wrap.lines(card.lead, width)),
+    ...dimmed(card.description, width),
+    ...(card.unexplained == true ? nothing : PermissionRuleExplanation.PermissionRuleExplanation(ask.decided, mode, width)),
+    ...(card.prompt ? PermissionPrompt.PermissionPrompt(card.question, s.prompt, choices, width, t) : [style.paint(card.question, { ...style.plain(), bold: true }), ...PermissionPrompt.rows(s.prompt, choices, width, t)])
+  ]
+  return PermissionDialog.PermissionDialog(card.title, "", ask.crewmate, queue, mode, body, columns)
+}
+
+function shellDescription(toolName: string, given: json.Value): string {
+  const described = wirecore.text(given, "description")
+  return toolName == POWERSHELL_TOOL_NAME && described == "" ? "Run a PowerShell command" : described
+}
+
+function shellCard(toolName: string): bool {
+  return SHELL_CARDS.includes(toolName)
+}
+
+function runsCode(toolName: string, command: string | null): bool {
+  return command != null || RUNS_PROJECT_PROGRAMS.includes(toolName)
+}
+
+function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, random {
+  switch (ask.toolName) {
+    case "ChangeSet":
+      return ChangeSetPermissionRequest.changeSetCard(ask.given, ask.seat)
+    case "WebFetch":
+      return WebFetchPermissionRequest.webFetchCard(ask.given)
+    case "Browser":
+      return BrowserPermissionRequest.browserCard(ask)
+    case "Correct", "Retain":
+      return MemoryRulePermissionRequest.isMemoryRuleCard(ask.reasonType) ? MemoryRulePermissionRequest.memoryRuleCard(ask) : fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
+    case "Git":
+      return GitPermissionRequest.gitCard(ask.given, ask.description, ask.command)
+    case "Skill":
+      return SkillPermissionRequest.skillCard(ask.given)
+    case "Computer":
+      return ComputerPermissionRequest.computerCard(ask)
+    case "Video":
+      return MediaPermissionRequest.videoCard(ask)
+  }
+  const media = MediaPermissionRequest.mediaKindOf(ask.toolName)
+  if (media != null) {
+    return MediaPermissionRequest.mediaCard(ask, media)
+  }
+  return fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
+}
+
+function reasonTypeOf(reason: permissions.PermissionDecisionReason | null): string {
+  return reason == null ? "" : reason.type
+}
+
+function reasonTextOf(reason: permissions.PermissionDecisionReason | null): string {
+  if (reason == null) {
+    return ""
+  }
+  switch (reason.type) {
+    case "hook":
+      return reason.reason
+    case "guard":
+      return reason.reason
+    case "asyncAgent":
+      return reason.reason
+    case "workingDir":
+      return reason.reason
+    case "safetyCheck":
+      return reason.reason
+    case "lease":
+      return reason.reason
+    case "other":
+      return reason.reason
+    default:
+      return ""
+  }
+}
+
+function withField(value: json.Value, key: string, field: json.Value): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  if (value != null && value.kind == "map") {
+    for (const [name, item] of value.map) {
+      map.set(name, item)
+    }
+  }
+  map.set(key, field)
+  return { kind: "map", map }
+}
+
+function describedFor(toolName: string, given: json.Value, fixed: string): string {
+  switch (toolName) {
+    case "WebSearch":
+      return `Mercury wants to search the web for: ${wirecore.text(given, "query")}`
+    case "Browser":
+      return BrowserPermissionRequest.describedFor(given)
+    case "Debug":
+      return prompts.DEBUG_DESCRIPTION
+    case "Eval":
+      return evalWords.SHORT_DESCRIPTION.today
+    default:
+      return fixed
+  }
+}
+
+function fallbackChoices(toolName: string, displayName: string, command: string | null): CardChoice[] uses files, shell {
+  let choices: CardChoice[] = [{ value: "yes", label: "Yes", outcome: "allow", rules: [], feedback: "accept" }]
+  if (!runsCode(toolName, command) && permissionsLoader.shouldShowAlwaysAllowOptions()) {
+    choices.push({ value: "yes-dont-ask-again", label: `Yes, and don't ask again for ${style.paint(displayName, { ...style.plain(), bold: true })} in this project`, outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName }], behavior: "allow", destination: "localSettings" }], feedback: "" })
+  }
+  choices.push({ value: "no", label: NO_LABEL, outcome: "deny", rules: [], feedback: "reject" })
+  return choices
+}
+
+function mcpCardName(toolName: string): string | null {
+  const found = toolViewsMcp.mcpNameOf(toolName)
+  if (found == null || found.tool == "authenticate") {
+    return null
+  }
+  let server = found.server
+  for (const client of mcpRoute.rosterOf(focusedConnector.focusedSessionId())) {
+    if (normalization.normalizeNameForMCP(client.name) == found.server) {
+      server = client.name
+    }
+  }
+  return `${server} - ${found.tool}${MCP_SUFFIX}`
+}
+
+function fallbackCard(toolName: string, given: json.Value, description: string, command: string | null): CardFacts uses files, shell {
+  const raw = mcpCardName(toolName) ?? toolViewsRegistry.userFacingName(toolName, given)
+  const mcp = raw.endsWith(MCP_SUFFIX)
+  const displayName = mcp ? raw.slice(0, raw.length - MCP_SUFFIX.length) : raw
+  const useMessage = toolViewsRegistry.renderToolUseMessage(toolName, given, true) ?? ""
+  const lines = description.split("\n")
+  const described = lines.length <= 3 ? description : `${lines.slice(0, 3).join("\n")}\u{2026}`
+  return { title: "Tool use", body: `${displayName}(${useMessage})`, after: mcp ? ThemedText.dimColor(MCP_SUFFIX) : "", started: sentOrStarted(toolName, given, command, useMessage).join("\n"), lines: [], lead: "", description: described, question: PermissionPrompt.QUESTION, prompt: true, choices: fallbackChoices(toolName, displayName, command) }
+}
+
+function shownValue(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  switch (value.kind) {
+    case "string":
+      return value.string
+    case "map":
+      return "[object Object]"
+    case "list":
+      return value.list.map(item => item == null ? "" : shownValue(item)).join(",")
+    default:
+      return json.stringify(value)
+  }
+}
+
+function sentOrStarted(toolName: string, given: json.Value, command: string | null, shown: string): string[] {
+  const op = wirecore.text(given, "op")
+  const text = wirecore.at(given, "text")
+  const sent = toolName == "Service" && op == "input" && text != null && text.kind == "string" ? text.string : null
+  let lines = (sent ?? command ?? "").split("\n")
+  if (toolName == "Service" && op == "start") {
+    const env = wirecore.at(given, "env")
+    if (env != null && env.kind == "map") {
+      for (const [name, value] of env.map) {
+        lines.push(`${name}=${shownValue(value)}`)
+      }
+    }
+    const cwd = wirecore.at(given, "cwd")
+    if (cwd != null && cwd.kind == "string") {
+      lines.push(`in ${cwd.string}`)
+    }
+  }
+  if (toolName == "Journey") {
+    for (const step of wirecore.list(given, "steps")) {
+      const cwd = wirecore.at(step, "cwd")
+      if (wirecore.text(step, "kind") != "command.run" || cwd == null || cwd.kind != "string") {
+        continue
+      }
+      lines.push(`in ${cwd.string}`)
+    }
+  }
+  let out: string[] = []
+  for (const line of lines) {
+    if (line.trim() != "" && !shown.includes(line) && !out.includes(line)) {
+      out.push(line)
+    }
+  }
+  return out
+}
+
+function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): Ask uses files, shell, screen, clock, random {
+  const reasonType = reasonTypeOf(decided.decisionReason ?? null)
+  const shellOf = t.shellCommandOf
+  const command = shellOf == null ? null : shellOf(given)
+  const cwd = wirecore.text(given, "cwd")
+  const folderPath = t.name == "Bash" ? shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat) : ""
+  const sed = t.name == "Bash" && command != null ? SedEditPermissionRequest.facts(command, folderPath) : null
+  const shell = sed == null && shellCard(t.name) && command != null
+  const folder = shell && t.name != "PowerShell" ? filesPath.toTildePath(folderPath) : ""
+  const offered = decided.behavior == "ask" && permissionsLoader.shouldShowAlwaysAllowOptions() ? (decided.suggestions ?? []) : []
+  if (t.name == QuestionPermissionRequest.ASK_USER_QUESTION) {
+    QuestionPermissionRequest.present(given, use.id)
+  }
+  const file = shell ? null : sed ?? FilePermissionDialog.factsFor(t, given, use.seat)
+  const card = shell || file != null ? null : cardFor({ toolName: t.name, given, description: describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: reasonTypeOf(decided.decisionReason ?? null), reasonText: reasonTextOf(decided.decisionReason ?? null), message: decided.message })
+  return { id: use.id, callId: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, decided, debugHint: debugLog.isDebugMode(), input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
+}
+
+function seatKindTag(kind: externalSeatAsk.ExternalPermissionOptionKind): string {
+  switch (kind) {
+    case "allow_once":
+      return "[allow once]"
+    case "allow_always":
+      return "[allow always]"
+    case "reject_once":
+      return "[deny once]"
+    case "reject_always":
+      return "[deny always]"
+  }
+}
+
+function ofSeat(ask: externalSeatAsk.ExternalSeatPermissionAsk): Ask {
+  const toolKind = ask.toolKind ?? ""
+  const detail = ask.detail ?? ""
+  const detailLines = detail.split("\n")
+  const shownDetail = detailLines.length <= 3 ? detail : `${detailLines.slice(0, 3).join("\n")}\u{2026}`
+  const outside = `${ask.displayName} runs its own tools outside Mercury's tool runner.`
+  const description = detail == "" ? outside : `${shownDetail}\n${outside}`
+  const noRules: permissions.PermissionUpdate[] = []
+  const choices: CardChoice[] = ask.options.map(option => ({ value: option.optionId, label: `${seatKindTag(option.kind)} ${option.name}`, outcome: "allow", rules: noRules, feedback: "", effect: option.optionId }))
+  const card: CardFacts = { title: `${ask.displayName} permission`, body: toolKind != "" ? `${toolKind}: ${ask.title}` : ask.title, after: "", started: ask.targets.join("\n"), lines: [], lead: "", description, question: PermissionPrompt.QUESTION, prompt: true, choices, unexplained: true }
+  return { id: ask.askId, callId: "", source: "seat", toolName: "", kind: "card", title: card.title, text: "", description: "", folder: "", crewmate: `\u{25b3} ${ask.displayName} (${ask.adapterKind})`, decided: { behavior: "ask", message: "" }, debugHint: false, card }
+}
+

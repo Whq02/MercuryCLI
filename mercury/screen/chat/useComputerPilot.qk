@@ -1,0 +1,125 @@
+type Hooked = { switchToken: int, shortcutToken: int, version: int }
+
+const PUMP_MS = 16
+
+let hooked: Hooked | null = null
+
+let handing = 0
+
+door function hookedNow(): Hooked | null {
+  return hooked
+}
+
+door function keepHooked(next: Hooked | null) {
+  hooked = next
+}
+
+door function handingNow(): int {
+  return handing
+}
+
+door function handingEnds() {
+  handing += 1
+}
+
+door function handsOver(old: int): int uses files, shell, network, clock, random, screen, secrets {
+  handing += 1
+  return jobs.kept(spawn handed(handing, old))
+}
+
+function useComputerPilot() uses files, shell, network, clock, random, screen, secrets {
+  desktopClaim.armDesktopClaimPoll(true)
+  const id = companionData.computerCompanionId()
+  if (id == null) {
+    return
+  }
+  computerPilot.keepPilot({ id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
+  keepHooked({ switchToken: companionData.subscribeCompanionSwitch(() => switchedHere()), shortcutToken: companionData.subscribeCompanionShortcut(() => companionHost.companionRestart()), version: changeDetector.currentGeneration() })
+}
+
+function switchedHere() uses files, shell, network, clock, random, screen, secrets {
+  try {
+    computerPilot.switched()
+  } catch (e: files.Denied) {
+    debugLog.logForDebugging(`computer pilot: the switch could not be followed (${e})`, "warn")
+  }
+}
+
+function left() uses files, shell, network, clock, random, screen {
+  desktopClaim.armDesktopClaimPoll(false)
+  const h = hookedNow()
+  if (h == null) {
+    return
+  }
+  companionData.unsubscribeCompanionSwitch(h.switchToken)
+  companionData.unsubscribeCompanionShortcut(h.shortcutToken)
+  keepHooked(null)
+  handingEnds()
+  computerPilot.dropHost()
+  computerPilot.keepPilot(null)
+  desktopClaim.servePilot("", false)
+}
+
+function handed(turn: int, old: int): int uses files, shell, network, clock, random, screen, secrets {
+  const view = pilotSignal.open(desktopClaim.desktopClaimPath() + ".point", false)
+  while (view != null && handingNow() == turn && pilotSignal.standing(view) == old && desktopClaim.desktopClaimFileSnapshot().phase == "driving") {
+    companionHost.companionPump()
+    pace.beat(PUMP_MS, "the lines of the bar that still stands are read until the next bar stands")
+  }
+  pilotSignal.close(view)
+  if (handingNow() == turn) {
+    companionHost.disposeCompanionHost()
+  }
+  return 0
+}
+
+function handOver() uses files, shell, network, clock, random, screen, secrets {
+  const p = computerPilot.pilotNow()
+  if (p == null) {
+    return
+  }
+  const view = p.open ? pilotSignal.open(desktopClaim.desktopClaimPath() + ".point", false) : null
+  const old = view == null ? 0 : pilotSignal.standing(view)
+  pilotSignal.close(view)
+  computerPilot.keepPilot({ id: p.id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
+  desktopClaim.servePilot("", false)
+  if (old == 0) {
+    companionHost.disposeCompanionHost()
+    return
+  }
+  handsOver(old)
+}
+
+function tick() uses files, shell, network, clock, random, screen, secrets {
+  const p = computerPilot.pilotNow()
+  if (p == null) {
+    return
+  }
+  const session = focusedConnector.focusedSessionId()
+  if (session != p.session) {
+    handingEnds()
+    computerPilot.dropHost()
+    computerPilot.keepPilot({ id: p.id, session, held: false, driving: false, open: false, pointsSeen: [], version: -1 })
+  }
+  if (session != "") {
+    computerPilot.claimed(desktopClaim.desktopClaimFileSnapshot().phase == "driving")
+    const h = hookedNow()
+    const version = changeDetector.currentGeneration()
+    if (h != null && h.version != version) {
+      keepHooked({ ...h, version })
+      switchedHere()
+    }
+    const held = computerPilot.pilotNow()
+    const seen = daemonConnector.versionOf(session)
+    if (held != null && held.version != seen) {
+      computerPilot.keepPilot({ ...held, version: seen })
+      computerPilot.saw()
+    }
+    companionHost.companionPump()
+  }
+  const now = computerPilot.pilotNow()
+  desktopClaim.servePilot(now == null ? "" : now.session, now != null && computerPilot.comes(now))
+  for (const said of computerPilot.takeSaid()) {
+    chat.noticed(said.level, said.text)
+  }
+}

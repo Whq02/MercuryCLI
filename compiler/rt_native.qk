@@ -1,0 +1,593 @@
+const GENERAL = 200
+const FLOATS = 208
+const COPIES = 216
+const STACK = 224
+const CIPHER_WORDS = 80
+const CIPHER_TAG = 16
+const CIPHER_ASKED = 2
+
+function call(fn: int, block: block): int {
+  return fn - fn + block - block
+}
+
+function image(): int {
+  return 0
+}
+
+function sysv(): int {
+  return 0
+}
+
+function indirect(count: number): bool {
+  return count > 1 && (positional() != 0 || (sysv() != 0 && count > 2))
+}
+
+function positional(): int {
+  return 0
+}
+
+function missing(word: number, name: string): int fails faults.Missing {
+  fail faults.Missing { name }
+}
+
+function open(h: block, name: text): int {
+  const found = !rt_fileops.plain(name) ? 0 : rt_os.library(h, name + layout.TEXT)
+  return found == 0 ? -2 : found
+}
+
+function find(h: block, library: int, name: text): int {
+  const found = !rt_fileops.plain(name) ? 0 : rt_os.symbol(h, library, name + layout.TEXT)
+  return found == 0 ? -2 : found
+}
+
+function direct(h: block, fn: block, a: int, b: int, c: int): int {
+  const block = rt_heap.alloc(h, STACK)
+  store(block, a)
+  store(block + 8, b)
+  store(block + 16, c)
+  call(fn, block)
+  return rt_heap.freed(h, block, load(block + 152))
+}
+
+function ints(h: block, fn: int, shape: text, args: block): int {
+  const block = made(h, fn, shape, args, 0)
+  return rt_heap.freed(h, block, whole(block, result(shape)))
+}
+
+function mixed(h: block, fn: int, shape: text, args: block, given: int): int {
+  const block = made(h, fn, shape, args, given)
+  return rt_heap.freed(h, block, whole(block, result(shape)))
+}
+
+function reals(h: block, fn: int, shape: text, args: block, given: int): int {
+  const block = made(h, fn, shape, args, given)
+  const kind = result(shape)
+  const count = kind == 50 ? 2 : kind == 52 ? 4 : kind == 102 || kind == 100 ? 1 : 0
+  const from = indirect(count) ? load(block + COPIES) : block + 168
+  const found = rt_list.make(h, 0, count)
+  for (let i = 0; i < count; i += 1) {
+    rt_list.push(h, found, kind == 102 ? widen(load(from) & 0xffffffff) : load(from + 8 * i))
+  }
+  return rt_heap.freed(h, block, found)
+}
+
+function whole(block: block, kind: number): int {
+  const value = load(block + 152)
+  return kind == 112 ? value : kind == 105 ? (value & 0xffffffff ^ 0x80000000) - 0x80000000 : kind == 117 ? value & 0xffffffff : kind == 104 ? (value & 0xffff ^ 0x8000) - 0x8000 : kind == 98 ? value & 0xff : 0
+}
+
+function result(shape: text): int {
+  const size = load(shape + layout.LENGTH)
+  return size > 1 && load8(shape + layout.TEXT + size - 2) == 62 ? load8(shape + layout.TEXT + size - 1) : 0
+}
+
+function made(h: block, fn: int, shape: text, args: block, given: int): block {
+  const size = load(shape + layout.LENGTH) - 2
+  const text = shape + layout.TEXT
+  const count = args == 0 ? 0 : load(args + layout.LENGTH)
+  const more = given == 0 ? 0 : load(given + layout.LENGTH)
+  const block = rt_heap.alloc(h, STACK + 8 * (count + 2 * more + 6))
+  const kind = result(shape)
+  const windows = positional() != 0
+  let copies = block + STACK + 8 * (count + more + 1)
+  let taken = 0
+  let read = 0
+  let bad = kind != 118 && kind != 112 && kind != 105 && kind != 117 && kind != 104 && kind != 98 && kind != 102 && kind != 100 && kind != 50 && kind != 52
+  store(block + 144, block + STACK)
+  store(block + COPIES, copies)
+  if ((kind == 50 || kind == 52) && indirect(kind - 48)) {
+    general(block, copies)
+    copies += 32
+  }
+  for (let i = 0; i < size && !bad; i += 1) {
+    const c = load8(text + i)
+    const wide = c == 50 ? 2 : c == 52 ? 4 : c == 102 || c == 100 ? 1 : 0
+    if (c == 112 && taken < count) {
+      general(block, load(load(args + layout.DATA) + 8 * taken))
+      taken += 1
+    } else if (wide > 0 && read + wide <= more) {
+      const from = load(given + layout.DATA) + 8 * read
+      if (wide > 1 && windows) {
+        rt_bytes.copy(copies, from, 8 * wide)
+        general(block, copies)
+        copies += 8 * wide
+      } else if (sysv() != 0 && (wide > 2 || (wide == 2 && load(block + FLOATS) > 6))) {
+        for (let k = 0; k < wide; k += 1) { spill(block, load(from + 8 * k)) }
+      } else {
+        if (wide > 1 && load(block + FLOATS) + wide > 8) {
+          store(block + FLOATS, 8)
+        }
+        for (let k = 0; k < wide; k += 1) {
+          floating(block, c == 102 ? narrow(load(from)) : load(from + 8 * k))
+        }
+      }
+      read += wide
+    } else {
+      bad = true
+    }
+  }
+  if (bad || taken != count || read != more) {
+    rt_heap.free(h, block)
+    return rt_fault.raise(h, literal("system.call: the shape and the arguments given do not agree"))
+  }
+  call(fn, block)
+  return block
+}
+
+function general(block: block, value: int) {
+  const at = load(block + GENERAL)
+  if (at < (positional() != 0 ? 4 : sysv() != 0 ? 6 : 8)) {
+    store(block + 8 * at, value)
+  } else {
+    spill(block, value)
+  }
+  store(block + GENERAL, at + 1)
+}
+
+function floating(block: block, bits: number) {
+  if (positional() != 0) {
+    const at = load(block + GENERAL)
+    if (at < 4) {
+      store(block + 8 * at, bits)
+      store(block + 72 + 8 * at, bits)
+    } else {
+      spill(block, bits)
+    }
+    store(block + GENERAL, at + 1)
+  } else {
+    const at = load(block + FLOATS)
+    if (at < 8) {
+      store(block + 72 + 8 * at, bits)
+    } else {
+      spill(block, bits)
+    }
+    store(block + FLOATS, at + 1)
+  }
+}
+
+function spill(block: block, value: int) {
+  const count = load(block + 136)
+  store(block + STACK + 8 * count, value)
+  store(block + 136, count + 1)
+}
+
+function rounded(part: number, shift: number): int {
+  if (shift > 53) { return 0 }
+  return (part + (1 << (shift - 1)) - 1 + (part >> shift & 1)) >> shift
+}
+
+function narrowHalf(bits: number): int {
+  const sign = (bits >> 63 & 1) << 15
+  const power = bits >> 52 & 0x7ff
+  const part = bits & 0xfffffffffffff
+  const e = power - 1008
+  if (e >= 31) { return sign | 0x7c00 | (power == 0x7ff && part != 0 ? 0x200 : 0) }
+  if (e <= 0) { return sign | rounded(part | 0x10000000000000, 43 - e) }
+  return sign | ((e << 10) + rounded(part, 42))
+}
+
+function widenHalf(bits: number): int {
+  const sign = (bits >> 15 & 1) << 63
+  const power = bits >> 10 & 31
+  let part = bits & 1023
+  if (power == 31) { return sign | 0x7ff << 52 | part << 42 }
+  if (power != 0) { return sign | (power + 1008) << 52 | part << 42 }
+  if (part == 0) { return sign }
+  let e = 1009
+  while ((part & 1024) == 0) {
+    part = part << 1
+    e -= 1
+  }
+  return sign | e << 52 | (part & 1023) << 42
+}
+
+function narrow(bits: number): int {
+  const sign = (bits >> 63 & 1) << 31
+  const power = bits >> 52 & 0x7ff
+  const part = bits & 0xfffffffffffff
+  if (power == 0x7ff) {
+    return sign | 0x7f800000 | (part != 0 ? 0x400000 : 0)
+  }
+  const e = power - 896
+  if (e >= 255) {
+    return sign | 0x7f800000
+  }
+  if (e <= 0) {
+    const shift = 30 - e
+    return sign | rounded(part | 0x10000000000000, shift)
+  }
+  return sign | ((e << 23) + rounded(part, 29))
+}
+
+function widen(bits: number): int {
+  const sign = (bits >> 31 & 1) << 63
+  const power = bits >> 23 & 0xff
+  let part = bits & 0x7fffff
+  if (power == 0xff) {
+    return sign | 0x7ff << 52 | part << 29
+  }
+  if (power != 0) {
+    return sign | (power + 896) << 52 | part << 29
+  }
+  if (part == 0) {
+    return sign
+  }
+  let e = 897
+  while ((part & 0x800000) == 0) {
+    part = part << 1
+    e -= 1
+  }
+  return sign | e << 52 | (part & 0x7fffff) << 29
+}
+
+function mapFile(h: block, path: text, size: number): int {
+  if (size <= 0 || !rt_fileops.plain(path)) { return 0 }
+  const length = stackBytes(8)
+  store(length, -1)
+  const fd = rt_ospath.reading(h, path, length)
+  if (fd < 0) { return 0 }
+  const facts = rt_os.stated(h, fd)
+  let address = 0
+  if (facts > 0) {
+    if (load8(facts + layout.TEXT) == 8 && load(facts + layout.TEXT + 1) == size) {
+      address = rt_os.mapFile(h, fd, size)
+    }
+    rt_heap.free(h, facts)
+  }
+  rt_os.close(fd)
+  return address
+}
+
+function unmap(h: block, address: block, size: number): int {
+  return address == 0 || size <= 0 ? 0 : rt_os.unmap(h, address, size)
+}
+
+function expandQ8(h: block, source: block, output: block, count: number, entry: block): int {
+  if (count <= 0) { return 0 }
+  const blocks = (count - 1) / 32 + 1
+  const group = rt_heap.alloc(h, 24)
+  const tiles = (blocks + 16383) / 16384
+  const cores = tiles > 1 ? rt_os.matrixCores(h, group) : 1
+  const many = cores < 2 ? 1 : cores < tiles ? cores : tiles
+  const records = rt_heap.alloc(h, many * 32)
+  let base = 0
+  for (let i = 0; i < many; i += 1) {
+    const data = records + 32 * i
+    const end = i + 1 == many ? count : (i + 1) * blocks / many * 32
+    store(data, source + base / 32 * 34)
+    store(data + 8, output + base * 4)
+    store(data + 16, end - base)
+    const worker = i + 1 == many ? 0 : rt_os.matrixStart(h, group, entry, data)
+    store(data + 24, worker)
+    if (worker == 0) { direct(h, entry, data, 0, 0) }
+    base = end
+  }
+  for (let i = 0; i + 1 < many; i += 1) {
+    const worker = load(records + 32 * i + 24)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+  rt_heap.free(h, records)
+  return rt_heap.freed(h, group, 0)
+}
+
+function gemvQ5(h: block, x: int, weights: number, out: block, rows: number, width: number, entry: block): int {
+  if (width <= 0 || width % 32 != 0) { return 0 }
+  return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, 4, entry)
+}
+
+const PACKED_WORDS = 80
+const PACKED_WIDEST = 4
+
+function gemmQ8(h: block, x: int, weights: number, out: block, rows: number, cols: number, depth: number, scratch: int, entry: block): int {
+  if (rows <= 0 || cols <= 0 || depth <= 0 || depth % 32 != 0) { return 0 }
+  const group = rt_heap.alloc(h, 24)
+  const work = rows * cols * depth / rt_os.matrixSpan()
+  const cores = work > 1 ? rt_os.matrixCores(h, group) : 1
+  const many = work < PACKED_WIDEST ? work : PACKED_WIDEST
+  const count = cores <= 1 || many <= 1 ? 1 : cores < many ? cores : many
+  const records = rt_heap.alloc(h, count * PACKED_WORDS)
+  packedInputs(records, x, weights, out, scratch, rows, cols, depth, cols, 2)
+  const able = direct(h, entry, records, 0, 0)
+  if (able != 0) {
+    store(records + 64, 0)
+    direct(h, entry, records, 0, 0)
+  }
+  let base = 0
+  for (let i = 0; able != 0 && i < count; i += 1) {
+    const data = records + i * PACKED_WORDS
+    const end = i + 1 == count ? cols : (i + 1) * cols / count
+    packedInputs(data, x, weights + base * (depth / 32) * 34, out + base * 4, scratch, rows, end - base, depth, cols, 1)
+    const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, data)
+    store(data + 72, worker)
+    if (worker == 0) { direct(h, entry, data, 0, 0) }
+    base = end
+  }
+  for (let i = 0; able != 0 && i + 1 < count; i += 1) {
+    const worker = load(records + i * PACKED_WORDS + 72)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+  rt_heap.free(h, records)
+  return rt_heap.freed(h, group, able)
+}
+
+function packedInputs(data: block, x: int, weights: number, out: block, scratch: int, rows: number, cols: number, depth: number, stride: number, phase: number) {
+  store(data, x)
+  store(data + 8, weights)
+  store(data + 16, out)
+  store(data + 24, scratch)
+  store(data + 32, rows)
+  store(data + 40, cols)
+  store(data + 48, depth)
+  store(data + 56, stride)
+  store(data + 64, phase)
+}
+
+const ROW_NORM = 1
+const ROW_GELU = 2
+const ROW_SOFTMAX = 3
+const ROW_BYTES = 80
+
+function normalize(h: block, src: int, output: block, weights: number, bias: int, rows: number, n: number, epsilon: int, entry: block): int {
+  return runRows(h, src, output, weights, bias, rows, n, epsilon, entry, ROW_NORM)
+}
+
+function activate(h: block, x: int, length: number, entry: block): int {
+  return runRows(h, x, 0, 0, 0, length, 1, 0, entry, ROW_GELU)
+}
+
+function probabilities(h: block, x: int, n: number, rows: number, entry: block): int {
+  return runRows(h, x, 0, 0, 0, rows, n, 0, entry, ROW_SOFTMAX)
+}
+
+function runRows(h: block, src: int, output: block, weights: number, bias: int, rows: number, n: number, epsilon: int, entry: block, kind: number): int {
+  if (rows <= 0 || n <= 0) { return 0 }
+  const group = rt_heap.alloc(h, 24)
+  const unit = kind == ROW_GELU ? 64 : 1
+  const units = 1 + (rows - 1) / unit
+  const work = rows * n / 32768
+  const parts = units < work ? units : work
+  const cores = parts > 1 ? rt_os.matrixCores(h, group) : 1
+  const count = cores <= 1 ? 1 : cores < parts ? cores : parts
+  const tasks = rt_heap.alloc(h, count * ROW_BYTES)
+  let begin = 0
+  for (let i = 0; i < count; i += 1) {
+    const part = tasks + i * ROW_BYTES
+    const end = i + 1 == count ? rows : (i + 1) * units / count * unit
+    const offset = begin * n * 4
+    store(part, 0)
+    store(part + 8, src + offset)
+    if (kind == ROW_NORM) {
+      store(part + 16, output + offset)
+      store(part + 24, weights)
+      store(part + 32, bias)
+      store(part + 40, end - begin)
+      store(part + 48, n)
+      store(part + 56, epsilon)
+    } else if (kind == ROW_GELU) {
+      store(part + 16, end - begin)
+    } else {
+      store(part + 16, n)
+      store(part + 24, end - begin)
+    }
+    const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, part)
+    store(part + 64, worker)
+    if (worker == 0) { direct(h, entry, part, 0, 0) }
+    begin = end
+  }
+  for (let i = 0; i + 1 < count; i += 1) {
+    const worker = load(tasks + i * ROW_BYTES + 64)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+  rt_heap.free(h, tasks)
+  return rt_heap.freed(h, group, 0)
+}
+
+const MATRIX_WORDS = 112
+
+function matrixInputs(data: block, a: int, b: int, out: block, rows: int, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: number) {
+  store(data, 0)
+  store(data + 8, a)
+  store(data + 16, b)
+  store(data + 24, out)
+  store(data + 32, rows)
+  store(data + 40, cols)
+  store(data + 48, depth)
+  store(data + 56, left)
+  store(data + 64, right)
+  store(data + 72, stride)
+  store(data + 80, transposed)
+  store(data + 88, scale)
+}
+
+function joinMatrix(h: block, group: block, records: block, count: number) {
+  for (let i = 0; i + 1 < count; i += 1) {
+    const worker = load(records + i * MATRIX_WORDS + 96)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+}
+
+function gemvBatch(h: block, x: int, weights: number, out: block, cols: number, depth: number, right: number, batches: number, xStep: number, weightStep: number, scale: number, entry: block): int {
+  if (cols <= 0 || depth < 0 || batches <= 0) { return 0 }
+  const group = rt_heap.alloc(h, 24)
+  const work = batches * cols * depth
+  const parallel = batches > 1 && work >= (load(h + rt_heap.MATRIX_TEAM) == 0 ? 1048576 : 65536)
+  const cores = parallel ? rt_os.matrixCores(h, group) : 1
+  const size = cores <= 1 ? 1 : cores < batches ? cores : batches
+  const records = rt_heap.alloc(h, size * MATRIX_WORDS)
+  for (let start = 0; start < batches; start += size) {
+    const count = batches - start < size ? batches - start : size
+    if (start != 0 && count > 1) { rt_os.matrixCores(h, group) }
+    for (let i = 0; i < count; i += 1) {
+      const data = records + i * MATRIX_WORDS
+      const j = start + i
+      matrixInputs(data, x + j * xStep * 4, weights + j * weightStep * 4, out + j * cols * 4, 1, cols, depth, depth, right, cols, 1, scale)
+      const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, data)
+      store(data + 96, worker)
+      if (worker == 0) { direct(h, entry, data, 0, 0) }
+    }
+    joinMatrix(h, group, records, count)
+  }
+  rt_heap.free(h, records)
+  return rt_heap.freed(h, group, 0)
+}
+
+function matrix(h: block, a: int, b: int, out: block, rows: number, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: number, elementBytes: number, entry: block): int {
+  if (rows <= 0 || cols <= 0 || depth < 0) { return 0 }
+  const group = rt_heap.alloc(h, 24)
+  const columns = rows < 4 && transposed != 0
+  const span = columns ? cols : rows
+  const tile = columns ? 16 : 4
+  const tiles = (span + tile - 1) / tile
+  const resident = columns && load(h + rt_heap.MATRIX_TEAM) != 0
+  const total = rows * cols * depth
+  const work = resident && total < 262144 ? total / 24576 : total / (resident ? 65536 : 1048576)
+  const cores = tiles > 1 && work > 1 ? rt_os.matrixCores(h, group) : 1
+  const many = work < tiles ? work : tiles
+  const count = cores <= 1 || many <= 1 ? 1 : cores < many ? cores : many
+  const records = rt_heap.alloc(h, count * MATRIX_WORDS)
+  let base = 0
+  for (let i = 0; i < count; i += 1) {
+    const data = records + i * MATRIX_WORDS
+    const end = i + 1 == count ? span : (i + 1) * tiles / count * tile
+    const row = columns ? 0 : base
+    const col = columns ? base : 0
+    matrixInputs(data, a + row * left * elementBytes, b + col * right * elementBytes, out + (row * stride + col) * elementBytes, columns ? rows : end - base, columns ? end - base : cols, depth, left, right, stride, transposed, scale)
+    const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, data)
+    store(data + 96, worker)
+    if (worker == 0) { direct(h, entry, data, 0, 0) }
+    base = end
+  }
+  joinMatrix(h, group, records, count)
+  rt_heap.free(h, records)
+  return rt_heap.freed(h, group, 0)
+}
+
+function direct4(h: block, fn: int, a: int, b: int, c: int, d: int): int {
+  const block = rt_heap.alloc(h, STACK)
+  store(block, a)
+  store(block + 8, b)
+  store(block + 16, c)
+  store(block + 24, d)
+  call(fn, block)
+  return rt_heap.freed(h, block, load(block + 152))
+}
+
+function direct5(h: block, fn: int, a: int, b: int, c: int, d: int, e: int): int {
+  const block = rt_heap.alloc(h, STACK)
+  store(block, a)
+  store(block + 8, b)
+  store(block + 16, c)
+  store(block + 24, d)
+  store(block + 32, e)
+  call(fn, block)
+  return rt_heap.freed(h, block, load(block + 152))
+}
+
+function memory(h: block, size: number): int {
+  return size < 0 ? 0 : rt_os.borrow(h, size)
+}
+
+function release(h: block, address: block): int {
+  return address == 0 ? 0 : rt_os.repay(h, address)
+}
+
+function read(h: block, address: block, size: number): text {
+  return rt_text.from(h, address, size < 0 ? 0 : size)
+}
+
+function write(h: block, address: block, bytes: text): int {
+  rt_bytes.copy(address, bytes + layout.TEXT, load(bytes + layout.LENGTH))
+  return 0
+}
+
+function word(h: block, address: block, size: number): int {
+  let value = 0
+  for (let i = (size == 1 || size == 2 || size == 4 ? size : 8) - 1; i >= 0; i -= 1) {
+    value = value << 8 | load8(address + i)
+  }
+  return value
+}
+
+function setWord(h: block, address: block, size: number, value: int): int {
+  for (let i = 0; i < (size == 1 || size == 2 || size == 4 ? size : 8); i += 1) {
+    store8(address + i, value >> 8 * i)
+  }
+  return 0
+}
+
+function real(h: block, address: block, size: number): int {
+  if (size == 2) { return widenHalf(word(h, address, 2)) }
+  return size == 4 ? widen(word(h, address, 4)) : load(address)
+}
+
+function setReal(h: block, address: block, size: number, bits: number): int {
+  if (size == 2) { return setWord(h, address, 2, narrowHalf(bits)) }
+  return setWord(h, address, size == 4 ? 4 : 8, size == 4 ? narrow(bits) : bits)
+}
+
+function text(h: block, address: block): text {
+  return rt_text.from(h, address, rt_bytes.strlen(address))
+}
+
+function ciphers(h: block, entry: block): int {
+  const data = rt_heap.alloc(h, CIPHER_WORDS)
+  store(data + 72, CIPHER_ASKED)
+  const able = direct(h, entry, data, 0, 0)
+  return rt_heap.freed(h, data, able)
+}
+
+function cipher(h: block, key: text, nonce: text, aad: text, data: text, at: number, size: number, seal: int, entry: block): text {
+  const width = load(key + layout.LENGTH)
+  const tagged = seal == 0 ? CIPHER_TAG : 0
+  if (width != 16 && width != 32 || load(nonce + layout.LENGTH) != 12 || at < 0 || size < tagged || size > load(data + layout.LENGTH) - at) {
+    return 0
+  }
+  const count = size - tagged
+  const from = data + layout.TEXT + at
+  const out = rt_text.make(h, count + CIPHER_TAG - tagged)
+  const words = rt_heap.alloc(h, CIPHER_WORDS + CIPHER_TAG)
+  const tag = words + CIPHER_WORDS
+  store(words, key + layout.TEXT)
+  store(words + 8, width)
+  store(words + 16, nonce + layout.TEXT)
+  store(words + 24, aad + layout.TEXT)
+  store(words + 32, load(aad + layout.LENGTH))
+  store(words + 40, from)
+  store(words + 48, count)
+  store(words + 56, out + layout.TEXT)
+  store(words + 64, tag)
+  store(words + 72, seal)
+  direct(h, entry, words, 0, 0)
+  let wrong = 0
+  if (seal != 0) {
+    rt_bytes.copy(out + layout.TEXT + count, tag, CIPHER_TAG)
+  } else {
+    wrong = load(tag) ^ load(from + count) | load(tag + 8) ^ load(from + count + 8)
+  }
+  rt_heap.free(h, words)
+  if (wrong != 0) {
+    rt_heap.free(h, out)
+    return 0
+  }
+  return out
+}

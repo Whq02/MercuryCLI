@@ -1,0 +1,126 @@
+type RecessTransform = { canvas: int, ink: int, quantize256: bool }
+
+function recessTargetFor(tokens: mercuryTokens.Tokens, depth: style.Depth): RecessTransform | null {
+  if (depth != "rgb" && depth != "palette") {
+    return null
+  }
+  return { canvas: tokens.canvas, ink: tokens.textPrimary, quantize256: depth == "palette" }
+}
+
+function mixToward(from: int, to: int): int {
+  const red = (((from >> 16) & 255) + ((to >> 16) & 255) + 1) >> 1
+  const green = (((from >> 8) & 255) + ((to >> 8) & 255) + 1) >> 1
+  const blue = ((from & 255) + (to & 255) + 1) >> 1
+  return (red << 16) | (green << 8) | blue
+}
+
+function recessColor(c: style.Color, canvas: int): style.Color {
+  switch (c.kind) {
+    case "default":
+      return c
+    case "palette":
+      return { kind: "rgb", value: mixToward(style.shown(c.value), canvas) }
+    case "rgb":
+      return { kind: "rgb", value: mixToward(c.value, canvas) }
+  }
+}
+
+function recessStyle(s: style.Style, cfg: RecessTransform): style.Style {
+  const fg: style.Color = s.fg.kind == "default" ? { kind: "rgb", value: mixToward(cfg.ink, cfg.canvas) } : recessColor(s.fg, cfg.canvas)
+  return { ...s, fg, bg: recessColor(s.bg, cfg.canvas) }
+}
+
+type Dimmed = { row: string, left: int, right: int, out: string }
+
+let dimmedFor: RecessTransform | null = null
+let dimmedWidth = 0
+let dimmedRows: Dimmed[] = []
+
+function plainCell(row: string, at: int): bool {
+  const c = row.charCodeAt(at)
+  return c >= 32 && c < 127 && (at + 1 >= row.length || row.charCodeAt(at + 1) < 128)
+}
+
+function recessed(row: string, from: int, to: int, cfg: RecessTransform): string {
+  if (to <= from) {
+    return row
+  }
+  const n = row.length
+  let parts: string[] = []
+  let held = style.plain()
+  let opened = ""
+  let want = ""
+  let stale = true
+  let inside = false
+  let column = 0
+  let at = 0
+  while (at < n) {
+    const c = row.charCodeAt(at)
+    if (c == 27) {
+      const end = wrap.sequence(row, at)
+      if (wrap.kept(row, at, end) == 1) {
+        held = style.apply(held, row.slice(at + 2, end - 1))
+        stale = true
+      } else {
+        parts.push(row.slice(at, end))
+      }
+      at = end
+      continue
+    }
+    const within = column >= from && column < to
+    if (stale || within != inside) {
+      want = style.open(within ? recessStyle(held, cfg) : held)
+      inside = within
+      stale = false
+    }
+    if (want != opened) {
+      parts.push("\x1b[0m" + want)
+      opened = want
+    }
+    let end = wrap.step(row, at)
+    let wide = wrap.measure(row, at, end)
+    if (end == at + 1 && c >= 32 && c < 127) {
+      const edge = column < from ? from : column < to ? to : n + column + 1
+      while (end < n && column + wide < edge && plainCell(row, end)) {
+        end += 1
+        wide += 1
+      }
+    }
+    parts.push(row.slice(at, end))
+    column += wide
+    at = end
+  }
+  parts.push("\x1b[0m")
+  const out = parts.join("")
+  return cfg.quantize256 ? style.fit(out, "palette") : out
+}
+
+door function applyRecessPass(rows: string[], width: int, rect: PopupGutter.PopupGeometry, cfg: RecessTransform): string[] {
+  if (dimmedFor != cfg || dimmedWidth != width) {
+    dimmedFor = cfg
+    dimmedWidth = width
+    dimmedRows = []
+  }
+  let out: string[] = []
+  let next: Dimmed[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const through = i >= rect.top && i < rect.top + rect.rows
+    const left = through ? rect.left : width
+    const right = through ? rect.left + rect.width : width
+    const kept = i < dimmedRows.length ? dimmedRows[i] : null
+    if (kept != null && kept.left == left && kept.right == right && kept.row == rows[i]) {
+      next.push(kept)
+      out.push(kept.out)
+      continue
+    }
+    const made = recessed(recessed(rows[i], 0, left, cfg), right, width, cfg)
+    next.push({ row: rows[i], left, right, out: made })
+    out.push(made)
+  }
+  dimmedRows = next
+  return out
+}
+
+door function rest() {
+  dimmedRows = []
+}

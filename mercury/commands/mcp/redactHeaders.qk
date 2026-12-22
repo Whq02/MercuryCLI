@@ -1,0 +1,74 @@
+const SECRET_HEADER_NAME = regex.compile("authorization|cookie|token|secret|key|password|credential", "i")
+const REDACTED = "[redacted]"
+
+function describeHeadersRedacted(headers: Map<string, string> | null): string {
+  if (headers == null || headers.size == 0) {
+    return "(none)"
+  }
+  let parts: string[] = []
+  for (const [name, value] of headers) {
+    const masked = regex.test(SECRET_HEADER_NAME, name) || detectSecrets.detectSecrets(value).length > 0
+    parts.push(`${name}: ${masked ? REDACTED : value}`)
+  }
+  return parts.join(", ")
+}
+
+function describeEnvRedacted(env: Map<string, string> | null): string[] {
+  let lines: string[] = []
+  if (env != null) {
+    for (const name of env.keys()) {
+      lines.push(`${name}=${REDACTED}`)
+    }
+  }
+  return lines
+}
+
+function schemeLetter(c: string): bool {
+  return c >= "a" && c <= "z" || c >= "A" && c <= "Z"
+}
+
+function schemeTail(c: string): bool {
+  return schemeLetter(c) || c >= "0" && c <= "9" || c == "+" || c == "." || c == "-"
+}
+
+function authorityStart(url: string): int {
+  let i = 0
+  while (i < url.length && (url[i] == " " || url[i] == "\t" || url[i] == "\n" || url[i] == "\r" || url[i] == "\f" || url[i] == "\u{0b}")) {
+    i += 1
+  }
+  const blank = i
+  if (i < url.length && schemeLetter(url[i])) {
+    let j = i + 1
+    while (j < url.length && schemeTail(url[j])) {
+      j += 1
+    }
+    if (url.startsWith("://", j)) {
+      return j + 3
+    }
+  }
+  return url.startsWith("//", blank) ? blank + 2 : blank
+}
+
+function describeUrlRedacted(url: string): string {
+  const start = authorityStart(url)
+  let end = start
+  while (end < url.length && url[end] != "/" && url[end] != "?" && url[end] != "#") {
+    end += 1
+  }
+  const authority = url.slice(start, end)
+  const at = authority.lastIndexOf("@")
+  const hidden = at < 0 ? url : `${url.slice(0, start)}${REDACTED}${authority.slice(at)}${url.slice(end)}`
+  let mark = 0
+  while (mark < hidden.length && hidden[mark] != "?" && hidden[mark] != "#") {
+    mark += 1
+  }
+  if (mark >= hidden.length || hidden[mark] != "?") {
+    return hidden
+  }
+  let close = mark + 1
+  while (close < hidden.length && hidden[close] != "#") {
+    close += 1
+  }
+  const query = hidden.slice(mark + 1, close).split("&").map(part => part.indexOf("=") < 0 ? part : `${part.slice(0, part.indexOf("=") + 1)}${REDACTED}`).join("&")
+  return `${hidden.slice(0, mark + 1)}${query}${hidden.slice(close)}`
+}

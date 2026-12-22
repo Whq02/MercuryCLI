@@ -1,0 +1,96 @@
+const TOOL: tool.Tool = { validateInput: validated, name: "Glob", description: globWords.DESCRIPTION.today, modelDescription: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globCall.globCall, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
+
+type Input = { pattern: string, path: string }
+
+function read(given: json.Value): Input fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+  }
+  const args = given.map
+  for (const key of args.keys()) {
+    if (key != "pattern" && key != "path") {
+      fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
+    }
+  }
+  return { pattern: tools.field(args, "pattern"), path: args.has("path") ? tools.field(args, "path") : "" }
+}
+
+function searchRootFor(input: Input, cwd: string): string uses files, shell {
+  if (input.path != "") {
+    return filesPath.expandPath(input.path, cwd)
+  }
+  if (paths.isAbsolute(filesPath.style(), input.pattern)) {
+    const baseDir = globPattern.extractGlobBaseDirectory(input.pattern)[0]
+    if (baseDir != "") {
+      return baseDir
+    }
+  }
+  return cwd
+}
+
+function validateInput(input: Input, cwd: string) uses files, shell fails tools.Refused {
+  if (filesPath.hasNulByte(input.pattern)) {
+    fail tools.Refused { why: prompts.NUL_PATH_MESSAGE, modelWhy: grepResultWords.NUL_PATH_MESSAGE.text }
+  }
+  const remote = target.remoteSearchRoot(input.path == "" ? null : input.path, input.pattern)
+  if (remote != null) {
+    const remoteControl = filesPath.controlCharacterPathRefusal(remote.root)
+    if (remoteControl != null) {
+      fail tools.Refused { why: remoteControl, modelWhy: filesPath.hasNulByte(remote.root) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
+    }
+    const checked = bridge.remoteValidation(remote.root, null, "read", "Searching", permissionDoor.toolPermissionContext(), false)
+    if (!checked.result) {
+      fail tools.Refused { why: checked.message }
+    }
+    return
+  }
+  if (input.path == "") {
+    return
+  }
+  const control = filesPath.controlCharacterPathRefusal(input.path)
+  if (control != null) {
+    fail tools.Refused { why: control, modelWhy: filesPath.hasNulByte(input.path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
+  }
+  const kind = globPattern.kindOf(filesPath.expandPath(input.path, cwd))
+  if (kind == "") {
+    const suggestion = filesFile.suggestPathUnderCwd(input.path, cwd)
+    fail tools.Refused { why: searchResultText.directoryDoesNotExist(input.path, cwd, suggestion), modelWhy: searchResultText.directoryDoesNotExist(input.path, cwd, suggestion, true) }
+  }
+  if (kind != "folder") {
+    fail tools.Refused { why: searchResultText.notDirectory(input.path), modelWhy: searchResultText.notDirectory(input.path, true) }
+  }
+}
+
+function validated(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
+  try {
+    validateInput(read(given), filesCwd.getCwd(use.seat))
+  } catch (e: tools.Refused) {
+    return e.modelWhy == null ? e.why : { today: e.why, text: e.modelWhy }
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const path = wirecore.text(given, "path")
+  const pattern = wirecore.text(given, "pattern")
+  const remote = target.remoteSearchRoot(path == "" ? null : path, pattern)
+  if (remote != null) {
+    return bridge.remotePermission("Glob", remote.root, null, given, context, "read")
+  }
+  if (path != "") {
+    const pathUnc = filesystem.checkUncPathPermission(path, context, "read")
+    if (pathUnc != null && pathUnc.behavior != "allow") {
+      return pathUnc
+    }
+  }
+  const patternUnc = filesystem.checkUncPathPermission(pattern, context, "read")
+  if (patternUnc != null && patternUnc.behavior != "allow") {
+    return patternUnc
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const literalDecision = filesystem.checkReadPermissionForTool({ name: "Glob", path: filesPath.expandPath(pattern, path == "" ? cwd : filesPath.expandPath(path, cwd)) }, given, context)
+  if (literalDecision.behavior == "deny") {
+    return literalDecision
+  }
+  return filesystem.checkReadPermissionForTool({ name: "Glob", path: searchRootFor({ pattern, path }, cwd) }, given, context)
+}

@@ -1,0 +1,237 @@
+function formatModelWindow(tokens: int, local: bool): string {
+  if (local && tokens > 0 && tokens % 1024 == 0) {
+    return tokens % 1048576 == 0 ? `${tokens / 1048576}M` : `${tokens / 1024}k`
+  }
+  const thousands = (tokens + 500) / 1000
+  if (thousands < 1000) {
+    return `${thousands}k`
+  }
+  const hundredths = (tokens + 5000) / 10000
+  const whole = hundredths / 100
+  const rest = hundredths % 100
+  if (rest == 0) {
+    return `${whole}M`
+  }
+  if (rest % 10 == 0) {
+    return `${whole}.${rest / 10}M`
+  }
+  return `${whole}.${rest < 10 ? "0" : ""}${rest}M`
+}
+
+const COMPACT_UNITS = [1000, 1000000, 1000000000, 1000000000000]
+const COMPACT_SUFFIXES = ["k", "m", "b", "t"]
+
+function formatNumber(n: int): string {
+  const size = n < 0 ? -n : n
+  if (size < 1000) {
+    return `${n}`
+  }
+  let at = 0
+  while (at + 1 < COMPACT_UNITS.length && size >= COMPACT_UNITS[at + 1]) {
+    at += 1
+  }
+  let tenths = (size * 10 + COMPACT_UNITS[at] / 2) / COMPACT_UNITS[at]
+  if (tenths >= 10000 && at + 1 < COMPACT_UNITS.length) {
+    at += 1
+    tenths = (size * 10 + COMPACT_UNITS[at] / 2) / COMPACT_UNITS[at]
+  }
+  return `${n < 0 ? "-" : ""}${tenths / 10}.${tenths % 10}${COMPACT_SUFFIXES[at]}`
+}
+
+function formatTokens(n: int): string {
+  const text = formatNumber(n)
+  const at = text.indexOf(".0")
+  return at < 0 ? text : text.slice(0, at) + text.slice(at + 2)
+}
+
+function formatDuration(ms: int, mostSignificantOnly: bool): string {
+  if (ms < 60000) {
+    return `${ms / 1000}s`
+  }
+  const total = ms / 60000 * 60 + (ms % 60000 + 500) / 1000
+  const days = total / 86400
+  const hours = total / 3600 % 24
+  const minutes = total / 60 % 60
+  const seconds = total % 60
+  const parts = days > 0 ? [`${days}d`, `${hours}h`, `${minutes}m`] : hours > 0 ? [`${hours}h`, `${minutes}m`, `${seconds}s`] : [`${minutes}m`, `${seconds}s`]
+  return mostSignificantOnly ? parts[0] : parts.join(" ")
+}
+
+function formatFileSize(bytes: int): string {
+  if (bytes < 1024) {
+    return `${bytes} bytes`
+  }
+  const power = bytes < 1048576 ? 1 : bytes < 1073741824 ? 2 : 3
+  const unit = power == 1 ? 1024 : power == 2 ? 1048576 : 1073741824
+  const tenths = (bytes * 20 + unit) / (2 * unit)
+  if (tenths == 10240 && power < 3) {
+    return `1${power == 1 ? "MB" : "GB"}`
+  }
+  const label = power == 1 ? "KB" : power == 2 ? "MB" : "GB"
+  return tenths % 10 == 0 ? `${tenths / 10}${label}` : `${tenths / 10}.${tenths % 10}${label}`
+}
+
+function formatTimeLimit(ms: int): string {
+  if (ms < 0) {
+    return "unbounded"
+  }
+  if (ms % 1000 == 0 && (ms < 86400000 || ms % 60000 == 0) && ms >= 60000) {
+    return formatDuration(ms, false)
+  }
+  const whole = ms / 1000
+  const rest = ms % 1000
+  if (rest == 0) {
+    return `${whole}s`
+  }
+  let fraction = `${rest + 1000}`.slice(1)
+  while (fraction.endsWith("0")) {
+    fraction = fraction.slice(0, fraction.length - 1)
+  }
+  return `${whole}.${fraction}s`
+}
+
+function formatResetTime(timestampSeconds: int, nowMs: int): string | null uses files, shell {
+  if (timestampSeconds == 0) {
+    return null
+  }
+  const zone = localtime.load()
+  const atMs = timestampSeconds * 1000
+  const at = localtime.civil(zone, atMs)
+  const now = localtime.civil(zone, nowMs)
+  if (at == null || now == null) {
+    return null
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  const clock = `${hour}${at.minute != 0 ? `:${at.minute < 10 ? "0" : ""}${at.minute}` : ""}${at.hour < 12 ? "am" : "pm"}`
+  if (atMs - nowMs <= 86400000) {
+    return clock
+  }
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  const day = `${months[at.month - 1]} ${at.day}`
+  return now.year != at.year ? `${day}, ${at.year}, ${clock}` : `${day}, ${clock}`
+}
+
+type ListingMetadata = { modifiedMs: int, lastUsedAt: int | null, messageCount: int | null, fileSize: int | null, gitBranch: string, tag: string, agentSetting: string, prNumber: int | null, prRepository: string | null, endedOnError: bool }
+
+function formatSecondsShort(ms: int, space: bool, hideTrailingZeros: bool): string {
+  if (ms >= 60000) {
+    return formatDurationWith(ms, false, false)
+  }
+  const tenths = (ms + 50) / 100
+  if (tenths == 600) {
+    return formatDurationWith(60000, false, false)
+  }
+  const text = hideTrailingZeros && tenths % 10 == 0 ? `${tenths / 10}` : `${tenths / 10}.${tenths % 10}`
+  return `${text}${space ? " " : ""}s`
+}
+
+function formatTimeLimitWith(ms: int, space: bool, whole: "" | "duration" | "short" | "tenths" | "minutes"): string {
+  if (ms < 0) {
+    return "unbounded"
+  }
+  if (whole == "minutes" && ms % 60000 == 0) {
+    return `${ms / 60000}m`
+  }
+  if (ms % 1000 == 0 && (ms < 86400000 || ms % 60000 == 0)) {
+    if (whole == "tenths") {
+      return formatSecondsShort(ms, false, false)
+    }
+    if (ms >= 60000 && (whole == "duration" || whole == "short")) {
+      return formatDurationWith(ms, whole == "short", false)
+    }
+  }
+  const rest = ms % 1000
+  let fraction = ""
+  if (rest != 0) {
+    fraction = `${rest + 1000}`.slice(1)
+    while (fraction.endsWith("0")) {
+      fraction = fraction.slice(0, fraction.length - 1)
+    }
+    fraction = `.${fraction}`
+  }
+  return `${ms / 1000}${fraction}${space ? " " : ""}s`
+}
+
+function formatDurationWith(ms: int, hideTrailingZeros: bool, mostSignificantOnly: bool): string {
+  if (ms <= 0) {
+    return "0s"
+  }
+  if (ms < 60000) {
+    return `${ms / 1000}s`
+  }
+  const total = ms / 60000 * 60 + (ms % 60000 + 500) / 1000
+  const days = total / 86400
+  const hours = total / 3600 % 24
+  const minutes = total / 60 % 60
+  const seconds = total % 60
+  let parts = days > 0 ? [`${days}d`, `${hours}h`, `${minutes}m`] : hours > 0 ? [`${hours}h`, `${minutes}m`, `${seconds}s`] : [`${minutes}m`, `${seconds}s`]
+  if (mostSignificantOnly) {
+    return parts[0]
+  }
+  if (hideTrailingZeros) {
+    while (parts.length > 1 && (parts[parts.length - 1] == "0s" || parts[parts.length - 1] == "0m" || parts[parts.length - 1] == "0h")) {
+      parts.pop()
+    }
+  }
+  return parts.join(" ")
+}
+
+function formatQuietAge(quietMs: int): string {
+  const secs = quietMs / 1000
+  if (secs < 60) {
+    return `${secs}s`
+  }
+  const minutes = secs / 60
+  if (minutes < 60) {
+    return `${minutes}m`
+  }
+  return `${minutes / 60}h${minutes % 60 != 0 ? `${minutes % 60}m` : ""}`
+}
+
+type RelativeUnit = { unit: string, seconds: int, narrow: string }
+
+const RELATIVE_UNITS: RelativeUnit[] = [{ unit: "year", seconds: 31536000, narrow: "y" }, { unit: "month", seconds: 2592000, narrow: "mo" }, { unit: "week", seconds: 604800, narrow: "w" }, { unit: "day", seconds: 86400, narrow: "d" }, { unit: "hour", seconds: 3600, narrow: "h" }, { unit: "minute", seconds: 60, narrow: "m" }, { unit: "second", seconds: 1, narrow: "s" }]
+
+function formatRelativeTimeAgo(dateMs: int, nowMs: int, style: "long" | "short" | "narrow"): string {
+  const size = max(0, nowMs - dateMs) / 1000
+  let unit = RELATIVE_UNITS[6]
+  for (const row of RELATIVE_UNITS) {
+    if (row.seconds <= size) {
+      unit = row
+      break
+    }
+  }
+  const count = size / unit.seconds
+  if (style == "narrow") {
+    return `${count}${unit.narrow} ago`
+  }
+  return `${count} ${unit.unit}${count == 1 ? "" : "s"} ago`
+}
+
+function formatListingMetadata(log: ListingMetadata, nowMs: int): string {
+  let parts = [formatRelativeTimeAgo(log.lastUsedAt ?? log.modifiedMs, nowMs, "short")]
+  if (log.gitBranch != "") {
+    parts.push(log.gitBranch)
+  }
+  const size = log.fileSize
+  const count = log.messageCount
+  if (size != null) {
+    parts.push(formatFileSize(size))
+  } else if (count != null) {
+    parts.push(`${count} messages`)
+  }
+  if (log.tag != "") {
+    parts.push(`#${log.tag}`)
+  }
+  if (log.agentSetting != "") {
+    parts.push(`@${log.agentSetting}`)
+  }
+  const pr = log.prNumber
+  if (pr != null) {
+    parts.push(`${log.prRepository ?? ""}#${pr}`)
+  }
+  if (log.endedOnError) {
+    parts.push("✕ ended on error")
+  }
+  return parts.join(itemGap.GAP)
+}

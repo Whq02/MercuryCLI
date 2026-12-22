@@ -1,0 +1,1573 @@
+const CHECKED_RECURSION = true
+
+function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
+  const runtime = files.catalog()
+  const compiler = args.length == 1 && args[0] == "compiler"
+  const deploy = args.length == 1 && args[0] == "deploy"
+  const ready = args.length == 3 && args[0] == "ready"
+  const cross = args.length == 2 && args[0] == "--target"
+  const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
+  const checking = watch || args.length == 1 && args[0] == "check"
+  const reporting = args.length == 1 && args[0] == "reference"
+  const once = (args.length == 2 || args.length == 3) && args[0] == "reference" && args[1] == "once"
+  if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy && !reporting && !once) {
+    screen.error("usage: build | build deploy | build ready FOLDER URL | build reference")
+    return 2
+  }
+  const host = targets.choose(cross ? args[1] : files.target())
+  if (host == null) {
+    screen.error(`${cross ? args[1] : files.target()}: this system has no target to build for`)
+    return 1
+  }
+  const end = host.system == "windows" ? ".exe" : ""
+  const quick = `.mercury/quick${end}`
+  folders(".mercury/bin")
+  if (!cross && !current(runtime, host, quick)) {
+    const climbed = climb(runtime, host, quick)
+    if (climbed != 0) {
+      return climbed
+    }
+    const next = `.mercury/climb/builder${end}`
+    folders(".mercury/climb")
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk library/reference.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
+    if (rebuilt != 0) {
+      return rebuilt
+    }
+    let again = local(host, next)
+    if (ready) {
+      again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
+    }
+    if (compiler) { again += " compiler" }
+    if (watch) { return 75 }
+    if (deploy) { again += " deploy" }
+    if (checking) { again += " check" }
+    if (reporting) { again += " reference" }
+    if (once) { again += args.length == 3 ? ` reference once ${quote(host, args[2])}` : " reference once" }
+    return shell.run(again, { inherit: true, env: shell.environ() }).code
+  }
+  if (compiler) { return 0 }
+  if (checking) { return checked(runtime, host, watch) }
+  if (reporting) { return reference.report(host) }
+  if (once) { return reference.once(host, args.length == 3 ? args[2].split(",") : [], true) }
+  const mode = shell.env("QK_BUILD_TIMES")
+  let timing = times.start(mode == "1" || mode == "files")
+  timing.detail = mode == "files"
+  const paths = mercurySources.application()
+  const given = contents(paths)
+  times.mark(timing, "inputs")
+  const basis = ready ? "" : key(host, runtime)
+  const prior = ready ? null : snapshot(paths, given, basis)
+  times.mark(timing, "snapshot")
+  const issue = prior == null ? wholeIssue(given, host) : editedIssue(given, prior.dirty, host)
+  times.mark(timing, "policy")
+  if (issue != "") {
+    screen.error(issue)
+    return 1
+  }
+  if (!stands(runtime, host)) {
+    return 1
+  }
+  times.mark(timing, "models")
+  if (cross) {
+    return application(".mercury/bin/quicksilver", paths, given, runtime, host, timing, basis, prior) ? 0 : 1
+  }
+  if (!ready) {
+    const app = `.mercury/bin/quicksilver${end}`
+    if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
+      return 1
+    }
+    shell.run([local(host, app), "install", "--packs", carriedFrom()], { inherit: true, env: noHome() })
+    folders("quicksilver/references")
+    for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
+      files.write(`quicksilver/references/${name}`, files.read(name))
+    }
+    if (deploy) { return said(shell.run([local(host, app), "install", "--deploy-source"], { env: shell.environ() })) }
+    screen.print(`${here(host)}${local(host, "/" + app)}`)
+    return 0
+  }
+  const out = `${args[1]}/files`
+  folders(out)
+  const app = mercurySources.application()
+  const lsp = mercurySources.server()
+  for (const target of targets.all()) {
+    const suffix = target.system == "windows" ? ".exe" : ""
+    const image = compiled(app, new Map(), runtime, target, false)
+    if (!made(`${out}/quick-${target.name}${suffix}`, mercurySources.compiler(), runtime, target, true) || !made(`${out}/quickls-${target.name}${suffix}`, lsp, runtime, target, true) || !written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
+      return 1
+    }
+  }
+  files.write(`${out}/LANGUAGE.md`, [files.read("LANGUAGE.md"), files.read("LIBRARY.md"), files.read("MEMORY.md")].join("\n"))
+  const packs = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --collect-packs ${quote(host, local(host, `${out}/packs`))}`, { env: noHome() }))
+  if (packs != 0) {
+    return packs
+  }
+  const archives = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --release-archives ${quote(host, local(host, out))}`, { env: noHome() }))
+  if (archives != 0) {
+    return archives
+  }
+  const download = `.mercury/bin/download${end}`
+  if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
+    return 1
+  }
+  const lines = shell.run(`${local(host, download)} ${quote(host, out)} ${quote(host, args[2])}`, { env: shell.environ() })
+  files.write(`${out}/install-lines.txt`, lines.stdout)
+  const code = said({ code: lines.code, stdout: "", stderr: lines.stderr })
+  if (code == 0) {
+    screen.print(out)
+  }
+  return code
+}
+
+function sourceIssue(given: Map<string, string>, host: schema.Target): string {
+  const circle = circleMark(given)
+  if (circle != "") return circle
+  const dot = middleDot(given)
+  if (dot != "") return dot
+  const ctrlC = rawCtrlC(given)
+  if (ctrlC != "") return ctrlC
+  const chord = quitChordTaken(given)
+  if (chord != "") return chord
+  const held = loneEscapeHeld(given)
+  if (held != "") return held
+  const program = posixProgram(given)
+  if (program != "") return program
+  const command = ownCommandNamed(given)
+  if (command != "") return command
+  const grant = refreshGrant(given)
+  if (grant != "") return grant
+  const look = restingLook(given)
+  if (look != "") return look
+  const issue = misplacedPin(given, host)
+  if (issue != "") return issue
+  const words = modelCatalogue.check(given, host)
+  if (words != "") return words
+  const weights = modelCatalogue.resultWeights(given, host)
+  return weights != "" ? weights : modelCatalogue.loading(given)
+}
+
+function wholeIssue(given: Map<string, string>, host: schema.Target): string {
+  const issue = sourceIssue(given, host)
+  if (issue != "") return issue
+  const holders = refreshHolders(given)
+  return holders != "" ? holders : modelCatalogue.head(given, host)
+}
+
+const CIRCLES = [0x25cf, 0x25cb, 0x25d0, 0x25d1, 0x25d2, 0x25d3, 0x25cc, 0x25c9, 0x25ce, 0x25ef, 0x25e6, 0x29bf, 0x2b24]
+const READS_CIRCLES = ["mercury/tools/", "mercury/integrations/ide/", "mercury/integrations/lsp/", "mercury/integrations/skills/bundled/", "mercury/model-text/", "mercury/sessions/mneme/", "mercury/platform/substrate/flagList.qk"]
+
+function circleMark(given: Map<string, string>): string {
+  let needles: string[] = []
+  for (const point of CIRCLES) {
+    const hex = point.toString(16)
+    needles.push(String.fromCodePoint(point))
+    needles.push(`\\u{${hex}}`)
+    needles.push(`\\u{${hex.toUpperCase()}}`)
+  }
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || READS_CIRCLES.some(prefix => path.startsWith(prefix))) {
+      continue
+    }
+    for (const needle of needles) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: a circle is not a mark on this screen: write glyphs.STATE.<state> for a state (done, waiting, held, paused, queued, stopped, failed, parked, stalled, partial, unknown, idle), glyphs.stateMark(state) for a state held in a variable, and glyphs.ORBIT for work in progress`
+    }
+  }
+  return ""
+}
+
+const DOTS = [0xb7, 0x2219, 0x22c5]
+const MODEL_TEXT = ["mercury/model-text/", "mercury/prompts.qk", "mercury/tools/", "mercury/integrations/resources/", "mercury/integrations/ide/", "mercury/integrations/mcp-shapes/", "mercury/integrations/skills/bundled/mercuryDocsPages.qk", "mercury/sessions/mneme/", "mercury/sessions/walkthrough/", "mercury/engine/attachments/", "mercury/engine/compaction/", "mercury/integrations/samples/sampleMarks.qk", "mercury/crew/agent-results/", "mercury/permissions/capability/"]
+const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk", "mercury/models/hosting/recipesFile.qk", "mercury/engine/requests/apiErrorPrefix.qk", "mercury/integrations/samples/renderDoc.qk"]
+
+function middleDot(given: Map<string, string>): string {
+  let needles: string[] = []
+  for (const point of DOTS) {
+    const hex = point.toString(16)
+    needles.push(String.fromCodePoint(point))
+    for (const digits of [hex, hex.toUpperCase(), `00${hex}`, `00${hex.toUpperCase()}`]) {
+      needles.push(`\\u{${digits}}`)
+    }
+  }
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/") || MODEL_TEXT.some(prefix => path.startsWith(prefix)) || READS_DOTS.includes(path)) {
+      continue
+    }
+    for (const needle of needles) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: a middle dot separates nothing on this screen: write itemGap.GAP between two items, itemGap.join(items) for a list, and nothing at a row's head (the row keeps its indent)`
+    }
+  }
+  return ""
+}
+
+const RAW_CTRL_C = [`== "\\u{3}"`, `== "\\u{03}"`, `== "\\x03"`]
+
+function rawCtrlC(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk")) {
+      continue
+    }
+    for (const needle of RAW_CTRL_C) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: no key reads as \\u{3}: the key reader gives ctrl+c as { name: "text", ctrl: true, text: "c" }; write key.ctrl && key.text == "c"`
+    }
+  }
+  return ""
+}
+
+const KEY_CARRIERS = ["mercury/screen/keys/keyCarry.qk"]
+
+function quitChordTaken(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || KEY_CARRIERS.includes(path) || !text.includes("screen.keys(") || !text.includes("keys.feed(")) {
+      continue
+    }
+    if (text.split("\n").some(line => line.includes("key.ctrl") && line.includes("\"c\""))) {
+      continue
+    }
+    return `${path}: a screen that reads its own keys quits on ctrl+c twice, as every screen does: on key.ctrl && key.text == "c" the first press shows ExitChordNotice.ExitChordNotice("Ctrl-C") on its last row for useDoublePress.QUIT_LINE_MS (ExitChordNotice.armed() counts the work still running) and the second quits`
+  }
+  return ""
+}
+
+const READERS_HANDED_ON = ["mercury/boot/earlyInput.qk"]
+
+function loneEscapeHeld(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || KEY_CARRIERS.includes(path) || READERS_HANDED_ON.includes(path) || !text.includes("keys.feed(")) {
+      continue
+    }
+    for (const part of text.split("\n}\n")) {
+      if (!part.includes("screen.keys(") || !part.includes("keys.feed(") || part.includes("keyCarry.expire(")) {
+        continue
+      }
+      const named = part.slice(part.indexOf("function ") + 9)
+      return `${path}: ${named.slice(0, named.indexOf("("))} keeps a lone Esc until the next key: the key reader holds it back, because an arrow key starts the same way; wait with screen.keys(reader.pending != "" ? 30 : 500) and read with bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)`
+    }
+  }
+  return ""
+}
+
+const POSIX_CALLS: [string, string][] = [
+  ["mkdir", "folders.make(path)"],
+  ["rm", "files.remove(path), or folders.remove(path) for a folder and all it holds"],
+  ["cp", "files.copy(from, to)"],
+  ["mv", "files.rename(from, to)"],
+  ["ln", "files.symlink(target, path), or files.link(existing, path) for a second name"],
+  ["cat", "files.read(path)"],
+  ["touch", "files.append(path, \"\"), or files.setTimes(path, accessed, modified) for its times"],
+  ["chmod", "files.chmod(path, mode)"]
+]
+const PROGRAM_STARTS = ["shell.run(", "shell.start(", "runProgram(", "runGitProgram(", "spawnPlanOf("]
+
+function startedProgram(given: string): string {
+  let first = given.trimStart()
+  if (first.startsWith("shellQuote.quote(")) {
+    first = first.slice("shellQuote.quote(".length)
+  }
+  if (first.startsWith("[")) {
+    first = first.slice(1).trimStart()
+  }
+  if (first.length < 2 || !["\"", "'", "`"].includes(first[0])) {
+    return ""
+  }
+  let end = 1
+  while (end < first.length && first[end] != first[0] && first[end] != " ") {
+    end += 1
+  }
+  return first.slice(1, end)
+}
+
+function posixProgram(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/")) {
+      continue
+    }
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      for (const start of PROGRAM_STARTS) {
+        const at = lines[i].indexOf(start)
+        if (at < 0) {
+          continue
+        }
+        const program = startedProgram(lines[i].slice(at + start.length))
+        const call = POSIX_CALLS.find(row => row[0] == program)
+        if (call == null || (program == "cp" && lines[i].includes("--reflink"))) {
+          continue
+        }
+        return `${path}:${i + 1}:${at + 1}: this starts ${program}, which Windows does not have; the files door does it on every system: write ${call[1]}`
+      }
+    }
+  }
+  return ""
+}
+
+const OWN_COMMAND_WORDS = ["trust", "health", "daemon", "run", "mcp", "mcp-server", "install", "update", "auth", "acp", "lsp", "tune"]
+
+function nameMark(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-"
+}
+
+function ownCommandNamed(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/") || MODEL_TEXT.some(prefix => path.startsWith(prefix)) || path == "mercury/platform/substrate/flagList.qk") {
+      continue
+    }
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      for (const word of OWN_COMMAND_WORDS) {
+        const needle = `mercury ${word}`
+        let at = lines[i].indexOf(needle)
+        while (at >= 0) {
+          const before = at > 0 ? lines[i][at - 1] : " "
+          const after = at + needle.length < lines[i].length ? lines[i][at + needle.length] : " "
+          if (!nameMark(before) && before != "." && before != "/" && !nameMark(after)) {
+            return `${path}:${i + 1}:${at + 1}: the command is the one Mercury was started as (quicksilver, or quicksilver2 for a second profile), not mercury: write \${product.binaryName()} ${word}`
+          }
+          at = lines[i].indexOf(needle, at + 1)
+        }
+      }
+    }
+  }
+  return ""
+}
+
+const RESTING_SCOPE = ["mercury/screen/", "mercury/commands/", "mercury/daemon/", "mercury/chat.qk"]
+const DEADLINE_WORDS = ["clock.now()", "clock.awake()", "clock.mark()", "until", "deadline", "started", "began", "waited", "attempt"]
+
+function lead(line: string): int {
+  return line.length - line.trimStart().length
+}
+
+function moduleOf(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  return name.endsWith(".qk") ? name.slice(0, name.length - 3) : name
+}
+
+function numberConsts(given: Map<string, string>): Map<string, int> {
+  let found: Map<string, int> = new Map()
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/")) {
+      continue
+    }
+    const module = moduleOf(path)
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("const ")) {
+        continue
+      }
+      const eq = line.indexOf(" = ")
+      const value = line.slice(eq + 3).trim().split("_").join("")
+      if (eq < 0 || value == "" || !value.split("").every(ch => ch >= "0" && ch <= "9")) {
+        continue
+      }
+      found.set(`${module}.${line.slice(6, eq).trim()}`, parseInt(value))
+    }
+  }
+  return found
+}
+
+function delayOf(arg: string, module: string, consts: Map<string, int>): int {
+  const plain = arg.trim().split("_").join("")
+  if (plain != "" && plain.split("").every(ch => ch >= "0" && ch <= "9")) {
+    return parseInt(plain)
+  }
+  const named = arg.trim()
+  return consts.get(named.includes(".") ? named : `${module}.${named}`) ?? -1
+}
+
+function callArgs(line: string, from: int): string[] {
+  let depth = 1
+  let parts: string[] = []
+  let cur = ""
+  for (let at = from; at < line.length; at += 1) {
+    const ch = line[at]
+    if (ch == "(" || ch == "[" || ch == "{") {
+      depth += 1
+    } else if (ch == ")" || ch == "]" || ch == "}") {
+      depth -= 1
+      if (depth == 0) {
+        parts.push(cur)
+        return parts
+      }
+    } else if (ch == "," && depth == 1) {
+      parts.push(cur)
+      cur = ""
+      continue
+    }
+    cur += ch
+  }
+  return parts
+}
+
+function loopHead(lines: string[], at: int): string {
+  const indent = lead(lines[at])
+  for (let j = at - 1; j >= 0 && j > at - 150; j -= 1) {
+    const line = lines[j]
+    if (line.trim() == "") {
+      continue
+    }
+    if (lead(line) == 0) {
+      return ""
+    }
+    if (lead(line) < indent && line.trimStart().startsWith("while")) {
+      return line
+    }
+  }
+  return ""
+}
+
+function restingLook(given: Map<string, string>): string {
+  const consts = numberConsts(given)
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !RESTING_SCOPE.some(prefix => path.startsWith(prefix))) {
+      continue
+    }
+    const module = moduleOf(path)
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]
+      for (const call of ["clock.sleep(", "clock.wait("]) {
+        const at = line.indexOf(call)
+        if (at < 0) {
+          continue
+        }
+        const args = callArgs(line, at + call.length)
+        if (args.length == 0) {
+          continue
+        }
+        const ms = delayOf(call == "clock.wait(" ? args[args.length - 1] : args[0], module, consts)
+        if (ms < 0 || ms >= 1000) {
+          continue
+        }
+        const head = loopHead(lines, i)
+        if (head == "" || DEADLINE_WORDS.some(word => head.includes(word))) {
+          continue
+        }
+        return `${path}:${i + 1}: this loop looks again every ${ms} ms while nothing has changed: wait on what changes it (a ticket that its writer wakes, a folder watch), or write why it must beat: pace.beat(${ms}, "why"), pace.within(ticket, ${ms}, "why")`
+      }
+    }
+  }
+  return ""
+}
+
+const REFRESH_GRANTS = ["grant_type=refresh_token", "\"grant_type\", \"refresh_token\"", "grant_type: \"refresh_token\"", "\"grant_type\":\"refresh_token\"", "\\\"grant_type\\\":\\\"refresh_token\\\"", "x-nous-refresh-token"]
+const OWN_REFRESH_LOCK: [string, string][] = [
+  ["mercury/models/sign-in/oauth/oauthRefresh.qk", "mercury/models/sign-in/lifecycle/oauthLifecycle.qk"],
+  ["mercury/integrations/mcp/mcpOAuthSdk.qk", "mercury/integrations/mcp/mcpOAuth.qk"],
+  ["mercury/models/sign-in/slot/cursor/cursorSignIn.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
+  ["mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
+  ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
+  ["mercury/models/roads/gemini/geminiAccounts.qk", "mercury/models/roads/gemini/geminiAccounts.qk"],
+  ["mercury/models/roads/gemini/geminiAiPlan.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"]
+]
+
+function refreshHolders(given: Map<string, string>): string {
+  for (const [sender, holder] of OWN_REFRESH_LOCK) {
+    const held = given.get(holder) ?? ""
+    if (!held.includes("files.lock(") && !held.includes("storeLock.acquire(")) {
+      return `${holder}:1:1: OWN_REFRESH_LOCK in library/builder.qk says this file holds the lock under which ${sender} sends its refresh grant, and it takes no files.lock or storeLock.acquire: send the grant through refreshTurn.taken and remove the row`
+    }
+  }
+  return ""
+}
+
+function refreshGrant(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || text.includes("refreshTurn.taken(")) {
+      continue
+    }
+    for (const grant of REFRESH_GRANTS) {
+      const at = text.indexOf(grant)
+      if (at >= 0) {
+        return `${path}:${text.slice(0, at).split("\n").length}:1: this file sends a refresh token grant outside refreshTurn.taken. Two sessions that refresh at the same moment then send one refresh token twice, and a provider that gives a refresh token one use signs the user out. Send the grant from the exchange that refreshTurn.taken(lock file name, the refresh token's secret name, still-refreshing words, now, exchange) calls`
+      }
+    }
+  }
+  return ""
+}
+
+const ROUTES = "mercury/routetable.qk"
+const WIRE = PIN_FOLDER + "gptPins.qk"
+
+function sharedInput(path: string): bool {
+  return path == ROUTES || path == WIRE || path.startsWith(modelCatalogue.FOLDER) && path.endsWith("Terms.qk")
+}
+
+function changedIssue(given: Map<string, string>, prior: Map<string, string>, host: schema.Target): string {
+  if (prior.size == 0 || given.size != prior.size) { return wholeIssue(given, host) }
+  let dirty: Map<string, string> = new Map()
+  for (const [path, text] of given) {
+    const before = prior.get(path)
+    if (before == null) { return wholeIssue(given, host) }
+    if (before != text) { dirty.set(path, before) }
+  }
+  return editedIssue(given, dirty, host)
+}
+
+function editedIssue(given: Map<string, string>, dirty: Map<string, string>, host: schema.Target): string {
+  if (dirty.size == 0) { return "" }
+  let changed: Map<string, string> = new Map()
+  for (const path of dirty.keys()) {
+    if (sharedInput(path)) { return wholeIssue(given, host) }
+    changed.set(path, given[path])
+  }
+  for (const [path, text] of given) {
+    if (sharedInput(path)) { changed.set(path, text) }
+  }
+  const issue = sourceIssue(changed, host)
+  if (issue != "") return issue
+  const holders = refreshHolders(given)
+  return holders != "" ? holders : modelCatalogue.head(given, host)
+}
+
+function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
+  let receipt: freshcheck.Receipt | null = null
+  let accepted: Map<string, string> = new Map()
+  while (true) {
+    if (watch && screen.readLine() == null) { return 0 }
+    const paths = mercurySources.application()
+    const given = contents(paths)
+    let error = changedIssue(given, accepted, host)
+    if (error == "") { accepted = given }
+    let code = 1
+    if (error == "" && stands(runtime, host)) {
+      const result = build.verdict(paths, given, host, runtime, receipt)
+      error = result.error
+      if (error == "") {
+        receipt = result.receipt
+        code = 0
+      }
+    }
+    if (error != "") { screen.error(error) }
+    if (!watch) { return code }
+    screen.print(code == 0 ? "ok" : "error")
+  }
+}
+
+function contents(paths: string[]): Map<string, string> uses files fails NotFound | Denied {
+  let given: Map<string, string> = new Map()
+  for (const path of paths) {
+    given.set(path, files.read(path))
+  }
+  return given
+}
+
+function identity(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target): string uses files {
+  let parts: string[] = [target.name, runtime]
+  for (const path of paths) {
+    const text = given[path]
+    parts.push(path, text)
+    for (const named of text.split("carried(\"").slice(1)) {
+      const held = named.slice(0, named.indexOf("\"")).split("{target}").join(target.name)
+      parts.push(held, kept(held))
+    }
+  }
+  let packed: string[] = []
+  for (const part of parts) {
+    packed.push(`${part.length}:`, part)
+  }
+  return packed.join("")
+}
+
+function fresh(path: string, key: string, image: string): bool uses files {
+  return key != "" && image != "" && kept(path + ".built") == key + image
+}
+
+function memo(path: string, data: string) uses files, clock fails NotFound | Denied {
+  const task = `memo-${clock.ticks()}`
+  const stage = `.mercury/${task}`
+  files.mkdir(stage)
+  try {
+    files.appendIn(files.realpath(".mercury"), `${task}/value`, data)
+    files.rename(`${stage}/value`, path)
+  } finally {
+    clear(stage)
+  }
+}
+
+function remember(path: string, key: string, image: string) uses files, clock fails NotFound | Denied {
+  if (key != "") {
+    memo(path + ".built", key + image)
+  }
+}
+
+function languageServer(path: string, runtime: string, host: schema.Target, quick: string): bool uses files, screen, clock fails NotFound | Denied {
+  const paths = mercurySources.server()
+  const given = contents(paths)
+  const basis = identity(paths, given, runtime, host)
+  const key = basis == "" ? "" : basis + files.read(quick) + inputs.packed(false)
+  if (fresh(path, key, kept(path))) {
+    return true
+  }
+  if (!written(path, compiled(paths, given, runtime, host, true))) {
+    return false
+  }
+  remember(path, key, files.read(path))
+  return true
+}
+
+function current(runtime: string, host: schema.Target, quick: string): bool uses files, screen, clock fails NotFound | Denied {
+  const saved = kept(quick)
+  if (saved == "") {
+    return false
+  }
+  const paths = mercurySources.compiler()
+  const given = contents(paths)
+  const key = identity(paths, given, runtime, host)
+  if (fresh(quick, key, saved)) {
+    return true
+  }
+  const image = compiled(paths, given, runtime, host, false)
+  if (image.error != "" || saved.length != image.size) {
+    return false
+  }
+  for (let i = 0; i < image.size; i += 1) {
+    if (saved.charCodeAt(i) != (image.words[i >> 2] >> ((i & 3) * 8) & 255)) {
+      return false
+    }
+  }
+  remember(quick, key, saved)
+  return true
+}
+
+function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
+  const fresh = catalogued(files.read("compiler/inputs.qk"))
+  if (inputs.catalogue() == fresh) {
+    const checked = shell.run(host.system == "windows" ? "seed\\build.cmd check" : "sh seed/build check", { env: shell.environ() })
+    if (checked.code != 0) {
+      const stop = checked.stderr.split("\n")[0]
+      const named = stop.split(":")[0]
+      if (!named.endsWith(".qk")) {
+        screen.error(checked.stderr)
+        return checked.code
+      }
+      const source = files.read(named) catch {
+        screen.error(checked.stderr)
+        return checked.code
+      }
+      screen.error(seedstop.explain(stop, source))
+      return checked.code
+    }
+  }
+  const image = bridge(runtime, host, fresh)
+  if (image == null) { return 1 }
+  const end = host.system == "windows" ? ".exe" : ""
+  const place = ".mercury/climb"
+  clear(place)
+  folders(place)
+  const hybrid = `${place}/h1${end}`
+  const first = `${place}/g1${end}`
+  const second = `${place}/g2${end}`
+  if (image.error != "") {
+    screen.error(image.error)
+    clear(place)
+    return 1
+  }
+  files.image(hybrid, image.words, image.size)
+  const list = mercurySources.compiler().join(" ")
+  const one = said(shell.run(`${local(host, hybrid)} ${first} ${list}`, { env: shell.environ() }))
+  const two = one != 0 ? one : said(shell.run(`${local(host, first)} ${second} ${list}`, { env: shell.environ() }))
+  if (two != 0) {
+    clear(place)
+    return two
+  }
+  if (files.read(first) != files.read(second)) {
+    screen.error("the compiler built by itself differs from the one that built it")
+    clear(place)
+    return 1
+  }
+  files.rename(second, quick)
+  keep()
+  clear(place)
+  return 0
+}
+
+function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.Image | null uses files, screen, clock fails NotFound | Denied {
+  const old = units(runtime)
+  if (old.size == 0) {
+    screen.error("this quick carries no runtime catalogue to climb from")
+    return null
+  }
+  let given: Map<string, string> = new Map()
+  for (const name of inputs.catalogue()) {
+    const text = old.get(name)
+    if (name == "layout" || text == null) {
+      continue
+    }
+    given.set(`compiler/${name}.qk`, text)
+  }
+  for (const path of mercurySources.compiler()) {
+    const name = path.slice(9, path.length - 3)
+    if (name == "layout" || (!fresh.includes(name) && !old.has(name))) {
+      given.set(path, files.read(path))
+    }
+  }
+  const entry = given.get("compiler/main.qk")
+  const at = entry == null ? -1 : entry.indexOf("files.catalog()")
+  if (entry == null || at < 0 || entry.indexOf("files.catalog()", at + 1) >= 0) {
+    screen.error("compiler/main.qk no longer calls files.catalog() once")
+    return null
+  }
+  given.set("compiler/main.qk", entry.slice(0, at) + "\"\"" + entry.slice(at + 15, entry.length))
+  let packed: string[] = []
+  for (const name of inputs.catalogue()) {
+    const text = name == "layout" ? given.get("compiler/layout.qk") : old.get(name)
+    if (text == null) {
+      screen.error(`compiler/${name}.qk is missing from the hybrid compiler`)
+      return null
+    }
+    packed.push(`${text.length}:${text}`)
+  }
+  let paths = given.keys()
+  paths.sort()
+  const linked = compiled(paths, given, packed.join(""), host, false)
+  if (linked.error == "" || inputs.catalogue() != fresh || old.get("layout") == given.get("compiler/layout.qk")) {
+    return linked
+  }
+  const sources = mercurySources.compiler()
+  return compiled(sources, contents(sources), "", host, false)
+}
+
+function units(runtime: string): Map<string, string> {
+  let found: Map<string, string> = new Map()
+  if (!runtime.startsWith("QIR2")) {
+    return found
+  }
+  let r: shelf.Reader = { data: runtime, at: 4 }
+  shelf.pass(r, shelf.get(r))
+  shelf.get(r)
+  const size = shelf.get(r)
+  const raw = runtime.slice(r.at, r.at + size)
+  const pieces = inputs.carried(raw, 0)
+  const names = inputs.catalogue()
+  if (pieces.length != names.length) {
+    return found
+  }
+  for (let i = 0; i < names.length; i += 1) {
+    found.set(names[i], raw.slice(pieces[i].at, pieces[i].end))
+  }
+  return found
+}
+
+function catalogued(text: string): string[] {
+  const start = text.indexOf("\nfunction catalogue()")
+  const stop = text.indexOf("\n}", start + 1)
+  let names: string[] = []
+  if (start < 0 || stop < 0) {
+    return names
+  }
+  const quoted = text.slice(start, stop).split("\"")
+  for (let i = 1; i < quoted.length; i += 2) {
+    names.push(quoted[i])
+  }
+  return names
+}
+
+function keep() uses files fails NotFound | Denied {
+  const next = ".mercury/quick.next"
+  clear(next)
+  folders(next)
+  for (const path of mercurySources.compiler()) {
+    files.copy(path, `${next}/${path.slice(9, path.length)}`)
+  }
+  clear(".mercury/quick.src")
+  files.rename(next, ".mercury/quick.src")
+}
+
+function stands(runtime: string, host: schema.Target): bool uses files, screen, clock fails NotFound | Denied {
+  const list = ".mercury/models.list"
+  const stamp = ".mercury/models.stamp"
+  const paths = inputs.models()
+  const names = paths.join("\n")
+  const current = marks(paths.concat(inputs.library()))
+  if (names == kept(list) && current == kept(stamp)) {
+    return true
+  }
+  const door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
+  if (door.error != "") {
+    screen.error(door.error)
+    return false
+  }
+  memo(list, names)
+  memo(stamp, current)
+  return true
+}
+
+function kept(path: string): string uses files {
+  const text = files.read(path) catch {
+    return ""
+  }
+  return text
+}
+
+function marks(paths: string[]): string uses files {
+  let found: string[] = []
+  for (const path of paths) {
+    found.push(path)
+    found.push(kept(path))
+  }
+  return found.join("\n")
+}
+
+function made(path: string, paths: string[], runtime: string, target: schema.Target, carrying: bool): bool uses files, screen, clock fails NotFound | Denied {
+  return written(path, compiled(paths, new Map(), runtime, target, carrying))
+}
+
+const ASIDE = ".mercury/aside"
+
+function written(path: string, image: schema.Image): bool uses files, screen, clock fails NotFound | Denied {
+  if (image.error != "") {
+    screen.error(image.error)
+    return false
+  }
+  const next = `${path}.next`
+  files.image(next, image.words, image.size)
+  files.rename(next, path) catch (e: Denied) {
+    aside(path)
+    files.rename(next, path)
+  }
+  return true
+}
+
+function aside(path: string) uses files, clock fails NotFound | Denied {
+  folders(ASIDE)
+  for (const entry of files.list(ASIDE)) {
+    files.remove(`${ASIDE}/${entry.name}`) catch {}
+  }
+  files.rename(path, `${ASIDE}/${clock.ticks()}`)
+}
+
+function compiled(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target, carrying: bool): schema.Image uses files, screen, clock fails NotFound | Denied {
+  const built = build.program(paths, given, target, runtime, true, carrying, false, false, times.start(false))
+  if (built.error != "") {
+    return { words: [], size: 0, error: built.error }
+  }
+  return targets.build(built.program, target)
+}
+
+function folders(path: string) uses files {
+  for (let i = 1; i <= path.length; i += 1) {
+    if (i == path.length || path[i] == "/" || path[i] == "\\") {
+      try {
+        files.mkdir(path.slice(0, i))
+      } catch (e: NotFound | Denied) {
+      }
+    }
+  }
+}
+
+function noHome(): Map<string, string> uses shell {
+  let env = shell.environ()
+  for (const name of ["QUICKSILVER_CONFIG_DIR", "MERCURY_CONFIG_DIR", "MERCURY_HOME", "MERCURY_VERSIONS_DIR"]) {
+    env.delete(name)
+  }
+  return env
+}
+
+function carriedFrom(): string uses files {
+  files.lstat(".mercury/bin/packs") catch {
+    return "@origin"
+  }
+  return ".mercury/bin/packs"
+}
+
+function clear(path: string) uses files {
+  try {
+    for (const entry of files.list(path)) {
+      const inner = `${path}/${entry.name}`
+      if (entry.kind == "folder") {
+        clear(inner)
+      } else {
+        files.remove(inner)
+      }
+    }
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function said(done: shell.Output): int uses screen {
+  screen.write(done.stdout)
+  const err = done.stderr.endsWith("\n") ? done.stderr.slice(0, done.stderr.length - 1) : done.stderr
+  if (err != "") {
+    screen.error(err)
+  }
+  return done.code
+}
+
+function here(host: schema.Target): string uses shell {
+  const text = shell.run(host.system == "windows" ? "cd" : "pwd -P", { env: shell.environ() }).stdout
+  let end = text.length
+  while (end > 0 && (text.charCodeAt(end - 1) == 10 || text.charCodeAt(end - 1) == 13)) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function local(host: schema.Target, path: string): string {
+  return host.system == "windows" ? path.split("/").join("\\") : path
+}
+
+function quote(host: schema.Target, text: string): string {
+  return host.system == "windows" ? `"${text}"` : `'${text.split("'").join("'\\''")}'`
+}
+
+const PIN_FOLDER = "mercury/models/facts/pins/"
+
+function pinVocabulary(path: string, source: string, name: string, host: schema.Target): string[] {
+  let tree = schema.empty([{ name: inputs.stem(path), path, text: source, supplied: true }], host)
+  lexer.begin(tree, 0)
+  lexer.ensure(tree, source.length)
+  let words: string[] = []
+  let reading = false
+  let depth = 0
+  for (let i = 0; i < tree.ready; i += 1) {
+    const word = syntax.at(tree, i)
+    const kind = (tree.tokens[i] >> 24) & 7
+    if (!reading) {
+      reading = kind == tokenkind.ID && word == name
+    } else if (kind == tokenkind.STRING) {
+      if (i > 0 && (depth == 1 || syntax.at(tree, i - 1) == "[")) {
+        words.push(word)
+      }
+    } else if (word == "[") {
+      depth += 1
+    } else if (word == "]") {
+      depth -= 1
+      if (depth == 0) {
+        break
+      }
+    }
+  }
+  return words
+}
+
+function modelLiteral(word: string, stems: string[]): bool {
+  if (word == "" || word.includes(" ") || word.includes("://")) {
+    return false
+  }
+  const id = word.slice(word.lastIndexOf("/") + 1).toLowerCase()
+  if (id.endsWith(".gguf") || id.endsWith(".zip") || id.endsWith(".tar.gz")) {
+    return false
+  }
+  let numbered = false
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id.charCodeAt(i)
+    if (c >= 48 && c <= 57) {
+      numbered = true
+    } else if ((c < 97 || c > 122) && c != 45 && c != 46 && c != 58) {
+      return false
+    }
+  }
+  return numbered && stems.some(stem => id.length > stem.length && id.startsWith(stem))
+}
+
+function literalPin(tree: schema.Tree, i: int, stems: string[], efforts: string[], road: bool): bool {
+  const kind = (tree.tokens[i] >> 24) & 7
+  if (kind != tokenkind.ID && kind != tokenkind.STRING) {
+    return false
+  }
+  const value = syntax.at(tree, i)
+  if (kind == tokenkind.STRING) {
+    if (modelLiteral(value, stems)) {
+      return true
+    }
+    if (value.includes("+") && !value.includes(" ") && value.split("+").filter(word => efforts.includes(word)).length >= 2) {
+      return true
+    }
+    if (road && i > 0 && i + 2 < tree.ready && syntax.at(tree, i - 1) == "[" && syntax.at(tree, i + 1) == "," && efforts.includes(value) && efforts.includes(syntax.at(tree, i + 2))) {
+      return true
+    }
+  }
+  if (i + 2 >= tree.ready || syntax.at(tree, i + 1) != ":") {
+    return false
+  }
+  const next = (tree.tokens[i + 2] >> 24) & 7
+  if (next == tokenkind.NUMBER && syntax.at(tree, i + 2) != "0" && syntax.at(tree, i + 2) != "1") {
+    return ["contextWindow", "maxContextWindow", "maxInputTokens", "maxOutputTokens", "costInPerMtok", "costOutPerMtok", "cacheWritePerMtok", "cachedInPerMtok"].includes(value)
+  }
+  if (i + 3 >= tree.ready || syntax.at(tree, i + 2) != "[" || !["efforts", "supportedReasoningEfforts", "thinkingLevels", "models", "inputModalities"].includes(value)) {
+    return false
+  }
+  if (((tree.tokens[i + 3] >> 24) & 7) == tokenkind.STRING) {
+    return true
+  }
+  return value == "models" && i + 6 < tree.ready && syntax.at(tree, i + 3) == "{" && syntax.at(tree, i + 4) == "id" && ((tree.tokens[i + 6] >> 24) & 7) == tokenkind.STRING
+}
+
+type PinFile = { path: string, text: string, road: bool }
+type PinInputs = { files: PinFile[], host: schema.Target, stems: string[], efforts: string[] }
+type Slice = { from: int, to: int }
+
+function policy(input: PinInputs, span: Slice): string {
+  let tree = schema.empty([], input.host)
+  for (let j = span.from; j < span.to; j += 1) {
+    const path = input.files[j].path
+    const text = input.files[j].text
+    const road = input.files[j].road
+    const unit = tree.files.length
+    tree.files.push({ name: inputs.stem(path), path, text, supplied: true })
+    lexer.begin(tree, unit)
+    lexer.ensure(tree, text.length)
+    if (tree.error != "") {
+      return tree.error
+    }
+    for (let i = 0; i < tree.ready; i += 1) {
+      if (literalPin(tree, i, input.stems, input.efforts, road)) {
+        return diag.at(tree, tree.tokens[i] >> 24, `move the model fact ${syntax.at(tree, i)} to ${PIN_FOLDER} with source and observedAt; use it only when the live row does not supply it`)
+      }
+    }
+  }
+  return ""
+}
+
+function misplacedPin(given: Map<string, string>, host: schema.Target): string {
+  const stems = pinVocabulary(ROUTES, given.get(ROUTES) ?? "", "SPACES", host)
+  const efforts = pinVocabulary(WIRE, given.get(WIRE) ?? "", "WIRE_EFFORT_WORDS", host)
+  if (stems.length == 0 || efforts.length == 0) {
+    return "mercury/routetable.qk:1:1: declare the model namespaces and wire effort vocabulary in their tables"
+  }
+  let chosen: PinFile[] = []
+  let spans: Slice[] = []
+  let first = 0
+  let weight = 0
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || path.startsWith(PIN_FOLDER) || !path.endsWith(".qk")) {
+      continue
+    }
+    const road = path.startsWith("mercury/models/") || path.startsWith("mercury/wires/") || path.startsWith("mercury/families/") || path.startsWith("mercury/transport/")
+    if (!road && !text.includes("contextWindow") && !text.includes("maxOutputTokens") && !text.includes("efforts") && !text.includes("models:") && !stems.some(stem => text.includes(stem))) {
+      continue
+    }
+    chosen.push({ path: path, text: text, road: road })
+    weight += text.length
+    if (weight >= 131072) {
+      spans.push({ from: first, to: chosen.length })
+      first = chosen.length
+      weight = 0
+    }
+  }
+  if (first < chosen.length) { spans.push({ from: first, to: chosen.length }) }
+  const input: PinInputs = { files: chosen, host: host, stems: stems, efforts: efforts }
+  let issues: string[] = []
+  for (const span of spans) { issues.push(arena policy(input, span)) }
+  for (const issue of issues) { if (issue != "") { return issue } }
+  return ""
+}
+
+type Archive = { bytes: int[], texts: string[] }
+type Saved = { meta: shelf.Reader, data: shelf.Reader }
+
+function text(mut archive: Archive, value: string) {
+  shelf.put(archive.bytes, value.length)
+  archive.texts.push(value)
+}
+
+function block(mut saved: Saved): string {
+  const length = shelf.get(saved.meta)
+  const offset = saved.data.at
+  saved.data.at += length
+  return saved.data.data.slice(offset, offset + length)
+}
+
+function series(mut out: int[], values: int[]) {
+  shelf.put(out, values.length)
+  for (const value of values) { shelf.put(out, value) }
+}
+
+function numbers(mut input: shelf.Reader): int[] {
+  const count = shelf.get(input)
+  let values: int[] = []
+  for (let i = 0; i < count; i += 1) { values.push(shelf.get(input)) }
+  return values
+}
+
+function packed(archive: Archive): string {
+  let header: int[] = []
+  bytebuf.u32(header, archive.bytes.length)
+  let parts = archive.texts
+  parts[0] = String.fromCharCode(...header)
+  parts[1] = String.fromCharCode(...archive.bytes)
+  return parts.join("")
+}
+
+function unpacked(data: string): Saved {
+  let reader: shelf.Reader = { data: data, at: 0 }
+  const size = shelf.fixed(reader, 4)
+  return { meta: reader, data: { data: data, at: 4 + size } }
+}
+
+function key(target: schema.Target, runtime: string): string uses files fails NotFound | Denied {
+  let parts: string[] = [target.name, runtime]
+  for (const path of ["build", "compiler/main.qk", "library/models.qk", "library/builder.qk", "library/mercurySources.qk", "library/modelCatalogue.qk", "library/seedstop.qk", "library/ste100.qk", "library/steWords.qk"]) {
+    parts.push(files.read(path))
+  }
+  let out: string[] = []
+  for (const part of parts) { out.push(`${part.length}:`, part) }
+  return out.join("")
+}
+
+function archive(paths: string[], given: Map<string, string>, basis: string, origin: relink.Origin, object: relink.ObjectFile): string {
+  let out: Archive = { bytes: [], texts: ["", ""] }
+  text(out, basis)
+  shelf.put(out.bytes, paths.length)
+  for (const path of paths) {
+    text(out, path)
+    text(out, given[path])
+  }
+  let order: int[] = []
+  for (let i = 0; i < origin.files.length && i < origin.starts.length; i += 1) {
+    if (origin.files[i].supplied) { order.push(i) }
+  }
+  shelf.put(out.bytes, order.length)
+  for (const i of order) {
+    text(out, origin.files[i].name)
+    text(out, origin.files[i].path)
+    shelf.put(out.bytes, origin.starts[i])
+    if (!given.has(origin.files[i].path)) { text(out, origin.files[i].text) }
+  }
+  let assets: Map<string, int> = new Map()
+  const names = origin.carried.keys()
+  shelf.put(out.bytes, names.length)
+  for (let i = 0; i < names.length; i += 1) {
+    const path = names[i]
+    const bytes = origin.carried[path]
+    text(out, path)
+    text(out, bytes)
+    assets.set(bytes, i + 1)
+  }
+  shelf.put(out.bytes, object.stamp)
+  shelf.put(out.bytes, object.base)
+  shelf.put(out.bytes, object.mark)
+  shelf.put(out.bytes, object.table)
+  shelf.put(out.bytes, object.callbacks ? 1 : 0)
+  shelf.put(out.bytes, object.start)
+  shelf.put(out.bytes, object.iat)
+  shelf.put(out.bytes, object.slots)
+  series(out.bytes, object.header)
+  series(out.bytes, object.relocation)
+  shelf.put(out.bytes, object.literals.length)
+  for (const value of object.literals) {
+    const number = assets.get(value)
+    shelf.put(out.bytes, number == null ? 0 : number)
+    if (number == null) { text(out, value) }
+  }
+  return packed(out)
+}
+
+function readObject(mut saved: Saved, assets: string[]): relink.ObjectFile {
+  let object = relink.empty(true, shelf.get(saved.meta))
+  object.base = shelf.get(saved.meta)
+  object.mark = shelf.get(saved.meta)
+  object.table = shelf.get(saved.meta)
+  object.callbacks = shelf.get(saved.meta) != 0
+  object.start = shelf.get(saved.meta)
+  object.iat = shelf.get(saved.meta)
+  object.slots = shelf.get(saved.meta)
+  object.header = numbers(saved.meta)
+  object.relocation = numbers(saved.meta)
+  const count = shelf.get(saved.meta)
+  for (let i = 0; i < count; i += 1) {
+    const number = shelf.get(saved.meta)
+    object.literals.push(number == 0 ? block(saved) : assets[number - 1])
+  }
+  return object
+}
+
+function simple(value: string): bool {
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i)
+    if (c < 32 || c == 34 || c == 92 || c == 46 || c == 36 || c == 40) { return false }
+  }
+  return value != places.key()
+}
+
+function edited(previous: string, current: string, start: int, sites: Map<int, string>, mut changes: Map<int, string>): bool {
+  let i = 0
+  let j = 0
+  while (i < previous.length && j < current.length) {
+    if (previous.charCodeAt(i) != current.charCodeAt(j)) { return false }
+    if (previous.charCodeAt(i) == 34) {
+      const site = start + i + 1
+      const before = sites.get(site)
+      if (before != null && simple(before)) {
+        const end = i + before.length + 1
+        if (end >= previous.length || previous.charCodeAt(end) != 34 || previous.slice(i + 1, end) != before) { return false }
+        let close = j + 1
+        while (close < current.length && current.charCodeAt(close) != 34) { close += 1 }
+        if (close >= current.length) { return false }
+        const after = current.slice(j + 1, close)
+        if (!simple(after)) { return false }
+        if (before != after) { changes.set(site, after) }
+        i = end
+        j = close
+      }
+    }
+    i += 1
+    j += 1
+  }
+  return i == previous.length && j == current.length
+}
+
+function orderedEdit(path: string, old: string, now: string, start: int, guards: Map<int, int>, host: schema.Target, mut changes: Map<int, string>): bool {
+  let at = 0
+  while (at < old.length && at < now.length && old.charCodeAt(at) == now.charCodeAt(at)) { at += 1 }
+  let t = schema.empty([{ name: inputs.stem(path), path: path, text: now, supplied: true }], host)
+  lexer.begin(t, 0)
+  lexer.ensure(t, now.length)
+  while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
+    const first = t.nodes.length
+    const decl = declparse.declaration(t)
+    syntax.end(t)
+    if (t.error != "" || decl < 0) { return false }
+    if (t.nodes[decl].tag != tag.FN || (t.tokens[t.cursor] >> 27) <= at) { continue }
+    for (let i = first; i < t.nodes.length; i += 1) {
+      if (t.nodes[i].tag != tag.IF_STMT) { continue }
+      const test = t.nodes[i].kids[0]
+      if (test < 0 || t.nodes[test].tag != tag.BINARY) { continue }
+      const pos = t.nodes[test].tok >> 3
+      const site = start + pos + 1
+      const bound = guards.get(site)
+      if (bound == null) { continue }
+      const op = t.nodes[test].text
+      if (op != "<" && op != "<=" && op != ">" && op != ">=") { continue }
+      if (at == pos + 1 && old == now.slice(0, at) + (op.length == 1 ? "=" : "") + now.slice(pos + op.length, now.length)) {
+        changes.set(-site, "")
+        return true
+      }
+      const rhs = t.nodes[test].kids[1]
+      if (bound <= 0 || t.nodes[rhs].tag != tag.INTEGER || t.nodes[t.nodes[test].kids[0]].tag != tag.NAME) { continue }
+      const value = t.nodes[rhs].text
+      const begin = t.nodes[rhs].tok >> 3
+      if (at < begin || at > begin + value.length || now.slice(begin, begin + value.length) != value) { continue }
+      const limit = parseInt(value)
+      if (limit == null || limit <= 0 || limit >= 4096 || (limit < 128) != (bound < 128)) { continue }
+      if (old == now.slice(0, begin) + String(bound) + now.slice(begin + value.length, now.length)) {
+        changes.set(-site, value)
+        return true
+      }
+    }
+    return false
+  }
+  return false
+}
+
+type Rebuilt = { kind: "current" } | { kind: "linked", image: schema.Image, base: int, digest: string }
+
+function installed(path: string, receipt: string, host: schema.Target): bool uses files {
+  const fields = receipt.split(":")
+  if (fields.length != 3 || fields[2].length != 64) { return false }
+  const facts = files.stat(path) catch { return false }
+  if (facts.kind != "file" || host.system != "windows" && (facts.mode & 0o100) == 0) { return false }
+  const digest = files.digest(path) catch { return false }
+  return digest == fields[2]
+}
+
+function imageKey(words: int[], base: int, digest: string): string {
+  let sum = 0xcbf29ce484222325
+  const limit = base >> 2
+  for (let i = 0; i < limit; i += 1) { sum = (sum ^ (words[i] & 0xffffffff)) * 0x100000001b3 }
+  return digest + ":" + String(sum)
+}
+
+function checksum(data: string): string {
+  return String(jobemit.mix(0xcbf29ce484222325, data))
+}
+
+type InvalidUnit = { message: string }
+
+type UnitPart = { name: string, text: string, start: int, line: int, local: bool, closed: bool }
+
+function localFunction(t: schema.Tree, id: int, first: int): bool {
+  if (id < 0 || t.nodes[id].tag != tag.FN || t.nodes[id].text == "main" || ast.isDoor(t, id)) { return false }
+  for (let i = first; i < t.nodes.length; i += 1) {
+    const kind = t.nodes[i].tag
+    if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED) {
+      return false
+    }
+    if (kind == tag.UNARY && (t.nodes[i].text == "spawn" || t.nodes[i].text == "await")) { return false }
+  }
+  return true
+}
+
+function parametersOnly(t: schema.Tree, id: int, first: int): bool {
+  const params = t.nodes[t.nodes[id].kids[0]].kids
+  for (let i = first; i < t.nodes.length; i += 1) {
+    if (t.nodes[i].tag == tag.TYPE_NAME) {
+      const name = t.nodes[i].text
+      if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
+    }
+    if (t.nodes[i].tag == tag.NAME) {
+      let found = false
+      for (const param of params) {
+        if (t.nodes[param].text == t.nodes[i].text) { found = true }
+      }
+      if (!found) { return false }
+    }
+  }
+  return true
+}
+
+function partsOf(path: string, source: string, host: schema.Target): UnitPart[] | null {
+  let tree = schema.empty([{ name: inputs.stem(path), path: path, text: source, supplied: true }], host)
+  lexer.begin(tree, 0)
+  lexer.ensure(tree, source.length)
+  let parts: UnitPart[] = []
+  let cursor = 0
+  let line = 1
+  while (tree.error == "" && syntax.kind(tree) != tokenkind.EOF) {
+    const token = tree.cursor
+    const start = tree.tokens[token] >> 27
+    const first = tree.nodes.length
+    const id = declparse.declaration(tree)
+    syntax.end(tree)
+    if (tree.error != "" || id < 0 || tree.cursor <= token) { return null }
+    const end = tree.tokens[tree.cursor] >> 27
+    if (start < cursor || end < start || end > source.length) { return null }
+    while (cursor < start) {
+      if (source.charCodeAt(cursor) == 10) { line += 1 }
+      cursor += 1
+    }
+    const local = localFunction(tree, id, first)
+    parts.push({ name: tree.nodes[id].text, text: source.slice(start, end).trim(), start: start, line: line, local: local, closed: local && parametersOnly(tree, id, first) })
+  }
+  if (tree.error != "") { return null }
+  return parts
+}
+
+function partition(parts: UnitPart[], index: int, source: string): int {
+  return index < parts.length ? parts[index].start : source.length
+}
+
+function localOnly(parts: UnitPart[], first: int, end: int, mut names: Map<string, bool>): bool {
+  for (let i = first; i < end; i += 1) {
+    if (!parts[i].local || parts[i].name == "") { return false }
+    names.set(parts[i].name, true)
+  }
+  return true
+}
+
+function declarationSlice(parts: UnitPart[], first: int, end: int, source: string): string {
+  let selected: Map<int, bool> = new Map()
+  let pending: int[] = []
+  for (let i = first; i < end; i += 1) {
+    selected.set(i, true)
+    pending.push(i)
+  }
+  for (let next = 0; next < pending.length; next += 1) {
+    const text = parts[pending[next]].text
+    for (let i = 0; i < parts.length; i += 1) {
+      if (!selected.has(i) && parts[i].name != "" && freshcheck.mentioned(text, parts[i].name)) {
+        selected.set(i, true)
+        pending.push(i)
+      }
+    }
+  }
+  let chunks: string[] = []
+  let from = 0
+  for (let i = 0; i < parts.length; i += 1) {
+    if (selected.has(i)) {
+      const start = parts[i].start
+      const gap = source.slice(from, start).split("\n")
+      chunks.push("\n".repeat(gap.length - 1) + " ".repeat(gap[gap.length - 1].length))
+      from = partition(parts, i + 1, source)
+      chunks.push(source.slice(start, from))
+    }
+  }
+  return chunks.join("")
+}
+
+function independent(path: string, old: string, given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, clock fails InvalidUnit {
+  const now = given[path]
+  const before = partsOf(path, old, host)
+  const after = partsOf(path, now, host)
+  if (before == null || after == null) { return false }
+  let first = 0
+  while (first < before.length && first < after.length && before[first].line == after[first].line && before[first].text == after[first].text) { first += 1 }
+  let left = before.length
+  let right = after.length
+  while (left > first && right > first && before[left - 1].line == after[right - 1].line && before[left - 1].text == after[right - 1].text) {
+    left -= 1
+    right -= 1
+  }
+  let names: Map<string, bool> = new Map()
+  if (!localOnly(before, first, left, names) || !localOnly(after, first, right, names) || names.size == 0) { return false }
+  const start = partition(after, first, now)
+  const end = partition(after, right, now)
+  const prior = old.slice(partition(before, first, old), partition(before, left, old))
+  if (prior.includes("carried(\"") || now.slice(start, end).includes("carried(\"")) { return false }
+  const retained = now.slice(0, start) + " " + now.slice(end, now.length)
+  for (const name of names.keys()) {
+    if (freshcheck.mentioned(retained, name)) { return false }
+    for (const [file, source] of given) {
+      if (file != path && freshcheck.mentioned(source, name)) { return false }
+    }
+  }
+  if (first == right) { return true }
+  let isolated: Map<string, string> = new Map()
+  isolated.set(path, declarationSlice(after, first, right, now))
+  const checked = build.program([path], isolated, host, runtime, false, false, true, false, times.start(false)) catch { return false }
+  if (checked.error != "" && checked.lacks == "" && checked.error.startsWith(path + ":")) {
+    for (let i = first; i < right; i += 1) {
+      if (!after[i].closed) { return false }
+    }
+    fail InvalidUnit { message: checked.error }
+  }
+  return checked.error == "" && checked.lacks == ""
+}
+
+const CACHE = ".mercury/application"
+
+type Snapshot = { receipt: string, digest: string, saved: Saved, dirty: Map<string, string> }
+
+function snapshot(paths: string[], given: Map<string, string>, basis: string): Snapshot | null uses files {
+  const receipt = kept(CACHE + ".key")
+  if (receipt == "") { return null }
+  const data = kept(CACHE + ".data")
+  const digest = checksum(data)
+  if (data == "" || !receipt.startsWith(digest + ":")) { return null }
+  let saved = unpacked(data)
+  if (block(saved) != basis || shelf.get(saved.meta) != paths.length) { return null }
+  let dirty: Map<string, string> = new Map()
+  for (const path of paths) {
+    if (block(saved) != path) { return null }
+    const old = block(saved)
+    if (old != given[path]) {
+      if (!path.startsWith("mercury/")) { return null }
+      dirty.set(path, old)
+    }
+  }
+  return { receipt: receipt, digest: digest, saved: saved, dirty: dirty }
+}
+
+function relinked(path: string, given: Map<string, string>, host: schema.Target, runtime: string, prior: Snapshot | null): Rebuilt | null uses files, screen, clock fails InvalidUnit {
+  if (prior == null) { return null }
+  let saved = prior.saved
+  const dirty = prior.dirty
+  const digest = prior.digest
+  const receipt = prior.receipt
+  const supplied = shelf.get(saved.meta)
+  let stamp = 0xcbf29ce484222325
+  let offsets: Map<string, int> = new Map()
+  let generated: Map<string, bool> = new Map()
+  for (let i = 0; i < supplied; i += 1) {
+    const name = block(saved)
+    const path = block(saved)
+    const start = shelf.get(saved.meta)
+    const source = given.get(path)
+    if (source == null) { generated.set(path, true) }
+    stamp = jobemit.mix(jobemit.mix(stamp, name), source == null ? block(saved) : source)
+    offsets.set(path, start)
+  }
+  const count = shelf.get(saved.meta)
+  let assets: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    const asset = block(saved)
+    const prior = block(saved)
+    const bytes = files.read(asset) catch { return null }
+    if (prior != bytes) { return null }
+    generated.delete(asset)
+    assets.push(bytes)
+  }
+  if (generated.size > 0) { return null }
+  const object = readObject(saved, assets)
+  if (saved.data.at != saved.data.data.length) { return null }
+  if (dirty.size == 0 && object.header.length >= 3 && installed(path, receipt, host)) {
+    return { kind: "current" }
+  }
+  let sites: Map<int, string> = new Map()
+  let guards: Map<int, int> = new Map()
+  for (let i = 0; i < object.relocation.length; i += 3) {
+    const source = object.relocation[i + 2]
+    const index = object.relocation[i + 1]
+    if (index < -258) {
+      if (guards.get(source) == 0) { guards.set(source, -258 - index) }
+    } else if (index < -1) { guards.set(source, guards.has(source) ? -1 : 0) }
+    else if (source > 0) { sites.set(source, object.literals[index]) }
+  }
+  let changes: Map<int, string> = new Map()
+  for (const path of dirty.keys()) {
+    const start = offsets.get(path)
+    if (start == null) { return null }
+    if (!edited(dirty[path], given[path], start, sites, changes) && !orderedEdit(path, dirty[path], given[path], start, guards, host, changes)) {
+      if (dirty.size != 1 || changes.size != 0 || !independent(path, dirty[path], given, runtime, host)) { return null }
+    }
+  }
+  const previous = kept(path)
+  if (previous.length < object.base) { return null }
+  const words = relink.prefix(previous.slice(0, object.base))
+  const prefix = imageKey(words, object.base, digest)
+  if (receipt != prefix && !receipt.startsWith(prefix + ":")) { return null }
+  const image = relink.bind(object, words, changes, stamp, host)
+  if (image == null) { return null }
+  return { kind: "linked", image: image, base: object.base, digest: digest }
+}
+
+function storeObject(cache: string, path: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files, clock fails NotFound | Denied {
+  memo(cache + ".data", data)
+  memo(cache + ".key", imageKey(image.words, object.base, checksum(data)) + ":" + files.digest(path))
+}
+
+function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter, basis: string, prior: Snapshot | null): bool uses files, screen, clock fails NotFound | Denied {
+  let timing = started
+  const linked = relinked(path, given, host, runtime, prior) catch (issue: InvalidUnit) {
+    screen.error(issue.message)
+    return false
+  }
+  times.mark(timing, "restore")
+  if (linked != null && linked.kind == "current") {
+    times.report(timing)
+    return true
+  }
+  if (linked != null && linked.kind == "linked" && linked.image.error == "") {
+    if (!written(path, linked.image)) { return false }
+    let key = imageKey(linked.image.words, linked.base, linked.digest)
+    if (prior != null && prior.dirty.size == 0) {
+      const seal = files.digest(path) catch { return true }
+      key += ":" + seal
+    }
+    memo(CACHE + ".key", key) catch { return true }
+    times.mark(timing, "write")
+    times.report(timing)
+    return true
+  }
+  screen.error("the build makes Mercury")
+  const built = build.program(paths, given, host, runtime, true, false, false, false, timing)
+  timing = built.meter
+  if (built.error != "") {
+    screen.error(built.error)
+    return false
+  }
+  const origin = built.origin
+  if (origin == null) { return written(path, targets.build(built.program, host)) }
+  let object = relink.empty(true, origin.stamp)
+  const image = targets.assemble(built.program, host, object)
+  times.mark(timing, "emit")
+  if (!written(path, image)) { return false }
+  times.mark(timing, "write")
+  if (object.base > 0) {
+    const data = archive(paths, given, basis, origin, object)
+    storeObject(CACHE, path, image, object, data) catch { return true }
+  }
+  times.mark(timing, "store")
+  times.report(timing)
+  return true
+}

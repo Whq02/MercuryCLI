@@ -1,0 +1,50 @@
+type PromptSectionClass = "product" | "project" | "session"
+
+type SectionCompute = () => string | null uses files, clock, shell, screen, random fails files.Denied, shell.NotStarted
+
+type SystemPromptSection = { name: string, sectionClass: PromptSectionClass, compute: SectionCompute, computeKey: SectionCompute | null }
+
+function systemPromptSection(name: string, compute: SectionCompute, sectionClass: PromptSectionClass): SystemPromptSection {
+  return { name, sectionClass, compute, computeKey: null }
+}
+
+function keyedSystemPromptSection(name: string, computeKey: SectionCompute, compute: SectionCompute, sectionClass: PromptSectionClass): SystemPromptSection {
+  return { name, sectionClass, compute, computeKey }
+}
+
+function resolvedSection(section: SystemPromptSection): string | null uses files, clock, shell, screen, random fails files.Denied, shell.NotStarted {
+  const computeKey = section.computeKey
+  const key = computeKey == null ? null : computeKey()
+  const saved = processState.getSystemPromptSectionCacheEntry(section.name)
+  if (saved != null) {
+    if (key == null || saved.key == key) {
+      return saved.value
+    }
+    const earlier = saved.byKey.find(kept => kept.key == key)
+    if (earlier != null) {
+      processState.setSystemPromptSectionCacheEntry(section.name, earlier.value, key)
+      return earlier.value
+    }
+  }
+  const value = section.compute()
+  processState.setSystemPromptSectionCacheEntry(section.name, value, key)
+  return value
+}
+
+function keptUnder(name: string, key: string): bool {
+  const saved = processState.getSystemPromptSectionCacheEntry(name)
+  return saved != null && (saved.key == key || saved.byKey.some(kept => kept.key == key))
+}
+
+function resolveSystemPromptSections(sections: SystemPromptSection[]): (string | null)[] uses files, clock, shell, screen, random fails files.Denied, shell.NotStarted {
+  let out: (string | null)[] = []
+  for (const section of sections) {
+    out.push(resolvedSection(section))
+  }
+  return out
+}
+
+function clearSystemPromptSections() {
+  processState.clearSystemPromptSectionState()
+  entryKnapsack.forgetComposed()
+}

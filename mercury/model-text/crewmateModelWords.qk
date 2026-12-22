@@ -1,0 +1,49 @@
+const DESCRIPTION = { today: "", text: "Launch an independent crewmate with a brief. It returns a report. The crewmate gets no chat history. It has all session tools, and its session processes end with it.\n\nEffort: use `low` for a short search, for example to count files or to find a name. Use the default, `high`, for research, changes, reviews and tests.\n\nIn the brief, give the objective, the necessary context and if the crewmate can change files." }
+
+const FIELD_CLOUD = { today: "", text: "Run the crewmate on a rented Linux machine, or on a machine of the user. Default: local.\n\nSend all crewmates of a group in one message. The user gets one question for the group, and the group shares the machine.\n\nMercury rents the machine, asks the user for a missing key, and ends the machine after the last crewmate. Never ask for a key." }
+
+const FIELD_CLOUD_TARGET = { today: "", text: "A provider (`vast` or `modal`), or `box:NAME` for a machine of the user. Default: the provider that has a key." }
+
+const FIELD_CLOUD_CORES = { today: "", text: "Cores for this crewmate. Default: 4." }
+
+const FIELD_CLOUD_MEMORY_GB = { today: "", text: "Memory for this crewmate in GB. Default: 16." }
+
+const FIELD_CLOUD_MAX_USD = { today: "", text: "Cost limit in USD for the full group. Default: 10, plus 5 for each crewmate on an API key." }
+
+const FIELD_CLOUD_MAX_HOURS = { today: "", text: "Time limit in hours for the machine. Default: 24." }
+
+const FIELD_DESCRIPTION = { today: "Short (3-5 word) task summary", text: "Task summary in 3–5 words." }
+
+const FIELD_PROMPT = { today: "Task brief: objective, evidence, boundaries, acceptance criteria and whether to implement or research.", text: "Brief: objective, evidence, scope, acceptance criteria and implementation or research." }
+
+const FIELD_PAYLOADS = { today: "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} adds what Mercury observed of that agent's work to the brief.", text: "`{\"schema\":1,\"from\":\"<crewmate, self or main>\"}` adds Mercury's observations of that agent's work to the brief." }
+
+const FIELD_MODEL = { today: "Exact model id or family word; read mercury://models. [1m] selects the 1M variant; your own family keeps your exact model. Overrides the agent definition; omitted, the definition's model, else the configured crewmate default, else yours. Follow the operator's model and effort; never downgrade to obtain read-only scoping.", text: "Exact model ID or family name from `mercury://models`. `[1m]` selects the 1M variant. Your family keeps your exact model. Default: the configured crewmate model, else your model. When the operator names a model or an effort, use it." }
+
+const FIELD_EFFORT = { today: "Reasoning effort; omitted, the agent definition's effort, else the configured crewmate default (high unless the operator changed it), never the parent level. An unsupported level maps to the nearest served level; models without effort control ignore it.", text: "Reasoning effort. `low` is fast and costs less: use it for a short search. Default: the crewmate setting (`high` unless changed), never your own level.\n\nUnsupported levels use the nearest available level. Models without effort control ignore it." }
+
+const FIELD_RUN_IN_BACKGROUND = { today: "Run asynchronously: acknowledge now, notify on completion.", text: "Acknowledge now. Notify on completion." }
+
+const FIELD_NAME = { today: "Seat name for later messages and additional work; omitted, the crewmate runs its brief once.", text: "Seat name for later messages and work. Without a name the crewmate runs its brief once." }
+
+const FIELD_TEAM = { today: "Crew-board team label (delivery only, not privacy).", text: "Team label on the crew board for delivery, not privacy." }
+
+const FIELD_CAPTAIN = { today: "Appoint this named seat as its team captain. Requires name, team and the lead; a team of five or more needs one before its fifth seat.", text: "Assign this named seat as team captain. Only the lead can do this. Requires `name` and `team`. Assign a captain before seat five." }
+
+const FIELD_ISOLATION = { today: "Temporary git worktree; kept unlocked when the crewmate ends, with its path and branch in the result.", text: "Temporary git worktree. It stays unlocked after the crewmate ends. The result includes its path and branch." }
+
+const FIELD_WORKTREE_AT = { today: "With isolation 'worktree': commit ref for a detached, frozen worktree.", text: "With `isolation: worktree`: commit reference for a detached, frozen worktree." }
+
+const FIELD_MERGE_BACK = { today: "With isolation 'worktree': true folds the finished lane onto the branch it was cut from, landing only when fold.verifyCmd passes (the result carries the verdict); false keeps the worktree even when fold.auto is on.", text: "With `isolation: worktree`, `true` folds the finished lane onto its original branch only if `fold.verifyCmd` passes. The result includes the verdict. `false` keeps the worktree even with `fold.auto` on." }
+
+const FIELD_LEASES = { today: "Project-relative files, or directories ending in '/', leased to the crewmate before its first turn: it writes in the repository only under them, and another agent's write to them is refused. A path another live holder leases fails the launch, naming the holder.", text: "Lease project-relative files or directories (end directories with `/`) before the first turn. Only this crewmate can write there. It can write only there in the repository. A live lease prevents launch and identifies the holder." }
+
+const FIELD_STRICT_LEASES = { today: "false: the leases still protect its files, and it may also write elsewhere (default true when leases are given).", text: "`false` also permits writes elsewhere. Lease protection stays active. Default with leases: `true`." }
+
+const FIELD_CWD = { today: "Absolute starting directory. Starting outside the session's folder asks for permission; with isolation, its repository supplies the worktree that becomes the child's directory.", text: "Absolute start directory. A directory outside the session folder needs permission. With isolation, its repository supplies the worktree for the child." }
+
+const FIELD_REVIEW_RECEIPT = { today: "Absolute path to existing Markdown report outside worktree; only \"## Review\" may be edited (requires isolation + worktree_at).", text: "Absolute path to a prior Markdown report outside the worktree. Edit only `## Review`. Requires `isolation` and `worktree_at`." }
+
+const FIELD_OUTPUT_SCHEMA = { today: "JSON Schema for the final answer; it overrides the agent definition's outputSchema. The result carries the checked JSON with status valid, repaired (valid after a repair turn), missing or invalid; valid means schema-valid, not independently verified.", text: "JSON Schema for the final answer. The result includes checked JSON and status: `valid`, `repaired` (valid after repair), `missing` or `invalid`. `valid` confirms the schema only, not independent verification." }
+
+const FIELD_SCHEMA_MODE = { today: "'strict' (default with a schema from this call or the agent definition) fails the call when no payload passed after two repair turns; 'permissive' returns the prose under status \"missing\" or \"invalid\".", text: "After two repair turns without a valid payload, `strict` (the default) gives an error. `permissive` returns prose with status `missing` or `invalid`." }

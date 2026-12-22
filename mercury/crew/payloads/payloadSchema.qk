@@ -1,0 +1,23 @@
+function widened(schema: string): string {
+  const parsed = json.parse(schema) catch {
+    return schema
+  }
+  const properties = wirecore.at(parsed, "properties")
+  const payloads = wirecore.at(properties, "payloads")
+  if (parsed == null || parsed.kind != "map" || properties == null || properties.kind != "map" || payloads == null || payloads.kind != "map") {
+    return schema
+  }
+  let field: Map<string, json.Value> = new Map()
+  for (const [key, value] of payloads.map) {
+    field.set(key, key == "items" ? { kind: "map", map: new Map() } : value)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  for (const [key, value] of properties.map) {
+    fields.set(key, key == "payloads" ? { kind: "map", map: field } : value)
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of parsed.map) {
+    out.set(key, key == "properties" ? { kind: "map", map: fields } : value)
+  }
+  return json.stringify({ kind: "map", map: out })
+}

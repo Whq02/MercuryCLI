@@ -1,0 +1,39 @@
+const DEFERRED_TOOLS_ANNOUNCEMENT_HEAD: resultText.Pair = { today: "Deferred tools: offered in this session, but their definitions are not loaded. To call one, first load it with ToolSearch — query \"select:<name>\", or \"select:<name>,<name>\" for several — then call it.", text: "Deferred tools: available in this session but not loaded. First use ToolSearch with query \"select:<name>\" or \"select:<name>,<name>\" for more than one. Then call the tool." }
+
+const DEFERRED_TOOLS_REMOVED_HEAD: resultText.Pair = { today: "The following deferred tools are no longer available in this session (their server disconnected or the operator turned them off). Do not search for them — ToolSearch will return no match:", text: "These deferred tools are not available now. The server connection closed or the operator disabled them. Do not search for them. ToolSearch gives no match:" }
+
+const DEFERRED_TOOLS_GONE_HEAD: resultText.Pair = { today: "The following tools are no longer available in this session:", text: "These tools are no longer available in this session:" }
+
+const SERVER_SEARCH_ANNOUNCEMENT_HEAD: resultText.Pair = { today: "The following tools are available in this session but their definitions are not loaded yet. Before the first call to one, load it with the tool-search tool: pass the tool name as the pattern (a plain unanchored name such as WebFetch — the pattern is matched against the name and description together, so never use ^ or $), then call the tool as usual. A tool the search has returned stays loaded: call it directly from then on. A later search that returns nothing for it means it is already loaded, not that it is gone. The tools:", text: "These tools are available but not loaded. Before the first call, load the tool with the tool-search tool. Use the tool name as the pattern, for example WebFetch. The pattern matches the name and description together. Do not use ^ or $. Then call the tool as usual.\n\nSearch results stay loaded. Call those tools directly. No result for one of these tools means it is already loaded, not gone. Tools:" }
+
+const HARNESS_MAP_ADDED_HEAD: resultText.Pair = { today: "Mercury harness update — the following surfaces just became AVAILABLE in this session:", text: "Mercury harness update: these functions are now available in this session:" }
+
+const HARNESS_MAP_REMOVED_HEAD: resultText.Pair = { today: "Mercury harness update — the following surfaces are no longer available (their harness-map lines no longer apply):", text: "Mercury harness update: these functions are no longer available. Their harness map entries no longer apply:" }
+
+const MCP_INSTRUCTIONS_HEAD: resultText.Pair = { today: "# MCP server instructions\n\nEach server below says how its tools and resources are used:", text: "# MCP server instructions\n\nEach server specifies how to use its tools and resources:" }
+
+const MCP_INSTRUCTIONS_REMOVED_HEAD: resultText.Pair = { today: "MCP servers gone from this session; their instructions above no longer hold:", text: "These MCP servers left this session. Their previous instructions no longer apply:" }
+
+const DIAGNOSTICS: resultText.Pair = { today: "<new-diagnostics>New diagnostics from the language server:\n\n{summary}</new-diagnostics>", text: "<new-diagnostics>New language server diagnostics:\n\n{summary}</new-diagnostics>" }
+
+const DIAGNOSTICS_SILENT: resultText.Pair = { today: "<new-diagnostics>\n\nThe language server {server} gives no answer. There are no diagnostics for this change now. You get them after the server answers.\n\n</new-diagnostics>", text: "<new-diagnostics>\n\nThe language server {server} gives no answer. There are no diagnostics for this change now. You get them after the server answers.\n\n</new-diagnostics>" }
+
+const TASKS: resultText.Pair = { today: "Task list idle: if tracked progress helps here, use {createTool} and {updateTool} (in_progress on start, completed on finish); clean up stale items.\n", text: "Task list idle. If you need progress records, use {createTool} and {updateTool} (`in_progress` at start, `completed` at finish). Remove stale items.\n" }
+
+const TASK_LIST: resultText.Pair = { today: "\n\nCurrent tasks:\n\n", text: "\n\nCurrent tasks:\n\n" }
+
+const TOOL_MISS: resultText.Pair = { today: "Nothing was loaded: this session has no tool named {misses}. Retry with the names as the \"Deferred tools:\" list spells them.", text: "No tool named {misses} in this session. No tool loaded. Retry with the exact names in \"Deferred tools:\"." }
+
+const TOOL_NEAR: resultText.Pair = { today: "Nothing was loaded: this session has no tool named {misses}. Did you mean {suggestions}? Retry with the names as the \"Deferred tools:\" list spells them: \"select:{retry}\".", text: "No tool named {misses} in this session. No tool loaded. Did you mean {suggestions}? Retry with the exact names in \"Deferred tools:\": \"select:{retry}\"." }
+
+const TOOL_EMPTY: resultText.Pair = { today: "No deferred tool matches \"{query}\"; nothing was loaded. Every tool you can load is in the \"Deferred tools:\" list with what it is for — pick one there and load it with \"select:<name>\".", text: "No deferred tool matches \"{query}\". No tool loaded. \"Deferred tools:\" lists all tools you can load and their functions. Select one there. Load it with \"select:<name>\"." }
+
+const MCP_CONNECTING: resultText.Pair = { today: " MCP servers still connecting: {names} — their tools will become available shortly; the search may be retried.", text: " MCP connections in progress: {names}. Their tools will be available after a short wait. You can retry the search." }
+
+const UNKNOWN: resultText.Pair = { today: "No such tool available: {shownName}. It is not in this session's tool list — call one of the tools you were given{offeredNames} (a ToolSearch query loads a deferred tool when one is offered).", text: "The tool {shownName} is not in this session. Call a tool from your list{offeredNames}. For a deferred tool, use ToolSearch to load it." }
+
+const UNKNOWN_DEFERRED: resultText.Pair = { today: "No such tool available: {shownName}. Did you mean `{closestName}`? It is a deferred tool this session has not loaded yet. Load it with one call — ToolSearch with query \"select:{closestName}\" — then make this call again.", text: "No tool named {shownName}. Did you mean `{closestName}`? This session has not loaded that deferred tool. Use one ToolSearch call with query \"select:{closestName}\". Then make this call again." }
+
+const UNKNOWN_NEAR: resultText.Pair = { today: "No such tool available: {shownName}. Did you mean `{closestName}`? Call it by that exact name.", text: "No tool named {shownName}. Did you mean `{closestName}`? Use that exact name." }
+
+const NO_OUTPUT: resultText.Pair = { today: "(The {tool} tool completed successfully with no output)", text: "({tool} completed without errors or output.)" }

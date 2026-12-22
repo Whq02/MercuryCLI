@@ -1,0 +1,53 @@
+let seenGeneration = ""
+
+door function clientsMoved(generation: string): bool {
+  if (generation == seenGeneration) {
+    return false
+  }
+  seenGeneration = generation
+  return true
+}
+
+function marked(glyph: string, shade: int, words: string): string {
+  return `${color.paint(glyph, shade)}${words} \u{2014} /mcp for details`
+}
+
+function useMcpConnectionNotices(now: int): bool uses files, shell {
+  if (processState.getIsRemoteMode() || focusedConnector.hasFocusedSession()) return false
+  if (!clientsMoved(`local:${mcpClient.clientsGeneration()}`)) return false
+  const clients = mcpArms.roster()
+  let failedCount = 0
+  let claudeaiFailedCount = 0
+  let needsAuthCount = 0
+  let claudeaiNeedsAuthCount = 0
+  for (const client of clients) {
+    const isProxy = client.proxy == true
+    if (client.type == "failed") {
+      if (!isProxy) {
+        failedCount += 1
+      } else if (anthropicConnectors.hasAnthropicConnectorEverConnected(client.name)) {
+        claudeaiFailedCount += 1
+      }
+    } else if (client.type == "needs-auth") {
+      if (!isProxy) {
+        needsAuthCount += 1
+      } else if (anthropicConnectors.hasAnthropicConnectorEverConnected(client.name)) {
+        claudeaiNeedsAuthCount += 1
+      }
+    }
+  }
+  const theme = useMercuryTokens.theme()
+  if (failedCount > 0) {
+    chat.toast({ key: "mcp-failed", priority: "medium", text: marked(glyphs.GLYPH.failed, theme.error, ` ${failedCount} MCP ${failedCount == 1 ? "server" : "servers"} failed`) }, now)
+  }
+  if (claudeaiFailedCount > 0) {
+    chat.toast({ key: "mcp-claudeai-failed", priority: "medium", text: marked(glyphs.GLYPH.failed, theme.error, ` ${claudeaiFailedCount} claude.ai connector${claudeaiFailedCount == 1 ? "" : "s"} unavailable`) }, now)
+  }
+  if (needsAuthCount > 0) {
+    chat.toast({ key: "mcp-needs-auth", priority: "medium", text: marked(glyphs.GLYPH.warn, theme.warning, ` ${needsAuthCount} MCP ${needsAuthCount == 1 ? "server needs" : "servers need"} authentication`) }, now)
+  }
+  if (claudeaiNeedsAuthCount > 0) {
+    chat.toast({ key: "mcp-claudeai-needs-auth", priority: "medium", text: marked(glyphs.GLYPH.warn, theme.warning, ` ${claudeaiNeedsAuthCount} claude.ai ${claudeaiNeedsAuthCount == 1 ? "connector needs" : "connectors need"} authentication`) }, now)
+  }
+  return failedCount + claudeaiFailedCount + needsAuthCount + claudeaiNeedsAuthCount > 0
+}

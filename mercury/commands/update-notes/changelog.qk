@@ -1,0 +1,13 @@
+const PACKED = carried("vendor/changelog/changelog.md.zst")
+
+const CHANGELOG = unpacked()
+
+function unpacked(): string {
+  return zstd.decompress(PACKED) catch {
+    return ""
+  }
+}
+
+function getMercuryChangelog(): string {
+  return CHANGELOG
+}

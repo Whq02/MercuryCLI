@@ -1,0 +1,321 @@
+type Receipt = { door: string, files: schema.Source[], starts: int[], links: string[], faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
+
+type Sources = { before: schema.Source[], now: schema.Source[] }
+
+type Job = { start: int, end: int }
+
+function bodies(t: schema.Tree, parsed: int, count: int): int[] {
+  let openings: Map<int, bool> = new Map()
+  for (const root of t.roots) {
+    if (root < parsed && t.nodes[root].tag == tag.FN) {
+      const body = t.nodes[root].kids[3]
+      if (body >= 0) { openings.set(t.nodes[body].tok >> 3, true) }
+    }
+  }
+  let result: int[] = []
+  for (let i = 0; i < count && i < t.kept.length; i += 1) {
+    let depth = 0
+    let begin = -1
+    for (const token of t.kept[i]) {
+      const id = token & 16777215
+      if (id == lex.LC) {
+        if (depth == 0 && openings.has(token >> 27)) { begin = token >> 27 }
+        depth += 1
+      } else if (id == lex.RC) {
+        depth -= 1
+        if (depth == 0 && begin >= 0) {
+          result.push(i)
+          result.push(begin - t.starts[i])
+          result.push((token >> 27) - t.starts[i])
+          begin = -1
+        }
+      }
+    }
+  }
+  return result
+}
+
+function retained(t: schema.Tree, fn: int): bool {
+  if (t.verified.size == 0) { return false }
+  const body = t.nodes[fn].kids[3]
+  return body >= 0 && t.verified.has(t.nodes[body].tok >> 3)
+}
+
+function dependencies(t: schema.Tree, parsed: int, count: int): string[] {
+  let links = t.retainedLinks
+  for (const line of probe.links(t, parsed)) {
+    const from = parseInt(line.slice(0, line.indexOf("\t")))
+    if (from == null || !(from < count) || t.currentFiles.has(from)) {
+      continue
+    }
+    links.push(line)
+  }
+  return links
+}
+
+function part(text: string, from: int, to: int): string {
+  while (from < to && text.charCodeAt(from) <= 32) { from += 1 }
+  while (from < to && text.charCodeAt(to - 1) <= 32) { to -= 1 }
+  return text.slice(from, to)
+}
+
+function signature(mut t: schema.Tree, id: int, first: int) {
+  if (t.nodes[id].tag == tag.FN && t.nodes[id].kids[3] >= 0) {
+    const end = (t.nodes[t.nodes[id].kids[3]].tok >> 3) - t.start
+    t.signatures.set(id, part(t.src, (t.tokens[first] >> 27) - t.start, end))
+  } else if (t.cursor < t.ready) {
+    t.signatures.set(id, part(t.src, (t.tokens[first] >> 27) - t.start, (t.tokens[t.cursor] >> 27) - t.start))
+  } else {
+    t.signatures.set(id, t.src.slice((t.tokens[first] >> 27) - t.start, t.src.length))
+  }
+}
+
+function contract(t: schema.Tree, id: int, head: string, unit: int, mut features: Map<string, string>[]): string {
+  if (t.nodes[id].tag != tag.TYPE_DECL || ast.typeDeclNullable(t, id)) { return head }
+  const arms = ast.typeDeclArms(t, id)
+  if (arms.length != 1 || t.nodes[arms[0]].tag != tag.ARM || t.nodes[arms[0]].target != "") { return head }
+  let required: string[] = []
+  for (const field of t.nodes[arms[0]].kids) {
+    const ty = t.nodes[field].ty
+    const key = t.nodes[field].text
+    const value = t.types[ty]
+    if (t.nodes[field].target == typekey.OMITTED) {
+      features[unit].set(syntax.named(t.nodes[id].text, key), value)
+    } else {
+      required.push(`${key}:${value.length}:${value}`)
+    }
+  }
+  return `record:${required.join(";")}`
+}
+
+function observes(text: string, types: string, module: string, name: string): bool {
+  const dot = name.indexOf(".")
+  if (dot < 0) { return mentioned(types, syntax.named(module, name)) }
+  return mentioned(types, syntax.named(module, name.slice(0, dot))) && mentioned(text, name.slice(dot + 1, name.length))
+}
+
+function surface(t: schema.Tree, parsed: int, count: int): Map<string, string>[] {
+  let faces: Map<string, string>[] = []
+  for (let unit = 0; unit < count; unit += 1) { faces.push(new Map()) }
+  for (const id of t.roots) {
+    if (id < parsed && t.signatures.has(id)) {
+      const unit = syntax.unit(t, t.nodes[id].tok)
+      if (unit < count) {
+        let head = contract(t, id, t.signatures[id], unit, faces)
+        if (t.nodes[id].tag == tag.FN) {
+          let flags = ""
+          for (const parameter of t.nodes[t.nodes[id].kids[0]].kids) {
+            flags = flags + (t.nodes[parameter].tag == tag.MUT_PARAM ? "m" : "v") + (closures.shared(t, parameter) ? "c" : "-")
+          }
+          head += `;${flags}:${needs.failures(t, id).join("|")}`
+        }
+        const name = t.nodes[id].text
+        const old = faces[unit].get(name)
+        faces[unit].set(name, (old == null ? "" : old) + `${head.length}:${head}`)
+      }
+    }
+  }
+  return faces
+}
+
+function observed(t: schema.Tree, parsed: int, count: int): string[] {
+  let types: Map<int, bool>[] = []
+  for (let i = 0; i < count; i += 1) { types.push(new Map()) }
+  let unit = 0
+  for (let id = 0; id < parsed; id += 1) {
+    const ty = t.nodes[id].ty
+    if (ty > 0 && ty < t.types.length && t.nodes[id].tok >= 0) {
+      const at = t.nodes[id].tok >> 3
+      while (unit + 1 < count && t.starts[unit + 1] <= at) { unit += 1 }
+      if (t.starts[unit] > at) { unit = syntax.unit(t, t.nodes[id].tok) }
+      if (!t.currentFiles.has(unit) && !types[unit].has(ty)) { types[unit].set(ty, true) }
+    }
+  }
+  let result: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    if (t.currentFiles.has(i)) {
+      result.push(t.priorUses[i])
+    } else {
+      let names: string[] = []
+      for (const ty of types[i].keys()) { names.push(t.types[ty]) }
+      result.push(names.join("\n"))
+    }
+  }
+  return result
+}
+
+function record(t: schema.Tree, parsed: int, sourceCount: int): Receipt {
+  const spans = bodies(t, parsed, sourceCount)
+  return { door: "", files: t.files.slice(0, sourceCount), starts: t.starts, links: dependencies(t, parsed, sourceCount), faces: surface(t, parsed, sourceCount), observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
+}
+
+function batch(tree: Sources, job: Job): int[] {
+  let changed: int[] = []
+  for (let i = job.start; i < job.end; i += 1) {
+    if (tree.before[i].text != tree.now[i].text) {
+      changed.push(i)
+    }
+  }
+  return changed
+}
+
+function edits(tree: Sources): Map<int, bool> uses clock {
+  let jobs: Job[] = []
+  let start = 0
+  let size = 0
+  for (let i = 0; i < tree.now.length; i += 1) {
+    size += tree.now[i].text.length
+    if (size >= 1048576 || i + 1 == tree.now.length) {
+      jobs.push({ start: start, end: i + 1 })
+      start = i + 1
+      size = 0
+    }
+  }
+  let out: int[][] = []
+  for (const job of jobs) {
+    out.push(arena batch(tree, job))
+  }
+  let dirty: Map<int, bool> = new Map()
+  for (const group of out) {
+    for (const unit of group) { dirty.set(unit, true) }
+  }
+  return dirty
+}
+
+function mentioned(text: string, wanted: string): bool {
+  if (wanted == "") { return true }
+  let at = text.indexOf(wanted)
+  while (at >= 0) {
+    const end = at + wanted.length
+    if ((at == 0 || !probe.word(text.charCodeAt(at - 1))) && (end == text.length || !probe.word(text.charCodeAt(end)))) { return true }
+    const next = text.slice(end, text.length).indexOf(wanted)
+    at = next < 0 ? -1 : end + next
+  }
+  return false
+}
+
+function invalidated(old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>): bool {
+  let changed: Map<int, string[]> = new Map()
+  for (const unit of dirty.keys()) {
+    let names: string[] = []
+    for (const name of old.faces[unit].keys()) {
+      const head = fresh.faces[unit].get(name)
+      if (head == null || head != old.faces[unit][name]) { names.push(name) }
+    }
+    if (names.length > 0) { changed.set(unit, names) }
+  }
+  if (changed.size == 0) { return false }
+  const before = dirty.size
+  for (const line of old.links) {
+    const pieces = line.split("\t")
+    const user = parseInt(pieces[0])
+    const used = parseInt(pieces[2])
+    if (user == null || used == null || !(user < old.files.length) || dirty.has(user) || !changed.has(used)) {
+      continue
+    }
+    for (const name of changed[used]) {
+      const dot = name.indexOf(".")
+      const sought = dot < 0 ? name : name.slice(dot + 1, name.length)
+      if (mentioned(old.files[user].text, sought)) { dirty.set(user, true) }
+    }
+  }
+  for (const unit of changed.keys()) {
+    for (const name of changed[unit]) {
+      for (let i = 0; i < old.files.length; i += 1) {
+        if (!dirty.has(i) && observes(old.files[i].text, old.observed[i], old.files[unit].name, name)) { dirty.set(i, true) }
+      }
+    }
+  }
+  return dirty.size > before
+}
+
+function shift(site: int, previous: int[], offsets: int[]): int {
+  if (site < 0) { return -1 }
+  let a = 0
+  let b = previous.length
+  while (a + 1 < b) {
+    const mid = (a + b) >> 1
+    if (previous[mid] <= (site >> 3)) { a = mid } else { b = mid }
+  }
+  return a >= offsets.length || offsets[a] < 0 ? -1 : site + ((offsets[a] - previous[a]) << 3)
+}
+
+function translated(facts: Map<int, bool>, previous: int[], offsets: int[]): Map<int, bool> {
+  let kept: Map<int, bool> = new Map()
+  for (const site of facts.keys()) {
+    const at = shift(site, previous, offsets)
+    if (at >= 0) { kept.set(at, true) }
+  }
+  return kept
+}
+
+function apply(mut t: schema.Tree, old: Receipt, dirty: Map<int, bool>) {
+  t.priorUses = old.observed
+  let offsets: int[] = []
+  let start = 0
+  for (let i = 0; i < t.files.length; i += 1) {
+    offsets.push(start)
+    start += t.files[i].text.length + 1
+  }
+  for (const unit of dirty.keys()) { offsets[unit] = -1 }
+  for (let i = 0; i < old.bodies.length; i += 3) {
+    const unit = old.bodies[i]
+    if (!dirty.has(unit)) {
+      const base = offsets[unit]
+      t.verified.set(base + old.bodies[i + 1], base + old.bodies[i + 2])
+    }
+  }
+  for (let i = 0; i < t.files.length; i += 1) {
+    if (!dirty.has(i)) { t.currentFiles.set(i, true) }
+  }
+  for (const line of old.links) {
+    const from = parseInt(line.slice(0, line.indexOf("\t")))
+    if (from == null || !t.currentFiles.has(from)) {
+      continue
+    }
+    t.retainedLinks.push(line)
+  }
+  t.changing = translated(old.changing, old.starts, offsets)
+  t.waits = translated(old.waits, old.starts, offsets)
+  t.changed = translated(old.changed, old.starts, offsets)
+  t.shared = translated(old.shared, old.starts, offsets)
+  for (const site of old.floated.keys()) {
+    const at = shift(site, old.starts, offsets)
+    const cause = shift(old.floated[site], old.starts, offsets)
+    if (at >= 0 && cause >= 0) { t.floated.set(at, cause) }
+  }
+  for (const site of old.inferred.keys()) {
+    const at = shift(site, old.starts, offsets)
+    if (at >= 0) { t.inferred.set(at, old.inferred[site]) }
+  }
+}
+
+function examine(t: schema.Tree, prior: Receipt, timing: times.Meter, ask: probe.Ask): front.Front uses clock {
+  let dirty = edits({ before: prior.files, now: t.files })
+  for (let i = 0; i < t.files.length; i += 1) {
+    if (ask.uses.indexOf(t.files[i].path) >= 0) { dirty.set(i, true) }
+  }
+  if (dirty.size == 0) {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+    return { program: nothing, error: "", lacks: "", claims: false, meter: timing, doors: [], receipt: prior }
+  }
+  while (true) {
+    let next = t
+    apply(next, prior, dirty)
+    const checked = front.examine(next, true, false, timing, ask)
+    const fresh = checked.receipt
+    if (checked.error != "" || fresh == null || !invalidated(prior, fresh, dirty)) { return checked }
+  }
+}
+
+function review(t: schema.Tree, prior: Receipt | null, timing: times.Meter, wanted: string[]): front.Front uses clock {
+  const ask: probe.Ask = { uses: wanted, review: true, seat: false }
+  if (prior != null && prior.files.length == t.files.length && prior.starts.length >= t.files.length) {
+    let matches = true
+    for (let i = 0; i < t.files.length && matches; i += 1) {
+      matches = prior.files[i].path == t.files[i].path && prior.files[i].supplied == t.files[i].supplied
+    }
+    if (matches) { return examine(t, prior, timing, ask) }
+  }
+  return front.examine(t, true, false, timing, ask)
+}

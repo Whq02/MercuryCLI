@@ -1,0 +1,15 @@
+type File = { path: string, input: json.Value, lands: string }
+
+type Writes =
+  | { kind: "unnamed" }
+  | { kind: "own" }
+  | { kind: "inside" }
+  | { kind: "named", of: ((given: json.Value, seat: string) => File[] uses files, shell, clock, random, screen, network, secrets) }
+
+const UNNAMED: Writes = { kind: "unnamed" }
+const OWN: Writes = { kind: "own" }
+const INSIDE: Writes = { kind: "inside" }
+
+function file(path: string): File {
+  return { path, input: null, lands: path }
+}

@@ -1,0 +1,35 @@
+const GAP = "   "
+
+function oneLine(text: string): string {
+  return text.split(GAP).map(item => item.split("\n").join(" ").split("\t").join(" ").split(" ").filter(part => part != "").join(" ")).filter(item => item != "").join(GAP)
+}
+
+function join(items: string[]): string {
+  return items.join(GAP)
+}
+
+function rows(items: string[], room: int): string[] {
+  let out: string[] = []
+  let line = ""
+  for (const item of items) {
+    if (line != "" && wrap.width(line) + GAP.length + wrap.width(item) > room) {
+      out = [...out, ...wrap.lines(line, room)]
+      line = item
+    } else {
+      line = line == "" ? item : line + GAP + item
+    }
+  }
+  return line == "" ? out : [...out, ...wrap.lines(line, room)]
+}
+
+function before(item: string): string {
+  return item != "" && (item.codePointAt(0) ?? 0) >= 0x2190 ? " " : GAP
+}
+
+function marked(items: string[]): string {
+  let out = ""
+  for (const item of items) {
+    out += out == "" ? item : before(item) + item
+  }
+  return out
+}

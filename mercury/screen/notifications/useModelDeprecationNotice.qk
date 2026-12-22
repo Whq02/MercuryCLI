@@ -1,0 +1,23 @@
+const NOTIFICATION_KEY = "model-deprecation-warning"
+
+let lastWarning: string | null = null
+
+door function renewed(warning: string | null): bool {
+  if (warning == lastWarning) {
+    return false
+  }
+  lastWarning = warning
+  return warning != null
+}
+
+function useModelDeprecationNotice(model: string, now: int): bool uses files, shell {
+  if (processState.getIsRemoteMode()) {
+    return false
+  }
+  const warning = deprecation.getModelDeprecationWarning(model, now)
+  if (!renewed(warning) || warning == null) {
+    return false
+  }
+  chat.toast({ key: NOTIFICATION_KEY, text: warning, color: "warning", priority: "high" }, now)
+  return true
+}

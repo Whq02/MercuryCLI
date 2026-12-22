@@ -1,0 +1,5 @@
+const DESCRIPTION = { today: "Stops a running background task by id and reports whether the stop landed. A task that has already finished is not an error: the answer says how and when it ended and where its output file is, and nothing is stopped.", text: "Stop a background task by ID. The result confirms the stop. An earlier exit is not an error. Nothing stops in that case. The result gives how and when it ended and its output path." }
+
+const FIELD_TASK_ID = { today: "The id of the background task to stop", text: "Background task ID to stop." }
+
+const FIELD_SHELL_ID = { today: "Deprecated: use task_id instead. The id of the background shell to stop.", text: "Obsolete background shell ID. Use task_id." }

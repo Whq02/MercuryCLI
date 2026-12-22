@@ -1,0 +1,7 @@
+function workerTranscriptPath(sessionId: string, workspaceId: string): string uses files, shell {
+  return paths.join("posix", sessionStoragePortable.getProjectDir(workspaceId) ?? "", `${sessionId}.jsonl`)
+}
+
+function workerTranscriptPathIn(home: string, sessionId: string, workspaceId: string): string uses files, shell {
+  return paths.join(filesPath.style(), sessionStoragePortable.projectDirIn(home, workspaceId), `${sessionId}.jsonl`)
+}

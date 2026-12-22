@@ -1,0 +1,100 @@
+const CREWMATE_GLYPH = "\u{25b3}"
+
+type State = { entries: connectorTypes.SessionAskV1[], cloud: seatProjections.SessionCloudSeatAskProjectionV1[] }
+
+function fresh(): State {
+  return { entries: [], cloud: [] }
+}
+
+function formatCrewmateAskLine(agentId: string, work: connectorTypes.WorkRowV1[] | null): string {
+  const row = (work ?? []).find(item => item.kind == "agent" && (item.agentId == agentId || item.id == agentId))
+  if (row == null) {
+    return `${CREWMATE_GLYPH} ${agentId}`
+  }
+  const detail = row.name.trim()
+  return detail == "" || detail == metaCrewmate.GENERIC_CREWMATE_LABEL || detail == row.agentType ? `${CREWMATE_GLYPH} ${metaCrewmate.GENERIC_CREWMATE_LABEL}` : `${CREWMATE_GLYPH} ${metaCrewmate.GENERIC_CREWMATE_LABEL} ${detail}`
+}
+
+function readAsks(mut s: State, projection: seatProjections.SessionAsksV1 | null): bool {
+  const rows = projection?.asks ?? []
+  const cloud = projection?.cloudSeatAsks ?? []
+  const sameCloud = cloud.map(ask => ask.requestId) == s.cloud.map(ask => ask.requestId)
+  s.cloud = cloud
+  const nextIds = rows.map(row => row.requestId)
+  let sameIds = nextIds.length == s.entries.length
+  for (let i = 0; sameIds && i < nextIds.length; i += 1) {
+    sameIds = nextIds[i] == s.entries[i].id
+  }
+  if (sameIds && projection != null) {
+    return !sameCloud
+  }
+  if (projection == null && s.entries.length == 0) {
+    return !sameCloud
+  }
+  let next: connectorTypes.SessionAskV1[] = []
+  for (const row of rows) {
+    next.push({ id: row.requestId, ask: row, toolName: row.toolName, agentId: row.agentId, askedAt: row.askedAt, limitMs: row.limitMs })
+  }
+  s.entries = next
+  return true
+}
+
+function has(s: State, askId: string): bool {
+  return s.entries.some(entry => entry.id == askId)
+}
+
+function settleAsk(mut s: State, askId: string): bool {
+  if (!has(s, askId)) {
+    return false
+  }
+  s.entries = s.entries.filter(entry => entry.id != askId)
+  return true
+}
+
+function dropAll(mut s: State): bool {
+  const had = s.entries.length + s.cloud.length > 0
+  s.entries = []
+  s.cloud = []
+  return had
+}
+
+function answerFields(askId: string, answer: connectorTypes.AskAnswerV1): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("requestId", askId)
+  fields.set("allow", answer.kind == "allow")
+  let body: Map<string, json.Value> = new Map()
+  match (answer) {
+    { kind: "allow", updatedInput, permissionUpdates } => {
+      if (updatedInput != null) {
+        body.set("updatedInput", updatedInput)
+      }
+      if (permissionUpdates != null && permissionUpdates.length > 0) {
+        body.set("permissionUpdates", json.parse(json.stringify(permissionUpdates)))
+      }
+    }
+    { kind: "deny", feedback } => {
+      if (feedback != null) {
+        body.set("feedback", feedback)
+      }
+    }
+    { kind: "abort" } => body.set("interrupt", true)
+  }
+  fields.set("answer", entryCodec.value(body))
+  return fields
+}
+
+function feedbackOf(answer: connectorTypes.AskAnswerV1): string {
+  return match (answer) {
+    { kind: "allow", feedback } => (feedback ?? "").trim(),
+    { kind: "deny", feedback } => (feedback ?? "").trim(),
+    _ => "",
+  }
+}
+
+function blocksOf(answer: connectorTypes.AskAnswerV1): json.Value[] {
+  return match (answer) {
+    { kind: "allow", contentBlocks } => contentBlocks ?? [],
+    { kind: "deny", contentBlocks } => contentBlocks ?? [],
+    _ => [],
+  }
+}

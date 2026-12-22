@@ -1,0 +1,91 @@
+type DocumentHold = { tokens: int, bytes: int, wholeWindow: string | null }
+
+type CallQuote = {
+  inputTokens: int,
+  document: DocumentHold | null,
+  inputUsd: float,
+  unreportedInputUsd: float,
+  outputUsdPerToken: float,
+  askedTokens: int,
+  floorTokens: int,
+  tokensPerSecond: int
+}
+
+type Hold = { usd: float, allowance: int, openedAt: clock.Mark }
+
+const ALLOWANCE_FLOOR_TOKENS = 4096
+
+const OPEN_GRACE_MS = 5000
+
+const MS_PER_SECOND: float = 1000
+
+const CEREBRAS_TOKENS_PER_SECOND_CEILING = 6000
+
+function usd(model: string, usage: modelCost.UsageLike): float uses files, shell, screen, clock, random, secrets {
+  return modelCost.budgetUSD(model, usage) catch {
+    return 0.0
+  }
+}
+
+function plain(tokens: int): modelCost.UsageLike {
+  return { input_tokens: tokens, output_tokens: 0 }
+}
+
+function dearestInputUsd(model: string, tokens: int): float uses files, shell, screen, clock, random, secrets {
+  const read = usd(model, plain(tokens))
+  const written = usd(model, { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: tokens })
+  const hour = usd(model, { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: tokens, cache_creation: { ephemeral_1h_input_tokens: tokens, ephemeral_5m_input_tokens: 0 } })
+  return Math.max(read, Math.max(written, hour))
+}
+
+function mostInputTokens(model: string): int | null uses files, shell, screen, clock, random, secrets {
+  const window = factsCapabilities.resolveContextWindow(model)
+  const basis = modelCost.modelPricingBasis(model) catch {
+    "unpriced"
+  }
+  if (window.source == "fallback" && basis != "unpriced") {
+    return null
+  }
+  return window.effectiveWindow
+}
+
+function quoteCall(model: string, bodyBytes: int, document: DocumentHold | null, askedOutput: int): CallQuote uses files, shell, screen, clock, random, secrets {
+  const textBytes = Math.max(0, bodyBytes - (document?.bytes ?? 0))
+  const weighed = document?.tokens ?? 0
+  const whole = document != null && document.wholeWindow != null
+  const estimated = whole ? Math.max((textBytes + 2) / 3, weighed) : (textBytes + 2) / 3 + weighed
+  const most = factsCapabilities.getModelMaxOutputTokens(model).upperLimit
+  const asked = askedOutput >= 1 ? Math.min(askedOutput, most) : most
+  const prompt = usd(model, plain(estimated))
+  return {
+    inputTokens: estimated,
+    document,
+    inputUsd: dearestInputUsd(model, estimated),
+    unreportedInputUsd: dearestInputUsd(model, whole ? Math.max(textBytes, weighed) : textBytes + weighed),
+    outputUsdPerToken: (usd(model, { input_tokens: estimated, output_tokens: 1000000 }) - prompt) / 1000000.0,
+    askedTokens: asked,
+    floorTokens: Math.min(ALLOWANCE_FLOOR_TOKENS, asked),
+    tokensPerSecond: routeLaw.declaredRouteOf(model) == "cerebras" ? CEREBRAS_TOKENS_PER_SECOND_CEILING : 0
+  }
+}
+
+function leastUsd(quote: CallQuote): float {
+  return quote.inputUsd + quote.floorTokens * quote.outputUsdPerToken
+}
+
+function holdWithin(quote: CallQuote, roomUsd: float, now: clock.Mark): Hold | null {
+  const fixed = quote.inputUsd
+  if (fixed > roomUsd) {
+    return null
+  }
+  const allowance = quote.outputUsdPerToken > 0.0 ? Math.min(quote.askedTokens, Math.floor((roomUsd - fixed) / quote.outputUsdPerToken)) : quote.askedTokens
+  return allowance < quote.floorTokens ? null : { usd: fixed + allowance * quote.outputUsdPerToken, allowance, openedAt: now }
+}
+
+function unreportedUsd(quote: CallQuote, hold: Hold, now: clock.Mark): float {
+  if (quote.tokensPerSecond == 0) {
+    return hold.usd
+  }
+  const tokens = Math.min(hold.allowance * 1.0, quote.tokensPerSecond * (now - hold.openedAt + OPEN_GRACE_MS) / MS_PER_SECOND)
+  return Math.min(hold.usd, quote.unreportedInputUsd + tokens * quote.outputUsdPerToken)
+}

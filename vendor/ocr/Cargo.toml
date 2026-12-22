@@ -1,0 +1,21 @@
+[package]
+name = "ocr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Foundation_Collections", "Globalization", "Data_Pdf", "Graphics_Imaging",
+    "Media_Ocr", "Storage_Streams", "Win32_System_WinRT", "Win32_Foundation"
+] }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

@@ -1,0 +1,41 @@
+const DESCRIPTION = evalWords.SHORT_DESCRIPTION.text
+
+const SCHEMA = `{"type":"object","properties":{"language":{"type":"string","enum":["py","js"],"description":${json.stringify(evalWords.FIELD_LANGUAGE.text)}},"code":{"type":"string","minLength":1,"description":${json.stringify(evalWords.FIELD_CODE.text)}},"title":{"description":${json.stringify(evalWords.FIELD_TITLE.text)},"type":"string"},"timeoutSeconds":{"description":${json.stringify(evalWords.FIELD_TIMEOUT_SECONDS.text)},"type":"integer","minimum":0,"maximum":9007199254740991},"reset":{"description":${json.stringify(evalWords.FIELD_RESET.text)},"type":"boolean"}},"required":["language","code"],"additionalProperties":false}`
+
+const WIRE = evalWords.DESCRIPTION.text
+
+const WIRE_SAMPLES = evalWords.SAMPLES.text
+
+function command(row: interpreters.Availability): string uses files {
+  if (row.carried != true) {
+    return row.interpreterPath
+  }
+  const name = paths.basename(filesPath.style(), row.interpreterPath)
+  return name.toLowerCase().endsWith(".exe") ? name.slice(0, name.length - 4) : name
+}
+
+function languages(): string uses files, shell {
+  let lines: string[] = []
+  for (const row of interpreters.evalAvailability(filesCwd.getCwd(""))) {
+    const text = row.pending ?? (!row.available ? `unavailable: ${row.whyNot}` : row.language == "js" ? `Node ${row.version}` : `${row.carried == true ? row.version.split("+")[0] : row.version} (${command(row)})`)
+    lines.push(`- \`${row.language}\` — ${text}`)
+  }
+  return lines.join("\n")
+}
+
+function enabled(): bool uses files, shell {
+  return evalContracts.evalEnabled() && interpreters.evalAvailability(filesCwd.getCwd("")).some(row => row.available)
+}
+
+function schema(): string uses files, shell {
+  const allowed = interpreters.evalAvailability(filesCwd.getCwd("")).filter(row => row.available).map(row => row.language)
+  return SCHEMA.replace('["py","js"]', json.stringify(allowed))
+}
+
+function prompt(): string uses files, shell {
+  return WIRE + WIRE_SAMPLES + "\n" + languages()
+}
+
+function manual(): string uses files, shell {
+  return manualWords.INTRO.text + languages() + manualWords.HELPERS.text + manualWords.SAMPLES.text + manualWords.NOTES.text
+}

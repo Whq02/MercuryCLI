@@ -1,0 +1,13 @@
+const POSIX_STOP_SIGNALS = ["TSTP", "TTIN", "TTOU"]
+
+function stopSignalsSupported(system: string): bool {
+  return hostTerminal.terminalSupportsJobControl(system)
+}
+
+function isStopSignal(signal: string): bool {
+  return POSIX_STOP_SIGNALS.includes(signal)
+}
+
+function isSuspendKey(key: keys.Key, system: string): bool {
+  return key.name == "text" && key.ctrl && key.text == "z" && stopSignalsSupported(system)
+}

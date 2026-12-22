@@ -1,0 +1,50 @@
+let refusal: string | null = null
+
+door function cacheDiagnosticsRefusal(): string | null {
+  return refusal
+}
+
+door function refuseCacheDiagnostics(reason: string | null) {
+  refusal = reason
+}
+
+function isCacheDiagnosticsRefusal(fault: dialog.Fault): bool {
+  return fault.status == 400 && fault.message.toLowerCase().includes("diagnostics")
+}
+
+function cacheDiagnosticsEnabled(querySource: string | null): bool uses shell {
+  const setting = (flagRegistry.flagEnv("MERCURY_CACHE_DIAGNOSTICS") ?? "").trim()
+  if (setting == "0" || cacheDiagnosticsRefusal() != null) {
+    return false
+  }
+  if (!modelEffort.isTurnOwningQuerySource(querySource)) {
+    return false
+  }
+  return setting == "1" || providers.isFirstPartyAnthropicBaseUrl()
+}
+
+function providerMessageId(id: string): bool {
+  if (!id.startsWith("msg_") || id.length == 4) {
+    return false
+  }
+  for (let i = 4; i < id.length; i += 1) {
+    const c = id[i]
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_")) {
+      return false
+    }
+  }
+  return true
+}
+
+function cacheDiagnosticsParam(messages: dialog.Turn[], querySource: string | null): string | null uses shell {
+  if (!cacheDiagnosticsEnabled(querySource)) {
+    return null
+  }
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const id = messages[index].id ?? ""
+    if (messages[index].role == "assistant" && providerMessageId(id)) {
+      return `{"previous_message_id":"${id}"}`
+    }
+  }
+  return "{\"previous_message_id\":null}"
+}

@@ -1,0 +1,495 @@
+const FUNCTION_KINDS = ["FunctionDeclaration", "MethodDeclaration", "FunctionExpression", "ArrowFunction", "Constructor", "SetAccessor", "GetAccessor"]
+const CLASSES = ["ClassDeclaration", "ClassExpression"]
+const CONTAINERS = ["SourceFile", "ModuleBlock", "Block", "CaseClause", "DefaultClause"]
+
+type Target = { first: int, last: int, statements: bool }
+type Capture = { name: string, node: int, binding: int, scope: int, written: bool }
+type Exposed = { node: int, firstUse: int, keyword: string }
+type Flow = { refs: Capture[], exposed: Exposed[], valid: bool }
+type Choice = { kind: string, title: string, scope: int }
+
+function external(t: tsNative.Source): bool {
+  for (const c of t.nodes[1].children) {
+    const k = t.nodes[c].kind
+    if (k == "ImportDeclaration" || k == "ExportDeclaration" || k == "ExportAssignment" || tsEdits.modified(t, c, "ExportKeyword")) return true
+  }
+  return false
+}
+
+function label(t: tsNative.Source, i: int): string {
+  const k = t.nodes[i].kind
+  const name = tsNative.name(t, i)
+  return match (k) {
+    "ClassDeclaration" => name != "" ? `class '${name}'` : "anonymous class declaration",
+    "ClassExpression" => name != "" ? `class expression '${name}'` : "anonymous class expression",
+    "MethodDeclaration" => `method '${name}'`,
+    "GetAccessor" => `'get ${name}'`,
+    "SetAccessor" => `'set ${name}'`,
+    "Constructor" => "constructor",
+    "ArrowFunction" => "arrow function",
+    "FunctionDeclaration" | "FunctionExpression" => name != "" ? `function '${name}'` : "anonymous function",
+    "ModuleBlock" => `namespace '${tsNative.name(t, t.nodes[i].parent)}'`,
+    _ => external(t) ? "module scope" : "global scope"
+  }
+}
+
+function typeNode(t: tsNative.Source, i: int): bool {
+  const n = t.nodes[i]
+  return n.field == "type" || n.field == "typeArguments" || n.field == "types" || n.kind.endsWith("Type") || ["TypeReference", "TypeLiteral", "TypeQuery", "TypeOperator", "TypePredicate"].includes(n.kind)
+}
+
+function expression(t: tsNative.Source, i: int): bool {
+  const n = t.nodes[i]
+  const parent = t.nodes[n.parent].kind
+  if (n.field == "name" || n.field == "moduleSpecifier" || parent == "EnumMember" || typeNode(t, i)) return false
+  return n.kind.endsWith("Expression") || ["NumericLiteral", "BigIntLiteral", "StringLiteral", "TrueKeyword", "FalseKeyword", "NoSubstitutionTemplateLiteral", "RegularExpressionLiteral", "JsxElement", "JsxFragment", "JsxSelfClosingElement", "ArrowFunction", "NullKeyword", "ThisKeyword"].includes(n.kind)
+}
+
+function selection(t: tsNative.Source, a: int, b: int): Target {
+  const from = tsNative.skip(t.text, a, math.max(a, b))
+  let to = b
+  while (to > from && t.text[to - 1].trim() == "") to -= 1
+  let i = tsNative.covering(t, from, to)
+  const cursor = a == b
+  if (cursor) {
+    while (i > 1 && t.nodes[t.nodes[i].parent].kind == "BinaryExpression") i = t.nodes[i].parent
+  }
+  const emptyTarget: Target = { first: 0, last: 0, statements: false }
+  const n = t.nodes[i]
+  if (!cursor && CONTAINERS.includes(n.kind)) {
+    let first = 0
+    let last = 0
+    for (const c of n.children) {
+      if (t.nodes[c].field != "statements" || t.nodes[c].end <= from || t.nodes[c].start >= to) continue
+      if (first == 0) first = c
+      last = c
+    }
+    if (first != 0 && last != first && t.nodes[first].start == from && t.nodes[last].end <= to + 1) return { first, last, statements: true }
+    if (first != 0 && last == first) i = first
+  }
+  if (!cursor && typeNode(t, i)) return { first: i, last: i, statements: false }
+  if (cursor && !expression(t, i)) return emptyTarget
+  if (t.nodes[i].kind == "VariableStatement") i = tsNative.child(t, i, "declarationList")
+  if (t.nodes[i].kind == "VariableDeclarationList") {
+    const decls = t.nodes[i].children.filter(c => tsNative.child(t, c, "initializer") != 0)
+    if (decls.length == 1) i = decls[0]
+  }
+  if (t.nodes[i].kind == "VariableDeclaration") i = tsNative.child(t, i, "initializer")
+  if (t.nodes[i].kind == "ReturnStatement") i = tsNative.child(t, i, "expression")
+  if (t.nodes[i].kind == "ExpressionStatement") i = tsNative.child(t, i, "expression")
+  if (i == 0) return emptyTarget
+  const k = t.nodes[i].kind
+  if (k == "Identifier" || k == "BreakStatement" || k == "ContinueStatement" || !expression(t, i) && !k.endsWith("Statement")) return emptyTarget
+  if (!cursor && (t.nodes[i].start < from || t.nodes[i].end > to + 1)) return emptyTarget
+  return { first: i, last: i, statements: k.endsWith("Statement") }
+}
+
+function encloses(t: tsNative.Source, outer: int, inner: int): bool {
+  return inner >= outer && inner < t.nodes[outer].after
+}
+
+function scopeOf(t: tsNative.Source, i: int): int {
+  for (let p = t.nodes[i].parent; p > 0; p = t.nodes[p].parent) {
+    const k = t.nodes[p].kind
+    if (FUNCTION_KINDS.includes(k) || CONTAINERS.includes(k) || CLASSES.includes(k) || ["ForOfStatement", "ForInStatement", "ForStatement", "CatchClause"].includes(k)) return p
+  }
+  return 1
+}
+
+function scoped(t: tsNative.Source, scope: int, c: Capture): bool {
+  const body = tsNative.child(t, scope, "body")
+  return c.scope == scope || encloses(t, c.scope, scope) || c.scope == body
+}
+
+function writesBinding(t: tsNative.Source, i: int): bool {
+  let at = i
+  while (["ArrayLiteralExpression", "ObjectLiteralExpression", "PropertyAssignment", "ShorthandPropertyAssignment", "SpreadElement", "SpreadAssignment", "ParenthesizedExpression"].includes(t.nodes[t.nodes[at].parent].kind)) at = t.nodes[at].parent
+  const n = t.nodes[at]
+  const parent = t.nodes[n.parent]
+  if (["ForOfStatement", "ForInStatement"].includes(parent.kind)) return n.field == "initializer"
+  if (parent.kind == "PostfixUnaryExpression") return true
+  if (parent.kind == "PrefixUnaryExpression") return ["++", "--"].includes(t.text.slice(parent.start, parent.start + 2))
+  if (parent.kind != "BinaryExpression" || n.field != "left") return false
+  const op = tsNative.code(t, tsNative.child(t, n.parent, "operatorToken"))
+  return ["=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "&&=", "||=", "??="].includes(op)
+}
+
+function outsideUse(mut w: lspServerManager.World, t: tsNative.Source, node: int, first: int, stop: int): int uses files, shell, network, clock fails lspServerManager.LspError {
+  let found = 0
+  for (const link of tsEdits.locations(w, t, node, "documentHighlight")) {
+    const ref = tsEdits.linkedNode(t, link)
+    if (ref < first || ref >= stop) {
+      if (found == 0 || ref < found) found = ref
+    }
+  }
+  return found
+}
+
+function captures(mut w: lspServerManager.World, t: tsNative.Source, target: Target): Flow uses files, shell, network, clock fails lspServerManager.LspError {
+  let refs: Capture[] = []
+  let exposed: Exposed[] = []
+  let known: Map<string, int> = new Map()
+  const stop = t.nodes[target.last].after
+  for (let i = target.first; i < stop; i += 1) {
+    const n = t.nodes[i]
+    if (n.kind != "Identifier" || n.field == "propertyName" || n.field == "typeName") continue
+    const parent = t.nodes[n.parent]
+    if (n.field == "name" && parent.kind != "ShorthandPropertyAssignment") {
+      if (!target.statements || !["VariableDeclaration", "BindingElement", "FunctionDeclaration", "ClassDeclaration", "InterfaceDeclaration", "TypeAliasDeclaration", "EnumDeclaration"].includes(parent.kind)) continue
+      const firstUse = outsideUse(w, t, i, target.first, stop)
+      if (firstUse == 0) continue
+      const list = t.nodes[parent.parent]
+      if (parent.kind != "VariableDeclaration" || list.kind != "VariableDeclarationList") return { refs: [], exposed: [], valid: false }
+      const keyword = t.text.startsWith("const", list.start) ? "const" : t.text.startsWith("let", list.start) ? "let" : "var"
+      exposed.push({ node: i, firstUse, keyword })
+      continue
+    }
+    const name = tsNative.code(t, i)
+    const written = writesBinding(t, i)
+    const prior = known.get(name)
+    if (prior != null && (!written || refs[prior].written)) continue
+    const binding = tsEdits.declared(w, t, i)
+    if (binding == 0 || binding >= target.first && binding < stop) continue
+    if (prior != null) {
+      if (binding == refs[prior].binding) refs[prior].written = true
+      continue
+    }
+    const owner = t.nodes[binding].parent
+    const scope = scopeOf(t, owner)
+    if (scope == 1 || t.nodes[owner].kind == "PropertyDeclaration") continue
+    known.set(name, refs.length)
+    refs.push({ name, node: i, binding, scope, written })
+  }
+  exposed.sort((a, b) => a.firstUse - b.firstUse)
+  return { refs, exposed, valid: true }
+}
+
+function choices(t: tsNative.Source, target: Target, refs: Capture[]): Choice[] {
+  let choices: Choice[] = []
+  if (target.first == 0) return choices
+  if (typeNode(t, target.first)) {
+    choices.push({ title: "Extract type: Extract to type alias", kind: "refactor.extract.type", scope: 1 })
+    if (t.nodes[target.first].kind == "TypeLiteral") choices.push({ title: "Extract type: Extract to interface", kind: "refactor.extract.interface", scope: 1 })
+    return choices
+  }
+  let constants: Choice[] = []
+  let titles: Set<string> = new Set()
+  let hasThis = false
+  for (let i = target.first; i < t.nodes[target.last].after; i += 1) {
+    if (t.nodes[i].kind == "ThisKeyword") hasThis = true
+  }
+  for (let scope = t.nodes[target.first].parent; scope > 0; scope = t.nodes[scope].parent) {
+    const k = t.nodes[scope].kind
+    const member = CLASSES.includes(k)
+    const local = FUNCTION_KINDS.includes(k)
+    if (!member && !local && k != "ModuleBlock" && k != "SourceFile") continue
+    if (local && t.nodes[tsNative.child(t, scope, "body")].kind != "Block") continue
+    const where = label(t, scope)
+    const title = `Extract function: Extract to ${member ? "method" : local ? "inner function" : "function"} in ${where}`
+    if (!titles.has(title)) {
+      titles.add(title)
+      choices.push({ title, kind: "refactor.extract.function", scope })
+    }
+    if (!target.statements && !(member && tsEdits.js(t.path)) && (constants.length == 0 && !member || refs.every(c => scoped(t, scope, c)))) {
+      const constantTitle = `Extract constant: Extract to ${member ? "readonly field" : "constant"} in ${constants.length == 0 && !member ? "enclosing scope" : where}`
+      if (!titles.has(constantTitle)) {
+        titles.add(constantTitle)
+        constants.push({ title: constantTitle, kind: "refactor.extract.constant", scope })
+      }
+    }
+    if (hasThis && member) break
+  }
+  return choices.concat(constants)
+}
+
+function enclosing(t: tsNative.Source, i: int, scope: int): int {
+  let n = i
+  while (t.nodes[n].parent > 0) {
+    const p = t.nodes[n].parent
+    if (CONTAINERS.includes(t.nodes[p].kind) && (p == scope || tsNative.child(t, scope, "body") == p || scope == 0)) break
+    if (p == scope) break
+    n = p
+  }
+  return n
+}
+
+function typeText(mut w: lspServerManager.World, t: tsNative.Source, node: int, binding: int): string uses files, shell, network, clock fails lspServerManager.LspError {
+  const decl = t.nodes[binding].parent
+  const annotation = tsNative.child(t, decl, "type")
+  if (annotation != 0) return tsNative.code(t, annotation)
+  const hover = tsEdits.message(w, t, node, "hover")
+  const contents = wirecore.at(hover, "contents")
+  let raw = wirecore.text(contents, "value")
+  if (contents != null && contents.kind == "string") raw = contents
+  const name = tsNative.code(t, node)
+  const token = `${name}: `
+  const at = raw.indexOf(token)
+  if (at >= 0) {
+    const type = raw.slice(at + token.length).split("```")[0].trim()
+    if (type.startsWith("\"") || type.startsWith("'")) return "string"
+    if (type == "false" || type == "true") return "boolean"
+    if (int(type, 10) != null) return "number"
+    if (type.startsWith("{\n") && type.endsWith("\n}")) {
+      const members = type.split("\n").map(line => line.trim()).join(" ")
+      return members.split("; }").join(" }")
+    }
+    if (type != "") return type
+  }
+  return `typeof ${name}`
+}
+
+function declaration(t: tsNative.Source, target: Target, scope: int, given: string, namedAction: bool): tsEdits.Edit[] {
+  let node = target.first
+  const n = t.nodes[node]
+  const parent = t.nodes[n.parent]
+  const member = CLASSES.includes(t.nodes[scope].kind)
+  const local = tsNative.name(t, node)
+  const baseName = member ? "newProperty" : n.kind == "PropertyAccessExpression" && !local.startsWith("#") && local != "" && !t.nodes.some(c => c.field == "name" && c.start != t.nodes[tsNative.child(t, node, "name")].start && t.text.slice(c.start, c.end) == local) ? local : "newLocal"
+  const name = given != "" ? given : tsEdits.unique(t, baseName)
+  const statement = enclosing(t, node, namedAction && !member ? 0 : scope)
+  const at = tsEdits.before(t, t.nodes[statement].start)
+  const margin = tsEdits.indent(t, t.nodes[statement].start)
+  const sameLine = at > 0 && t.text[at - 1] != "\n"
+  const semi = tsEdits.semi(t)
+  while (t.nodes[node].kind == "ParenthesizedExpression") node = tsNative.child(t, node, "expression")
+  const value = tsEdits.rendered(t, node, node)
+  const staticMember = member && tsEdits.modified(t, statement, "StaticKeyword")
+  const prefix = member ? staticMember ? "private static readonly" : "private readonly" : "const"
+  const binding = `${prefix} ${name} = ${value}${semi}`
+  let use = member ? `${staticMember ? tsNative.name(t, scope) : "this"}.${name}` : name
+  if (parent.kind == "JsxAttribute" || parent.kind == "JsxElement" || parent.kind == "JsxFragment") use = `{${use}}`
+  if (namedAction && !member) {
+    for (let i = target.first; i != statement && i != 0; i = t.nodes[i].parent) {
+      const part = t.nodes[i]
+      const p = t.nodes[part.parent]
+      const arrow = p.kind == "ArrowFunction" && part.field == "body" && part.kind != "Block"
+      const single = ["thenStatement", "elseStatement", "statement"].includes(part.field) && part.kind != "Block"
+      if (!arrow && !single) continue
+      const pad = tsEdits.indent(t, p.start)
+      const revised = t.text.slice(part.start, n.start) + use + t.text.slice(n.end, part.end)
+      const inner = arrow ? `return ${revised}${semi}` : revised
+      return [tsEdits.replace(t, i, `{\n${pad}  ${binding}\n${pad}  ${inner}\n${pad}}`)]
+    }
+  }
+  const decl = tsNative.ancestor(t, target.first, "VariableDeclaration")
+  if (decl != 0 && t.nodes[t.nodes[decl].parent].children.length > 1 && encloses(t, decl, node)) {
+    return [tsEdits.insert(t.nodes[decl].start, `${name} = ${value}, `), tsEdits.replace(t, target.first, use)]
+  }
+  if (parent.kind == "ExpressionStatement" && statement == n.parent) return [tsEdits.replace(t, n.parent, binding)]
+  const before = `${sameLine ? "" : margin}${binding}\n${member ? "\n" : ""}`
+  return [tsEdits.insert(at, before), tsEdits.replace(t, target.first, use)]
+}
+
+function typeEdits(t: tsNative.Source, target: Target, asInterface: bool): tsEdits.Edit[] {
+  const i = target.first
+  const n = t.nodes[i]
+  const statement = enclosing(t, i, 0)
+  const at = tsEdits.before(t, t.nodes[statement].start)
+  const margin = tsEdits.indent(t, t.nodes[statement].start)
+  const name = tsEdits.unique(t, "NewType")
+  const semi = tsEdits.semi(t)
+  let params: string[] = []
+  let args: string[] = []
+  let parent = n.parent
+  while (parent != 0) {
+    for (const c of t.nodes[parent].children) {
+      if (t.nodes[c].kind != "TypeParameter") continue
+      const param = tsNative.name(t, c)
+      for (let j = i; j < n.after; j += 1) {
+        if (t.nodes[j].kind == "Identifier" && tsNative.code(t, j) == param && !args.includes(param)) {
+          params.push(tsNative.code(t, c))
+          args.push(param)
+        }
+      }
+    }
+    parent = t.nodes[parent].parent
+  }
+  const head = name + (params.length == 0 ? "" : `<${params.join(", ")}>`)
+  const use = name + (args.length == 0 ? "" : `<${args.join(", ")}>`)
+  let value = tsNative.code(t, i)
+  if (n.kind == "TypeLiteral" && n.children.length > 0) {
+    let fields: string[] = []
+    for (const c of n.children) {
+      let text = tsNative.code(t, c).trim()
+      if (text.endsWith(";") || text.endsWith(",")) text = text.slice(0, text.length - 1)
+      fields.push(`${margin}  ${text}${semi}`)
+    }
+    value = `{\n${fields.join("\n")}\n${margin}}`
+  }
+  const line = asInterface ? `interface ${head} ${value}` : `type ${head} = ${value}${semi}`
+  return [tsEdits.insert(at, `${margin}${line}\n\n`), tsEdits.replace(t, i, use)]
+}
+
+function outputDeclaration(mut w: lspServerManager.World, t: tsNative.Source, exposed: Exposed[]): string uses files, shell, network, clock fails lspServerManager.LspError {
+  const keyword = exposed.every(out => out.keyword == exposed[0].keyword) ? exposed[0].keyword : "var"
+  const typed = exposed.some(out => tsNative.child(t, t.nodes[out.node].parent, "type") != 0)
+  let names: string[] = []
+  let annotations: string[] = []
+  for (const out of exposed) {
+    const name = tsNative.code(t, out.node)
+    names.push(name)
+    if (typed) {
+      const type = typeText(w, t, out.node, out.node)
+      annotations.push(exposed.length == 1 ? type : `${name}: ${type}`)
+    }
+  }
+  const binding = names.length == 1 ? names[0] : `{ ${names.join(", ")} }`
+  const annotation = !typed ? "" : names.length == 1 ? `: ${annotations[0]}` : `: { ${annotations.join("; ")} }`
+  return `${keyword} ${binding}${annotation}`
+}
+
+function statementText(t: tsNative.Source, target: Target, semi: string, omitReturn: bool): string {
+  let body = ""
+  let after = t.nodes[target.first].start
+  for (let i = target.first; i <= target.last; i = t.nodes[i].after) {
+    const n = t.nodes[i]
+    if (omitReturn && i == target.last) break
+    body += t.text.slice(after, n.start) + tsEdits.rendered(t, i, i)
+    if (semi != "" && ["ExpressionStatement", "VariableStatement", "ReturnStatement", "ThrowStatement"].includes(n.kind) && !body.endsWith(semi)) body += semi
+    after = n.end
+  }
+  return body
+}
+
+function statementFlow(mut w: lspServerManager.World, t: tsNative.Source, target: Target, exposed: Exposed[], writes: string[], call: string, original: string, semi: string): { result: string, body: string } uses files, shell, network, clock fails lspServerManager.LspError {
+  const last = t.nodes[target.last]
+  const returns = last.kind == "ReturnStatement"
+  const hasOutput = writes.length > 0 || exposed.length > 0
+  const body = target.statements ? statementText(t, target, semi, hasOutput && returns) : original
+  if (!hasOutput) return { result: returns ? `return ${call}${semi}` : `${call}${semi}`, body }
+  let names = exposed.map(out => tsNative.code(t, out.node)).concat(writes)
+  let statements: string[] = []
+  let returned = ""
+  if (returns) {
+    const expression = tsNative.child(t, target.last, "expression")
+    if (expression != 0) {
+      returned = tsEdits.unique(t, "__return")
+      names = [returned, ...names]
+      statements.push(`let ${returned}`)
+    }
+  }
+  const binding = names.length == 1 ? names[0] : `{ ${names.join(", ")} }`
+  if (writes.length == 0 && !returns) {
+    statements.push(`${outputDeclaration(w, t, exposed)} = ${call}`)
+  } else {
+    for (const out of exposed) {
+      const type = tsNative.child(t, t.nodes[out.node].parent, "type")
+      const annotation = type == 0 ? "" : `: ${tsNative.code(t, type)} | undefined`
+      statements.push(`${out.keyword == "var" ? "var" : "let"} ${tsNative.code(t, out.node)}${annotation}`)
+    }
+    statements.push(names.length == 1 ? `${binding} = ${call}` : `(${binding} = ${call})`)
+    if (returns) statements.push(returned == "" ? "return" : `return ${returned}`)
+  }
+  if (returned != "") names[0] = `${returned}: ${tsNative.code(t, tsNative.child(t, target.last, "expression"))}`
+  const value = returned == "" ? binding : `{ ${names.join(", ")} }`
+  const margin = tsEdits.indent(t, t.nodes[target.first].start)
+  return { result: statements.join(`${semi}\n${margin}`) + semi, body: `${body}\nreturn ${value}${semi}` }
+}
+
+function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target: Target, flow: Flow, scope: int, given: string): tsEdits.Edit[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const n = t.nodes[target.first]
+  const last = t.nodes[target.last]
+  const s = t.nodes[scope]
+  const member = CLASSES.includes(s.kind)
+  const name = given != "" ? given : tsEdits.unique(t, member ? "newMethod" : "newFunction")
+  const semi = tsEdits.semi(t)
+  const js = tsEdits.js(t.path)
+  let params: string[] = []
+  let args: string[] = []
+  let writes: string[] = []
+  for (const ref of flow.refs) {
+    if (scoped(t, scope, ref)) continue
+    args.push(ref.name)
+    const type = js ? "" : `: ${typeText(w, t, ref.node, ref.binding)}`
+    params.push(`${ref.name}${type}`)
+    if (ref.written) writes.push(ref.name)
+  }
+  let asyncUse = false
+  let generator = false
+  for (let i = target.first; i < last.after; i += 1) {
+    if (t.nodes[i].kind == "AwaitExpression") asyncUse = true
+    if (t.nodes[i].kind == "YieldExpression") generator = true
+  }
+  const root = s.kind == "SourceFile"
+  const body = tsNative.child(t, scope, "body")
+  const block = body == 0 ? s : t.nodes[body]
+  const close = root ? t.text.length : block.end - 1
+  let at = tsEdits.before(t, close)
+  let beforeSibling = false
+  for (const child of block.children) {
+    const next = t.nodes[child]
+    if (next.pos >= last.end && FUNCTION_KINDS.includes(next.kind) && next.kind != "Constructor") {
+      at = tsEdits.before(t, next.start)
+      beforeSibling = true
+      break
+    }
+  }
+  const margin = root || at == close && tsNative.position(t, s.start).line == tsNative.position(t, close).line ? "" : `${tsEdits.indent(t, s.start)}  `
+  const statement = enclosing(t, target.first, scope)
+  const staticMember = member && tsEdits.modified(t, statement, "StaticKeyword")
+  const modifiers = member ? `${js ? "" : "private "}${staticMember ? "static " : ""}` : ""
+  const keyword = member ? "" : "function "
+  const before = `${modifiers}${asyncUse ? "async " : ""}${keyword}${generator ? "*" : ""}`
+  const receiver = member ? `${staticMember ? tsNative.name(t, scope) : "this"}.` : ""
+  let bound = false
+  if (!member && FUNCTION_KINDS.includes(s.kind)) {
+    for (const c of s.children) {
+      if (t.nodes[c].field == "parameters" && tsNative.name(t, c) == "this") {
+        for (let i = target.first; i < last.after; i += 1) {
+          if (t.nodes[i].kind == "ThisKeyword") bound = true
+        }
+        if (bound) {
+          params = [tsNative.code(t, c), ...params]
+          args = ["this", ...args]
+        }
+      }
+    }
+  }
+  const call = `${asyncUse ? "await " : ""}${generator ? "yield* " : ""}${receiver}${name}${bound ? ".call" : ""}(${args.join(", ")})`
+  let result = call
+  let original = target.statements ? "" : tsEdits.rendered(t, target.first, target.last)
+  let start = n.start
+  let end = last.end
+  let annotation = ""
+  const p = t.nodes[n.parent]
+  const type = tsNative.child(t, n.parent, "type")
+  if (type != 0 && p.kind == "VariableDeclaration" && n.field == "initializer" && !js) annotation = `: ${tsNative.code(t, type)}`
+  if (p.kind == "ReturnStatement" && !js) {
+    for (let parent = p.parent; parent != 0; parent = t.nodes[parent].parent) {
+      if (!FUNCTION_KINDS.includes(t.nodes[parent].kind)) continue
+      const returnType = tsNative.child(t, parent, "type")
+      if (returnType != 0) {
+        let value = tsNative.code(t, returnType)
+        if (!t.nodes[returnType].kind.endsWith("Keyword")) {
+          const context = tsNative.contextualType(w, t, target.first)
+          if (context != "") value = context
+        }
+        if (value != "void" && !value.startsWith("asserts ") && !value.includes(" is ")) annotation = `: ${value}`
+      }
+      break
+    }
+  }
+  if (target.statements || p.kind == "ExpressionStatement") {
+    if (!target.statements) {
+      start = p.start
+      end = p.end
+      original = tsNative.code(t, n.parent)
+    }
+    const statements = statementFlow(w, t, target, flow.exposed, writes, call, original, semi)
+    original = statements.body
+    result = statements.result
+  } else {
+    original = `return ${original}${semi}`
+    if (p.kind == "JsxElement" || p.kind == "JsxFragment" || p.kind == "JsxAttribute") result = `{${result}}`
+  }
+  const lineIndent = tsEdits.indent(t, n.start)
+  let lines: string[] = []
+  for (const line of original.split("\n")) {
+    const bodyLine = line.startsWith(lineIndent) ? line.slice(lineIndent.length) : line
+    lines.push(bodyLine == "" ? "" : `${margin}  ${bodyLine}`)
+  }
+  const lead = beforeSibling ? "" : at > 0 && t.text[at - 1] != "\n" ? "\n\n" : "\n"
+  const suffix = beforeSibling ? "\n" : !root && at == close ? tsEdits.indent(t, s.start) : ""
+  const decl = `${lead}${margin}${before}${name}(${params.join(", ")})${annotation} {\n${lines.join("\n")}\n${margin}}\n${suffix}`
+  return [{ start, end, text: result }, tsEdits.insert(at, decl)]
+}

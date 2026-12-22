@@ -1,0 +1,47 @@
+function wheelArrow(key: keys.Key): keys.Key {
+  const action = key.mouse?.action
+  return action == "wheelup" ? { ...key, name: "up" } : action == "wheeldown" ? { ...key, name: "down" } : key
+}
+
+function wheelKey(key: keys.Key): keys.Key {
+  const arrow = wheelArrow(key)
+  return arrow.name == key.name ? key : { ...arrow, mouse: null }
+}
+
+function getKeyName(key: keys.Key): string | null {
+  const action = key.mouse?.action
+  if (action == "wheelup" || action == "wheeldown") {
+    return action
+  }
+  switch (key.name) {
+    case "escape", "enter", "tab", "backspace", "delete", "up", "down", "left", "right", "pageup", "pagedown", "home", "end", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20":
+      return key.name
+    case "mouse":
+      return null
+    case "text":
+      return textName(key.text)
+    default:
+      return null
+  }
+}
+
+function textName(input: string): string | null {
+  if (input == "") {
+    return null
+  }
+  const first = grapheme.next(input, 0)
+  if (first == input.length) {
+    return input.toLowerCase()
+  }
+  const code = input.charCodeAt(0)
+  if (code < 32 || code == 127) {
+    return null
+  }
+  const one = input.slice(0, first)
+  for (let at = first; at < input.length; at += first) {
+    if (input.slice(at, at + first) != one) {
+      return null
+    }
+  }
+  return one.toLowerCase()
+}

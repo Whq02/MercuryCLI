@@ -1,0 +1,152 @@
+type CrewPresence = "online" | "away" | "offline" | "unknown"
+
+type CrewLifecycle = "starting" | "working" | "waiting" | "held" | "finishing" | "completed" | "failed"
+
+type Presence = { state: CrewPresence, source: string, observedAt: int }
+
+type Lifecycle = { state: CrewLifecycle, source: string }
+
+type Focus = { label: string, source: string, ref?: string }
+
+type Activity = { label: string, atMs: int, source: string }
+
+type CrewMemberV1 = {
+  agentId: string,
+  displayName: string,
+  label: string,
+  visualToken: string,
+  presence: Presence,
+  lifecycle?: Lifecycle,
+  focus?: Focus,
+  roles: crewIdentity.AgentRoleLinkV1[],
+  sessions: crewIdentity.AgentSessionV1[],
+  worktreeRef?: string,
+  latestActivity?: Activity,
+  refs: string[]
+}
+
+type CrewSources = { identity: sourceState.SourceHealth, workbench: sourceState.SourceHealth }
+
+type CrewSnapshotV1 = { v: int, version: int, refreshedAt: int, members: CrewMemberV1[], sources: CrewSources, attention?: attentionViewModel.AttentionViewV1 }
+
+function threadLifecycle(state: string): CrewLifecycle | null {
+  if (state == "running" || state == "working" || state == "active") {
+    return "working"
+  }
+  if (state == "paused") {
+    return "held"
+  }
+  if (state == "completed" || state == "settled") {
+    return "completed"
+  }
+  return state == "failed" || state == "killed" ? "failed" : null
+}
+
+function focusOf(label: string, source: string, refs: string[]): Focus {
+  let focus: Focus = { label, source }
+  if (refs.length > 0) {
+    focus.ref = refs[0]
+  }
+  return focus
+}
+
+function identityHealth(agents: crewIdentity.AgentIdentityV1[]): sourceState.SourceHealth uses clock {
+  const seen = sourceState.observe()
+  if (agents.length == 0) {
+    return { state: "empty", generation: seen.generation, observedAt: seen.observedAt }
+  }
+  return { state: "ready", generation: seen.generation, observedAt: seen.observedAt }
+}
+
+function workbenchHealth(wb: workbenchContracts.WorkbenchSnapshot | null): sourceState.SourceHealth uses clock {
+  const seen = sourceState.observe()
+  if (wb == null) {
+    return { state: "unavailable", generation: seen.generation, observedAt: seen.observedAt, reason: "the workbench projection is disabled (MERCURY_WORKBENCH=0)", retryable: false }
+  }
+  return { state: "ready", generation: seen.generation, observedAt: seen.observedAt }
+}
+
+function composeCrewSnapshot(version: int): CrewSnapshotV1 uses files, shell, clock, random, screen {
+  const store = crewIdentity.readStore()
+  const agents = store.agents.values()
+  const identity = identityHealth(agents)
+  const labels = crewIdentity.displayLabelsOf(agents)
+  const wb = workbenchProjection.resolveWorkbenchSnapshot(clock.now(), false)
+  const workbench = workbenchHealth(wb)
+  let threadsByAgent: Map<string, workbenchContracts.WorkbenchThreadRow> = new Map()
+  for (const row of wb?.threads ?? []) {
+    const agentId = row.agentId
+    if (agentId == null || agentId == "") {
+      continue
+    }
+    threadsByAgent.set(`subagent:${agentId}`, row)
+  }
+  let members: CrewMemberV1[] = []
+  for (const agent of agents) {
+    const bindings = store.bindings.values().filter(binding => binding.agentId == agent.agentId)
+    const own = store.sessions.values().filter(session => session.agentId == agent.agentId)
+    const closed = own.filter(session => session.endedAt != null).sorted((a, b) => b.startedAt - a.startedAt)
+    let member: CrewMemberV1 = {
+      agentId: agent.agentId, displayName: agent.displayName, label: labels.get(agent.agentId) ?? agent.displayName, visualToken: agent.visualToken,
+      presence: { state: "unknown", source: "none-observed", observedAt: clock.now() },
+      roles: store.roles.filter(link => link.agentId == agent.agentId), sessions: own.filter(session => session.endedAt == null).concat(closed.slice(0, 1)),
+      refs: [`mercury://crew/agent/${agent.agentId}`]
+    }
+    const adapter = bindings.find(binding => binding.bindingKind == "adapter")
+    const subagent = bindings.find(binding => binding.bindingKind == "native" && binding.bindingId.startsWith("subagent:"))
+    if (bindings.some(binding => binding.bindingKind == "principal" && binding.bindingId == "agent-mercury")) {
+      member.presence = { state: "online", source: "session", observedAt: clock.now() }
+      if (wb != null) {
+        const root = wb.root
+        const mapped = threadLifecycle(root.state)
+        if ((root.blocker ?? "") != "") {
+          member.lifecycle = { state: "waiting", source: "workbench:root.blocker" }
+        } else if (mapped != null) {
+          member.lifecycle = { state: mapped, source: "workbench:root.state" }
+        }
+        if (root.title != "") {
+          member.focus = focusOf(root.title, "workbench:root", root.refs)
+        }
+        const worktree = root.worktreePath
+        if (worktree != null && worktree != "") {
+          member.worktreeRef = worktree
+        }
+        member.latestActivity = { label: root.phase, atMs: root.updatedAt, source: "workbench:root" }
+      }
+    } else if (bindings.some(binding => binding.bindingKind == "native" && binding.bindingId.startsWith("seat:"))) {
+      member.presence = { state: "offline", source: "seat:retired", observedAt: clock.now() }
+    } else if (subagent != null) {
+      const row = threadsByAgent.get(subagent.bindingId)
+      if (row != null) {
+        member.presence = { state: "online", source: "workbench:thread", observedAt: clock.now() }
+        const mapped = threadLifecycle(row.state)
+        if ((row.blocker ?? "") != "") {
+          member.lifecycle = { state: "waiting", source: "workbench:thread.blocker" }
+        } else if (mapped != null) {
+          member.lifecycle = { state: mapped, source: "workbench:thread.state" }
+        }
+        member.focus = focusOf(row.title, "workbench:thread", row.refs)
+        const worktree = row.worktreePath
+        if (worktree != null && worktree != "") {
+          member.worktreeRef = worktree
+        }
+        member.latestActivity = { label: row.phase, atMs: row.updatedAt, source: "workbench:thread" }
+        member.refs = member.refs.concat(row.refs.slice(0, 2))
+      } else if (wb != null) {
+        member.presence = { state: "offline", source: "workbench:no-live-thread", observedAt: clock.now() }
+      }
+    } else if (adapter != null) {
+      member.presence = { state: "unknown", source: `adapter:${adapter.adapterKind ?? "external"}:unobserved`, observedAt: clock.now() }
+    }
+    members.push(member)
+  }
+  const now = clock.now()
+  return {
+    v: 1, version, refreshedAt: now, members: members.sorted((a, b) => a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
+    sources: { identity, workbench }, attention: attentionViewModel.cachedAttentionView(now)
+  }
+}
+
+function resolveCrewSnapshot(): CrewSnapshotV1 uses files, shell, clock, random, screen {
+  return composeCrewSnapshot(0)
+}

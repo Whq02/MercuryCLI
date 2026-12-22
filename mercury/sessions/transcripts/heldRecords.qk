@@ -1,0 +1,43 @@
+type Held = { text: string, generation: int }
+
+growing with messages let held: Map<string, Held> = new Map()
+
+let generations = 0
+
+door function heldOf(record: string): Held | null {
+  return held.get(record)
+}
+
+door function replace(record: string, text: string) {
+  generations += 1
+  held.set(record, { text, generation: generations })
+}
+
+door function extend(record: string, text: string) {
+  const was = held.get(record)
+  if (was == null) {
+    generations += 1
+    held.set(record, { text, generation: generations })
+    return
+  }
+  held.set(record, { text: was.text + text, generation: was.generation })
+}
+
+door function drop(record: string) {
+  held.delete(record)
+}
+
+function textOf(record: string): string uses files {
+  const kept = heldOf(record)
+  if (kept != null) return kept.text
+  const disk = files.notesFrom(record, 0) catch {
+    return ""
+  }
+  replace(record, disk.text)
+  return disk.text
+}
+
+function append(record: string, rows: string[]) uses files {
+  textOf(record)
+  extend(record, rows.map(row => `${row}\n`).join(""))
+}

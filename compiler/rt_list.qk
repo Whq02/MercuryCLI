@@ -1,0 +1,173 @@
+function make(h: block, heap: block, capacity: number): list {
+  const ptr: list = rt_heap.alloc(h, layout.ITEMS + capacity * 8)
+  store(ptr + layout.SHAPE, heap != 0 ? h + layout.REFS_SHAPE : h + layout.INTS_SHAPE)
+  store(ptr + layout.CAPACITY, capacity)
+  store(ptr + layout.DATA, ptr + layout.ITEMS)
+  return ptr
+}
+
+function spread(h: block, ptr: list, from: list): int {
+  const count = load(from + layout.LENGTH)
+  if (count > 1) {
+    const old = load(ptr + layout.CAPACITY)
+    const capacity = old + count - 1
+    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, old * 8, capacity * 8))
+    store(ptr + layout.CAPACITY, capacity)
+  }
+  return extend(h, ptr, from)
+}
+
+function get(ptr: list, index: number): int {
+  return load(spot(ptr, index))
+}
+
+function spot(ptr: list, index: number): slot {
+  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
+    return rt_fail.bounds(index, load(ptr + layout.LENGTH))
+  }
+  return load(ptr + layout.DATA) + index * 8
+}
+
+function set(ptr: list, index: number, value: int): int {
+  const at = spot(ptr, index)
+  const old = load(at)
+  store(at, value)
+  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
+    rt_share.lose(heap(), old)
+  }
+  return 0
+}
+
+function push(h: block, ptr: list, value: int): int {
+  return add(ptr, value, h)
+}
+
+function add(ptr: list, value: int, h: block): int {
+  const length = load(ptr + layout.LENGTH)
+  if (length == load(ptr + layout.CAPACITY)) {
+    const capacity = length * 2 + 8
+    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, length * 8, capacity * 8))
+    store(ptr + layout.CAPACITY, capacity)
+  }
+  store(load(ptr + layout.DATA) + length * 8, value)
+  store(ptr + layout.LENGTH, length + 1)
+  return 0
+}
+
+function kept(ptr: list, value: int, h: block, limit: number): int {
+  const length = load(ptr + layout.LENGTH)
+  if (length == limit) {
+    const data = load(ptr + layout.DATA)
+    if (refs(ptr) != 0) { rt_share.lose(h, load(data)) }
+    rt_bytes.copy(data, data + 8, (length - 1) * 8)
+    store(data + (length - 1) * 8, value)
+    return 0
+  }
+  return add(ptr, value, h)
+}
+
+function keptAll(h: block, ptr: list, from: list, limit: number): int {
+  const count = load(from + layout.LENGTH)
+  const take = count > limit ? limit : count
+  const length = load(ptr + layout.LENGTH)
+  const keep = length > limit - take ? limit - take : length
+  if (ptr == from && keep == 0) { return 0 }
+  const src = ptr == from && keep < length ? copy(h, from) : from
+  if (keep < length) {
+    const data = load(ptr + layout.DATA)
+    if (refs(ptr) != 0) {
+      for (let i = 0; i < length - keep; i += 1) { rt_share.lose(h, load(data + i * 8)) }
+    }
+    rt_bytes.copy(data, data + (length - keep) * 8, keep * 8)
+    store(ptr + layout.LENGTH, keep)
+  }
+  const shared = refs(src) != 0
+  for (let i = count - take; i < count; i += 1) {
+    const value = get(src, i)
+    add(ptr, shared ? rt_share.gain(value) : value, h)
+  }
+  if (src != from) { rt_share.lose(h, src) }
+  return 0
+}
+
+function pop(h: block, ptr: list, scalar: int): int {
+  const length = load(ptr + layout.LENGTH)
+  if (length == 0) {
+    return 0
+  }
+  const value = get(ptr, length - 1)
+  store(ptr + layout.LENGTH, length - 1)
+  if (scalar != 0) {
+    return rt_heap.box(h, value)
+  }
+  return value
+}
+
+function copy(h: block, ptr: list): list {
+  const length = load(ptr + layout.LENGTH)
+  const capacity = load(ptr + layout.CAPACITY)
+  const out = make(h, refs(ptr), capacity > 0 ? capacity : 8)
+  fill(out, load(out + layout.DATA), load(ptr + layout.DATA), length)
+  store(out + layout.LENGTH, length)
+  return out
+}
+
+function fill(ptr: list, at: block, from: block, count: number): int {
+  rt_bytes.copy(at, from, count * 8)
+  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
+    for (let i = 0; i < count; i += 1) {
+      store(at + i * 8, rt_share.gain(load(at + i * 8)))
+    }
+  }
+  return 0
+}
+
+function refs(ptr: list): int {
+  return load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 1 : 0
+}
+
+function extend(h: block, ptr: list, from: list): int {
+  const length = load(ptr + layout.LENGTH)
+  const count = load(from + layout.LENGTH)
+  const at = room(h, ptr, length + count) + length * 8
+  fill(ptr, at, load(from + layout.DATA), count)
+  store(ptr + layout.LENGTH, length + count)
+  return 0
+}
+
+function codes(h: block, ptr: list, text: text): int {
+  const length = load(ptr + layout.LENGTH)
+  const count = load(text + layout.LENGTH)
+  const at = room(h, ptr, length + count) + length * 8
+  rt_text.expand(at, text + layout.TEXT, count)
+  store(ptr + layout.LENGTH, length + count)
+  return 0
+}
+
+function room(h: block, ptr: list, need: number): block {
+  const capacity = load(ptr + layout.CAPACITY)
+  if (need > capacity) {
+    const doubled = capacity * 2 + 8
+    const grown = need > doubled ? need : doubled
+    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, capacity * 8, grown * 8))
+    store(ptr + layout.CAPACITY, grown)
+  }
+  return load(ptr + layout.DATA)
+}
+
+function find(ptr: list, value: text, from: int, text: int): int {
+  const length = load(ptr + layout.LENGTH)
+  const data = load(ptr + layout.DATA)
+  let i = from
+  if (i < 0) {
+    i = length + i > 0 ? length + i : 0
+  }
+  while (i < length) {
+    const item = load(data + i * 8)
+    if (item == value || text != 0 && rt_text.alike(item, value) != 0) {
+      return i
+    }
+    i += 1
+  }
+  return -1
+}

@@ -1,0 +1,52 @@
+growing with dirtyFiles let waiting: Set<string> = new Set()
+let started = false
+let wake = 0
+
+door function queue(path: string) uses files, clock {
+  waiting.add(path)
+  if (!started) {
+    started = true
+    jobs.kept(spawn drain())
+  } else if (wake != 0) {
+    jobs.wake(wake)
+    wake = 0
+  }
+}
+
+door function idle(): int {
+  if (waiting.size != 0) return 0
+  wake = jobs.signal()
+  return wake
+}
+
+door function take(): string[] {
+  let paths: string[] = []
+  for (const path of waiting) paths.push(path)
+  waiting = new Set()
+  return paths
+}
+
+function drain(): int uses files, clock {
+  while (true) {
+    const ticket = idle()
+    if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
+    clock.sleep(250)
+    for (const path of take()) {
+      files.sync(path) catch {
+        files.NotFound => continue
+        files.Denied => queue(path)
+      }
+    }
+  }
+  return 0
+}
+
+function write(path: string, text: string) uses files, clock fails files.NotFound | files.Denied {
+  files.bufferedWrite(path, text)
+  queue(path)
+}
+
+function note(path: string, line: string) uses files, clock fails files.NotFound | files.Denied {
+  files.bufferedNote(path, line)
+  queue(path)
+}

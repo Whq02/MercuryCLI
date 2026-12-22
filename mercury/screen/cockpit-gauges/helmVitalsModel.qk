@@ -1,0 +1,319 @@
+type VitalsRowSpec =
+  | { kind: "text", key: string, text: string, color: int, fixed: bool }
+  | { kind: "empty", key: string, text: string, row?: helmFocus.HelmRow }
+  | { kind: "meter", key: string, window: string, value: float | null, resetIn: string | null, row: helmFocus.HelmRow }
+  | { kind: "spend", key: string, spent: string, row: helmFocus.HelmRow }
+  | { kind: "ctx", key: string, pct: int | null, pctLabel: string, color: int, tail: string, tailColor: int, row: helmFocus.HelmRow }
+  | { kind: "spark", key: string, label: string, values: float[] }
+  | { kind: "health", key: string, verdict: healthCertCore.CertVerdict | null, age: string, stale: bool, row: helmFocus.HelmRow }
+
+type VitalsSectionSpec = { key: "usage" | "health", glyph: string, label: string, count: string, open: string, rows: VitalsRowSpec[] }
+
+type VitalsInput = {
+  width: int,
+  availRows: int,
+  sessionModel: string,
+  sessionEffort: string,
+  usage: providerUsage.ActiveSourceUsage,
+  otherUsages: providerUsage.ActiveSourceUsage[],
+  openrouterSlots: providerUsage.UsageSlotView[],
+  crew: helmLanesModelTypes.CrewSeat[],
+  ctx: contextUsageLive.LiveContextUsage,
+  ctxTurns: int | null,
+  ctxGrowth: float[],
+  cert: cockpitTypes.Snapshot<healthCertCore.CertChip>,
+  zone: localtime.Zone,
+  now: int,
+  readNow: int,
+  tok: mercuryTokens.Tokens
+}
+
+type VitalsModel = { rowW: int, sections: VitalsSectionSpec[], shed: string[], paintedRows: int, pointer: string | null, rows: helmFocus.HelmRow[] }
+
+const SPEND_ROW_LEAD = 8
+
+const SESSION_WORD = " session"
+
+const RAIL_PANEL_CHROME = 3
+
+function anyLive(usage: providerUsage.ActiveSourceUsage): bool {
+  return usage.windows.some(w => w.state == "live") || usage.pools.some(w => w.state == "live")
+}
+
+function meterTail(w: providerUsage.UsageWindowView, pool: bool, readNow: int): string | null {
+  const age = usageFreshness.usageAgeTail(providerUsage.windowFacts(w), readNow)
+  if (age != null && providerUsage.usageViewIsStale(w, readNow)) {
+    return age
+  }
+  const resets = w.resetsAtMs
+  if (resets == null) {
+    return age
+  }
+  const reset = pool ? quota.formatCountdownCoarse(resets - readNow) : quota.formatCountdown(resets - readNow)
+  return age == null ? reset : `${reset} ${age}`
+}
+
+function ctxColorOf(ctx: contextUsageLive.LiveContextUsage, tok: mercuryTokens.Tokens): int {
+  const used = ctx.usedTokens
+  if (used == null) {
+    return tok.textMuted
+  }
+  const at = ctx.compactAtPct
+  const size: float = ctx.window
+  const due: autoFoldWindow.Due = at == null ? { kind: "unset" } : { kind: "line", tokens: Math.round(at / 100.0 * size) }
+  switch (autoFoldWindow.calculateTokenWarningState(used, autoFoldWindow.ofWindow(ctx.window), null, due).level) {
+    case "ok":
+      return mercuryPalette.TEAL
+    case "warn":
+      return mercuryPalette.AMBER
+    case "compact", "blocked":
+      return mercuryPalette.CRIMSON
+  }
+}
+
+function usageRow(label: string): helmFocus.HelmRow {
+  return { kind: "command", command: "/usage", label }
+}
+
+function aligned(rows: VitalsRowSpec[]): VitalsRowSpec[] {
+  let labelW = 0
+  for (const row of rows) {
+    if (row.kind == "meter") {
+      labelW = max(labelW, wrap.width(row.window))
+    }
+  }
+  let out: VitalsRowSpec[] = []
+  for (const row of rows) {
+    if (row.kind == "meter") {
+      out.push({ kind: "meter", key: row.key, window: glyphs.padTo(row.window, labelW), value: row.value, resetIn: row.resetIn, row: row.row })
+    } else {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function buildVitalsModel(input: VitalsInput): VitalsModel {
+  const tok = input.tok
+  const usage = input.usage
+  const now = input.now
+  const readNow = input.readNow
+  const rowW = RailPanel.innerWidth(input.width)
+  let usageRows: VitalsRowSpec[] = []
+  function muted(key: string, text: string, fixed: bool) {
+    usageRows.push({ kind: "text", key, text: `  ${text}`, color: tok.textMuted, fixed })
+  }
+  function wrapped(key: string, text: string, color: int) {
+    const lines = wrapPlain.wrapPlain(text, rowW - 2)
+    for (let index = 0; index < lines.length; index += 1) {
+      usageRows.push({ kind: "text", key: `${key}:${index}`, text: `  ${lines[index]}`, color, fixed: true })
+    }
+  }
+  function detailRows(provider: string): bool {
+    return provider == "moonshot" || provider == "zai"
+  }
+  function slotsOf(source: providerUsage.ActiveSourceUsage, key: string) {
+    if (source.provider != "openrouter") {
+      return
+    }
+    for (let at = 0; at < input.openrouterSlots.length; at += 1) {
+      const slot = input.openrouterSlots[at]
+      const note = slot.stateNote
+      wrapped(`${key}:${at}`, `${slot.kindLabel}${slot.active ? " active" : ""}`, tok.textMuted)
+      if (note == null || note == "") {
+        continue
+      }
+      wrapped(`${key}:${at}:note`, note, tok.textMuted)
+    }
+  }
+  function meterRowsOf(source: providerUsage.ActiveSourceUsage, keyPrefix: string) {
+    const windows = source.windows.filter(w => w.state == "live")
+    const live = windows.concat(source.pools.filter(w => w.state == "live"))
+    for (let at = 0; at < live.length; at += 1) {
+      const w = live[at]
+      const label = `${keyPrefix}${w.key}`
+      const details = detailRows(source.provider)
+      usageRows.push({ kind: "meter", key: label, window: w.label, value: w.usedPct, resetIn: details ? null : meterTail(w, at >= windows.length, readNow), row: usageRow(label) })
+      if (details) {
+        const resets = w.resetsAtMs
+        const read = usageFreshness.usageAgeWords(providerUsage.windowFacts(w), readNow)
+        if (resets != null) {
+          wrapped(`${label}:detail:resets`, `resets ${quota.formatClock(input.zone, resets, readNow)}`, tok.textMuted)
+        }
+        if (read != null) {
+          wrapped(`${label}:detail:read`, read, tok.textMuted)
+        }
+      }
+    }
+  }
+  function creditsOf(source: providerUsage.ActiveSourceUsage, key: string) {
+    const credits = providerUsage.usageCreditsLine(source.credits, now)
+    if (credits == null) {
+      return
+    }
+    wrapped(key, credits, tok.textMuted)
+  }
+  const usageEmpty = usage.shape != "api-spend" && !anyLive(usage)
+  const geminiWindows = usage.provider == "gemini" ? geminiPlanQuota.geminiPlanSessionWindows(usage.figures ?? [], { model: input.sessionModel, effort: input.sessionEffort, usedModels: geminiPlanQuota.geminiLaneModelsByLastUse() }) : []
+  const spendFigure: string | null = usage.spend.models > 0 ? spendSpelling.formatLaneSpend(usage.spend) : usage.spend.apart != null ? "$0.00" : null
+  const spendRow: VitalsRowSpec = {
+    kind: "spend",
+    key: "usage:spend",
+    spent: spendFigure == null ? "none yet" : SPEND_ROW_LEAD + spendFigure.length + SESSION_WORD.length <= rowW ? `${spendFigure}${SESSION_WORD}` : spendFigure,
+    row: usageRow("usage:spend")
+  }
+  muted("usage:source", usage.label, false)
+  muted("usage:account", usage.identity, false)
+  slotsOf(usage, "usage:slots")
+  const geminiAt = usageRows.length
+  const absence = usage.absence
+  if (usage.provider == "zai" && absence != null) {
+    wrapped("usage:absence", absence, tok.textMuted)
+  } else if (geminiWindows.length > 0) {
+    for (const w of geminiWindows) {
+      const label = `usage:${w.key}`
+      muted(`${label}:model`, w.label, false)
+      if (w.state == "live") {
+        usageRows.push({ kind: "meter", key: label, window: "", value: w.usedPct, resetIn: meterTail(w, false, readNow), row: usageRow(label) })
+      } else {
+        usageRows.push({ kind: "empty", key: label, text: geminiPlanQuota.GEMINI_PLAN_QUOTA_UNREPORTED, row: usageRow(label) })
+      }
+    }
+  } else if (usage.shape == "api-spend") {
+    usageRows.push(spendRow)
+  } else if (usageEmpty && usage.sourceKind == "none") {
+    usageRows.push({ kind: "empty", key: "usage:whynot", text: usage.whyNot ?? "not connected" })
+  } else if (usageEmpty && absence != null && absence != "") {
+    usageRows.push({ kind: "empty", key: "usage:absence", text: absence })
+  } else if (usageEmpty && usage.provider == "zai") {
+    if (usage.readerNoteCompact == null) {
+      usageRows.push({ kind: "empty", key: "usage:unsampled", text: `${usageFreshness.NO_USAGE_READ_WORDS} /usage` })
+    }
+  } else if (usageEmpty) {
+    usageRows.push({ kind: "empty", key: "usage:none", text: `${usageFreshness.NO_USAGE_READ_WORDS} fills after first reply` })
+  } else {
+    meterRowsOf(usage, "usage:")
+  }
+  creditsOf(usage, "usage:credits")
+  const note = usage.readerNoteCompact
+  if (note != null && usage.provider == "openrouter") {
+    wrapped("usage:reader", note, tok.warning)
+  } else if (note != null) {
+    usageRows.push({ kind: "text", key: "usage:reader", text: `  ${note}`, color: tok.warning, fixed: false })
+  }
+  const crewLine = crewFacts.crewUsageLine(crewFacts.crewmatesOf(input.crew.filter(seat => !crewFacts.evicted(seat, now))))
+  if (crewLine != null) {
+    muted("usage:crew", crewLine, false)
+  }
+  const scheduledLine = providerUsageSpend.scheduledUsageLine()
+  if (scheduledLine != null) {
+    muted("usage:scheduled", scheduledLine, false)
+  }
+  const limited = usage.limited
+  if (limited != null && limited.resetsAtMs > now) {
+    usageRows.push({ kind: "text", key: "usage:limited", text: `  ${limited.windowName ?? "limit"} reached resets ${quota.formatCountdown(limited.resetsAtMs - now)}`, color: tok.warning, fixed: false })
+  }
+  const reached = providerUsage.usageWindowReached(usage, readNow)
+  const carry: string | null = reached == null ? null : providerUsage.usageCarryWords(usage.carry, readNow)
+  if (carry != null) {
+    wrapped("usage:carry", reached == "wall" ? carry : `100% ${carry}`, usage.carry?.state == "carries" ? tok.textSecondary : tok.warning)
+  }
+  for (const other of input.otherUsages) {
+    muted(`usage:other:${other.provider}`, other.label, false)
+    muted(`usage:other:${other.provider}:account`, other.identity, false)
+    slotsOf(other, `usage:other:${other.provider}:slots`)
+    meterRowsOf(other, `usage:${other.provider}:`)
+    creditsOf(other, `usage:other:${other.provider}:credits`)
+  }
+  const ctx = input.ctx
+  if (ctx.window > 0) {
+    const ctxColor = ctxColorOf(ctx, tok)
+    const turns = input.ctxTurns
+    const reason = localWindow.localWindowReasonTag(input.sessionModel, ctx.window)
+    usageRows.push({
+      kind: "ctx",
+      key: "usage:ctx",
+      pct: ctx.usedPct,
+      pctLabel: contextWindowContextFill.contextPercentLabel(ctx.usedPct, ctx.fillSource),
+      color: ctxColor,
+      tail: turns == null
+        ? ` ${contextWindowContextFill.contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, localCatalogue.isLocalModelId(input.sessionModel))}${reason != null ? ` ${reason}` : ""}`
+        : ` \u{2248}${turns} turns`,
+      tailColor: turns != null && turns <= 2 ? ctxColor : tok.textMuted,
+      row: { kind: "command", command: "/context", label: "ctx" }
+    })
+    if (input.ctxGrowth.length >= 2) {
+      usageRows.push({ kind: "spark", key: "usage:ctx:trend", label: "  /turn ", values: input.ctxGrowth })
+    }
+  }
+  const certChip = input.cert
+  const live = certChip.state == "live"
+  const age = live ? certChip.data.ageLabel.split(" ago").join("") : ""
+  const healthRows: VitalsRowSpec[] = [{ kind: "health", key: "health:cert", verdict: live ? certChip.data.verdict : null, age, stale: live && certChip.data.stale, row: { kind: "command", command: "/health", label: "health" } }]
+  const shedCeiling = input.availRows
+  for (let shown = geminiWindows.length; shown > 0 && usageRows.length + RAIL_PANEL_CHROME > shedCeiling; shown -= 1) {
+    const at = geminiAt + 2 * (shown - 1)
+    let fewer = usageRows.slice(0, at)
+    if (shown == 1) {
+      fewer.push(spendRow)
+    }
+    usageRows = fewer.concat(usageRows.slice(at + 2))
+  }
+  const healthBuilt = commands.isBuilt("/health")
+  const healthShed = healthBuilt && usageRows.length + healthRows.length + 2 * RAIL_PANEL_CHROME > shedCeiling
+  let shedPointers: string[] = healthShed ? ["/health"] : []
+  let sections: VitalsSectionSpec[] = [{ key: "usage", glyph: glyphs.GLYPH.usage, label: "usage", count: "", open: "/usage", rows: aligned(usageRows) }]
+  if (healthBuilt && !healthShed) {
+    sections.push({ key: "health", glyph: glyphs.GLYPH.health, label: "health", count: live && certChip.data.verdict != null ? age : "", open: "/health", rows: healthRows })
+  }
+  let paintedRows = 0
+  let kept: VitalsSectionSpec[] = []
+  let clipped = false
+  for (const section of sections) {
+    const cost = section.rows.length + RAIL_PANEL_CHROME
+    if (clipped || paintedRows + cost > shedCeiling) {
+      clipped = true
+      if (!shedPointers.includes(section.open)) {
+        shedPointers.push(section.open)
+      }
+    } else {
+      paintedRows += cost
+      kept.push(section)
+    }
+  }
+  let rows: helmFocus.HelmRow[] = []
+  for (const section of kept) {
+    for (const spec of section.rows) {
+      const row = rowOf(spec)
+      if (row == null) {
+        continue
+      }
+      rows.push(row)
+    }
+  }
+  return {
+    rowW,
+    sections: kept,
+    shed: healthShed ? ["health"] : [],
+    paintedRows,
+    pointer: shedPointers.length > 0 && paintedRows < shedCeiling ? `  ${glyphs.GLYPH.cursor} short height \u{2014} ${shedPointers.join(" ")}` : null,
+    rows
+  }
+}
+
+function rowOf(spec: VitalsRowSpec): helmFocus.HelmRow | null {
+  switch (spec.kind) {
+    case "text", "spark":
+      return null
+    case "empty":
+      return spec.row
+    case "meter":
+      return spec.row
+    case "spend":
+      return spec.row
+    case "ctx":
+      return spec.row
+    case "health":
+      return spec.row
+  }
+}

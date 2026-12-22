@@ -1,0 +1,125 @@
+type HookExecutionEvent = {
+  type: "started" | "progress" | "response",
+  hookId: string,
+  hookName: string,
+  hookEvent: string,
+  output: string,
+  stdout: string,
+  stderr: string,
+  exitCode: int | null,
+  outcome: "success" | "error" | "cancelled" | null,
+}
+
+type HookEventHandler = (event: HookExecutionEvent) => void uses files, shell, clock, random, screen
+
+type HookOutputSnapshot = { stdout: string, stderr: string, output: string }
+
+type Reported = { last: string, pending: string }
+
+type Subscribed = { id: int, backlog: HookExecutionEvent[] }
+
+const HOOK_PROGRESS_MIN_DELTA_BYTES = 8192
+
+const HELD_EVENTS_MAX = 256
+
+let observers: Map<int, HookEventHandler> = new Map()
+let subscriptions = 0
+let held: HookExecutionEvent[] = []
+let reported: Map<string, Reported> = new Map()
+
+door function addObserver(observer: HookEventHandler): Subscribed {
+  subscriptions += 1
+  observers.set(subscriptions, observer)
+  const backlog = held
+  held = []
+  return { id: subscriptions, backlog }
+}
+
+door function removeObserver(id: int) {
+  observers.delete(id)
+}
+
+door function observing(): HookEventHandler[] {
+  return observers.values()
+}
+
+door function hold(event: HookExecutionEvent) {
+  held.push(event)
+  if (held.length > HELD_EVENTS_MAX) {
+    held.splice(0, held.length - HELD_EVENTS_MAX)
+  }
+}
+
+door function progressDelta(hookId: string, output: string): string {
+  const was = reported.get(hookId) ?? { last: "", pending: "" }
+  if (output == was.last) {
+    return ""
+  }
+  if (output.length < was.last.length || !output.startsWith(was.last)) {
+    reported.set(hookId, { last: output, pending: "" })
+    return ""
+  }
+  const pending = was.pending + output.slice(was.last.length)
+  if (utf8.count(pending) < HOOK_PROGRESS_MIN_DELTA_BYTES) {
+    reported.set(hookId, { last: output, pending })
+    return ""
+  }
+  reported.set(hookId, { last: output, pending: "" })
+  return pending
+}
+
+door function forgetProgress(hookId: string) {
+  reported.delete(hookId)
+}
+
+function subscribeHookExecutionEvents(observer: HookEventHandler): (() => void) uses files, shell, clock, random, screen {
+  const added = addObserver(observer)
+  for (const event of added.backlog) {
+    observer(event)
+  }
+  return () => {
+    removeObserver(added.id)
+  }
+}
+
+function deliver(event: HookExecutionEvent) uses files, shell, clock, random, screen {
+  const now = observing()
+  if (now.length == 0) {
+    if (event.hookEvent == "session.start") {
+      hold(event)
+    }
+    return
+  }
+  for (const observer of now) {
+    observer(event)
+  }
+}
+
+function emitHookStarted(hookId: string, hookName: string, hookEvent: string) uses files, shell, clock, random, screen {
+  deliver({ type: "started", hookId, hookName, hookEvent, output: "", stdout: "", stderr: "", exitCode: null, outcome: null })
+}
+
+function hookOutputForDebugLog(output: string): string {
+  if (utf8.count(output) <= 5000) {
+    return output
+  }
+  return `${utf8.slice(output, 0, 4000)}\n[${output.length} bytes total]\n${utf8.slice(output, utf8.count(output) - 1000, utf8.count(output))}`
+}
+
+function emitHookResponse(hookId: string, hookName: string, hookEvent: string, output: string, stdout: string, stderr: string, exitCode: int | null, outcome: "success" | "error" | "cancelled") uses files, shell, clock, random, screen {
+  forgetProgress(hookId)
+  const first = outcome == "error" ? (stderr != "" ? stderr : stdout != "" ? stdout : output) : (stdout != "" ? stdout : stderr != "" ? stderr : output)
+  if (first != "") {
+    debugLog.logForDebugging(`hook ${hookName} (${hookEvent}) ${outcome}: ${hookOutputForDebugLog(first)}`, "debug")
+  }
+  deliver({ type: "response", hookId, hookName, hookEvent, output, stdout, stderr, exitCode, outcome })
+}
+
+function hookProgressReporter(hookId: string, hookName: string, hookEvent: string): ((snapshot: HookOutputSnapshot) => void uses files, shell, clock, random, screen) {
+  return snapshot => {
+    const delta = progressDelta(hookId, snapshot.output)
+    if (delta != "") {
+      deliver({ type: "progress", hookId, hookName, hookEvent, output: delta, stdout: delta, stderr: "", exitCode: null, outcome: null })
+    }
+  }
+}

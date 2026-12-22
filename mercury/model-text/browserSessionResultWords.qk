@@ -1,0 +1,23 @@
+const UPLOAD_UNREADABLE: resultText.Pair = { today: "{at} cannot be read ({code})", text: "Cannot read {at} ({code})." }
+
+const UPLOAD_UNLISTED: resultText.Pair = { today: "{at} cannot be listed ({code})", text: "Cannot list {at} ({code})." }
+
+const UPLOAD_UNREACHED: resultText.Pair = { today: "{at} cannot be reached ({code})", text: "Cannot reach {at} ({code})." }
+
+const UPLOAD_NOT_REGULAR: resultText.Pair = { today: "{at} is not a regular file", text: "{at} is not a regular file." }
+
+const UPLOAD_EMPTY_PATH: resultText.Pair = { today: "a file path is empty", text: "Empty file path." }
+
+const UPLOAD_MISSING: resultText.Pair = { today: "{given} does not exist", text: "{given} does not exist." }
+
+const UPLOAD_EMPTY_FOLDER: resultText.Pair = { today: "{given} is a folder that holds no file", text: "Folder {given} has no files." }
+
+const UPLOAD_NOT_FILE_OR_FOLDER: resultText.Pair = { today: "{given} is not a regular file or a folder", text: "{given} is not a regular file or folder." }
+
+const UPLOAD_UNJUDGED: resultText.Pair = { today: "{given} was not among the files the permission check saw", text: "The permission check did not include {given}." }
+
+const UPLOAD_OTHER_FILE: resultText.Pair = { today: "{given} is another file than the permission check saw (it led to {before}, it leads to {after} now)", text: "{given} points to {after}, not {before} as at the permission check." }
+
+const UPLOAD_ADDED: resultText.Pair = { today: "{path} was not there when the permission check saw {given}", text: "{path} was absent at the permission check for {given}." }
+
+const UPLOAD_REPLACED: resultText.Pair = { today: "{path} was replaced while it was being sent", text: "Another file replaced {path} during upload." }

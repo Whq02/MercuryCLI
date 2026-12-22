@@ -1,0 +1,110 @@
+type Prepared = { ok: bool, files: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, reason: string }
+
+type EditRequest = { kind: string, server: string, method: string, params: string, uri: string, title: string, actionKind: string, command: string, edit?: json.Value, shas?: Map<string, string> }
+
+function refusedPrepare(reason: string): Prepared {
+  return { ok: false, files: [], snapshots: new Map(), reason }
+}
+
+function managerRequest(method: string, params: string): EditRequest {
+  return { kind: "manager", server: "", method, params, uri: "", title: "", actionKind: "", command: "" }
+}
+
+function rustRequest(target: string): EditRequest {
+  return { kind: "rust", server: "", method: "", params: "", uri: target, title: "", actionKind: "", command: "" }
+}
+
+function requestEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: EditRequest, snapshots: Map<string, string>): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
+  if (req.kind == "rust") {
+    return rustModule.rustMove(w, env, req.uri, snapshots)
+  }
+  if (req.kind == "manager") {
+    return lspServerManager.sendRequest(w, env.absolutePath, req.method, req.params).value
+  }
+  if (req.kind == "edits") {
+    const edits = lspServerInstance.sendRequest(w, lspServerManager.find(w, req.server), req.method, req.params)
+    const wrapped = json.parse(`{"changes":{${json.stringify(req.uri)}:${edits == null ? "[]" : json.stringify(edits)}}}`) catch {
+      return null
+    }
+    return wrapped
+  }
+  if (req.kind == "organize") {
+    return opsFormat.organizeImportsEdit(w, req)
+  }
+  if (req.kind == "action") {
+    return opsCodeActions.refreshedActionEdit(w, env, req)
+  }
+  if (req.kind == "planned") {
+    const shas = req.shas ?? new Map()
+    for (const [path, text] of snapshots) {
+      const sha = shas.get(path)
+      if (sha == null || sha == hash.sha256Hex(text)) {
+        continue
+      }
+      fail lspServerManager.failure(prompts.lspChangedWhilePlanning(opsShared.displayPathFor(env.cwd, path), req.title))
+    }
+    return req.edit ?? null
+  }
+  return confinedCodeAction.confinedEdit(w, env, req, snapshots)
+}
+
+function prepareApply(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: EditRequest, allowCreate: bool, synced: string): Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  let snapshots: Map<string, string> = new Map()
+  if (synced != "") {
+    snapshots.set(env.absolutePath, synced)
+  }
+  for (let round = 0; round < opsShared.PREPARE_ROUNDS; round += 1) {
+    let edit: json.Value = null
+    try {
+      edit = requestEdit(w, env, req, snapshots)
+    } catch (e: lspServerManager.LspError) {
+      if (e.aborted) {
+        fail e
+      }
+      return refusedPrepare(e.message)
+    }
+    const normalized = workspaceEditApply.normalizeWorkspaceEdit(edit, allowCreate)
+    if (!normalized.ok) {
+      return refusedPrepare(normalized.reason)
+    }
+    const folded = opsShared.foldFilesByPath(normalized.files)
+    let unsynced: workspaceEditApply.FileEdits[] = []
+    for (const file of folded) {
+      if (!snapshots.has(opsShared.uriToFilePath(file.uri))) {
+        unsynced.push(file)
+      }
+    }
+    if (unsynced.length == 0) {
+      const primary = lspServerManager.getServerForFile(w, env.absolutePath)
+      if (primary >= 0 && w.servers[primary].config.pullIsPush) {
+        if (req.kind == "organize" || req.kind == "action" && req.actionKind == "source.organizeImports") {
+          const organized = nativeActions.organized(folded, snapshots, env.cwd)
+          return { ok: true, files: organized, snapshots, reason: "" }
+        }
+        if (req.method == "textDocument/rename") {
+          return { ok: true, files: nativeActions.ordered(folded), snapshots, reason: "" }
+        }
+      }
+      return { ok: true, files: folded, snapshots, reason: "" }
+    }
+    for (const file of unsynced) {
+      const abs = opsShared.uriToFilePath(file.uri)
+      if (file.create) {
+        if (folders.exists(abs)) {
+          return refusedPrepare(prompts.lspPlannedCreateExists(opsShared.displayPathFor(env.cwd, abs)))
+        }
+        snapshots.set(abs, "")
+        continue
+      }
+      try {
+        snapshots.set(abs, opsShared.syncFileFromDisk(w, abs, env.seat))
+      } catch (e: lspServerManager.LspError) {
+        if (e.aborted) {
+          fail e
+        }
+        return refusedPrepare(prompts.lspCouldNotSync(opsShared.displayPathFor(env.cwd, abs), e.message))
+      }
+    }
+  }
+  return refusedPrepare(prompts.lspEditDidNotStabilize(opsShared.PREPARE_ROUNDS))
+}

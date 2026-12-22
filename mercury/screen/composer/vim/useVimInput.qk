@@ -1,0 +1,95 @@
+type Vim = { enabled: bool, mode: vimState.VimMode, command: vimState.CommandState, inserted: string, persistent: vimState.PersistentState }
+
+type Pressed = { kind: "pass" | "done" | "undo" | "help" | "escape", vim: Vim, text: string, offset: int }
+
+function start(enabled: bool): Vim {
+  return { enabled, mode: "INSERT", command: vimState.idle(), inserted: "", persistent: vimState.emptyRegisterState() }
+}
+
+function isMotionExpectingState(state: vimState.CommandState): bool {
+  return state.type == "idle" || state.type == "count" || state.type == "operator" || state.type == "operatorCount"
+}
+
+function isArrow(name: string): bool {
+  return name == "up" || name == "down" || name == "left" || name == "right"
+}
+
+function recordChange(mut vim: Vim, change: vimState.RecordedChange) {
+  vim.persistent.lastChange = change
+}
+
+function enterNormalMode(vim: Vim, text: string, offset: int): Pressed {
+  let next = vim
+  if (next.inserted.length > 0) {
+    recordChange(next, { ...vimState.change("insert", 0), text: next.inserted })
+    next.inserted = ""
+  }
+  const back = offset > 0 && text[offset - 1] != "\n" ? textCursor.prevOffset(text, offset) : offset
+  return { kind: "done", vim: { ...next, command: vimState.idle(), mode: "NORMAL" }, text, offset: back }
+}
+
+function lastGraphemeTrimmed(text: string): string {
+  return text.length == 0 ? text : text.slice(0, grapheme.previous(text, text.length))
+}
+
+function insertKey(vim: Vim, key: keys.Key, text: string, offset: int): Pressed {
+  if (key.ctrl || key.name == "enter") {
+    return { kind: "pass", vim, text, offset }
+  }
+  let next = vim
+  if (key.name == "backspace" || key.name == "delete") {
+    next.inserted = lastGraphemeTrimmed(next.inserted)
+  } else if (!key.alt && (key.name == "text" || key.name == "paste") && key.text.length > 0) {
+    next.inserted += key.text
+  }
+  return { kind: "pass", vim: next, text, offset }
+}
+
+function normalInput(key: keys.Key, state: vimState.CommandState): string | null {
+  switch (key.name) {
+    case "left": return "h"
+    case "down": return "j"
+    case "up": return "k"
+    case "right": return "l"
+    case "backspace": return isMotionExpectingState(state) ? "h" : null
+    case "delete": return state.type == "count" ? "" : "x"
+    case "text", "paste": return key.text
+  }
+  return ""
+}
+
+function press(vim: Vim, key: keys.Key, text: string, offset: int, columns: int): Pressed {
+  if (key.name == "escape") {
+    if (vim.mode == "INSERT") {
+      return enterNormalMode(vim, text, offset)
+    }
+    return { kind: "escape", vim: { ...vim, command: vimState.idle() }, text, offset }
+  }
+  if (vim.mode == "INSERT") {
+    return insertKey(vim, key, text, offset)
+  }
+  if (key.ctrl || key.name == "enter") {
+    return { kind: "pass", vim, text, offset }
+  }
+  if (vim.command.type == "idle" && isArrow(key.name)) {
+    return { kind: "pass", vim, text, offset }
+  }
+  const mapped = normalInput(key, vim.command)
+  if (mapped == null) {
+    return { kind: "done", vim: { ...vim, command: vimState.idle() }, text, offset }
+  }
+  if (vim.command.type == "idle" && mapped == "?" && text == "") {
+    return { kind: "help", vim, text, offset }
+  }
+  if (mapped == "") {
+    return { kind: "done", vim, text, offset }
+  }
+  let ctx: operators.OperatorContext = { text, offset, columns, mode: "NORMAL", inserted: "", persistent: vim.persistent, replaying: false, undo: false, help: false }
+  const next = transitions.transition(vim.command, mapped, ctx)
+  const entered = ctx.mode == "INSERT"
+  const settled: Vim = { ...vim, persistent: ctx.persistent, command: entered ? vimState.idle() : next, mode: ctx.mode, inserted: entered ? "" : vim.inserted }
+  if (ctx.undo) {
+    return { kind: "undo", vim: settled, text, offset }
+  }
+  return { kind: "done", vim: settled, text: ctx.text, offset: ctx.offset }
+}

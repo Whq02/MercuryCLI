@@ -1,0 +1,25 @@
+const GGUF_COMPUTE_ERROR = regex.compile("\\bCompute error\\b", "i")
+const GGUF_GPU_MEMORY_LOG = regex.compile("kIOGPUCommandBufferCallbackErrorOutOfMemory|backend is in error state|Insufficient Memory", "")
+const GGUF_GPU_MEMORY_WORDS = "llama.cpp could not get its GPU memory"
+const GGUF_COMPUTE_ERROR_WORDS = "llama.cpp answered \"Compute error\": its GPU backend failed"
+const GGUF_FREE_MEMORY_WORDS = "close apps that use the GPU"
+
+function isComputeError(text: string | null): bool {
+  return text != null && regex.test(GGUF_COMPUTE_ERROR, text)
+}
+
+function said(gpuMemory: bool): string {
+  return gpuMemory ? GGUF_GPU_MEMORY_WORDS : GGUF_COMPUTE_ERROR_WORDS
+}
+
+function ggufTurnRestartWords(root: string, gpuMemory: bool): string {
+  return `${said(gpuMemory)}${itemGap.GAP}Mercury starts the server it started at ${root} again and sends the turn once more${itemGap.GAP}${GGUF_FREE_MEMORY_WORDS}`
+}
+
+function ggufStillFailingWords(root: string, windows: string): string {
+  return ` Mercury started the server at ${root} again once and it still fails: ${GGUF_FREE_MEMORY_WORDS}, or choose a smaller window in ${windows}, then send again.`
+}
+
+function ggufForeignComputeErrorWords(root: string): string {
+  return ` It means llama.cpp's GPU backend failed, most likely for want of GPU memory, and every request fails until the server restarts. Mercury did not start the server at ${root}, so it restarts nothing: restart it yourself, or ${GGUF_FREE_MEMORY_WORDS}, then send again.`
+}

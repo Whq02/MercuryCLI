@@ -1,0 +1,122 @@
+const ANON_IN_REWRITE = regex.compile("\\$\\$\\$(?![A-Z_])|(?<!\\$)\\$_(?![A-Za-z0-9_])", "")
+
+type AstRewriteRule = { pattern: string, rewrite: string }
+
+type PatternRefusalRow = { lang: string, files: int, note: string }
+
+type AstBatchRuleSummary = { ruleIndex: int, pattern: string, rewrite: string, changedMatches: int, unchangedMatches: int, filesChanged: int, patternRefusals: PatternRefusalRow[] }
+
+type AstBatchCoalescedEdit = { rel: string, line: int, col: int, ruleIndices: int[] }
+
+type AstBatchFileChange = { line: int, col: int, ruleIndices: int[] }
+
+type AstBatchDetails = { rules: AstBatchRuleSummary[], coalesced: AstBatchCoalescedEdit[], unmatchedRules: int[], fileChanges: Map<string, AstBatchFileChange[]> }
+
+type AstRewriteFile = { rel: string, abs: string, lang: string, matchCount: int, before: string, after: string, digestBefore: string, digestAfter: string, diff: string, diffOmittedLines: int, hunks: diff.StructuredPatchHunk[], omittedHunks: int, changedLines: int, edits: structureTransform.Edit[] }
+
+type AstRewritePlan = { token: string, files: AstRewriteFile[], matchCount: int, unchangedMatches: int, search: astPatternSearch.AstSearchResult, batch: AstBatchDetails | null, leftOut: astRender.LeftOut[] }
+
+type UnifiedDiff = { text: string, omittedLines: int }
+
+function digestTriples(files: AstRewriteFile[]): string {
+  let rows: string[] = []
+  for (const f of files) {
+    rows.push(`[${json.stringify(f.rel)},${json.stringify(f.digestBefore)},${json.stringify(f.digestAfter)}]`)
+  }
+  return `[${rows.join(",")}]`
+}
+
+function leftOutList(leftOut: string[]): string {
+  let rows: string[] = []
+  for (const rel of leftOut) {
+    rows.push(json.stringify(rel))
+  }
+  return leftOut.length > 0 ? `,"l":[${rows.join(",")}]` : ""
+}
+
+function rewritePlanToken(pattern: string, rewrite: string, files: AstRewriteFile[], leftOut: string[]): string {
+  return `ae-${hash.sha1Hex(`{"p":${json.stringify(pattern)},"r":${json.stringify(rewrite)},"f":${digestTriples(files)}${leftOutList(leftOut)}}`).slice(0, 12)}`
+}
+
+function batchRewritePlanToken(rules: AstRewriteRule[], scope: astScope.AstScope, files: AstRewriteFile[], leftOut: string[]): string {
+  let pairs: string[] = []
+  for (const r of rules) {
+    pairs.push(`[${json.stringify(r.pattern)},${json.stringify(r.rewrite)}]`)
+  }
+  const glob = scope.glob
+  const lang = scope.lang
+  const scoped = `[${json.stringify(scope.target)},${glob == null ? "null" : json.stringify(glob)},${lang == null ? "null" : json.stringify(lang.name)}]`
+  return `ae-${hash.sha1Hex(`{"rules":[${pairs.join(",")}],"scope":${scoped},"f":${digestTriples(files)}${leftOutList(leftOut)}}`).slice(0, 12)}`
+}
+
+function unifiedDiff(rel: string, before: string, after: string, lineBudget: int): UnifiedDiff {
+  let lines = [`--- a/${rel}`, `+++ b/${rel}`]
+  let omitted = 0
+  let budget = lineBudget
+  for (const h of diff.hunksBetween(rel, before, after, 3)) {
+    if (budget <= 0) {
+      omitted += h.lines.length + 1
+      continue
+    }
+    lines.push(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`)
+    budget -= 1
+    for (const line of h.lines) {
+      if (budget <= 0) {
+        omitted += 1
+        continue
+      }
+      lines.push(line)
+      budget -= 1
+    }
+  }
+  return { text: lines.join("\n"), omittedLines: omitted }
+}
+
+function countChangedLines(before: string, after: string, edits: structureTransform.Edit[]): int {
+  let n = 0
+  for (const e of edits) {
+    n += math.max(before.slice(e.start, e.end).split("\n").length, e.newText.split("\n").length)
+  }
+  return after == before ? 0 : n
+}
+
+function touchesParseError(start: int, end: int, error: grammarFacility.ParseErrorRegion): bool {
+  return error.startIndex == error.endIndex ? start <= error.startIndex && end >= error.startIndex : start < error.endIndex && end > error.startIndex
+}
+
+function shifted(edits: structureTransform.Edit[], index: int): int {
+  let delta = 0
+  for (const edit of edits) {
+    if (edit.end <= index) {
+      delta += edit.newText.length - (edit.end - edit.start)
+    }
+  }
+  return index + delta
+}
+
+function errorKey(error: grammarFacility.ParseErrorRegion, start: int, end: int): string {
+  return `${error.type}\u{0}${error.missing}\u{0}${start}\u{0}${end}`
+}
+
+function introducedParseError(before: string, after: string, edits: structureTransform.Edit[], previous: grammarFacility.ParseErrorRegion[], current: grammarFacility.ParseErrorRegion[]): grammarFacility.ParseErrorRegion | null {
+  let remaining: Map<string, grammarFacility.ParseErrorRegion[]> = new Map()
+  for (const error of previous) {
+    const identity = errorKey(error, shifted(edits, error.startIndex), shifted(edits, error.endIndex))
+    let found = remaining.get(identity) ?? []
+    found.push(error)
+    remaining.set(identity, found)
+  }
+  for (const error of current) {
+    const key = errorKey(error, error.startIndex, error.endIndex)
+    const queue = remaining.get(key) ?? []
+    if (queue.length == 0) {
+      return error
+    }
+    const original = queue[0]
+    remaining.set(key, queue.slice(1))
+    if (before.slice(original.startIndex, original.endIndex) != after.slice(error.startIndex, error.endIndex)) {
+      return error
+    }
+  }
+  return null
+}

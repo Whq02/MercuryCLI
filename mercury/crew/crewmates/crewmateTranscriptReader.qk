@@ -1,0 +1,384 @@
+const SEAT_FILE_UNSAFE = regex.compile("[\\x00-\\x1f\\x7f/\\\\:*?\"<>|]", "")
+const SEAT_FILE_NAME_BYTES = 128
+const SEAT_FILE_END = ".seat"
+const SEAT_FILE_HEAD_BYTES = 48
+
+function seatFileName(name: string): string {
+  const safe = regex.replace(SEAT_FILE_UNSAFE, name, "-")
+  if (safe == name && name.length <= SEAT_FILE_NAME_BYTES) {
+    return name
+  }
+  let cut = min(safe.length, SEAT_FILE_HEAD_BYTES)
+  while (cut > 0 && cut < safe.length && (safe.charCodeAt(cut) & 0xc0) == 0x80) {
+    cut -= 1
+  }
+  return `${safe.slice(0, cut)}-${hash.sha256Hex(name).slice(0, 8)}`
+}
+
+function crewmateTranscriptFileIn(record: string, name: string): string {
+  return `${record}.${seatFileName(name)}${SEAT_FILE_END}`
+}
+
+type SeatFile = { name: string, path: string }
+
+function crewmateTranscriptFilesIn(record: string): SeatFile[] uses files {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, record)
+  const lead = `${paths.basename(style, record)}.`
+  const entries = files.list(folder) catch {
+    return []
+  }
+  return entries.filter(entry => entry.kind == "file" && entry.name.startsWith(lead) && entry.name.endsWith(SEAT_FILE_END)).map(entry => ({ name: entry.name.slice(lead.length, entry.name.length - SEAT_FILE_END.length), path: paths.join(style, folder, entry.name) }))
+}
+
+function recordOfSeatFile(name: string): string | null {
+  const at = name.endsWith(SEAT_FILE_END) ? name.indexOf(".jsonl.") : -1
+  return at < 0 ? null : name.slice(0, at + 6)
+}
+
+const PARTS_OPEN = ",\"parts\":["
+
+function crewmateReplies(file: string, visit: (reply: transcriptUsage.Billed) => void) uses files, clock fails files.NotFound | files.Denied {
+  transcriptBytes.transcriptLineBytes(file, 0, files.stat(file).size, line => {
+    if (!line.startsWith("{\"role\":\"assistant\"")) {
+      return false
+    }
+    const open = line.indexOf(PARTS_OPEN)
+    const close = line.lastIndexOf("],\"usage\":{")
+    if (open < 0 || close < open) {
+      return false
+    }
+    const reply = transcriptUsage.billed(wirecore.parse(`${line.slice(0, open)}${PARTS_OPEN}${line.slice(close).trim()}`))
+    if (reply == null) {
+      return false
+    }
+    visit(reply)
+    return false
+  })
+}
+
+function row(turn: dialog.Turn): string {
+  let out: string[] = ["{\"role\":"]
+  json.quote(turn.role, out)
+  const at = turn.at
+  if (at != null) {
+    out.push(`,"at":${at}`)
+  }
+  if (turn.id != null) {
+    out.push(`,"id":${json.stringify(turn.id)}`)
+  }
+  if (turn.model != null) {
+    out.push(`,"model":${json.stringify(turn.model)}`)
+  }
+  if (turn.sentOn != null) {
+    out.push(`,"sentOn":${json.stringify(turn.sentOn)}`)
+  }
+  if (turn.apiError == true) {
+    out.push(",\"apiError\":true")
+  }
+  const origin = turn.origin
+  if (origin != null) {
+    out.push(`,"origin":${json.stringify(origin)}`)
+  }
+  out.push(",\"parts\":[")
+  transcriptsWriter.parts(turn.parts.map(part => part.kind == "result" ? { ...part, toolUseResult: null } : part), out)
+  out.push("]")
+  const usage = turn.usage
+  if (usage != null) {
+    out.push(`,"usage":${json.stringify(usage)}`)
+  }
+  out.push("}")
+  return out.join("")
+}
+
+function conversationIn(file: string): dialog.Turn[] uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    return sinceLastFold(turnsOf(heldRecords.textOf(file)))
+  }
+  const kept = files.notes(file) catch {
+    return []
+  }
+  return sinceLastFold(turnsOf(kept ?? ""))
+}
+
+function sinceLastFold(turns: dialog.Turn[]): dialog.Turn[] {
+  for (let i = turns.length - 1; i > 0; i -= 1) {
+    if (ladder.isFoldCapsule(turns[i])) {
+      return turns.slice(i)
+    }
+  }
+  return turns
+}
+
+function noteSeat(file: string, rows: string[]): bool uses files, clock {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.append(file, rows)
+    return true
+  }
+  diskFlush.note(file, rows.join("\n")) catch {
+    return false
+  }
+  return true
+}
+
+function removeSeat(file: string) uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.drop(file)
+    return
+  }
+  files.remove(file) catch { }
+}
+
+function moveSeat(from: string, to: string) uses files {
+  if (processState.isSessionPersistenceDisabled()) {
+    heldRecords.replace(to, heldRecords.textOf(from))
+    heldRecords.drop(from)
+    return
+  }
+  files.sync(from) catch { }
+  files.rename(from, to) catch { }
+}
+
+function seatHeld(file: string): bool {
+  return processState.isSessionPersistenceDisabled() && heldRecords.heldOf(file) != null
+}
+
+function recordOnly(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true && part.text == "")
+}
+
+function turnsOf(text: string): dialog.Turn[] {
+  let history: dialog.Turn[] = []
+  let records: dialog.Part[] = []
+  for (const line of text.split("\n")) {
+    if (line != "") {
+      const value = json.parse(line) catch {
+        continue
+      }
+      const turn = transcriptUsage.turn(value)
+      if (turn == null) {
+        continue
+      }
+      if (recordOnly(turn)) {
+        records = records.concat(turn.parts)
+      } else if (records.length > 0 && turn.role == "user") {
+        history.push({ ...turn, parts: records.concat(turn.parts) })
+        records = []
+      } else {
+        history.push(turn)
+      }
+    }
+  }
+  if (records.length > 0) {
+    history.push({ role: "user", parts: records })
+  }
+  return history
+}
+
+const MAX_FULL_READ_BYTES = 16 * 1024 * 1024
+const HEAD_READ_BYTES = 64 * 1024
+const TAIL_READ_BYTES = 2 * 1024 * 1024
+const PROMPT_CAP_CHARS = 8000
+const REASONING_LAST_N = 8
+const REASONING_EACH_CAP_CHARS = 2000
+const ACTIVITY_RESULT_PREVIEW_CHARS = 200
+const ACTIVITY_LAST_N = 40
+const ACTIVITY_INPUT_SUMMARY_CHARS = 120
+const SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "query", "prompt", "description", "url"]
+
+type CrewmateToolCallView = { name: string, inputSummary: string, resultPreview?: string, timestamp?: int, isError: bool }
+
+type CrewmateUsageRollup = { inputTokens: int, outputTokens: int, cacheReadTokens: int, cacheCreationTokens: int, contextTokens: int, apiTurns: int }
+
+type CrewmateTranscriptEnd = { kind: "completed" | "failed" | "stopped" | "cut", words: string }
+
+type CrewmateTranscriptView = { prompt?: string, promptTruncated: bool, truncatedRead: bool, reasoning: string[], reasoningTotal: int, unreadableReasoningTotal: int, usage?: CrewmateUsageRollup, toolCalls: CrewmateToolCallView[], toolCallsTotal: int, finalText: string | null, model: string | null, entryCount: int, end: CrewmateTranscriptEnd }
+
+const OPEN_END: CrewmateTranscriptEnd = { kind: "cut", words: prompts.TRANSCRIPT_END_CUT_MID_TURN }
+const NO_ROWS_END: CrewmateTranscriptEnd = { kind: "cut", words: prompts.TRANSCRIPT_END_NO_ROWS }
+const COMPLETED_END: CrewmateTranscriptEnd = { kind: "completed", words: "completed" }
+const FAILED_END: CrewmateTranscriptEnd = { kind: "failed", words: "failed" }
+const STOPPED_END: CrewmateTranscriptEnd = { kind: "stopped", words: "stopped" }
+
+function transcriptEndWords(end: CrewmateTranscriptEnd | null): string {
+  return end == null ? prompts.TRANSCRIPT_END_UNREADABLE : prompts.transcriptEndOnDisk(end.words)
+}
+
+function clip(text: string, cap: int): string {
+  const end = text.length <= cap ? text.length : cutOutput.byteAt(text, cap, false)
+  return end == text.length ? text : `${text.slice(0, end)}\u{2026}`
+}
+
+function summarizeToolInput(written: string): string {
+  const input = wirecore.parse(written)
+  if (input == null) {
+    return ""
+  }
+  if (input.kind != "map") {
+    return clip(input.kind == "string" ? input.string : written, ACTIVITY_INPUT_SUMMARY_CHARS)
+  }
+  for (const key of SUMMARY_KEYS) {
+    const value = wirecore.text(input, key)
+    if (value != "") {
+      return clip(strings.collapseWhitespace(value), ACTIVITY_INPUT_SUMMARY_CHARS)
+    }
+  }
+  for (const [, value] of input.map) {
+    if (value == null || value.kind != "string" || value.string == "") {
+      continue
+    }
+    return clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
+  }
+  return clip(json.stringify(input), ACTIVITY_INPUT_SUMMARY_CHARS)
+}
+
+function cutEnd(text: string): CrewmateTranscriptEnd | null {
+  const cut = turnCut.turnCutOfText(text)
+  if (cut == null) {
+    return null
+  }
+  if (cut.kind == "operator") {
+    return STOPPED_END
+  }
+  const words = turnCut.turnCutResultText(cut, "")
+  return { kind: "cut", words: words.startsWith("Cut off") ? `cut off${words.slice(7)}` : words }
+}
+
+function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTranscriptView {
+  let prompt: string | null = null
+  let promptTruncated = false
+  let usage: CrewmateUsageRollup = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0, apiTurns: 0 }
+  let seenUsage: Set<string> = new Set()
+  let seenCalls: Set<string> = new Set()
+  let reasoning: string[] = []
+  let unreadableReasoningTotal = 0
+  let calls: CrewmateToolCallView[] = []
+  let pending: Map<string, int> = new Map()
+  let model: string | null = null
+  let end = OPEN_END
+  let ownEnd = OPEN_END
+  let asked: dialog.Part[] = []
+  for (const turn of turns) {
+    if (turn.role == "user") {
+      const results = turn.parts.filter(part => part.kind == "result")
+      const mercuryRow = results.length == 0 && turn.parts.every(part => part.kind != "text" || part.meta == true)
+      let next = OPEN_END
+      for (const part of turn.parts) {
+        if (part.kind == "text") {
+          if (prompt == null) {
+            prompt = clip(part.text, PROMPT_CAP_CHARS)
+            promptTruncated = prompt != part.text
+          }
+          next = cutEnd(part.text) ?? next
+        }
+        if (part.kind == "result") {
+          const at = pending.get(part.id)
+          if (at != null) {
+            calls[at] = { ...calls[at], resultPreview: clip(strings.collapseWhitespace(part.text).trim(), ACTIVITY_RESULT_PREVIEW_CHARS), isError: part.failed }
+            pending.delete(part.id)
+          }
+        }
+      }
+      if (next == OPEN_END && structuredResult.yielded(asked, results)) {
+        next = COMPLETED_END
+      }
+      asked = []
+      end = next
+      if (!mercuryRow) {
+        ownEnd = next
+      }
+      continue
+    }
+    if (turn.role != "assistant") {
+      continue
+    }
+    model = turn.model ?? model
+    const stated = turn.usage
+    const mid = turn.id
+    if (stated != null && (mid == null || !seenUsage.has(mid))) {
+      if (mid != null) {
+        seenUsage.add(mid)
+      }
+      usage.apiTurns += 1
+      usage.inputTokens += dialog.inputTokens(stated)
+      usage.outputTokens += stated.output
+      usage.cacheReadTokens += stated.cached
+      usage.cacheCreationTokens += stated.written
+      usage.contextTokens = tokenUsage.getTokenCountFromUsage(stated)
+    }
+    asked = turn.parts
+    let opensCall = false
+    let apiError = turn.apiError == true
+    let spoke = false
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        opensCall = true
+        if (!seenCalls.has(part.id)) {
+          seenCalls.add(part.id)
+          pending.set(part.id, calls.length)
+          calls.push({ name: part.name, timestamp: turn.at, inputSummary: summarizeToolInput(part.text), isError: false })
+        }
+      }
+      if (part.kind == "thinking") {
+        if (part.text != "") {
+          reasoning.push(clip(part.text, REASONING_EACH_CAP_CHARS))
+        } else {
+          unreadableReasoningTotal += 1
+        }
+      }
+      if (part.kind == "text" && part.text.trim() != "") {
+        spoke = true
+        apiError = apiError || apiErrorPrefix.startsWithApiErrorPrefix(part.text)
+      }
+    }
+    if (apiError || opensCall || spoke) {
+      end = apiError ? FAILED_END : opensCall ? OPEN_END : COMPLETED_END
+      ownEnd = end
+    }
+  }
+  const report = structuredResult.reportOf(turns.filter(turn => turn.role != "assistant" || !turn.parts.some(part => part.kind == "text" && apiErrorPrefix.startsWithApiErrorPrefix(part.text))), ownEnd.kind == "completed")
+  return {
+    prompt, promptTruncated, truncatedRead, reasoning: reasoning.slice(-REASONING_LAST_N), reasoningTotal: reasoning.length, unreadableReasoningTotal, usage: usage.apiTurns == 0 ? null : usage,
+    toolCalls: calls.slice(max(0, calls.length - ACTIVITY_LAST_N)), toolCallsTotal: calls.length, finalText: report == "" ? null : report, model, entryCount: turns.length,
+    end: turns.length == 0 ? NO_ROWS_END : end
+  }
+}
+
+type Window = { turns: dialog.Turn[], truncated: bool, end: int }
+
+function transcriptWindow(given: string): Window | null uses files {
+  return transcriptAfter(given, null)
+}
+
+function transcriptAfter(given: string, prior: Window | null): Window | null uses files {
+  if (seatHeld(given)) {
+    return { turns: turnsOf(heldRecords.textOf(given)), truncated: false, end: 0 }
+  }
+  const file = files.realpath(given) catch {
+    return null
+  }
+  const stat = files.stat(file) catch {
+    return null
+  }
+  if (stat.size <= MAX_FULL_READ_BYTES) {
+    const lines = files.notesFrom(file, prior == null || prior.truncated || prior.end > stat.size ? 0 : prior.end) catch {
+      return null
+    }
+    const turns = turnsOf(lines.text)
+    return { turns: prior != null && lines.from > 0 ? prior.turns.concat(turns) : turns, truncated: false, end: lines.end }
+  }
+  const first = files.part(file, 0, HEAD_READ_BYTES) catch {
+    return null
+  }
+  const last = files.part(file, stat.size - TAIL_READ_BYTES, TAIL_READ_BYTES) catch {
+    return null
+  }
+  const begin = last.indexOf("\n") + 1
+  const end = last.lastIndexOf("\n") + 1
+  return { turns: turnsOf(first.slice(0, first.lastIndexOf("\n") + 1) + last.slice(begin, end)), truncated: true, end: 0 }
+}
+
+function readCrewmateTranscript(file: string): CrewmateTranscriptView | null uses files {
+  const window = transcriptWindow(file)
+  return window == null ? null : viewOf(window.turns, window.truncated)
+}

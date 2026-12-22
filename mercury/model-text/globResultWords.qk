@@ -1,0 +1,7 @@
+const GLOB_TRUNCATED: resultText.Pair = { today: "(Results are truncated to a sample spread across top-level folders, each newest first. Consider using a more specific path or pattern.)", text: "(Sample only. Each top-level folder shows the latest files first. Consider a more specific path or pattern.)" }
+
+const IGNORED_PATHS_LINE: resultText.Pair = { today: "· {count} {unit} under ignore rules not listed", text: "· Ignore rules exclude {count} {unit} from this list." }
+
+const DIRECTORY_DOES_NOT_EXIST: resultText.Pair = { today: "Directory does not exist: {path}. Note: your current working directory is {cwd}.", text: "Directory not found: {path}. Current working directory: {cwd}." }
+
+const NOT_DIRECTORY: resultText.Pair = { today: "Path is not a directory: {path}", text: "Not a directory: {path}" }

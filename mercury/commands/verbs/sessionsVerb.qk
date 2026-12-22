@@ -1,0 +1,152 @@
+const LIST_OPTIONS: commandLine.Option[] = [
+  { flags: "--all", words: "List the saved sessions of every project" },
+  { flags: "--limit <n>", words: "The maximum number of sessions in the list (default 50)" },
+]
+
+const DELETE_OPTIONS: commandLine.Option[] = [
+  { flags: "--yes", words: "Do not ask" },
+]
+
+const GROUP: subcommands.Group = {
+  name: "sessions",
+  words: "List or delete saved sessions",
+  options: LIST_OPTIONS,
+  subs: [
+    { name: "list", args: "", words: "List the saved sessions of this project with their ids, the latest first", options: LIST_OPTIONS, run: listAction },
+    { name: "delete", args: "<id>", words: "Delete one saved session with its transcript. Mercury asks first. It does not delete a session that runs now", options: DELETE_OPTIONS, run: deleteAction },
+  ],
+  run: listAction,
+}
+
+const BLANKS = regex.compile("\\s+", "")
+
+function kib(bytes: int): string {
+  return `${max(1, (bytes + 512) / 1024)} KB`
+}
+
+function listAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, clock, random, screen {
+  const limitText = commandLine.text(given, "limit")
+  return sessionsListCli(commandLine.on(given, "all"), limitText == null ? null : int(limitText.trim()))
+}
+
+function deleteAction(operands: string[], given: Map<string, string[]>): int uses files, shell, clock, random, screen {
+  return sessionsDeleteCli(operands[0], commandLine.on(given, "yes"))
+}
+
+function sessionsListCli(all: bool, limitGiven: int | null): int uses files, shell, clock, random, screen {
+  const cli = product.binaryName()
+  const limit = limitGiven != null && limitGiven > 0 ? limitGiven : 50
+  const now = clock.now()
+  const cwd = filesCwd.getOriginalCwd()
+  const projectStore = sessionStoragePortable.getProjectDir(cwd) ?? ""
+  const projectsDir = transcriptsPaths.getProjectsDir() ?? ""
+  const lite = all ? sessionListings.allProjectSessionStats() : sessionListings.sessionFilesLite(projectStore, cwd)
+  const logs = listedSessions.readListedSessions(lite, limit, now)
+  const live = queries.boardHomedSessionIds()
+  if (logs.length == 0) {
+    screen.print(all ? `No saved sessions under ${projectsDir}.` : `No saved sessions for this project (${projectStore}); ${cli} sessions list --all reads every project.`)
+    return 0
+  }
+  screen.print(`${logs.length} saved session${logs.length == 1 ? "" : "s"}${all ? " across every project" : " for this project"}, newest first (id${itemGap.GAP}last used${itemGap.GAP}size${itemGap.GAP}title):`)
+  for (const log of logs) {
+    let id = log.sessionId ?? ""
+    if (id == "") {
+      const name = paths.basename(filesPath.style(), log.fullPath)
+      id = name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
+    }
+    if (id == "") {
+      id = "?"
+    }
+    const title = regex.replace(BLANKS, listedSessions.listedSessionName(log, "") ?? "", " ").trim()
+    const words = title.length > 80 ? `${textSegments.sliceHeadAtGrapheme(title, 77)}\u{2026}` : title
+    const place = all && log.projectPath != null && log.projectPath != "" ? `${itemGap.GAP}${log.projectPath}` : ""
+    const stamp = dates.format(log.lastUsedAt ?? log.modified) ?? ""
+    screen.print(`${id}  ${stamp}  ${kib(log.fileSize ?? 0)}${live.includes(id) ? "  live" : ""}  ${words}${place}`)
+  }
+  screen.print(`${cli} --resume <id> reopens one; ${cli} sessions delete <id> removes one.`)
+  return 0
+}
+
+type SavedSession = { row: transcriptPruneDoor.DeletedRow, store: string }
+
+function savedSessionNamed(sessionId: string, projectStore: string): SavedSession | null uses files, shell fails files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const projectsDir = transcriptsPaths.getProjectsDir() ?? ""
+  let stores = [projectStore]
+  const entries = files.list(projectsDir) catch {
+    files.NotFound => return null
+    e => fail e
+  }
+  for (const entry of entries) {
+    const store = paths.join(style, projectsDir, entry.name)
+    if (entry.kind == "folder" && store != projectStore) {
+      stores.push(store)
+    }
+  }
+  for (const store of stores) {
+    const fullPath = paths.join(style, store, `${sessionId}.jsonl`)
+    const facts = files.stat(fullPath) catch {
+      files.NotFound => continue
+      e => fail e
+    }
+    if (facts.kind == "file") {
+      return { row: { sessionId, fullPath, fileSize: facts.size, modified: facts.modified / 1000000 }, store }
+    }
+  }
+  return null
+}
+
+function sessionsDeleteCli(given: string, yes: bool): int uses files, shell, clock, random, screen {
+  const cli = product.binaryName()
+  const sessionId = uuid.validateUuid(given.trim())
+  if (sessionId == null) {
+    screen.error(`${cli} sessions delete needs a session id (a UUID): ${json.stringify(given)} is not one.`)
+    return 2
+  }
+  const projectStore = sessionStoragePortable.getProjectDir(filesCwd.getOriginalCwd()) ?? ""
+  const saved = savedSessionNamed(sessionId, projectStore) catch {
+    e => {
+      screen.error(`${cli} sessions delete: ${e.path} could not be read.`)
+      return 1
+    }
+  }
+  if (saved == null) {
+    screen.error(`No saved session ${sessionId}: nothing in this project's sessions (${projectStore}) or the other project stores under ${transcriptsPaths.getProjectsDir() ?? ""}.`)
+    screen.error(`The roster is /sessions inside ${cli}; a session's id is the UUID in its .jsonl file name.`)
+    return 1
+  }
+  const offer = transcriptPruneDoor.buildSessionDeleteOffer(saved.row, `session ${sessionId}`, queries.boardHomedSessionIds())
+  if (offer == null) {
+    screen.error(`Session ${sessionId} is live: the background process that hosts your sessions (the daemon) runs it now. Stop it first, then delete it.`)
+    return 1
+  }
+  const where = saved.store == projectStore ? "this project's sessions" : `another project's sessions (${saved.store})`
+  screen.print(`Session ${sessionId} \u{2014} ${saved.row.fullPath} (${kib(saved.row.fileSize)}, modified ${dates.format(saved.row.modified) ?? ""}), in ${where}.`)
+  if (!yes) {
+    if (!(screen.isTerminal("in") && screen.isTerminal("out"))) {
+      screen.error(`No terminal to ask on: pass --yes to delete session ${sessionId} without the question.`)
+      return 2
+    }
+    if (!subcommands.askYes("Delete it, with its records and the prompts that you typed in it?")) {
+      screen.print("Nothing deleted.")
+      return 0
+    }
+  }
+  const receipt = transcriptPruneDoor.operatorPruneTranscripts(offer)
+  if (receipt.deleted != 1) {
+    screen.error(`Session ${sessionId} was not deleted: its transcript could not be removed (${saved.row.fullPath}).`)
+    return 1
+  }
+  let sidecars: string[] = []
+  if (receipt.receiptsDeleted > 0) {
+    sidecars.push("its receipts")
+  }
+  if (receipt.snapshotsDeleted > 0) {
+    sidecars.push("its resume snapshot")
+  }
+  if (receipt.promptsDeleted > 0) {
+    sidecars.push("the prompts that you typed in it")
+  }
+  screen.print(`Deleted session ${sessionId}: the transcript${sidecars.length > 0 ? ` and ${sidecars.join(" and ")}` : ""} \u{2014} ${kib(receipt.bytesFreed)} freed.`)
+  return 0
+}

@@ -1,0 +1,462 @@
+const AGENT_IDENTITY_SCHEMA = 1
+const AGENT_BINDING_KINDS = ["native", "provider", "adapter", "principal"]
+const AGENT_ROLES = ["main", "party-seat", "workflow", "scribe", "implementer", "worker"]
+const MAX_SESSIONS = 200
+const MAX_ROLES = 500
+
+type AgentBindingKind = "native" | "provider" | "adapter" | "principal"
+
+type AgentRole = "main" | "party-seat" | "workflow" | "scribe" | "implementer" | "worker"
+
+type ActorRefV1 = { kind: "agent", agentId: string } | { kind: "operator", principalId: string } | { kind: "guest", principalId: string }
+
+type AgentIdentityV1 = { schema: int, agentId: string, displayName: string, visualToken: string, createdAt: int, updatedAt: int }
+
+type AgentBindingV1 = { agentId: string, bindingKind: AgentBindingKind, bindingId: string, adapterKind?: string, observedRevision?: string, createdAt: int }
+
+type AgentRoleLinkV1 = { agentId: string, role: AgentRole, ownerRef: string, activeFrom: int, activeUntil?: int }
+
+type AgentSessionV1 = { schema: int, sessionId: string, agentId: string, missionRef?: string, worktreeRef?: string, parentSessionId?: string, startedAt: int, endedAt?: int }
+
+type IdentityMigrationReceiptV1 = { schema: int, migratedAt: int, sources: Map<string, int>, notes: string[] }
+
+type CrewIdentityFile = { agents: Map<string, AgentIdentityV1>, bindings: Map<string, AgentBindingV1>, roles: AgentRoleLinkV1[], sessions: Map<string, AgentSessionV1>, migration?: IdentityMigrationReceiptV1 }
+
+type Binding = { bindingKind: AgentBindingKind, bindingId: string, adapterKind?: string, observedRevision?: string }
+
+type EnsureAgentArgs = { displayName: string, binding: Binding, visualToken?: string }
+
+type BindReceipt = { ok: bool, binding?: AgentBindingV1, reason?: "unknown-agent" | "bound-to-other", boundTo?: string }
+
+type SessionArgs = { sessionId: string, agentId: string, missionRef?: string, worktreeRef?: string, parentSessionId?: string }
+
+error Unbindable { message: string }
+
+let booted = false
+
+door function bootTaken(): bool {
+  if (booted) {
+    return false
+  }
+  booted = true
+  return true
+}
+
+door function bootFailed() {
+  booted = false
+}
+
+function crewStoreRoot(): string uses files, shell {
+  return obligations.crewStoreRoot()
+}
+
+function storePath(): string uses files, shell {
+  return paths.join("posix", crewStoreRoot(), `${obligations.projectKey()}.json`)
+}
+
+function empty(): CrewIdentityFile {
+  return { agents: new Map(), bindings: new Map(), roles: [], sessions: new Map() }
+}
+
+function decode(text: string): CrewIdentityFile {
+  let out = empty()
+  const raw = wirecore.parse(text)
+  if (raw == null || raw.kind != "map") {
+    return out
+  }
+  const agents = wirecore.at(raw, "agents")
+  if (agents != null && agents.kind == "map") {
+    for (const [id, a] of agents.map) {
+      if (a == null || a.kind != "map" || !wirecore.isKind(wirecore.at(a, "displayName"), "string")) {
+        continue
+      }
+      const row: AgentIdentityV1 = json.parse(json.stringify(a)) catch {
+        continue
+      }
+      out.agents.set(id, row)
+    }
+  }
+  const bindings = wirecore.at(raw, "bindings")
+  if (bindings != null && bindings.kind == "map") {
+    for (const [key, b] of bindings.map) {
+      if (b == null || b.kind != "map" || !wirecore.isKind(wirecore.at(b, "agentId"), "string")) {
+        continue
+      }
+      const row: AgentBindingV1 = json.parse(json.stringify(b)) catch {
+        continue
+      }
+      out.bindings.set(key, row)
+    }
+  }
+  const roles = wirecore.at(raw, "roles")
+  if (roles != null && roles.kind == "list") {
+    for (const l of roles.list) {
+      if (l == null || l.kind != "map" || !wirecore.isKind(wirecore.at(l, "agentId"), "string") || !wirecore.isKind(wirecore.at(l, "role"), "string")) {
+        continue
+      }
+      const row: AgentRoleLinkV1 = json.parse(json.stringify(l)) catch {
+        continue
+      }
+      out.roles.push(row)
+    }
+  }
+  const sessions = wirecore.at(raw, "sessions")
+  if (sessions != null && sessions.kind == "map") {
+    for (const [id, s] of sessions.map) {
+      if (s == null || s.kind != "map" || !wirecore.isKind(wirecore.at(s, "agentId"), "string")) {
+        continue
+      }
+      const row: AgentSessionV1 = json.parse(json.stringify(s)) catch {
+        continue
+      }
+      out.sessions.set(id, row)
+    }
+  }
+  const migration = wirecore.at(raw, "migration")
+  if (migration != null && migration.kind == "map") {
+    const receipt: IdentityMigrationReceiptV1 = json.parse(json.stringify(migration)) catch {
+      return out
+    }
+    out.migration = receipt
+  }
+  return out
+}
+
+function readStore(): CrewIdentityFile uses files, shell {
+  const text = files.read(storePath()) catch {
+    return empty()
+  }
+  return decode(text)
+}
+
+function writeStore(file: CrewIdentityFile) uses files, shell {
+  ledger.ensured(crewStoreRoot())
+  const migration = file.migration
+  files.write(storePath(), migration == null ? json.stringify({ agents: file.agents, bindings: file.bindings, roles: file.roles, sessions: file.sessions, _v: AGENT_IDENTITY_SCHEMA }) : json.stringify({ agents: file.agents, bindings: file.bindings, roles: file.roles, sessions: file.sessions, migration, _v: AGENT_IDENTITY_SCHEMA }))
+}
+
+function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew directory", storePath(), run)
+}
+
+function bindingKeyOf(kind: AgentBindingKind, id: string): string {
+  return `${kind}:${id}`
+}
+
+function assertBindablePrincipal(kind: AgentBindingKind, bindingId: string) fails Unbindable {
+  if (kind == "principal" && !bindingId.startsWith("agent-")) {
+    fail Unbindable { message: `crew/identity: principal binding '${bindingId}' is not an agent principal \u{2014} humans stay ActorRefs, never registry rows` }
+  }
+}
+
+function mintAgentIdFor(bindingKind: AgentBindingKind, bindingId: string): string {
+  return `cw-${hash.sha256Hex(bindingKeyOf(bindingKind, bindingId)).slice(0, 12)}`
+}
+
+function visualTokenFor(agentId: string): string {
+  return `crew-${(parseInt(agentId.slice(3, 8), 16) ?? 0) % 8}`
+}
+
+function bindingRecord(agentId: string, binding: Binding, createdAt: int): AgentBindingV1 {
+  let record: AgentBindingV1 = { agentId, bindingKind: binding.bindingKind, bindingId: binding.bindingId, createdAt }
+  const adapterKind = binding.adapterKind
+  if (adapterKind != null) {
+    record.adapterKind = adapterKind
+  }
+  const observedRevision = binding.observedRevision
+  if (observedRevision != null) {
+    record.observedRevision = observedRevision
+  }
+  return record
+}
+
+function ensureAgentIdentityLocked(args: EnsureAgentArgs): AgentIdentityV1 uses files, shell, clock, random {
+  let current = readStore()
+  const key = bindingKeyOf(args.binding.bindingKind, args.binding.bindingId)
+  const bound = current.bindings.get(key)
+  const now = clock.now()
+  if (bound != null) {
+    const existing = current.agents.get(bound.agentId)
+    if (existing != null) {
+      return existing
+    }
+    const repaired: AgentIdentityV1 = { schema: AGENT_IDENTITY_SCHEMA, agentId: bound.agentId, displayName: args.displayName, visualToken: args.visualToken ?? visualTokenFor(bound.agentId), createdAt: now, updatedAt: now }
+    current.agents.set(repaired.agentId, repaired)
+    writeStore(current)
+    return repaired
+  }
+  const agentId = mintAgentIdFor(args.binding.bindingKind, args.binding.bindingId)
+  const identity: AgentIdentityV1 = { schema: AGENT_IDENTITY_SCHEMA, agentId, displayName: args.displayName, visualToken: args.visualToken ?? visualTokenFor(agentId), createdAt: now, updatedAt: now }
+  current.agents.set(agentId, identity)
+  current.bindings.set(key, bindingRecord(agentId, args.binding, now))
+  writeStore(current)
+  return identity
+}
+
+function ensureAgentIdentity(args: EnsureAgentArgs): AgentIdentityV1 uses files, shell, clock, random fails Unbindable | storeLock.LockBusy {
+  assertBindablePrincipal(args.binding.bindingKind, args.binding.bindingId)
+  return underLock(() => ensureAgentIdentityLocked(args))
+}
+
+function resolveAgent(ref: string): string | null uses files, shell {
+  const sep = ref.indexOf(":")
+  if (sep <= 0 || !AGENT_BINDING_KINDS.includes(ref.slice(0, sep))) {
+    return null
+  }
+  const bound = readStore().bindings.get(ref)
+  return bound == null ? null : bound.agentId
+}
+
+function resolveAgentBinding(bindingKind: AgentBindingKind, bindingId: string): string | null uses files, shell {
+  const bound = readStore().bindings.get(bindingKeyOf(bindingKind, bindingId))
+  return bound == null ? null : bound.agentId
+}
+
+function bindAgentLocked(agentId: string, binding: Binding): BindReceipt uses files, shell, clock, random {
+  let current = readStore()
+  if (!current.agents.has(agentId)) {
+    return { ok: false, reason: "unknown-agent" }
+  }
+  const key = bindingKeyOf(binding.bindingKind, binding.bindingId)
+  const bound = current.bindings.get(key)
+  if (bound != null && bound.agentId != agentId) {
+    return { ok: false, reason: "bound-to-other", boundTo: bound.agentId }
+  }
+  const record = bindingRecord(agentId, binding, bound == null ? clock.now() : bound.createdAt)
+  current.bindings.set(key, record)
+  writeStore(current)
+  return { ok: true, binding: record }
+}
+
+function bindAgent(agentId: string, binding: Binding): BindReceipt uses files, shell, clock, random fails Unbindable | storeLock.LockBusy {
+  assertBindablePrincipal(binding.bindingKind, binding.bindingId)
+  return underLock(() => bindAgentLocked(agentId, binding))
+}
+
+function linkAgentRoleLocked(agentId: string, role: AgentRole, ownerRef: string): AgentRoleLinkV1 uses files, shell, clock, random {
+  let current = readStore()
+  for (const link of current.roles) {
+    if (link.agentId == agentId && link.role == role && link.ownerRef == ownerRef && link.activeUntil == null) {
+      return link
+    }
+  }
+  const link: AgentRoleLinkV1 = { agentId, role, ownerRef, activeFrom: clock.now() }
+  let roles = current.roles.concat([link])
+  if (roles.length > MAX_ROLES) {
+    let toDrop = roles.length - MAX_ROLES
+    let dropped: int[] = []
+    for (let i = 0; i < roles.length && toDrop > 0; i += 1) {
+      if (roles[i].activeUntil == null) {
+        continue
+      }
+      dropped.push(i)
+      toDrop -= 1
+    }
+    for (let i = 0; i < roles.length && toDrop > 0; i += 1) {
+      if (!dropped.includes(i)) {
+        dropped.push(i)
+        toDrop -= 1
+      }
+    }
+    let kept: AgentRoleLinkV1[] = []
+    for (let i = 0; i < roles.length; i += 1) {
+      if (!dropped.includes(i)) {
+        kept.push(roles[i])
+      }
+    }
+    roles = kept
+  }
+  current.roles = roles
+  writeStore(current)
+  return link
+}
+
+function linkAgentRole(agentId: string, role: AgentRole, ownerRef: string): AgentRoleLinkV1 uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(() => linkAgentRoleLocked(agentId, role, ownerRef))
+}
+
+function registerAgentSessionLocked(args: SessionArgs): AgentSessionV1 uses files, shell, clock, random {
+  let current = readStore()
+  const existing = current.sessions.get(args.sessionId)
+  if (existing != null) {
+    if (existing.endedAt == null) {
+      return existing
+    }
+    let reopened: AgentSessionV1 = { schema: existing.schema, sessionId: existing.sessionId, agentId: existing.agentId, startedAt: existing.startedAt }
+    const mission = existing.missionRef
+    if (mission != null) {
+      reopened.missionRef = mission
+    }
+    const worktree = existing.worktreeRef
+    if (worktree != null) {
+      reopened.worktreeRef = worktree
+    }
+    const parent = existing.parentSessionId
+    if (parent != null) {
+      reopened.parentSessionId = parent
+    }
+    current.sessions.set(args.sessionId, reopened)
+    writeStore(current)
+    return reopened
+  }
+  let session: AgentSessionV1 = { schema: AGENT_IDENTITY_SCHEMA, sessionId: args.sessionId, agentId: args.agentId, startedAt: clock.now() }
+  const missionRef = args.missionRef
+  if (missionRef != null) {
+    session.missionRef = missionRef
+  }
+  const worktreeRef = args.worktreeRef
+  if (worktreeRef != null) {
+    session.worktreeRef = worktreeRef
+  }
+  const parentSessionId = args.parentSessionId
+  if (parentSessionId != null) {
+    session.parentSessionId = parentSessionId
+  }
+  current.sessions.set(args.sessionId, session)
+  if (current.sessions.size > MAX_SESSIONS) {
+    const byAge = current.sessions.values().sorted((a, b) => a.startedAt - b.startedAt)
+    let toDrop = byAge.length - MAX_SESSIONS
+    let dropped: string[] = []
+    for (const s of byAge) {
+      if (!(toDrop > 0) || s.endedAt == null) {
+        continue
+      }
+      dropped.push(s.sessionId)
+      toDrop -= 1
+    }
+    for (const s of byAge) {
+      if (toDrop > 0 && !dropped.includes(s.sessionId)) {
+        dropped.push(s.sessionId)
+        toDrop -= 1
+      }
+    }
+    let sessions: Map<string, AgentSessionV1> = new Map()
+    for (const s of byAge) {
+      if (!dropped.includes(s.sessionId)) {
+        sessions.set(s.sessionId, s)
+      }
+    }
+    current.sessions = sessions
+  }
+  writeStore(current)
+  return session
+}
+
+function registerAgentSession(args: SessionArgs): AgentSessionV1 uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(() => registerAgentSessionLocked(args))
+}
+
+function endAgentSessionLocked(sessionId: string): bool uses files, shell, clock, random {
+  let current = readStore()
+  const session = current.sessions.get(sessionId)
+  if (session == null || session.endedAt != null) {
+    return false
+  }
+  current.sessions.set(sessionId, { ...session, endedAt: clock.now() })
+  writeStore(current)
+  return true
+}
+
+function endAgentSession(sessionId: string) uses files, shell, clock, random fails storeLock.LockBusy {
+  underLock(() => endAgentSessionLocked(sessionId))
+}
+
+function agentOf(agentId: string): AgentIdentityV1 | null uses files, shell {
+  return readStore().agents.get(agentId)
+}
+
+function listAgents(): AgentIdentityV1[] uses files, shell {
+  return readStore().agents.values()
+}
+
+function listAgentBindings(agentId: string): AgentBindingV1[] uses files, shell {
+  return readStore().bindings.values().filter(binding => binding.agentId == agentId)
+}
+
+function listAgentRoles(agentId: string): AgentRoleLinkV1[] uses files, shell {
+  return readStore().roles.filter(link => link.agentId == agentId)
+}
+
+function listAgentSessions(): AgentSessionV1[] uses files, shell {
+  return readStore().sessions.values()
+}
+
+function displayLabelsOf(agents: AgentIdentityV1[]): Map<string, string> {
+  let counts: Map<string, int> = new Map()
+  for (const agent of agents) {
+    counts.set(agent.displayName, (counts.get(agent.displayName) ?? 0) + 1)
+  }
+  let out: Map<string, string> = new Map()
+  for (const agent of agents) {
+    out.set(agent.agentId, (counts.get(agent.displayName) ?? 0) == 1 ? agent.displayName : `${agent.displayName}${itemGap.GAP}${agent.agentId.slice(3, 7)}`)
+  }
+  return out
+}
+
+function mainIdentity(): AgentIdentityV1 uses files, shell, clock, random fails Unbindable | storeLock.LockBusy {
+  const assistant = identity.assistantPrincipal()
+  return ensureAgentIdentity({ displayName: assistant.name ?? "Mercury", binding: { bindingKind: "principal", bindingId: assistant.id } })
+}
+
+function refreshCrewSessionRegistration(sessionId: string, worktreeRef: string | null): string uses files, shell, clock, random, screen fails Unbindable | storeLock.LockBusy {
+  const main = mainIdentity()
+  let session: SessionArgs = { sessionId, agentId: main.agentId }
+  let published: descriptor.PublishArgs = { agentId: main.agentId, sessionId }
+  if (worktreeRef != null) {
+    session.worktreeRef = worktreeRef
+    published.worktreeRef = worktreeRef
+  }
+  registerAgentSession(session)
+  descriptor.publishSessionDescriptor(published) catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[crew/identity] descriptor publish failed (non-blocking): ${e.words}`, "debug")
+  }
+  return main.agentId
+}
+
+function endedAtExit(sessionId: string) uses files, shell, clock, random {
+  endAgentSession(sessionId) catch {
+    return
+  }
+}
+
+function bootCrewIdentity(sessionId: string, worktreeRef: string | null) uses files, shell, clock, random, screen, secrets {
+  if (!bootTaken()) {
+    return
+  }
+  try {
+    const agentId = refreshCrewSessionRegistration(sessionId, worktreeRef)
+    migrateLegacyIdentities()
+    try {
+      conversations.mintConversation({ kind: "main", title: "Main session", participants: [{ kind: "operator", principalId: identity.operatorPrincipal().id }, { kind: "agent", agentId }], adoptId: conversations.MAIN_CONVERSATION_ID, sessionRefs: [sessionId] })
+    } catch (e: storeLock.LockBusy) {
+      debugLog.logForDebugging(`[crew/identity] main conversation mint failed (non-blocking): ${e.words}`, "debug")
+    } catch (e: operatorKey.OperatorKeyRefused) {
+      debugLog.logForDebugging(`[crew/identity] main conversation mint failed (non-blocking): ${e.message}`, "debug")
+    }
+    cleanupRegistry.registerCleanup(() => endedAtExit(sessionId))
+  } catch (e: Unbindable) {
+    debugLog.logForDebugging(`[crew/identity] boot registration failed (non-blocking, will retry on next boot call): ${e.message}`, "debug")
+    bootFailed()
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[crew/identity] boot registration failed (non-blocking, will retry on next boot call): ${e.words}`, "debug")
+    bootFailed()
+  }
+}
+
+function migrationKept(receipt: IdentityMigrationReceiptV1): bool uses files, shell, clock, random {
+  let current = readStore()
+  current.migration = receipt
+  writeStore(current)
+  return true
+}
+
+function migrateLegacyIdentities(): IdentityMigrationReceiptV1 uses files, shell, clock, random fails Unbindable | storeLock.LockBusy {
+  const main = mainIdentity()
+  linkAgentRole(main.agentId, "main", "session:main")
+  let sources: Map<string, int> = new Map()
+  sources.set("assistant-principal", 1)
+  const receipt: IdentityMigrationReceiptV1 = { schema: AGENT_IDENTITY_SCHEMA, migratedAt: clock.now(), sources, notes: ["process-scoped operational identities (roster shorts, crew mailboxes, live subagents) bind at their own seams via ensureAgentIdentity \u{2014} deliberately not swept here"] }
+  underLock(() => migrationKept(receipt))
+  return receipt
+}

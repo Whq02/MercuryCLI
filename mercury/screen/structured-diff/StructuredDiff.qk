@@ -1,0 +1,7 @@
+function StructuredDiff(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk, dim: bool, width: int, path: string): string[] {
+  const bounded: diff.StructuredPatchHunk = { ...patch, lines: patch.lines.map(line => StructuredDiffList.expandTabs(StructuredDiffList.boundLine(line))) }
+  if (CliHighlightedCode.coloringSkipped() || CliHighlightedCode.colorsStripped() || colorize.monochromeThemeActive()) {
+    return structuredDiffFallback.StructuredDiffFallback(theme, bounded, dim, max(1, width))
+  }
+  return structuredDiffFallback.colorDiffRows(theme, bounded, dim, max(1, width), path)
+}

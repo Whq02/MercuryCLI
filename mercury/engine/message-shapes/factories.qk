@@ -1,0 +1,44 @@
+function tagged(name: string, value: string): string {
+  return `<${name}>${value}</${name}>`
+}
+
+function formatCommandInputTags(commandName: string, args: string): string {
+  let parts = [tagged(messageTags.COMMAND_MESSAGE_TAG, commandName), tagged(messageTags.COMMAND_NAME_TAG, `/${commandName}`)]
+  if (args != "") {
+    parts.push(tagged(messageTags.COMMAND_ARGS_TAG, args))
+  }
+  return parts.join("")
+}
+
+const SYNTHETIC_MODEL = "<synthetic>"
+
+type ModelSwitchFacts = { previousModel: string, previousDisplay: string, savedAsDefault: bool, replacedDefaultModel?: string, replacedDefaultDisplay?: string, model?: string, words?: string, at?: string }
+
+function switchClockWords(ms: int): string uses files, shell {
+  const p = createTime.parts(ms)
+  return `${p.hour}:${p.minute} ${p.zone}`.trim()
+}
+
+function engineSwitchNoticeText(modelId: string, resolvedDisplay: string, at: string): string {
+  const display = resolvedDisplay == modelId || resolvedDisplay == "" ? '' : ` (${resolvedDisplay})`
+  return `The engine running this seat changed at ${at}: it is now \`${modelId}\`${display}. The replies above this line were written by the engine before it. When repeating a switch time to the user, say the time with its zone as the seat page gives it.`
+}
+
+function modelSwitchStdoutText(resolvedDisplay: string, facts: ModelSwitchFacts | null): string {
+  if (facts == null) {
+    return `Model now: ${resolvedDisplay}`
+  }
+  const was = facts.replacedDefaultModel
+  const wasDisplay = facts.replacedDefaultDisplay ?? ""
+  const replaced = facts.savedAsDefault && was != null && was != facts.previousModel && was != facts.model && wasDisplay != ""
+  const standing = facts.savedAsDefault ? replaced ? `saved as your default for new sessions (it was ${wasDisplay})` : "saved as your default for new sessions" : "for this chat only"
+  const words = facts.words
+  const model = facts.model
+  const lead = words != null && model != null && words != model ? `${words} \u{2192} ${model}` : `Model now: ${resolvedDisplay}`
+  const at = facts.at
+  const when = at == null ? "" : `${itemGap.GAP}${at}`
+  if (chooseAModel.isChooseAModel(facts.previousModel)) {
+    return `${lead}${when}${itemGap.GAP}${standing}`
+  }
+  return `${lead}${when}${itemGap.GAP}${standing} \u{2014} /model ${facts.previousModel} ${replaced ? "switches this session back to" : "switches back to"} ${facts.previousDisplay}`
+}

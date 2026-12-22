@@ -1,0 +1,28 @@
+const KIT_KEY: Map<string, string> = { Enter: "\u{21b5}", Return: "\u{21b5}", Esc: "esc", Escape: "esc", Space: "space", Tab: "tab", Backspace: "backspace", Delete: "del", PageUp: "pgup", PageDown: "pgdn", Home: "home", End: "end" }
+
+function kitToken(tok: string): string {
+  const named = KIT_KEY.get(tok)
+  if (named != null) {
+    return named
+  }
+  return tok.length >= 2 && letters(tok) ? tok.toLowerCase() : tok
+}
+
+function letters(tok: string): bool {
+  for (let i = 0; i < tok.length; i += 1) {
+    const lower = tok.charCodeAt(i) | 32
+    if (lower < 97 || lower > 122) {
+      return false
+    }
+  }
+  return true
+}
+
+function kitShortcut(s: string): string {
+  return s.split(" ").map(word => word.split("/").map(alt => alt.split("+").map(kitToken).join("+")).join("/")).join(" ")
+}
+
+function KeyboardShortcutHint(shortcut: string, action: string, parens: bool): string {
+  const display = kitShortcut(shortcut)
+  return parens ? `(${display} ${action})` : `${display} ${action}`
+}

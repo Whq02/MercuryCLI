@@ -1,0 +1,107 @@
+const PROXY_CHAT_BACKENDS = ["responses", "chat", "language"]
+
+function strings(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      continue
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function proxyEfforts(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const row of value.list) {
+    const id = catalogueBody.str(wirecore.at(row, "id"))
+    if (id == null) {
+      continue
+    }
+    out.push(id)
+  }
+  return out
+}
+
+function decodeXaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = catalogueBody.str(wirecore.at(raw, "id"))
+  if (id == null || !xaiPins.isXaiChatModelId(id)) {
+    return null
+  }
+  const modalities = strings(wirecore.at(raw, "output_modalities"))
+  if ((modalities != null && !modalities.includes("text")) || wirecore.at(raw, "image_price") != null) {
+    return null
+  }
+  const backend = catalogueBody.str(wirecore.at(raw, "api_backend"))
+  if (backend != null && !PROXY_CHAT_BACKENDS.includes(backend.toLowerCase())) {
+    return null
+  }
+  const caps = wirecore.at(raw, "capabilities")
+  const efforts = strings(wirecore.at(caps, "reasoning_effort")) ?? proxyEfforts(wirecore.at(raw, "reasoning_efforts"))
+  const defaultEffort = catalogueBody.str(wirecore.at(caps, "default_reasoning_effort")) ?? (efforts != null ? catalogueBody.str(wirecore.at(raw, "reasoning_effort")) : null)
+  return {
+    id,
+    created: catalogueBody.since(raw, "created"),
+    ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")),
+    displayName: catalogueBody.str(wirecore.at(raw, "display_name")) ?? catalogueBody.str(wirecore.at(raw, "name")),
+    contextWindow: catalogueBody.positive(raw, "context_length") ?? catalogueBody.positive(raw, "context_window"),
+    aliases: strings(wirecore.at(raw, "aliases")),
+    efforts,
+    defaultEffort
+  }
+}
+
+function xaiRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = xaiPins.xaiDisplayPin(model.id)
+  return { id: model.id, displayName: model.displayName ?? xaiPins.xaiDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+}
+
+function xaiPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = xaiPins.xaiDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
+}
+
+function xaiWireId(id: string): string {
+  return id.trim()
+}
+
+function xaiModelFacts(id: string): xaiPins.XaiDisplayPin | null {
+  const lowered = builtInModelTable.stripContextAnnotations(id.trim().toLowerCase())
+  const snapshot = compatRoadCatalogue.held("xai")
+  const model = compatRoadCatalogue.listedModel("xai", snapshot, lowered)
+  if (model == null || snapshot == null) {
+    return xaiPins.xaiDisplayPin(lowered)
+  }
+  let facts: xaiPins.XaiDisplayPin = xaiPins.xaiDisplayPin(model.id) ?? { id: model.id, displayName: "", observedAt: "" }
+  facts.id = model.id
+  facts.displayName = model.displayName ?? xaiPins.xaiDisplayName(model.id)
+  facts.observedAt = compatRoadCatalogue.day(snapshot.fetchedAtMs)
+  if (model.contextWindow != null) {
+    facts.contextWindow = model.contextWindow
+  }
+  if (model.efforts != null) {
+    facts.efforts = model.efforts
+  }
+  if (model.defaultEffort != null) {
+    facts.defaultEffort = model.defaultEffort
+  }
+  return facts
+}
+
+function xaiEfforts(id: string): string[] {
+  return xaiModelFacts(id)?.efforts ?? []
+}
+
+function xaiImages(id: string): bool {
+  return xaiModelFacts(id)?.images ?? false
+}
+
+function xaiLiveContextWindow(id: string): int | null {
+  return compatRoadCatalogue.held("xai")?.models.find(row => row.id.toLowerCase() == id)?.contextWindow
+}

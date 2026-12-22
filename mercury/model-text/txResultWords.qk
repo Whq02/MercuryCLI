@@ -1,0 +1,65 @@
+const EMPTY: resultText.Pair = { today: "Nothing recorded at this root since the last finish. Changes (Edit, Write, ChangeSet, AstEdit, NotebookEdit, LSP writes, Structure) and checks (Bash or Test runs) are recorded here as they happen.", text: "No records at this root since the last finish. Mercury records changes (Edit, Write, ChangeSet, AstEdit, NotebookEdit, LSP writes, Structure) and checks (Bash or Test runs) as they occur." }
+
+const CLOSED: resultText.Pair = { today: "Nothing to finish — no transaction is open at this root.", text: "Nothing to finish. No open transaction at this root." }
+
+const VERDICT: resultText.Pair = { today: "finish requires verdict: \"completed\" | \"failed\" | \"abandoned\".", text: "For `finish`, set `verdict`: \"completed\" | \"failed\" | \"abandoned\"." }
+
+const STALE: resultText.Pair = { today: " — receipt not visible here (earlier process or another agent): re-read before relying on it", text: " — receipt not visible here (earlier process or other agent). Read it again before use." }
+
+const SAVE: resultText.Pair = { today: "Saved as mercury://ide/transaction/<id> when you finish.", text: "At finish, Mercury saves the record as mercury://ide/transaction/<id>." }
+
+const FAILED: resultText.Pair = { today: "{op} failed: {message} — run { op: \"status\" } to see what the record holds now", text: "{op} failed: {message}. To see the current record, run `{ op: \"status\" }`." }
+
+const COUNTS: resultText.Pair = { today: "root {root} · {landed} change(s) · {checks} check(s) · {steps} step(s), ", text: "Root {root} · changes: {landed} · checks: {checks} · steps: {steps}, " }
+
+const MANUAL: resultText.Pair = { today: "{manual} of them noted by hand on an older build", text: "{manual} manual entries on an earlier build" }
+
+const AUTO: resultText.Pair = { today: "recorded automatically", text: "automatic records" }
+
+const ELIDED: resultText.Pair = { today: " · {count} earlier step(s) dropped", text: " · omitted earlier steps: {count}" }
+
+const OUTSTANDING: resultText.Pair = { today: "Outstanding checks:", text: "Outstanding checks:" }
+
+const UNSAVED: resultText.Pair = { today: "unsaved record", text: "record not saved" }
+
+const CHANGES: resultText.Pair = { today: "Changes (newest last):", text: "Changes (latest last):" }
+
+const EARLIER: resultText.Pair = { today: "  … {count} earlier change(s) not shown", text: "  … earlier changes not shown: {count}" }
+
+const CHECKS: resultText.Pair = { today: "Checks:", text: "Checks:" }
+
+const SINCE: resultText.Pair = { today: "Checks since the last change:", text: "Checks after the last change:" }
+
+const NONE: resultText.Pair = { today: "  (none yet)", text: "  (none to date)" }
+
+const CUT: resultText.Pair = { today: "  … {count} earlier check(s) not shown", text: "  … earlier checks not shown: {count}" }
+
+const UNRESOLVED: resultText.Pair = { today: "Unresolved:", text: "Unresolved:" }
+
+const LATEST: resultText.Pair = { today: "\nLatest record: {id} [{verdict}] {intent} — {ref}", text: "\nLatest record: {id} [{verdict}] {intent} — {ref}" }
+
+const FINISHED: resultText.Pair = { today: "Finished {id} as {verdict}.\n", text: "{id} finished: {verdict}.\n" }
+
+const NO_RECORD: resultText.Pair = { today: "no transaction {id}", text: "No transaction {id}" }
+
+const ALREADY: resultText.Pair = { today: "transaction {id} already finished as {verdict}", text: "Transaction {id} already finished: {verdict}" }
+
+const CHECK_FAILED: resultText.Pair = { today: "The check failed ({step}) — run it again.", text: "Check failed ({step}). Run it again." }
+
+const REPEAT: resultText.Pair = { today: "rerun this selection or a suite covering it", text: "run this selection again or run a test suite that includes it" }
+
+const PASS: resultText.Pair = { today: "the same command must pass", text: "the same command must pass" }
+
+const INCOMPLETE: resultText.Pair = { today: "incomplete", text: "incomplete" }
+
+const FAILURE: resultText.Pair = { today: "failed", text: "failed" }
+
+const DIR: resultText.Pair = { today: " in {dir}", text: " in {dir}" }
+
+const REMINDER: resultText.Pair = { today: "Transaction: {count} outstanding — {check}.", text: "Transaction: outstanding checks: {count} — {check}." }
+
+const INVALID: resultText.Pair = { today: "invalid transaction test coverage", text: "Invalid transaction test coverage" }
+
+const CORRUPT: resultText.Pair = { today: "corrupt transaction record {path}: {detail}", text: "Corrupt transaction record {path}: {detail}" }
+
+const SCHEMA: resultText.Pair = { today: "corrupt transaction record {path}: invalid schema", text: "Invalid schema in corrupt transaction record {path}" }

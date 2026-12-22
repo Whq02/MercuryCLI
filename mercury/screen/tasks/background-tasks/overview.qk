@@ -1,0 +1,52 @@
+function kv(k: string, v: string): widgetsComponents.KVRow {
+  return { k, v, tone: null, note: "", fit: "" }
+}
+
+function sessionUsage(): connectorTypes.UsageFactsV1 {
+  const id = focusedConnector.focusedSessionId()
+  if (id != "") {
+    return daemonConnector.usage(id)
+  }
+  return { ...noSessionConnector.ZERO_USAGE, totalInputTokens: processState.getTotalInputTokens(), totalOutputTokens: processState.getTotalOutputTokens(), totalLinesAdded: processState.getTotalLinesAdded(), totalLinesRemoved: processState.getTotalLinesRemoved(), totalCostUSD: processState.getTotalCostUSD(), unpricedTurns: processState.getTotalUnpricedTurns() }
+}
+
+function snapshotLine(zone: localtime.Zone): string {
+  const vitals = vitalsBus.getVitals()
+  if (vitals.sessions.state != "known") {
+    return "Session snapshot unavailable"
+  }
+  const at = vitals.refreshedAt == 0 ? null : TranscriptNameplate.formatClock(zone, vitals.refreshedAt)
+  return `Session snapshot: ${vitals.sessions.rows.length} retained records, ${at ?? "not sampled"}`
+}
+
+function CompactSessionOverview(tok: mercuryTokens.Tokens, facts: useComposerState.Facts, turns: int, contextUsedPct: int | null, git: git.GitRepoState | null, billing: bool, zone: localtime.Zone, width: int): string[] {
+  const usage = sessionUsage()
+  let rows: widgetsComponents.KVRow[] = [
+    kv("session", processState.sessionIdSoFar()),
+    kv("project", facts.folder),
+    kv("model", engineModel.renderModelName(facts.model)),
+    kv("effort", facts.effort != "" ? facts.effort : "unreported"),
+    kv("permissions", facts.permissionMode != "" ? facts.permissionMode : "unreported"),
+    kv("turns", `${turns}`),
+    kv("context", CompactIdentityBand.contextPercentLabel(contextUsedPct)),
+    kv("tokens in", textFormat.formatTokens(usage.totalInputTokens)),
+    kv("tokens out", textFormat.formatTokens(usage.totalOutputTokens)),
+    kv("files", `+${usage.totalLinesAdded} / -${usage.totalLinesRemoved} lines`)
+  ]
+  if (git != null) {
+    rows.push(kv("repository", `${git.branchName}${itemGap.GAP}${git.isClean ? "clean" : "changed"}${itemGap.GAP}${git.unpushedCount} unpushed`))
+  }
+  if (billing) {
+    rows.push(kv("cost", spendSpelling.formatSessionCost(usage.totalCostUSD, usage.unpricedTurns ?? 0)))
+  }
+  let out = [widgetsComponents.SectionHeader("Session statistics", -1, width, tok)]
+  out = out.concat(widgetsComponents.KeyValueGrid(rows, 12, width, tok))
+  out.push("")
+  out.push(widgetsComponents.SectionHeader("Activity", -1, width, tok))
+  const said = SwitchboardTagBar.statusLine(facts)
+  out.push(said != "" ? said : facts.busy ? "working" : "ready")
+  out.push(useFocusedWork.compactWorkSummaryText(useFocusedWork.compactWorkCounts(facts.seats), 1 << 40))
+  out.push(ThemedText.dimColor("Sessions are live, unpaused conversations; crewmates and monitors belong to the focused chat."))
+  out.push(ThemedText.dimColor(snapshotLine(zone)))
+  return out
+}

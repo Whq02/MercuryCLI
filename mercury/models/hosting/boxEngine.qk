@@ -1,0 +1,355 @@
+const OLLAMA_VERSION = "0.40.21"
+const OLLAMA_SHA256: Map<string, string> = { "ollama-linux-amd64.tar.zst": "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b", "ollama-linux-arm64.tar.zst": "3c1ea88ea926ff2996ded5d2062a4fca3cccde198b2b3997603b10d121a8be67", "ollama-windows-amd64.zip": "fa72024c5efea1161a595d09838e045f2a100feb8ab0c01f4d5b3c9d92c64130", "ollama-windows-arm64.zip": "6cd6e85c7a18a6d18bd16e0396bb920c8edadbdeda35b8cb021b8c4eb05a5d66" }
+const READY_BUDGET_MS = 1800000
+
+type BoxStart = { port: int | null, bank: bool, destination: string, confirmed: bool }
+
+type BoxModels = { data?: BoxModelId[] }
+
+type BoxModelId = { id: string }
+
+type OllamaRunning = { name: string, model: string, context_length: int }
+
+type BoxFacts = { models?: OllamaRunning[], default_generation_settings?: BoxCtx }
+
+type BoxCtx = { n_ctx: int }
+
+type BoxSlot = { is_processing?: bool, timings?: BoxTimings }
+
+type BoxTimings = { predicted_per_second?: float }
+
+type BoxStatus = { record: boxService.BoxServiceRecord | null, words: string, busy?: int, slots?: int, tokensPerSecond?: float }
+
+function sh(value: string): string {
+  return boxExecution.shQuote(value)
+}
+
+function ps(value: string): string {
+  return boxExecution.psQuote(value)
+}
+
+function boxEngineScript(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, executable: string, destination: string, port: int, loadModel: bool): string {
+  const slotContext = recipe.contextPerSlot
+  let env: string[][] = []
+  if (recipe.engine == "ollama") {
+    env = [["OLLAMA_HOST", `127.0.0.1:${port}`], ["OLLAMA_MODELS", destination], ["OLLAMA_KEEP_ALIVE", "-1"]]
+    if (slotContext != null) {
+      env.push(["OLLAMA_CONTEXT_LENGTH", `${slotContext}`])
+    }
+  }
+  const files = recipe.files ?? []
+  const args = recipe.engine == "ollama" ? ["serve"] : ["--model", boxExecution.boxJoin(box.os, destination, files.length > 0 ? files[0] : ""), "--alias", recipe.model, "--host", "127.0.0.1", "--port", `${port}`, "--jinja", "--n-gpu-layers", "all", "--ctx-size", `${(slotContext ?? 0) * (recipe.slots ?? 1)}`, "--parallel", `${recipe.slots ?? 1}`, "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--metrics"]
+  let options: Map<string, json.Value> = new Map()
+  let request: Map<string, json.Value> = new Map()
+  request.set("model", recipe.model)
+  request.set("keep_alive", -1)
+  if (slotContext != null) {
+    options.set("num_ctx", slotContext)
+    request.set("options", options)
+  }
+  const body = json.stringify(request)
+  if (box.os == "windows") {
+    const log = boxService.boxServiceFiles(box, box.name).log
+    const load = recipe.engine == "ollama" && loadModel ? "while (!$p.HasExited) { try { Invoke-RestMethod -Uri " + ps(`http://127.0.0.1:${port}/api/tags`) + " -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep -Milliseconds 500 } }; Invoke-RestMethod -Uri " + ps(`http://127.0.0.1:${port}/api/generate`) + " -Method Post -ContentType application/json -Body " + ps(body) + " | Out-Null\n" : ""
+    return "$ErrorActionPreference='Stop'\n" + env.map(row => "$env:" + row[0] + "=" + ps(row[1])).join("\n") + "\n$p=Start-Process -FilePath " + ps(executable) + " -ArgumentList " + ps(args.map(arg => "\"" + arg.replaceAll("\"", "\\\"") + "\"").join(" ")) + " -PassThru -NoNewWindow -RedirectStandardOutput " + ps(log) + " -RedirectStandardError " + ps(log + ".error") + "\n$null=$p.Handle\ntry {\n" + load + "$p.WaitForExit(); exit $p.ExitCode\n} finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }\n"
+  }
+  const command = [executable, ...args].map(sh).join(" ")
+  const exports = env.map(row => "export " + row[0] + "=" + sh(row[1])).join("\n")
+  if (recipe.engine != "ollama" || !loadModel) {
+    return "set -eu\n" + exports + "\nexec " + command + "\n"
+  }
+  return "set -eu\n" + exports + "\n" + command + " &\npid=$!\ntrap 'kill \"$pid\" 2>/dev/null || true' EXIT INT TERM\nuntil curl -fsS --max-time 2 http://127.0.0.1:" + `${port}` + "/api/tags >/dev/null; do kill -0 \"$pid\"; sleep 1; done\ncurl -fsS -H \"Content-Type: application/json\" -d " + sh(body) + " http://127.0.0.1:" + `${port}` + "/api/generate\nwait \"$pid\"\n"
+}
+
+function runtimeDir(box: hostBoxes.HostBox): string {
+  return boxService.joinAll(box.os, box.home, [".local", "share", "mercury-host", "runtime"])
+}
+
+function windowsOllama(dir: string, name: string, url: string, sha256: string, refused: string): string {
+  return [
+    "$dir=" + ps(dir),
+    "New-Item -ItemType Directory -Force -Path $dir | Out-Null",
+    "$archive=Join-Path $dir " + ps(name),
+    "Invoke-WebRequest -UseBasicParsing -Uri " + ps(url) + " -OutFile $archive",
+    "if (" + boxExecution.psFileHash("$archive") + " -ne " + ps(sha256) + ") { Remove-Item -LiteralPath $archive -Force; throw " + ps(refused) + " }",
+    "if (-not ('System.IO.Compression.ZipFile' -as [type])) { [void][System.Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem') }",
+    "$root = [IO.Path]::GetFullPath($dir).TrimEnd('\\') + '\\'",
+    "$zip = [IO.Compression.ZipFile]::OpenRead($archive)",
+    "try {",
+    "  foreach ($entry in $zip.Entries) {",
+    "    $dest = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $entry.FullName))",
+    "    if (-not $dest.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid path in Ollama archive' }",
+    "    if ($entry.Name.Length -eq 0) { [void][IO.Directory]::CreateDirectory($dest); continue }",
+    "    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))",
+    "    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)",
+    "  }",
+    "} finally { $zip.Dispose() }",
+  ].join("\n")
+}
+
+function engineBinary(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, step: (words: string) => void uses files, shell, clock, screen): string uses files, shell, clock, screen fails hostStore.HostFailed {
+  const existing = box.engines.find(engine => engine.kind == recipe.engine)
+  if (existing != null) {
+    return existing.path
+  }
+  const dir = runtimeDir(box)
+  if (recipe.engine == "ollama") {
+    step(box.os == "darwin" ? "installing Ollama with Homebrew" : `downloading Ollama v${OLLAMA_VERSION} for ${box.os} ${box.arch} and checking its checksum`)
+    if (box.os == "darwin") {
+      const said = boxExecution.runBoxScript(box, "command -v brew >/dev/null || { echo \"Install Homebrew to install Ollama, or install Ollama and discover this computer again.\" >&2; exit 1; }; brew install ollama >&2; printf \"%s/bin/ollama\" \"$(brew --prefix ollama)\"", 1800000, null).trim().split("\n")
+      return said[said.length - 1]
+    }
+    const machine = box.arch.toLowerCase()
+    if (!["amd64", "x86_64", "arm64", "aarch64"].includes(machine)) {
+      fail hostStore.HostFailed { message: `Ollama has no selected package for this architecture: ${box.arch}` }
+    }
+    const arch = machine == "arm64" || machine == "aarch64" ? "arm64" : "amd64"
+    const name = box.os == "windows" ? `ollama-windows-${arch}.zip` : `ollama-linux-${arch}.tar.zst`
+    const url = `https://github.com/ollama/ollama/releases/download/v${OLLAMA_VERSION}/${name}`
+    const sha256 = OLLAMA_SHA256.get(name) ?? ""
+    const refused = `${name} does not match the sha256 Mercury pinned for Ollama v${OLLAMA_VERSION}; nothing was installed. Try again, or install Ollama and discover this computer again.`
+    const script = box.os == "windows" ? windowsOllama(dir, name, url, sha256, refused) : "command -v zstd >/dev/null || { echo \"Install zstd to unpack Ollama, or install Ollama and discover this computer again.\" >&2; exit 1; }; mkdir -p " + sh(dir) + "; cd " + sh(dir) + "; curl -fsSL " + sh(url) + " -o " + sh(name) + "; printf \"%s  %s\\n\" " + sh(sha256) + " " + sh(name) + " | sha256sum -c - >/dev/null 2>&1 || { rm -f " + sh(name) + "; echo " + sh(refused) + " >&2; exit 1; }; tar --zstd -xf " + sh(name)
+    boxExecution.runBoxScript(box, script, 1800000, null)
+    return boxExecution.boxJoin(box.os, dir, box.os == "windows" ? "ollama.exe" : "bin/ollama")
+  }
+  if (box.os == "windows") {
+    fail hostStore.HostFailed { message: "Install llama-server on this Windows computer, then discover it again." }
+  }
+  const source = boxExecution.boxJoin(box.os, dir, "llama.cpp")
+  step("building llama.cpp from source (~10 min; up to 60 min on a slow machine)")
+  const gpu = box.unifiedMemory ? "-DGGML_METAL=ON" : box.gpus.some(card => card.name.toLowerCase().includes("nvidia")) ? "-DGGML_CUDA=ON" : ""
+  boxExecution.runBoxScript(box, "command -v git >/dev/null; command -v cmake >/dev/null; mkdir -p " + sh(dir) + "; if ! test -d " + sh(source) + "; then git clone https://github.com/ggml-org/llama.cpp " + sh(source) + "; fi; git -C " + sh(source) + " checkout " + recipes.LLAMACPP_ENGINE_SHA + "; cmake -S " + sh(source) + " -B " + sh(source + "/build") + " -DBUILD_SHARED_LIBS=OFF " + gpu + "; cmake --build " + sh(source + "/build") + " --config Release --parallel --target llama-server", 3600000, null)
+  return source + "/build/bin/llama-server"
+}
+
+function boxHttp(box: hostBoxes.HostBox, port: int, path: string): string uses files, shell fails hostStore.HostFailed {
+  const url = `http://127.0.0.1:${port}${path}`
+  return boxExecution.runBoxScript(box, box.os == "windows" ? "[Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -Uri " + ps(url) + " -TimeoutSec 5).RawContentStream.ToArray())" : "curl -fsS --max-time 5 " + sh(url), 10000, null)
+}
+
+function servesModel(box: hostBoxes.HostBox, port: int, model: string): bool uses files, shell fails hostStore.HostFailed {
+  const list = json.parse<BoxModels>(boxHttp(box, port, "/v1/models")) catch {
+    fail hostStore.HostFailed { message: "The service has not loaded the selected model." }
+  }
+  return (list.data ?? []).some(row => row.id == model)
+}
+
+function boxContext(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, port: int): int uses files, shell fails hostStore.HostFailed {
+  if (!boxService.boxServiceRunning(box, box.name)) {
+    fail hostStore.HostFailed { message: "The service is not running." }
+  }
+  if (!servesModel(box, port, recipe.model)) {
+    fail hostStore.HostFailed { message: "The service has not loaded the selected model." }
+  }
+  const facts = json.parse<BoxFacts>(boxHttp(box, port, recipe.engine == "ollama" ? "/api/ps" : "/props")) catch {
+    fail hostStore.HostFailed { message: "The engine has not stated the served per-slot context." }
+  }
+  const served = recipe.engine == "ollama" ? (facts.models ?? []).find(row => row.name == recipe.model || row.model == recipe.model)?.context_length : facts.default_generation_settings?.n_ctx
+  if (served == null || served <= 0) {
+    fail hostStore.HostFailed { message: "The engine has not stated the served per-slot context." }
+  }
+  return served
+}
+
+function startBoxEngine(box: hostBoxes.HostBox, listed: boxRecipes.BoxRecipe, options: BoxStart, step: (words: string) => void uses files, shell, clock, screen): boxService.BoxServiceRecord uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const recipe = boxRecipes.recipeOn(listed, box)
+  if (!options.confirmed) {
+    fail hostStore.HostFailed { message: "Confirm the engine installation, download size and destination before starting." }
+  }
+  if (!boxRecipes.fitsBox(recipe, box)) {
+    fail hostStore.HostFailed { message: boxRecipes.boxFitWords(recipe, box) }
+  }
+  const destination = boxExecution.boxAbsolutePath(box, options.destination)
+  const port = options.port ?? 30000
+  if (port < 1024 || port > 65535) {
+    fail hostStore.HostFailed { message: "Choose a service port between 1024 and 65535." }
+  }
+  if (box.os == "windows" && recipe.engine == "llamacpp" && !options.bank) {
+    fail hostStore.HostFailed { message: "Use a verified bank for a Windows GGUF service." }
+  }
+  const previous = boxService.readBoxService(box.name)
+  const files = boxService.boxServiceFiles(box, box.name)
+  if (previous == null || previous.state == "uninstalled") {
+    const present = boxExecution.runBoxScript(box, box.os == "windows" ? `if (Test-Path -LiteralPath ${ps(files.unit)}) { "present" }` : `if test -e ${sh(files.unit)}; then echo present; fi`, 30000, null)
+    if (present.trim() != "") {
+      fail hostStore.HostFailed { message: "A service file already uses this computer name; it was not written by this host record." }
+    }
+    const occupied = catch boxHttp(box, port, "/v1/models")
+    if (occupied.ok) {
+      fail hostStore.HostFailed { message: `Another engine answers on port ${port}; Mercury will not replace it.` }
+    }
+  }
+  if (options.bank) {
+    step(`verifying the bank at ${destination}`)
+    boxBank.verifyBoxBank(box, recipe, destination)
+  }
+  const executable = engineBinary(box, recipe, step)
+  let record: boxService.BoxServiceRecord = { name: box.name, recipe: recipe.id, model: recipe.model, engine: recipe.engine, destination, bank: options.bank, port, unit: files.unit, script: files.script, log: files.log, state: "starting" }
+  if (previous != null) {
+    record = { ...record, localPort: previous.localPort, baseUrl: previous.baseUrl }
+  }
+  boxService.writeBoxService(record)
+  let installed = previous != null && previous.state != "uninstalled"
+  try {
+    if (installed) {
+      boxService.controlBoxService(box, "stop", box.name)
+    }
+    if (!options.bank && recipe.engine == "llamacpp") {
+      const own = boxService.joinAll(box.os, box.home, [".local", "share", "mercury-host"])
+      const venv = boxExecution.boxJoin(box.os, own, "hf")
+      step(`downloading ${recipe.downloadGb} GB from https://huggingface.co/${recipe.model} to ${destination} (hours on a slow line; the download resumes if it stops)`)
+      const args = hfCli.hfDownloadArgs(recipe.model, recipe.revision, recipe.files ?? [], destination).map(sh).join(" ")
+      boxExecution.runBoxScript(box, `${hostBank.hfVenvSteps(own, venv).join("; ")}; ${sh(boxService.joinAll(box.os, venv, ["bin", "pip"]))} install ${hfCli.HF_HUB_PIP_SPECS.map(sh).join(" ")}; ${sh(boxService.joinAll(box.os, venv, ["bin", "hf"]))} download ${args}`, 43200000, null)
+      boxBank.sealDownloadedBank(box, recipe, destination)
+    }
+    installed = true
+    step(`installing the ${recipe.engine} service`)
+    boxService.installBoxService(box, boxEngineScript(box, recipe, executable, destination, port, options.bank), box.name)
+    if (!options.bank && recipe.engine == "ollama") {
+      let up = false
+      const until = clock.now() + 120000
+      while (!up && clock.now() < until) {
+        const tags = catch boxHttp(box, port, "/api/tags")
+        up = tags.ok
+        if (!up) {
+          clock.sleep(1000)
+        }
+      }
+      if (!up) {
+        boxHttp(box, port, "/api/tags")
+      }
+      step(`pulling ${recipe.model} with Ollama (${recipe.downloadGb} GB)`)
+      boxExecution.runBoxScript(box, box.os == "windows" ? `$env:OLLAMA_HOST=${ps(`127.0.0.1:${port}`)}; & ${ps(executable)} pull ${ps(recipe.model)}; if ($LASTEXITCODE -ne 0) { throw "Ollama pull failed" }` : `OLLAMA_HOST=${sh(`127.0.0.1:${port}`)} ${sh(executable)} pull ${sh(recipe.model)}`, 43200000, null)
+      boxService.installBoxService(box, boxEngineScript(box, recipe, executable, destination, port, true), box.name)
+    }
+    step(`waiting for the engine to load ${recipe.model} (up to ${READY_BUDGET_MS / 60000} min)${itemGap.GAP}mercury host logs ${box.name} shows the engine output`)
+    let last = ""
+    let served = 0
+    const until = clock.now() + READY_BUDGET_MS
+    while (served == 0) {
+      const read = catch boxContext(box, recipe, port)
+      if (read.ok) {
+        served = read.value
+      } else {
+        last = `Error: ${read.failure.message}`
+        if (clock.now() >= until) {
+          fail hostStore.HostFailed { message: `Engine not ready: ${last}` }
+        }
+        clock.sleep(1000)
+      }
+    }
+    const wanted = recipe.contextPerSlot
+    if (wanted != null && served != wanted) {
+      fail hostStore.HostFailed { message: `The served context differs from the requested ${wanted} tokens: ${served}` }
+    }
+    record = { ...record, contextPerSlot: served, state: "running" }
+    boxService.writeBoxService(record)
+    return record
+  } catch (e: hostStore.HostFailed) {
+    let stopped = false
+    if (installed) {
+      const ended = catch boxService.controlBoxService(box, "stop", box.name)
+      stopped = ended.ok
+    }
+    boxService.writeBoxService({ ...record, state: "failed", error: `Error: ${e.message}` })
+    fail hostStore.HostFailed { message: `Error: ${e.message}${!installed ? "" : stopped ? `${itemGap.GAP}the service was stopped; mercury host logs ${box.name} shows the engine output` : `${itemGap.GAP}the service may still be running; mercury host status ${box.name} / stop ${box.name}`}` }
+  }
+}
+
+function rateWords(record: boxService.BoxServiceRecord): string {
+  const rate = record.tokensPerSecond
+  return rate == null ? "tokens/s not reported yet" : `${spendSpelling.fixed(rate, 1)} tokens/s${itemGap.GAP}last ${record.rateKind == "whole-turn" ? "whole turn" : "generation"}`
+}
+
+function noServiceWords(name: string): string {
+  return `box ${name}${itemGap.GAP}no service installed`
+}
+
+function boxEngineStatus(box: hostBoxes.HostBox): BoxStatus uses files, shell, clock, random fails hostStore.HostFailed {
+  const found = boxService.readBoxService(box.name)
+  if (found == null || found.state == "uninstalled") {
+    return { record: found, words: noServiceWords(box.name) }
+  }
+  let record = found
+  if (!boxService.boxServiceRunning(box, box.name)) {
+    record = { ...record, state: "stopped" }
+    boxService.writeBoxService(record)
+    return { record, words: `box ${box.name}${itemGap.GAP}engine stopped \u{2014} /llmhost starts it` }
+  }
+  const listed = catch servesModel(box, record.port, record.model)
+  if (!listed.ok) {
+    return { record, words: `box ${box.name}${itemGap.GAP}service running${itemGap.GAP}model endpoint not answering${itemGap.GAP}mercury host logs ${box.name}` }
+  }
+  if (!listed.value) {
+    return { record, words: `box ${box.name}${itemGap.GAP}service running${itemGap.GAP}selected model not loaded yet` }
+  }
+  if (record.engine == "llamacpp") {
+    const text: string = boxHttp(box, record.port, "/slots") catch {
+      ""
+    }
+    const slots: BoxSlot[] | null = text == "" ? null : json.parse<BoxSlot[]>(text) catch {
+      null
+    }
+    let rates: float[] = []
+    for (const slot of slots ?? []) {
+      const rate = slot.timings?.predicted_per_second
+      if (rate == null || !(rate > 0.0)) {
+        continue
+      }
+      rates.push(rate)
+    }
+    if (rates.length > 0 && record.rateKind != "whole-turn") {
+      record = { ...record, tokensPerSecond: rates[rates.length - 1], rateKind: "generation" }
+      boxService.writeBoxService(record)
+    }
+    const words = `box ${box.name}${itemGap.GAP}${record.engine}${itemGap.GAP}${record.model}${itemGap.GAP}${slots == null ? "slots not reported" : `${slots.filter(slot => slot.is_processing == true).length}/${slots.length} slots busy`}${itemGap.GAP}${rateWords(record)}`
+    if (slots == null) {
+      return { record, words }
+    }
+    const status: BoxStatus = { record, words, busy: slots.filter(slot => slot.is_processing == true).length, slots: slots.length }
+    const rate = record.tokensPerSecond
+    return rate == null ? status : { ...status, tokensPerSecond: rate }
+  }
+  return { record, words: `box ${box.name}${itemGap.GAP}Ollama${itemGap.GAP}${record.model}${itemGap.GAP}slots not reported by Ollama${itemGap.GAP}${rateWords(record)}` }
+}
+
+function stopBoxEngine(box: hostBoxes.HostBox, uninstall: bool): bool uses files, shell, clock, random fails hostStore.HostFailed {
+  const record = boxService.readBoxService(box.name)
+  if (record == null || record.state == "uninstalled") {
+    return false
+  }
+  boxService.controlBoxService(box, uninstall ? "uninstall" : "stop", box.name)
+  if (boxService.boxServiceRunning(box, box.name)) {
+    fail hostStore.HostFailed { message: "The service manager still reports the engine running." }
+  }
+  boxService.writeBoxService({ ...record, state: uninstall ? "uninstalled" : "stopped" })
+  return true
+}
+
+function restartBoxEngine(box: hostBoxes.HostBox): boxService.BoxServiceRecord uses files, shell, clock, random fails hostStore.HostFailed {
+  const record = boxService.readBoxService(box.name)
+  if (record == null || record.state == "uninstalled") {
+    fail hostStore.HostFailed { message: "Choose a recipe and install the service first." }
+  }
+  boxService.controlBoxService(box, "start", box.name)
+  const until = clock.now() + READY_BUDGET_MS
+  while (clock.now() < until) {
+    const serving = catch servesModel(box, record.port, record.model)
+    const running = catch boxService.boxServiceRunning(box, box.name)
+    if (serving.ok && serving.value && running.ok && running.value) {
+      const ready: boxService.BoxServiceRecord = { ...record, state: "running", error: null }
+      boxService.writeBoxService(ready)
+      return ready
+    }
+    clock.sleep(1000)
+  }
+  fail hostStore.HostFailed { message: `The restarted engine has not loaded its model; mercury host logs ${box.name}` }
+}
+
+function boxEngineLogs(box: hostBoxes.HostBox): string uses files, shell fails hostStore.HostFailed {
+  if (boxService.readBoxService(box.name) == null) {
+    fail hostStore.HostFailed { message: noServiceWords(box.name) }
+  }
+  const log = boxService.boxServiceFiles(box, box.name).log
+  return boxExecution.runBoxScript(box, box.os == "windows" ? `Get-Content -LiteralPath ${ps(log)} -Tail 100` : `tail -n 100 ${sh(log)}`, 30000, null)
+}

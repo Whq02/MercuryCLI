@@ -1,0 +1,234 @@
+const IMPORTS = 0
+const REGISTRY = -1
+const REL32 = 0
+const REL8 = 1
+const BRANCH26 = 2
+const BRANCH19 = 3
+const PAGE = 4
+
+function begin(program: schema.Program, front: int, debug: bool): schema.Code {
+  let used: Map<int, bool> = new Map()
+  let checked: Map<string, bool> = new Map()
+  let error = ""
+  let counts = false
+  for (const piece of program.functions) {
+    if (piece.texts.length > 0xffffff) {
+      error = `split ${piece.name}: it names more than 16777215 calls, operators and texts`
+    }
+    const written = !counts && !piece.name.startsWith("rt_")
+    let before = 0
+    for (const word of piece.ops) {
+      const code = word & 127
+      if (code == opcode.SHAPE) {
+        used.set(word >> 32, true)
+      } else if (written && code == opcode.CALL && ilist.text(piece, word) == "rt_share.lose") {
+        counts = true
+      } else if (code == opcode.FUNC) {
+        checked.set(ilist.text(piece, word), true)
+      } else if (code == opcode.CHECK) {
+        const last = before & 127
+        checked.set(last == opcode.CALL ? ilist.text(piece, before) : last == opcode.INTR || last == opcode.FLAG ? "!" : "", true)
+      }
+      before = word
+    }
+  }
+  let data: int[] = []
+  let labels: int[] = [-1]
+  let shapes: Map<int, int> = new Map()
+  let pooled: int[] = []
+  const registered = used.has(REGISTRY)
+  if (registered) {
+    shapes.set(REGISTRY, labels.length)
+    pooled.push(labels.length)
+    labels.push(data.length)
+    bytebuf.u64(data, program.shapes.length)
+    let offset = 8 + 8 * program.shapes.length
+    for (const shape of program.shapes) {
+      bytebuf.u64(data, offset)
+      offset += 8 + 16 * shape.keys.length
+    }
+  }
+  for (const shape of program.shapes) {
+    if (registered || used.has(shape.id)) {
+      shapes.set(shape.id, labels.length)
+      pooled.push(labels.length)
+      labels.push(data.length)
+      bytebuf.u64(data, shape.keys.length)
+      for (let i = 0; i < shape.keys.length; i += 1) {
+        bytebuf.u64(data, shape.keys[i])
+        bytebuf.u64(data, shape.heap[i] ? 1 : 0)
+      }
+    }
+  }
+  let words: int[] = []
+  bytebuf.pad(words, (front + 3) >> 2)
+  return { frameBytes: new Map(), trace: relink.trace(false, 0), words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, saved: 0, frame: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
+}
+
+function enter(mut a: schema.Code, name: string, count: int) {
+  place(a, named(a, name))
+  a.local = fresh(a, count)
+}
+
+function local(a: schema.Code, n: int): int {
+  return a.local + n
+}
+
+function fresh(mut a: schema.Code, count: int): int {
+  const id = a.labels.length
+  for (let n = 0; n < count; n += 1) {
+    a.labels.push(-1)
+  }
+  return id
+}
+
+function named(mut a: schema.Code, name: string): int {
+  const found = a.names.get(name)
+  if (found != null) {
+    return found
+  }
+  const id = fresh(a, 1)
+  a.names.set(name, id)
+  return id
+}
+
+function shape(mut a: schema.Code, n: int): int {
+  const found = a.shapes.get(n)
+  if (found != null) {
+    return found
+  }
+  const id = fresh(a, 1)
+  a.shapes.set(n, id)
+  return id
+}
+
+function literal(mut a: schema.Code, text: string): int {
+  const found = a.pool.get(text)
+  if (found != null) {
+    return found
+  }
+  const id = a.labels.length
+  a.labels.push(a.extent)
+  a.pooled.push(id)
+  a.pool.set(text, id)
+  a.texts.push(text)
+  a.extent += 24 + bytebuf.align(text.length + 1, 8)
+  return id
+}
+
+function place(mut a: schema.Code, label: int) {
+  if (a.error == "" && a.labels[label] != -1) {
+    a.error = `duplicate label ${name(a, label)}`
+  }
+  a.labels[label] = a.size + a.stage.length
+}
+
+function patch(mut a: schema.Code, kind: int, at: int, label: int) {
+  a.patches.push(kind | label << 3 | at << 32)
+}
+
+function link(mut a: schema.Code, target: schema.Target) {
+  bytebuf.flush(a)
+  while (a.size % 8 != 0) {
+    bytebuf.byte(a, 0)
+  }
+  const base = a.size
+  for (const id of a.pooled) {
+    a.labels[id] = a.labels[id] + base
+  }
+  const data = a.data
+  bytebuf.run(a, data)
+  let output = a.words
+  for (const text of a.texts) {
+    for (const word of [0, 0, layout.STATIC & 0xffffffff, layout.STATIC >> 32 & 0xffffffff, text.length, 0]) {
+      output.push(word)
+    }
+    bytebuf.packText(output, text)
+    a.size += 32 + (text.length & -8)
+  }
+  a.words = output
+  const shift = target.start - targets.front(target)
+  if (target.system == "windows") {
+    a.labels[IMPORTS] = target.iat - shift
+  }
+  const context = a.names.get(callbackAbi.ROOT)
+  const deferred = context == null ? -1 : context
+  for (const p of a.patches) {
+    if ((p >> 3 & 0x1fffffff) != deferred) { resolvePatch(a, p, shift) }
+  }
+}
+
+function resolvePatch(mut a: schema.Code, p: int, shift: int) {
+  const kind = p & 7
+  const at = p >> 32
+  const to = a.labels[p >> 3 & 0x1fffffff]
+  if (to == -1) {
+    if (a.error == "") {
+      a.error = `undefined label ${name(a, p >> 3 & 0x1fffffff)}`
+    }
+  } else if (kind == REL32) {
+    put(a, at, reach(a, at, to - at - 4, 31))
+  } else if (kind == REL8) {
+    bytebuf.set(a, at, reach(a, at, to - at - 1, 7) & 255)
+  } else if (kind == BRANCH26) {
+    put(a, at, fetch(a, at) | (reach(a, at, (to - at) >> 2, 25) & 0x3ffffff))
+  } else if (kind == BRANCH19) {
+    put(a, at, fetch(a, at) | ((reach(a, at, (to - at) >> 2, 18) & 0x7ffff) << 5))
+  } else {
+    const page = reach(a, at, ((shift + to) >> 12) - ((shift + at) >> 12), 20)
+    put(a, at, fetch(a, at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
+    put(a, at + 4, fetch(a, at + 4) | (((shift + to) & 0xfff) << 10))
+  }
+}
+
+function reach(mut a: schema.Code, at: int, distance: int, bits: int): int {
+  if (a.error == "" && (distance < 0 - (1 << bits) || distance >= 1 << bits)) {
+    a.error = `split ${owner(a, at).split("[local")[0]}: a branch in it jumps farther than one instruction reaches`
+  }
+  return distance
+}
+
+function fetch(a: schema.Code, at: int): int {
+  const k = 8 * (at & 3)
+  if (k == 0) {
+    return a.words[at >> 2]
+  }
+  return ((a.words[at >> 2] >> k) | (a.words[(at >> 2) + 1] << (32 - k))) & 0xffffffff
+}
+
+function put(mut a: schema.Code, at: int, value: int) {
+  const k = 8 * (at & 3)
+  const v = value & 0xffffffff
+  if (k == 0) {
+    a.words[at >> 2] = v
+  } else {
+    const low = (1 << k) - 1
+    a.words[at >> 2] = (a.words[at >> 2] & low) | ((v << k) & 0xffffffff)
+    a.words[(at >> 2) + 1] = (a.words[(at >> 2) + 1] & (0xffffffff ^ low)) | (v >> (32 - k))
+  }
+}
+
+function owner(a: schema.Code, at: int): string {
+  let found = ""
+  let start = -1
+  for (const key of a.names.keys()) {
+    const id = a.names.get(key)
+    if (id == null || !(a.labels[id] <= at) || !(a.labels[id] > start)) {
+      continue
+    }
+    found = key
+    start = a.labels[id]
+  }
+  return found
+}
+
+function name(a: schema.Code, label: int): string {
+  for (const key of a.names.keys()) {
+    const id = a.names.get(key)
+    if (id == null || id != label) {
+      continue
+    }
+    return key
+  }
+  return `@${label}`
+}

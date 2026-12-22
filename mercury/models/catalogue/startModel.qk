@@ -1,0 +1,145 @@
+type StartModel = { model: string, said: string, refusal: string }
+
+type Standing = { typed: string, pinned: string | null }
+
+type BornQuestion = { typed: string, session: string }
+
+const BIRTH_LISTS_WAIT_MS = 2000
+
+let question = ""
+let bornQuestion: BornQuestion | null = null
+
+function read(typed: string, waitMs: int): StartModel uses files, shell, network, clock, random, screen, secrets {
+  mercuryModel.facts()
+  const matched = modelNameRoad.settleModelName(typed, "pass", waitMs, clock.now())
+  if (matched != null && (matched.kind == "none" || matched.kind == "ambiguous")) {
+    return { model: "", said: "", refusal: modelNameRoad.modelNameHeadlessRefusal(matched, "--model") }
+  }
+  const model = matched != null && (matched.kind == "match" || matched.kind == "exact") ? matched.id : typed
+  return { model, said: matched != null && matched.kind == "match" ? matched.said : "", refusal: refusalOf(model) }
+}
+
+function refusalOf(model: string): string uses files, shell, secrets, clock, random, screen {
+  if (relayArm.armedRelay() != null || agyModel.isAgyModel(model)) {
+    return ""
+  }
+  if (disabledProviders.isModelFromDisabledProvider(model)) {
+    return `${model} cannot run: engine.disabledProviders in the settings turns its provider off.`
+  }
+  if (!modelAllowlist.isModelAllowed(model)) {
+    return `${model} cannot run: engine.roster in the settings does not name it.`
+  }
+  const provider = modelNameRoad.providerAsk(model)
+  if (provider != null) {
+    return `--model ${provider.words}`
+  }
+  const opened = callModelRouter.resolve(model, "") catch {
+    return namesNone(model, model)
+  }
+  if (!yours(opened.target) && !routeLaw.canonicalWireModelId(opened.selector).ok) {
+    return namesNone(model, opened.selector)
+  }
+  const family = unsigned(opened.target)
+  if (family == "anthropic" && credentialsAuth.environmentApiKeyRefused()) {
+    return sessionSignIn.KEY_REFUSED_LINE
+  }
+  return family == "" ? "" : callModelRouter.words({ kind: "signin", model: opened.selector, effort: "", login: family })
+}
+
+function standingName(waitMs: int): Standing | null uses files, shell, network, clock, random, screen, secrets {
+  const typed = settings.text("engine", "model").trim()
+  if (typed == "" || engineModel.pinnedModelSetting() != null || engineModel.parseStandingModel(typed) != typed) {
+    return null
+  }
+  const word = bareFamilyWords.BARE_FAMILY_WORDS.find(item => item.word == typed.toLowerCase())
+  const known = idSpaces.recognizeModelId(typed)
+  if (word == null && known.kind != "unrecognised" && !modelSpellingFold.isSpelling(typed)) {
+    return null
+  }
+  mercuryModel.facts()
+  modelNameRoad.readLists(word != null ? [word.route] : known.kind == "declared" ? [known.route] : catalogueOnDemand.unreadFamilies(), waitMs, clock.now())
+  if (word == null || !bareFamilyWords.runsFromPin(word) || bareFamilyWords.heldHeadId(typed) != null || !(providerUsage.familyPresence(word.route).credentialed || providerKeyCommand.configuredProviderKeyCommand(word.route) != null)) {
+    return { typed, pinned: null }
+  }
+  return { typed, pinned: bareFamilyWords.pinnedDefault(word)?.id }
+}
+
+function standing(headless: bool) uses files, shell, network, clock, random, screen, secrets {
+  const pinned = headless ? standingName(modelNameRoad.LISTS_WAIT_MS)?.pinned : null
+  if (pinned == null) {
+    return
+  }
+  processState.setEngineModelOverride(pinned)
+}
+
+function born(): string | null uses files, shell, network, clock, random, screen, secrets {
+  const name = standingName(BIRTH_LISTS_WAIT_MS)
+  if (name == null || name.pinned != null) {
+    return name?.pinned
+  }
+  if (engineModel.parseStandingModel(name.typed) != name.typed) {
+    return null
+  }
+  const matched = modelNameRoad.matchReachableModelName(name.typed, "ask")
+  if (matched == null) {
+    return null
+  }
+  if (matched.kind == "match" || matched.kind == "exact") {
+    return matched.id
+  }
+  if (catalogueOnDemand.unreadFamilies().some(family => family != "openai-compat")) {
+    return null
+  }
+  askBorn(name.typed)
+  return chooseAModel.CHOOSE_A_MODEL_ID
+}
+
+function namesNone(model: string, selector: string): string uses shell {
+  const matched = modelNameRoad.matchReachableModelName(model, "ask")
+  return matched == null ? callModelRouter.words({ kind: "model", model: selector, effort: "", login: "" }) : modelNameRoad.modelNameHeadlessRefusal(matched, "--model")
+}
+
+function yours(target: route.Target): bool uses shell {
+  return target.family == "" || target.family == "local" || target.family == "openai-compat" || (target.family == "anthropic" && !providers.isFirstPartyAnthropicBaseUrl())
+}
+
+function unsigned(target: route.Target): string uses files, shell, secrets {
+  const family = target.family
+  return yours(target) || callModelRouter.unreadSignIn(target) != "" || providerKeyCommand.configuredProviderKeyCommand(family) != null || providerUsage.familyPresence(family).credentialed ? "" : family
+}
+
+door function ask(typed: string) {
+  question = typed
+  processState.setEngineModelOverride(chooseAModel.CHOOSE_A_MODEL_ID)
+}
+
+door function askBorn(typed: string) {
+  bornQuestion = { typed, session: "" }
+}
+
+door function bornIn(session: string) {
+  const asked = bornQuestion
+  if (asked == null || asked.session != "") {
+    return
+  }
+  bornQuestion = session == "" ? null : { typed: asked.typed, session }
+}
+
+door function takeQuestion(session: string): string {
+  const typed = question
+  question = ""
+  const asked = bornQuestion
+  if (typed != "" || asked == null || session == "" || asked.session != session) {
+    return typed
+  }
+  bornQuestion = null
+  return asked.typed
+}
+
+door function answered() {
+  question = ""
+  bornQuestion = null
+  if (chooseAModel.isChooseAModel(processState.getEngineModelOverride())) {
+    processState.setEngineModelOverride(null)
+  }
+}

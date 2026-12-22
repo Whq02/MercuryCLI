@@ -1,0 +1,71 @@
+type Turn = { id: string, watched: bool, started: int, cost: float, unpriced: int, steps: int, usage: dialog.Usage, stop: string, answer: string, calls: Map<string, string>, error: json.Value }
+
+function open(standalone: bool = false): Turn uses clock, random {
+  const current = standalone ? "" : runnerPorts.currentTurnId()
+  return { id: current != "" ? current : uuid.randomUUID(), watched: false, started: standalone ? 0 : clock.now(), cost: standalone ? 0.0 : processState.getTotalCostUSD(), unpriced: standalone ? 0 : processState.getTotalUnpricedTurns(), steps: 0, usage: emptyUsage.EMPTY_USAGE, stop: "", answer: "", calls: new Map(), error: null }
+}
+
+function replied(mut turn: Turn, parts: dialog.Part[], stop: string, usage: dialog.Usage) {
+  turn.steps += 1
+  turn.usage = dialog.addUsage(turn.usage, usage)
+  turn.stop = stop
+  let answer: string[] = []
+  for (const part of parts) {
+    if (part.kind == "text" && part.text != "") {
+      answer.push(part.text)
+    } else if (part.kind == "call") {
+      turn.calls.set(part.id, part.name)
+    }
+  }
+  turn.answer = answer.join("\n")
+}
+
+function returned(mut turn: Turn, parts: dialog.Part[]) {
+  for (const part of parts) {
+    if (part.kind == "result" && !(part.failed && turnCut.isTurnCutText(part.text))) {
+      turn.calls.delete(part.id)
+    }
+  }
+}
+
+function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+  if (!turn.watched) return []
+  const scope = hookFire.scopeOf("")
+  const cut = code == 130 || runnerPorts.interrupted()
+  const limit = blocked ? null : budgetGuard.reachedLimit()
+  const why = runnerPorts.cutError()
+  const status = blocked ? "blocked" : limit != null ? limit.status : why != null ? "failed" : cut ? "interrupted" : code == 0 ? "completed" : "failed"
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("turn_id", turn.id)
+  fields.set("status", status)
+  const stop = vocabulary.stopWordOf(turn.stop)
+  if (stop != null) fields.set("stop", stop)
+  if (limit != null) {
+    fields.set("error", project.outcomeError(limit.sentence, limit.status, limit.detail ?? []))
+  } else if (why != null) {
+    fields.set("error", why)
+  } else if (status == "failed") {
+    fields.set("error", turn.error ?? runnerPorts.terminalError() ?? project.outcomeError("the turn failed", "model"))
+  }
+  if (cut) {
+    const reason = runnerPorts.cutOf() ?? turnCut.turnCutOf(crew.haltReason(""))
+    let facts: Map<string, json.Value> = new Map()
+    facts.set("reason", reason.kind)
+    if (reason.detail != "") facts.set("detail", reason.detail)
+    let tools: json.Value[] = []
+    for (const name of turn.calls.values()) tools.push(jsonvalue.text(name))
+    facts.set("tools", entryCodec.list(tools))
+    fields.set("cut", entryCodec.value(facts))
+  }
+  fields.set("steps", turn.steps)
+  fields.set("wall_ms", clock.now() - turn.started)
+  const spent = processState.getTotalCostUSD() - turn.cost
+  if (processState.getTotalUnpricedTurns() == turn.unpriced || spent > 0.0) {
+    fields.set("cost_usd", sessionCost.amount(Math.max(0.0, spent)))
+  }
+  fields.set("usage", vocabulary.usageOf(turn.usage))
+  if (status == "completed" || status == "blocked" || status == "turn_limit") fields.set("answer", turn.answer)
+  const result = hookFire.fireHooks("turn.end", fields, { scope, budgetMs: cut ? contract.HOOK_CUT_BUDGET_MS : 0, permissionMode: hookFire.modeOf(scope.crewmateId) })
+  toolHooks.shown("", result)
+  return toolHooks.hookRowParts(result)
+}

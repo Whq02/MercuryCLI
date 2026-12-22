@@ -1,0 +1,3 @@
+function useSeatReceipts(): int uses screen {
+  return seatReceipts.subscribeSeatReceipts(r => chat.receipted(r.level, r.text), _ => true)
+}

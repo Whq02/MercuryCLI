@@ -1,0 +1,52 @@
+const TERMINAL_DEFAULTS_DOMAIN = "com.apple.Terminal"
+
+type RestoreOutcome = { status: "restored" | "no_backup" | "failed", backupPath: string }
+
+function getTerminalPlistPath(): string uses files, shell {
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), filesPath.homedir(), "Library"), "Preferences"), `${TERMINAL_DEFAULTS_DOMAIN}.plist`)
+}
+
+function markTerminalSetupComplete() uses files, shell, clock {
+  globalConfig.saveGlobalConfig("appleTerminalSetupInProgress", false)
+}
+
+function runDefaults(verb: string, path: string): int uses shell {
+  const ran = shell.run(["defaults", verb, TERMINAL_DEFAULTS_DOMAIN, path], { timeout: 30000, env: shell.environ() }) catch {
+    return -1
+  }
+  return ran.code
+}
+
+function backupTerminalPreferences(): string | null uses files, shell, clock {
+  const path = getTerminalPlistPath()
+  if (runDefaults("export", path) != 0 || !folders.exists(path)) {
+    return null
+  }
+  const backupPath = `${path}.bak`
+  runDefaults("export", backupPath)
+  globalConfig.saveGlobalConfig("appleTerminalSetupInProgress", true)
+  globalConfig.saveGlobalConfig("appleTerminalBackupPath", backupPath)
+  return backupPath
+}
+
+function pendingBackupPath(): string | null uses files, shell {
+  const config = globalConfig.getGlobalConfig()
+  return config.appleTerminalSetupInProgress == true ? config.appleTerminalBackupPath ?? "" : null
+}
+
+function checkAndRestoreTerminalBackup(): RestoreOutcome uses files, shell, clock {
+  const backupPath = pendingBackupPath()
+  if (backupPath == null) {
+    return { status: "no_backup", backupPath: "" }
+  }
+  if (backupPath == "" || !folders.exists(backupPath)) {
+    markTerminalSetupComplete()
+    return { status: "no_backup", backupPath: "" }
+  }
+  if (runDefaults("import", backupPath) != 0) {
+    return { status: "failed", backupPath }
+  }
+  shell.run(["killall", "cfprefsd"], { timeout: 10000, env: shell.environ() }) catch {}
+  markTerminalSetupComplete()
+  return { status: "restored", backupPath }
+}

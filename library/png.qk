@@ -1,0 +1,289 @@
+type Image = { width: int, height: int, rgba: string }
+
+type Pixels32 = { width: int, height: int, bytes: string, stride: int, red: int, green: int, blue: int }
+
+type BadImage = { reason: string }
+
+function decode(data: string): Image fails BadImage {
+  if (data.length < 33 || data.slice(0, 8) != "\x89PNG\r\n\x1a\n") {
+    fail BadImage { reason: "not a PNG" }
+  }
+  let at = 8
+  let width = 0
+  let height = 0
+  let depth = 0
+  let color = 0
+  let interlace = 0
+  let palette = ""
+  let clear = ""
+  let packed: string[] = []
+  let ended = false
+  while (!ended && at + 12 <= data.length) {
+    const size = zlib.word(data, at, true)
+    const name = data.slice(at + 4, at + 8)
+    const body = at + 8
+    if (size < 0 || body + size + 4 > data.length) {
+      fail BadImage { reason: "a chunk runs past the end" }
+    }
+    if (name == "IHDR") {
+      width = zlib.word(data, body, true)
+      height = zlib.word(data, body + 4, true)
+      depth = data.charCodeAt(body + 8)
+      color = data.charCodeAt(body + 9)
+      interlace = data.charCodeAt(body + 12)
+    } else if (name == "PLTE") {
+      palette = data.slice(body, body + size)
+    } else if (name == "tRNS") {
+      clear = data.slice(body, body + size)
+    } else if (name == "IDAT") {
+      packed.push(data.slice(body, body + size))
+    } else if (name == "IEND") {
+      ended = true
+    }
+    at = body + size + 4
+  }
+  const channels = color == 0 ? 1 : color == 2 ? 3 : color == 3 ? 1 : color == 4 ? 2 : color == 6 ? 4 : 0
+  if (width < 1 || height < 1 || channels == 0 || (depth != 1 && depth != 2 && depth != 4 && depth != 8 && depth != 16) || interlace > 1) {
+    fail BadImage { reason: "a header this reader does not know" }
+  }
+  const raw = zlib.inflate(packed.length == 1 ? packed[0] : packed.join("")) catch (e: zlib.BadData) {
+    fail BadImage { reason: "its pixels do not unpack" }
+  }
+  const whole = interlace == 0
+  let out = repeat(0, whole ? width * 4 : width * height * 4)
+  let rows: string[] = []
+  const bits = channels * depth
+  const step = (bits + 7) >> 3
+  let from = 0
+  for (let pass = 0; pass < (whole ? 1 : 7); pass += 1) {
+    const x0 = whole ? 0 : [0, 4, 0, 2, 0, 1, 0][pass]
+    const y0 = whole ? 0 : [0, 0, 4, 0, 2, 0, 1][pass]
+    const dx = whole ? 1 : [8, 8, 4, 4, 2, 2, 1][pass]
+    const dy = whole ? 1 : [8, 8, 8, 4, 4, 2, 2][pass]
+    const across = (width - x0 + dx - 1) / dx
+    const down = (height - y0 + dy - 1) / dy
+    const line = (across * bits + 7) >> 3
+    if (across > 0 && down > 0) {
+      if (from + down * (line + 1) > raw.length) {
+        fail BadImage { reason: "too few pixels" }
+      }
+      let lines = repeat(0, line * 2)
+      for (let row = 0; row < down; row += 1) {
+        const filter = raw.charCodeAt(from)
+        from += 1
+        const now = (row & 1) * line
+        const before = line - now
+        for (let i = 0; i < line; i += 1) {
+          const left = i >= step ? lines[now + i - step] : 0
+          const up = lines[before + i]
+          let guess = 0
+          if (filter == 1) {
+            guess = left
+          } else if (filter == 2) {
+            guess = up
+          } else if (filter == 3) {
+            guess = (left + up) >> 1
+          } else if (filter == 4) {
+            guess = nearest(left, up, i >= step ? lines[before + i - step] : 0)
+          }
+          lines[now + i] = (raw.charCodeAt(from + i) + guess) & 255
+        }
+        from += line
+        const to = whole ? 0 : ((y0 + row * dy) * width + x0) * 4
+        for (let k = 0; k < across; k += 1) {
+          pixel(out, to + k * dx * 4, lines, now, k, color, depth, palette, clear)
+        }
+        if (whole) {
+          rows.push(String.fromCharCode(...out))
+        }
+      }
+    }
+  }
+  return { width, height, rgba: whole ? rows.join("") : String.fromCharCode(...out) }
+}
+
+function nearest(left: int, up: int, corner: int): int {
+  const p = left + up - corner
+  const pa = p > left ? p - left : left - p
+  const pb = p > up ? p - up : up - p
+  const pc = p > corner ? p - corner : corner - p
+  return pa <= pb && pa <= pc ? left : pb <= pc ? up : corner
+}
+
+function pixel(mut out: int[], to: int, lines: int[], now: int, k: int, color: int, depth: int, palette: string, clear: string) {
+  let r = 0
+  let g = 0
+  let b = 0
+  let a = 255
+  if (depth == 8) {
+    const i = now + k * (color == 2 ? 3 : color == 4 ? 2 : color == 6 ? 4 : 1)
+    r = lines[i]
+    if (color == 0) {
+      g = r
+      b = r
+      a = clear.length >= 2 && clear.charCodeAt(1) == r ? 0 : 255
+    } else if (color == 2) {
+      g = lines[i + 1]
+      b = lines[i + 2]
+      a = clear.length >= 6 && clear.charCodeAt(1) == r && clear.charCodeAt(3) == g && clear.charCodeAt(5) == b ? 0 : 255
+    } else if (color == 3) {
+      const index = r
+      const known = index * 3 + 2 < palette.length
+      r = known ? palette.charCodeAt(index * 3) : 0
+      g = known ? palette.charCodeAt(index * 3 + 1) : 0
+      b = known ? palette.charCodeAt(index * 3 + 2) : 0
+      a = index < clear.length ? clear.charCodeAt(index) : 255
+    } else if (color == 4) {
+      g = r
+      b = r
+      a = lines[i + 1]
+    } else {
+      g = lines[i + 1]
+      b = lines[i + 2]
+      a = lines[i + 3]
+    }
+  } else if (depth == 16) {
+    const i = now + k * 2 * (color == 2 ? 3 : color == 4 ? 2 : color == 6 ? 4 : 1)
+    r = lines[i]
+    if (color == 0 || color == 4) {
+      g = r
+      b = r
+      a = color == 4 ? lines[i + 2] : clear.length >= 2 && clear.charCodeAt(0) == r && clear.charCodeAt(1) == lines[i + 1] ? 0 : 255
+    } else {
+      g = lines[i + 2]
+      b = lines[i + 4]
+      a = color == 6 ? lines[i + 6] : clear.length >= 6 && clear.charCodeAt(0) == r && clear.charCodeAt(1) == lines[i + 1] && clear.charCodeAt(2) == g && clear.charCodeAt(3) == lines[i + 3] && clear.charCodeAt(4) == b && clear.charCodeAt(5) == lines[i + 5] ? 0 : 255
+    }
+  } else {
+    const bit = k * depth
+    const sample = (lines[now + (bit >> 3)] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1)
+    if (color == 3) {
+      const known = sample * 3 + 2 < palette.length
+      r = known ? palette.charCodeAt(sample * 3) : 0
+      g = known ? palette.charCodeAt(sample * 3 + 1) : 0
+      b = known ? palette.charCodeAt(sample * 3 + 2) : 0
+      a = sample < clear.length ? clear.charCodeAt(sample) : 255
+    } else {
+      r = sample * 255 / ((1 << depth) - 1)
+      g = r
+      b = r
+      a = clear.length >= 2 && clear.charCodeAt(1) == sample ? 0 : 255
+    }
+  }
+  out[to] = r
+  out[to + 1] = g
+  out[to + 2] = b
+  out[to + 3] = a
+}
+
+function encode(width: int, height: int, rgba: string): string {
+  let opaque = true
+  for (let i = 3; i < rgba.length && opaque; i += 4) {
+    opaque = rgba.charCodeAt(i) == 255
+  }
+  return encode32({ width, height, bytes: rgba, stride: width * 4, red: 0, green: 1, blue: 2 }, opaque)
+}
+
+function encode32(frame: Pixels32, opaque: bool, compression: zlib.Level = "normal"): string {
+  const width = frame.width
+  const height = frame.height
+  const r = frame.red
+  const g = frame.green
+  const b = frame.blue
+  const step = opaque ? 3 : 4
+  const line = width * step
+  let lines = repeat(0, line * 2)
+  let row = repeat(0, line + 1)
+  let rows: string[] = []
+  let now = 0
+  let last = ""
+  let black = true
+  const zero = "\x00".repeat(line)
+  const blank = "\x00" + zero
+  const unchanged = "\x02" + zero
+  for (let y = 0; y < height; y += 1) {
+    const start = y * frame.stride
+    const source = frame.bytes.slice(start, start + width * 4)
+    if (y > 0 && source == last) {
+      rows.push(black ? blank : unchanged)
+      continue
+    }
+    last = source
+    const before = line - now
+    for (let x = 0; x < width; x += 1) {
+      const at = now + x * step
+      lines[at] = source.charCodeAt(4 * x + r)
+      lines[at + 1] = source.charCodeAt(4 * x + g)
+      lines[at + 2] = source.charCodeAt(4 * x + b)
+      if (!opaque) {
+        lines[at + 3] = source.charCodeAt(4 * x + 3)
+      }
+    }
+    let raw = 0
+    let sub = 0
+    let above = 0
+    let average = 0
+    let paeth = 0
+    for (let i = 0; i < line; i += 1) {
+      const value = lines[now + i]
+      const left = i < step ? 0 : lines[now + i - step]
+      const up = lines[before + i]
+      raw += value < 128 ? value : 256 - value
+      if (value == left && value == up) {
+        row[i + 1] = 0
+        continue
+      }
+      const corner = i < step ? 0 : lines[before + i - step]
+      const a = (value - left) & 255
+      const b = (value - up) & 255
+      const c = (value - ((left + up) >> 1)) & 255
+      const d = (value - nearest(left, up, corner)) & 255
+      row[i + 1] = d
+      sub += a < 128 ? a : 256 - a
+      above += b < 128 ? b : 256 - b
+      average += c < 128 ? c : 256 - c
+      paeth += d < 128 ? d : 256 - d
+    }
+    black = raw == 0
+    const least = min(min(raw, sub), min(above, min(average, paeth)))
+    const best = least == raw ? 0 : least == sub ? 1 : least == above ? 2 : least == average ? 3 : 4
+    row[0] = best
+    if (best == 2) {
+      for (let i = 0; i < line; i += 1) {
+        row[i + 1] = (lines[now + i] - lines[before + i]) & 255
+      }
+    } else if (best != 4) {
+      for (let i = 0; i < line; i += 1) {
+        const left = i < step ? 0 : lines[now + i - step]
+        const guess = best == 0 ? 0 : best == 1 ? left : (left + lines[before + i]) >> 1
+        row[i + 1] = (lines[now + i] - guess) & 255
+      }
+    }
+    rows.push(String.fromCharCode(...row))
+    now = before
+  }
+  let head: int[] = []
+  zlib.four(head, width, true)
+  zlib.four(head, height, true)
+  head.push(8)
+  head.push(opaque ? 2 : 6)
+  head.push(0)
+  head.push(0)
+  head.push(0)
+  let parts = ["\x89PNG\r\n\x1a\n"]
+  chunk(parts, "IHDR", String.fromCharCode(...head))
+  chunk(parts, "IDAT", zlib.deflate(rows.join(""), compression))
+  chunk(parts, "IEND", "")
+  return parts.join("")
+}
+
+function chunk(mut parts: string[], name: string, body: string) {
+  let size: int[] = []
+  zlib.four(size, body.length, true)
+  let sum: int[] = []
+  zlib.four(sum, zlib.crc32After(zlib.crc32(name), body), true)
+  parts.push(String.fromCharCode(...size))
+  parts.push(name)
+  parts.push(body)
+  parts.push(String.fromCharCode(...sum))
+}

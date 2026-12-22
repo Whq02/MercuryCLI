@@ -1,0 +1,180 @@
+type GeminiAiPlanRefusalCase = "daily-limit" | "limited" | "no-plan" | "permission-off" | "client-refused" | "location" | "model-not-served" | "signed-out" | "other"
+
+type GeminiAiPlanRefusal = { case: GeminiAiPlanRefusalCase, status: int, said: string, resetsInMs?: int, link?: string }
+
+type RefusalFacts = { message: string, reason: string, perDay: bool, perDayLimit: int }
+
+type DailyLimit = { model: string, resetsAtMs?: int, observedAtMs: int }
+
+const GEMINI_AI_PLAN_PLANS_URL = "https://one.google.com/ai"
+const GEMINI_AI_PLAN_LIMITED_WAIT_MS = 15000
+const UNSTATED_RESET_HOLD_MS = 86400000
+const INSUFFICIENT_SCOPES = regex.compile("\\binsufficient authentication scopes\\b", "i")
+const CLIENT_REFUSED = regex.compile("\\bOAuth client is not authorized\\b", "i")
+const DAILY = regex.compile("\\b(?:tokens|requests) per day\\b|\\breached today's\\b[^\\n]{0,80}\\blimit\\b|\\bdaily limit\\b", "i")
+const ZERO_ALLOWANCE = regex.compile("\\blimit: 0\\b", "i")
+const UPGRADE_TIER = regex.compile("\\bupgrade your tier\\b", "i")
+const ONE_GOOGLE = regex.compile("https://one\\.google\\.com/\\S*", "")
+const LINK_TAIL = regex.compile("[.,)]+$", "")
+const PLAN_REQUIRED = regex.compile("\\bactive subscription\\b|\\bupgrade to Google AI\\b", "i")
+const LOCATION = regex.compile("\\blocation is not supported\\b|\\bnot available in your current location\\b", "i")
+const PER_USER_UNSUPPORTED = regex.compile("\\bnot supported for per-user quota\\b", "i")
+const RETRY_IN = regex.compile("\\bretry in ((?:\\d+(?:\\.\\d+)?[hms])+)", "i")
+const RETRY_PART = regex.compile("(\\d+(?:\\.\\d+)?)([hms])", "i")
+const SPACES = regex.compile("\\s+", "")
+const GOOGLE_STATUS_CODES: Map<string, int> = { UNAUTHENTICATED: 401, PERMISSION_DENIED: 403, RESOURCE_EXHAUSTED: 429, INVALID_ARGUMENT: 400, NOT_FOUND: 404, FAILED_PRECONDITION: 400 }
+
+let dailyLimits: Map<string, DailyLimit> = new Map()
+
+function googleErrorBody(text: string): json.Value {
+  let candidates = [text]
+  for (const line of text.split("\n")) {
+    const bare = line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+    if (bare.startsWith("data:")) {
+      candidates.push(bare.slice(5))
+    }
+  }
+  for (const candidate of candidates) {
+    const trimmed = candidate.trim()
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+      continue
+    }
+    const parsed = wirecore.parse(trimmed)
+    const status = parsed != null && parsed.kind == "list" ? (parsed.list.length > 0 ? parsed.list[0] : null) : parsed
+    const problem = wirecore.at(status, "error")
+    if (problem == null || problem.kind != "map") {
+      continue
+    }
+    return status
+  }
+  return null
+}
+
+function googleErrorStatus(body: json.Value, fallback: int): int {
+  const problem = wirecore.at(body, "error")
+  const code = wirecore.number(problem, "code")
+  if (code >= 400) {
+    return code
+  }
+  const status = wirecore.text(problem, "status")
+  const word = status != "" ? status : wirecore.text(problem, "code").toUpperCase()
+  return GOOGLE_STATUS_CODES.get(word) ?? fallback
+}
+
+function factsOf(body: json.Value): RefusalFacts {
+  const problem = wirecore.at(body, "error")
+  const details = wirecore.list(problem, "details").filter(item => item != null && item.kind == "map")
+  const typed = (suffix: string): json.Value => details.find(item => wirecore.text(item, "@type").endsWith(suffix))
+  const info = typed("google.rpc.ErrorInfo") ?? details.find(item => wirecore.text(item, "reason") != "")
+  const violations = wirecore.list(typed("google.rpc.QuotaFailure"), "violations")
+  const perDay = violations.find(item => wirecore.text(item, "quotaId").includes("PerDay"))
+  const value = wirecore.at(perDay, "quotaValue")
+  let limit = -1
+  if (value != null && value.kind == "int") {
+    limit = value
+  } else if (value != null && value.kind == "string" && value.trim() != "") {
+    limit = int(value.trim()) ?? -1
+  }
+  return { message: wirecore.text(problem, "message"), reason: wirecore.text(info, "reason"), perDay: perDay != null, perDayLimit: limit }
+}
+
+function retryInMs(said: string): int {
+  const found = regex.find(RETRY_IN, said, 0)
+  const spelled = found == null ? null : regex.group(found, said, 1)
+  if (spelled == null) {
+    return -1
+  }
+  let sum: float = 0
+  for (const part of regex.all(RETRY_PART, spelled)) {
+    const amount = parseFloat(regex.group(part, spelled, 1) ?? "0")
+    const unit = (regex.group(part, spelled, 2) ?? "s").toLowerCase()
+    sum += amount * (unit == "h" ? 3600000 : unit == "m" ? 60000 : 1000)
+  }
+  return Math.round(sum)
+}
+
+function classifyGeminiAiPlanRefusal(status: int, text: string, model: string, retryAfterMs: int): GeminiAiPlanRefusal {
+  const body = googleErrorBody(text)
+  const facts = factsOf(body)
+  const collapsed = regex.replace(SPACES, facts.message != "" ? facts.message : text, " ").trim()
+  const said = collapsed == "" ? `HTTP ${status}` : collapsed
+  const linked = regex.find(ONE_GOOGLE, said, 0)
+  const link = linked == null ? "" : regex.replace(LINK_TAIL, said.slice(linked.start, linked.end), "")
+  const of = (kind: GeminiAiPlanRefusalCase): GeminiAiPlanRefusal => ({ case: kind, status, said })
+  const planless: GeminiAiPlanRefusal = link == "" ? of("no-plan") : { ...of("no-plan"), link }
+  if (status == 401) {
+    return of("signed-out")
+  }
+  if (status == 403 && (facts.reason == "ACCESS_TOKEN_SCOPE_INSUFFICIENT" || regex.test(INSUFFICIENT_SCOPES, said))) {
+    return of("permission-off")
+  }
+  if (regex.test(CLIENT_REFUSED, text) || facts.reason == "SERVICE_DISABLED") {
+    return of("client-refused")
+  }
+  if (status == 429) {
+    if (!facts.perDay && !regex.test(DAILY, said)) {
+      return of("limited")
+    }
+    const resetsInMs = retryAfterMs >= 0 ? retryAfterMs : retryInMs(said)
+    if (facts.perDayLimit == 0 || regex.test(ZERO_ALLOWANCE, said) || (regex.test(UPGRADE_TIER, said) && resetsInMs < 0)) {
+      return planless
+    }
+    return resetsInMs < 0 ? of("daily-limit") : { ...of("daily-limit"), resetsInMs }
+  }
+  if (link != "" || regex.test(PLAN_REQUIRED, said)) {
+    return planless
+  }
+  if (status == 400 && regex.test(LOCATION, said)) {
+    return of("location")
+  }
+  if (status == 404 || (status == 400 && (said.includes(model) || regex.test(PER_USER_UNSUPPORTED, said)))) {
+    return of("model-not-served")
+  }
+  return of("other")
+}
+
+function geminiAiPlanRefusalWords(refusal: GeminiAiPlanRefusal, model: string, tries: int): string | null {
+  const prefix = apiErrorPrefix.API_ERROR_MESSAGE_PREFIX
+  switch (refusal.case) {
+    case "daily-limit":
+      const resets = refusal.resetsInMs
+      return `${prefix}: today's Google AI Ultra plan limit for ${model} is reached; ${resets != null ? `it resets in ${recoveryBudget.providerWaitWords(resets)}` : "Google did not say when it resets"}${itemGap.GAP}/model picks another model meanwhile.`
+    case "limited":
+      return `${prefix}: Google is limiting requests to the Google AI Ultra plan; Mercury sent the request ${tries == 1 ? "once" : `${tries} times`}, waiting between tries as Google asks, and Google refused each${itemGap.GAP}send again in a moment, or /model picks another model meanwhile.`
+    case "no-plan":
+      return `${prefix}: this Google account has no eligible Google AI Ultra plan${itemGap.GAP}plans are at ${refusal.link ?? GEMINI_AI_PLAN_PLANS_URL}; /logins adds a Gemini API key meanwhile.`
+    case "permission-off":
+      return `${prefix}: the Gemini permission is off for this Google sign-in${itemGap.GAP}/logins \u{2192} Sign in with Google (AI Ultra) signs in again; approve the Gemini permission on Google's page.`
+    case "client-refused":
+      return `${prefix}: Google refused Mercury's sign-in client: "${refusal.said}"${itemGap.GAP}signing in again does not mend this.`
+    case "location":
+      return `${prefix}: Google does not serve the Google AI Ultra plan in this location: "${refusal.said}"`
+    case "model-not-served":
+      return geminiAiPlanModelNotServedWords(model)
+  }
+  return null
+}
+
+function geminiAiPlanModelNotServedWords(model: string): string {
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the Google AI Ultra plan does not serve '${model}'${itemGap.GAP}it serves ${geminiAiPlanModels.geminiAiPlanModelList()}; /model picks one.`
+}
+
+door function recordGeminiAiPlanDailyLimit(model: string, resetsInMs: int, now: int) {
+  dailyLimits.set(model, resetsInMs >= 0 ? { model, resetsAtMs: now + resetsInMs, observedAtMs: now } : { model, observedAtMs: now })
+}
+
+door function noteGeminiAiPlanServed(model: string) {
+  dailyLimits.delete(model)
+}
+
+door function geminiAiPlanDailyLimits(now: int): DailyLimit[] {
+  let kept: DailyLimit[] = []
+  for (const [model, limit] of dailyLimits) {
+    if ((limit.resetsAtMs ?? limit.observedAtMs + UNSTATED_RESET_HOLD_MS) <= now) {
+      dailyLimits.delete(model)
+    } else {
+      kept.push(limit)
+    }
+  }
+  return kept
+}

@@ -1,0 +1,69 @@
+type Early = { typed: bool, rest: keys.Key[], reader: keys.Reader }
+
+let capturedBuffer = ""
+let firstScreen = true
+
+door function captureBeforeFirstScreen(): Early uses screen {
+  let early: Early = { typed: false, rest: [], reader: keys.start(chat.PASTE) }
+  if (!firstScreen) {
+    return early
+  }
+  firstScreen = false
+  const seeded = capturedBuffer
+  while (early.rest.length == 0) {
+    const chunk = screen.keys(0)
+    if (chunk == null || chunk == "") {
+      break
+    }
+    const found = keys.feed(early.reader, chunk)
+    const quit = found.findIndex(key => key.name == "text" && key.ctrl && (key.text == "c" || key.text == "d"))
+    const words = quit < 0 ? found.length : quit
+    capturedBuffer = typedAfter(capturedBuffer, found.slice(0, words))
+    early.rest = found.slice(words)
+  }
+  early.typed = capturedBuffer != seeded && wordsOf(capturedBuffer) != ""
+  return early
+}
+
+function typedAfter(start: string, found: keys.Key[]): string {
+  let text = start
+  for (const key of found) {
+    const chord = key.name == "text" && key.ctrl
+    if (key.name == "backspace" || (chord && key.text == "h")) {
+      text = text.slice(0, grapheme.previous(text, text.length))
+    } else if (key.name == "enter" || (chord && key.text == "j")) {
+      text += "\n"
+    } else if (key.name == "tab") {
+      text += "\t"
+    } else if (key.name == "paste" || (key.name == "text" && !key.ctrl && !key.alt)) {
+      text += key.text
+    }
+  }
+  return text
+}
+
+function wordsOf(text: string): string {
+  const words = text.trim()
+  if (words == "") {
+    return ""
+  }
+  let end = text.length
+  while (text[end - 1] == "\n") {
+    end -= 1
+  }
+  return text.slice(text.indexOf(words), end)
+}
+
+door function openingDraft(): string {
+  return wordsOf(capturedBuffer)
+}
+
+door function seedEarlyInput(text: string) {
+  capturedBuffer += text.trim()
+}
+
+door function consumeEarlyInput(): string {
+  const text = wordsOf(capturedBuffer)
+  capturedBuffer = ""
+  return text
+}

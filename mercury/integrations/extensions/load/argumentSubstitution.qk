@@ -1,0 +1,159 @@
+const OPERATOR_CHARS = "|&;()<>"
+
+function blank(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r"
+}
+
+function parseArguments(args: string): string[] {
+  if (args.trim() == "") {
+    return []
+  }
+  let words: string[] = []
+  let at = 0
+  while (at < args.length) {
+    while (at < args.length && blank(args[at])) {
+      at += 1
+    }
+    if (at >= args.length) {
+      break
+    }
+    if (args[at] == "#") {
+      break
+    }
+    if (OPERATOR_CHARS.includes(args[at])) {
+      at += 1
+      while (at < args.length && OPERATOR_CHARS.includes(args[at])) {
+        at += 1
+      }
+      continue
+    }
+    let word = ""
+    let globbed = false
+    while (at < args.length && !blank(args[at]) && !OPERATOR_CHARS.includes(args[at])) {
+      const c = args[at]
+      if (c == "'") {
+        const end = args.indexOf("'", at + 1)
+        if (end < 0) {
+          return args.split(" ").filter(piece => piece.trim() != "").map(piece => piece.trim())
+        }
+        word += args.slice(at + 1, end)
+        at = end + 1
+        continue
+      }
+      if (c == "\"") {
+        at += 1
+        while (at < args.length && args[at] != "\"") {
+          if (args[at] == "\\" && at + 1 < args.length && "\"\\$`".includes(args[at + 1])) {
+            word += args[at + 1]
+            at += 2
+            continue
+          }
+          word += args[at]
+          at += 1
+        }
+        if (at >= args.length) {
+          return args.split(" ").filter(piece => piece.trim() != "").map(piece => piece.trim())
+        }
+        at += 1
+        continue
+      }
+      if (c == "\\" && at + 1 < args.length) {
+        word += args[at + 1]
+        at += 2
+        continue
+      }
+      if (c == "*" || c == "?") {
+        globbed = true
+      }
+      word += c
+      at += 1
+    }
+    if (!globbed) {
+      words.push(word)
+    }
+  }
+  return words
+}
+
+function parseArgumentNames(argumentNames: string[]): string[] {
+  return argumentNames.filter(name => name.trim() != "" && parseInt(name) == null)
+}
+
+function generateProgressiveArgumentHint(argNames: string[], typedArgs: string[]): string | null {
+  const hint = argNames.slice(typedArgs.length).map(name => `[${name}]`).join(" ")
+  return hint == "" ? null : hint
+}
+
+function wordChar(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
+}
+
+function digits(text: string, at: int): int {
+  let end = at
+  while (end < text.length && text[end] >= "0" && text[end] <= "9") {
+    end += 1
+  }
+  return end
+}
+
+function substituteArguments(content: string, args: string, appendIfNoPlaceholder: bool, argumentNames: string[]): string {
+  const words = parseArguments(args)
+  let result = content
+  let index = 0
+  for (const name of argumentNames) {
+    if (name != "") {
+      const marker = `$${name}`
+      let out = ""
+      let at = 0
+      while (true) {
+        const found = result.indexOf(marker, at)
+        if (found < 0) {
+          break
+        }
+        const after = found + marker.length
+        if (after < result.length && (wordChar(result[after]) || result[after] == "[")) {
+          out += result.slice(at, after)
+          at = after
+          continue
+        }
+        out += result.slice(at, found) + (index < words.length ? words[index] : "")
+        at = after
+      }
+      result = out + result.slice(at)
+    }
+    index += 1
+  }
+  let out = ""
+  let at = 0
+  while (at < result.length) {
+    if (result[at] == "$") {
+      if (result.startsWith("$ARGUMENTS[", at)) {
+        const end = digits(result, at + 11)
+        if (end > at + 11 && end < result.length && result[end] == "]") {
+          const n = parseInt(result.slice(at + 11, end)) ?? 0
+          out += n < words.length ? words[n] : ""
+          at = end + 1
+          continue
+        }
+      }
+      const end = digits(result, at + 1)
+      if (end > at + 1 && (end >= result.length || !wordChar(result[end]))) {
+        const n = parseInt(result.slice(at + 1, end)) ?? 0
+        out += n < words.length ? words[n] : ""
+        at = end
+        continue
+      }
+      if (result.startsWith("$ARGUMENTS", at)) {
+        out += args
+        at += 10
+        continue
+      }
+    }
+    out += result[at]
+    at += 1
+  }
+  if (appendIfNoPlaceholder && out == content && args != "") {
+    return `${content}\n\n${prompts.ARGUMENTS_LABEL}${args}`
+  }
+  return out
+}

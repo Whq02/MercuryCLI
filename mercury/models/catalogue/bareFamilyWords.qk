@@ -1,0 +1,276 @@
+const ANNOTATION = regex.compile("\\[(?:[0-9]+m|served)\\]", "i")
+
+type BareFamilyWordRow = { id: string, displayName: string }
+
+type BareFamilyListState = { kind: "live" | "pin" | "unread", count: int, fetchedAtMs: int, error?: string }
+
+type BareFamilyWord = { word: string, route: string }
+
+const BARE_FAMILY_WORDS: BareFamilyWord[] = [
+  { word: "glm", route: "zai" },
+  { word: "kimi", route: "moonshot" },
+  { word: "deepseek", route: "deepseek" },
+  { word: "grok", route: "xai" },
+  { word: "muse", route: "meta" },
+  { word: "mistral", route: "mistral" },
+  { word: "minimax", route: "minimax" },
+  { word: "cohere", route: "cohere" },
+  { word: "qwen", route: "qwen" }
+]
+
+function bareModelIdOf(id: string): string {
+  return regex.replace(ANNOTATION, id.trim().toLowerCase(), "")
+}
+
+function rowOf(id: string, displayName: string): BareFamilyWordRow {
+  return { id, displayName }
+}
+
+function gateError(route: string): string | null uses files, shell, secrets {
+  const verdict = catalogueGate.catalogueTrafficVerdict(route)
+  return verdict.allowed ? null : verdict.reason
+}
+
+function headRow(word: BareFamilyWord): BareFamilyWordRow | null uses files, shell, clock, random, screen, secrets {
+  switch (word.route) {
+    case "meta": {
+      const id = compatRoadCatalogue.newest("meta")
+      const head = id == null ? null : compatRoadCatalogue.rows("meta").rows.find(row => row.id == id)
+      return head == null ? null : rowOf(head.id, head.displayName)
+    }
+    case "minimax":
+    case "cohere": {
+      const lane = compatRoadCatalogue.rows(word.route)
+      const head = lane.source.kind == "live" ? lane.rows.at(0) : null
+      return head == null ? null : rowOf(head.id, head.displayName)
+    }
+    case "qwen": {
+      const snapshot = qwenCatalogue.getCachedQwenCatalogue()
+      if (snapshot == null || (snapshot?.needsBinding ?? false) || (snapshot?.fetchedAtMs ?? 0) <= 0) {
+        return null
+      }
+      const head = qwenCatalogue.qwenRows().at(0)
+      return head == null ? null : rowOf(head.id, head.displayName)
+    }
+  }
+  const head = compatRoadCatalogue.rows(word.route).rows.at(0)
+  return head == null ? null : rowOf(head.id, head.displayName)
+}
+
+function pinnedDefault(word: BareFamilyWord): BareFamilyWordRow | null uses files, shell, clock, random, screen, secrets {
+  switch (word.route) {
+    case "zai":
+      for (const id of glmPins.GLM_STATIC_FLOOR_IDS) {
+        const pin = glmPins.glmDisplayPin(id)
+        if (pin == null) {
+          continue
+        }
+        return rowOf(pin.id, pin.displayName)
+      }
+      return null
+    case "moonshot": {
+      const pin = moonshotAccounts.subscribed() ? kimiPins.KIMI_PLAN_PINS.at(0) : kimiPins.KIMI_DISPLAY_PINS.at(0)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "deepseek": {
+      const pin = deepseekPins.DEEPSEEK_DISPLAY_PINS.at(0)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "xai": {
+      const pin = xaiPins.XAI_DISPLAY_PINS.at(0)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "meta": {
+      const pin = metaPins.META_DISPLAY_PINS.find(row => !metaPins.isMetaContributorModel(row.id))
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "mistral": {
+      const pin = mistralPins.MISTRAL_DISPLAY_PINS.at(0)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "minimax": {
+      const pin = minimaxPins.MINIMAX_DISPLAY_PINS.at(0)
+      return pin == null ? null : rowOf(pin.wireId, pin.displayName)
+    }
+    case "cohere": {
+      const pin = coherePins.COHERE_DISPLAY_PINS.at(0)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "qwen": {
+      const snapshot = qwenCatalogue.getCachedQwenCatalogue()
+      if (snapshot?.needsBinding ?? false) {
+        return null
+      }
+      const pin = qwenPins.qwenPinsFor(qwenCatalogue.qwenPinScope(snapshot)).at(0)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+  }
+  return null
+}
+
+function runsFromPin(word: BareFamilyWord): bool {
+  return word.route == "zai" || word.route == "deepseek"
+}
+
+function listState(word: BareFamilyWord): BareFamilyListState uses files, shell, clock, random, screen, secrets {
+  if (word.route == "qwen") {
+    const snapshot = qwenCatalogue.getCachedQwenCatalogue()
+    if (snapshot != null && (snapshot?.fetchedAtMs ?? 0) > 0 && !(snapshot?.needsBinding ?? false)) {
+      return { kind: "live", count: snapshot?.models.length ?? 0, fetchedAtMs: snapshot?.fetchedAtMs ?? 0 }
+    }
+    return { kind: "unread", count: 0, fetchedAtMs: 0, error: gateError("qwen") ?? snapshot?.lastError }
+  }
+  const lane = compatRoadCatalogue.rows(word.route)
+  const snapshot = compatRoadCatalogue.getCached(word.route)
+  if (word.route == "minimax" || word.route == "cohere") {
+    if (snapshot != null && (snapshot?.fetchedAtMs ?? 0) > 0) {
+      return { kind: "live", count: snapshot?.models.length ?? 0, fetchedAtMs: snapshot?.fetchedAtMs ?? 0 }
+    }
+    return { kind: "unread", count: 0, fetchedAtMs: 0, error: gateError(word.route) ?? snapshot?.lastError }
+  }
+  if (lane.source.kind == "live") {
+    return { kind: "live", count: lane.source.count, fetchedAtMs: lane.source.fetchedAtMs }
+  }
+  if (word.route == "moonshot") {
+    return { kind: "unread", count: 0, fetchedAtMs: 0, error: snapshot?.lastError }
+  }
+  const error = gateError(word.route) ?? snapshot?.lastError
+  if (runsFromPin(word)) {
+    return error == null ? { kind: "pin", count: 0, fetchedAtMs: 0 } : { kind: "unread", count: 0, fetchedAtMs: 0, error }
+  }
+  return { kind: "unread", count: 0, fetchedAtMs: 0, error }
+}
+
+function knownRows(word: BareFamilyWord): BareFamilyWordRow[] {
+  switch (word.route) {
+    case "zai":
+      return glmPins.GLM_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
+    case "moonshot":
+      return kimiPins.KIMI_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
+    case "deepseek":
+      return deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
+    case "xai":
+      return xaiPins.XAI_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
+    case "meta":
+      return metaPins.META_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
+    case "mistral":
+      return mistralPins.MISTRAL_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
+    case "minimax":
+      return minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => rowOf(pin.wireId, pin.displayName))
+    case "cohere":
+      return coherePins.COHERE_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
+    case "qwen":
+      return qwenPins.qwenPinsFor("pay-as-you-go").map(pin => rowOf(pin.id, pin.displayName))
+  }
+  return []
+}
+
+function knownRow(word: BareFamilyWord, id: string): BareFamilyWordRow | null {
+  const bare = bareModelIdOf(id)
+  switch (word.route) {
+    case "zai": {
+      const pin = glmPins.glmDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "moonshot": {
+      const pin = kimiPins.kimiDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "deepseek": {
+      const pin = deepseekPins.deepseekDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "xai": {
+      const pin = xaiPins.xaiDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "meta": {
+      const pin = metaPins.metaDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "mistral": {
+      const pin = mistralPins.mistralDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "minimax": {
+      const pin = minimaxPins.minimaxDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.wireId, pin.displayName)
+    }
+    case "cohere": {
+      const pin = coherePins.cohereDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+    case "qwen": {
+      const pin = qwenPins.qwenDisplayPin(bare)
+      return pin == null ? null : rowOf(pin.id, pin.displayName)
+    }
+  }
+  return null
+}
+
+function disabled(route: string): bool uses files, shell {
+  return modelOptions.isProviderDisabled(route)
+}
+
+function bareFamilyWordOfRoute(route: string): BareFamilyWord | null uses files, shell {
+  if (disabled(route)) {
+    return null
+  }
+  return BARE_FAMILY_WORDS.find(entry => entry.route == route)
+}
+
+function bareFamilyListWords(word: BareFamilyWord, providerName: string): string uses files, shell, clock, random, screen, secrets {
+  const state = listState(word)
+  if (state.kind == "live") {
+    return state.count == 0 ? `the ${providerName} model list serves no chat model` : `the ${providerName} model list serves ${state.count} ${state.count == 1 ? "model" : "models"}`
+  }
+  if (state.kind == "pin") {
+    return `the ${providerName} model list has not been read`
+  }
+  const error = state.error
+  return `the ${providerName} model list could not be read${error != null ? ` (${error})` : ""}`
+}
+
+function bareFamilyWordOf(word: string): BareFamilyWord | null uses files, shell {
+  const lowered = word.trim().toLowerCase()
+  const entry = BARE_FAMILY_WORDS.find(item => item.word == lowered)
+  if (entry != null && disabled(entry.route)) {
+    return null
+  }
+  return entry
+}
+
+function resolveBareFamilyWord(word: string): string | null uses files, shell, clock, random, screen, secrets {
+  const entry = bareFamilyWordOf(word)
+  if (entry == null) {
+    return null
+  }
+  return headRow(entry)?.id ?? entry.word
+}
+
+function heldHeadId(word: string): string | null {
+  const lowered = word.trim().toLowerCase()
+  if (lowered == "gpt") {
+    const account = openaiCatalogue.resolveOpenaiAccount()
+    return account == null ? null : openaiCatalogue.headGptCandidate(account.kind)?.canonicalId
+  }
+  const entry = BARE_FAMILY_WORDS.find(item => item.word == lowered)
+  if (entry == null) {
+    return null
+  }
+  if (entry.route == "qwen") {
+    const snapshot = qwenCatalogue.held()
+    if (snapshot == null || (snapshot?.needsBinding ?? false) || (snapshot?.fetchedAtMs ?? 0) <= 0) {
+      return null
+    }
+    return qwenCatalogue.rowsOf(snapshot, "pay-as-you-go").at(0)?.id
+  }
+  if (entry.route == "meta") {
+    return compatRoadCatalogue.newest("meta")
+  }
+  const lane = compatRoadCatalogue.rows(entry.route)
+  if ((entry.route == "minimax" || entry.route == "cohere") && lane.source.kind != "live") {
+    return null
+  }
+  return lane.rows.at(0)?.id
+}

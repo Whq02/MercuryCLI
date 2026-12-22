@@ -1,0 +1,291 @@
+const KINDS = ["keyword", "type", "namespace", "function", "parameter", "property", "variable", "string", "number"]
+const MARKS = ["declaration", "readonly", "defaultLibrary"]
+const DECLARED = 1
+const FIXED = 2
+const OWN = 4
+const SPELT: Set<string> = new Set(["sealed", "cache", "ring", "growing", "with", "interface", "export", "async", "do", "throw", "finally", "requires", "ensures", "from"])
+const OPERANDS: Set<string> = new Set(["typeof", "undefined"])
+const WRITTEN: Set<string> = new Set(["int", "float", "bool", "boolean", "string", "number", "duration", "void", "unknown", "any"])
+const TRIES = 12
+
+type Seen = { kind: string, mark: int }
+
+type Piece = { at: int, end: int, seen: Seen, sure: bool }
+
+type Painting = { text: string, pieces: Piece[] }
+
+type Read = { tree: schema.Tree, open: Piece[] }
+
+type Names = { known: Map<int, Seen>, declared: Set<string> }
+
+function legend(): string {
+  return json.stringify({ tokenTypes: KINDS, tokenModifiers: MARKS })
+}
+
+function data(p: Painting): int[] {
+  const text = p.text
+  let out: int[] = []
+  let line = 0
+  let start = 0
+  let lastLine = 0
+  let lastColumn = 0
+  for (const piece of p.pieces) {
+    let from = piece.at
+    for (const part of text.slice(piece.at, piece.end).split("\n")) {
+      let turn = text.indexOf("\n", start)
+      while (turn >= 0 && turn < from) {
+        line += 1
+        start = turn + 1
+        turn = text.indexOf("\n", start)
+      }
+      if (part.length > 0) {
+        const column = units(text, start, from)
+        out.push(line - lastLine, line == lastLine ? column - lastColumn : column, units(text, from, from + part.length), KINDS.indexOf(piece.seen.kind), piece.seen.mark)
+        lastLine = line
+        lastColumn = column
+      }
+      from += part.length + 1
+    }
+  }
+  return out
+}
+
+function paint(target: schema.Target, text: string, before: Painting | null): Painting {
+  const { tree, open } = read(target, text)
+  const now = pieces(tree).concat(open)
+  const all = before == null || tree.slips.length == 0 && open.length == 0 ? now : kept(before, text, now)
+  return { text, pieces: all.sort((a, b) => a.at - b.at) }
+}
+
+function kept(before: Painting, text: string, now: Piece[]): Piece[] {
+  const from = text.lastIndexOf("\n", langserver.lead(before.text, text) - 1) + 1
+  const rest = text.length - langserver.trail(before.text, text, from)
+  const turn = rest == from || text[rest - 1] == "\n" ? rest : text.indexOf("\n", rest)
+  const to = turn < 0 ? text.length : turn
+  const shift = text.length - before.text.length
+  let known: Map<int, Piece> = new Map()
+  let out: Piece[] = []
+  for (const piece of now) {
+    if (piece.sure) {
+      known.set(piece.at, piece)
+    }
+    if (piece.end > from && piece.at < to) {
+      out.push({ ...piece, at: max(piece.at, from), end: min(piece.end, to) })
+    }
+  }
+  for (const old of before.pieces) {
+    for (const [at, end] of [[old.at, min(old.end, from)], [max(old.at + shift, to), old.end + shift]]) {
+      if (at < end) {
+        const piece = old.sure ? null : known.get(at)
+        out.push(piece != null && piece.end == end ? piece : { ...old, at, end })
+      }
+    }
+  }
+  return out
+}
+
+function pieces(t: schema.Tree): Piece[] {
+  const text = t.src
+  const tokens = t.kept[0]
+  const torn = unread(t)
+  const names = names(t)
+  let declared = names.declared
+  let found: Piece[] = []
+  let gap = 0
+  for (let i = 0; (tokens[i] >> 24 & 7) != tokenkind.EOF; i += 1) {
+    const kind = tokens[i] >> 24 & 7
+    const at = tokens[i] >> 27
+    while (gap < torn.length && at >= torn[gap + 1]) {
+      gap += 2
+    }
+    if (kind == tokenkind.PUNCT) {
+      continue
+    }
+    const known = names.known.get(at)
+    const lost = gap < torn.length && at >= torn[gap]
+    const seen = kind != tokenkind.ID ? { kind: kind == tokenkind.NUMBER ? "number" : "string", mark: 0 } : known ?? plain(t, i, lost ? declared : null)
+    if (lost && (seen.mark & DECLARED) != 0) {
+      declared.add(t.words[tokens[i] & 16777215])
+    }
+    found.push({ at, end: end(text, at, tokens[i + 1] >> 27, kind), seen, sure: known != null || !lost })
+  }
+  return found
+}
+
+function unread(t: schema.Tree): int[] {
+  const tokens = t.kept[0]
+  let torn: int[] = []
+  let i = 0
+  for (const slip of t.slips) {
+    const place = checker.place(slip)
+    if (place == null) {
+      continue
+    }
+    const at = langserver.begins(t.src, place.refusal.line) + place.refusal.column - 1
+    while ((tokens[i] >> 24 & 7) != tokenkind.EOF && (tokens[i] >> 27 <= at || (tokens[i] >> 24 & 7) != tokenkind.ID || t.src[(tokens[i] >> 27) - 1] != "\n")) {
+      i += 1
+    }
+    torn.push(at, (tokens[i] >> 24 & 7) == tokenkind.EOF ? t.src.length + 1 : tokens[i] >> 27)
+  }
+  return torn
+}
+
+function read(target: schema.Target, text: string): Read {
+  let shown = text
+  let open: Piece[] = []
+  let tree = sourceset.parsed(target, "", shown)
+  for (let i = 0; i < TRIES; i += 1) {
+    const tokens = tree.kept[0].filter(token => (token >> 24 & 7) != tokenkind.EOF)
+    const last = tokens.at(-1)
+    if (last == null || tree.kept[0][tokens.length] >> 27 >= text.length) {
+      break
+    }
+    const at = last >> 27
+    const turn = shown.indexOf("\n", at)
+    const stop = turn < 0 ? text.length : turn
+    if ((last >> 24 & 7) != tokenkind.PUNCT) {
+      open.push({ at, end: stop, seen: { kind: "string", mark: 0 }, sure: false })
+    }
+    shown = `${shown.slice(0, at)}${" ".repeat(stop - at)}${shown.slice(stop)}`
+    tree = sourceset.parsed(target, "", shown)
+  }
+  return { tree, open }
+}
+
+function end(text: string, at: int, next: int, kind: int): int {
+  if (kind == tokenkind.ID || kind == tokenkind.NUMBER) {
+    let stop = at
+    while (stop < next && (probe.word(text.charCodeAt(stop)) || kind == tokenkind.NUMBER && text[stop] == ".")) {
+      stop += 1
+    }
+    return stop
+  }
+  return at + text.slice(at, next).trimEnd().length
+}
+
+function units(text: string, from: int, to: int): int {
+  let n = 0
+  for (let i = from; i < to; i += 1) {
+    const c = text.charCodeAt(i)
+    n += (c & 0xc0) == 0x80 ? 0 : c >= 0xf0 ? 2 : 1
+  }
+  return n
+}
+
+function names(t: schema.Tree): Names {
+  let known: Map<int, Seen> = new Map()
+  let called: Set<int> = new Set()
+  let declared: Set<string> = new Set()
+  for (const node of t.nodes) {
+    if (node.tag == tag.CALL && node.kids.length > 0 && node.kids[0] >= 0) {
+      called.add(t.nodes[node.kids[0]].tok >> 3)
+    }
+    const at = node.tok >> 3
+    const seen = node.text == "" || !node.text.startsWith(word(t.src, at)) ? null : role(node)
+    if (seen == null || known.has(at)) {
+      continue
+    }
+    known.set(at, seen)
+    if ((seen.mark & DECLARED) != 0 && node.tag != tag.FN && node.tag != tag.TYPE_DECL) {
+      declared.add(node.text)
+    }
+  }
+  const tokens = t.kept[0]
+  for (let i = 1; i + 1 < tokens.length; i += 1) {
+    const at = tokens[i] >> 27
+    const seen = known.get(at)
+    if (seen == null || seen.mark == DECLARED || seen.kind == "keyword") {
+      continue
+    }
+    const name = t.words[tokens[i] & 16777215]
+    const free = !declared.has(name) && (tokens[i - 1] & 16777215) != lex.DOT
+    const next = tokens[i + 1] & 16777215
+    if (called.has(at) && (seen.kind == "variable" || seen.kind == "property")) {
+      known.set(at, { kind: "function", mark: 0 })
+    } else if (seen.kind == "variable" && next == lex.DOT && free) {
+      known.set(at, { kind: "namespace", mark: t.doors.spaces.has(name) ? OWN : 0 })
+    } else if (seen.kind != "property" && !free && (tokens[i - 1] & 16777215) == lex.FAIL) {
+      known.set(at, { kind: "variable", mark: 0 })
+    }
+  }
+  return { known, declared }
+}
+
+function word(text: string, at: int): string {
+  let end = at
+  while (end >= 0 && end < text.length && probe.word(text.charCodeAt(end))) {
+    end += 1
+  }
+  return text.slice(max(at, 0), end)
+}
+
+function role(node: schema.Node): Seen | null {
+  const loud = node.text.length > 1 && node.text == node.text.toUpperCase() && node.text != node.text.toLowerCase()
+  switch (node.tag) {
+    case tag.FN: return { kind: "function", mark: DECLARED }
+    case tag.TYPE_DECL: return { kind: "type", mark: DECLARED }
+    case tag.PARAM, tag.MUT_PARAM, tag.CATCH: return { kind: "parameter", mark: DECLARED }
+    case tag.FIELD, tag.ENTRY: return { kind: "property", mark: 0 }
+    case tag.DOOR: return { kind: "namespace", mark: OWN }
+    case tag.TYPE_NAME: return { kind: node.text.includes(".") && !node.text.includes("<") ? "namespace" : "type", mark: 0 }
+    case tag.GLOBAL, tag.CONST_DECL: return { kind: "variable", mark: DECLARED | FIXED }
+    case tag.MEMORY, tag.LET_DECL, tag.FOR_OF: return { kind: node.text == "do" ? "keyword" : "variable", mark: DECLARED }
+    case tag.NAME: return { kind: OPERANDS.has(node.text) ? "keyword" : "variable", mark: loud ? FIXED : 0 }
+    case tag.MEMBER, tag.OPTIONAL_MEMBER: return { kind: loud ? "variable" : "property", mark: loud ? FIXED : 0 }
+  }
+  return null
+}
+
+function plain(t: schema.Tree, i: int, torn: Set<string> | null): Seen {
+  const tokens = t.kept[0]
+  const id = tokens[i] & 16777215
+  const name = t.words[id]
+  const before = i > 0 ? tokens[i - 1] & 16777215 : 0
+  const after = tokens[i + 1] & 16777215
+  if ((before == lex.BREAK || before == lex.CONTINUE) && !t.src.slice(tokens[i - 1] >> 27, tokens[i] >> 27).includes("\n")) {
+    return { kind: "variable", mark: 0 }
+  }
+  const field = after == lex.COLON || after == lex.QUESTION && (tokens[i + 2] & 16777215) == lex.COLON
+  const soft = id == lex.IN || id >= lex.ARENA && id <= lex.MATCH + 1 || id >= lex.START && id <= lex.WAIT || SPELT.has(name) || OPERANDS.has(name)
+  if (before != lex.DOT && (id >= lex.IF && id <= lex.NONE || soft && !field && torn?.has(name) != true)) {
+    return { kind: "keyword", mark: 0 }
+  }
+  if (torn != null && (before == lex.CONST || before == lex.LET)) {
+    return { kind: "variable", mark: DECLARED }
+  }
+  if (field) {
+    return listed(t, i) ? { kind: "parameter", mark: DECLARED } : { kind: "property", mark: 0 }
+  }
+  if (t.words[after] == "is") {
+    return { kind: "parameter", mark: 0 }
+  }
+  if (torn != null && !WRITTEN.has(name)) {
+    const loud = name.length > 1 && name == name.toUpperCase() && name != name.toLowerCase()
+    if (after == lex.LP) {
+      return { kind: "function", mark: 0 }
+    }
+    if (before == lex.DOT && name[0] >= "a") {
+      return { kind: "property", mark: 0 }
+    }
+    if (loud || name[0] >= "a" && (after != lex.DOT || torn.has(name))) {
+      return { kind: "variable", mark: loud ? FIXED : 0 }
+    }
+  }
+  return { kind: after == lex.DOT || before != lex.DOT && name[0] >= "a" && !WRITTEN.has(name) ? "namespace" : "type", mark: 0 }
+}
+
+function listed(t: schema.Tree, i: int): bool {
+  let depth = 0
+  for (let k = i - 1; k >= 0; k -= 1) {
+    const id = t.kept[0][k] & 16777215
+    if (id == lex.RP || id == lex.RC || id == lex.RB) {
+      depth += 1
+    } else if (id == lex.LP || id == lex.LC || id == lex.LB) {
+      if (depth == 0) {
+        return id == lex.LP
+      }
+      depth -= 1
+    }
+  }
+  return false
+}

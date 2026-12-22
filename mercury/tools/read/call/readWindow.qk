@@ -1,0 +1,86 @@
+type MaxFileReadTokenExceeded = { tokenCount: int, maxTokens: int, words: string }
+
+type UnderCap = { shown: readFileInRange.ReadFileRangeResult, note: readSchema.OverCapNote }
+
+function message(e: MaxFileReadTokenExceeded): string {
+  return readResultText.maxTokensExceeded(e.tokenCount, e.maxTokens, e.words)
+}
+
+type RangePiece = { start: int, count: int, content: string }
+
+type CappedRanges = { pieces: RangePiece[], count: int, note: readSchema.OverCapNote, rendered: string, modelRendered: string }
+
+function windowRows(shownCount: int, rendered: string, lineOffset: int, resolvedPath: string, ext: string, limits: fileReadLimits.FileReadingLimits, tokenCount: int): int {
+  const rough = roughTokenEstimation.roughTokenCountEstimationForFileType(rendered, ext)
+  const density: float = rough > 0 ? Math.max(1.0, tokenCount * 1.0 / rough) : 1
+  const allowance = math.max(1, Math.floor(limits.maxTokens / density) - (limits.room ? resultRoom.RESULT_ROOM_WRAPPER_TOKENS : 0))
+  const startLine = lineOffset + 1
+  const plan = readThrough.planReadThrough(rendered, [{ start: startLine, end: lineOffset + shownCount }], resolvedPath, { maxLines: namesRead.MAX_LINES_TO_READ, maxTokens: allowance, maxRenderedChars: -1 }, startLine)
+  if (plan.windows.length == 0 || plan.windows[0].start != startLine) {
+    return 0
+  }
+  return plan.windows[0].end - plan.windows[0].start + 1
+}
+
+function firstRangesUnderCap(pieces: RangePiece[], shownCount: int, totalLines: int, rendered: string, resolvedPath: string, ext: string, limits: fileReadLimits.FileReadingLimits, tokenCount: int, anchored: bool): CappedRanges | null {
+  const first = pieces.find(piece => piece.count > 0)
+  if (first == null) return null
+  const count = windowRows(shownCount, rendered, first.start - 1, resolvedPath, ext, limits, tokenCount)
+  if (count <= 0 || count >= shownCount) return null
+  let left = count
+  let kept: RangePiece[] = []
+  let blocks: string[] = []
+  let spans: string[] = []
+  for (const piece of pieces) {
+    if (piece.count == 0) continue
+    const take = math.min(left, piece.count)
+    if (take > 0) {
+      const content = take == piece.count ? piece.content : piece.content.split("\n").slice(0, take).join("\n")
+      kept.push({ start: piece.start, count: take, content })
+      const file = readSchema.textFile(resolvedPath, content, take, piece.start, totalLines)
+      blocks.push(windowText.numberedWindow(file, anchored))
+      spans.push(windowText.windowSpan(file))
+      left -= take
+    }
+    if (take < piece.count) {
+      const note: readSchema.OverCapNote = { tokens: tokenCount, maxTokens: limits.maxTokens, nextOffset: piece.start + take, nextLimit: math.min(count, piece.count - take), room: limits.room }
+      const span = spans.join(", ")
+      const body = blocks.join("\n\n")
+      const header = readResultText.overCapWords(false, tokenCount, limits.room, limits.maxTokens, span, totalLines, count, readResultText.overCapNextWords(false, note.nextOffset, note.nextLimit))
+      const modelHeader = readResultText.overCapWords(false, tokenCount, limits.room, limits.maxTokens, span, totalLines, count, readResultText.overCapNextWords(false, note.nextOffset, note.nextLimit, true), true)
+      return { pieces: kept, count, note, rendered: `${header}\n${body}`, modelRendered: `${modelHeader}\n${body}` }
+    }
+  }
+  return null
+}
+
+function firstWindowUnderCap(whole: readFileInRange.ReadFileRangeResult, shownCount: int, totalLines: int, rendered: string, lineOffset: int, resolvedPath: string, ext: string, limits: fileReadLimits.FileReadingLimits, tokenCount: int, elided: outline.Outline | null): UnderCap | null {
+  const rows = windowRows(shownCount, rendered, lineOffset, resolvedPath, ext, limits, tokenCount)
+  if (rows == 0) return null
+  let count = rows
+  if (elided != null) {
+    const cut = outline.outlineBreak(elided, rows)
+    count = (cut < 0 ? lineOffset + shownCount : cut) - lineOffset
+  }
+  if (count >= shownCount) {
+    return null
+  }
+  const content = whole.content.split("\n").slice(0, count).join("\n")
+  const shown = { ...whole, content, lineCount: count, readBytes: content.length }
+  const last = lineOffset + count
+  const remaining = math.max(1, totalLines - last)
+  return { shown, note: { tokens: tokenCount, maxTokens: limits.maxTokens, nextOffset: last + 1, nextLimit: math.min(count, remaining), room: limits.room } }
+}
+
+function tokensOverCap(content: string, ext: string, limits: fileReadLimits.FileReadingLimits): int uses files, shell, clock, network, random, secrets, screen {
+  const maxTokens = limits.maxTokens
+  const estimate = roughTokenEstimation.roughTokenCountEstimationForFileType(content, ext)
+  if (estimate == 0 || estimate <= maxTokens / 4) {
+    return -1
+  }
+  let effective = estimate
+  if (!limits.room) {
+    effective = tokenEstimation.countTokensWithAPI(limits.own, storedKeys.withoutKeys(content)) ?? estimate catch { estimate }
+  }
+  return effective > maxTokens ? effective : -1
+}

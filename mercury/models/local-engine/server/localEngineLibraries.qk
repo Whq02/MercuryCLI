@@ -1,0 +1,112 @@
+failure LibrariesUnread { message: string }
+
+const LAUNCHPAD = "https://launchpad.net/ubuntu/+archive/primary/+files/"
+
+const LINUX_LIBRARIES: Map<string, localEngineIdentity.LlamaReleaseFile[]> = {
+  "x64": [
+    row("libc6_2.39-0ubuntu8.13_amd64.deb", 3_265_412, "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f"),
+    row("libstdc++6_14.2.0-4ubuntu2~24.04.2_amd64.deb", 792_116, "6bbdae98df0b6ecaa52f552a6c09669f9b36421fa7f1062b364b08eef4caf82d"),
+    row("libgcc-s1_14.2.0-4ubuntu2~24.04.2_amd64.deb", 78_378, "7f73898296df2842701361260233d9938c7d3b4a8bbdf358db315ad7f156f193"),
+    row("libgomp1_14.2.0-4ubuntu2~24.04.2_amd64.deb", 147_836, "cfbb598141bdb90dfb7a76bd15de5c8997d555a77bee979fb3c3081d945c27d4"),
+    row("libssl3t64_3.0.13-0ubuntu3.18_amd64.deb", 1_944_668, "c2c941886904b537c1ce781eb0f6a4ff212c57daa699a1c721863693422049b9")
+  ],
+  "arm64": [
+    row("libc6_2.39-0ubuntu8.13_arm64.deb", 2_779_942, "c8440b6380f1a4a541cab5f7b9beac779f8d60a783aa2f93e54e217da6d6f1b8"),
+    row("libstdc++6_14.2.0-4ubuntu2~24.04.2_arm64.deb", 751_100, "6ddb542639adfbdc851585c20e6bf26c3df8ef5d05f250859fff0d2892348d20"),
+    row("libgcc-s1_14.2.0-4ubuntu2~24.04.2_arm64.deb", 61_874, "4523d90c86019f5c8c2306694e9406af7e52c77b4ec49712e6a289206bbfd26f"),
+    row("libgomp1_14.2.0-4ubuntu2~24.04.2_arm64.deb", 145_146, "ded4e23c71dee7cd1a582e7ccfb27ee97dcbbb90c7f7670a9bd3e6f090ea26e8"),
+    row("libssl3t64_3.0.13-0ubuntu3.18_arm64.deb", 1_838_100, "c32cf1b23fd72bce119ddd73f742cbc988fab9cb72d183b6838f53e022eb0e61")
+  ]
+}
+
+const FOLDER = "libraries"
+const LIBRARY = regex.compile("^\\./usr/lib/[a-z0-9_]+-linux-gnu/([^/]+\\.so[^/]*)$", "")
+const LOADER = regex.compile("^ld-linux-", "")
+const AR_HEADER = 60
+const TAR_BLOCK = 512
+
+function row(name: string, bytes: int, sha256: string): localEngineIdentity.LlamaReleaseFile {
+  return { name, url: `${LAUNCHPAD}${name}`, bytes, sha256 }
+}
+
+function linuxLibraries(arch: string): localEngineIdentity.LlamaReleaseFile[] {
+  return LINUX_LIBRARIES.get(arch) ?? []
+}
+
+function dataOf(deb: string): string fails LibrariesUnread {
+  let at = 8
+  while (deb.startsWith("!<arch>\n") && at + AR_HEADER <= deb.length) {
+    const size = parseInt(deb.slice(at + 48, at + 58).trim())
+    if (size == null) {
+      break
+    }
+    if (deb.slice(at, at + 16).startsWith("data.tar.zst")) {
+      return zstd.decompress(deb.slice(at + AR_HEADER, at + AR_HEADER + size)) catch (e: zstd.BadData) {
+        fail LibrariesUnread { message: `its data.tar.zst is damaged at byte ${e.at}` }
+      }
+    }
+    at += AR_HEADER + size + size % 2
+  }
+  fail LibrariesUnread { message: "it holds no data.tar.zst" }
+}
+
+function field(tar: string, at: int, width: int): string {
+  const raw = tar.slice(at, at + width)
+  const end = raw.indexOf("\u{0}")
+  return end < 0 ? raw : raw.slice(0, end)
+}
+
+function librariesOf(tar: string): Map<string, string> {
+  let found: Map<string, string> = new Map()
+  let called: Map<string, string> = new Map()
+  let at = 0
+  while (at + TAR_BLOCK <= tar.length && field(tar, at, 100) != "") {
+    const name = field(tar, at, 100)
+    const size = parseInt(field(tar, at + 124, 12).trim(), 8) ?? 0
+    const m = regex.find(LIBRARY, name, 0)
+    const base = m == null ? "" : regex.group(m, name, 1) ?? ""
+    if (base != "" && tar[at + 156] == "2") {
+      called.set(field(tar, at + 157, 100), base)
+    } else if (base != "") {
+      found.set(base, tar.slice(at + TAR_BLOCK, at + TAR_BLOCK + size))
+    }
+    at += TAR_BLOCK + (size + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK
+  }
+  let named: Map<string, string> = new Map()
+  for (const [base, bytes] of found) {
+    named.set(called.get(base) ?? base, bytes)
+  }
+  return named
+}
+
+function startScript(loader: string, program: string): string {
+  return `#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/${loader}" --argv0 "$0" --library-path "$here/${FOLDER}:$here" "$here/${program}" "$@"
+`
+}
+
+function startOnLibraries(server: string, debs: string[]) uses files fails LibrariesUnread, files.NotFound, files.Denied {
+  const style = filesPath.style()
+  const bin = paths.dirname(style, server)
+  let loader = ""
+  folders.make(paths.join(style, bin, FOLDER))
+  for (const deb of debs) {
+    for (const [name, bytes] of librariesOf(dataOf(files.read(deb)))) {
+      if (!regex.test(LOADER, name)) {
+        files.write(paths.join(style, paths.join(style, bin, FOLDER), name), bytes)
+        continue
+      }
+      loader = name
+      files.write(paths.join(style, bin, name), bytes)
+      files.chmod(paths.join(style, bin, name), 0o755)
+    }
+  }
+  if (loader == "") {
+    fail LibrariesUnread { message: "they hold no program loader" }
+  }
+  const program = `${paths.basename(style, server)}-program`
+  files.rename(server, paths.join(style, bin, program))
+  files.write(server, startScript(loader, program))
+  files.chmod(server, 0o755)
+}

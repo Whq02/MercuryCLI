@@ -1,0 +1,112 @@
+function owned(t: schema.Tree, id: int): bool {
+  const convert = (t.nodes[id].m & 15)
+  if (convert == builtin.WRAP || convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX || convert == builtin.COPY || convert == builtin.COPIES || convert == builtin.UNBOX && ast.home(t, id) >= 0) {
+    return true
+  }
+  return convert != builtin.UNBOX && convert != builtin.UNBOX_WIDE && convert != builtin.WIDEN && convert != builtin.TESTED && bare(t, id)
+}
+
+function bare(t: schema.Tree, id: int): bool {
+  const convert = (t.nodes[id].m & 15)
+  const kind = t.nodes[id].tag
+  if ((kind == tag.NAME || kind == tag.MEMBER) && (convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX)) {
+    return false
+  }
+  return (typekey.heap(t.nodes[id].ty) || boxed(t, id)) && made(t, id)
+}
+
+function boxed(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  const ref = t.nodes[id].ref
+  return (kind == tag.NAME || kind == tag.MEMBER) && ref >= 0 && (t.nodes[id].m & 15) == 0 && typekey.scalar(t.nodes[id].ty) && t.nodes[ref].ty == t.nulls[t.nodes[id].ty]
+}
+
+function made(t: schema.Tree, id: int): bool {
+  const ref = t.nodes[id].ref
+  switch (t.nodes[id].tag) {
+    case tag.NAME:
+      return ref >= 0 && (t.nodes[ref].m & 15) == builtin.FOUND || t.nodes[id].target.startsWith("json.t")
+    case tag.MEMBER:
+      return t.nodes[id].target.startsWith("json.t")
+    case tag.OPTIONAL_MEMBER:
+      return t.nodes[id].target != "" || ref >= 0 && typekey.scalar(t.nodes[ref].ty)
+    case tag.INDEX:
+      return t.nodes[id].ref < 0 && (t.nodes[t.nodes[id].kids[0]].ty == typekey.STRING || t.nodes[id].target == builtin.GET && typekey.scalar(typekey.value(t, t.nodes[t.nodes[id].kids[0]].ty)) || t.nodes[id].target == builtin.AT && typekey.scalar(typekey.element(t, t.nodes[t.nodes[id].kids[0]].ty)))
+    case tag.CALL:
+      return called(t, id)
+    case tag.BINARY:
+      if (t.nodes[id].text == "??") {
+        return owned(t, t.nodes[id].kids[0]) || t.nodes[t.nodes[id].kids[1]].tag != tag.FAIL_STMT && owned(t, t.nodes[id].kids[1])
+      }
+      return true
+    case tag.TERNARY:
+      return owned(t, t.nodes[id].kids[1]) || owned(t, t.nodes[id].kids[2])
+    case tag.LIFT:
+      return t.nodes[id].target != builtin.SURE && typekey.scalar(t.nodes[t.nodes[id].kids[1]].ty) || owned(t, t.nodes[id].kids[1])
+    case tag.HOLE:
+      return false
+    case tag.MATCH:
+      for (const arm of arms(t, id)) {
+        if (owned(t, arm)) {
+          return true
+        }
+      }
+      return false
+  }
+  return true
+}
+
+function called(t: schema.Tree, id: int): bool {
+  const ref = t.nodes[id].ref
+  if (ref >= 0) {
+    return true
+  }
+  const target = t.nodes[id].target
+  const subject = t.nodes[t.nodes[id].kids[0]].tag == tag.MEMBER ? t.nodes[t.nodes[id].kids[0]].kids[0] : -1
+  switch (target) {
+    case builtin.GET:
+      return subject >= 0 && typekey.scalar(typekey.value(t, t.nodes[subject].ty))
+    case builtin.FIND:
+    case builtin.FIND_LAST:
+    case builtin.AT:
+      return subject >= 0 && typekey.scalar(typekey.element(t, t.nodes[subject].ty))
+    case builtin.SORT:
+    case builtin.REVERSE:
+      return subject >= 0 && !rooted(t, subject)
+    case builtin.ENTRIES:
+    case builtin.REDUCE:
+      return false
+  }
+  return true
+}
+
+function rooted(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.MEMBER || kind == tag.INDEX) {
+    return rooted(t, t.nodes[id].kids[0])
+  }
+  return kind == tag.NAME
+}
+
+function arms(t: schema.Tree, id: int): int[] {
+  let found: int[] = []
+  const kids = t.nodes[id].kids
+  for (let i = 1; i < kids.length; i += 1) {
+    const parts = t.nodes[kids[i]].kids
+    const body = parts[parts.length - 1]
+    if (arm(t, body)) {
+      found.push(body)
+    }
+  }
+  return found
+}
+
+function arm(t: schema.Tree, body: int): bool {
+  const kind = t.nodes[body].tag
+  return kind != tag.RETURN_STMT && kind != tag.FAIL_STMT && kind != tag.BLOCK
+}
+
+function held(t: schema.Tree, ty: int): bool {
+  const kind = t.forms[typekey.base(t, ty)]
+  return kind == typekey.LIST || kind == typekey.MAP || kind == typekey.NAMED
+}

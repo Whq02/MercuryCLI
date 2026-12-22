@@ -1,0 +1,51 @@
+type StoreRevision = { revision: int, writerId: string, operationId: string, committedAt: string, digest: string }
+
+type StoreChangeCause = "local-commit" | "watch" | "catch-up" | "recovery"
+
+const REVISION_KEY = "_rev"
+
+function payloadDigest(encodedSansMeta: string): string {
+  return hash.sha256Hex(encodedSansMeta).slice(0, 16)
+}
+
+function nextRevision(prev: StoreRevision | null, digest: string): StoreRevision uses shell, clock, random {
+  return {
+    revision: (prev?.revision ?? 0) + 1,
+    writerId: `pid:${shell.self()}`,
+    operationId: oauthLifecycle.uuid(random.bytes(16)),
+    committedAt: dates.iso(clock.now()),
+    digest
+  }
+}
+
+function parseRevision(raw: json.Value): StoreRevision | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const rev = wirecore.at(raw, REVISION_KEY)
+  if (rev == null || rev.kind != "map") {
+    return null
+  }
+  const revision = wirecore.at(rev, "revision")
+  const operationId = wirecore.at(rev, "operationId")
+  if (revision == null || revision.kind != "int" || operationId == null || operationId.kind != "string") {
+    return null
+  }
+  const writerId = wirecore.at(rev, "writerId")
+  const committedAt = wirecore.at(rev, "committedAt")
+  const digest = wirecore.at(rev, "digest")
+  return {
+    revision: revision.int,
+    writerId: writerId != null && writerId.kind == "string" ? writerId.string : "unknown",
+    operationId: operationId.string,
+    committedAt: committedAt != null && committedAt.kind == "string" ? committedAt.string : "",
+    digest: digest != null && digest.kind == "string" ? digest.string : ""
+  }
+}
+
+function skippedBetween(lastSeen: int | null, next: StoreRevision | null): int {
+  if (lastSeen == null || next == null) {
+    return 0
+  }
+  return Math.max(0, next.revision - lastSeen - 1)
+}

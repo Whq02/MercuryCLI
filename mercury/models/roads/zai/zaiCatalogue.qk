@@ -1,0 +1,172 @@
+const ZAI_API_BASE_URL = "https://api.z.ai/api/paas/v4"
+const ZAI_CODING_API_BASE_URL = "https://api.z.ai/api/coding/paas/v4"
+const ZAI_KEY_PLAN_ENV = "ZAI_KEY_PLAN"
+const ZAI_KEY_PLAN_SECRET = "zai-key-plan"
+
+type ZaiApiPlan = "general" | "coding"
+
+type Plan = { plan: ZaiApiPlan, source: "stored" | "env" | "learned" | "assumed", unknown: string }
+
+type Read = { listed: compatRoadCatalogue.Listed, said?: string, http?: int }
+
+let learned: ZaiApiPlan | null = null
+
+door function planned(): ZaiApiPlan | null {
+  return learned
+}
+
+door function remember(next: ZaiApiPlan) {
+  learned = next
+}
+
+door function storedZaiKeyPlan(): string uses secrets, files, shell {
+  try {
+    return secureStorage.get("zai") != null && secureStorage.marked(ZAI_KEY_PLAN_SECRET) ? "coding" : ""
+  } catch {
+    return ""
+  }
+}
+
+door function keepStoredZaiKeyPlan(plan: ZaiApiPlan) uses secrets, files, shell {
+  try {
+    if (plan == "coding") {
+      secrets.mark(ZAI_KEY_PLAN_SECRET)
+    } else if (secureStorage.marked(ZAI_KEY_PLAN_SECRET)) {
+      secureStorage.remove(ZAI_KEY_PLAN_SECRET)
+    }
+  } catch {
+    return
+  }
+}
+
+door function storedKeyOnly(): bool uses secrets, files, shell {
+  try {
+    return (secrets.env("ZAI_API_KEY") ?? "").trim() == "" && (secureStorage.get("zai") ?? "").trim() != ""
+  } catch {
+    return false
+  }
+}
+
+function zaiPlan(): Plan uses shell, secrets, files {
+  const word = (shell.env(ZAI_KEY_PLAN_ENV) ?? "").trim().toLowerCase()
+  const unknown = word == "" || word == "general" || word == "coding" ? "" : `${ZAI_KEY_PLAN_ENV}=${word} is not a plan Mercury knows \u{2014} coding (a GLM Coding Plan key) or general; unset it and the plan is read from the key's own models list`
+  if (storedKeyOnly()) {
+    return { plan: storedZaiKeyPlan() == "coding" ? "coding" : "general", source: "stored", unknown }
+  }
+  if (word == "general" || word == "coding") {
+    return { plan: word, source: "env", unknown: "" }
+  }
+  const known = planned()
+  return known != null ? { plan: known, source: "learned", unknown } : { plan: "general", source: "assumed", unknown }
+}
+
+function zaiApiBase(plan: ZaiApiPlan): string uses shell {
+  let base = plan == "coding" ? (shell.env("MERCURY_ZAI_CODING_API_BASE") ?? "").trim() : ""
+  if (base == "") {
+    base = (shell.env("MERCURY_ZAI_API_BASE") ?? "").trim()
+  }
+  if (base == "") {
+    base = plan == "coding" ? ZAI_CODING_API_BASE_URL : ZAI_API_BASE_URL
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function zaiPath(plan: ZaiApiPlan): string {
+  return `${plan == "coding" ? "/api/coding/paas/v4" : "/api/paas/v4"}/chat/completions`
+}
+
+function decodeZaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = catalogueBody.str(wirecore.at(raw, "id"))
+  if (id == null) {
+    return null
+  }
+  return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
+}
+
+function fetchZaiLiveModels(baseUrl: string, typed: string | null): Read uses files, shell, network, secrets {
+  const got = typed == null ? compatRoadCatalogue.answered("zai", `${baseUrl}/models`) : compatRoadCatalogue.answeredWith("zai", `${baseUrl}/models`, typed)
+  if (got.status == 0) {
+    return { listed: { models: [], tally: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error), status: 0 } }
+  }
+  if (got.status < 200 || got.status > 299) {
+    const refused = catalogueBody.refusedList("Z.AI", got.status, got.body)
+    return { listed: { models: [], tally: 0, error: refused.error, status: refused.status == 403 ? 401 : refused.status }, said: refused.said, http: got.status }
+  }
+  const parsed = wirecore.parse(got.body)
+  if (parsed == null) {
+    return { listed: { models: [], tally: 0, error: catalogueBody.MODELS_ENDPOINT_NOT_JSON, status: got.status } }
+  }
+  const data = wirecore.at(parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { listed: { models: [], tally: 0, error: "Z.AI models endpoint returned no data array", status: got.status } }
+  }
+  let taken: string[] = []
+  let read: compatRoadCatalogue.Live[] = []
+  for (const raw of data.list) {
+    const model = decodeZaiModel(raw)
+    if (model == null || taken.includes(model.id.toLowerCase())) {
+      continue
+    }
+    taken.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  return { listed: { models: read.sorted((a, b) => b.created - a.created), tally: 0, error: catalogueBody.checkCatalogueRows("zai", true, data.list.length, read.length), status: got.status } }
+}
+
+function listedOn(plan: ZaiApiPlan, read: Read): compatRoadCatalogue.Listed {
+  if (read.listed.error == "") {
+    remember(plan)
+  }
+  return { ...read.listed, unread: read.listed.error == "" && plan == "coding" && read.listed.models.length == 0 }
+}
+
+function zaiList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const dispatch = zaiPlan()
+  if (dispatch.source != "assumed") {
+    return listedOn(dispatch.plan, fetchZaiLiveModels(zaiApiBase(dispatch.plan), null))
+  }
+  const first = fetchZaiLiveModels(zaiApiBase("general"), null)
+  if (first.listed.error == "" || first.listed.status != 401) {
+    return listedOn("general", first)
+  }
+  const second = fetchZaiLiveModels(zaiApiBase("coding"), null)
+  if (second.listed.error == "" || second.listed.status != 401) {
+    return listedOn("coding", second)
+  }
+  return { models: [], tally: 0, error: catalogueBody.listRefusal("Z.AI", 401, true, " on the general base and on the Coding Plan base", first.said), status: 401 }
+}
+
+function zaiRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const id = model.id.toLowerCase()
+  const pin = glmPins.glmDisplayPin(id)
+  return { id, displayName: pin?.displayName ?? glmPins.glmDisplayName(id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
+}
+
+function zaiPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = glmPins.glmDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow }
+}
+
+function zaiWireId(id: string): string {
+  return id.trim()
+}
+
+function zaiEfforts(id: string): string[] {
+  return glmPins.glmEffortsFor(id) ?? []
+}
+
+type ZaiKeyProbe = { state: "accepted", models: int } | { state: "refused", status: int, said?: string } | { state: "unreachable", message: string }
+
+function probeZaiKey(key: string, plan: ZaiApiPlan): ZaiKeyProbe uses files, shell, network, secrets {
+  const read = fetchZaiLiveModels(zaiApiBase(plan), key)
+  if (read.listed.error == "") {
+    return { state: "accepted", models: read.listed.models.length }
+  }
+  if (read.listed.status == 401) {
+    return { state: "refused", status: read.http ?? 401, said: read.said }
+  }
+  return { state: "unreachable", message: read.listed.error.split(key).join("[redacted]") }
+}

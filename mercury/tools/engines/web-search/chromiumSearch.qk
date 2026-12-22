@@ -1,0 +1,190 @@
+const SEARCH_RATE: searchPacing.SearchRatePolicy = { intervalMs: 3000, why: "Space searches apart and move on during a cooldown." }
+const OWNER_PREFIX = "web-search:"
+const GOOGLE_READY = "#search a[href] h3, #rso a[href] h3, #captcha-form, #topstuff .card-section, form[action*=sorry]"
+const DUCKDUCKGO_READY = "article[data-testid=result] a[data-testid=result-title-a][href], .anomaly-modal__modal, #challenge-form"
+const BRAVE_READY = "div.snippet[data-type=web] a[href], #captcha, form[action*=captcha]"
+const ENGINES: Engine[] = ["google", "duckduckgo", "brave"]
+
+type Engine = "google" | "duckduckgo" | "brave"
+
+const RESULTS = `function results(engine, query, ready) {
+  const google = engine === 'google';
+  const site = google ? 'www.google.com' : engine === 'brave' ? 'search.brave.com' : 'duckduckgo.com';
+  if (location.hostname !== site || location.pathname !== (engine === 'duckduckgo' ? '/' : '/search') || document.querySelector('#captcha-form, form[action*=sorry], .anomaly-modal__modal, #challenge-form, #captcha, form[action*=captcha]')) return {refused:true};
+  if (!document.querySelector(ready)) return {waiting:true};
+  if (new URL(location.href).searchParams.get('q') !== query) return {hits:[]};
+  if (engine === 'brave') {
+    const found = [];
+    for (const box of document.querySelectorAll('div.snippet[data-type="web"]')) {
+      const link = box.querySelector('a[href]');
+      const heading = box.querySelector('.search-snippet-title, .title');
+      if (!link || !heading) continue;
+      let url = null;
+      try { const direct = new URL(link.href); if (direct.hostname !== site && ['http:', 'https:'].includes(direct.protocol)) url = direct; } catch {}
+      const cite = box.querySelector('cite');
+      if (!url && cite) {
+        const parts = cite.textContent.split('\u203a').map(part => part.trim()).filter(Boolean);
+        try { url = new URL(parts.length > 1 ? parts[0] + '/' + parts.slice(1).join('/') : parts[0]); } catch {}
+      }
+      if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hostname === site) continue;
+      const body = box.querySelector('.generic-snippet .content, .snippet-description, .content');
+      found.push({title: heading.getAttribute('title') || heading.innerText || heading.textContent, url: url.href, snippet: body ? body.innerHTML : ''});
+    }
+    return {hits: found};
+  }
+  const headings = document.querySelectorAll(google ? '#rso a[href] h3, #search a[href] h3' : 'article[data-testid=result] a[data-testid=result-title-a][href]');
+  function destination(a) {
+    const url = new URL(a.href);
+    if (url.hostname === site && google) {
+      const direct = a.dataset.href || a.dataset.url || url.searchParams.get('url') || url.searchParams.get('q');
+      if (direct && URL.canParse(direct)) return new URL(direct);
+    }
+    return url;
+  }
+  const hits = [];
+  for (const h of headings) {
+    const link = h.closest('a[href]');
+    if (link.closest('[data-text-ad], [data-google-av-adk], #tads, #tadsb, nav, header, footer, aside, [role="dialog"]')) continue;
+    let url;
+    try { url = destination(link); } catch { continue; }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hostname === site || url.hostname === 'www.googleadservices.com') continue;
+    let snippet = '';
+    if (!google) {
+      snippet = link.closest('article').querySelector('[data-result=snippet]')?.innerHTML || '';
+    } else {
+      for (let box = link.parentElement; box && box.id !== 'rso' && box.id !== 'search'; box = box.parentElement) {
+        if (box.querySelectorAll('a[href] h3').length > 1) break;
+        const body = box.querySelector('[data-sncf], .VwiC3b, .IsZvec, .st');
+        if (body) { snippet = body.innerHTML; break; }
+      }
+    }
+    hits.push({title: h.innerText || h.textContent, url: url.href, snippet});
+  }
+  return {hits};
+}`
+
+function ownerFor(owner: string): string {
+  return `${OWNER_PREFIX}${owner}`
+}
+
+function available(): bool uses files, shell {
+  return browserResolver.resolveBrowser().ok != null
+}
+
+function paceKey(engine: Engine): string {
+  return `chromium:${engine}`
+}
+
+function refused(engine: Engine): searchContract.SearchOutcome uses clock, random {
+  const pause = searchPacing.noteRateLimited(paceKey(engine), 0)
+  return searchContract.searchFailure("rate-limited", engine, resultText.format(webSearchResultWords.COOLING, [["time", searchPacing.secondsLeftLabel(pause)]]))
+}
+
+function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout {
+  const google = engine == "google"
+  const base = google ? "https://www.google.com/search" : engine == "brave" ? "https://search.brave.com/search" : "https://duckduckgo.com/"
+  const query = searchContract.operatorSearchQuery(request)
+  const url = `${base}?q=${searchContract.encodeComponent(query)}${google ? "&hl=en" : engine == "brave" ? "&source=web" : "&ia=web"}`
+  const until = clock.awake() + duckduckgo.REQUEST_TIMEOUT_MS
+  const response = sessionNavigation.firstNavigation(w, tab, url, "domcontentloaded", duckduckgo.REQUEST_TIMEOUT_MS)
+  if (response != null && response.status >= 400) {
+    if (response.status == 403 || response.status == 429 || response.status == 503) {
+      return refused(engine)
+    }
+    return searchContract.searchFailure("network", engine, webResultText.raw(`HTTP ${response.status}`))
+  }
+  const at = page.where(w, tab)
+  if (at.p < 0) {
+    return searchContract.searchFailure("network", engine, webSearchResultWords.CLOSED)
+  }
+  if (!w.holds[at.h].pages[at.p].url.startsWith(`${base}?`)) {
+    return refused(engine)
+  }
+  const selector = google ? GOOGLE_READY : engine == "brave" ? BRAVE_READY : DUCKDUCKGO_READY
+  const args = [cdpPage.value(cdp.quote(engine)), cdpPage.value(cdp.quote(query)), cdpPage.value(cdp.quote(selector))]
+  let data: json.Value = null
+  while (clock.awake() < until) {
+    const live = page.where(w, tab)
+    if (live.p < 0) {
+      return searchContract.searchFailure("network", engine, webSearchResultWords.CLOSED)
+    }
+    const frame = cdpPage.mainFrame(w, live.h, live.p)
+    const got = cdpPage.evaluate(w, live.h, live.target, frame, "utility", RESULTS, args, true, until)
+    data = cdp.field(got, "value")
+    if (!cdp.flag(data, "waiting")) {
+      break
+    }
+    cdp.pump(w, live.h, math.min(until, clock.awake() + 16))
+  }
+  if (cdp.flag(data, "refused")) {
+    return refused(engine)
+  }
+  let hits: searchContract.SearchHit[] = []
+  for (const row of cdp.list(data, "hits")) {
+    const link = cdp.text(row, "url")
+    const parsed = fetchContent.parseValidUrl(link)
+    if (parsed == null || privateHost.isPrivateReaderHost(parsed.hostname)) {
+      continue
+    }
+    const snippet = extractHtml.extractBody(cdp.text(row, "snippet"), true)
+    hits.push({ title: jsSpace.collapse(cdp.text(row, "title")), url: link, snippet: htmlText.htmlToText(snippet.html), source_type: engine })
+  }
+  if (hits.length == 0) {
+    return searchContract.searchFailure("parse-failed", engine, webSearchResultWords.NO_RESULTS)
+  }
+  searchPacing.noteAnswered(paceKey(engine))
+  const filtered = searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? [])
+  return searchContract.searchSuccess(engine, "chromium", searchContract.normaliseHits(filtered, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+}
+
+function attempt(mut w: sessionShapes.World, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
+  const left = searchPacing.searchTurn(paceKey(engine), SEARCH_RATE)
+  if (left > 0) {
+    return searchContract.searchFailure("rate-limited", engine, resultText.format(webSearchResultWords.COOLING, [["time", searchPacing.secondsLeftLabel(left)]]))
+  }
+  try {
+    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: engine, births: true, downloads: null })
+    if (session.tab < 0) {
+      return searchContract.searchFailure("no-backend", engine, webResultText.raw(session.state))
+    }
+    sessionNavigation.bringTabToFront(w, session.tab)
+    return readResults(w, session.tab, engine, request)
+  } catch (e: cdp.Halted) {
+    return searchContract.searchFailure("aborted", engine, webResultText.raw(""))
+  } catch (e: cdp.Protocol) {
+    return searchContract.searchFailure(e.method == "launch" ? "no-backend" : "network", engine, webResultText.raw(e.message))
+  } catch (e: cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout) {
+    return searchContract.searchFailure("network", engine, webResultText.raw(e.message))
+  }
+}
+
+function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  if (body.startsWith(chromiumRead.MARK)) {
+    return chromiumRead.serve(w, body.slice(chromiumRead.MARK.length))
+  }
+  const request = json.parse<searchContract.SearchRequest>(body) catch {
+    return ""
+  }
+  owners.beginBrowserActivity(w)
+  let outcome = attempt(w, ENGINES[0], request)
+  for (const engine of ENGINES.slice(1)) {
+    const failure = outcome.failure
+    if (failure == null || failure.kind == "aborted" || failure.kind == "no-backend") {
+      break
+    }
+    outcome = attempt(w, engine, request)
+  }
+  owners.endBrowserActivity(w)
+  return json.stringify(outcome)
+}
+
+function search(request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
+  const owner = resolveOwner.processOwnerForLane(use.seat)
+  const reply = browserActor.ask(ownerFor(owner), BrowserTool.lane(use.seat), json.stringify(request), use.seat) catch (e: rpcMail.Fell) {
+    const reason = `${e.what} at ${e.at}`
+    return searchContract.searchFailure("network", "google", webResultText.raw(reason))
+  }
+  return json.parse<searchContract.SearchOutcome>(reply) catch {
+    return searchContract.searchFailure("network", "google", webSearchResultWords.UNREAD)
+  }
+}

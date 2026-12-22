@@ -1,0 +1,115 @@
+const PAGE = 16384
+const BASE = 0x100000000
+const ROOM = 1256
+const BOUND = 32
+
+function write(mut a: schema.Code, target: schema.Target): schema.Image {
+  const code = a.size
+  const text = bytebuf.align(code, PAGE)
+  const debug = a.debug ? dwarf.sections(a, BASE, target.chip, true) : []
+  let span = 0
+  for (const section of debug) {
+    span += section.bytes.length
+  }
+  const data = text + bytebuf.align(span, PAGE)
+  callbackAbi.bind(a, target, data + 16)
+  const edit = data + PAGE
+  const signature = signing.size(edit + BOUND)
+  let out: int[] = []
+  const intel = target.chip == "x86-64"
+  words(out, [0xfeedfacf, intel ? 0x01000007 : 0x0100000c, intel ? 3 : 0, 2, debug.length > 0 ? 11 : 10, debug.length > 0 ? 720 + 80 * debug.length : 648, 0x200085, 0])
+  segment(out, "__PAGEZERO", 0, 0, BASE, 0, 0, 0)
+  segment(out, "__TEXT", 1, BASE, text, 0, text, 5)
+  name(out, "__text")
+  name(out, "__TEXT")
+  bytebuf.u64(out, BASE + target.start)
+  bytebuf.u64(out, code - target.start)
+  words(out, [target.start, 2, 0, 0, 0x80000400, 0, 0, 0])
+  if (debug.length > 0) {
+    segment(out, "__DWARF", debug.length, BASE + text, data - text, text, span, 1)
+    let at = text
+    for (const section of debug) {
+      name(out, "__" + section.name)
+      name(out, "__DWARF")
+      bytebuf.u64(out, BASE + at)
+      bytebuf.u64(out, section.bytes.length)
+      words(out, [at, 0, 0, 0, 0x02000000, 0, 0, 0])
+      at += section.bytes.length
+    }
+  }
+  segment(out, "__DATA", 1, BASE + data, PAGE, data, PAGE, 3)
+  name(out, "__data")
+  name(out, "__DATA")
+  bytebuf.u64(out, BASE + data)
+  bytebuf.u64(out, a.names.has(callbackAbi.ROOT) ? 16 + callbackAbi.SIZE : 16)
+  words(out, [data, 3, 0, 0, 0, 0, 0, 0])
+  segment(out, "__LINKEDIT", 0, BASE + edit, bytebuf.align(BOUND + signature, PAGE), edit, BOUND + signature, 1)
+  command(out, 0x80000022, 48, [0, 0, edit, BOUND, 0, 0, 0, 0, 0, 0], "")
+  command(out, 0xe, 32, [12], "/usr/lib/dyld")
+  command(out, 0xc, 56, [24, 2, 0x10000, 0x10000], "/usr/lib/libSystem.B.dylib")
+  command(out, 0x80000028, 24, [target.start], "")
+  command(out, 0x32, 24, [1, 0xd0000, 0xd0000], "")
+  command(out, 0x1d, 16, [edit + BOUND, signature], "")
+  const error = bytebuf.front(a, out, target.start)
+  while (a.size < text) {
+    a.words.push(0)
+    a.size += 4
+  }
+  for (const section of debug) {
+    bytebuf.run(a, section.bytes)
+  }
+  while (a.size < edit) {
+    bytebuf.byte(a, 0)
+  }
+  for (const each of bound(debug.length > 0 ? 3 : 2)) {
+    bytebuf.byte(a, each)
+  }
+  signing.blob(a)
+  return { words: a.words, size: a.size, error: error }
+}
+
+function bound(segment: int): int[] {
+  let out = [0x11, 0x40]
+  bytebuf.text(out, "_dlopen")
+  out.push(0)
+  for (const each of [0x51, 0x70 | segment, 0, 0x90, 0x40]) {
+    out.push(each)
+  }
+  bytebuf.text(out, "_dlsym")
+  out.push(0)
+  out.push(0x90)
+  while (out.length < BOUND) {
+    out.push(0)
+  }
+  return out
+}
+
+function words(mut out: int[], values: int[]) {
+  for (const value of values) {
+    bytebuf.u32(out, value)
+  }
+}
+
+function name(mut out: int[], value: string) {
+  const end = out.length + 16
+  bytebuf.text(out, value)
+  bytebuf.pad(out, end)
+}
+
+function segment(mut out: int[], label: string, sections: int, base: int, span: int, offset: int, size: int, prot: int) {
+  words(out, [0x19, 72 + 80 * sections])
+  name(out, label)
+  bytebuf.u64(out, base)
+  bytebuf.u64(out, span)
+  bytebuf.u64(out, offset)
+  bytebuf.u64(out, size)
+  words(out, [prot, prot, sections, 0])
+}
+
+function command(mut out: int[], kind: int, size: int, fields: int[], value: string) {
+  const end = out.length + size
+  words(out, [kind, size])
+  words(out, fields)
+  bytebuf.text(out, value)
+  bytebuf.pad(out, end)
+}

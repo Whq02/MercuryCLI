@@ -1,0 +1,182 @@
+const PROBE_TTL_MS = 30000
+const PROBE_TIMEOUT_MS = 4000
+const PYTHON_VERSION = regex.compile("Python\\s+(\\d+)\\.(\\d+)", "")
+
+type Availability = { language: string, available: bool, version: string, interpreterPath: string, whyNot: string, pending?: string, carried?: bool }
+type Probe = { key: string, at: int, row: Availability }
+
+let recent: Probe | null = null
+let running: Map<string, int> = new Map()
+
+door function last(key: string): Probe | null {
+  return recent != null && recent.key == key ? recent : null
+}
+
+door function remember(probe: Probe) {
+  if (recent == null || recent.at <= probe.at) {
+    recent = probe
+  }
+}
+
+door function completed(key: string, settle: bool): int[] {
+  let tokens: int[] = []
+  for (const at of running.keys()) {
+    const token = running[at]
+    if ((settle && key == at) || jobs.ended(token)) {
+      tokens.push(token)
+      running.delete(at)
+    }
+  }
+  return tokens
+}
+
+door function probeResult(key: string, row: Availability): Probe {
+  return { key, row, at: clock.ticks() }
+}
+
+function search(key: string, candidates: string[], fallback: Availability): Probe uses files, shell {
+  const env = kernelEnv.buildKernelEnv("py")
+  let row = fallback
+  for (const path of candidates) {
+    row = runProbe(path, env)
+    if (row.available) {
+      return probeResult(key, row)
+    }
+  }
+  return probeResult(key, fallback.available ? fallback : row)
+}
+
+door function begin(key: string, candidates: string[], fallback: Availability) uses files, shell {
+  if (!running.has(key)) {
+    const token = jobs.kept(spawn search(key, candidates, fallback))
+    running.set(key, token)
+  }
+}
+
+door function probed(key: string, candidates: string[], fallback: Availability, settle: bool): Availability uses files, shell {
+  for (const token of completed(key, settle)) {
+    const job: Job<Probe> | null = jobs.taken(token)
+    if (job == null) {
+      continue
+    }
+    const result = await job catch (e: Fault) {
+      return unavailable("py", `${e.what} at ${e.at}`)
+    }
+    remember(result)
+  }
+  if (candidates.length == 0) {
+    return fallback
+  }
+  const held = last(key)
+  if (held != null && ((!settle && held.row.available) || clock.ticks() - held.at < PROBE_TTL_MS * 1000000)) {
+    return held.row
+  }
+  if (!settle) {
+    begin(key, candidates, fallback)
+    return held?.row ?? { ...fallback, pending: `probing ${candidates[0]} (the first answer is pending)` }
+  }
+  const probe = search(key, candidates, fallback)
+  remember(probe)
+  return probe.row
+}
+
+function unavailable(language: string, whyNot: string): Availability {
+  return { language, available: false, version: "", interpreterPath: "", whyNot }
+}
+
+function available(language: string, interpreterPath: string, version: string): Availability {
+  return { language, available: true, version, interpreterPath, whyNot: "" }
+}
+
+function pythonCandidates(cwd: string): string[] uses files, shell {
+  let candidates: string[] = []
+  const explicit = (flagRegistry.flagEnv("MERCURY_EVAL_PYTHON") ?? "").trim()
+  if (explicit != "") {
+    candidates.push(explicit)
+  }
+  const active = (hostEnv.windowVar("VIRTUAL_ENV") ?? "").trim()
+  for (const dir of [active, paths.join(filesPath.style(), cwd, ".venv")]) {
+    if (dir != "") {
+      const bin = pythonProject.venvPythonPath(dir)
+      if (!candidates.includes(bin) && folders.exists(bin)) {
+        candidates.push(bin)
+      }
+    }
+  }
+  return candidates
+}
+
+function supportedPython(version: string): bool {
+  const match = regex.find(PYTHON_VERSION, version, 0)
+  if (match == null) {
+    return false
+  }
+  const major = int(regex.group(match, version, 1) ?? "") ?? 0
+  const minor = int(regex.group(match, version, 2) ?? "") ?? 0
+  return major > 3 || (major == 3 && minor >= 10)
+}
+
+function runProbe(path: string, env: Map<string, string>): Availability uses files, shell {
+  const installer = pythonProject.storePythonInstallerAlias(path, env)
+  if (installer != null) {
+    return unavailable("py", `${path}: ${installer} is the Microsoft Store's Python installer, not a Python`)
+  }
+  try {
+    const run = shell.run([path, "--version"], { timeout: PROBE_TIMEOUT_MS, env })
+    if (run.code != 0) {
+      return unavailable("py", `${path}: exit ${run.code}`)
+    }
+    const version = (run.stdout + run.stderr).trim()
+    return supportedPython(version) ? available("py", path, version) : unavailable("py", `${path} is ${version} — Python 3.10+ is required`)
+  } catch (e: shell.NotStarted) {
+    const reason = e.code == 2 ? "ENOENT" : e.code == 13 ? "EACCES" : String(e.code)
+    return unavailable("py", `${path}: spawn ${path} ${reason}`)
+  } catch (e: shell.TimedOut) {
+    return unavailable("py", `${path}: Command failed: ${path} --version\n`)
+  }
+}
+
+function packKey(language: string): string {
+  return language == "py" ? "python" : "node"
+}
+
+function choice(language: string, cwd: string, settle: bool): Availability uses files, shell {
+  if (!flagRegistry.flagEnabled("MERCURY_EVAL")) {
+    return unavailable(language, "MERCURY_EVAL is off")
+  }
+  if (language == "py" && !flagRegistry.flagEnabled("MERCURY_EVAL_PY")) {
+    return unavailable(language, "MERCURY_EVAL_PY is off")
+  }
+  if (language == "js" && !flagRegistry.flagEnabled("MERCURY_EVAL_JS")) {
+    return unavailable(language, "MERCURY_EVAL_JS is off")
+  }
+  const pack = optionalAdapters.carriedPack(packKey(language))
+  if (language == "js") {
+    return pack == null ? unavailable(language, prompts.adapterNoPack("node", optionalAdapters.hostPlatform())) : { ...available(language, pack.entry, `v${pack.version}`), carried: true }
+  }
+  let candidates = pythonCandidates(cwd)
+  for (const path of files.system() == "windows" ? ["python3", "python", "py"] : ["python3"]) {
+    if (!candidates.includes(path)) {
+      candidates.push(path)
+    }
+  }
+  const key = [cwd, hostEnv.windowVar("PATH") ?? "", pack?.entry ?? "", ...candidates].join("\x00")
+  const fallback = pack == null ? unavailable(language, "no python3 found on PATH") : { ...available(language, pack.entry, `Python ${pack.version}`), carried: true }
+  return probed(key, candidates, fallback, settle)
+}
+
+function evalAvailability(cwd: string, settle?: bool): Availability[] uses files, shell {
+  return [choice("py", cwd, settle == true), choice("js", cwd, settle == true)]
+}
+
+function resolve(row: Availability): Availability uses files, shell, network, clock {
+  const language = row.language
+  const key = packKey(language)
+  if (!row.available || row.carried != true) {
+    return row
+  }
+  const entry = optionalAdapters.ensureCarried(key) catch (e: optionalAdapters.AdapterInstall) {
+    return unavailable(language, e.message)
+  }
+  return available(language, entry, row.version)
+}

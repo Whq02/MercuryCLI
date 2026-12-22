@@ -1,0 +1,56 @@
+const S_SUFFIX = regex.compile("s$", "")
+
+type Columns = { installedColumns: NavigablePanes.ColumnDef<extensionBoardShapes.BoardRow>[], sourceColumns: NavigablePanes.ColumnDef<extensionBoardShapes.BoardRow>[] }
+
+function addsWords(manifest: json.Value): string[] {
+  let parts: string[] = []
+  for (const [kind, n] of extensionManifest.contributionCounts(manifest)) {
+    parts.push(`${n} ${n == 1 ? regex.replace(S_SUFFIX, kind, "") : kind}`)
+  }
+  return parts
+}
+
+function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, string>, now: int): Columns {
+  const wide = cols >= 140
+  let installedColumns: NavigablePanes.ColumnDef<extensionBoardShapes.BoardRow>[] = [
+    { key: "state", header: "state", width: 10, align: "left", cell: r => {
+      if (r.kind != "ext") {
+        return color.paint("\u{2014}", t.textMuted)
+      }
+      const w = extensionRowWords.trustWord(extensionRoster.trustStateOf(r.entry), r.health)
+      return color.paint(`${w.glyph} ${w.word}`, extensionRowWords.roleColor(t, w.role))
+    } },
+    { key: "name", header: "name", width: 16, align: "left", cell: r => color.paint(r.kind == "ext" ? r.entry.name : r.row.label, t.textPrimary) },
+    { key: "ver", header: "ver", width: 7, align: "left", cell: r => color.paint(r.kind == "ext" && r.entry.version != "" ? r.entry.version : "\u{2014}", t.textMuted) },
+    { key: "from", header: "from", width: cols < 80 ? 9 : 11, align: "left", cell: r => color.paint(r.kind == "ext" ? r.entry.label : extensionRecords.textOr(r.row.record, "kind"), t.textMuted) }
+  ]
+  if (wide) {
+    installedColumns.push({ key: "adds", header: "adds", width: 22, align: "left", cell: r => {
+      if (r.kind != "ext" || r.entry.manifest == null) {
+        return color.paint("\u{2014}", t.textMuted)
+      }
+      const parts = addsWords(r.entry.manifest)
+      return color.paint(parts.length > 0 ? parts.join(itemGap.GAP) : "\u{2014}", t.textMuted)
+    } })
+  }
+  installedColumns.push({ key: "note", header: "note", width: null, align: "left", cell: r => color.paint(r.kind == "ext" ? extensionRowWords.noteWords(r.entry, r.health) : "", t.textMuted), fit: (r, width) => color.paint(r.kind == "ext" ? extensionRowWords.noteFitted(r.entry, r.health, width) : "", t.textMuted) })
+  const sourceColumns: NavigablePanes.ColumnDef<extensionBoardShapes.BoardRow>[] = [
+    { key: "state", header: "state", width: 11, align: "left", cell: r => {
+      if (r.kind != "src") {
+        return color.paint("\u{2014}", t.textMuted)
+      }
+      const w = extensionRowWords.sourceStateWord(r.row.state)
+      return color.paint(`${w.glyph} ${w.word}`, extensionRowWords.roleColor(t, w.role))
+    } },
+    { key: "source", header: "source", width: 12, align: "left", cell: r => color.paint(r.kind == "src" ? r.row.label : "", t.textPrimary) },
+    { key: "kind", header: "kind", width: 7, align: "left", cell: r => color.paint(r.kind == "src" ? extensionRecords.textOr(r.row.record, "kind") : "", t.textMuted) },
+    { key: "where", header: "where", width: null, align: "left", cell: r => {
+      if (r.kind != "src") {
+        return color.paint("\u{2014}", t.textMuted)
+      }
+      const words = color.paint(extensionRowWords.sourceWhereWords(r.row, now), t.textMuted)
+      return blocked.has(r.row.label) ? words + color.paint(`${itemGap.GAP}blocked`, t.failure) : words
+    } }
+  ]
+  return { installedColumns, sourceColumns }
+}

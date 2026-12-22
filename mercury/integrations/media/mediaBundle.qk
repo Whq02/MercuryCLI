@@ -1,0 +1,37 @@
+function mediaServerPath(given: mediaSettings.MediaSettings): string uses files, shell, random fails mediaSettings.MediaFailed {
+  const explicit = given.serverPath
+  if (explicit != null) {
+    if (!paths.isAbsolute(filesPath.style(), explicit)) {
+      fail mediaSettings.MediaFailed { message: "media.serverPath must be an absolute path." }
+    }
+    return explicit
+  }
+  const bundle = bundledExtensions.bundledRoster().find(def => def.name == "mercury-media")
+  if (bundle == null) {
+    fail mediaSettings.MediaFailed { message: "The media extension is not installed." }
+  }
+  const problem = bundledExtensions.materialize(bundle)
+  if (problem != "") {
+    fail mediaSettings.MediaFailed { message: problem }
+  }
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, bundle.root, "server"), "server.js")
+}
+
+function ensureMediaNode(): string uses files, shell, network, clock, screen fails mediaSettings.MediaFailed {
+  const line = optionalAdapters.fetchLine("node")
+  if (line != null) {
+    chat.say(line)
+  }
+  return optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
+    fail mediaSettings.MediaFailed { message: e.message }
+  }
+}
+
+function nodeForMedia(): string uses files, shell fails mediaSettings.MediaFailed {
+  const node = optionalAdapters.installedOptionalAdapter("node")
+  if (node == null) {
+    fail mediaSettings.MediaFailed { message: prompts.adapterNoPack("node", optionalAdapters.hostPlatform()) }
+  }
+  return node
+}

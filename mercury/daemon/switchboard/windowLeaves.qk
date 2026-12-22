@@ -1,0 +1,57 @@
+const TELL_BUDGET_MS = 1500
+
+let told = false
+let armed = false
+let quit = false
+
+door function quits() {
+  quit = true
+}
+
+door function quitByHand(): bool {
+  return quit
+}
+
+door function tellsOnce(): bool {
+  if (told) {
+    return false
+  }
+  told = true
+  return true
+}
+
+door function armsOnce(): bool {
+  if (armed) {
+    return false
+  }
+  armed = true
+  return true
+}
+
+function leaving(): Map<string, json.Value> uses shell {
+  let frame = controlSocket.request(sessionVerbs.daemonOp("windowLeaves"))
+  frame.set("action", { kind: "string", string: sessionVerbs.daemonAction("windowLeaves") })
+  frame.set("sessionId", { kind: "string", string: "all" })
+  frame.set("by", { kind: "string", string: `operator:${shell.self()}` })
+  frame.set("showing", { kind: "string", string: focusedConnector.shownSessionId() })
+  frame.set("quit", { kind: "bool", bool: quitByHand() })
+  return frame
+}
+
+function tellDaemonTheWindowLeaves() uses files, shell, network, clock, random, screen {
+  if (tellsOnce()) {
+    controlSocket.daemonControlRpc(leaving(), { timeoutMs: TELL_BUDGET_MS })
+  }
+}
+
+function armWindowLeaves() {
+  if (!armsOnce()) {
+    return
+  }
+  concurrentSessions.keepOwnRecordUntil(() => {
+    try {
+      tellDaemonTheWindowLeaves()
+    } catch (e: shell.NotStarted) {
+    }
+  })
+}

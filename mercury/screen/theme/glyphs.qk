@@ -1,0 +1,392 @@
+type Glyphs = {
+  sep: string,
+  branch: string,
+  mission: string,
+  lease: string,
+  leaseHeld: string,
+  prompt: string,
+  caretBlock: string,
+  turns: string,
+  conflict: string,
+  failed: string,
+  ok: string,
+  warn: string,
+  info: string,
+  read: string,
+  handoff: string,
+  trace: string,
+  spark: string,
+  star: string,
+  sparkBright: string,
+  sparkFaint: string,
+  cloud: string,
+  cursor: string,
+  tokens: string,
+  pending: string,
+  inProgress: string,
+  done: string,
+  idle: string,
+  busy: string,
+  drifting: string,
+  check: string,
+  typing: string,
+  crew: string,
+  diamond: string,
+  squareOpen: string,
+  killed: string,
+  uptri: string,
+  barFull: string,
+  barEmpty: string,
+  ownSubstrate: string,
+  ownHybrid: string,
+  chevronDown: string,
+  foldOpen: string,
+  chevronRight: string,
+  modeDefault: string,
+  modeFlow: string,
+  modeDontAsk: string,
+  modeSovereign: string,
+  modeScribe: string,
+  thinking: string,
+  compacted: string,
+  recording: string,
+  files: string,
+  usage: string,
+  health: string
+}
+
+const GLYPH: Glyphs = {
+  sep: "\u{2502}",
+  branch: "\u{2325}",
+  mission: "\u{25c6}",
+  lease: "\u{2301}",
+  leaseHeld: "\u{229f}",
+  prompt: "\u{276f}",
+  caretBlock: "\u{258c}",
+  turns: "\u{2933}",
+  conflict: "\u{2a2f}",
+  failed: "\u{2715}",
+  ok: "\u{283f}",
+  warn: "\u{25b2}",
+  info: "\u{2802}",
+  read: "\u{2810}",
+  handoff: "\u{21c4}",
+  trace: "\u{27e1}",
+  spark: "\u{25c6}",
+  star: "\u{25a3}",
+  sparkBright: "\u{25c6}",
+  sparkFaint: "\u{25c7}",
+  cloud: "\u{229b}",
+  cursor: "\u{25b8}",
+  tokens: "\u{25c8}",
+  pending: "\u{2824}",
+  inProgress: "\u{280b}",
+  done: "\u{283f}",
+  idle: " ",
+  busy: "\u{280b}",
+  drifting: "\u{282a}",
+  check: "\u{2713}",
+  typing: "\u{270e}",
+  crew: "\u{283f}",
+  diamond: "\u{25c7}",
+  squareOpen: "\u{25a1}",
+  killed: "\u{2809}",
+  uptri: "\u{25b2}",
+  barFull: "\u{2501}",
+  barEmpty: "\u{2501}",
+  ownSubstrate: "\u{25c6}",
+  ownHybrid: "\u{229e}",
+  chevronDown: "\u{25b8}",
+  foldOpen: "\u{25be}",
+  chevronRight: "\u{203a}",
+  modeDefault: "\u{2802}",
+  modeFlow: "\u{226b}",
+  modeDontAsk: "\u{ac}",
+  modeSovereign: "\u{2200}",
+  modeScribe: "\u{270e}",
+  thinking: "\u{2234}",
+  compacted: "\u{2261}",
+  recording: "\u{223f}",
+  files: "\u{2261}",
+  usage: "\u{2211}",
+  health: "\u{b1}"
+}
+
+const PLAIN: string[][] = [
+  ["\u{223f}", "~"],
+  ["\u{276f}", ">"],
+  ["\u{21b5}", "\u{2518}"],
+  ["\u{21d2}", "\u{2192}"],
+  ["\u{21c4}", "\u{2194}"],
+  ["\u{21bb}", "*"],
+  ["\u{21b3}", "\u{2514}"],
+  ["\u{21de}", "\u{2191}"],
+  ["\u{21df}", "\u{2193}"],
+  ["\u{21e5}", "\u{2192}"],
+  ["\u{232b}", "\u{ab}"],
+  ["\u{2200}", "A"],
+  ["\u{2234}", ":"],
+  ["\u{226b}", "\u{bb}"],
+  ["\u{2295}", "+"],
+  ["\u{229b}", "*"],
+  ["\u{229e}", "+"],
+  ["\u{229f}", "-"],
+  ["\u{22ee}", ":"],
+  ["\u{22ef}", "\u{2026}"],
+  ["\u{2301}", "~"],
+  ["\u{2304}", "v"],
+  ["\u{2325}", "\u{251c}"],
+  ["\u{2501}", "\u{2500}"],
+  ["\u{2503}", "\u{2502}"],
+  ["\u{2504}", "\u{2500}"],
+  ["\u{254c}", "\u{2500}"],
+  ["\u{250f}", "\u{250c}"],
+  ["\u{2513}", "\u{2510}"],
+  ["\u{2517}", "\u{2514}"],
+  ["\u{251b}", "\u{2518}"],
+  ["\u{2581}", "_"],
+  ["\u{2582}", "_"],
+  ["\u{2583}", "\u{2584}"],
+  ["\u{2585}", "\u{2584}"],
+  ["\u{2586}", "\u{2584}"],
+  ["\u{2587}", "\u{2588}"],
+  ["\u{258d}", "\u{258c}"],
+  ["\u{258e}", "\u{2502}"],
+  ["\u{258f}", "\u{2502}"],
+  ["\u{2594}", "\u{af}"],
+  ["\u{2596}", "\u{2584}"],
+  ["\u{2597}", "\u{2584}"],
+  ["\u{2599}", "\u{2584}"],
+  ["\u{259f}", "\u{2584}"],
+  ["\u{25a3}", "\u{25a0}"],
+  ["\u{2211}", "#"],
+  ["\u{25b3}", "\u{25b2}"],
+  ["\u{25b8}", "\u{25ba}"],
+  ["\u{25be}", "\u{25bc}"],
+  ["\u{25c6}", "\u{2666}"],
+  ["\u{25c7}", "\u{25ca}"],
+  ["\u{25c8}", "\u{2666}"],
+  ["\u{2610}", "\u{25a1}"],
+  ["\u{2612}", "\u{25a0}"],
+  ["\u{2691}", "\u{25ba}"],
+  ["\u{26a0}", "!"],
+  ["\u{270e}", "~"],
+  ["\u{2713}", "\u{221a}"],
+  ["\u{2714}", "\u{221a}"],
+  ["\u{2715}", "x"],
+  ["\u{2717}", "x"],
+  ["\u{2718}", "x"],
+  ["\u{2a2f}", "x"],
+  ["\u{2726}", "*"],
+  ["\u{2736}", "*"],
+  ["\u{27e1}", "\u{25ca}"],
+  ["\u{2933}", "\u{2192}"],
+  ["\u{29c9}", "\u{25a1}"],
+  ["\u{280b}", "|"],
+  ["\u{2819}", "/"],
+  ["\u{2839}", "-"],
+  ["\u{2838}", "\\"],
+  ["\u{283c}", "|"],
+  ["\u{2834}", "/"],
+  ["\u{2826}", "-"],
+  ["\u{2827}", "\\"],
+  ["\u{2807}", "|"],
+  ["\u{280f}", "/"],
+  ["\u{283f}", "\u{25a0}"],
+  ["\u{2836}", "\u{25ac}"],
+  ["\u{2812}", "?"],
+  ["\u{281b}", "\u{2261}"],
+  ["\u{282d}", "="],
+  ["\u{2824}", "."],
+  ["\u{2809}", "_"],
+  ["\u{2815}", "x"],
+  ["\u{2816}", "\u{2584}"],
+  ["\u{282a}", "!"],
+  ["\u{2810}", "'"],
+  ["\u{2802}", "-"],
+  ["\u{2804}", "."]
+]
+
+const CONSOLE: string[][] = [
+  ["\u{2013}", "-"],
+  ["\u{2014}", "-"],
+  ["\u{2018}", "'"],
+  ["\u{2019}", "'"],
+  ["\u{201c}", "\""],
+  ["\u{201d}", "\""],
+  ["\u{2026}", "."],
+  ["\u{2039}", "<"],
+  ["\u{203a}", ">"],
+  ["\u{203b}", "*"],
+  ["\u{2205}", "0"],
+  ["\u{2212}", "-"],
+  ["\u{2298}", "x"],
+  ["\u{21c4}", "\u{2192}"],
+  ["\u{22ef}", "."],
+  ["\u{2302}", "~"],
+  ["\u{256d}", "\u{250c}"],
+  ["\u{256e}", "\u{2510}"],
+  ["\u{256f}", "\u{2518}"],
+  ["\u{2570}", "\u{2514}"],
+  ["\u{2580}", "="],
+  ["\u{2583}", "_"],
+  ["\u{2584}", "_"],
+  ["\u{2585}", "\u{2592}"],
+  ["\u{2586}", "\u{2588}"],
+  ["\u{258c}", "\u{2588}"],
+  ["\u{258d}", "\u{2588}"],
+  ["\u{2590}", "\u{2588}"],
+  ["\u{2593}", "\u{2592}"],
+  ["\u{2594}", "\u{2500}"],
+  ["\u{2596}", "\u{2592}"],
+  ["\u{2597}", "\u{2592}"],
+  ["\u{2598}", "\u{2592}"],
+  ["\u{2599}", "\u{2588}"],
+  ["\u{259a}", "\u{2592}"],
+  ["\u{259b}", "\u{2588}"],
+  ["\u{259c}", "\u{2588}"],
+  ["\u{259d}", "\u{2592}"],
+  ["\u{259e}", "\u{2592}"],
+  ["\u{259f}", "\u{2588}"],
+  ["\u{25a1}", "\u{2591}"],
+  ["\u{25b2}", "!"],
+  ["\u{25b3}", "!"],
+  ["\u{25b8}", ">"],
+  ["\u{25be}", "v"],
+  ["\u{25c7}", "-"],
+  ["\u{25c8}", "#"],
+  ["\u{2610}", "\u{2591}"],
+  ["\u{2691}", "!"],
+  ["\u{2713}", "+"],
+  ["\u{2714}", "+"],
+  ["\u{27e1}", "-"],
+  ["\u{29c9}", "="],
+  ["\u{2816}", "\u{2591}"],
+  ["\u{2836}", "\u{2592}"]
+]
+
+type StateMarks = {
+  working: string,
+  done: string,
+  partial: string,
+  waiting: string,
+  held: string,
+  paused: string,
+  queued: string,
+  stopped: string,
+  failed: string,
+  parked: string,
+  stalled: string,
+  unknown: string,
+  idle: string
+}
+
+const STATE: StateMarks = {
+  working: "\u{280b}",
+  done: "\u{283f}",
+  partial: "\u{2836}",
+  waiting: "\u{2812}",
+  held: "\u{281b}",
+  paused: "\u{282d}",
+  queued: "\u{2824}",
+  stopped: "\u{2809}",
+  failed: "\u{2815}",
+  parked: "\u{2816}",
+  stalled: "\u{282a}",
+  unknown: "\u{2810}",
+  idle: "\u{2802}"
+}
+
+function stateMark(state: string): string {
+  switch (state) {
+    case "running":
+    case "working":
+    case "starting":
+      return STATE.working
+    case "landed":
+    case "done":
+    case "ended":
+    case "completed":
+    case "ready":
+    case "live":
+      return STATE.done
+    case "idle":
+      return STATE.idle
+    case "paused":
+      return STATE.paused
+    case "waiting":
+    case "needs-you":
+      return STATE.waiting
+    case "held":
+    case "blocked":
+    case "gated":
+      return STATE.held
+    case "queued":
+    case "pending":
+      return STATE.queued
+    case "stopped":
+    case "interrupted":
+    case "cancelled":
+    case "killed":
+      return STATE.stopped
+    case "failed":
+      return STATE.failed
+    case "parked":
+      return STATE.parked
+    case "stalled":
+    case "stale":
+      return STATE.stalled
+    case "partial":
+    case "degraded":
+      return STATE.partial
+  }
+  return STATE.unknown
+}
+
+const ORBIT = ["\u{280b}", "\u{2819}", "\u{2839}", "\u{2838}", "\u{283c}", "\u{2834}", "\u{2826}", "\u{2827}", "\u{2807}", "\u{280f}"]
+
+const SPARK = ["\u{2581}", "\u{2582}", "\u{2583}", "\u{2584}", "\u{2585}", "\u{2586}", "\u{2587}", "\u{2588}"]
+
+function charWidth(ch: string): int {
+  return cells.width(ch, wrap.joinerCells())
+}
+
+function displayWidth(s: string): int {
+  return wrap.width(s)
+}
+
+function truncateToWidth(s: string, most: int): string {
+  if (most <= 0) {
+    return ""
+  }
+  return wrap.clip(s, most, "\u{2026}")
+}
+
+function truncateMiddleToWidth(text: string, width: int): string {
+  if (wrap.width(text) <= width) {
+    return text
+  }
+  if (width <= 1) {
+    return truncateToWidth(text, width)
+  }
+  const plain = wrap.plain(text)
+  const keep = width - 1
+  const lead = wrap.clip(plain, keep / 2, "")
+  return lead + "\u{2026}" + wrap.drop(plain, wrap.width(plain) - (keep - wrap.width(lead)))
+}
+
+function padTo(s: string, w: int): string {
+  const cut = displayWidth(s) > w ? truncateToWidth(s, w) : s
+  const width = displayWidth(cut)
+  return width >= w ? cut : cut + repeat(" ", w - width).join("")
+}
+
+function padStartTo(s: string, w: int): string {
+  const cut = displayWidth(s) > w ? truncateToWidth(s, w) : s
+  const width = displayWidth(cut)
+  return width >= w ? cut : repeat(" ", w - width).join("") + cut
+}
+
+function branchChip(name: string): string {
+  return `\u{2325} ${name}`
+}

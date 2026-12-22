@@ -1,0 +1,3 @@
+type ModelHookRun = { text: string, name: string, event: string, payloadJson: string, answerSchema: string, model: string | null, timeoutMs: int, seat: string }
+
+type ModelHookEnd = { kind: "answered" | "timed_out" | "cancelled" | "failed", answer: json.Value, detail: string, durationMs: int }

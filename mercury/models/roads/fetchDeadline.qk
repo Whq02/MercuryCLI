@@ -1,0 +1,58 @@
+type Answered = { status: int, body: string, error: string, headers: Map<string, string> }
+
+function deadlineBreachLine(provider: string, ms: int): string {
+  return `timed out after ${ms / 1000} s — ${provider} did not answer`
+}
+
+const FETCH_DEFAULTS: string[][] = [["accept", "*/*"], ["accept-language", "*"], ["sec-fetch-mode", "cors"]]
+
+function withFetchDefaults(given: Map<string, string>): Map<string, string> {
+  let headers: Map<string, string> = new Map()
+  let named: Map<string, bool> = new Map()
+  for (const [name, value] of given) {
+    headers.set(name, value)
+    named.set(name.toLowerCase(), true)
+  }
+  for (const pair of FETCH_DEFAULTS) {
+    if (!named.has(pair[0])) {
+      headers.set(pair[0], pair[1])
+    }
+  }
+  return headers
+}
+
+function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, given: Map<string, string>, body: string, addresses?: string[]): Answered uses network {
+  const headers = withFetchDefaults(given)
+  const at = route.address(url)
+  if (at == null || at.path == "") {
+    return { status: 0, body: "", error: `${url} is not an http or https address`, headers: new Map() }
+  }
+  if (at.plain) {
+    let plain = loophttp.reach(at.host, at.port, method, at.path, headers, body, ms, false, addresses)
+    let read: string[] = []
+    while (!plain.done) {
+      const got = loophttp.next(plain)
+      if (got.length > 0) {
+        read.push(String.fromCharCode(...got))
+      }
+    }
+    const code = plain.http.code
+    const failed = plain.fault == "timeout" ? deadlineBreachLine(provider, ms) : plain.error
+    const answered = plain.http.headers
+    loophttp.close(plain)
+    return { status: code, body: read.join(""), error: code == 0 && failed == "" ? `${provider} did not answer` : failed, headers: answered }
+  }
+  let c = secureio.requestAt(at.host, at.port, method, at.path, headers, body, ms, false, addresses)
+  let parts: string[] = []
+  while (!c.done) {
+    const got = secureio.next(c)
+    if (got.length > 0) {
+      parts.push(String.fromCharCode(...got))
+    }
+  }
+  const status = c.http.code
+  const error = c.fault == "timeout" ? deadlineBreachLine(provider, ms) : c.error
+  const stated = c.http.headers
+  secureio.close(c)
+  return { status: status, body: parts.join(""), error: status == 0 && error == "" ? `${provider} did not answer` : error, headers: stated }
+}

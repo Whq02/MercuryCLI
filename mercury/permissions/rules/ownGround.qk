@@ -1,0 +1,210 @@
+const OWN_GROUND_SCRATCHPAD = "the session's scratchpad"
+const OWN_GROUND_CREATED = "a path this session created"
+const OWN_GROUND_WORKING_FILES = "Mercury's own working files"
+const LEDGER_FILE = "created-paths.txt"
+
+growing(ledgers, ledgers[]) with projectFiles let ledgers: Map<string, string[]> = new Map()
+
+door function ledgerKept(path: string): string[] | null {
+  return ledgers.get(path)
+}
+
+door function keepLedger(path: string, paths: string[]) {
+  ledgers.set(path, paths)
+}
+
+door function ledgerGrew(path: string, resolved: string[]): string[] {
+  let kept = ledgers.get(path) ?? []
+  let added: string[] = []
+  for (const each of resolved) {
+    if (each == "/" || kept.includes(each)) {
+      continue
+    }
+    kept.push(each)
+    added.push(each)
+  }
+  ledgers.set(path, kept)
+  return added
+}
+
+function canonical(path: string, cwd: string): string uses files, shell {
+  const system = filesPath.style()
+  const absolute = paths.isAbsolute(system, path) ? path : paths.join(system, cwd, path)
+  return fsOperations.safeResolvePath(absolute).resolvedPath
+}
+
+function ledgerPath(): string uses files, shell, random {
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), filesystem.getProjectTempDir(), processState.getSessionId()), LEDGER_FILE)
+}
+
+function ledger(): string[] uses files, shell, random {
+  const path = ledgerPath()
+  const cached = ledgerKept(path)
+  if (cached != null) {
+    return cached
+  }
+  let loaded: string[] = []
+  try {
+    for (const line of files.read(path).split("\n")) {
+      if (line != "" && !loaded.includes(line)) {
+        loaded.push(line)
+      }
+    }
+  } catch (e: NotFound | Denied) {
+    loaded = []
+  }
+  keepLedger(path, loaded)
+  return loaded
+}
+
+function recordCreatedPaths(created: string[], cwd: string) uses files, shell, random {
+  if (created.length == 0) {
+    return
+  }
+  ledger()
+  let resolved: string[] = []
+  for (const path of created) {
+    resolved.push(canonical(path, cwd))
+  }
+  const file = ledgerPath()
+  const added = ledgerGrew(file, resolved)
+  if (added.length == 0) {
+    return
+  }
+  folders.make(paths.dirname(filesPath.style(), file)) catch {}
+  try {
+    files.append(file, added.map(path => `${path}\n`).join(""))
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function createdByThisRun(path: string, cwd: string): bool uses files, shell, random {
+  const resolved = canonical(path, cwd)
+  for (const created of ledger()) {
+    if (filesystem.pathInWorkingPath(resolved, created)) {
+      return true
+    }
+  }
+  return false
+}
+
+function ownGroundCategory(path: string): string | null uses files, shell, random {
+  const cwd = filesCwd.getOriginalCwd()
+  const resolved = canonical(path, cwd)
+  if (filesystem.pathInWorkingPath(resolved, filesystem.getScratchpadDir(null))) {
+    return OWN_GROUND_SCRATCHPAD
+  }
+  if (createdByThisRun(resolved, cwd) && !filesystem.isGuardedWritePath(resolved)) {
+    return OWN_GROUND_CREATED
+  }
+  const estate = paths.join(filesPath.style(), cwd, projectConfig.MERCURY_PROJECT_DIR)
+  for (const folder of filesystem.MERCURY_WORKING_FOLDERS) {
+    if (filesystem.pathInWorkingPath(resolved, paths.join(filesPath.style(), estate, folder))) {
+      return OWN_GROUND_WORKING_FILES
+    }
+  }
+  return null
+}
+
+function pathOperands(args: string[]): string[] {
+  let operands: string[] = []
+  let optionsEnded = false
+  for (const arg of args) {
+    if (!optionsEnded && arg == "--") {
+      optionsEnded = true
+      continue
+    }
+    if (optionsEnded || !arg.startsWith("-")) {
+      operands.push(arg)
+    }
+  }
+  return operands
+}
+
+function topmostMissing(path: string): string | null uses files {
+  const system = filesPath.style()
+  let current = path
+  let topmost: string | null = null
+  while (!folders.exists(current)) {
+    topmost = current
+    const parent = paths.dirname(system, current)
+    if (parent == current) {
+      return null
+    }
+    current = parent
+  }
+  return topmost
+}
+
+function beginCreation(filePath: string): string | null uses files {
+  return topmostMissing(filePath)
+}
+
+function settleCreation(created: string | null) uses files, shell, random {
+  if (created == null || !folders.exists(created)) {
+    return
+  }
+  recordCreatedPaths([created], filesCwd.getOriginalCwd())
+}
+
+const OWN_GROUND_VERBS = ["mkdir", "rmdir", "touch", "rm", "mv", "cp"]
+const DIGITS = regex.compile("^\\d+\$", "")
+
+type CreationSnapshot = { cwd: string, targets: string[] }
+
+function isOwnGround(path: string, cwd: string): bool uses files, shell, random {
+  return ownGroundCategory(canonical(path, cwd)) != null
+}
+
+function ownGroundCommand(command: reading.SimpleCommand, cwd: string): bool uses files, shell, random {
+  if (command.argv.length == 0 || !OWN_GROUND_VERBS.includes(command.argv[0])) {
+    return false
+  }
+  const operands = pathOperands(command.argv.slice(1))
+  if (operands.length == 0) {
+    return false
+  }
+  if (command.redirects.some(redirect => redirect.op != "<" && !regex.test(DIGITS, redirect.target) && !isOwnGround(redirect.target, cwd))) {
+    return false
+  }
+  return operands.every(operand => isOwnGround(operand, cwd))
+}
+
+function snapshotCreations(command: string, cwd: string): CreationSnapshot uses files, random {
+  let snapshot: CreationSnapshot = { cwd, targets: [] }
+  const parsed = bashAst.preparedSecurityParse(command)
+  if (parsed.kind != "simple") {
+    return snapshot
+  }
+  const system = filesPath.style()
+  let current: string | null = cwd
+  for (const simple of parsed.commands) {
+    const name = simple.argv.length > 0 ? simple.argv[0] : ""
+    const operands = pathOperands(simple.argv.slice(1))
+    if (name == "cd" || name == "pushd" || name == "popd") {
+      const here = current
+      current = name == "cd" && operands.length == 1 && here != null && !operands[0].startsWith("~") && !operands[0].includes("\$") ? paths.join(system, here, operands[0]) : null
+      continue
+    }
+    const here = current
+    if (name != "mkdir" || here == null) {
+      continue
+    }
+    for (const operand of operands) {
+      const created = topmostMissing(paths.join(system, here, operand))
+      if (created == null) {
+        continue
+      }
+      snapshot.targets.push(created)
+    }
+  }
+  return snapshot
+}
+
+function settleCreations(snapshot: CreationSnapshot, exitCode: int | null) uses files, shell, random {
+  if (exitCode != 0 || snapshot.targets.length == 0) {
+    return
+  }
+  recordCreatedPaths(snapshot.targets.filter(target => folders.exists(target)), snapshot.cwd)
+}

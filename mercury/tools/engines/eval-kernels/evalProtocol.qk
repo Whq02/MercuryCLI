@@ -1,0 +1,55 @@
+const MAX_RUNNER_FRAME_CHARS = 64 * 1024 * 1024
+const UNPROVEN_SOCKET_CAP = 64 * 1024
+
+type Frame =
+  | { t: "ready", token: string }
+  | { t: "started", token: string, id: string }
+  | { t: "result", token: string, id: string, repr: string }
+  | { t: "display", token: string, id: string, mime: string, data: string, b64?: bool }
+  | { t: "error", token: string, id: string, name: string, value: string, traceback: string, survived?: string[], declared?: string[] }
+  | { t: "bridge", token: string, id: string, bridgeId: string, kind: "tool" | "read_file" | "agent" | "completion" | "width" | "sample", payload: json.Value }
+  | { t: "done", token: string, id: string, status: "ok" | "error" | "cancelled" }
+
+type Decoder = { pending: string[], size: int }
+
+function decoder(): Decoder {
+  return { pending: [], size: 0 }
+}
+
+function parsed(line: string, token: string): Frame | null {
+  const frame = json.parse<Frame>(line) catch {
+    return null
+  }
+  return frame.token == token ? frame : null
+}
+
+function push(mut state: Decoder, chunk: string, token: string): Frame[] {
+  let frames: Frame[] = []
+  let start = 0
+  while (start < chunk.length) {
+    const end = chunk.indexOf("\n", start)
+    const part = end < 0 ? chunk.slice(start) : chunk.slice(start, end)
+    state.size += part.length
+    if (state.size > MAX_RUNNER_FRAME_CHARS) {
+      state.pending = []
+    } else if (end < 0) {
+      state.pending.push(part)
+    } else {
+      const frame = parsed(state.pending.length == 0 ? part : state.pending.join("") + part, token)
+      if (frame != null) {
+        frames.push(frame)
+      }
+    }
+    if (end < 0) {
+      break
+    }
+    state.size = 0
+    state.pending = []
+    start = end + 1
+  }
+  return frames
+}
+
+function answer(id: string, reply: string): string {
+  return `{"t":"bridge_result","bridgeId":${json.stringify(id)},${reply.slice(1)}\n`
+}

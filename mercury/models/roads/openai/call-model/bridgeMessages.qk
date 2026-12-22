@@ -1,0 +1,26 @@
+cache(256) let reconstructionNoted: Set<string> = new Set()
+
+door function firstReconstruction(threadKey: string): bool {
+  if (reconstructionNoted.has(threadKey)) {
+    return false
+  }
+  reconstructionNoted.add(threadKey)
+  return true
+}
+
+function recorded(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "thinking" && part.binding.startsWith("responses/openai/"))
+}
+
+function logReconstruction(history: dialog.Turn[], seat: string | null) uses files, shell, clock, random, screen {
+  let reconstructed = 0
+  for (const turn of history) {
+    if (turn.role != "assistant" || !(turn.model ?? "").trim().toLowerCase().startsWith("gpt") || turn.stop == null || recorded(turn)) {
+      continue
+    }
+    reconstructed += 1
+  }
+  if (reconstructed > 0 && firstReconstruction(`${processState.getSessionId()}:${seat ?? "main"}`)) {
+    debugLog.logForDebugging(`[openai] reconstructed continuation: ${reconstructed} earlier GPT turn(s) predate reasoning capture \u{2014} their content replays from the Mercury transcript (benign; new turns record full replay items).`, "info")
+  }
+}

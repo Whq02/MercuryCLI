@@ -1,0 +1,14 @@
+function HighlightedCode(code: string, filePath: string, width: int, dim: bool = false): string[] {
+  const lines = CliHighlightedCode.CliHighlightedCode(code, filePath, dim).split("\n")
+  const gutterDigits = `${lines.length}`.length
+  const room = max(1, width - gutterDigits - 2)
+  let rows: string[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const lineText = lines[index] == "" ? " " : lines[index]
+    const pieces = wrap.flowed(lineText, room)
+    for (let k = 0; k < pieces.length; k += 1) {
+      rows.push(click.unselectable(ThemedText.dimColor(k == 0 ? `${glyphs.padStartTo(`${index + 1}`, gutterDigits)}  ` : glyphs.padTo("", gutterDigits + 2))) + pieces[k])
+    }
+  }
+  return rows
+}

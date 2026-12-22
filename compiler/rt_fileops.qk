@@ -1,0 +1,537 @@
+type Entry = { name: string, kind: string }
+type Change = { event: string, name: string }
+type Notes = { text: string, from: int, end: int }
+type Part = { text: string, read: bool }
+type Listing = { entries: Entry[], read: bool }
+
+const WATCHER = 0x2000000000000000
+const ENTRY_WATCH = 2
+type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int, blocks: int }
+
+const STATE = 8192
+
+function list(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : gather(h, path + layout.TEXT, rt_heap.scratch(h, STATE))
+}
+
+function listUnsorted(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), false)
+}
+
+function gather(h: block, path: block, state: block): int {
+  return found(h, path, state, true)
+}
+
+function found(h: block, path: block, state: block, sorted: bool): int {
+  const items = rt_list.make(h, 1, 8)
+  let size = 0
+  let name = rt_os.entry(path, state)
+  while (name > 0) {
+    const length = rt_bytes.strlen(name)
+    if (length > 2 || load8(name) != 46 || load8(name + length - 1) != 46) {
+      const item = rt_text.make(h, length + 1)
+      store8(item + layout.TEXT, load8(name - 1))
+      rt_bytes.copy(item + layout.TEXT + 1, name, length)
+      rt_list.push(h, items, item)
+      size += length + 2
+    }
+    name = rt_os.entry(path, state)
+  }
+  const packed = name < 0 ? name : sorted ? pack(h, items, size) : laid(h, items, size)
+  rt_share.lose(h, items)
+  return packed
+}
+
+function pack(h: block, items: list, size: number): text {
+  rt_sequence.order(h, load(items + layout.DATA), load(items + layout.LENGTH), 0, 1)
+  return laid(h, items, size)
+}
+
+function laid(h: block, items: list, size: number): text {
+  const count = load(items + layout.LENGTH)
+  const data = load(items + layout.DATA)
+  const packed = rt_text.make(h, size)
+  let at = packed + layout.TEXT
+  for (let i = 0; i < count; i += 1) {
+    const item = load(data + i * 8)
+    const length = load(item + layout.LENGTH)
+    rt_bytes.copy(at, item + layout.TEXT, length)
+    at += length + 1
+  }
+  return packed
+}
+
+function entries(packed: string): Entry[] {
+  let found: Entry[] = []
+  let at = 0
+  while (at < packed.length) {
+    const end = packed.indexOf("\0", at)
+    const code = packed.charCodeAt(at)
+    found.push({ name: packed.slice(at + 1, end), kind: kind(code) })
+    at = end + 1
+  }
+  return found
+}
+
+function changed(packed: string): Change[] {
+  let found: Change[] = []
+  let at = 0
+  while (at < packed.length) {
+    const end = packed.indexOf("\0", at)
+    found.push({ event: packed.charCodeAt(at) == 114 ? "rename" : "change", name: packed.slice(at + 1, end) })
+    at = end + 1
+  }
+  return found
+}
+
+function watch(h: block, path: text, recursive: int): int {
+  const state = watchMade(h, path, recursive)
+  return state < 0 ? state : watchReady(h, state, recursive, rt_os.watchRegister(h, state))
+}
+
+function watchMade(h: block, path: text, recursive: int): int {
+  if (!plain(path)) {
+    return -2
+  }
+  if (!rt_ospath.abroad(h, path, false)) {
+    return rt_files.REFUSED
+  }
+  return rt_os.watchMade(h, path + layout.TEXT, recursive)
+}
+
+function watchReady(h: block, made: block, recursive: int, live: bool): int {
+  const state = rt_os.watchReady(h, made, recursive, live)
+  return state < 0 ? state : rt_handles.open(h, state + WATCHER)
+}
+
+function changes(h: block, id: handle, limit: number): int {
+  const native = rt_handles.held(h, id)
+  return native < WATCHER || native >= rt_network.LISTENER ? -9 : rt_os.watchRead(h, native - WATCHER, limit < 0 ? 0 : limit < rt_network.LONGEST ? limit : rt_network.LONGEST)
+}
+
+function watching(h: block, id: handle): int {
+  const native = rt_handles.held(h, id)
+  return native < WATCHER || native >= rt_network.LISTENER ? -1 : rt_os.watchWait(native - WATCHER)
+}
+
+function unwatch(h: block, id: handle): int {
+  const native = rt_handles.held(h, id)
+  if (native < WATCHER || native >= rt_network.LISTENER) {
+    return 0
+  }
+  rt_handles.release(h, id)
+  return rt_os.watchClose(h, native - WATCHER)
+}
+
+function stat(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.stat(h, path + layout.TEXT)
+}
+
+function known(h: block, kind: number, size: number, modified: int): text {
+  const packed = rt_text.make(h, 89)
+  store8(packed + layout.TEXT, kind)
+  store(packed + layout.TEXT + 1, size)
+  store(packed + layout.TEXT + 9, modified)
+  for (let at = 17; at < 89; at += 8) {
+    store(packed + layout.TEXT + at, 0)
+  }
+  return packed
+}
+
+function put(packed: text, at: block, value: int): text {
+  store(packed + layout.TEXT + at, value)
+  return packed
+}
+
+function kind(code: number): string {
+  return code == 8 ? "file" : code == 4 ? "folder" : code == 10 ? "link" : code == 1 ? "pipe" : code == 12 ? "socket" : code == 2 || code == 6 ? "device" : "other"
+}
+
+function facts(packed: string): Stat {
+  return { kind: kind(packed.charCodeAt(0)), size: word(packed, 1), modified: word(packed, 9), mode: word(packed, 17), accessed: word(packed, 25), changed: word(packed, 33), created: word(packed, 41), device: word(packed, 49), inode: word(packed, 57), links: word(packed, 65), owner: word(packed, 73), blocks: word(packed, 81) }
+}
+
+function noted(packed: string): Notes {
+  return { text: packed.slice(16, packed.length), from: word(packed, 0), end: word(packed, 8) }
+}
+
+function listed(texts: (string | null)[]): Listing[] {
+  let found: Listing[] = []
+  for (const text of texts) {
+    found.push({ entries: entries(text ?? ""), read: text != null })
+  }
+  return found
+}
+
+function parted(texts: (string | null)[]): Part[] {
+  let found: Part[] = []
+  for (const text of texts) {
+    found.push({ text: text ?? "", read: text != null })
+  }
+  return found
+}
+
+function word(packed: string, at: block): int {
+  let value = 0
+  for (let i = 7; i >= 0; i -= 1) {
+    value = value << 8 | packed.charCodeAt(at + i)
+  }
+  return value
+}
+
+function append(h: block, path: text, text: text): int {
+  const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openAppend(h, path + layout.TEXT)
+  if (fd < 0) {
+    return fd
+  }
+  if (!rt_ospath.away(h, fd, path)) {
+    rt_os.close(fd)
+    return rt_files.REFUSED
+  }
+  const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const closed = rt_os.close(fd)
+  return sent < 0 ? sent : closed
+}
+
+function remove(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.remove(h, path + layout.TEXT)
+}
+
+function rename(h: block, from: text, to: text): int {
+  return !plain(from) || !plain(to) ? -2 : !rt_ospath.abroad(h, from, false) || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : unlike(h, from, to) ? rt_files.SPECIAL : rt_os.rename(h, from + layout.TEXT, to + layout.TEXT)
+}
+
+function unlike(h: block, from: text, to: text): bool {
+  const there = rt_ospath.special(h, to)
+  const moved = there <= 0 ? there : rt_ospath.special(h, from)
+  return moved >= 0 && moved != there
+}
+
+function mkdir(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.mkdir(h, path + layout.TEXT)
+}
+
+function plain(path: text): bool {
+  return rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH)
+}
+
+function lock(h: block, path: text): int {
+  const recording = rt_job.active(h) != 0
+  const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lock(h, path + layout.TEXT)
+  const fd = recording ? rt_journal.lockResult(h, path, 0, 0, -1, actual) : actual
+  if (fd < 0) {
+    return fd
+  }
+  return kept(h, fd, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
+}
+
+function locks(h: block): block {
+  if (load(h + layout.LOCKS) == 0) {
+    store(h + layout.LOCKS, rt_heap.alloc(h, 16))
+  }
+  return load(h + layout.LOCKS)
+}
+
+function kept(h: block, fd: handle, named: text): handle {
+  let cell = load(locks(h))
+  while (cell != 0 && load(cell) >= 0) {
+    cell = load(cell + 8)
+  }
+  if (cell == 0) {
+    cell = rt_heap.alloc(h, 24)
+    store(cell + 8, load(locks(h)))
+    store(locks(h), cell)
+  }
+  store(cell, fd)
+  store(cell + 16, named)
+  return fd
+}
+
+function lockRange(h: block, path: text, at: block, size: number, exclusive: int): int {
+  const recording = rt_job.active(h) != 0
+  const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : at < 0 || size <= 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lockRange(h, path + layout.TEXT, at, size, exclusive)
+  const fd = recording ? rt_journal.lockResult(h, path, at, size, exclusive, actual) : actual
+  return fd < 0 ? fd : kept(h, fd, rt_text.from(h, path + layout.TEXT, 0))
+}
+
+function writeAt(h: block, path: text, at: block, text: text): int {
+  const fd = !plain(path) ? -2 : at < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openPlace(h, path + layout.TEXT)
+  if (fd < 0) {
+    return fd
+  }
+  const placed = rt_os.seek(fd, at)
+  const sent = placed < 0 ? placed : rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const closed = rt_os.close(fd)
+  return sent < 0 ? sent : closed
+}
+
+function held(h: block, path: text): int {
+  let cell = load(locks(h))
+  while (cell != 0 && (load(cell) < 0 || rt_text.compare(load(cell + 16), path) != 0)) {
+    cell = load(cell + 8)
+  }
+  return cell == 0 ? 0 : 1
+}
+
+function unlock(h: block, fd: handle): int {
+  let cell = load(locks(h))
+  while (cell != 0 && load(cell) != fd) {
+    cell = load(cell + 8)
+  }
+  if (cell != 0 && fd >= 0) {
+    store(cell, -1)
+    rt_heap.free(h, load(cell + 16))
+    if (rt_job.active(h) == 0 || load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) == 0) rt_os.unlock(fd)
+  }
+  return 0
+}
+
+const CHUNK = 65536
+
+function lstat(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lstat(h, path + layout.TEXT)
+}
+
+function chmod(h: block, path: text, bits: number): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.chmod(h, path + layout.TEXT, bits)
+}
+
+function truncate(h: block, path: text, size: number): int {
+  return !plain(path) ? -2 : size < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.truncate(h, path + layout.TEXT, size)
+}
+
+function sync(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.sync(h, path + layout.TEXT)
+}
+
+function realpath(h: block, path: text): int {
+  return !plain(path) ? -2 : rt_os.realpath(h, path + layout.TEXT)
+}
+
+function readlink(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.readlink(h, path + layout.TEXT)
+}
+
+function setTimes(h: block, path: text, accessed: number, modified: number): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.setTimes(h, path + layout.TEXT, accessed, modified)
+}
+
+function symlink(h: block, target: text, path: text): int {
+  if (!plain(target) || !plain(path)) {
+    return -2
+  }
+  if (!rt_ospath.abroad(h, path, false)) {
+    return rt_files.REFUSED
+  }
+  const made = rt_os.symlink(h, target + layout.TEXT, path + layout.TEXT)
+  if (made != -17 || rt_os.readlink(h, path + layout.TEXT) < 0) {
+    return made
+  }
+  const suffix = rt_text.joined(h, literal(".link"), rt_num.text(h, rt_os.self(h)))
+  const beside = rt_text.join(h, path, suffix)
+  rt_share.lose(h, suffix)
+  const again = rt_os.symlink(h, target + layout.TEXT, beside + layout.TEXT)
+  const done = again < 0 ? again : rt_os.rename(h, beside + layout.TEXT, path + layout.TEXT)
+  rt_share.lose(h, beside)
+  return done
+}
+
+function spare(h: block, path: text): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.spare(h, path + layout.TEXT)
+}
+
+function link(h: block, existing: text, path: text): int {
+  return !plain(existing) || !plain(path) ? -2 : !rt_ospath.abroad(h, existing, false) || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.link(h, existing + layout.TEXT, path + layout.TEXT)
+}
+
+function fresh(h: block, path: text, text: text, asked: number): int {
+  const bits = asked == 0x7fffffffffffffff ? rt_os.fresh(h) : asked & 0xfff
+  const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openNew(h, path + layout.TEXT, bits)
+  if (fd < 0) {
+    return fd
+  }
+  const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const made = sent < 0 ? sent : rt_os.mode(fd, bits)
+  const closed = rt_os.close(fd)
+  const failed = made < 0 ? made : closed
+  if (failed < 0) {
+    rt_os.remove(h, path + layout.TEXT)
+  }
+  return failed
+}
+
+function chdir(h: block, path: text): int {
+  const moved = !plain(path) ? -2 : rt_os.chdir(h, path + layout.TEXT)
+  if (moved < 0) {
+    return moved
+  }
+  const here = rt_os.realpath(h, literal(".") + layout.TEXT)
+  if (here > 0) {
+    rt_os.setenv(h, literal("PWD"), here)
+    rt_heap.free(h, here)
+  }
+  return 0
+}
+
+function copy(h: block, from: text, to: text): int {
+  if (!plain(from) || !plain(to)) {
+    return -2
+  }
+  const size = rt_heap.scratch(h, 8)
+  store(size, -1)
+  const source = rt_ospath.reading(h, from, size)
+  if (source < 0) {
+    return source
+  }
+  const seen = rt_os.stated(h, source)
+  const allowed = seen < 0 ? seen : load8(seen + layout.TEXT) != 8 || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : 0
+  const target = allowed < 0 ? allowed : rt_os.openNew(h, to + layout.TEXT, load(seen + layout.TEXT + 17))
+  if (target < 0) {
+    rt_os.close(source)
+    return seen < 0 ? target : rt_heap.freed(h, seen, target)
+  }
+  let failed = rt_ospath.away(h, target, to) ? 0 : rt_files.REFUSED
+  const room = rt_heap.scratch(h, CHUNK)
+  let got = failed < 0 ? 0 : rt_os.read(source, room, CHUNK)
+  while (got > 0 && failed == 0) {
+    failed = rt_stream.send(target, room, got)
+    if (failed == 0) {
+      got = rt_os.read(source, room, CHUNK)
+    }
+  }
+  if (failed == 0 && got < 0) {
+    failed = got
+  }
+  if (failed == 0) {
+    rt_os.mode(target, load(seen + layout.TEXT + 17))
+  }
+  rt_os.close(source)
+  const closed = rt_os.close(target)
+  return failed < 0 ? failed : closed < 0 ? closed : seen
+}
+
+function digest(h: block, path: text): int {
+  if (!plain(path)) {
+    return -2
+  }
+  const size = rt_heap.scratch(h, 8)
+  store(size, -1)
+  const fd = rt_ospath.reading(h, path, size)
+  if (fd < 0) {
+    return fd
+  }
+  const room = rt_heap.scratch(h, CHUNK + 192)
+  const state = rt_heap.scratch(h, 576)
+  if (rt_os.shaStart(h, state)) {
+    const out = state + 512
+    let got = rt_os.read(fd, room, CHUNK)
+    while (got > 0) {
+      if (!rt_os.shaUpdate(h, state, room, got)) {
+        got = -5
+        break
+      }
+      got = rt_os.read(fd, room, CHUNK)
+    }
+    rt_os.close(fd)
+    const done = rt_os.shaFinish(h, state, out)
+    if (got < 0 || !done) {
+      return got < 0 ? got : -5
+    }
+    const text = rt_text.make(h, 64)
+    for (let i = 0; i < 64; i += 1) {
+      const digit = load8(out + (i >> 1)) >> (4 - 4 * (i & 1)) & 15
+      store8(text + layout.TEXT + i, digit < 10 ? 48 + digit : 87 + digit)
+    }
+    return text
+  }
+  store(state, 0x6a09e667)
+  store(state + 8, 0xbb67ae85)
+  store(state + 16, 0x3c6ef372)
+  store(state + 24, 0xa54ff53a)
+  store(state + 32, 0x510e527f)
+  store(state + 40, 0x9b05688c)
+  store(state + 48, 0x1f83d9ab)
+  store(state + 56, 0x5be0cd19)
+  let total = 0
+  let held = 0
+  let got = rt_os.read(fd, room, CHUNK)
+  while (got > 0) {
+    total += got
+    const have = held + got
+    const whole = have - have % 64
+    for (let at = 0; at < whole; at += 64) {
+      block(state, room + at)
+    }
+    held = have - whole
+    rt_bytes.copy(room, room + whole, held)
+    got = rt_os.read(fd, room + held, CHUNK)
+  }
+  rt_os.close(fd)
+  if (got < 0) {
+    return got
+  }
+  store8(room + held, 0x80)
+  held += 1
+  while (held % 64 != 56) {
+    store8(room + held, 0)
+    held += 1
+  }
+  for (let i = 0; i < 8; i += 1) {
+    store8(room + held + i, total * 8 >> (56 - 8 * i) & 255)
+  }
+  for (let at = 0; at < held + 8; at += 64) {
+    block(state, room + at)
+  }
+  const text = rt_text.make(h, 64)
+  for (let i = 0; i < 64; i += 1) {
+    const digit = load(state + (i >> 3) * 8) >> (28 - 4 * (i & 7)) & 15
+    store8(text + layout.TEXT + i, digit < 10 ? 48 + digit : 87 + digit)
+  }
+  return text
+}
+
+function turn(x: int, n: number): int {
+  return (x >> n | x << (32 - n)) & 0xffffffff
+}
+
+function block(state: block, at: block) {
+  const k = literal("\x42\x8a\x2f\x98\x71\x37\x44\x91\xb5\xc0\xfb\xcf\xe9\xb5\xdb\xa5\x39\x56\xc2\x5b\x59\xf1\x11\xf1\x92\x3f\x82\xa4\xab\x1c\x5e\xd5\xd8\x07\xaa\x98\x12\x83\x5b\x01\x24\x31\x85\xbe\x55\x0c\x7d\xc3\x72\xbe\x5d\x74\x80\xde\xb1\xfe\x9b\xdc\x06\xa7\xc1\x9b\xf1\x74\xe4\x9b\x69\xc1\xef\xbe\x47\x86\x0f\xc1\x9d\xc6\x24\x0c\xa1\xcc\x2d\xe9\x2c\x6f\x4a\x74\x84\xaa\x5c\xb0\xa9\xdc\x76\xf9\x88\xda\x98\x3e\x51\x52\xa8\x31\xc6\x6d\xb0\x03\x27\xc8\xbf\x59\x7f\xc7\xc6\xe0\x0b\xf3\xd5\xa7\x91\x47\x06\xca\x63\x51\x14\x29\x29\x67\x27\xb7\x0a\x85\x2e\x1b\x21\x38\x4d\x2c\x6d\xfc\x53\x38\x0d\x13\x65\x0a\x73\x54\x76\x6a\x0a\xbb\x81\xc2\xc9\x2e\x92\x72\x2c\x85\xa2\xbf\xe8\xa1\xa8\x1a\x66\x4b\xc2\x4b\x8b\x70\xc7\x6c\x51\xa3\xd1\x92\xe8\x19\xd6\x99\x06\x24\xf4\x0e\x35\x85\x10\x6a\xa0\x70\x19\xa4\xc1\x16\x1e\x37\x6c\x08\x27\x48\x77\x4c\x34\xb0\xbc\xb5\x39\x1c\x0c\xb3\x4e\xd8\xaa\x4a\x5b\x9c\xca\x4f\x68\x2e\x6f\xf3\x74\x8f\x82\xee\x78\xa5\x63\x6f\x84\xc8\x78\x14\x8c\xc7\x02\x08\x90\xbe\xff\xfa\xa4\x50\x6c\xeb\xbe\xf9\xa3\xf7\xc6\x71\x78\xf2") + layout.TEXT
+  const w = state + 64
+  for (let i = 0; i < 16; i += 1) {
+    store(w + i * 8, load8(at + i * 4) << 24 | load8(at + i * 4 + 1) << 16 | load8(at + i * 4 + 2) << 8 | load8(at + i * 4 + 3))
+  }
+  for (let i = 16; i < 64; i += 1) {
+    const x = load(w + (i - 15) * 8)
+    const y = load(w + (i - 2) * 8)
+    store(w + i * 8, (load(w + (i - 16) * 8) + (turn(x, 7) ^ turn(x, 18) ^ (x >> 3)) + load(w + (i - 7) * 8) + (turn(y, 17) ^ turn(y, 19) ^ (y >> 10))) & 0xffffffff)
+  }
+  let a = load(state)
+  let b = load(state + 8)
+  let c = load(state + 16)
+  let d = load(state + 24)
+  let e = load(state + 32)
+  let f = load(state + 40)
+  let g = load(state + 48)
+  let last = load(state + 56)
+  for (let i = 0; i < 64; i += 1) {
+    const round = load8(k + i * 4) << 24 | load8(k + i * 4 + 1) << 16 | load8(k + i * 4 + 2) << 8 | load8(k + i * 4 + 3)
+    const first = (last + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ ((e ^ 0xffffffff) & g)) + round + load(w + i * 8)) & 0xffffffff
+    const second = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) & 0xffffffff
+    last = g
+    g = f
+    f = e
+    e = (d + first) & 0xffffffff
+    d = c
+    c = b
+    b = a
+    a = (first + second) & 0xffffffff
+  }
+  store(state, (load(state) + a) & 0xffffffff)
+  store(state + 8, (load(state + 8) + b) & 0xffffffff)
+  store(state + 16, (load(state + 16) + c) & 0xffffffff)
+  store(state + 24, (load(state + 24) + d) & 0xffffffff)
+  store(state + 32, (load(state + 32) + e) & 0xffffffff)
+  store(state + 40, (load(state + 40) + f) & 0xffffffff)
+  store(state + 48, (load(state + 48) + g) & 0xffffffff)
+  store(state + 56, (load(state + 56) + last) & 0xffffffff)
+}

@@ -1,0 +1,17 @@
+const BACKGROUND_LAUNCH_KEY = "backgroundSessionsLaunchCrewmates"
+
+const BACKGROUND_LAUNCH_LABEL = "Crewmates while backgrounded"
+
+const BACKGROUND_LAUNCH_SUMMARY = "A chat that you left can start crewmates. Off: it starts no crewmate until you open it again."
+
+function backgroundSessionsLaunchCrewmates(): bool uses files, shell {
+  return globalConfig.getGlobalConfig().backgroundSessionsLaunchCrewmates != false
+}
+
+function backgroundLaunchValueWords(on: bool): string {
+  return on ? "on" : "off"
+}
+
+function backgroundWorkerDelegationSentence(): string uses files, shell {
+  return backgroundSessionsLaunchCrewmates() ? prompts.BACKGROUND_DELEGATION_ON : prompts.backgroundDelegationOff(BACKGROUND_LAUNCH_LABEL)
+}

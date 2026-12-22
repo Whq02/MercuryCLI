@@ -1,0 +1,437 @@
+const MAX_LINE_BUFFER_BYTES = 8 * 1024 * 1024
+const EXIT_CLOSE_BACKSTOP_MS = 1500
+const STDERR_TAIL_BYTES = 4096
+const KILL_ESCALATION_GRACE_MS = 1500
+const READ_GLANCE_MS = 1
+const PUMP_NAP_MOST_MS = 20
+const WAIT_NAP_MS = 5
+
+type LineListener = (line: string) => void uses files, shell, screen, network, clock, random, secrets
+
+type ExitListener = (code: int | null, reason: string | null) => void uses files, shell, screen, network, clock, random, secrets
+
+type LineMatch = (parsed: json.Value, raw: string) => bool
+
+type Settled = { code: int | null, reason: string | null }
+
+type LineAwait = { ok: bool, parsed: json.Value, reason: string }
+
+type ChildState = {
+  cmd: string,
+  outbox: string[],
+  lineListeners: Map<int, LineListener>,
+  exitListeners: Map<int, ExitListener>,
+  settled: Settled | null,
+  stderrRing: string,
+  fault: string | null,
+  started: bool,
+  pid: int,
+  reaping: bool
+}
+
+type Watch = { result: LineAwait | null, malformed: int }
+
+failure NotExited { message: string }
+
+growing with childProcesses let children: Map<int, ChildState> = new Map()
+let made = 0
+let listenersMade = 0
+let watches: Map<int, Watch> = new Map()
+let watchesMade = 0
+
+door function opened(cmd: string): int {
+  made += 1
+  children.set(made, { cmd, outbox: [], lineListeners: new Map(), exitListeners: new Map(), settled: null, stderrRing: "", fault: null, started: false, pid: 0, reaping: false })
+  return made
+}
+
+door function stateOf(id: int): ChildState | null {
+  return children.get(id)
+}
+
+door function startedAs(id: int, pid: int) {
+  const found = children.get(id)
+  if (found == null) {
+    return
+  }
+  children.set(id, { ...found, started: true, pid })
+}
+
+door function takeOutbox(id: int): string[] {
+  const found = children.get(id)
+  if (found == null || found.outbox.length == 0) {
+    return []
+  }
+  children.set(id, { ...found, outbox: [] })
+  return found.outbox
+}
+
+door function faulted(id: int, words: string) {
+  const found = children.get(id)
+  if (found == null || found.fault != null) {
+    return
+  }
+  children.set(id, { ...found, fault: words })
+}
+
+door function stderrHeard(id: int, chunk: string) {
+  const found = children.get(id)
+  if (found == null) {
+    return
+  }
+  const ring = found.stderrRing + chunk
+  children.set(id, { ...found, stderrRing: ring.length > STDERR_TAIL_BYTES ? ring.slice(ring.length - STDERR_TAIL_BYTES) : ring })
+}
+
+door function settledAs(id: int, code: int | null, reason: string | null): ExitListener[] {
+  const found = children.get(id)
+  if (found == null || found.settled != null) {
+    return []
+  }
+  children.set(id, { ...found, settled: { code, reason }, outbox: [] })
+  return found.exitListeners.values()
+}
+
+door function lineListenersOf(id: int): LineListener[] {
+  const found = children.get(id)
+  return found == null ? [] : found.lineListeners.values()
+}
+
+door function reapingStarted(id: int): bool {
+  const found = children.get(id)
+  if (found == null || found.reaping || found.settled != null) {
+    return false
+  }
+  children.set(id, { ...found, reaping: true })
+  return true
+}
+
+door function write(id: int, line: string): bool {
+  const found = children.get(id)
+  if (found == null || found.settled != null) {
+    return false
+  }
+  children.set(id, { ...found, outbox: found.outbox.concat([line.endsWith("\n") ? line : `${line}\n`]) })
+  return true
+}
+
+door function onLine(id: int, listener: LineListener): int {
+  listenersMade += 1
+  const found = children.get(id)
+  if (found != null) {
+    found.lineListeners.set(listenersMade, listener)
+    children.set(id, found)
+  }
+  return listenersMade
+}
+
+door function offLine(id: int, token: int) {
+  const found = children.get(id)
+  if (found == null) {
+    return
+  }
+  found.lineListeners.delete(token)
+  children.set(id, found)
+}
+
+door function listenExit(id: int, listener: ExitListener): int {
+  listenersMade += 1
+  const found = children.get(id)
+  if (found != null && found.settled == null) {
+    found.exitListeners.set(listenersMade, listener)
+    children.set(id, found)
+  }
+  return listenersMade
+}
+
+door function offExit(id: int, token: int) {
+  const found = children.get(id)
+  if (found == null) {
+    return
+  }
+  found.exitListeners.delete(token)
+  children.set(id, found)
+}
+
+door function stderrTail(id: int): string {
+  const found = children.get(id)
+  return found == null ? "" : found.stderrRing
+}
+
+function settledOf(id: int): Settled | null {
+  const found = stateOf(id)
+  return found == null ? null : found.settled
+}
+
+function onExit(id: int, listener: ExitListener): int uses files, shell, screen, network, clock, random, secrets {
+  const settled = settledOf(id)
+  if (settled != null) {
+    listener(settled.code, settled.reason)
+    return 0
+  }
+  return listenExit(id, listener)
+}
+
+function note(words: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(words, "debug")
+}
+
+function settle(id: int, code: int | null, reason: string | null) uses files, shell, screen, network, clock, random, secrets {
+  for (const listener of settledAs(id, code, reason)) {
+    listener(code, reason)
+  }
+}
+
+function deliverLine(id: int, line: string) uses files, shell, screen, network, clock, random, secrets {
+  for (const listener of lineListenersOf(id)) {
+    listener(line)
+  }
+}
+
+function realNdjsonChild(cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
+  const id = opened(cmd)
+  launched(id, cmd, args, cwd, env)
+  return id
+}
+
+door function launched(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string>) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn pump(id, cmd, args, cwd, env))
+}
+
+function started(argv: string[], cwd: string | null, env: Map<string, string>): int uses shell fails shell.NotStarted {
+  if (cwd != null) {
+    return shell.start(argv, { cwd, env })
+  }
+  return shell.start(argv, { env })
+}
+
+function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
+  const argv = [programs.programPath(cmd, env), ...args]
+  const child = started(argv, cwd, env) catch {
+    const why = windowsBatchLine.refusal(argv) ?? `spawn ${cmd} ENOENT`
+    note(`[crew/ndjsonChild:${cmd}] child error: ${why}`)
+    settle(id, null, why)
+    return -1
+  }
+  startedAs(id, shell.pid(child))
+  let buffer = ""
+  let discardingOversizedLine = false
+  let oversizedLinesDropped = 0
+  let exitSeenAt: clock.Awake | null = null
+  let nap = 1
+  while (true) {
+    let moved = false
+    for (const line of takeOutbox(id)) {
+      let broken = false
+      shell.write(child, line) catch {
+        broken = true
+      }
+      if (broken) {
+        const state = stateOf(id)
+        if (state != null && state.settled == null) {
+          faulted(id, "stdin error: closed")
+          kill(id)
+        }
+        break
+      }
+      moved = true
+    }
+    let seen: shell.Output = { code: -1, stdout: "", stderr: "" }
+    try {
+      seen = shell.read(child, READ_GLANCE_MS)
+    } catch (e: shell.TimedOut) {
+      seen = { code: -1, stdout: "", stderr: "" }
+    } catch (e: shell.Closed) {
+      seen = { code: 0, stdout: "", stderr: "" }
+    }
+    if (seen.stdout != "") {
+      moved = true
+      buffer += seen.stdout
+      let nl = buffer.indexOf("\n")
+      while (nl >= 0) {
+        const line = buffer.slice(0, nl).trim()
+        buffer = buffer.slice(nl + 1)
+        if (discardingOversizedLine) {
+          discardingOversizedLine = false
+          oversizedLinesDropped += 1
+          note(`[crew/ndjsonChild:${cmd}] dropped an oversized line (> ${MAX_LINE_BUFFER_BYTES} bytes buffered) \u{2014} resynced at the next newline (total dropped: ${oversizedLinesDropped})`)
+        } else if (line != "") {
+          deliverLine(id, line)
+        }
+        nl = buffer.indexOf("\n")
+      }
+      if (!discardingOversizedLine && buffer.length > MAX_LINE_BUFFER_BYTES) {
+        discardingOversizedLine = true
+        buffer = ""
+      } else if (discardingOversizedLine) {
+        buffer = ""
+      }
+    }
+    if (seen.stderr != "") {
+      moved = true
+      stderrHeard(id, seen.stderr)
+      note(`[crew/ndjsonChild:${cmd}] stderr: ${seen.stderr.slice(0, 200)}`)
+    }
+    const ended = seen.code >= 0
+    if (!ended && shell.pid(child) == 0 && exitSeenAt == null) {
+      exitSeenAt = clock.awake()
+    }
+    if (ended || (exitSeenAt != null && clock.awake() - exitSeenAt >= EXIT_CLOSE_BACKSTOP_MS)) {
+      const tail = buffer.trim()
+      if (tail != "" && !discardingOversizedLine) {
+        deliverLine(id, tail)
+      }
+      const state = stateOf(id)
+      settle(id, ended ? seen.code : null, state == null ? null : state.fault)
+      return 0
+    }
+    if (moved) {
+      nap = 1
+    } else {
+      clock.sleep(nap)
+      nap = nap * 2 > PUMP_NAP_MOST_MS ? PUMP_NAP_MOST_MS : nap * 2
+    }
+  }
+  return 0
+}
+
+function signalChild(id: int, name: string) uses shell {
+  const state = stateOf(id)
+  if (state == null || state.settled != null || state.pid <= 0 || !shell.alive(state.pid)) {
+    return
+  }
+  shell.signal(state.pid, name)
+}
+
+function settledWithin(id: int, ms: int): bool uses clock {
+  const until = clock.awake() + ms
+  while (settledOf(id) == null) {
+    if (clock.awake() >= until) {
+      return false
+    }
+    clock.sleep(WAIT_NAP_MS)
+  }
+  return true
+}
+
+function killAndWait(id: int, graceMs: int) uses shell, clock fails NotExited {
+  if (settledOf(id) != null) {
+    return
+  }
+  if (!reapingStarted(id)) {
+    if (!settledWithin(id, graceMs + KILL_ESCALATION_GRACE_MS)) {
+      fail NotExited { message: `ACP child ${pidOf(id)} did not exit after SIGKILL` }
+    }
+    return
+  }
+  signalChild(id, "TERM")
+  if (settledWithin(id, graceMs)) {
+    return
+  }
+  signalChild(id, "KILL")
+  if (!settledWithin(id, KILL_ESCALATION_GRACE_MS)) {
+    const state = stateOf(id)
+    if (state != null && state.pid > 0 && shell.alive(state.pid)) {
+      fail NotExited { message: `ACP child ${state.pid} did not exit after SIGKILL` }
+    }
+  }
+}
+
+function pidOf(id: int): int {
+  const state = stateOf(id)
+  return state == null ? 0 : state.pid
+}
+
+function reaped(id: int): int uses files, shell, clock, random, screen {
+  killAndWait(id, KILL_ESCALATION_GRACE_MS) catch (e: NotExited) {
+    note(`[crew/ndjsonChild] ${e.message}`)
+  }
+  return 0
+}
+
+door function kill(id: int) uses files, shell, clock, random, screen {
+  jobs.kept(spawn reaped(id))
+}
+
+door function watchOpened(): int {
+  watchesMade += 1
+  watches.set(watchesMade, { result: null, malformed: 0 })
+  return watchesMade
+}
+
+door function watchOf(id: int): Watch | null {
+  return watches.get(id)
+}
+
+door function watchSettled(id: int, result: LineAwait) {
+  const found = watches.get(id)
+  if (found == null || found.result != null) {
+    return
+  }
+  watches.set(id, { ...found, result })
+}
+
+door function watchMalformed(id: int): int {
+  const found = watches.get(id)
+  if (found == null) {
+    return 0
+  }
+  watches.set(id, { ...found, malformed: found.malformed + 1 })
+  return found.malformed + 1
+}
+
+door function watchClosed(id: int) {
+  watches.delete(id)
+}
+
+function malformedNote(watch: int): string {
+  const found = watchOf(watch)
+  return found != null && found.malformed > 0 ? `; ${found.malformed} unparseable line(s) seen` : ""
+}
+
+function watchLine(watch: int, pred: LineMatch, line: string) uses files, shell, clock, random, screen {
+  const found = watchOf(watch)
+  if (found == null || found.result != null) {
+    return
+  }
+  const parsed = json.parse(line) catch {
+    if (watchMalformed(watch) == 1) {
+      note(`[crew/ndjsonChild] unparseable frame (first sample): ${line.slice(0, 200)}`)
+    }
+    return
+  }
+  if (pred(parsed, line)) {
+    watchSettled(watch, { ok: true, parsed, reason: "" })
+  }
+}
+
+function watcher(watch: int, pred: LineMatch): LineListener {
+  return line => watchLine(watch, pred, line)
+}
+
+function exitWatcher(watch: int): ExitListener {
+  return (code, reason) => watchSettled(watch, { ok: false, parsed: null, reason: `child exited (${reason ?? `code ${code == null ? "null" : `${code}`}`}) before a matching frame${malformedNote(watch)}` })
+}
+
+function awaitLine(id: int, pred: LineMatch, timeoutMs: int): LineAwait uses files, shell, screen, network, clock, random, secrets {
+  const watch = watchOpened()
+  const lineToken = onLine(id, watcher(watch, pred))
+  const exitToken = onExit(id, exitWatcher(watch))
+  const until = clock.awake() + timeoutMs
+  while (true) {
+    const found = watchOf(watch)
+    if (found != null && found.result != null) {
+      break
+    }
+    if (clock.awake() >= until) {
+      watchSettled(watch, { ok: false, parsed: null, reason: `no matching frame within ${timeoutMs}ms${malformedNote(watch)}` })
+      break
+    }
+    clock.sleep(WAIT_NAP_MS)
+  }
+  offLine(id, lineToken)
+  offExit(id, exitToken)
+  const found = watchOf(watch)
+  watchClosed(watch)
+  return found?.result ?? { ok: false, parsed: null, reason: "" }
+}

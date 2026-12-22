@@ -1,0 +1,61 @@
+const LIBRARY_FILES = ["current.jsonl", "library.json", "embeddings.json", "signals.json", "signal-weights.json", "usage.json", "pins.json", "pinned-status.json", "front-page.md", "handover.json", "maintenance.jsonl", "journal.md"]
+const PAGE = regex.compile("^(?:(?:topic|archive)-.+\\.md|consuming-.+\\.jsonl|batch-\\d+-\\d+\\.json)$", "")
+
+function selected(project: string): string[] uses files fails files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const memory = paths.join(style, project, "memory")
+  if (projectCarry.kind(memory) != "folder") return []
+  const library = paths.join(style, memory, "library")
+  if (projectCarry.kind(library) != "folder") return []
+  let names: string[] = []
+  for (const entry of files.list(library)) {
+    if (entry.kind == "file" && (LIBRARY_FILES.includes(entry.name) || regex.test(PAGE, entry.name))) {
+      names.push(`memory/library/${entry.name}`)
+    }
+  }
+  return names
+}
+
+function missing(source: string, target: string, since: int, mut fresh: Set<string>): int uses files fails files.NotFound | files.Denied | projectCarry.Linked {
+  const names = selected(source)
+  if (names.length == 0) return 0
+  let at = target
+  for (const part of ["memory", "library"]) {
+    at = projectCarry.joined(at, part)
+    const kind = projectCarry.kind(at)
+    if (kind != "" && kind != "folder") fail projectCarry.Linked
+  }
+  const existing = projectCarry.kind(at) == "folder"
+  let kept = 0
+  for (const name of names) {
+    const old = projectCarry.joined(source, name)
+    const oldStat = files.lstat(old)
+    if (existing && oldStat.modified <= since) continue
+    const here = projectCarry.joined(target, name)
+    const prior = projectCarry.inspect(here)
+    if (prior == null) {
+      fresh.add(name)
+    } else if (name.endsWith(".md") || name == "memory/library/current.jsonl") {
+      if (oldStat.kind != "file" || oldStat.links != 1 || prior.kind != "file" || prior.links != 1 || oldStat.size != prior.size || files.digest(old) != files.digest(here)) kept += 1
+    }
+  }
+  return kept
+}
+
+function publish(from: string, to: string) uses files fails files.NotFound | files.Denied | projectCarry.Unverified | projectCarry.Occupied {
+  let source = from
+  let target = to
+  for (const part of ["memory", "library"]) {
+    source = projectCarry.joined(source, part)
+    target = projectCarry.joined(target, part)
+    if (projectCarry.kind(source) != "folder") fail projectCarry.Unverified
+    if (projectCarry.kind(target) == "") files.privateDir(target)
+    if (projectCarry.kind(target) != "folder") fail projectCarry.Occupied
+  }
+  const here = files.lstat(target)
+  for (const file of files.list(source)) {
+    if (file.kind != "file" || !profileCarry.current() || !projectCarry.sameNode(here, files.lstat(target))) fail projectCarry.Unverified
+    projectCarry.addFile(projectCarry.joined(source, file.name), projectCarry.joined(target, file.name))
+  }
+  files.sync(target)
+}

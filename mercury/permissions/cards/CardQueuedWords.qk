@@ -1,0 +1,6 @@
+function CardQueuedWords(words: string, declineRow: int | null, width: int): string[] {
+  if (words.trim() == "") {
+    return []
+  }
+  return ["", ThemedText.dimColor("\u{276f} ") + glyphs.truncateToWidth(words, max(1, width - 2)), ThemedText.dimColor(`  ${composerSeed.queuedWordsHint(declineRow)}`)]
+}

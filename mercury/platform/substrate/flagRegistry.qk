@@ -1,0 +1,60 @@
+type FlagKind = "default-on" | "opt-in" | "value" | "mixed"
+
+type FlagSpec = { env: string, kind: FlagKind, summary: string, off: string, selfStamped?: bool }
+
+function held(env: string): string | null uses shell {
+  return shell.env(env)
+}
+
+function flagEnv(env: flagNames.Flag): string | null uses shell {
+  return held(env)
+}
+
+function takeFlag(env: flagNames.Flag): string | null uses shell {
+  const value = held(env)
+  shell.setenv(env, null)
+  return value
+}
+
+function optIns(): string[] {
+  let out: string[] = []
+  for (const spec of flagList.FLAG_REGISTRY) {
+    if (spec.kind == "opt-in") {
+      out.push(spec.env)
+    }
+  }
+  return out
+}
+
+const OPT_IN = optIns()
+
+function flagEnabled(env: flagSwitches.SwitchFlag): bool uses shell {
+  return OPT_IN.includes(env) ? held(env) == "1" : !flagOff.flagReadsOff(held(env))
+}
+
+function flagSpec(env: string): FlagSpec | null {
+  for (const spec of flagList.FLAG_REGISTRY) {
+    if (spec.env == env) {
+      return spec
+    }
+  }
+  return null
+}
+
+function flagSpellings(env: flagNames.Flag): string[] {
+  return [env]
+}
+
+function stampFlagOnEnv(mut env: Map<string, string>, name: flagNames.Flag, value: string) {
+  for (const spelling of flagSpellings(name)) {
+    env.set(spelling, value)
+  }
+}
+
+function flagPair(name: flagNames.Flag, value: string): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const spelling of flagSpellings(name)) {
+    out.set(spelling, value)
+  }
+  return out
+}

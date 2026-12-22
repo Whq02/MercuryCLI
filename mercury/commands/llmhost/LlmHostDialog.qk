@@ -1,0 +1,687 @@
+const ASK_STEP_MS = 50
+const READING = "Reading models and prices\u{2026}"
+const LIST_CTX_FROM = 100
+const LIST_CTX = 11
+const LIST_PRICE = 11
+
+type DialogState = {
+  question: llmHost.LlmHostQuestion | null,
+  history: llmHost.LlmHostEvent[],
+  result: llmHost.LlmHostResult | null,
+  value: string,
+  chosen: string | null,
+  query: string,
+  typedAt: int,
+  logOffset: int,
+  host: llmHost.LlmHostHost | null,
+  answer: string | null,
+  answered: bool,
+  stopped: bool,
+  shown: string,
+  picker: MercuryModelPicker.State | null,
+  props: MercuryModelPicker.Props | null,
+  pickerStep: string,
+  legend: string,
+  line: string,
+  face: HostDialogFace
+}
+
+type HostDialogFace = { reading: string, ended: string, searching: string, refresh: string }
+
+type Taken = { answered: bool, answer: string | null, stopped: bool, query: string, typedAt: int }
+
+type ListRows = { models: modelPickerChoice.ModelChoice[], headings: Map<string, modelPickerGroups.ProviderHeading>, groups: string[], folded: string[] }
+
+let hosting: DialogState = fresh(llmHostFace())
+
+function llmHostFace(): HostDialogFace {
+  return { reading: READING, ended: llmhostWords.word("ended"), searching: llmhostWords.word("listSearching"), refresh: llmhostWords.word("listRefresh") }
+}
+
+function fresh(face: HostDialogFace): DialogState {
+  return { question: null, history: [], result: null, value: "", chosen: null, query: "", typedAt: 0, logOffset: 0, host: null, answer: null, answered: false, stopped: false, shown: "", picker: null, props: null, pickerStep: "", legend: "", line: "", face }
+}
+
+door function begin(face: HostDialogFace) {
+  hosting = fresh(face)
+}
+
+function rowMatches(row: llmHost.LlmHostRow, query: string): bool {
+  let label = row.label
+  while (label.startsWith("\u{2500}")) {
+    label = label.slice(1)
+  }
+  if (label.startsWith("\n")) {
+    label = label.slice(1)
+  }
+  return label.split(itemGap.GAP)[0].toLowerCase().includes(query.toLowerCase())
+}
+
+function visibleRows(question: llmHost.LlmHostQuestion | null, query: string): llmHost.LlmHostRow[] {
+  if (question == null) {
+    return []
+  }
+  const rows = question.rows ?? []
+  return question.search != null && query != "" ? rows.filter(row => rowMatches(row, query)) : rows
+}
+
+function hostListColumns(rowWidth: int): modelPickerGroups.PickerColumns {
+  const ctx = rowWidth >= LIST_CTX_FROM ? LIST_CTX : 0
+  const rest = max(0, rowWidth - LIST_PRICE - ctx)
+  const spare: float = rest
+  const state = min(26, Math.round(spare * 0.4))
+  const id = min(25, Math.round(spare * 0.28))
+  return { alias: rest - state - id, id, state, ctx, tail: LIST_PRICE }
+}
+
+function hostListRows(list: llmHost.LlmHostList, searching: bool): ListRows {
+  let models: modelPickerChoice.ModelChoice[] = []
+  let headings: Map<string, modelPickerGroups.ProviderHeading> = new Map()
+  let groups: string[] = []
+  let folded: string[] = []
+  for (const group of list.groups) {
+    groups.push(group.id)
+    if (group.folded == true) {
+      folded.push(group.id)
+    }
+    let heading: modelPickerGroups.ProviderHeading = { name: group.name, doors: [], status: searching ? "" : group.status }
+    const trailing = group.trailing
+    if (trailing != null && !searching) {
+      heading.trailing = trailing
+    }
+    const act = group.act
+    if (act != null) {
+      heading.act = act
+    }
+    headings.set(group.id, heading)
+    for (const row of group.rows) {
+      let choice: modelPickerChoice.ModelChoice = { id: row.value, name: row.name, tag: row.line, ctx: row.ctx, group: group.id, rest: row.rest == true, enter: row.enter }
+      if (row.action == true) {
+        choice = { ...choice, action: true, searchableAction: true }
+      } else {
+        choice = { ...choice, cells: { id: { text: row.needs }, state: { text: row.weights }, tail: { text: row.price }, dim: row.dim == true ? true : null } }
+      }
+      models.push(choice)
+    }
+  }
+  return { models, headings, groups, folded }
+}
+
+function exitWords(host: llmHost.LlmHostHost | null): string {
+  const active = host != null && host.status != "TERMINATED" && host.status != "EXITED"
+  return active ? host?.status == "WATCHING" ? `esc closes${itemGap.GAP}watch continues` : `esc closes${itemGap.GAP}billing continues` : "esc closes"
+}
+
+function listProps(question: llmHost.LlmHostQuestion, list: llmHost.LlmHostList, query: string, host: llmHost.LlmHostHost | null, geometry: settingsPopup.SettingsPopupGeometry, face: HostDialogFace): MercuryModelPicker.Props {
+  const width = max(1, geometry.inner)
+  const rows = hostListRows(list, query.trim() != "")
+  const note = [question.found.replaceAll("\n", itemGap.GAP), question.search?.note ?? ""].filter(part => part != "").join(itemGap.GAP)
+  let frame: modelPickerChoice.PickerFrame = {
+    width,
+    rows: max(1, geometry.rowBudget),
+    words: { search: question.search?.placeholder ?? llmhostWords.word("listSearch"), searching: face.searching, open: llmhostWords.word("listOpen"), exit: exitWords(host) },
+    columns: hostListColumns(width - 4),
+    groups: rows.groups,
+    folded: rows.folded,
+    chords: { [llmhostWords.HOST_REFRESH_CHORD]: { value: "refresh", words: face.refresh } }
+  }
+  const landing = list.landing
+  if (landing != null) {
+    frame = { ...frame, landing }
+  }
+  if (note != "") {
+    frame = { ...frame, note }
+  }
+  return { models: rows.models, current: "", ctxPct: null, efforts: [], effort: "", selects: true, notice: null, pendingNext: null, headings: rows.headings, topGroup: null, expand: null, initialFilter: query, engine: null, recentAt: null, hint: null, frame, gpt: new Map(), no1m: false }
+}
+
+function slotOf(geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Slot {
+  return { rows: max(1, geometry.rowBudget), columns: max(1, geometry.inner), width: max(1, geometry.inner) }
+}
+
+function published(props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot): modelPickerFrame.Published | null uses files, shell {
+  const frame = props.frame
+  if (frame == null) {
+    return null
+  }
+  try {
+    const v = MercuryModelPicker.derive(props, state, slot)
+    return modelPickerFrame.useFramePublish(frame, MercuryModelPicker.lineAt(v.lines, v.i), v.headings, state.filterFocus, v.filtering, state.filter)
+  } catch {
+    return null
+  }
+}
+
+door function asked(question: llmHost.LlmHostQuestion) {
+  const again = hosting.shown == `${question.step}\n${question.title}`
+  const search = question.search
+  const query = search == null ? "" : hosting.question?.search != null ? hosting.query : search.query
+  const visible = visibleRows(question, query)
+  const initial = question.initial
+  const was = hosting.chosen
+  const kept = (search != null && hosting.question?.search != null) || again ? visible.find(row => row.value == was) : null
+  const initialRow = initial != null ? visible.find(row => row.value == initial) : null
+  const first = search != null && query != "" ? visible.at(0) : null
+  hosting = { ...hosting, question, value: initial ?? "", query, chosen: (kept ?? initialRow ?? first)?.value, logOffset: question.tail == true && again ? hosting.logOffset : 0, answer: null, answered: false, shown: `${question.step}\n${question.title}` }
+}
+
+door function taken(): Taken {
+  if (hosting.answered) {
+    hosting.answered = false
+    return { answered: true, answer: hosting.answer, stopped: hosting.stopped, query: hosting.query, typedAt: hosting.typedAt }
+  }
+  return { answered: false, answer: null, stopped: hosting.stopped, query: hosting.query, typedAt: hosting.typedAt }
+}
+
+door function emitted(event: llmHost.LlmHostEvent) {
+  const host = event.host
+  const last = hosting.history.at(-1)
+  if (host != null && last != null && last.host?.id == host.id) {
+    hosting.history = [...hosting.history.slice(0, hosting.history.length - 1), event]
+  } else {
+    hosting.history.push(event)
+  }
+  if (host == null) {
+    return
+  }
+  hosting.host = host
+}
+
+door function finished(result: llmHost.LlmHostResult) {
+  hosting = { ...hosting, question: null, result }
+}
+
+door function stopNow() {
+  hosting = { ...hosting, stopped: true, question: null }
+}
+
+door function carryUntilReady(key: keys.Key, painted: bool): bool {
+  if (key.name == "focus" || key.name == "blur" || key.name == "reply" || (key.ctrl && key.name == "text" && key.text == "c")) {
+    return false
+  }
+  return !painted || (hosting.question == null && hosting.result == null && !hosting.stopped)
+}
+
+door function current(): DialogState {
+  return hosting
+}
+
+door function answer(next: string | null) {
+  hosting = { ...hosting, answer: next, answered: true, value: "", question: null }
+}
+
+door function keepAnswer(next: string) {
+  hosting = { ...hosting, answer: next, answered: true }
+}
+
+door function choose(next: string | null) {
+  hosting.chosen = next
+}
+
+door function typed(next: string) {
+  hosting.value = next
+}
+
+door function searched(next: string) {
+  const visible = visibleRows(hosting.question, next)
+  const chosen = hosting.chosen
+  hosting = { ...hosting, query: next, chosen: (visible.find(row => row.value == chosen) ?? visible.at(0))?.value }
+}
+
+door function scrolled(offset: int) {
+  hosting.logOffset = max(0, offset)
+}
+
+door function pickerHeld(geometry: settingsPopup.SettingsPopupGeometry): bool uses files, shell {
+  const question = hosting.question
+  const list = question?.list
+  if (question == null || list == null) {
+    return false
+  }
+  const slot = slotOf(geometry)
+  const props = listProps(question, list, hosting.query, hosting.host, geometry, hosting.face)
+  const held = hosting.picker
+  const before = hosting.props
+  try {
+    hosting.picker = held != null && before != null && hosting.pickerStep == question.step ? MercuryModelPicker.refreshed(held, before, props, slot) : MercuryModelPicker.open(props, slot)
+  } catch {
+    return false
+  }
+  hosting.props = props
+  hosting.pickerStep = question.step
+  const shown = hosting.picker
+  if (shown != null) {
+    const told = published(props, shown, slot)
+    if (told != null) {
+      hosting.legend = told.legend
+      hosting.line = told.line
+    }
+  }
+  return true
+}
+
+door function pickerDrawn(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] uses files, shell {
+  const props = hosting.props
+  const state = hosting.picker
+  if (props == null || state == null) {
+    return []
+  }
+  try {
+    return MercuryModelPicker.draw(props, state, slotOf(geometry), tokens).rows
+  } catch {
+    return []
+  }
+}
+
+door function pickerPressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, tokens: mercuryTokens.Tokens, now: int): bool uses files, shell {
+  const props = hosting.props
+  const state = hosting.picker
+  if (props == null || state == null) {
+    return false
+  }
+  const slot = slotOf(geometry)
+  let closing = false
+  try {
+    const out = MercuryModelPicker.press(props, state, key, false, slot, tokens)
+    hosting.picker = out.state
+    if (out.state.filter != hosting.query) {
+      hosting.query = out.state.filter
+      hosting.typedAt = now
+    }
+    for (const event of out.events) {
+      if (event.kind == "select") {
+        hosting.answer = event.id
+        hosting.answered = true
+        if (event.id != "refresh") {
+          hosting.value = ""
+          hosting.question = null
+        }
+      } else if (event.kind == "close") {
+        closing = true
+      }
+    }
+  } catch {
+    return false
+  }
+  const shown = hosting.picker
+  if (shown != null) {
+    const told = published(props, shown, slot)
+    if (told != null) {
+      hosting.legend = told.legend
+      hosting.line = told.line
+    }
+  }
+  return closing
+}
+
+function settledSearch(question: llmHost.LlmHostQuestion, query: string, typedAt: int, now: int): string | null {
+  const search = question.search
+  if (search == null) {
+    return null
+  }
+  const typedText = query.trim()
+  const target = typedText.length >= llmhostWords.LLM_HOST_SEARCH_MIN_CHARS ? typedText : ""
+  if (target == search.query) {
+    return null
+  }
+  return now - typedAt >= (target != "" ? llmhostWords.LLM_HOST_SEARCH_SETTLE_MS : 0) ? target : null
+}
+
+function ask(question: llmHost.LlmHostQuestion): string | null uses clock, screen, files, shell {
+  if (taken().stopped) {
+    return null
+  }
+  asked(question)
+  if (question.step == HuggingfaceConnect.STEP) {
+    const outcome = HuggingfaceConnect.awaited(() => taken().stopped)
+    if (outcome == null) {
+      return null
+    }
+    emitted({ title: question.title, words: outcome.receipt })
+    const next = outcome.ok ? "connected" : "cancel"
+    answer(next)
+    return next
+  }
+  chat.repaint(clock.now())
+  while (true) {
+    const got = taken()
+    if (got.stopped) {
+      return null
+    }
+    if (got.answered) {
+      chat.repaint(clock.now())
+      return got.answer
+    }
+    const wake = question.wake
+    if (wake != null && llmHost.wakeCount() != wake) {
+      return llmHost.WOKEN
+    }
+    const target = settledSearch(question, got.query, got.typedAt, clock.now())
+    if (target != null) {
+      return `search:${target}`
+    }
+    pace.beat(ASK_STEP_MS, "the user's pick in the host dialog")
+  }
+  return null
+}
+
+function emit(event: llmHost.LlmHostEvent) uses clock, screen, files, shell {
+  emitted(event)
+  chat.repaint(clock.now())
+}
+
+function wrapped(text: string, width: int): string[] {
+  if (text == "") {
+    return []
+  }
+  let out: string[] = []
+  for (const line of text.split("\n")) {
+    for (const part of wrap.lines(line, max(1, width))) {
+      out.push(part.trimEnd())
+    }
+  }
+  return out
+}
+
+function hostMeter(host: llmHost.LlmHostHost, now: int): string {
+  const stated = host.stateWords
+  if (stated != null) {
+    return stated
+  }
+  if (host.status == "TERMINATED") {
+    return llmhostWords.word("terminatedPod")
+  }
+  if (host.status == "EXITED") {
+    return llmhostWords.word("stoppedDisk")
+  }
+  if (host.status == "WATCHING") {
+    return `Watching \u{2264} $${spendSpelling.fixed(host.price, 2)}/hr${itemGap.GAP}$0.00 while watching`
+  }
+  const started = catch dates.parse(host.startedAt)
+  if (!started.ok) {
+    return `$${spendSpelling.fixed(host.price, 2)}/hr${itemGap.GAP}elapsed time unknown`
+  }
+  const elapsed = max(0, now - started.value)
+  const hourMs: float = 3600000
+  const elapsedMs: float = elapsed
+  const hours = elapsedMs / hourMs
+  return `$${spendSpelling.fixed(host.price, 2)}/hr${itemGap.GAP}${textFormat.formatDuration(elapsed, false)} elapsed${itemGap.GAP}~$${spendSpelling.fixed(host.price * hours, 2)} so far + storage`
+}
+
+type Layout = {
+  rows: llmHost.LlmHostRow[],
+  cursor: int | null,
+  rowLines: string[][],
+  dividers: (string | null)[],
+  details: int,
+  detailLines: string[],
+  detailMarker: bool,
+  detailOffset: int,
+  detailsFit: bool,
+  history: string[],
+  hostLines: string[],
+  window: paneWindow.PaneWindow,
+  choicesPage: bool,
+  scrollDetails: bool,
+  maxDetailOffset: int,
+  detailPage: int,
+  maxLogOffset: int,
+  historyBudget: int
+}
+
+function plainLines(text: string, width: int): string[] {
+  return BootHealthScreen.wrapPlain(text, width)
+}
+
+function rowText(text: string, width: int, wide: bool): string[] {
+  return wide ? wrapped(text, width) : plainLines(text, width)
+}
+
+function dividerOf(question: llmHost.LlmHostQuestion | null, row: llmHost.LlmHostRow): string | null {
+  return question != null && question.step.startsWith("door-") && row.label.startsWith("\u{2500}") ? row.label.split("\n")[0] : null
+}
+
+function layoutOf(view: DialogState, geometry: settingsPopup.SettingsPopupGeometry, now: int): Layout {
+  const width = max(1, geometry.inner)
+  const budget = max(1, geometry.rowBudget)
+  const question = view.question
+  const result = view.result
+  const full = question?.fullDetails ?? false
+  const compact = budget < 10 && !full
+  const rows = visibleRows(question, view.query)
+  const chosenAt = rows.findIndex(row => row.value == view.chosen)
+  const cursor = chosenAt < 0 ? null : chosenAt
+  const note = question?.search?.note ?? ""
+  const searchLines = question?.search != null ? 1 + (note != "" ? 1 : 0) : 0
+  const wide = question != null && (question.step.startsWith("door-") || question.step == "pod-logs")
+  const nothing: string[] = []
+  const baseDetails = question == null ? nothing : [...rowText(question.found, width, wide), ...rowText(question.willRun, width, wide)].filter(line => line != "")
+  const disclosure = question == null || question.step != "rent-confirm" ? nothing : (question.lines ?? []).flatMap(text => plainLines(text, width))
+  const host = view.host
+  const hostLines = host == null || compact || (result != null && host.status == "TERMINATED") ? nothing : [...plainLines(hostMeter(host, now), width), ...(host.step != null && host.status != "TERMINATED" ? plainLines(host.step ?? "", width) : nothing)].filter(line => line != "")
+  const sectioned = question?.search != null && view.query != ""
+  let dividers: (string | null)[] = []
+  let rowLines: string[][] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    const labelDivider = dividerOf(question, row)
+    const section = row.section
+    const divider = sectioned && section != null && (i == 0 || rows[i - 1].section != section) ? section : labelDivider
+    dividers.push(divider)
+    const label = labelDivider != null && divider == labelDivider ? row.label.slice(labelDivider.length + 1) : row.label
+    const head = divider != null ? [divider] : nothing
+    rowLines.push([...head, ...(compact ? [wrap.clip(label, max(1, width - 3), "\u{2026}")] : rowText(label, max(1, width - 3), wide))])
+  }
+  const rowsHeight = rowLines.reduce((sum, lines) => sum + lines.length, 0)
+  const minimumChoices = question != null && question.rows != null ? min(8, min(rowsHeight, max(1, budget - hostLines.length - searchLines - (compact ? 1 : 3) - min(2, baseDetails.length)))) : question != null ? 1 : 3
+  const allDetails = question != null && question.step == "rent-confirm" ? [...rowText(question.found, width, wide), ...disclosure, ...rowText(question.willRun, width, wide)].filter(line => line != "") : baseDetails
+  const detailRoom = max(0, budget - hostLines.length - searchLines - (question != null && !compact ? 1 : 0) - minimumChoices - (compact ? 0 : 2))
+  const scrollDetails = !full && allDetails.length > detailRoom
+  const detailMarker = scrollDetails && detailRoom > 1
+  const detailPage = scrollDetails ? max(0, detailRoom - (detailMarker ? 1 : 0)) : allDetails.length
+  const maxDetailOffset = scrollDetails ? max(0, allDetails.length - detailPage) : 0
+  const detailOffset = question?.tail == true ? maxDetailOffset - min(view.logOffset, maxDetailOffset) : min(view.logOffset, maxDetailOffset)
+  const detailLines = scrollDetails ? allDetails.slice(detailOffset, detailOffset + detailPage) : allDetails
+  const fixed = detailLines.length + hostLines.length + searchLines + (question != null && !compact ? 1 : 0) + (detailMarker ? 1 : 0)
+  const detailsFit = !full || (!compact && budget >= fixed + rowsHeight)
+  const step = question?.step ?? ""
+  const allHistory = compact || scrollDetails || step == "rent-confirm" || step.startsWith("tune-") ? nothing : view.history.filter(row => (result == null || row.words != result.words) && row.words.trim() != "").flatMap(row => plainLines(row.words, width))
+  const historyBudget = max(0, budget - fixed - minimumChoices - 2)
+  const maxLogOffset = max(0, allHistory.length - historyBudget)
+  const logEnd = max(historyBudget, allHistory.length - min(view.logOffset, maxLogOffset))
+  const history = historyBudget > 0 ? allHistory.slice(max(0, logEnd - historyBudget), logEnd) : nothing
+  const choiceBudget = max(1, budget - fixed - history.length)
+  const window = paneWindow.fitMeasuredWindow(rows.length, choiceBudget, span => paneWindow.paneWindow(rows.length, cursor ?? 0, span), win => rowLines.slice(win.start, win.end).reduce((sum, lines) => sum + lines.length, 0))
+  const choicesPage = question != null && question.rows != null && detailsFit && !scrollDetails && window.end - window.start < rows.length
+  return { rows, cursor, rowLines, dividers, details: allDetails.length, detailLines, detailMarker, detailOffset, detailsFit, history, hostLines, window, choicesPage, scrollDetails, maxDetailOffset, detailPage, maxLogOffset, historyBudget }
+}
+
+function hintOf(view: DialogState, shape: Layout): string {
+  const question = view.question
+  const exit = exitWords(view.host)
+  if (question != null && question.list != null) {
+    return view.legend
+  }
+  const keyActions = question != null && question.rows != null && question.search == null ? question.keys ?? [] : []
+  const typedCard = question != null && question.rows == null
+  const listed = (question?.rows ?? []).length > 0
+  let hint = listed ? `\u{2191}\u{2193} choose${itemGap.GAP}${shape.choicesPage ? `${popupList.POPUP_PAGE_HINT}${itemGap.GAP}` : ""}\u{21b5} continue${itemGap.GAP}` : typedCard ? `\u{21b5} continue${itemGap.GAP}` : ""
+  for (const action of keyActions) {
+    hint += `${action.key} ${action.label ?? action.value}${itemGap.GAP}`
+  }
+  if (question?.search != null) {
+    hint += `type to search${itemGap.GAP}`
+  }
+  hint += question?.search != null && view.query != "" ? "esc clears the search" : exit
+  return hint + (shape.scrollDetails ? `${itemGap.GAP}pgup/pgdn details` : !shape.choicesPage && shape.maxLogOffset > 0 && shape.historyBudget > 0 ? `${itemGap.GAP}pgup/pgdn log` : "")
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body uses files, shell {
+  const tok = useMercuryTokens.tokens()
+  if (pickerHeld(geometry)) {
+    const view = current()
+    return { rows: pickerDrawn(geometry, tok), line: view.line, hint: view.legend }
+  }
+  const view = current()
+  const width = max(1, geometry.inner)
+  const budget = max(1, geometry.rowBudget)
+  const question = view.question
+  const result = view.result
+  if (question != null && question.step == HuggingfaceConnect.STEP) {
+    const card = HuggingfaceConnect.HuggingfaceConnect(width, geometry.width, geometry.compact, now, tok)
+    return { rows: card.slice(max(0, card.length - budget)), line: question.title, hint: exitWords(view.host) }
+  }
+  const shape = layoutOf(view, geometry, now)
+  let out: string[] = []
+  for (const line of shape.history) {
+    out.push(color.paint(line, tok.textMuted))
+  }
+  if (question != null) {
+    for (const line of shape.detailLines) {
+      out.push(color.paint(line, tok.textSecondary))
+    }
+    if (shape.detailMarker) {
+      out.push(color.paint(`Details ${shape.detailOffset + 1}\u{2013}${shape.detailOffset + shape.detailLines.length} of ${shape.details}${itemGap.GAP}pgup/pgdn`, tok.textMuted))
+    }
+    if (!shape.detailsFit) {
+      for (const line of wrapped(`Enlarge the terminal to see the full setup plan before confirming${itemGap.GAP}esc closes`, width)) {
+        out.push(color.paint(line, tok.warning))
+      }
+    }
+    if (question.search != null) {
+      out.push(menuFold.MenuFilterLine(true, wrap.clip(view.query, max(1, width - 2), "\u{2026}"), question.search?.placeholder ?? "", tok.accent, tok.textMuted, tok.textPrimary, width, ""))
+    }
+    if (shape.detailsFit && question.rows != null) {
+      let lines: string[] = []
+      for (let at = shape.window.start; at < shape.window.end; at += 1) {
+        const first = shape.dividers[at] != null ? 1 : 0
+        const parts = shape.rowLines[at]
+        for (let part = 0; part < parts.length; part += 1) {
+          if (part < first) {
+            lines.push(color.paint(parts[part], shape.dividers[at] == shape.rows[at].section ? tok.textInstruction : tok.textMuted))
+            continue
+          }
+          const chosen = shape.cursor == at
+          const text = `${part == first && chosen ? "\u{203a} " : "  "}${parts[part]}`
+          lines.push(popupList.row(chosen ? style.paint(color.paint(text, tok.textPrimary), { ...style.plain(), bold: true }) : color.paint(text, tok.textSecondary), at, width))
+        }
+      }
+      for (const line of popupList.PopupListViewport(lines, width, shape.window.above, shape.window.below)) {
+        out.push(line)
+      }
+    } else if (shape.detailsFit) {
+      const shown = question.secret == true ? repeat("*", view.value.length).join("") : view.value
+      out.push(color.paint(wrap.clip(shown, max(1, width - 2), "\u{2026}"), tok.textPrimary) + style.paint(" ", { ...style.plain(), inverse: true }))
+    }
+    const note = question.search?.note ?? ""
+    if (note != "" && shape.detailsFit) {
+      out.push(color.paint(wrap.clip(note, width, "\u{2026}"), tok.textInstruction))
+    }
+  } else if (result != null) {
+    const words = plainLines(result.words, width)
+    for (const line of words.slice(0, max(1, budget - shape.history.length - shape.hostLines.length - 1))) {
+      out.push(style.paint(color.paint(line, result.ok ? tok.success : tok.warning), { ...style.plain(), bold: true }))
+    }
+  } else {
+    out.push(color.paint(view.history.length == 0 ? view.face.reading : llmhostWords.word("running"), tok.textMuted))
+  }
+  for (const line of shape.hostLines) {
+    out.push(color.paint(line, tok.warning))
+  }
+  const line = result != null ? view.face.ended : question?.title ?? (view.history.length == 0 ? view.face.reading : llmhostWords.word("running"))
+  return { rows: out, line, hint: hintOf(view, shape) }
+}
+
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed uses files, shell {
+  const view = current()
+  const question = view.question
+  if (question != null && question.step == HuggingfaceConnect.STEP) {
+    HuggingfaceConnect.pressed(key, geometry.width)
+    return { position: 0 }
+  }
+  if (question != null && question.list != null) {
+    if (pickerPressed(geometry, key, useMercuryTokens.tokens(), now)) {
+      stopNow()
+      return { position: 0, close: true }
+    }
+    return { position: 0 }
+  }
+  const typedText = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
+  const erase = key.name == "backspace" || key.name == "delete"
+  if (key.name == "escape") {
+    if (question?.step == "pod-logs") {
+      answer(null)
+      return { position: 0 }
+    }
+    if (question?.search != null && view.query != "") {
+      searched("")
+      return { position: 0 }
+    }
+    stopNow()
+    return { position: 0, close: true }
+  }
+  if (question == null) {
+    return { position: 0 }
+  }
+  const shape = layoutOf(view, geometry, now)
+  const rows = shape.rows
+  const cursor = shape.cursor
+  const keyActions = question.rows != null && question.search == null ? question.keys ?? [] : []
+  const action = typedText.length == 1 ? keyActions.find(row => row.key == typedText) : null
+  if (action != null) {
+    const target = question.step == "door-model" ? rows.find(row => row.value == "bank") : cursor != null ? rows[cursor] : null
+    if (shape.detailsFit && target != null) {
+      answer(`${action.value}:${target.value}`)
+    }
+    return { position: 0 }
+  }
+  const paging = key.name == "pageup" || key.name == "pagedown"
+  if ((paging && shape.choicesPage) || (key.name == "mouse" && shape.detailsFit && question.rows != null)) {
+    const target = popupList.popupListMotion(key, cursor ?? 0, rows.length, max(1, shape.window.end - shape.window.start))
+    if (target != null) {
+      choose(rows.at(target)?.value)
+    }
+    return { position: 0 }
+  }
+  if (paging) {
+    const down = key.name == "pagedown"
+    const tail = question.tail == true
+    scrolled(shape.scrollDetails ? max(0, min(shape.maxDetailOffset, view.logOffset + (down != tail ? 1 : -1) * shape.detailPage)) : max(0, min(shape.maxLogOffset, view.logOffset + (down ? -1 : 1) * max(1, shape.historyBudget))))
+    return { position: 0 }
+  }
+  if (question.search != null && question.rows != null) {
+    if (erase) {
+      searched(view.query.slice(0, max(0, view.query.length - 1)))
+      return { position: 0 }
+    }
+    if (typedText != "" && key.name != "enter") {
+      searched(view.query + typedText)
+      return { position: 0 }
+    }
+  }
+  if (question.rows != null) {
+    if (!shape.detailsFit) {
+      return { position: 0 }
+    }
+    if (key.name == "up" || key.name == "down") {
+      const down = key.name == "down"
+      const next = cursor == null ? (down ? 0 : rows.length - 1) : max(0, min(rows.length - 1, cursor + (down ? 1 : -1)))
+      choose(rows.at(next)?.value)
+      return { position: 0 }
+    }
+    if (key.name == "enter" && cursor != null) {
+      answer(rows[cursor].value)
+    }
+    return { position: 0 }
+  }
+  if (key.name == "enter") {
+    answer(view.value)
+    return { position: 0 }
+  }
+  if (erase) {
+    typed(view.value.slice(0, grapheme.previous(view.value, view.value.length)))
+  } else if (typedText != "") {
+    typed(view.value + typedText)
+  }
+  return { position: 0 }
+}

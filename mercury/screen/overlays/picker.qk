@@ -1,0 +1,231 @@
+const MAX_VISIBLE = 12
+const PANEL_CAP = 100
+const PANEL_MIN = 20
+
+type Row = { label: string, state: string, description: string, run: string, heading: bool, match?: string }
+
+type Picker = { view: string, title: string, section: string, hint: string[], rows: Row[], filter: bool, grouped: bool, query: string, cursor: int }
+
+type Pressed = { picker: Picker | null, run: string }
+
+type Drawn = { rows: string[], width: int }
+
+function item(label: string, description: string, run: string): Row {
+  return { label, state: "", description, run, heading: false }
+}
+
+function heading(label: string): Row {
+  return { label, state: "", description: "", run: "", heading: true }
+}
+
+function list(view: string, title: string, rows: Row[]): Picker {
+  return settled({ view, title, section: "", hint: [], rows, filter: false, grouped: false, query: "", cursor: 0 })
+}
+
+function search(view: string, section: string, rows: Row[]): Picker {
+  return settled({ view, title: "", section, hint: [], rows, filter: true, grouped: false, query: "", cursor: 0 })
+}
+
+function grouped(view: string, section: string, rows: Row[]): Picker {
+  return settled({ view, title: "", section, hint: [], rows, filter: true, grouped: true, query: "", cursor: 0 })
+}
+
+function at(p: Picker, run: string): Picker {
+  const found = results(p)
+  for (let i = 0; i < found.length; i += 1) {
+    if (p.rows[found[i]].run == run) {
+      return { ...p, cursor: i }
+    }
+  }
+  return p
+}
+
+function haystackOf(row: Row): string {
+  return row.match ?? (row.description == "" ? row.label : `${row.label} \u{2014} ${row.description}`)
+}
+
+function results(p: Picker): int[] {
+  let all: int[] = []
+  if (!p.filter || p.query.trim() == "") {
+    for (let i = 0; i < p.rows.length; i += 1) {
+      all.push(i)
+    }
+    return p.filter && !p.grouped ? all.sorted((a, b) => p.rows[a].label < p.rows[b].label ? -1 : (p.rows[a].label > p.rows[b].label ? 1 : 0)).slice(0, MAX_VISIBLE) : all
+  }
+  let byName: Map<string, int> = new Map()
+  let stack: string[] = []
+  for (let i = 0; i < p.rows.length; i += 1) {
+    const hay = haystackOf(p.rows[i])
+    if (!p.rows[i].heading && !byName.has(hay)) {
+      byName.set(hay, i)
+      stack.push(hay)
+    }
+  }
+  for (const hit of fuzzyMatch.fuzzySearch(stack, p.query.trim(), MAX_VISIBLE)) {
+    all.push(byName[hit.path])
+  }
+  return all
+}
+
+function settled(p: Picker): Picker {
+  const found = results(p)
+  let cursor = max(0, min(p.cursor, found.length - 1))
+  while (cursor < found.length - 1 && p.rows[found[cursor]].heading) {
+    cursor += 1
+  }
+  return { ...p, cursor }
+}
+
+function moved(p: Picker, delta: int): Picker {
+  const found = results(p)
+  let cursor = p.cursor
+  for (let step = 0; step < found.length; step += 1) {
+    const next = cursor + delta
+    if (next < 0 || next >= found.length) {
+      break
+    }
+    cursor = next
+    if (!p.rows[found[cursor]].heading) {
+      return { ...p, cursor }
+    }
+  }
+  return p
+}
+
+function searched(p: Picker, key: keys.Key): Pressed {
+  const found = results(p)
+  if (key.name == "escape" || key.name == "left") {
+    return { picker: null, run: "" }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { picker: moved(p, key.name == "up" ? -1 : 1), run: "" }
+  }
+  if (key.name == "enter") {
+    return found.length == 0 ? { picker: p, run: "" } : { picker: null, run: p.rows[found[p.cursor]].run }
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    return { picker: settled({ ...p, query: p.query.slice(0, grapheme.previous(p.query, p.query.length)) }), run: "" }
+  }
+  if ((key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste") {
+    return { picker: settled({ ...p, query: p.query + key.text.split("\n")[0] }), run: "" }
+  }
+  return { picker: p, run: "" }
+}
+
+function press(p: Picker, key: keys.Key): Pressed {
+  if (p.filter && !p.grouped) {
+    return searched(p, key)
+  }
+  const found = results(p)
+  if (key.name == "escape" || (key.name == "left" && p.query == "")) {
+    return { picker: null, run: "" }
+  }
+  const wheel = key.mouse?.action
+  if (key.name == "up" || wheel == "wheelup" || (key.name == "text" && key.ctrl && key.text == "p")) {
+    return { picker: moved(p, -1), run: "" }
+  }
+  if (key.name == "down" || wheel == "wheeldown" || (key.name == "text" && key.ctrl && key.text == "n")) {
+    return { picker: moved(p, 1), run: "" }
+  }
+  if (key.name == "home" || key.name == "end") {
+    return { picker: settled({ ...p, cursor: key.name == "home" ? 0 : found.length - 1 }), run: "" }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    return { picker: settled({ ...p, cursor: key.name == "pageup" ? p.cursor - MAX_VISIBLE + 1 : p.cursor + MAX_VISIBLE - 1 }), run: "" }
+  }
+  if (key.name == "enter") {
+    if (found.length == 0 || p.rows[found[p.cursor]].run == "") {
+      return { picker: p, run: "" }
+    }
+    return { picker: null, run: p.rows[found[p.cursor]].run }
+  }
+  if (!p.filter) {
+    return { picker: p, run: "" }
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    return { picker: settled({ ...p, query: p.query.slice(0, grapheme.previous(p.query, p.query.length)), cursor: 0 }), run: "" }
+  }
+  if ((key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste") {
+    return { picker: settled({ ...p, query: p.query + key.text.split("\n")[0], cursor: 0 }), run: "" }
+  }
+  return { picker: p, run: "" }
+}
+
+function panelWidth(columns: int): int {
+  const cols = max(0, columns)
+  return min(cols, max(PANEL_MIN, min(PANEL_CAP, max(0, cols - 2))))
+}
+
+function footer(p: Picker, count: int): string[] {
+  if (p.hint.length > 0) {
+    return p.hint
+  }
+  if (!p.filter) {
+    return [`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc close`]
+  }
+  return [footerHint.composeFooterHint(count > 0 ? `\u{2191}\u{2193} select${itemGap.GAP}\u{21b5} run${itemGap.GAP}type to filter` : `type to filter${itemGap.GAP}backspace to widen`, "esc-arrow", false)]
+}
+
+function rowOf(row: Row, selected: bool, labelColumn: int, inner: int, tok: mercuryTokens.Tokens, index: int): string {
+  if (row.heading) {
+    return style.paint(wrap.clip(row.label, inner, "\u{2026}"), { ...ThemedText.dim(), bold: true })
+  }
+  const lead = color.paint(selected ? "\u{25b8} " : "  ", selected ? tok.accent : tok.textMuted)
+  const name = color.paint(labelColumn > 0 ? glyphs.padTo(row.label, labelColumn) : row.label, selected ? tok.textPrimary : tok.textSecondary)
+  const state = row.state == "" ? "" : color.paint(` ${row.state}`, tok.success)
+  const used = 2 + max(labelColumn, wrap.width(row.label)) + wrap.width(state)
+  const description = row.description == "" || inner - used - 2 < 4 ? "" : color.paint("  " + glyphs.truncateToWidth(row.description, inner - used - 2), tok.textMuted)
+  return click.zone(wrap.clip(lead + name + state + description, inner, ""), `pick ${index}`)
+}
+
+function inside(p: Picker, inner: int, room: int, tok: mercuryTokens.Tokens): string[] {
+  const found = results(p)
+  let rows: string[] = []
+  if (p.filter) {
+    rows.push("")
+    const shownQuery = glyphs.truncateToWidth(p.query, max(8, inner - 4))
+    rows.push(color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) + color.paint(shownQuery, tok.textPrimary) + color.paint(p.query == "" ? "type to fuzzy-match\u{2026}" : "\u{258c}", tok.textMuted))
+  }
+  if (p.title != "") {
+    rows.push("")
+    rows.push(wrap.clip(p.title, inner, "\u{2026}"))
+  }
+  if (p.section != "") {
+    rows.push("")
+    rows.push(widgetsComponents.SectionHeader(p.section, found.filter(index => !p.rows[index].heading).length, inner, tok))
+  } else if (p.title != "") {
+    rows.push("")
+  }
+  if (found.length == 0) {
+    for (const line of widgetsComponents.EmptyState("No command matches", `esc / \u{2190} close${itemGap.GAP}backspace to widen the query`, "gated", tok)) {
+      rows.push(line)
+    }
+    return rows
+  }
+  let labelColumn = 0
+  if (!p.filter || p.grouped) {
+    for (const index of found) {
+      if (!p.rows[index].heading) {
+        labelColumn = max(labelColumn, wrap.width(p.rows[index].label))
+      }
+    }
+    labelColumn = min(labelColumn, max(8, inner / 2))
+  }
+  const win = paneWindow.paneWindow(found.length, p.cursor, max(1, room - rows.length))
+  const scrolls = win.above > 0 || win.below > 0
+  for (let i = win.start; i < win.end; i += 1) {
+    const mark = !scrolls ? "" : (i == win.start && win.above > 0 ? "\u{2191}" : (i == win.end - 1 && win.below > 0 ? "\u{2193}" : " "))
+    const drawn = rowOf(p.rows[found[i]], i == p.cursor, labelColumn, scrolls ? inner - 1 : inner, tok, i)
+    rows.push(scrolls ? compositor.fit(drawn, inner - 1) + style.paint(mark, ThemedText.dim()) : drawn)
+  }
+  return rows
+}
+
+function draw(p: Picker, hostColumns: int, hostRows: int, plain: bool): Drawn {
+  const tok = useMercuryTokens.tokens()
+  const width = PopupGutter.popupWidth(panelWidth(hostColumns), hostColumns)
+  const inner = max(1, width - 4)
+  const foot = footer(p, results(p).length).map(line => color.paint(wrap.clip(line, inner, "\u{2026}"), tok.textMuted))
+  const lines = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok), ...inside(p, inner, max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 4 - foot.length), tok), "", ...foot]
+  return { rows: compositor.box(lines, width, lines.length + 2, color.ink(tok.borderStrong), 1), width }
+}

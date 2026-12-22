@@ -1,0 +1,55 @@
+const CODES = "https://api.kilo.ai/api/device-auth/codes"
+const POLL_MS = 5000
+
+function hosts(_fields: Map<string, string>): string[] {
+  return ["api.kilo.ai", "ai-gateway.kilo.ai", "kilo.ai", "*.kilo.ai"]
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const started = slotIo.fetch(run, "POST", CODES, { "content-type": "application/json" }, "")
+  if (started.status == 429) {
+    fail slotSignIn.Failed { message: "Kilo has too many sign-ins waiting; try again later." }
+  }
+  if (started.status < 200 || started.status > 299) {
+    fail slotSignIn.Failed { message: `Kilo did not start the sign-in (HTTP ${started.status}); try again.` }
+  }
+  const body = wirecore.parse(started.text)
+  const code = jsonvalue.textOf(wirecore.at(body, "code"))
+  const verificationUrl = jsonvalue.textOf(wirecore.at(body, "verificationUrl"))
+  const lifetime = slotRenewals.positiveMs(wirecore.at(body, "expiresIn"))
+  if (code == null || code == "" || verificationUrl == null || lifetime == 0) {
+    fail slotSignIn.Failed { message: "Kilo started the sign-in without a code, an address or a lifetime; try again." }
+  }
+  slotIo.secret(code)
+  slotRun.open(run, verificationUrl, code)
+  const granted = slotRenewals.wait(run, POLL_MS, lifetime, () => {
+    const polled = slotIo.fetch(run, "GET", `${CODES}/${webUrl.encodeURIComponent(code)}`, new Map(), "")
+    if (polled.status == 202) {
+      return { state: "pending" }
+    }
+    const ok = polled.status >= 200 && polled.status <= 299
+    const answer = ok ? wirecore.parse(polled.text) : null
+    const status = jsonvalue.textOf(wirecore.at(answer, "status")) ?? ""
+    if (polled.status == 403 || status == "denied") {
+      fail slotSignIn.Failed { message: "Kilo sign-in was declined in the browser; nothing was stored." }
+    }
+    if (polled.status == 410 || status == "expired") {
+      fail slotSignIn.Failed { message: "Kilo's code ran out before it was approved; start the sign-in again." }
+    }
+    if (!ok) {
+      fail slotSignIn.Failed { message: `Kilo did not answer the sign-in check (HTTP ${polled.status}); start it again.` }
+    }
+    const token = jsonvalue.textOf(wirecore.at(answer, "token")) ?? ""
+    return status == "approved" && token != "" ? { state: "granted", value: token } : { state: "pending" }
+  })
+  return { accessToken: jsonvalue.textOf(granted) ?? "" }
+}
+
+function wire(_login: slotSignIn.Login): slotSignIn.SignInWire {
+  return {
+    baseUrl: "https://ai-gateway.kilo.ai/api/v1",
+    dialect: "chat-completions",
+    models: slotPins.KILO.models,
+    liveList: true
+  }
+}

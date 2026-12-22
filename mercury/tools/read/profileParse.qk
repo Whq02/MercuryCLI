@@ -1,0 +1,285 @@
+const SAMPLE_HEAD = regex.compile("^Analysis of sampling ", "m")
+
+const GRAPH_HEAD = regex.compile("^Call graph:", "m")
+
+const INTERVAL = regex.compile("every\\s+([\\d.]+)\\s+millisecond", "")
+
+const GRAPH_LINE = regex.compile("^([\\s+|!:]*)(\\d+)\\s+(.+)$", "")
+
+const THREAD_HEAD = regex.compile("^(?:Thread_|Thread |DispatchQueue_)", "")
+
+const MODULE = regex.compile("\\s+\\(in ([^)]+)\\)", "")
+
+const OFFSET_TAIL = regex.compile("\\s+\\+\\s+\\d+.*$|\\s+\\[0x[0-9a-f]+\\].*$", "i")
+
+const LEGACY = regex.compile("^(?:_?ZN)(.*)E$", "")
+
+const HASH_PART = regex.compile("^h[0-9a-f]{16}$", "")
+
+function finite(value: json.Value | null): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const n: float = value.int
+    return n
+  }
+  if (value.kind == "decimal") {
+    const n = parseFloat(value.literal)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
+function whole(value: json.Value | null): int | null {
+  const n = finite(value)
+  return n != null && Math.trunc(n) == n && n > -9007199254740992.0 && n < 9007199254740992.0 ? Math.trunc(n) : null
+}
+
+function blank(format: string, unit: string, weighting: string): profileModel.ProfileReading {
+  return { format, unit, duration: null, interval: null, samples: 0, weighting, nodes: new Map(), order: [], quality: [] }
+}
+
+function parseV8Profile(value: json.Value): profileModel.ProfileReading | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const wrapped = value.map.get("profile")
+  const raw = wrapped != null && wrapped.kind == "map" ? wrapped.map : value.map
+  const nodes = raw.get("nodes")
+  const start = finite(raw.get("startTime") ?? null)
+  const end = finite(raw.get("endTime") ?? null)
+  if (nodes == null || nodes.kind != "list" || start == null || end == null) {
+    return null
+  }
+  let reading = blank("V8", "ms", "sample/time-delta weights")
+  reading.duration = (end - start) / 1000.0
+  if (end < start) {
+    reading.duration = null
+    profileModel.note(reading, "End time precedes start time; duration is unknown.")
+  }
+  for (const item of nodes.list) {
+    if (item == null || item.kind != "map") {
+      return null
+    }
+    const id = whole(item.map.get("id") ?? null)
+    const frame = item.map.get("callFrame")
+    if (id == null || frame == null || frame.kind != "map") {
+      return null
+    }
+    const fn = frame.map.get("functionName")
+    if (fn == null || fn.kind != "string") {
+      return null
+    }
+    if (reading.nodes.has(id)) {
+      profileModel.note(reading, "Duplicate node ids use their first recorded definition.")
+      continue
+    }
+    const url = frame.map.get("url")
+    const line = finite(frame.map.get("lineNumber") ?? null)
+    const column = finite(frame.map.get("columnNumber") ?? null)
+    let children: int[] = []
+    const listed = item.map.get("children")
+    if (listed != null && listed.kind == "list") {
+      for (const child of listed.list) {
+        const n = whole(child)
+        if (n == null) {
+          continue
+        }
+        children.push(n)
+      }
+    }
+    const hits = finite(item.map.get("hitCount") ?? null)
+    reading.nodes.set(id, {
+      id,
+      frame: { function: fn.string, file: url != null && url.kind == "string" ? url.string : "", line: line != null && line >= 0.0 ? Math.trunc(line) + 1 : null, column: column != null && column >= 0.0 ? Math.trunc(column) + 1 : null, module: "", display: null },
+      children, self: 0.0, hits: hits != null && hits > 0.0 ? Math.trunc(hits) : 0, thread: ""
+    })
+    reading.order.push(id)
+  }
+  if (reading.nodes.size == 0) {
+    return null
+  }
+  const samples = raw.get("samples")
+  const deltas = raw.get("timeDeltas")
+  if (samples != null && samples.kind == "list" && samples.list.length > 0 && deltas != null && deltas.kind == "list") {
+    weigh(reading, samples.list, deltas.list)
+  } else {
+    reading.weighting = "hit-count approximation (duration divided by total hits)"
+    let total = 0
+    for (const node of reading.nodes.values()) {
+      total += node.hits
+    }
+    reading.samples = total
+    const interval = total > 0 ? (reading.duration ?? 0.0) / total : 0.0
+    for (const id of reading.order) {
+      const node = reading.nodes.get(id)
+      if (node == null) {
+        continue
+      }
+      reading.nodes.set(id, { ...node, self: node.hits * interval })
+    }
+    profileModel.note(reading, "Sample/time-delta pairs are unavailable; timing is estimated from hit counts, not measured per frame.")
+  }
+  return reading
+}
+
+function weigh(mut reading: profileModel.ProfileReading, samples: json.Value[], deltas: json.Value[]) {
+  reading.samples = samples.length
+  if (samples.length != deltas.length) {
+    profileModel.note(reading, `Sample/delta lengths differ (${samples.length}/${deltas.length}); only paired entries contribute time.`)
+  }
+  for (let i = 0; i < min(samples.length, deltas.length); i += 1) {
+    const id = whole(samples[i])
+    const node = id == null ? null : reading.nodes.get(id)
+    const delta = finite(deltas[i])
+    if (node == null) {
+      profileModel.note(reading, "Samples naming missing nodes contribute no inferred time.")
+    } else if (delta == null || delta <= 0.0) {
+      profileModel.note(reading, "Nonpositive or invalid time deltas contribute no time.")
+    } else {
+      reading.nodes.set(node.id, { ...node, self: node.self + delta / 1000.0 })
+    }
+  }
+}
+
+function leadingDigits(text: string): string {
+  let end = 0
+  while (end < text.length && text[end] >= "0" && text[end] <= "9") {
+    end += 1
+  }
+  return text.slice(0, end)
+}
+
+function symbolDisplay(symbol: string): string {
+  if (symbol.startsWith("_R")) {
+    let at = 2
+    let parts: string[] = []
+    while (at < symbol.length) {
+      const marker = symbol[at]
+      if (marker == "s" || marker == "B") {
+        const end = symbol.indexOf("_", at + 1)
+        if (end < 0) {
+          return symbol
+        }
+        at = end + 1
+        continue
+      }
+      if (marker >= "0" && marker <= "9") {
+        const digits = leadingDigits(symbol.slice(at))
+        at += digits.length
+        const length = int(digits) ?? 0
+        if (symbol.charAt(at) == "_") {
+          at += 1
+        }
+        if (length < 1 || at + length > symbol.length) {
+          return symbol
+        }
+        parts.push(symbol.slice(at, at + length))
+        at += length
+      } else {
+        at += 1
+      }
+    }
+    return parts.length > 0 ? parts.join("::") : symbol
+  }
+  const legacy = regex.find(LEGACY, symbol, 0)
+  if (legacy == null) {
+    return symbol
+  }
+  let rest = regex.group(legacy, symbol, 1) ?? ""
+  let parts: string[] = []
+  while (rest != "") {
+    const size = leadingDigits(rest)
+    if (size == "") {
+      return symbol
+    }
+    const length = int(size) ?? 0
+    rest = rest.slice(size.length)
+    if (length <= 0 || length > rest.length) {
+      return symbol
+    }
+    const piece = rest.slice(0, length)
+    rest = rest.slice(length)
+    if (!regex.test(HASH_PART, piece)) {
+      parts.push(piece)
+    }
+  }
+  return parts.length > 0 ? parts.join("::") : symbol
+}
+
+type Level = { depth: int, id: int }
+
+function parseSampleProfile(text: string): profileModel.ProfileReading | null {
+  if (!regex.test(SAMPLE_HEAD, text) || !regex.test(GRAPH_HEAD, text)) {
+    return null
+  }
+  let reading = blank("macOS sample", "samples", "inclusive samples minus immediate children; known wait leaves excluded from on-CPU estimate")
+  const interval = regex.find(INTERVAL, text, 0)
+  if (interval != null) {
+    const given = regex.group(interval, text, 1) ?? ""
+    reading.interval = parseFloat(given)
+    profileModel.note(reading, `Sampling interval: ${given} ms; sample counts are not verified scheduler time.`)
+  }
+  profileModel.note(reading, "Symbol display is best-effort; the original symbol and module remain authoritative.")
+  let graph = false
+  let thread = ""
+  let id = 0
+  let heading = -1
+  let stack: Level[] = []
+  for (const raw of text.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (line.startsWith("Call graph:")) {
+      graph = true
+      continue
+    }
+    if (!graph) {
+      continue
+    }
+    if (line != "" && line[0] != " " && line[0] != "\t" && line.trim() != "") {
+      break
+    }
+    const match = regex.find(GRAPH_LINE, line, 0)
+    if (match == null) {
+      continue
+    }
+    const lead = regex.group(match, line, 1) ?? ""
+    const count = int(regex.group(match, line, 2) ?? "0") ?? 0
+    const body = regex.group(match, line, 3) ?? ""
+    if (regex.test(THREAD_HEAD, body) && (heading < 0 || lead.length == heading)) {
+      heading = lead.length
+      thread = body
+      stack = []
+      continue
+    }
+    const module = regex.find(MODULE, body, 0)
+    const name = regex.replace(OFFSET_TAIL, body.slice(0, module == null ? body.length : module.start), "").trim()
+    id += 1
+    const depth = lead.length
+    while (stack.length > 0 && stack[stack.length - 1].depth >= depth) {
+      stack.pop()
+    }
+    const self: float = count
+    reading.nodes.set(id, { id, frame: { function: name, display: symbolDisplay(name), module: module == null ? "" : regex.group(module, body, 1) ?? "", file: "", line: null, column: null }, self, hits: count, children: [], thread })
+    reading.order.push(id)
+    if (stack.length > 0) {
+      const parentId = stack[stack.length - 1].id
+      const parent = reading.nodes.get(parentId)
+      if (parent != null) {
+        reading.nodes.set(parentId, { ...parent, children: parent.children.concat([id]), self: parent.self - self })
+      }
+    } else {
+      reading.samples += count
+    }
+    stack.push({ depth, id })
+  }
+  for (const nodeId of reading.order) {
+    const node = reading.nodes.get(nodeId)
+    if (node == null || !(node.self < 0.0)) {
+      continue
+    }
+    reading.nodes.set(nodeId, { ...node, self: 0.0 })
+    profileModel.note(reading, "Child samples exceed their parent; negative self estimates were omitted.")
+  }
+  return reading.nodes.size > 0 ? reading : null
+}

@@ -1,0 +1,405 @@
+const FIELD: resultText.Pair = { today: "{action} does not take {field}", text: "{action} does not take {field}." }
+
+const SELECTOR: resultText.Pair = { today: "a target needs a nonempty role, name or text — read tree first", text: "Read tree first. Give target a role, name or text. No empty values." }
+
+const NTH: resultText.Pair = { today: "target.nth must be a whole number starting at 1", text: "target.nth: whole number from 1." }
+
+const DUPLICATE: resultText.Pair = { today: "find has {key} twice, in target and beside it, and the two differ — give it once", text: "find: {key} has different values inside and outside target. Give it once." }
+
+const NO_DEPTH: resultText.Pair = { today: "{action} does not take depth", text: "{action} does not take depth." }
+
+const NO_LIMIT: resultText.Pair = { today: "{action} does not take limit", text: "{action} does not take limit." }
+
+const REF: resultText.Pair = { today: "ref requires a positive row number from tree", text: "ref: positive row number from tree." }
+
+const ONE_POINT: resultText.Pair = { today: "choose ref, target or x/y, not more than one", text: "Use only one: ref, target or x/y." }
+
+const READ_ONE: resultText.Pair = { today: "read requires one target, ref or clipboard:true", text: "read: one target, ref or clipboard:true." }
+
+const FOCUS: resultText.Pair = { today: "focusApp requires a nonempty application name or bundle id", text: "focusApp: application name or bundle ID. No empty values." }
+
+const POINT: resultText.Pair = { today: "choose target or x/y, not both", text: "Use target or x/y, not both." }
+
+const END_POINT: resultText.Pair = { today: "choose toTarget or toX/toY, not both", text: "Use toTarget or toX/toY, not both." }
+
+const FIND: resultText.Pair = { today: "find requires target (role, name or text)", text: "find: target required (role, name or text)." }
+
+const COUNT: resultText.Pair = { today: "click count must be 1, 2 or 3", text: "click count: 1, 2 or 3." }
+
+const REGION: resultText.Pair = { today: "region uses the last screenshot display — omit display", text: "region uses the last screenshot display. Omit display." }
+
+const LABEL: resultText.Pair = { today: "sequence takes label only for its final capture — put the label on the screenshot step, or drop capture: false", text: "sequence uses label only for the final capture. Put label on the screenshot step or remove capture: false." }
+
+const STEPS: resultText.Pair = { today: "sequence requires nonempty steps", text: "sequence: one or more steps required." }
+
+const PIXELS: resultText.Pair = { today: "{action} requires x and y (pixels of the last screenshot), or target from tree", text: "{action}: x and y in last screenshot pixels, or target from tree." }
+
+const DRAG: resultText.Pair = { today: "drag requires toX and toY (the end, in the same pixels), or toTarget from tree", text: "\`drag\`: Give toX/toY in the same pixels for the last point, or toTarget from tree." }
+
+const SCROLL: resultText.Pair = { today: "scroll requires dx or dy (wheel notches)", text: "For \`scroll\`, give \`dx\` or \`dy\` in wheel notches." }
+
+const TEXT: resultText.Pair = { today: "{action} requires text (the characters to {verb})", text: "{action} requires text (characters to {verb})." }
+
+const TEXT_MAX: resultText.Pair = { today: "{action} takes up to {max} characters — this text is {length}; split it", text: "{action}: {length} characters. Maximum {max}. Split the text." }
+
+const CONTROL: resultText.Pair = { today: "{action} refuses the control character {control} — newline and tab are the only control characters typed", text: "{action} refuses {control}. Only newline and tab are valid control characters." }
+
+const FILL: resultText.Pair = { today: "fill requires target or ref from tree (the text field to set)", text: "fill: target or ref from tree for the text field." }
+
+const FILE_PATH: resultText.Pair = { today: "file requires path: the absolute path of the file to upload", text: "file: path must be the absolute upload path." }
+
+const FILE_STAT: resultText.Pair = { today: "file: {path}: EACCES: permission denied, stat '{path}'", text: "file: {path}: \`EACCES: permission denied, stat '{path}'\`" }
+
+const NOT_FILE: resultText.Pair = { today: "file: {path} is not a file on this machine", text: "file: {path} is not a file on this machine." }
+
+const FILE_TIME: resultText.Pair = { today: "file takes durationMs as the milliseconds to wait for the dialog, up to {max}", text: "file: durationMs waits for the dialog, up to {max} milliseconds." }
+
+const KEY: resultText.Pair = { today: "{action} requires key (one chord)", text: "{action} requires key (one chord)." }
+
+const HOLD: resultText.Pair = { today: "hold requires durationMs ({min}–{max})", text: "hold requires durationMs ({min} to {max})." }
+
+const HOLD_RANGE: resultText.Pair = { today: "hold takes durationMs between {min} and {max} — {duration} is outside", text: "hold: durationMs {duration} outside {min} to {max}." }
+
+const WAIT: resultText.Pair = { today: "wait takes durationMs as a whole number of milliseconds", text: "wait: durationMs in whole milliseconds." }
+
+const DISPLAY: resultText.Pair = { today: "screenshot takes display as a display number from displays", text: "For screenshot, set display to a display number from displays." }
+
+const SCALE: resultText.Pair = { today: "scale must be between 0.25 and 1", text: "scale: 0.25 to 1." }
+
+const FULL: resultText.Pair = { today: "choose full or region, not both", text: "Use full or region, not both." }
+
+const SETTLE: resultText.Pair = { today: "{action} takes settleMs as a number of milliseconds", text: "{action}: settleMs in milliseconds." }
+
+const DEPTH: resultText.Pair = { today: "tree takes depth as a whole number from 0 to {max} — {depth} is outside", text: "tree depth: whole number from 0 to {max}, not {depth}." }
+
+const LIMIT: resultText.Pair = { today: "tree takes limit as a whole number from 1 to {max} — {limit} is outside", text: "tree limit: whole number from 1 to {max}, not {limit}." }
+
+const EMPTY_CONDITION: resultText.Pair = { today: "until needs nonempty text, role/name, title, url or focus", text: "Give until a value for text, role/name, title, url or focus. Do not leave it empty." }
+
+const CONDITION: resultText.Pair = { today: "until needs nonempty text, role/name, title, url, dialog: true or focus", text: "until: text, role/name, title, url, dialog: true or focus. No empty values." }
+
+const ONE_CONDITION: resultText.Pair = { today: "until takes one element, title, url, dialog or focus condition", text: "For until, give one element, title, url, dialog or focus condition." }
+
+const GONE: resultText.Pair = { today: "until.gone needs an element target or dialog: true", text: "For until.gone, give an element target or \`dialog: true\`." }
+
+const STEP_FIELD: resultText.Pair = { today: "{label}: {action} does not take {key}", text: "{label}: {action} does not accept {key}." }
+
+const STEP_BODY: resultText.Pair = { today: "{label}: {action} requires nonempty steps", text: "{label}: Give {action} one or more steps." }
+
+const STEP_COUNT: resultText.Pair = { today: "{label}: repeat requires a positive whole count", text: "{label}: repeat needs a positive whole count." }
+
+const STEP_UNTIL: resultText.Pair = { today: "{label}: if requires until", text: "{label}: if requires until." }
+
+const STEP_OTHER: resultText.Pair = { today: "{label}: otherwise requires steps", text: "{label}: otherwise requires steps." }
+
+const STEP_ACTION: resultText.Pair = { today: "{label} must be an act, tree, find, fields, wait, screenshot, read or focusApp; no nested sequence", text: "{label}: Use an act, tree, find, fields, wait, screenshot, read or focusApp. Do not nest sequence." }
+
+const STEP_CAPTURE: resultText.Pair = { today: "{label}: put capture, region, scale and settleMs on the sequence", text: "{label}: Put capture, region, scale and settleMs on sequence." }
+
+const STEP_LABEL: resultText.Pair = { today: "{label}: a wait step captures nothing — put the label on the sequence", text: "{label}: wait takes no screenshot. Put label on sequence." }
+
+const NOT_KEY: resultText.Pair = { today: "\"{word}\" is not a key — one chord takes {keys}", text: "\"{word}\" is not a key. Use one chord: {keys}" }
+
+const CANNOT_PRESS: resultText.Pair = { today: "\"{word}\" is not a key the desktop driver can press — type it as text instead", text: "The desktop driver cannot press \"{word}\". Use type to enter it as text." }
+
+const NO_CHORD: resultText.Pair = { today: "the chord is empty — one chord takes {keys}", text: "Empty chord. Use {keys}" }
+
+const EMPTY_PART: resultText.Pair = { today: "\"{trimmed}\" has an empty part — join the keys with a single +", text: "\"{trimmed}\" has an empty part. Join keys with one \`+\`." }
+
+const MODIFIER: resultText.Pair = { today: "\"{part}\" is not a modifier — a chord holds cmd, ctrl, alt or shift around ONE key ({trimmed})", text: "\"{part}\" is not a modifier. Use \`cmd\`, \`ctrl\`, \`alt\` or \`shift\` with one key ({trimmed})." }
+
+const MISSING_KEY: resultText.Pair = { today: "\"{trimmed}\" names no key after its modifiers", text: "\"{trimmed}\" has no key after the modifiers." }
+
+const CREWMATE: resultText.Pair = { today: "the Computer tool drives the operator's own screen; a crewmate never carries it in this release — the main session does", text: "In this release, only the main session can use Computer on the operator's screen, not a crewmate." }
+
+const HEADLESS: resultText.Pair = { today: "the Computer tool drives the screen of an interactive session; this headless run has no operator at the screen — open an interactive session to use Computer; this run cannot take the desktop", text: "No operator at the screen. This headless run cannot use the desktop. Open an interactive session for Computer screen control." }
+
+const DISABLED: resultText.Pair = { today: "computer use is off — the Computer use row of /config turns it on", text: "Computer use is off in /config. Set it to on there. Then start a new session." }
+
+const UNREAD: resultText.Pair = { today: "the Computer input could not be read", text: "Cannot read the Computer input." }
+
+const NO_DRIVER: resultText.Pair = { today: "no desktop driver: {reason}{remedy}", text: "No desktop driver: {reason}{remedy}" }
+
+const ROUTE: resultText.Pair = { today: "the Computer tool needs a model that receives images; {model} {where} receives text only in this release — switch to a model on a route that carries images (/model)", text: "Computer needs images. This release limits {model} {where} to text. Use /model for a model and route that accept images." }
+
+const IMAGE_REFUSAL: resultText.Pair = { today: "the model on the {where} route refused the image: {error} — {model} cannot drive the screen until the route carries images; switch to a model that receives images (/model)", text: "The {where} route model refused the image: {error}\n{model} cannot use the screen until the route accepts images. Use /model to select a model that accepts images." }
+
+const IMAGE_INPUT: resultText.Pair = { today: "the Computer tool needs a model that receives images; {reason}", text: "Computer needs a model that accepts images. {reason}" }
+
+const INTERRUPT: resultText.Pair = { today: "{action} interrupted by the operator — the act in flight ended, held keys and buttons were released, nothing further was done", text: "The operator stopped {action}. The action ended. Held keys and buttons released. No more actions." }
+
+const AFTER_ACT: resultText.Pair = { today: "{action} interrupted by the operator after the act — no screenshot was taken; held keys and buttons were released, nothing further was done", text: "The operator stopped {action} after the action. No screenshot. Held keys and buttons released. No more actions." }
+
+const FAILED: resultText.Pair = { today: "{action} failed: {why}", text: "{action} failed: {why}" }
+
+const REFUSED: resultText.Pair = { today: "{action} refused: {why}", text: "{action} refused: {why}" }
+
+const POLICY: resultText.Pair = { today: "policy denial: ", text: "Policy refusal: " }
+
+const VERIFY_CHANGED: resultText.Pair = { today: "verification: front window changed — read tree in the application now in front", text: "Verification: The front window changed. Read tree in the application now in front." }
+
+const NO_MORE: resultText.Pair = { today: "{why}; nothing further done", text: "{why} No more actions ran" }
+
+const NO_IMAGE: resultText.Pair = { today: "screenshot taken by the step but not returned: a failed answer carries no image, so the previous screenshot's coordinates still apply — take the screenshot alone to see it", text: "Screenshot taken. Failed results have no image. Previous screenshot coordinates still apply. Take the screenshot alone to see it." }
+
+const OMITTED: resultText.Pair = { today: "screenshot saved at {path} (not returned in this answer — only the last screenshot travels; use Read on that path to view it)", text: "Screenshot saved at {path}. Only the last screenshot is in this result. Use Read on this path to see the image." }
+
+const IMAGES: resultText.Pair = { today: "images: 1 of {total} returned (only the last screenshot travels; {count} earlier saved to disk — see paths above); coordinates now refer to {path}", text: "Images: 1 of {total}. Only the last screenshot is in this result. The {count} previous screenshots are on disk at the paths above. Coordinates now refer to {path}." }
+
+const CLAMPED: resultText.Pair = { today: "clamped: {values}", text: "Limits applied: {values}" }
+
+const FOCUS_MISSING: resultText.Pair = { today: "focusApp is unavailable in this desktop driver", text: "This desktop driver has no focusApp." }
+
+const CLIPBOARD_MISSING: resultText.Pair = { today: "read clipboard is unavailable in this desktop driver", text: "This desktop driver cannot read the clipboard." }
+
+const NOT_ACTION: resultText.Pair = { today: "{action} is not an action of this tool", text: "{action} is not an action of this tool." }
+
+const WAIT_APP: resultText.Pair = { today: "wait refused: the application changed since the permission check — re-issue for the application in front", text: "wait refused. The application changed after the permission check. Try again for the front application." }
+
+const WAIT_FRONT: resultText.Pair = { today: "wait refused: the front window changed while waiting — re-issue", text: "wait refused. The front window changed during wait. Try again." }
+
+const WAIT_READ: resultText.Pair = { today: "wait refused: the front window changed while reading — re-issue", text: "wait refused. The front window changed during the read. Try again." }
+
+const READ_APP: resultText.Pair = { today: "read refused: the application changed since the permission check — re-issue", text: "read refused. The application changed after the permission check. Try again." }
+
+const READ_MISSING: resultText.Pair = { today: "read is unavailable in this desktop driver", text: "This desktop driver has no read." }
+
+const READ_FRONT: resultText.Pair = { today: "read refused: the front window changed while reading — re-issue", text: "read refused. The front window changed during the read. Try again." }
+
+const READ_EMPTY: resultText.Pair = { today: "read failed: the element has no readable text or value", text: "read failed. Cannot read text or a value from the element." }
+
+const TREE_FRONT: resultText.Pair = { today: "tree refused: the screen moved from {old} ({oldId}) to {app} ({id}) between the permission check and the read — nothing read; re-issue", text: "tree refused. The screen changed from {old} ({oldId}) to {app} ({id}) between the permission check and the read. Nothing read. Try again." }
+
+const READ_MOVED: resultText.Pair = { today: "{action} refused: the front window changed while reading — re-issue", text: "{action} refused. The front window changed during the read. Try again." }
+
+const FOCUS_APP: resultText.Pair = { today: "focusApp refused: the destination application changed since the permission check — re-issue", text: "focusApp refused. The destination application changed after the permission check. Try again." }
+
+const FOCUS_FRONT: resultText.Pair = { today: "focusApp refused: the front window changed before focus — re-issue", text: "focusApp refused. The front window changed before focus. Try again." }
+
+const FOCUS_FAILED: resultText.Pair = { today: "focusApp failed: {name} did not come to the front", text: "focusApp failed. {name} is not in front." }
+
+const ACT_APP: resultText.Pair = { today: "{action} refused: the screen moved from {old} ({oldId}) to {app} ({id}) between the permission check and the act — nothing done; take a screenshot and re-issue", text: "{action} refused. The screen changed from {old} ({oldId}) to {app} ({id}) between the permission check and the action. No action. Take a screenshot. Try again." }
+
+const ACT_FRONT: resultText.Pair = { today: "{action} refused: the front window changed before the act — nothing done; take a screenshot and re-issue", text: "{action} refused. The front window changed before the action. No action. Take a screenshot. Try again." }
+
+const DISPLAY_MISSING: resultText.Pair = { today: "screenshot failed: no display is attached", text: "Screenshot failed. No display attached." }
+
+const FRAME_MISSING: resultText.Pair = { today: "screenshot failed: the front window frame is unavailable — use full:true for the display", text: "Screenshot failed. No frame for the front window. Use full:true for the display." }
+
+const FRAME_OUTSIDE: resultText.Pair = { today: "screenshot failed: the front window is outside the attached displays — use full:true", text: "Screenshot failed. The front window is outside the attached displays. Use full:true." }
+
+const DISPLAY_INVALID: resultText.Pair = { today: "screenshot failed: display {index} is not one of the displays — displays lists {displays}", text: "Screenshot failed. Display {index} is not in displays: {displays}." }
+
+const SHOT_CHANGED: resultText.Pair = { today: "screenshot failed: the front window changed during capture — re-issue", text: "Screenshot failed. The front window changed during capture. Try again." }
+
+const SIZE_MISSING: resultText.Pair = { today: "screenshot failed: the scaled image has no readable dimensions", text: "Screenshot failed. Cannot read image dimensions after the scale change." }
+
+const SHOT_FOLDER: resultText.Pair = { today: "screenshot failed: the shots folder could not be made", text: "Screenshot failed. Cannot create the \`shots\` folder." }
+
+const SHOT_WRITE: resultText.Pair = { today: "screenshot failed: {file} could not be written", text: "Screenshot failed. Cannot write {file}." }
+
+const SHOT_PREPARE: resultText.Pair = { today: "screenshot could not be prepared for the model: {reason}", text: "Screenshot preparation for the model failed: {reason}" }
+
+const INLINE_SIZE: resultText.Pair = { today: "screenshot could not be prepared for the model: the inline screenshot has no readable dimensions", text: "Screenshot preparation for the model failed. Cannot read the inline image dimensions." }
+
+const INLINE_WRITE: resultText.Pair = { today: "screenshot could not be prepared for the model: {file}.inline could not be written", text: "Screenshot preparation for the model failed. Cannot write {file}.inline." }
+
+const FILE_TREE: resultText.Pair = { today: "file failed: the window's tree could not be read, so whether {start} opened a file dialog is unknown — nothing typed; take a screenshot and drive the dialog with key and type", text: "file failed. Cannot read the window tree. Unknown if {start} opened a file dialog. No text entered. Take a screenshot. Use key and type in the dialog." }
+
+const FILE_TIMEOUT: resultText.Pair = { today: "file failed: {start} opened no file dialog within {pause}ms — nothing typed; take a screenshot and re-issue", text: "file failed. {start} opened no file dialog in {pause}ms. No text entered. Take a screenshot. Try again." }
+
+const FILE_FIELD: resultText.Pair = { today: "file failed: {start} opened a dialog whose focus is a text field (a Save panel or a form), not a file-open dialog — nothing typed; take a screenshot", text: "file failed. {start} opened a dialog with focus in a text field. This is a Save panel or form, not a file-open dialog. No text entered. Take a screenshot." }
+
+const FILE_UNKNOWN: resultText.Pair = { today: "file failed: the window's tree could not be read after {path}, so whether the dialog closed is unknown — take a screenshot", text: "file failed. Cannot read the window tree after {path}. Unknown if the dialog closed. Take a screenshot." }
+
+const FILE_OPEN: resultText.Pair = { today: "file failed: the file dialog is still open after {path} — it may not accept that path; take a screenshot", text: "file failed. The dialog is still open after {path}. The path is possibly invalid. Take a screenshot." }
+
+const FILL_MISMATCH: resultText.Pair = { today: "fill failed: {sent} was typed into {target} by keystrokes{times} and the field holds {held} — click the field, then send key {chord} and type the text as separate calls", text: "fill failed. Keystrokes entered {sent} in {target}{times}. The field contains {held}. Click the field. Then send key {chord} and type the text in separate calls." }
+
+const NOT_ACT: resultText.Pair = { today: "{action} is not an act", text: "{action} is not an act." }
+
+const NO_PAGE: resultText.Pair = { today: "this application exposes no page content to the tree — use a screenshot; a missing page element is not a confirmed absence", text: "The tree shows no page content for this application. Use a screenshot. A missing element can still be on the page." }
+
+const PAGE_START: resultText.Pair = { today: "web accessibility requested; page content is still starting — wait until the element appears with durationMs:5000, or take a screenshot", text: "Web accessibility requested. Page content has not finished startup. Wait for the element with durationMs:5000 or take a screenshot." }
+
+const VERIFY_UNKNOWN: resultText.Pair = { today: "verification unknown: a complete tree was not available · {focus} — take a screenshot", text: "Verification unknown. No complete tree. {focus}. Take a screenshot." }
+
+const REGION_FIRST: resultText.Pair = { today: "region requires a screenshot first — its rectangle uses pixels of the last screenshot", text: "Take a screenshot first. The region rectangle uses the last screenshot pixels." }
+
+const REGION_BOUNDS: resultText.Pair = { today: "region is outside the {which} — use a positive rectangle inside its pixels", text: "region is outside the {which}. Use a positive rectangle inside its pixels." }
+
+const TERMINAL_UNKNOWN: resultText.Pair = { today: "{action} refused: the terminal running this session could not be identified — keep the cockpit attached in a supported terminal before sending keystrokes", text: "{action} refused. Cannot identify this session's terminal. Keep the cockpit attached to a supported terminal before you send keystrokes." }
+
+const TTY_CHANGED: resultText.Pair = { today: "{action} refused: the front window changed while checking terminal ownership by tty — nothing done; take a screenshot and re-issue", text: "{action} refused. The front window changed during the \`tty\` ownership check. No action. Take a screenshot. Try again." }
+
+const TERMINAL_BOUNDS: resultText.Pair = { today: "{action} refused: the point is outside the target window and the terminal running this session has unknown bounds — keep the act inside the target window", text: "{action} refused. The point is outside the target window. This session's terminal bounds are unknown. Keep the action inside the target window." }
+
+const TERMINAL_INSIDE: resultText.Pair = { today: "{action} refused: {point} is inside the window of the terminal running this session", text: "{action} refused. {point} is inside this session's terminal window." }
+
+const TERMINAL_KEYS: resultText.Pair = { today: "{action} refused: the application in front is the terminal running this session — a keystroke there would land in this conversation; switch to the target application first{windowCheck}", text: "{action} refused. This session's terminal is in front. Keystrokes go to this conversation. Switch to the target application first.{windowCheck}" }
+
+const TERMINAL_SWITCH: resultText.Pair = { today: "key refused: the terminal running this session is in front — only the application switch chord ({chord}) is allowed there; switch to the target application first{windowCheck}", text: "key refused. This session's terminal is in front. Only the application switch chord ({chord}) is valid there. Switch to the target application first.{windowCheck}" }
+
+const TERMINAL_FRONT: resultText.Pair = { today: "{action} refused: the terminal running this session is in front and its window bounds are unknown — switch to the target application first{windowCheck}", text: "{action} refused. This session's terminal is in front. Its window bounds are unknown. Switch to the target application first.{windowCheck}" }
+
+const TERMINAL_PIXEL: resultText.Pair = { today: "{action} refused: {pixel} is inside the window of the terminal running this session{windowCheck}", text: "{action} refused. {pixel} is inside this session's terminal window.{windowCheck}" }
+
+const UNKNOWN_WINDOW: resultText.Pair = { today: "the terminal application running this session is in front, but its window identity is unknown — all windows of this application remain protected; switch to another application first", text: "This session's terminal is in front. Its window ID is unknown. Protection applies to all windows of this application. Switch to another application first." }
+
+const UNKNOWN_BOUNDS: resultText.Pair = { today: "; the front window's bounds are also unknown", text: " The front window bounds are also unknown." }
+
+const NO_FRAME: resultText.Pair = { today: "no screenshot yet — coordinates are pixels of the last screenshot; take one first", text: "No screenshot. Take one first. Coordinates use the last screenshot pixels." }
+
+const FRAME_GONE: resultText.Pair = { today: "the last screenshot is no longer in the conversation — coordinates are pixels of a screenshot you can see; take a new one first", text: "The last screenshot left the conversation. Take a new one first. Coordinates use visible screenshot pixels." }
+
+const UNSEEN: resultText.Pair = { today: "the last screenshot was taken in this same message — you have not seen it; take the screenshot alone, then the region or the act", text: "You have not seen this message's last screenshot. Take the screenshot alone before the region or action." }
+
+const SUPERSEDED: resultText.Pair = { today: "screenshot taken by an earlier step but not returned: the terminal text below is this answer's content, so the previous screenshot's coordinates still apply — take the screenshot alone to see it", text: "Terminal text below replaces the earlier step screenshot. Previous screenshot coordinates still apply. Take the screenshot alone to see it." }
+
+const OUTSIDE_FRAME: resultText.Pair = { today: "({x}, {y}) is outside the last screenshot ({width}×{height} px) — ", text: "({x}, {y}) is outside the last screenshot ({width}×{height} px). " }
+
+const ZOOM: resultText.Pair = { today: "coordinates refer to this region (origin {x},{y} pt); take a full screenshot with full:true to return", text: "Coordinates use this region (origin {x},{y} pt). Use full:true for a full screenshot again." }
+
+const NEW_PIXELS: resultText.Pair = { today: "take a screenshot and use its pixels", text: "Take a screenshot. Use its pixels." }
+
+const READ_CUT: resultText.Pair = { today: "truncated: read stops at 20000 characters", text: "Cut. read stops at 20000 characters." }
+
+const NO_SCOPE: resultText.Pair = { today: "scope not reported by this driver", text: "No scope from this driver." }
+
+const TREE_CUT: resultText.Pair = { today: "truncated: the tree goes on past ", text: "Cut. The tree continues after " }
+
+const FIELDS_CUT: resultText.Pair = { today: "truncated: more controls past ", text: "Cut. More controls after " }
+
+const RAISE_TREE: resultText.Pair = { today: "narrow with root or find, raise limit or depth to read more, or act on what is shown", text: "Use root or find, increase limit or depth to read more, or act on the rows shown." }
+
+const RETRY_TREE: resultText.Pair = { today: "read again, narrow with root or find, or act on what is shown", text: "Read again, narrow with root or find, or act on the rows shown." }
+
+const RAISE_FIELDS: resultText.Pair = { today: "raise limit, or narrow with root", text: "Increase limit or narrow with root." }
+
+const RETRY_FIELDS: resultText.Pair = { today: "read again, or narrow with root", text: "Read again or narrow with root." }
+
+const TREE_REST: resultText.Pair = { today: "act on a row shown here by its ref, or use a screenshot for the rest", text: "Use ref for a row shown here or a screenshot for the rest." }
+
+const NO_CHANGE: resultText.Pair = { today: "no observed change in the tree — take a screenshot to check visibility or use wait-until before another act", text: "No observed tree change. Check visibility with a screenshot or use wait-until before the next action." }
+
+const TREE_CHANGE: resultText.Pair = { today: "tree changed; this is not confirmation of the task outcome — read find for the expected result", text: "The tree changed. This does not confirm the task result. Read find for the expected result." }
+
+const NO_TERMINAL: resultText.Pair = { today: "terminal text unavailable: {name} exposes no focused AXTextArea value — use screenshot with pixels:true", text: "No terminal text. {name} has no focused AXTextArea value. Use screenshot with pixels:true." }
+
+const TERMINAL_TEXT: resultText.Pair = { today: "terminal text: {name} ({id}) — {where}; no image · {name} is frontmost — activate the application you mean (focusApp) before a screenshot of it", text: "Terminal text: {name} ({id}) — {where}. No image. {name} is in front. Use focusApp before a screenshot of the target application." }
+
+const TERMINAL_CUT: resultText.Pair = { today: "[cut at 15000 chars]", text: "[Cut at 15000 characters.]" }
+
+const TERMINAL_CHANGED: resultText.Pair = { today: "the front window changed while reading terminal text — re-issue", text: "The front window changed during the terminal read. Try again." }
+
+const IGNORED: resultText.Pair = { today: "ignored: {fields} — this {action} does not use {them}", text: "Ignored: {fields}. This {action} does not use {them}." }
+
+const WAIT_ACTION: resultText.Pair = { today: "; wait is the action that waits", text: " Use wait to wait." }
+
+const RESHAPED: resultText.Pair = { today: "; frame changed: display, region or route image limits changed — previous coordinates do not apply", text: ". Frame changed. The display, region or route image limits changed. Do not use previous coordinates." }
+
+const SCALED: resultText.Pair = { today: "; resized for the model route", text: ", size changed for the model route" }
+
+const WINDOW: resultText.Pair = { today: "; coordinates now refer to this {area} (origin {x},{y} pt){cut}; full:true takes a full screenshot of the display", text: ". Coordinates now use this {area} (origin {x},{y} pt){cut}. Use full:true for the full display." }
+
+const ZOOM_SIZE: resultText.Pair = { today: ", cut from the {width}×{height} px screenshot a further region is measured in", text: ", from the {width}×{height} px screenshot that sets the pixels for the next region" }
+
+const FRONT_UNKNOWN: resultText.Pair = { today: "Computer {action} refused: the application in front could not be read — {why}", text: "Computer {action} refused. Cannot read the front application: {why}" }
+
+const DRIVER_EMPTY: resultText.Pair = { today: "{action} failed: the desktop driver answered nothing", text: "{action} failed. No desktop driver response." }
+
+const OLD_REF: resultText.Pair = { today: "its row or the rows around it changed since the tree was read — read the tree again", text: "This row or a row next to it changed since the last read. Read the tree again." }
+
+const REF_MISSING: resultText.Pair = { today: "read ref {ref}: unavailable or stale — read tree and use its current ref", text: "read ref {ref}: unavailable or old. Read tree. Use its current ref." }
+
+const NO_MATCH: resultText.Pair = { today: "{target}: 0 matches — read tree or take a screenshot", text: "{target}: 0 matches. Read tree or take a screenshot." }
+
+const DIALOG_CLOSED: resultText.Pair = { today: "the dialog opened and closed", text: "Dialog opened and closed." }
+
+const STALE_VALUE: resultText.Pair = { today: "the referenced text changed — read tree again", text: "The text at this ref changed. Read tree again." }
+
+const NO_VALUE: resultText.Pair = { today: "the referenced text has no readable value", text: "Cannot read a value at this ref." }
+
+const NO_GRANT: resultText.Pair = { today: "permission not granted", text: "No permission." }
+
+const TIMED_OUT: resultText.Pair = { today: "wait timed out after {ms}ms: {condition} · last tree: {tree}", text: "wait timeout after {ms}ms: {condition} · last tree: {tree}" }
+
+const STALE_TARGET: resultText.Pair = { today: "{target} has no usable bounds — take a screenshot and use its pixels", text: "{target} has no usable bounds. Take a screenshot. Use its pixels." }
+
+const HELD_ONE: resultText.Pair = { today: "1 match in the part walked {past}, so a second match further on is not ruled out", text: "1 match in the part read {past}. Another is possible." }
+
+const HELD_N: resultText.Pair = { today: "match {nth} of {count} in the part walked {past}; the part not walked may hold others", text: "Match {nth} of {count} in the part read {past}. More are possible." }
+
+const BY_REF: resultText.Pair = { today: "read the tree and act on its row by ref", text: "Read the tree. Use ref to act on its row." }
+
+const USE_REF: resultText.Pair = { today: "act on it by ref", text: "Use ref to act on it." }
+
+const DRAG_END: resultText.Pair = { today: "the far end of a drag takes no ref: give it as toX/toY from a screenshot", text: "The \`drag\` destination does not accept \`ref\`. Use \`toX/toY\` from a screenshot." }
+
+const MATCHES: resultText.Pair = { today: "{target}: {count} matches{which} — choose target.nth (1-based)", text: "{target}: {count} matches{which}. Set target.nth (first is 1)." }
+
+const TRUNCATED_MATCH: resultText.Pair = { today: "{target}: the tree is truncated, so uniqueness is unknown — {remedy} or use screenshot pixels", text: "{target}: The partial tree cannot confirm a single match. {remedy} or use screenshot pixels." }
+
+const MISSING_POINT: resultText.Pair = { today: "{target}: 0 matches{part} — read tree or take a screenshot", text: "{target}: 0 matches{part}. Read tree or take a screenshot." }
+
+const NEARBY: resultText.Pair = { today: "{target}: 0 matches{part} — nearest {count} by text", text: "{target}: 0 matches{part}. Nearest {count} by text:" }
+
+const RETIRED: resultText.Pair = { today: "[earlier screenshot — no longer in view; the image is at {path}; act on the latest screenshot]", text: "[Earlier screenshot no longer visible. Image: {path}. Use the latest screenshot for actions.]" }
+
+const TRANSCRIPT: resultText.Pair = { today: "[screenshot not kept in the conversation file — the image is at {path}; take a new screenshot before acting]", text: "[No screenshot in the conversation file. Image: {path}. Take a new screenshot before an action.]" }
+
+const BUSY: resultText.Pair = { today: "another session is driving the desktop (pid {pid}, for {age}) — one driver at a time; wait for its turn to end", text: "Another session uses the desktop (pid {pid}, for {age}). One driver at a time. Wait for its turn to end." }
+
+const NO_CLAIM: resultText.Pair = { today: "the desktop could not be claimed — one driver at a time; try again in a moment", text: "Cannot claim the desktop. One driver at a time. Try again after a short wait." }
+
+const CLIP_OFF: resultText.Pair = { today: "the target is scrolled out of view (its window reports it off screen)", text: "The window reports the target off screen after a scroll" }
+
+const CLIP_STRIP: resultText.Pair = { today: "the target is squashed to a strip {size} at the edge of its pane (scrolled out of view)", text: "The target is a strip {size} at the pane edge after a scroll out of view" }
+
+const CLIP_SIDE: resultText.Pair = { today: "the target is {side} the {name}'s edge ({points} pt visible)", text: "The target is {side} the {name} edge ({points} pt visible)" }
+
+const CLIP_SCREEN: resultText.Pair = { today: "the target is {side} the display's edge ({points} pt visible; the window extends past the screen)", text: "The target is {side} the display edge ({points} pt visible, window extends beyond the screen)" }
+
+const CLIP_ADVICE: resultText.Pair = { today: "move or resize the window so the target lies on the screen, or scroll the page further, then re-issue", text: "Move or resize the window to show the target, or scroll more. Try again." }
+
+const CLIP_CHECK: resultText.Pair = { today: "it may be collapsed or covered: take a screenshot", text: "The target can have a collapsed or covered view. Take a screenshot." }
+
+const CLIP_FIXED: resultText.Pair = { today: "; it was scrolled ({road}) and did not move — ", text: ". Scroll ({road}) did not move it. " }
+
+const CLIP_PART: resultText.Pair = { today: "; it was scrolled ({road}) and is still clipped: ", text: ". Not all visible after scroll ({road}): " }
+
+const SCROLL_UNAVAILABLE: resultText.Pair = { today: " — scroll it into view first (this desktop driver cannot scroll an element into view)", text: ". Scroll it into view first. This desktop driver cannot do that for an element." }
+
+const SCROLL_FAILED: resultText.Pair = { today: "; scrolling it into view failed: {why}", text: ". Scroll into view failed: {why}" }
+
+const SCROLL_NONE: resultText.Pair = { today: "the pane has no scroll action and the wheel moved nothing", text: "No pane scroll action. The wheel moved nothing." }
+
+const SCROLL_MISSED: resultText.Pair = { today: "; it did not scroll into view (", text: ". Not in view after scroll (" }
+
+const SCROLL_LOST: resultText.Pair = { today: "; it was scrolled ({road}) but its frame could not be read afterwards — take a screenshot and use its pixels", text: ". Cannot read the frame after scroll ({road}). Take a screenshot. Use its pixels." }
+
+const SCROLL_STALE: resultText.Pair = { today: "; it was scrolled ({road}) but it is not where the window's tree shows it afterwards — take a screenshot and use its pixels", text: ". After scroll ({road}), its position does not match the window tree. Take a screenshot. Use its pixels." }
+
+const SCROLL_FIRST: resultText.Pair = { today: " ({ends} was scrolled into view first)", text: " ({ends} in view after the first scroll)" }
+
+const DRAG_AGAIN: resultText.Pair = { today: "drag refused: {ends} was scrolled into view, so the drag's pixel end is stale — take a screenshot and re-issue, or name both ends as targets", text: "Drag refused. The scroll to show {ends} changed the pixel destination. Take a screenshot. Try again, or name both ends as targets." }
+
+const DRAG_SEPARATE: resultText.Pair = { today: "drag refused: the two ends are not in view together after scrolling (", text: "Drag refused. The scroll did not show both ends together (" }
+
+const DRAG_STEPS: resultText.Pair = { today: ") — scroll first or drag in steps", text: "). Scroll first or drag in steps." }
+
+const CHALLENGE_DENIED: resultText.Pair = { today: " The operator completes it — wait until it is gone, then re-issue", text: " The operator will finish it. Wait until it disappears. Try again." }
+
+const CHALLENGE_SILENT: resultText.Pair = { today: "no one answered the challenge question", text: "No answer to the challenge question" }
+
+const CHALLENGE_RULE: resultText.Pair = { today: " — a Computer(captcha) allow rule in guardrails.allow answers it without a card", text: ". A \`Computer(captcha)\` allow rule in \`guardrails.allow\` answers without a card." }
+
+const NEW_REF: resultText.Pair = { today: " — read the tree or find again", text: ". Read tree or find again." }
+
+const CAPTCHA_WIDGET_NOTE: resultText.Pair = { today: "note: the page carries a captcha widget; a badge is not a challenge and never stops an act", text: "The page has a captcha widget. A badge is not a challenge and never stops an action." }
+
+const CAPTCHA_CHALLENGE_NOTE: resultText.Pair = { today: "a human-verification challenge is on screen: the next act asks the operator to complete it themselves or to let you try it; captcha: true on the act asks at once", text: "Human verification on screen. The next action asks the operator to complete it or let you try. Use captcha: true on the action to ask now." }
+
+const CAPTCHA_GRANTED_NOTE: resultText.Pair = { today: "a human-verification challenge is on screen; the operator allowed you to try it in this window", text: "Human verification on screen. The operator let you try in this window." }
+
+const CAPTCHA_OPERATOR_COMPLETES: resultText.Pair = { today: "a human-verification challenge is on screen and the operator will complete it themselves — wait until it is gone, then re-issue", text: "Human verification on screen. The operator will finish it. Wait until it disappears. Try again." }

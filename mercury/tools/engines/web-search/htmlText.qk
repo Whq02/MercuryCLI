@@ -1,0 +1,123 @@
+const NAMED_ENTITIES = [
+  ["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", "\""], ["apos", "'"], ["nbsp", " "], ["ndash", "\u{2013}"],
+  ["mdash", "\u{2014}"], ["hellip", "\u{2026}"], ["laquo", "\u{ab}"], ["raquo", "\u{bb}"], ["copy", "\u{a9}"], ["reg", "\u{ae}"],
+  ["trade", "\u{2122}"],
+]
+
+const MAX_CODE_POINT = 0x10ffff
+
+function decodeHtmlEntities(text: string): string {
+  if (!text.includes("&")) {
+    return text
+  }
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    const amp = text.indexOf("&", i)
+    if (amp == -1) {
+      out += text.slice(i)
+      break
+    }
+    out += text.slice(i, amp)
+    const semi = text.indexOf(";", amp + 1)
+    const body = semi == -1 ? "" : text.slice(amp + 1, semi)
+    const word = decoded(body)
+    if (word == null) {
+      out += "&"
+      i = amp + 1
+      continue
+    }
+    out += word
+    i = semi + 1
+  }
+  return out
+}
+
+function decoded(body: string): string | null {
+  const lowered = body.toLowerCase()
+  if (lowered.startsWith("#x")) {
+    if (lowered.length == 2 || !every(lowered.slice(2), "0123456789abcdef")) {
+      return null
+    }
+    const code = parseInt(lowered.slice(2), 16)
+    return code != null && code > 0 && code <= MAX_CODE_POINT ? String.fromCodePoint(code) : null
+  }
+  if (lowered.startsWith("#")) {
+    if (lowered.length == 1 || !every(lowered.slice(1), "0123456789")) {
+      return null
+    }
+    const code = parseInt(lowered.slice(1), 10)
+    return code != null && code > 0 && code <= MAX_CODE_POINT ? String.fromCodePoint(code) : null
+  }
+  if (lowered == "" || !every(lowered, "abcdefghijklmnopqrstuvwxyz")) {
+    return null
+  }
+  for (const entry of NAMED_ENTITIES) {
+    if (entry[0] == lowered) {
+      return entry[1]
+    }
+  }
+  return null
+}
+
+function every(text: string, allowed: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (!allowed.includes(text[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function htmlToText(html: string): string {
+  let stripped = ""
+  let i = 0
+  while (i < html.length) {
+    const lt = html.indexOf("<", i)
+    if (lt == -1) {
+      stripped += html.slice(i)
+      break
+    }
+    const gt = html.indexOf(">", lt + 1)
+    if (gt == -1) {
+      stripped += html.slice(i)
+      break
+    }
+    stripped += `${html.slice(i, lt)} `
+    i = gt + 1
+  }
+  return jsSpace.collapse(decodeHtmlEntities(stripped)).trim()
+}
+
+function readAttribute(attributes: string, name: string): string | null {
+  const lower = attributes.toLowerCase()
+  const wanted = name.toLowerCase()
+  let at = lower.indexOf(wanted)
+  while (at != -1) {
+    const before = at == 0 ? "" : lower[at - 1]
+    const boundary = at == 0 || !wordChar(before)
+    let j = at + wanted.length
+    while (j < attributes.length && jsSpace.ascii(attributes.charCodeAt(j))) {
+      j += 1
+    }
+    if (boundary && j < attributes.length && attributes[j] == "=") {
+      j += 1
+      while (j < attributes.length && jsSpace.ascii(attributes.charCodeAt(j))) {
+        j += 1
+      }
+      if (j < attributes.length && (attributes[j] == "\"" || attributes[j] == "'")) {
+        const close = attributes.indexOf(attributes[j], j + 1)
+        if (close != -1) {
+          return decodeHtmlEntities(attributes.slice(j + 1, close))
+        }
+      }
+    }
+    at = lower.indexOf(wanted, at + 1)
+  }
+  return null
+}
+
+function wordChar(c: string): bool {
+  const code = c.charCodeAt(0)
+  return code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122 || code == 95
+}

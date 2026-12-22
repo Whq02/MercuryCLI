@@ -1,0 +1,573 @@
+const TOKENS = regex.compile("([\"'`])(\\$[A-Z_][A-Z0-9_]*)\\1|\\$\\$\\$[A-Z_][A-Z0-9_]*|\\$[A-Z_][A-Z0-9_]*|\\w+|\\S", "")
+const WORD = regex.compile("^\\w", "")
+const PROSE = regex.compile("(?<!concatenated_)string|template|heredoc|comment|text|content|literal|quot|raw", "")
+const OPERATION = regex.compile("_operator$", "")
+const PREFIXED = regex.compile("^[!&*-]+\\s*", "")
+const NAMED = regex.compile("^[\\w.$@]$", "")
+const SEPARATORS = regex.compile("[\\s,;]+", "")
+const STATEMENTS = regex.compile("_statement$|_definition$|_clause$|^block$|^module$", "")
+const LINE_BOUND = ["python", "starlark"]
+const LOOSE = ["kotlin", "swift"]
+const LINE_OPENERS = ["elif_clause", "else_clause", "except_clause", "except_group_clause", "finally_clause", "case_clause"]
+const LOWEST = ["conditional_expression", "lambda", "named_expression"]
+const OPENERS = ["(", "[", "{"]
+const CLOSERS = [")", "]", "}"]
+const QUOTES = ["\"", "'", "`"]
+const PASSED_OVER = [",", ";"]
+const MOST_CELLS = 40000
+
+type Token = { text: string, key: string, start: int, end: int }
+
+type Template = { tokens: Token[], gaps: string[], depths: int[], levels: int[] }
+
+type Span = { start: int, end: int }
+
+type Gap = { text: string, start: int, end: int, like: int }
+
+type Place = { before: string, tree: treesitter.Tree, start: int, end: int, captures: astPatternSearch.AstCapture[], unit: string, bound: bool, loose: bool, inside: bool }
+
+type Value = { token: int, at: int, offset: int, length: int, open: bool, one: bool }
+
+type Build = { edits: structureTransform.Edit[], values: Value[], pending: string, at: int, line: string }
+
+type Opened = { line: string, broken: bool }
+
+type Job = { m: astPatternSearch.AstMatch, pattern: string, rewrite: string, holds: Span[], wraps: int[] }
+
+type Row = { edit: structureTransform.Edit, of: int }
+
+type Draft = { edits: structureTransform.Edit[], values: Value[], copies: Span[], start: int, end: int, open: bool }
+
+function indentAt(text: string, at: int): string {
+  const start = at == 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1
+  let end = start
+  while (end < text.length && (text[end] == " " || text[end] == "\t")) end += 1
+  return text.slice(start, end)
+}
+
+function opensLine(text: string, at: int): bool {
+  return text.slice(at == 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1, at).trim() == ""
+}
+
+function wordy(token: Token): bool {
+  return token.key == "" && regex.test(WORD, token.text)
+}
+
+function many(token: Token): bool {
+  return token.key.startsWith("$$$")
+}
+
+function stands(gap: string): bool {
+  return gap.trim() != "" || gap.includes("\n")
+}
+
+function templateOf(text: string, empty: string[], bound: bool): Template {
+  const all: Token[] = regex.all(TOKENS, text).map(m => {
+    const written = text.slice(m.start, m.end)
+    return { text: written, key: regex.group(m, text, 2) ?? (written.length > 1 && written[0] == "$" ? written : ""), start: m.start, end: m.end }
+  })
+  let left: int[] = []
+  for (let i = 0; i < all.length; i += 1) {
+    if (!empty.includes(all[i].key)) continue
+    left.push(i)
+    if (i + 1 < all.length && all[i + 1].text == ",") left.push(i + 1)
+    else if (i > 0 && all[i - 1].text == "," && !left.includes(i - 1)) left.push(i - 1)
+  }
+  let made: Template = { tokens: [], gaps: [], depths: [], levels: [] }
+  let last = -1
+  let depth = 0
+  let quote = ""
+  for (let i = 0; i < all.length; i += 1) {
+    if (left.includes(i)) continue
+    const token = all[i]
+    const from = last >= 0 && last < i - 1 && CLOSERS.includes(token.text) ? i - 1 : last
+    made.gaps.push(from < 0 ? "" : text.slice(all[from].end, all[from + 1].start))
+    made.depths.push(depth)
+    made.tokens.push(token)
+    last = i
+    if (quote != "") {
+      if (token.text == quote) quote = ""
+    } else if (QUOTES.includes(token.text) && all.slice(i + 1).some(other => other.text == token.text)) quote = token.text
+    else if (OPENERS.includes(token.text) && (bound || token.text != "{")) depth += 1
+    else if (CLOSERS.includes(token.text) && (bound || token.text != "}") && depth > 0) depth -= 1
+  }
+  const lead = made.tokens.length == 0 ? "" : indentAt(text, made.tokens[0].start)
+  const steps = made.gaps.map(gap => {
+    const step = gap.slice(gap.lastIndexOf("\n") + 1)
+    return gap.includes("\n") && step.startsWith(lead) ? step.length - lead.length : 0
+  })
+  const ranks = [...new Set(steps.filter(step => step > 0))].sort()
+  made.levels = steps.map(step => step == 0 ? 0 : ranks.indexOf(step) + 1)
+  return made
+}
+
+function commentsIn(tree: treesitter.Tree, start: int, end: int): Span[] {
+  let found: Span[] = []
+  let stack = [0]
+  while (stack.length > 0) {
+    const n = tree.nodes[stack[stack.length - 1]]
+    stack.pop()
+    if (structurePattern.passedOver(n)) found.push({ start: n.start, end: n.end })
+    else stack = stack.concat(n.children.filter(child => tree.nodes[child].end > start && tree.nodes[child].start < end))
+  }
+  return found.sort((a, b) => a.start - b.start)
+}
+
+function writtenAt(text: string, wanted: string, at: int): bool {
+  if (text.slice(at, at + wanted.length).toLowerCase() != wanted.toLowerCase()) return false
+  return !(regex.test(WORD, wanted) && regex.test(WORD, text.slice(at + wanted.length, at + wanted.length + 1)))
+}
+
+function spansOf(p: Place, comments: Span[], old: Token[]): Span[] | null {
+  let spans: Span[] = []
+  let at = p.start
+  for (let k = 0; k <= old.length; k += 1) {
+    const key = k < old.length ? old[k].key : ""
+    const held = key == "" ? null : p.captures.find(c => c.key == key)
+    if (key != "" && held == null) return null
+    const wanted = k == old.length ? "" : held?.text ?? old[k].text
+    const from = held != null && !old.slice(0, k).some(other => other.key == key) ? held.startIndex : -1
+    while (true) {
+      while (at < p.end && p.before[at].trim() == "") at += 1
+      if (at >= p.end) return wanted == "" ? spans : null
+      if (wanted != "" && (from >= 0 ? at == from : writtenAt(p.before, wanted, at))) break
+      const comment = comments.find(c => c.start == at)
+      if (comment == null && !PASSED_OVER.includes(p.before[at])) return null
+      at = comment == null ? at + 1 : comment.end
+    }
+    spans.push({ start: at, end: at + wanted.length })
+    at += wanted.length
+  }
+  return spans
+}
+
+function common(a: Token[], b: Token[]): [int, int][] {
+  const wide = b.length + 1
+  let longest: int[] = repeat(0, (a.length + 1) * wide)
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      longest[i * wide + j] = a[i].text == b[j].text ? longest[(i + 1) * wide + j + 1] + 1 : math.max(longest[(i + 1) * wide + j], longest[i * wide + j + 1])
+    }
+  }
+  let pairs: [int, int][] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (a[i].text == b[j].text) {
+      pairs.push([i, j])
+      i += 1
+      j += 1
+    } else if (longest[(i + 1) * wide + j] >= longest[i * wide + j + 1]) i += 1
+    else j += 1
+  }
+  return pairs
+}
+
+function placed(put: Template, gap: Gap, first: int, next: int, before: bool, after: bool): (Gap | null)[] {
+  const lead = put.gaps[first]
+  const trail = put.gaps[next]
+  const left = put.tokens[first - 1]
+  const last = put.tokens[next - 1]
+  const right = put.tokens[next]
+  const ahead = before ? gap : null
+  const behind = after ? gap : null
+  const end = gap.text.lastIndexOf("\n") + 1
+  if (lead.includes("\n") && trail.includes("\n") && put.levels[first] != put.levels[next]) return [ahead, null]
+  const own = ahead != null || lead.includes("\n") ? { text: gap.text.trim() == "\\" ? gap.text.slice(0, end) : "\n", start: -1, end: -1, like: first } : gap
+  const again = after && end > 0 ? own : null
+  if (lead.includes("\n")) return [ahead, trail.includes("\n") ? again : null]
+  if (trail.includes("\n")) return [null, behind]
+  if (OPENERS.includes(left.text) || PASSED_OVER.includes(left.text)) return [ahead, trail != "" && !wordy(last) ? again : null]
+  if (lead == "" && trail == "") return CLOSERS.includes(right.text) ? [null, OPENERS.includes(last.text) ? null : behind] : [ahead, null]
+  if (lead == "") return [null, behind]
+  if (trail == "") return [ahead, null]
+  const opening = put.tokens[first]
+  if (right.text == "{" || opening.key == "" && !wordy(opening) && !QUOTES.includes(opening.text) && !["@", "#"].includes(opening.text)) return [null, behind]
+  if (many(left) && gap.text.includes("\n")) return [{ text: "\n", start: -1, end: -1, like: first - 1 }, behind]
+  return [ahead, next - first == 1 && wordy(last) ? null : again]
+}
+
+function bracketAt(tokens: Token[], gaps: string[], closer: int): string {
+  let depth = 0
+  for (let i = closer; i >= 0; i -= 1) {
+    if (CLOSERS.includes(tokens[i].text)) depth += 1
+    else if (OPENERS.includes(tokens[i].text)) depth -= 1
+    if (depth > 0) continue
+    const called = i > 0 && gaps[i] == "" && (tokens[i - 1].key != "" || CLOSERS.includes(tokens[i - 1].text) || regex.test(WORD, tokens[i - 1].text))
+    return `${tokens[i].text}${called}`
+  }
+  return ""
+}
+
+function gapsOf(p: Place, comments: Span[], old: Template, put: Template, spans: Span[], pairs: [int, int][], flat: bool): Gap[] {
+  let gaps: Gap[] = put.gaps.map(text => ({ text, start: -1, end: -1, like: -1 }))
+  const inFile = (i: int): Gap => ({ text: p.before.slice(spans[i - 1].end, spans[i].start), start: spans[i - 1].end, end: spans[i].start, like: -1 })
+  const parts = (i: int): bool => {
+    let code = ""
+    let at = spans[i - 1].end
+    for (const c of comments) {
+      if (c.start < at || c.end > spans[i].start) continue
+      code += p.before.slice(at, c.start)
+      at = c.end
+    }
+    return PASSED_OVER.some(mark => (code + p.before.slice(at, spans[i].start)).includes(mark))
+  }
+  const fits = (i: int, j: int): bool => {
+    const text = inFile(i).text
+    if (parts(i) && [...OPENERS, ...PASSED_OVER].includes(put.tokens[j - 1].text)) return false
+    if (parts(i) && CLOSERS.includes(put.tokens[j].text) && !(CLOSERS.includes(old.tokens[i].text) && bracketAt(old.tokens, old.gaps, i) == bracketAt(put.tokens, put.gaps, j))) return false
+    if (put.gaps[j].includes("\n") && (!text.includes("\n") || old.gaps[i].includes("\n") && old.levels[i] != put.levels[j])) return false
+    if (!text.includes("\n") || put.depths[j] > 0 || old.depths[i] == 0 || p.inside) return true
+    return !flat && !p.bound && regex.replace(SEPARATORS, text, "") != ""
+  }
+  const loose = (i: int, j: int): bool => (many(put.tokens[j]) || many(put.tokens[j - 1])) && put.depths[j] == 0 && inFile(i).text.includes("\n") && !inFile(i).text.includes(",")
+  const serves = (i: int, j: int): bool => stands(inFile(i).text) && fits(i, j) && (!flat || loose(i, j))
+  let i0 = -1
+  let j0 = -1
+  for (const [i1, j1] of pairs.concat([[old.tokens.length, put.tokens.length]])) {
+    const gone = i1 - i0 - 1
+    const come = j1 - j0 - 1
+    const inner = i0 >= 0 && i1 < old.tokens.length
+    if (gone == 0 && come == 0) {
+      const alike = inner && (old.gaps[i1] == put.gaps[j1] || old.gaps[i1].includes("\n") && put.gaps[j1].includes("\n") && old.levels[i1] == put.levels[j1])
+      if (alike && fits(i1, j1)) gaps[j1] = inFile(i1)
+    } else if (come == 0) {
+      const kept = inner && !wordy(put.tokens[j0]) ? [i1, i0 + 1].find(i => serves(i, j1)) : null
+      if (kept != null) gaps[j1] = inFile(kept)
+    } else if (gone == 0) {
+      if (inner && stands(inFile(i1).text)) {
+        const before = serves(i1, j0 + 1)
+        const after = serves(i1, j1)
+        const [ahead, behind] = flat ? [before && many(put.tokens[j0]) ? inFile(i1) : null, after && many(put.tokens[j1]) ? inFile(i1) : null] : placed(put, inFile(i1), j0 + 1, j1, before, after)
+        gaps[j0 + 1] = ahead ?? gaps[j0 + 1]
+        gaps[j1] = behind ?? gaps[j1]
+      }
+    } else {
+      const closes = CLOSERS.includes(put.tokens[j0 + 1].text) && CLOSERS.includes(old.tokens[i0 + 1].text)
+      const opens = OPENERS.includes(put.tokens[j1 - 1].text) && OPENERS.includes(old.tokens[i1 - 1].text)
+      if (i0 >= 0 && (put.gaps[j0 + 1] != "" || closes) && serves(i0 + 1, j0 + 1)) gaps[j0 + 1] = inFile(i0 + 1)
+      if (i1 < old.tokens.length && !wordy(put.tokens[j1 - 1]) && (put.gaps[j1] != "" || opens) && serves(i1, j1)) gaps[j1] = inFile(i1)
+    }
+    i0 = i1
+    j0 = j1
+  }
+  return gaps
+}
+
+function prose(tree: treesitter.Tree, at: int): bool {
+  let node = 0
+  while (true) {
+    const next = tree.nodes[node].children.find(child => tree.nodes[child].start <= at && at < tree.nodes[child].end)
+    if (next == null) {
+      const n = tree.nodes[node]
+      return n.type != tree.text.slice(n.start, n.end) && (n.children.length == 0 || regex.test(PROSE, n.type))
+    }
+    node = next
+  }
+}
+
+function moved(p: Place, holds: Span[], start: int, end: int, line: string, opens: bool = true): string {
+  const from = indentAt(p.before, start)
+  const stays = holds.some(inner => start <= inner.start && inner.end <= end)
+  const flush = !opens && !stays && p.before.slice(start, end).split("\n").slice(1).some(row => row.startsWith(from) && !["", " ", "\t", "\r", ...CLOSERS].includes(row.charAt(from.length)))
+  const to = flush && opensLine(p.before, start) ? line + p.unit : line
+  if (from == to || stays && !p.bound) return p.before.slice(start, end)
+  let out = ""
+  let at = start
+  while (true) {
+    const cut = p.before.indexOf("\n", at)
+    if (cut < 0 || cut >= end) return out + p.before.slice(at, end)
+    out += p.before.slice(at, cut + 1)
+    at = cut + 1
+    if (!p.before.startsWith(from, at) || ["", "\r", "\n"].includes(p.before.charAt(at)) || prose(p.tree, cut)) continue
+    out += to
+    at += from.length
+  }
+}
+
+function escaped(text: string): bool {
+  return text.split("\n").slice(0, -1).every(line => line.trimEnd().endsWith("\\"))
+}
+
+function needsBrackets(p: Place, start: int, end: int): bool {
+  const node = structurePattern.findExactSpanNode(p.tree, 0, start, end, null)
+  if (node < 0 || regex.test(STATEMENTS, p.tree.nodes[node].type)) return false
+  let depth = 0
+  for (let i = start; i < end; i += 1) {
+    const c = p.before[i]
+    if (c != "\n" && !OPENERS.includes(c) && !CLOSERS.includes(c) || prose(p.tree, i)) continue
+    if (OPENERS.includes(c)) depth += 1
+    else if (CLOSERS.includes(c)) depth -= 1
+    else if (depth == 0 && !p.before.slice(start, i).trimEnd().endsWith("\\")) return true
+  }
+  return false
+}
+
+function bracketed(tree: treesitter.Tree, start: int, end: int): bool {
+  let node = 0
+  while (true) {
+    const kids = tree.nodes[node].children
+    const next = kids.findIndex(child => tree.nodes[child].start <= start && tree.nodes[child].end >= end)
+    if (next < 0) return false
+    const before = kids.slice(0, next).map(child => tree.nodes[child].type)
+    if (before.filter(type => OPENERS.includes(type)).length > before.filter(type => CLOSERS.includes(type)).length) return true
+    node = kids[next]
+  }
+}
+
+function add(mut b: Build, before: string, text: string, start: int, end: int, token: int = -1, open: bool = false, one: bool = false) {
+  if (start >= b.at && text == before.slice(start, end)) {
+    if (b.pending != before.slice(b.at, start)) b.edits.push({ start: b.at, end: start, newText: b.pending })
+    if (token >= 0) b.values.push({ token, at: start, offset: -1, length: text.length, open, one })
+    b.pending = ""
+    b.at = end
+  } else {
+    if (token >= 0) b.values.push({ token, at: b.at, offset: b.pending.length, length: text.length, open, one })
+    b.pending += text
+  }
+  if (text.includes("\n")) b.line = indentAt(text, text.length)
+}
+
+function plain(text: string, loose: bool): bool {
+  let depth = 0
+  let quote = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    const next = text.charAt(i + 1)
+    if (quote != "") {
+      if (c == quote) quote = ""
+    } else if (QUOTES.includes(c)) quote = c
+    else if (OPENERS.includes(c)) depth += 1
+    else if (CLOSERS.includes(c)) {
+      depth -= 1
+      if (depth == 0 && !loose && (regex.test(NAMED, next) && next != "." || QUOTES.includes(next))) return false
+    } else if (depth == 0 && (loose ? c.trim() == "" : c == "." && next == "." || !regex.test(NAMED, c) && !("?!".includes(c) && i > 0 && ["", ".", ")", "]"].includes(next)))) return false
+  }
+  return true
+}
+
+function draft(place: Place, job: Job, flat: bool): Draft {
+  const before = place.before
+  const p: Place = { ...place, start: job.m.startIndex, end: job.m.endIndex, captures: job.m.captures, inside: place.bound && bracketed(place.tree, job.m.startIndex, job.m.endIndex) }
+  const empty = p.captures.filter(c => c.endIndex <= c.startIndex).map(c => c.key)
+  const old = templateOf(job.pattern, empty, p.bound)
+  const put = templateOf(job.rewrite, empty, p.bound)
+  const code = p.start + before.slice(p.start, p.end).trimEnd().length
+  if (put.tokens.length == 0) {
+    const gone = structureTransform.lineExtendedRange(before, p.start, code)
+    return { edits: [{ start: gone.start, end: gone.end, newText: "" }], values: [], copies: [], start: gone.start, end: gone.end, open: false }
+  }
+  const comments = commentsIn(p.tree, p.start, p.end)
+  const found = old.tokens.length * put.tokens.length > MOST_CELLS ? null : spansOf(p, comments, old.tokens)
+  const spans = found ?? []
+  const pairs = found == null ? [] : common(old.tokens, put.tokens)
+  const gaps = gapsOf(p, comments, old, put, spans, pairs, flat)
+  let keptAt: Map<int, int> = new Map()
+  for (const [i, j] of pairs) keptAt.set(j, i)
+  let first = p.start
+  while (first < code && before[first].trim() == "") first += 1
+  let b: Build = { edits: [], values: [], pending: "", at: first, line: indentAt(before, p.start) }
+  let known: Map<int, string> = new Map()
+  known.set(0, b.line)
+  const base = b.line
+  const lastLine = (text: string): string => text.slice(text.lastIndexOf("\n") + 1)
+  for (let j = 1; j < put.tokens.length; j += 1) {
+    if (gaps[j].start >= 0 && put.gaps[j].includes("\n") && !known.has(put.levels[j])) known.set(put.levels[j], lastLine(gaps[j].text))
+  }
+  const inner = known.get(1)
+  const unit = inner != null && inner.length > base.length && inner.startsWith(base) ? inner.slice(base.length) : p.unit
+  let lines: string[] = []
+  let opened: Opened[] = []
+  let copies: Span[] = []
+  let open = false
+  if (job.wraps.includes(-1)) add(b, before, "(", -1, -1)
+  for (let j = 0; j < put.tokens.length; j += 1) {
+    const token = put.tokens[j]
+    const gap = gaps[j]
+    const level = put.levels[j]
+    let blank = gap.text
+    if (gap.like >= 0) blank += lines[gap.like]
+    else if (blank.includes("\n") && put.gaps[j].includes("\n")) blank = `${gap.start >= 0 ? blank.slice(0, blank.lastIndexOf("\n") + 1) : "\n".repeat(blank.split("\n").length - 1)}${known.get(level) ?? base + unit.repeat(level)}`
+    else if (gap.start >= 0) blank = moved(p, [], gap.start, gap.end, b.line)
+    else if (blank != "" && token.text == "}" && opened.length > 0 && opened[opened.length - 1].broken) blank = `\n${opened[opened.length - 1].line}`
+    if (j > 0) add(b, before, blank, gap.start, gap.end)
+    if (j > 0 && OPENERS.includes(put.tokens[j - 1].text)) opened.push({ line: lines[j - 1], broken: blank.includes("\n") })
+    if (CLOSERS.includes(token.text)) opened.pop()
+    lines.push(b.line)
+    const kept = keptAt.get(j)
+    const held = token.key == "" ? null : p.captures.find(c => c.key == token.key)
+    if (held == null) {
+      const own: Span = kept == null ? { start: -1, end: -1 } : spans[kept]
+      add(b, before, kept == null ? token.text : before.slice(own.start, own.end), own.start, own.end)
+      continue
+    }
+    const span: Span = kept == null ? { start: held.startIndex, end: held.endIndex } : spans[kept]
+    const text = moved(p, job.holds, span.start, span.end, b.line, j == 0 ? opensLine(before, first) : blank.includes("\n"))
+    const whole = kept != null || token.text == token.key
+    const spelled = whole ? text : structurePattern.substituteRewrite(token.text, [{ key: held.key, startIndex: 0, endIndex: 0, text }], [held.key]).text
+    const wrap = whole && !many(token) && (job.wraps.includes(j) || p.bound && !p.inside && put.depths[j] == 0 && text.includes("\n") && needsBrackets(p, held.startIndex, held.endIndex))
+    if (wrap) add(b, before, "(", -1, -1)
+    const calm = kept != null && (j == 0 ? kept == 0 : keptAt.get(j - 1) == kept - 1) && (j + 1 == put.tokens.length ? kept + 1 == old.tokens.length : keptAt.get(j + 1) == kept + 1)
+    const fenced = j > 0 && [...OPENERS, ","].includes(put.tokens[j - 1].text) && j + 1 < put.tokens.length && [...CLOSERS, ","].includes(put.tokens[j + 1].text)
+    const tears = !wrap && !many(token) && whole && !calm && !fenced && !(plain(text, p.loose) && (p.loose || j == 0 || put.tokens[j - 1].text != "new"))
+    const count = b.values.length
+    add(b, before, spelled, whole ? span.start : -1, span.end, j, tears, tears && structurePattern.findExactSpanNode(p.tree, 0, held.startIndex, held.endIndex, null) >= 0)
+    if (wrap) add(b, before, ")", -1, -1)
+    if (b.values[count].offset >= 0) copies.push({ start: held.startIndex, end: held.endIndex })
+    open = open || tears
+  }
+  if (job.wraps.includes(-1)) add(b, before, ")", -1, -1)
+  else if (put.tokens.length > 1 || put.tokens[0].key == "" || spans.length != 1) open = open || !plain(job.rewrite, p.loose)
+  const ends = put.tokens[put.tokens.length - 1].text == ";"
+  let tail = spans.length > 0 ? spans[spans.length - 1].end : code
+  if (found == null && before[code - 1] == ";" && !ends && !job.pattern.trimEnd().endsWith(";")) tail = p.start + before.slice(p.start, code - 1).trimEnd().length
+  const rest = before.slice(tail, p.end)
+  if (ends && rest.trimStart().startsWith(";")) tail += rest.indexOf(";") + 1
+  add(b, before, before.slice(tail, p.end), tail, p.end)
+  return { edits: b.edits, values: b.values, copies, start: first, end: tail, open }
+}
+
+function placeOf(before: string, tree: treesitter.Tree, lang: string): Place {
+  const step = indentStep.unitOf(before)
+  return { before, tree, start: 0, end: 0, captures: [], unit: step == "" ? "    " : step, bound: LINE_BOUND.includes(lang), loose: LOOSE.includes(lang), inside: false }
+}
+
+function holding(all: astPatternSearch.AstMatch[], m: astPatternSearch.AstMatch): Span[] {
+  return all.filter(other => m.startIndex <= other.startIndex && other.endIndex <= m.endIndex && other.endIndex - other.startIndex < m.endIndex - m.startIndex).map(other => ({ start: other.startIndex, end: other.endIndex }))
+}
+
+function rowsOf(drafts: Draft[]): Row[] {
+  let rows: Row[] = []
+  for (let i = 0; i < drafts.length; i += 1) {
+    for (const edit of drafts[i].edits) rows.push({ edit, of: i })
+  }
+  return rows.sort((a, b) => {
+    if (a.edit.start != b.edit.start) return a.edit.start - b.edit.start
+    if (a.edit.end != b.edit.end) return a.edit.end - b.edit.end
+    return drafts[math.max(a.of, b.of)].start == a.edit.start ? b.of - a.of : a.of - b.of
+  })
+}
+
+function clash(drafts: Draft[]): [int, int] | null {
+  for (let i = 0; i < drafts.length; i += 1) {
+    for (let k = i + 1; k < drafts.length && drafts[k].start < drafts[i].end; k += 1) {
+      if (drafts[i].copies.some(copy => copy.start < drafts[k].end && drafts[k].start < copy.end)) return [i, k]
+    }
+  }
+  const rows = rowsOf(drafts)
+  for (let i = 1; i < rows.length; i += 1) {
+    const last = rows[i - 1]
+    const next = rows[i]
+    if (last.of != next.of && next.edit.start < last.edit.end) return last.of < next.of ? [last.of, next.of] : [next.of, last.of]
+  }
+  return null
+}
+
+function shifted(rows: Row[], at: int, counts: (of: int) => bool): int {
+  let by = 0
+  for (const { edit, of } of rows) {
+    if (edit.end < at || edit.end == at && (edit.start < at || counts(of))) by += edit.newText.length - (edit.end - edit.start)
+  }
+  return at + by
+}
+
+function torn(tree: treesitter.Tree, start: int, end: int, one: bool): bool {
+  let node = 0
+  while (true) {
+    let next = -1
+    for (const child of tree.nodes[node].children) {
+      const n = tree.nodes[child]
+      if (n.end <= start || n.start >= end || n.start > start && n.end <= end || n.start == start && n.end < end) continue
+      if (n.start <= start && n.end >= end) next = child
+      else if (regex.replace(SEPARATORS, tree.text.slice(n.start, math.min(start, n.end)) + tree.text.slice(math.max(end, n.start), n.end), "") != "") return true
+    }
+    if (next < 0 && tree.nodes[node].type == structurePattern.TOKENS) {
+      const operand = regex.replace(PREFIXED, tree.text.slice(start, end), "")
+      return !plain(operand, false) || operand.length < end - start && ".([?".includes(tree.text.charAt(end))
+    }
+    if (next < 0) return one && regex.replace(SEPARATORS, tree.text.slice(tree.nodes[node].start, start) + tree.text.slice(end, tree.nodes[node].end), "") != ""
+    node = next
+  }
+}
+
+function stoops(tree: treesitter.Tree, start: int, end: int): bool {
+  const node = structurePattern.findExactSpanNode(tree, 0, start, end, null)
+  if (node < 0 || !LOWEST.includes(tree.nodes[node].type)) return false
+  const parent = tree.nodes[tree.nodes[node].parent]
+  return regex.test(OPERATION, parent.type) || parent.type == "conditional_expression" && parent.children.at(-1) != node
+}
+
+function tornIn(tree: treesitter.Tree, rows: Row[], drafts: Draft[], own: int, chains: bool): int[] {
+  const d = drafts[own]
+  let found: int[] = []
+  if (!d.open) return found
+  if (torn(tree, shifted(rows, d.start, of => of < own), shifted(rows, d.end, of => of >= own), chains)) found.push(-1)
+  for (const v of d.values) {
+    if (!v.open) continue
+    const at = v.offset < 0 ? shifted(rows, v.at, of => of <= own) : shifted(rows, v.at, of => of < own && v.at == d.start) + v.offset
+    const end = v.offset < 0 ? shifted(rows, v.at + v.length, of => of > own) : at + v.length
+    if (torn(tree, at, end, v.one) || stoops(tree, at, end)) found.push(v.token)
+  }
+  return found
+}
+
+function told(tree: treesitter.Tree, node: int): int[] {
+  return tree.nodes[node].children.filter(child => {
+    const n = tree.nodes[child]
+    const text = tree.text.slice(n.start, n.end)
+    return !structurePattern.passedOver(n) && (n.named || text.trim() != "" && !PASSED_OVER.includes(text))
+  })
+}
+
+function sameCode(a: treesitter.Tree, b: treesitter.Tree): bool {
+  let left = [0]
+  let right = [0]
+  while (left.length > 0) {
+    const x = left[left.length - 1]
+    const y = right[right.length - 1]
+    left.pop()
+    right.pop()
+    if (a.nodes[x].type != b.nodes[y].type) return false
+    const xs = told(a, x)
+    const ys = told(b, y)
+    if (xs.length != ys.length || xs.length == 0 && structurePattern.nodeText(a, x) != structurePattern.nodeText(b, y)) return false
+    left = left.concat(xs)
+    right = right.concat(ys)
+  }
+  return true
+}
+
+function strayLines(tree: treesitter.Tree): string[] {
+  let found: string[] = []
+  let starts: Set<int> = new Set()
+  const stray = (n: treesitter.Node, says: string): string => `${n.startRow + 1}:${n.startColumn + 1} ${says}`
+  for (let i = 0; i < tree.nodes.length; i += 1) {
+    const n = tree.nodes[i]
+    if (LINE_OPENERS.includes(n.type)) starts.add(n.start)
+    if (n.type == "decorated_definition") {
+      for (const child of n.children) starts.add(tree.nodes[child].start)
+    }
+    if (i > 0 && n.type != "block") continue
+    const rows = n.children.map(child => tree.nodes[child]).filter(child => child.named && !structurePattern.passedOver(child))
+    if (i > 0 && rows.length == 0) found.push(stray(n, "missing block"))
+    const own = rows.filter(row => indentAt(tree.text, row.start).length == row.startColumn)
+    for (const row of rows) starts.add(row.start)
+    for (const row of own) {
+      if (row.startColumn != own[0].startColumn) found.push(stray(row, "wrong indentation"))
+    }
+    if (i > 0 && own.length > 0 && own[0].startColumn <= indentAt(tree.text, tree.nodes[n.parent].start).length) found.push(stray(own[0], "wrong indentation"))
+  }
+  let depth = 0
+  let last = -1
+  let until = 0
+  for (let i = 0; i < tree.nodes.length; i += 1) {
+    const n = tree.nodes[i]
+    if (n.start < until || n.type != "string" && n.children.length > 0 || n.start == n.end || structurePattern.passedOver(n)) continue
+    until = n.end
+    if (last >= 0 && depth == 0 && n.startRow > tree.nodes[last].endRow && !starts.has(n.start) && !escaped(tree.text.slice(tree.nodes[last].end, n.start))) found.push(stray(n, "line break outside brackets"))
+    if (OPENERS.includes(n.type)) depth += 1
+    else if (CLOSERS.includes(n.type)) depth -= 1
+    last = i
+  }
+  return found
+}

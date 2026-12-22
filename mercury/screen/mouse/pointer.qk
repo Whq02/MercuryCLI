@@ -1,0 +1,263 @@
+const MULTI_CLICK_WINDOW_MS = 500
+const MULTI_CLICK_TOLERANCE_CELLS = 1
+const REFOCUS_CLICK_WINDOW_MS = 200
+const LONE_ESCAPE_MOUSE_WINDOW_MS = 500
+const POINTER_SHAPE_RESET = "\x1b]22;\x07"
+const AUTOSCROLL_STEP_ROWS = 2
+const AUTOSCROLL_TICK_MS = 50
+const AUTOSCROLL_MAX_TICKS = 200
+
+type Gesture = { name: string, kind: "press" | "drag" | "release", row: int, column: int, clicks: int }
+
+type Hold = { item: int, line: int, scroll: int, height: int, last: int }
+
+type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null, gesture: string, focused: bool, refocused: int }
+
+type Heard = { action: string, copy: bool, tapped: bool, again: bool, gesture: Gesture | null }
+
+function start(): Pointer {
+  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0, row: -1, column: -1, drifted: 0, ticks: 0, hold: null, gesture: "", focused: true, refocused: -1 }
+}
+
+function open(p: Pointer, key: string): bool {
+  return p.opened.includes(key)
+}
+
+function lettered(key: keys.Key, frame: compositor.Frame): keys.Key uses files, shell {
+  const m = key.mouse
+  return m == null ? key : { ...key, mouse: { ...m, column: terminalBidiFrame.ownColumn(frame, m.row, m.column) } }
+}
+
+function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.Key, now: int): Heard {
+  let out: Heard = { action: "", copy: false, tapped: false, again: false, gesture: null }
+  const m = key.mouse
+  if (m == null) {
+    return out
+  }
+  p.hover = click.hit(zones, m.row, m.column)
+  p.row = m.row
+  p.column = m.column
+  if (m.action == "press") {
+    if (m.button != "left") {
+      p.clicks = 0
+      return out
+    }
+    if (!p.focused || (p.refocused >= 0 && now - p.refocused <= REFOCUS_CLICK_WINDOW_MS)) {
+      p.focused = true
+      p.refocused = -1
+      p.clicks = 0
+      return out
+    }
+    const again = now - p.clickAt <= MULTI_CLICK_WINDOW_MS && near(m.column, p.clickColumn) && near(m.row, p.clickRow)
+    p.clicks = again ? min(3, p.clicks + 1) : 1
+    p.clickAt = now
+    p.clickRow = m.row
+    p.clickColumn = m.column
+    p.down = true
+    p.pressed = p.hover
+    out.again = p.clicks > 1
+    const under = click.spot(zones, m.row, m.column)
+    if (under >= 0 && zones[under].field) {
+      p.gesture = p.hover
+      p.selection = selection.idle()
+      out.gesture = local(zones, p.gesture, "press", m.row, m.column, p.clicks)
+      return out
+    }
+    const at = pane.holds(view, m.row, m.column) && (p.clicks == 1 || p.hover == "") ? pane.point(view, m.row, m.column) : null
+    p.selection = at == null ? selection.idle() : selection.begun(at, p.clicks == 1 ? "cell" : p.clicks == 2 ? "word" : "line", span(view, m.row, m.column, p.clicks == 2))
+    return out
+  }
+  const lost = m.action == "move" && m.button == "none" && p.down
+  const released = m.action == "release" || lost
+  if (p.gesture != "" && p.down && (released || (m.action == "move" && m.button == "left"))) {
+    out.gesture = local(zones, p.gesture, released ? "release" : "drag", m.row, m.column, p.clicks)
+    if (released) {
+      p.gesture = ""
+      p.down = false
+      p.pressed = ""
+    }
+    return out
+  }
+  if (m.action == "move" && !lost) {
+    const at = pane.point(view, m.row, m.column)
+    if (m.button == "left" && p.down && p.selection.dragging && at != null) {
+      p.selection = selection.dragged(p.selection, at, span(view, m.row, m.column, p.selection.unit == "word"))
+    }
+    return out
+  }
+  if (released && p.down) {
+    p.down = false
+    const at = pane.point(view, m.row, m.column)
+    if (p.selection.dragging && at != null && !lost) {
+      p.selection = selection.dragged(p.selection, at, span(view, m.row, m.column, p.selection.unit == "word"))
+    }
+    if (selection.slop(p.selection)) {
+      p.selection = selection.idle()
+      out.action = !lost && p.hover == p.pressed ? p.hover : ""
+      out.tapped = !lost && p.hover == "" && p.pressed == ""
+    } else {
+      p.selection.dragging = false
+      out.copy = true
+    }
+    p.pressed = ""
+  }
+  return out
+}
+
+function torn(pending: string, moused: int, fed: int, inCrewView: bool): bool {
+  if (pending.startsWith("\x1b[<")) {
+    return true
+  }
+  if (moused == 0 || (pending != "\x1b" && pending != "\x1b[")) {
+    return false
+  }
+  return inCrewView || fed - moused < LONE_ESCAPE_MOUSE_WINDOW_MS
+}
+
+function pointerShapeSeq(shape: string): string {
+  return `\x1b]22;${shape}\x07`
+}
+
+function shape(p: Pointer, zones: click.Zone[], view: pane.Pane): string {
+  const under = click.spot(zones, p.row, p.column)
+  if (under >= 0 && zones[under].field) {
+    return "text"
+  }
+  return pane.selectable(view, p.row, p.column) ? "text" : "default"
+}
+
+function focus(mut p: Pointer, gained: bool, now: int): bool {
+  p.focused = gained
+  if (gained) {
+    p.refocused = now
+    return false
+  }
+  const settled = p.selection.dragging && selection.held(p.selection)
+  p.selection.dragging = false
+  p.down = false
+  p.pressed = ""
+  p.gesture = ""
+  return settled
+}
+
+function drifting(p: Pointer, view: pane.Pane): int {
+  if (!p.down || !p.selection.dragging || view.items.length == 0) {
+    return 0
+  }
+  return p.row < view.top ? 1 : p.row >= view.top + view.lead + view.height ? -1 : 0
+}
+
+function drift(mut p: Pointer, view: pane.Pane, now: int): int {
+  const way = drifting(p, view)
+  if (way == 0) {
+    p.ticks = 0
+    return 0
+  }
+  const at = pane.point(view, p.row, p.column)
+  if (at == null || now - p.drifted < AUTOSCROLL_TICK_MS || p.ticks >= AUTOSCROLL_MAX_TICKS) {
+    return 0
+  }
+  p.drifted = now
+  p.ticks += 1
+  p.selection = selection.dragged(p.selection, at, span(view, p.row, p.column, p.selection.unit == "word"))
+  return way * AUTOSCROLL_STEP_ROWS
+}
+
+function local(zones: click.Zone[], name: string, kind: "press" | "drag" | "release", row: int, column: int, clicks: int): Gesture {
+  const reach = click.reach(zones, name)
+  return { name, kind, row: max(0, min(reach.rows - 1, row - reach.top)), column: max(0, min(reach.width - 1, column - reach.left)), clicks }
+}
+
+function gestured(mut state: AppStateStore.AppState, g: Gesture, columns: int, rows: int): string uses files, shell {
+  switch (g.name) {
+    case "input":
+      const took = composerSelection.gesture(state.composer, g, useComposerState.facts(state), columns, rows)
+      state.composer = took.composer
+      return took.copy
+  }
+  return ""
+}
+
+function near(a: int, b: int): bool {
+  return a - b <= MULTI_CLICK_TOLERANCE_CELLS && b - a <= MULTI_CLICK_TOLERANCE_CELLS
+}
+
+function span(view: pane.Pane, row: int, column: int, worded: bool): [int, int] {
+  return worded ? pane.word(view, row, column) : [0, max(0, view.width - 1)]
+}
+
+function entered(mut state: AppStateStore.AppState, action: string) uses files, shell {
+  const cut = action.indexOf(" ")
+  if (cut > 0 && action.slice(0, cut) == "type") {
+    state.composer = composer.hovered(state.composer, action.slice(cut + 1), useComposerState.facts(state))
+  }
+}
+
+function clicked(mut state: AppStateStore.AppState, action: string): string | null uses files, shell, clock {
+  const cut = action.indexOf(" ")
+  const verb = cut < 0 ? action : action.slice(0, cut)
+  const rest = cut < 0 ? "" : action.slice(cut + 1)
+  switch (verb) {
+    case "run":
+      return permissionFocus.refuseGestureWhileModal(state, rest, state.now) ? null : rest
+    case "bottom":
+      state.messages.scroll = 0
+    case "model":
+      if (mercuryModel.clicked(rest).order) {
+        state.order = mercuryModel.ORDER
+      }
+    case "command":
+      const due = CommandPopupSlot.clicked(rest)
+      if (due != "") {
+        state.order = due
+      }
+    case "pick":
+      const chosen = composer.picked(state.composer, parseInt(rest) ?? -1)
+      state.composer = chosen.composer
+      return chosen.act == "submit" ? chosen.text : null
+    case "surface":
+      const taken = composer.tapped(state.composer, parseInt(rest) ?? -1, useComposerState.facts(state))
+      state.composer = taken.composer
+      return taken.act == "submit" ? taken.text : null
+    case "suggest":
+      state.composer = composer.suggestionPicked(state.composer, parseInt(rest) ?? -1, useComposerState.facts(state))
+    case "dismiss":
+      state.composer = composer.dismissed(state.composer)
+    case "help", "helptab", "critter", "skills", "atlas", "submodels", "accounts":
+      state.composer = composer.modalTapped(state.composer, verb, parseInt(rest) ?? -1)
+    case "panessection", "panesrow", "paneshint":
+      const paned = composer.modalPaneTapped(state.composer, verb, parseInt(rest) ?? -1, state.now)
+      state.composer = paned.composer
+      if (paned.act == "order") {
+        state.order = paned.text
+      }
+      return paned.act == "submit" ? paned.text : null
+    case "type":
+      state.composer.input = input.insert(input.clear(state.composer.input), rest)
+    case "helm":
+      const words = rest.split(" ")
+      if (words.length >= 3) {
+        return helmFocus.clicked(state, words[0] == "vitals" ? "vitals" : "lanes", words[1] == "direct", words.slice(2).join(" "), state.now)
+      }
+    case "crew":
+      CrewView.clicked(state, parseInt(rest) ?? -1)
+    case "config":
+      Config.clicked(state, rest)
+    case "jev":
+      Jev.clicked(state, rest)
+    case "files":
+      MercuryFilesMenu.clicked(state, rest)
+    case "samples":
+      SamplesListView.clicked(rest)
+    case "berth":
+      sessionAccentState.cycleSessionCritter()
+    case "toggle":
+      const held = state.pointer.opened.indexOf(rest)
+      if (held < 0) {
+        state.pointer.opened.push(rest)
+      } else {
+        state.pointer.opened = [...state.pointer.opened.slice(0, held), ...state.pointer.opened.slice(held + 1)]
+      }
+  }
+  return null
+}

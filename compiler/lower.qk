@@ -1,0 +1,604 @@
+const SHOW = "@show:"
+const BODY = "main.main$secrets"
+const MADE = "@memory"
+const SPAN = 128
+
+type Input = { tree: schema.Tree, table: schema.Table, roots: int[], detail: bool }
+type Span = { first: int, end: int }
+type Batch = { functions: schema.Piece[], cost: int[], error: string }
+
+function finish(mut functions: schema.Piece[], own: bool): string {
+  if (own) { owns.unshare(functions) }
+  return holds.lower(functions, own)
+}
+
+function batch(input: Input, span: Span): Batch uses clock {
+  const t = input.tree
+  let functions: schema.Piece[] = []
+  let cost: int[] = []
+  for (let i = span.first; i < span.end; i += 1) {
+    const root = input.roots[i]
+    const began = input.detail ? clock.ticks() : 0
+    functions.push(lowered(t, input.table, root))
+    if (input.detail) {
+      cost.push(syntax.unit(t, t.nodes[root].tok))
+      cost.push(clock.ticks() - began)
+    }
+  }
+  const error = finish(functions, t.target.own)
+  return { functions: functions, cost: cost, error: error }
+}
+
+function program(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Meter): schema.Program uses clock {
+  place(t, b)
+  owns.frames(t, b)
+  times.mark(timing, "frames")
+  let roots: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && !freshcheck.retained(t, root)) { roots.push(root) }
+  }
+  let spans: Span[] = []
+  for (let first = 0; first < roots.length; first += SPAN) {
+    spans.push({ first: first, end: first + SPAN < roots.length ? first + SPAN : roots.length })
+  }
+  const input: Input = { tree: t, table: b, roots: roots, detail: timing.detail }
+  let groups: Batch[] = []
+  if (spans.length == 1) {
+    groups.push(batch(input, spans[0]))
+  } else {
+    for (const span of spans) {
+      groups.push(arena batch(input, span))
+    }
+  }
+  let functions: schema.Piece[] = []
+  for (const group of groups) {
+    if (t.error == "" && group.error != "") { t.error = group.error }
+    for (const piece of group.functions) { functions.push(piece) }
+    for (let i = 0; i < group.cost.length; i += 2) {
+      times.source(timing, t.files[group.cost[i]].path, 2, group.cost[i + 1])
+    }
+  }
+  times.mark(timing, "functions")
+  return close(t, b, functions, timing)
+}
+
+function place(mut t: schema.Tree, b: schema.Table) {
+  for (let i = 0; i < b.spots.length; i += 2) {
+    ast.locate(t, b.spots[i], b.spots[i + 1])
+  }
+}
+
+function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[], mut timing: times.Meter): schema.Program uses clock {
+  let generated: schema.Piece[] = []
+  let shapes: schema.Shape[] = []
+  let lets: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.MEMORY) {
+      lets.push(root)
+    }
+  }
+  if (lets.length > 0) {
+    generated.push(made(t, b, lets))
+  }
+  constants.pieces(t, b, generated)
+  for (const arm of t.arms) {
+    if (t.nodes[arm].ty != 0) {
+      let keys: int[] = []
+      let heap: bool[] = []
+      for (const field of t.nodes[arm].kids) {
+        const key = b.fields.get(t.nodes[field].text)
+        if (key == null) {
+          continue
+        }
+        keys.push(key)
+        heap.push(typekey.heap(t.nodes[field].ty))
+      }
+      shapes.push({ id: arm, keys: keys, heap: heap })
+    }
+  }
+  closures.lift(t, b, generated, shapes)
+  times.mark(timing, "closures")
+  const held = finish(generated, t.target.own)
+  for (const piece of generated) { functions.push(piece) }
+  times.mark(timing, "ownership")
+  if (t.error == "") {
+    if (held != "") { t.error = held }
+    else if (t.target.proved) { t.error = owns.proved(functions) }
+  }
+  doorwrap.lower(t, b, functions)
+  callbackAbi.lowerEntries(functions)
+  arenas.here(t, functions)
+  const scheduled = jobs.lower(t, b, functions)
+  let made: Map<string, bool> = new Map()
+  let shows: schema.Piece[] = []
+  for (let i = 0; i < functions.length + shows.length; i += 1) {
+    const wanted = i < functions.length ? functions[i].shows : shows[i - functions.length].shows
+    for (const ty of wanted) {
+      if (!made.has(ty)) {
+        made.set(ty, true)
+        const each = typekey.id(t, b, ty)
+        shows.push(shown(t, b, each))
+      }
+    }
+  }
+  if (t.target.own) {
+    owns.unshare(shows)
+  }
+  const showing = holds.lower(shows, t.target.own)
+  if (showing != "") {
+    t.error = showing
+  }
+  for (const piece of shows) {
+    functions.push(piece)
+  }
+  wrapMain(t, functions, b.mains.length == 0 ? -1 : b.mains[0])
+  const views = t.target.debug ? dwarfvalues.resolve(t, b, functions) : dwarfvalues.table()
+  return { functions: functions, shapes: shapes, scheduled: scheduled, own: t.doors.names.has("files.image"), views: views }
+}
+
+function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
+  if (start < 0) {
+    return
+  }
+  for (const door of t.nodes[t.nodes[start].kids[2]].kids) {
+    if (t.nodes[door].text == "secrets" || t.nodes[door].text == "models") {
+      for (let i = 0; i < functions.length; i += 1) {
+        if (functions[i].name == "main.main") {
+          const argc = functions[i].argc
+          functions[i].name = BODY
+          let p = piece("main.main", 1, 1)
+          ilist.heap(p)
+          ilist.load(p, 0)
+          ilist.call(p, "rt_secrets.begin", 2)
+          if (argc == 0) {
+            ilist.drop(p)
+          }
+          ilist.call(p, BODY, argc)
+          ilist.finish(p)
+          functions.push(p)
+          return
+        }
+      }
+    }
+  }
+}
+
+function piece(name: string, argc: int, slots: int): schema.Piece {
+  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [] }
+}
+
+function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  const start = entry.isMain(t, fn)
+  const argc = start && params.length > 1 ? 1 : params.length
+  let p = piece(start ? "main.main" : t.nodes[fn].target, argc, ast.home(t, fn))
+  const failures: int[] = start ? b.escaping.keys() : []
+  if (t.nodes[fn].tag == tag.ARROW) {
+    p.blind = 1
+  } else if (!start) {
+    for (const failed of ast.tail(t, fn, 4)) {
+      if (t.nodes[failed].tok != t.nodes[fn].tok) {
+        for (const key of syntax.members(t.types[t.nodes[failed].ty])) {
+          p.caught.push(key)
+        }
+      }
+    }
+  }
+  if (t.lines.length > 0) {
+    dwarf.mark(t, p, t.nodes[fn].tok)
+  }
+  if (t.target.debug) {
+    p.locals = dwarfvalues.collect(t, fn, p.slots)
+  }
+  if (start && t.target.limit != 0) {
+    ilist.heap(p)
+    ilist.number(p, t.target.limit < 0 ? 0 : t.target.limit)
+    ilist.call(p, "rt_heap.limited", 2)
+    ilist.drop(p)
+  }
+  if (start) {
+    adapt(t, b, p, params)
+  }
+  if (failures.length > 0) {
+    const outer = ilist.label(p)
+    p.handler = outer
+  }
+  if (memory.named(t, b, fn)) {
+    ilist.call(p, MADE, 0)
+    ilist.drop(p)
+  }
+  if (t.sharing) {
+    for (const param of params) {
+      if (t.nodes[param].tag == tag.PARAM && t.nodes[param].target == closures.CELL) {
+        closures.wrap(t, p, param)
+      }
+    }
+  }
+  emitstmt.walk(t, b, p, t.nodes[fn].kids[3])
+  if (ilist.open(p)) {
+    ilist.number(p, 0)
+    ilist.finish(p)
+  }
+  if (failures.length > 0) {
+    const payload = ilist.temp(p)
+    ilist.here(p, p.handler)
+    holds.store(p, payload)
+    ilist.heap(p)
+    ilist.call(p, "rt_screen.cooked", 1)
+    ilist.drop(p)
+    dispatch(t, p, failures, payload, true, false)
+  }
+  return p
+}
+
+function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
+  let p = piece(MADE, 0, 1)
+  const fresh = ilist.label(p)
+  ilist.heap(p)
+  emitexpr.raw(p, layout.MEMORY)
+  ilist.zero(p, fresh)
+  ilist.number(p, 0)
+  ilist.finish(p)
+  ilist.here(p, fresh)
+  ilist.heap(p)
+  ilist.number(p, 8 * lets.length)
+  ilist.call(p, "rt_heap.alloc", 2)
+  ilist.save(p, 0)
+  for (const root of lets) {
+    emitexpr.value(t, b, p, t.nodes[root].kids[1])
+    holds.keep(t, p, t.nodes[root].kids[1])
+    copies.plus(p, 0, 8 * ast.home(t, root))
+    ilist.swap(p)
+    ilist.put(p)
+  }
+  ilist.heap(p)
+  copies.apply(p, "+", layout.MEMORY)
+  ilist.load(p, 0)
+  ilist.put(p)
+  ilist.number(p, 0)
+  ilist.finish(p)
+  return p
+}
+
+function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int[]) {
+  const n = params.length
+  const rest = n > 0 && t.nodes[params[n - 1]].ty == t.lists[typekey.STRING]
+  if (n == 0 || rest && n == 1) {
+    return
+  }
+  const usage = ilist.label(p)
+  const ready = ilist.label(p)
+  let line = ""
+  let bad = -1
+  traverse.length(p, 0)
+  ilist.number(p, rest ? n - 1 : n)
+  ilist.binary(p, rest ? ">=" : "==")
+  ilist.zero(p, usage)
+  for (let k = n - 1; k >= 0; k -= 1) {
+    const ty = t.nodes[params[k]].ty
+    const labels = typekey.labels(t, b, ty)
+    const last = rest && k == n - 1
+    let word = t.nodes[params[k]].text
+    if (last || ty == typekey.INT) {
+      ilist.heap(p)
+    }
+    ilist.load(p, 0)
+    ilist.number(p, k)
+    if (last) {
+      ilist.number(p, 0x7fffffffffffffff)
+      ilist.call(p, "rt_sequence.slice", 4)
+      word = word + "..."
+    } else {
+      ilist.call(p, "rt_list.get", 2)
+    }
+    if (ty == typekey.INT) {
+      ilist.number(p, 0)
+      ilist.call(p, "rt_num.parse", 3)
+      copies.keep(p, k)
+      ilist.zero(p, usage)
+      ilist.load(p, k)
+      emitexpr.raw(p, layout.FIELDS)
+    }
+    if (labels.length == 0 && t.forms[ty] == typekey.NAMED) {
+      bad = bad < 0 ? ilist.label(p) : bad
+      ilist.call(p, t.nodes[bindings.found(b, "json.read<" + t.types[ty] + ">")].target, 1)
+      ilist.check(p, bad)
+      word = word + ":json"
+    }
+    ilist.save(p, k)
+    if (labels.length > 0) {
+      const ok = ilist.label(p)
+      for (const label of labels) {
+        ilist.load(p, k)
+        ilist.data(p, label)
+        ilist.call(p, "rt_text.compare", 2)
+        ilist.zero(p, ok)
+      }
+      ilist.jump(p, usage)
+      ilist.here(p, ok)
+      word = word + ":" + labels.join("|")
+    }
+    line = " " + word + line
+  }
+  ilist.jump(p, ready)
+  if (bad >= 0) {
+    ilist.here(p, bad)
+    ilist.drop(p)
+  }
+  ilist.here(p, usage)
+  ilist.heap(p)
+  ilist.number(p, doortable.find(t.doors, "screen.error").word)
+  ilist.data(p, "usage:" + line)
+  ilist.number(p, 0)
+  ilist.call(p, "rt_door.call", 4)
+  ilist.drop(p)
+  ilist.number(p, 2)
+  ilist.finish(p)
+  ilist.here(p, ready)
+}
+
+function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, top: bool, leaves: bool) {
+  let arms: int[] = []
+  let owners: int[] = []
+  for (const decl of decls) {
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      arms.push(arm)
+      owners.push(decl)
+    }
+  }
+  for (let k = 0; k < arms.length; k += 1) {
+    let next = -1
+    if (k + 1 < arms.length || top) {
+      next = ilist.label(p)
+      ilist.load(p, slot)
+      ilist.read(p)
+      ilist.shape(p, arms[k])
+      ilist.binary(p, "==")
+      ilist.zero(p, next)
+    }
+    record(t, p, arms[k], owners[k], slot, top, leaves)
+    if (next >= 0) {
+      ilist.here(p, next)
+    }
+  }
+  if (top) {
+    ilist.load(p, slot)
+    ilist.call(p, holds.GAIN, 1)
+    ilist.raise(p)
+  }
+}
+
+function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: int, top: bool, leaves: bool) {
+  const fields = t.nodes[arm].kids
+  const made = !top && fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok
+  const pair = made && t.nodes[fields[0]].text == "0"
+  if (made && !pair) {
+    field(t, p, fields, slot, 1)
+    ilist.finish(p)
+    return
+  }
+  if (top) {
+    ilist.heap(p)
+    ilist.number(p, leaves ? 2 : doortable.find(t.doors, "screen.error").word)
+  }
+  let text = top ? t.nodes[decl].text : pair ? "[" : "{"
+  let kinds = ""
+  for (let j = 0; j < fields.length; j += 1) {
+    if (!pair) {
+      text = text + (j > 0 || top ? " " : "") + t.nodes[fields[j]].text + "="
+    } else if (j > 0) {
+      text = text + ", "
+    }
+    ilist.data(p, text)
+    field(t, p, fields, slot, j)
+    if (fresh(t, t.nodes[fields[j]].ty)) {
+      holds.made(p)
+    }
+    kinds = kinds + "tt"
+    text = ""
+  }
+  ilist.data(p, top ? text : text + (pair ? "]" : "}"))
+  if (top) {
+    ilist.heap(p)
+    ilist.call(p, "rt_fault.suffix", 1)
+    holds.made(p)
+    joins.call(p, kinds + "tt")
+  } else {
+    joins.call(p, kinds + "t")
+  }
+  if (top) {
+    holds.made(p)
+    if (leaves) {
+      ilist.call(p, "rt_stream.line", 3)
+    } else {
+      ilist.number(p, 0)
+      ilist.call(p, "rt_door.call", 4)
+    }
+    ilist.drop(p)
+    ilist.number(p, 1)
+  }
+  if (leaves) {
+    ilist.call(p, "rt_segment.exit", 1)
+  }
+  ilist.finish(p)
+}
+
+function field(t: schema.Tree, mut p: schema.Piece, fields: int[], slot: int, j: int) {
+  ilist.load(p, slot)
+  emitexpr.raw(p, layout.FIELDS + 8 * j)
+  show(t, p, t.nodes[fields[j]].ty)
+}
+
+function fresh(t: schema.Tree, ty: int): bool {
+  return t.forms[ty] != typekey.NONE && t.forms[ty] != typekey.FUNCTION
+}
+
+function show(t: schema.Tree, mut p: schema.Piece, ty: int) {
+  const shape = t.forms[ty]
+  const name = t.types[ty]
+  if (shape == typekey.NONE || shape == typekey.FUNCTION) {
+    ilist.drop(p)
+    ilist.data(p, name)
+  } else if (typekey.primitive(ty)) {
+    ilist.heap(p)
+    ilist.swap(p)
+    ilist.call(p, shape == typekey.INT || typekey.moment(shape) ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : typekey.real(shape) ? "rt_real.text" : "rt_text.quote", 2)
+  } else {
+    p.shows.push(name)
+    ilist.call(p, SHOW + name, 1)
+  }
+}
+
+function plain(t: schema.Tree, b: schema.Table, ty: int): bool {
+  let pending = [ty]
+  let seen: Map<int, bool> = new Map()
+  for (let i = 0; i < pending.length; i += 1) {
+    const each = t.plains[pending[i]]
+    const shape = t.forms[each]
+    if (seen.has(each)) {
+      continue
+    }
+    seen.set(each, true)
+    if (shape == typekey.OPTIONAL) {
+      pending.push(typekey.base(t, each))
+    } else if (shape == typekey.LIST) {
+      pending.push(typekey.element(t, each))
+    } else if (shape == typekey.MAP) {
+      pending.push(typekey.value(t, each))
+    } else if (shape == typekey.NAMED && t.unions[each]) {
+      for (const key of syntax.members(t.types[each])) {
+        const member = typekey.find(t, key)
+        if (member < 0) {
+          return false
+        }
+        pending.push(member)
+      }
+    } else if (shape == typekey.NAMED) {
+      const decl = b.symbols.get(t.types[each])
+      if (decl == null) {
+        return false
+      }
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        for (const field of t.nodes[arm].kids) {
+          pending.push(t.nodes[field].ty)
+        }
+      }
+    } else if (!typekey.primitive(each) || each == typekey.VOID) {
+      return false
+    }
+  }
+  return true
+}
+
+function shown(t: schema.Tree, b: schema.Table, ty: int): schema.Piece {
+  let p = piece(SHOW + t.types[ty], 1, 1)
+  const shape = t.forms[t.plains[ty]]
+  if (shape == typekey.OPTIONAL) {
+    const absent = ilist.label(p)
+    ilist.load(p, 0)
+    ilist.zero(p, absent)
+    ilist.load(p, 0)
+    if (typekey.scalar(typekey.base(t, ty))) {
+      emitexpr.raw(p, layout.FIELDS)
+    }
+    show(t, p, typekey.base(t, ty))
+    ilist.finish(p)
+    ilist.here(p, absent)
+    ilist.data(p, "null")
+    ilist.finish(p)
+  } else if (shape == typekey.NAMED && t.unions[t.plains[ty]]) {
+    failed(t, b, p, syntax.members(t.types[ty]))
+  } else if (shape == typekey.NAMED) {
+    dispatch(t, p, tagged.decls(t, b, t.types[ty]), 0, false, false)
+  } else if (shape == typekey.STRING) {
+    ilist.load(p, 0)
+    show(t, p, shape)
+    ilist.finish(p)
+  } else {
+    sequence(t, p, ty, shape)
+  }
+  return p
+}
+
+function failed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, keys: string[]) {
+  for (let k = 0; k < keys.length; k += 1) {
+    const decl = bindings.found(b, keys[k])
+    const arms = ast.typeDeclArms(t, decl)
+    for (let a = 0; a < arms.length; a += 1) {
+      const next = ilist.label(p)
+      if (k + 1 < keys.length || a + 1 < arms.length) {
+        ilist.load(p, 0)
+        ilist.read(p)
+        ilist.shape(p, arms[a])
+        ilist.binary(p, "==")
+        ilist.zero(p, next)
+      }
+      if (t.nodes[arms[a]].kids.length == 0) {
+        ilist.data(p, t.nodes[decl].text)
+      } else {
+        ilist.data(p, t.nodes[decl].text + " ")
+        ilist.load(p, 0)
+        show(t, p, typekey.find(t, keys[k]))
+        if (fresh(t, typekey.find(t, keys[k]))) {
+          holds.made(p)
+        }
+        joins.call(p, "tt")
+      }
+      ilist.finish(p)
+      ilist.here(p, next)
+    }
+  }
+}
+
+function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
+  const parts = ilist.temp(p)
+  const i = ilist.temp(p)
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  lists.make(t, p, t.lists[typekey.STRING], 0)
+  holds.made(p)
+  holds.taken(p)
+  holds.store(p, parts)
+  if (shape == typekey.MAP) {
+    ilist.load(p, 0)
+    ilist.call(p, "rt_map.settle", 1)
+    ilist.drop(p)
+  }
+  emitloop.head(p, 0, i, top, done)
+  ilist.heap(p)
+  ilist.load(p, parts)
+  ilist.load(p, 0)
+  ilist.load(p, i)
+  ilist.call(p, "rt_list.get", 2)
+  if (shape == typekey.MAP) {
+    show(t, p, typekey.key(t, ty))
+    if (fresh(t, typekey.key(t, ty))) {
+      holds.made(p)
+    }
+    ilist.data(p, ": ")
+    ilist.load(p, 0)
+    ilist.load(p, i)
+    ilist.call(p, "rt_lookup.value", 2)
+    show(t, p, typekey.value(t, ty))
+    if (fresh(t, typekey.value(t, ty))) {
+      holds.made(p)
+    }
+    joins.call(p, "ttt")
+  } else {
+    show(t, p, typekey.element(t, ty))
+  }
+  ilist.call(p, "rt_list.push", 3)
+  ilist.drop(p)
+  copies.step(p, i)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  ilist.data(p, shape == typekey.MAP ? "{" : "[")
+  ilist.heap(p)
+  ilist.load(p, parts)
+  ilist.data(p, ", ")
+  ilist.call(p, "rt_sequence.join", 3)
+  holds.made(p)
+  ilist.data(p, shape == typekey.MAP ? "}" : "]")
+  joins.call(p, "ttt")
+  ilist.finish(p)
+}

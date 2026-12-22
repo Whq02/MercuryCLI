@@ -1,0 +1,524 @@
+type SetupLine = "model" | "engine" | "window" | "start" | "pick"
+
+type SetupLineState = "waiting" | "running" | "done" | "failed"
+
+type SetupChoice = { value: string, words: string, short?: string, input?: string, note?: string }
+
+type SetupAsk = { line: SetupLine, words: string, choices: SetupChoice[] }
+
+type SetupAnswer = { kind: "stop" } | { kind: "value", value: string, text?: string }
+
+type ChecklistEvent =
+  | { type: "line", line: SetupLine, state: SetupLineState, words: string }
+  | { type: "note", words: string }
+  | { type: "done", reason: "finished" | "stopped" | "ended", words: string, ready?: setupTypes.LocalSelection }
+
+type ChecklistRun = {
+  ask: (ask: SetupAsk) => SetupAnswer uses clock, screen, files, shell,
+  emit: (event: ChecklistEvent) => void,
+  stopped: () => bool,
+  switchModel: setupTypes.SessionModelSwitch
+}
+
+type GgufPick =
+  | { kind: "bank", recipe: recipes.HostRecipe }
+  | { kind: "found", found: ggufFound.FoundGguf }
+  | { kind: "hub", repo: string, revision: string, model: ggufModels.GgufModel, projectors: hfRecipes.HfFile[] }
+  | { kind: "server", root: string, server: compatWire.LocalServerKind, wireId: string, label: string, window?: int }
+
+type Held = { started: ggufServer.GgufStarted | null, kept: bool, current: SetupLine }
+
+type ChoiceWords = { words: string, short: string }
+
+failure RoadFailed { message: string }
+
+const SETUP_LINES: SetupLine[] = ["model", "engine", "window", "start", "pick"]
+const SETUP_ASK_KEEPS = "\u{21b5} keeps it"
+const SETUP_PULL_VALUE = "pull"
+const SETUP_FETCH_VALUE = "fetch"
+const SETUP_NAME_VALUE = "name"
+const SETUP_LOOK_VALUE = "look"
+const SETUP_KEEP_VALUE = "keep"
+const SETUP_REPLACE_VALUE = "replace"
+const SETUP_TEXT_VALUE = "text"
+const SETUP_PICTURES_VALUE = "pictures"
+const SETUP_STOP_VALUE = setupTypes.SETUP_STOP
+const SETUP_USE_VALUE = "use:"
+const DEFAULT_PORT = 8080
+
+function setupLineWords(line: SetupLine): string {
+  switch (line) {
+    case "model":
+      return "the model"
+    case "engine":
+      return "the engine"
+    case "window":
+      return "the window"
+    case "start":
+      return "start it"
+    case "pick":
+      return "pick it"
+  }
+}
+
+function waiting(line: SetupLine): string {
+  switch (line) {
+    case "model":
+      return "reading the file"
+    case "engine":
+      return "finding a llama.cpp that loads it"
+    case "window":
+      return "from the fit"
+    case "start":
+      return "serves on 127.0.0.1"
+    case "pick":
+      return "selecting the model"
+  }
+}
+
+function idleWords(): string {
+  return `sleeps after ${ggufServer.GGUF_IDLE_SECONDS / 60} minutes idle`
+}
+
+function ownEngineWords(): string {
+  const build = localEngineIdentity.LLAMACPP_RELEASE.build
+  return `install llama.cpp ${build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
+}
+
+function windowChoiceWords(model: ggufModels.GgufModel, choice: ggufModels.GgufChoice): ChoiceWords {
+  match (choice) {
+    { kind: "derived", option } => {
+      return { words: `${numerals.grouped(option.window)} tokens ${ggufFit.ggufOptionCacheWords(option)}`, short: ggufFit.ggufOptionWords(option) }
+    },
+    { kind: "today" } => {
+      const window = numerals.grouped(model.fit?.window ?? 0)
+      const head = ggufModels.ggufCarriesDraftHead(model) ? " with the draft head" : ""
+      const full = ggufFit.ggufCacheWords("f16")
+      if (!ggufModels.ggufLargestFirst(model)) {
+        return { words: `${window} tokens ${full}${head}`, short: `${window} ${full}${head}` }
+      }
+      return { words: `${window} tokens ${full}${head}, as before`, short: `${window} as before` }
+    }
+  }
+}
+
+function choiceValue(choice: ggufModels.GgufChoice): string {
+  match (choice) {
+    { kind: "derived", option } => {
+      return `${option.window}:${option.cache}${option.draft ? ":draft" : ""}${option.projector == "cpu" ? ":cpu" : ""}${option.ubatch != null ? `:ub${option.ubatch}` : ""}`
+    },
+    { kind: "today" } => {
+      return "today"
+    }
+  }
+}
+
+function line(at: SetupLine, state: SetupLineState, words: string): ChecklistEvent {
+  return { type: "line", line: at, state, words }
+}
+
+function stoppedEvent(): ChecklistEvent {
+  return { type: "done", reason: "stopped", words: "" }
+}
+
+function choose(run: ChecklistRun, at: SetupLine, words: string, choices: SetupChoice[]): SetupAnswer uses clock, screen, files, shell fails RoadFailed {
+  if (run.stopped()) {
+    fail RoadFailed { message: SETUP_STOP_VALUE }
+  }
+  return run.ask({ line: at, words, choices })
+}
+
+function checkStopped(run: ChecklistRun) fails RoadFailed {
+  if (run.stopped()) {
+    fail RoadFailed { message: SETUP_STOP_VALUE }
+  }
+}
+
+function pickedModel(run: ChecklistRun, ready: setupTypes.LocalSelection, window: int | null) uses clock, screen {
+  if (!ready.ok || ready.settled == "refused" || ready.settled == "unavailable") {
+    const words = ready.ok ? (ready.settledDetail ?? ready.words) : ready.words
+    run.emit(line("pick", "failed", words))
+    run.emit({ type: "done", reason: "ended", words })
+    return
+  }
+  run.emit(line("pick", "done", ready.words))
+  run.emit({ type: "done", reason: "finished", words: `ready${itemGap.GAP}${ready.model}${window != null ? `${itemGap.GAP}${localServerMemory.tokensWords(window)} window` : ""}`, ready })
+}
+
+function tooLargeOn(run: ChecklistRun, machine: ggufFit.GgufMachine, serving: llamaEngine.LlamaEngine | null, headers: ggufHeader.GgufHeader[], recipe: recipes.HostRecipe): bool uses clock, screen {
+  const limit = llamaEngine.llamaSizeLimit(machine, serving, headers)
+  const words = limit != null ? ggufModels.ggufTooLargeWords(recipe, limit, llamaEngine.llamaDevice(machine, serving)?.wholeBytes) : null
+  if (words == null) {
+    return false
+  }
+  run.emit(line("model", "failed", words))
+  run.emit({ type: "done", reason: "ended", words: `${ggufModels.ggufRowName(recipe)} does not fit this machine: ${words}. Choose a smaller file, or free memory.` })
+  return true
+}
+
+function servedPick(run: ChecklistRun, root: string, server: compatWire.LocalServerKind, wireId: string, label: string, window: int | null, mut held: Held) uses files, shell, network, clock, random, screen, secrets fails RoadFailed {
+  run.emit(line("model", "done", `${wireId}${itemGap.GAP}served by ${label}`))
+  run.emit(line("engine", "done", `${label} at ${root}`))
+  run.emit(line("window", "done", window != null ? `${localServerMemory.tokensWords(window)} window, set at the server` : "the window the server set"))
+  if (ggufServers.ggufServiceOf(root) != null) {
+    const answer = choose(run, "start", "serving", [{ value: SETUP_KEEP_VALUE, words: `keep it serving${itemGap.GAP}\u{21b5} picks it` }, { value: SETUP_STOP_VALUE, words: "stop it" }])
+    if (answer.kind == "stop") {
+      run.emit(stoppedEvent())
+      return
+    }
+    if (answer.value == SETUP_STOP_VALUE) {
+      held.current = "start"
+      run.emit(line("start", "running", "stopping"))
+      ggufServer.stopGgufServer(root) catch (e: ggufServer.GgufServerFailed) {
+        fail RoadFailed { message: e.message }
+      }
+      run.emit(line("start", "done", `stopped${itemGap.GAP}nothing serves at ${root}`))
+      run.emit({ type: "done", reason: "finished", words: `stopped the server at ${root}` })
+      return
+    }
+  }
+  run.emit(line("start", "done", `serving at ${root}`))
+  held.current = "pick"
+  run.emit(line("pick", "running", waiting("pick")))
+  const ready = setupChoose.pickLocalModel(wireId, root, server, run.switchModel, clock.now())
+  checkStopped(run)
+  pickedModel(run, ready, null)
+}
+
+function fetchedEngine(run: ChecklistRun, asset: localEngineIdentity.LlamaReleaseAsset): llamaEngine.LlamaFetched uses files, shell, network, clock, random, screen fails llamaEngine.LlamaEngineFailed {
+  run.emit(line("engine", "running", llamaEngine.llamaFetchWords(asset)))
+  return llamaEngine.fetchLlamaEngine(asset, said => run.emit(line("engine", "running", said)))
+}
+
+function engineFound(run: ChecklistRun, headers: ggufHeader.GgufHeader[], engines: llamaEngine.LlamaEngine[]): llamaEngine.LlamaEngine | null uses files, shell, network, clock, random, screen fails RoadFailed {
+  let pool = engines
+  let choice = llamaEngine.llamaEngineFor(pool, headers)
+  let said = ""
+  let keptAs = ""
+  let engine = choice.known?.engine ?? null
+  let verdict = choice.known?.verdict?.words ?? ""
+  while (engine == null) {
+    const asset = localEngineLlama.pickLlamaRelease()
+    let judged: string[] = []
+    for (const row of [...choice.refused, ...choice.unchecked]) {
+      judged.push(`${row.verdict.words} (${row.engine.path})`)
+    }
+    const words = [said, ...judged].filter(part => part != "").join(itemGap.GAP)
+    const pinLoads = llamaEngine.llamaPinLoads(headers)
+    const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset == null && pinLoads ? ownEngineWords() : "look again" }
+    let choices: SetupChoice[] = []
+    if (asset == null) {
+      choices.push(look)
+    } else if (pinLoads) {
+      const fetching = llamaEngine.llamaFetchChoice(asset)
+      choices.push({ value: SETUP_FETCH_VALUE, words: fetching.words, note: fetching.note })
+    }
+    for (const row of choice.unchecked) {
+      choices.push({ value: `${SETUP_USE_VALUE}${row.engine.path}`, words: `use ${llamaEngine.llamaEngineWords(row.engine)} though Mercury cannot check it` })
+    }
+    choices.push({ value: SETUP_NAME_VALUE, words: "use a llama-server I name", input: "/path/to/llama-server" })
+    if (asset != null) {
+      choices.push(look)
+    }
+    const answer = choose(run, "engine", words == "" ? "no llama.cpp on this machine" : words, choices)
+    if (answer.kind == "stop") {
+      run.emit(stoppedEvent())
+      return null
+    }
+    const unchecked = choice.unchecked.find(row => `${SETUP_USE_VALUE}${row.engine.path}` == answer.value)
+    if (unchecked != null) {
+      engine = unchecked.engine
+      verdict = unchecked.verdict.words
+      break
+    }
+    try {
+      if (answer.value == SETUP_FETCH_VALUE && asset != null) {
+        const fetched = fetchedEngine(run, asset)
+        pool = [fetched.engine, ...pool.filter(row => row.path != fetched.engine.path)]
+        keptAs = fetched.kept ?? ""
+      } else if (answer.value == SETUP_NAME_VALUE) {
+        const named = llamaEngine.nameLlamaServer(answer.text ?? "")
+        pool = [named, ...pool.filter(row => row.path != named.path)]
+      } else {
+        pool = llamaEngine.llamaEngineCandidates()
+      }
+      said = ""
+    } catch (e: llamaEngine.LlamaEngineFailed) {
+      checkStopped(run)
+      said = e.message
+    }
+    choice = llamaEngine.llamaEngineFor(pool, headers)
+    engine = choice.known?.engine ?? null
+    verdict = choice.known?.verdict?.words ?? ""
+  }
+  if (engine == null) {
+    return null
+  }
+  const known = choice.known?.engine
+  const checked = known != null && known.path == engine.path
+  const forCard = llamaEngine.llamaPinLoads(headers) ? llamaEngine.llamaCardBuild(engine) : null
+  if (forCard != null) {
+    const fetching = llamaEngine.llamaFetchChoice(forCard)
+    const answer = choose(run, "engine", `${llamaEngine.llamaEngineName(engine)}${itemGap.GAP}${llamaEngine.llamaRunsWords(engine)}`, [{ value: SETUP_FETCH_VALUE, words: fetching.words, note: fetching.note }, { value: SETUP_KEEP_VALUE, words: "keep this one" }])
+    if (answer.kind == "stop") {
+      run.emit(stoppedEvent())
+      return null
+    }
+    if (answer.value == SETUP_FETCH_VALUE) {
+      const fetched = fetchedEngine(run, forCard) catch (e: llamaEngine.LlamaEngineFailed) {
+        fail RoadFailed { message: e.message }
+      }
+      engine = fetched.engine
+      keptAs = fetched.kept ?? ""
+    }
+  }
+  const engineWords = `${llamaEngine.llamaEngineWords(engine)}${itemGap.GAP}${checked ? llamaEngine.llamaRunsWords(engine) : verdict}`
+  run.emit(line("engine", "done", keptAs == "" ? engineWords : `${engineWords}${itemGap.GAP}the one that was there is kept as ${keptAs}`))
+  return engine
+}
+
+function bankedModel(run: ChecklistRun, pick: GgufPick, recipe: recipes.HostRecipe, folder: string) : ggufModels.GgufModel | null uses files, shell, network, clock, random, screen, secrets fails RoadFailed {
+  const machineBytes = availableMemory.totalmem()
+  const platform = localEngineIdentity.nodePlatform()
+  try {
+    if (pick.kind == "found") {
+      const model = ggufModels.folderGgufModel(recipe, pick.found.directory, { machineBytes, platform })
+      run.emit(line("model", "done", `${hostBank.bytesWords(Math.trunc(recipe.weightsGb * 1000000000))} on this drive${itemGap.GAP}${ggufFound.GGUF_FOUND_WORDS}`))
+      return model
+    }
+    const size = hostBank.bytesWords(Math.trunc(recipe.weightsGb * 1000000000))
+    let words = `${size} on this drive, checked`
+    const said = (text: string) => run.emit(line("model", "running", text))
+    if (pick.kind == "hub" && !hostBank.bankState(recipe, folder).banked) {
+      const onDisk = ggufFound.ggufOnDisk(recipe, folder)
+      if (onDisk != null) {
+        said(`found on this drive in ${hostBank.shortFolder(onDisk)}${itemGap.GAP}checking it against Hugging Face's sha256`)
+        ggufFound.adoptGgufOnDisk(recipe, folder, onDisk, said, run.stopped)
+        words = `${size} on this drive, checked against Hugging Face's sha256${itemGap.GAP}not downloaded again`
+      } else {
+        const free = hostBank.bankFree(folder)
+        const held = bankPull.pulledBytes(recipe, folder)
+        if (free != null && free < recipe.weightsGb * 1000000000 - held) {
+          fail RoadFailed { message: `${hostBank.bytesWords(free)} free in ${hostBank.shortFolder(folder)}${itemGap.GAP}${size} needed. Free space there, or choose another folder for the Bank on the list.` }
+        }
+        const mmproj = recipe.mmproj
+        const asked = `${size} to pull${mmproj != null && mmproj != "" ? `${itemGap.GAP}model and vision projector` : ""}${held > 0 ? `${itemGap.GAP}${hostBank.bytesWords(held)} of it is here` : ""}${itemGap.GAP}into ${hostBank.shortFolder(folder)}`
+        const answer = choose(run, "model", asked, [{ value: SETUP_PULL_VALUE, words: `\u{21b5} pulls it into ${hostBank.shortFolder(folder)}` }])
+        if (answer.kind == "stop") {
+          run.emit(stoppedEvent())
+          return null
+        }
+        said(`pulling ${size} into ${hostBank.shortFolder(folder)}`)
+        const tokenRead = hfRecipes.huggingFaceTokenRead()
+        let token: string | null = null
+        match (tokenRead) {
+          { state: "ok", token: key } => {
+            token = key
+          },
+          _ => {}
+        }
+        try {
+          bankPull.pullIntoBank(recipe, folder, token, said, run.stopped)
+        } catch (e: hostStore.HostFailed) {
+          match (tokenRead) {
+            { state: "unread", error } => {
+              if (!run.stopped()) {
+                fail RoadFailed { message: `${e.message}${itemGap.GAP}${hfRecipes.huggingFaceTokenUnreadNote(error)}` }
+              }
+            },
+            _ => {}
+          }
+          fail RoadFailed { message: e.message }
+        }
+        words = `${size} pulled into ${hostBank.shortFolder(folder)}, checked`
+      }
+    } else {
+      said("checking the files against the Bank's SHA256SUMS")
+      hostBank.verifyBank(recipe, folder, said, run.stopped)
+    }
+    const model = ggufModels.bankGgufModel(recipe, folder, machineBytes, platform)
+    run.emit(line("model", "done", words))
+    return model
+  } catch (e: hostStore.HostFailed | ggufModels.GgufFailed) {
+    fail RoadFailed { message: e.message }
+  }
+}
+
+function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServerIo, mut held: Held) uses files, shell, network, clock, random, screen, secrets fails RoadFailed {
+  match (pick) {
+    { kind: "server", root, server, wireId, label, window } => {
+      servedPick(run, root, server, wireId, label, window, held)
+      return
+    },
+    _ => {}
+  }
+  for (const at of SETUP_LINES) {
+    run.emit(line(at, "waiting", waiting(at)))
+  }
+  const folder = hostBank.bankFolder() ?? paths.join(filesPath.style(), hostBank.homeDirectory(), "mercury-model-bank")
+  const machine = ggufFit.readGgufMachine()
+  let recipe: recipes.HostRecipe = match (pick) {
+    { kind: "bank", recipe: banked } => banked,
+    { kind: "found", found } => found.recipe,
+    { kind: "hub", model } => model.recipe,
+    { kind: "server" } => pick.kind == "server" ? recipes.HOST_RECIPES[0] : recipes.HOST_RECIPES[0]
+  }
+  let headers: ggufHeader.GgufHeader[] = []
+  let picked: ggufModels.GgufModel | null = null
+  if (pick.kind == "hub") {
+    if (pick.projectors.length > 0) {
+      const sight = pick.projectors.sorted((a, b) => a.size - b.size)[0]
+      const answer = choose(run, "model", "does it need to see pictures?", [{ value: SETUP_TEXT_VALUE, words: "no, text only" }, { value: SETUP_PICTURES_VALUE, words: `yes${itemGap.GAP}${hostBank.bytesWords(sight.size)} more to pull and to hold` }])
+      if (answer.kind == "stop") {
+        run.emit(stoppedEvent())
+        return
+      }
+      if (answer.value == SETUP_PICTURES_VALUE) {
+        recipe = ggufModels.withProjector(recipe, sight)
+      }
+    }
+    run.emit(line("model", "running", waiting("model")))
+    const read = ggufModels.hubGgufModel(pick.repo, pick.revision, recipe, ggufModels.ggufHubOptions(), { machineBytes: availableMemory.totalmem(), platform: localEngineIdentity.nodePlatform() })
+    checkStopped(run)
+    picked = read
+    const error = read.error
+    if (error != null) {
+      run.emit(line("model", "failed", error))
+      run.emit({ type: "done", reason: "ended", words: error })
+      return
+    }
+    headers = read.headers ?? []
+  } else {
+    const directory = pick.kind == "found" ? pick.found.directory : hostBank.bankModelPath(folder, recipe)
+    headers = ggufModels.localGgufHeaders(directory, recipe.weightFile ?? "") catch (e: ggufModels.GgufFailed) {
+      fail RoadFailed { message: e.message }
+    }
+  }
+  if (headers.length == 0) {
+    fail RoadFailed { message: "The GGUF header could not be read." }
+  }
+  const engines = llamaEngine.llamaEngineCandidates()
+  if (tooLargeOn(run, machine, llamaEngine.llamaEngineFor(engines, headers).known?.engine ?? null, headers, recipe)) {
+    return
+  }
+  held.current = "engine"
+  run.emit(line("engine", "running", waiting("engine")))
+  const engine = engineFound(run, headers, engines)
+  if (engine == null) {
+    return
+  }
+  if (tooLargeOn(run, machine, engine, headers, recipe)) {
+    return
+  }
+  const device = llamaEngine.llamaDevice(machine, engine) ?? machine
+  const sleeps = engine.flags.includes(llamaEngine.LLAMA_SLEEP_FLAG)
+  run.emit(line("start", "waiting", `${waiting("start")}${sleeps ? `, ${idleWords()}` : ""}`))
+  held.current = "model"
+  if (pick.kind == "hub" && picked != null && !hostBank.bankState(recipe, folder).banked && ggufFound.ggufOnDisk(recipe, folder) == null) {
+    const stub = ggufSizing.stubGgufModel(picked, pick.repo, pick.revision, ggufModels.ggufHubOptions())
+    let sized = picked
+    if (stub != null) {
+      sized = ggufSizing.sizeGgufModel(stub.model, folder, engine, device.limitBytes, false, null)
+      ggufSizing.clearStub(stub.folder)
+    }
+    checkStopped(run)
+    if (ggufModels.ggufChoices(sized).length == 0) {
+      run.emit(line("model", "failed", sized.words))
+      run.emit({ type: "done", reason: "ended", words: `${ggufModels.ggufRowName(recipe)} does not fit this machine: ${sized.words}. Choose a smaller file, or free memory.` })
+      return
+    }
+  }
+  const banked = bankedModel(run, pick, recipe, folder)
+  if (banked == null) {
+    return
+  }
+  held.current = "window"
+  const free = engine.card == null ? availableMemory.readAvailableRamBytes() + ggufServers.ggufHeldBytes(false) : null
+  const model = ggufSizing.sizeGgufModel(banked, folder, engine, device.limitBytes, false, free)
+  checkStopped(run)
+  const choices = ggufModels.ggufChoices(model)
+  if (choices.length == 0) {
+    run.emit(line("window", "failed", model.error ?? model.words))
+    run.emit({ type: "done", reason: "ended", words: `${ggufModels.ggufRowName(recipe)} does not fit this machine: ${model.words}. Choose a smaller file, or free memory.` })
+    return
+  }
+  const noteOf = (choice: ggufModels.GgufChoice) => {
+    const plan = ggufModels.ggufPlanOf(model, choice)
+    const takes = plan?.takesBytes ?? 0
+    const gives = sleeps && !(ggufModels.ggufLargestFirst(model) && choice.kind == "today") ? ", and gives the memory back when it sleeps" : ""
+    const room = match (choice) {
+      { kind: "derived", option } => ggufFit.ggufRoomWords(option),
+      { kind: "today" } => ""
+    }
+    return `It takes about ${localServerMemory.gibWords(takes)} of the ${localServerMemory.gibWords(device.limitBytes)} for models while it works${gives}.${room}`
+  }
+  let chosen = choices[0]
+  if (choices.length > 1) {
+    const rows: SetupChoice[] = choices.map(row => {
+      const said = windowChoiceWords(model, row)
+      return { value: choiceValue(row), words: said.words, short: said.short, note: noteOf(row) }
+    })
+    const answer = choose(run, "window", `${rows[0].words}${itemGap.GAP}${SETUP_ASK_KEEPS}`, rows)
+    if (answer.kind == "stop") {
+      run.emit(stoppedEvent())
+      return
+    }
+    chosen = choices.find(row => choiceValue(row) == answer.value) ?? chosen
+  }
+  const plan = ggufModels.ggufPlanOf(model, chosen)
+  const idles = sleeps && !(ggufModels.ggufLargestFirst(model) && chosen.kind == "today")
+  run.emit(line("window", "done", windowChoiceWords(model, chosen).words))
+  run.emit({ type: "note", words: noteOf(chosen) })
+  held.current = "start"
+  const serving = ggufServers.ggufServing()
+  if (serving.length > 0) {
+    const names = serving.map(one => one.model).join(", ")
+    const answer = choose(run, "start", `${names} ${serving.length == 1 ? "is" : "are"} serving`, [{ value: SETUP_REPLACE_VALUE, words: `stop ${serving.length == 1 ? "it" : "them"} and start this one` }])
+    if (answer.kind == "stop") {
+      run.emit(stoppedEvent())
+      return
+    }
+  }
+  try {
+    for (const one of serving) {
+      run.emit(line("start", "running", `stopping ${one.model}`))
+      ggufServer.stopGgufServer(one.root)
+    }
+    const port = seam.port ?? engineServe.pickEnginePort(DEFAULT_PORT, []).port
+    const serverSeam: ggufServer.GgufServerIo = { ...seam, engine, port }
+    const start = ggufServer.ggufServerPlan(model, folder, serverSeam, chosen)
+    run.emit(line("start", "running", `starting on 127.0.0.1:${port}${idles ? `, ${idleWords()}` : ""}`))
+    const started = ggufServer.startGgufServer(model, start, serverSeam, chosen, run.stopped)
+    held.started = started
+    run.emit(line("start", "done", `on ${started.root.replace("http://", "")}${idles ? `${itemGap.GAP}${idleWords()}` : ""}`))
+    held.current = "pick"
+    run.emit(line("pick", "running", waiting("pick")))
+    const ready = setupChoose.pickLocalModel(ggufModels.ggufModelName(recipe), started.root, "llamacpp", run.switchModel, clock.now())
+    checkStopped(run)
+    if (ready.ok) {
+      held.kept = true
+    }
+    pickedModel(run, ready, plan?.window ?? null)
+  } catch (e: ggufServer.GgufServerFailed | engineServe.EngineStartError) {
+    fail RoadFailed { message: e.message }
+  }
+}
+
+function runGgufChecklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServerIo) uses files, shell, network, clock, random, screen, secrets {
+  let held: Held = { started: null, kept: false, current: "model" }
+  try {
+    checklist(pick, run, seam, held)
+  } catch (e: RoadFailed) {
+    if (run.stopped() || e.message == SETUP_STOP_VALUE) {
+      run.emit(stoppedEvent())
+    } else {
+      run.emit(line(held.current, "failed", e.message))
+      run.emit({ type: "done", reason: "ended", words: e.message })
+    }
+  }
+  const started = held.started
+  if (started == null || held.kept) {
+    return
+  }
+  ggufServer.stopStarted(started) catch {}
+}

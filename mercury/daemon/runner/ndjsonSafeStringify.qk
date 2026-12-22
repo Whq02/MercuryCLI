@@ -1,0 +1,37 @@
+function hexByte(b: int): string {
+  const digits = "0123456789abcdef"
+  return `${digits[b >> 4]}${digits[b & 15]}`
+}
+
+function ndjsonSafe(text: string): string {
+  let out = ""
+  let start = 0
+  let i = 0
+  while (i < text.length) {
+    const b = text.charCodeAt(i)
+    if (b == 194 && i + 1 < text.length) {
+      const c = text.charCodeAt(i + 1)
+      if (c >= 128 && c <= 159) {
+        out += `${text.slice(start, i)}\\u00${hexByte(c)}`
+        i += 2
+        start = i
+        continue
+      }
+    }
+    if (b == 226 && i + 2 < text.length && text.charCodeAt(i + 1) == 128) {
+      const c = text.charCodeAt(i + 2)
+      if (c == 168 || c == 169) {
+        out += `${text.slice(start, i)}\\u${c == 168 ? "2028" : "2029"}`
+        i += 3
+        start = i
+        continue
+      }
+    }
+    i += 1
+  }
+  return start == 0 ? text : `${out}${text.slice(start)}`
+}
+
+function ndjsonSafeStringify(value: json.Value): string {
+  return ndjsonSafe(json.stringify(value))
+}

@@ -1,0 +1,18 @@
+function newInputForTurn(seat: string): bool {
+  for (const cmd of attachmentDrain.selectDrainableCommands(commandQueue.getDrainableCommands(commandQueue.getCommandQueue(), false, commandQueue.queuedWordsWaitForTurnEnd()), seat)) {
+    if (commandQueue.mode(cmd.value) == "prompt" && commandQueue.isOperatorLine(cmd)) {
+      return true
+    }
+  }
+  return false
+}
+
+function noticeForSeat(seat: string, seen: string[]): bool {
+  if (shellTaskState.waitingFor(seat) || seat == "" && crew.pendingNotes().length > 0) {
+    return true
+  }
+  if (boardStore.wave() != "" && boardStore.wakeDue(boardSeam.agentOf(seat), seen)) {
+    return true
+  }
+  return commandQueue.getCommandQueue().some(cmd => (seat == "" ? cmd.agentId == null : cmd.agentId == seat) && commandQueue.wakes(cmd))
+}

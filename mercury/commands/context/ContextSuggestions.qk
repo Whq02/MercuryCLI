@@ -1,0 +1,16 @@
+function ContextSuggestions(suggestions: contextSuggestions.ContextSuggestion[], theme: themeTheme.Theme, columns: int): string[] {
+  if (suggestions.length == 0) {
+    return []
+  }
+  const dim = ThemedText.dim()
+  const bold = { ...style.plain(), bold: true }
+  let lines = ["", style.paint("Suggestions", bold)]
+  for (const suggestion of suggestions) {
+    const savings = suggestion.savingsTokens
+    lines.push(StatusIcon.StatusIcon(theme, suggestion.severity, true) + style.paint(suggestion.title, bold) + (savings != null ? style.paint(` (~${textFormat.formatNumber(savings)} tokens)`, dim) : ""))
+    for (const line of wrap.lines(suggestion.detail, max(1, columns - 2))) {
+      lines.push(`  ${style.paint(line, dim)}`)
+    }
+  }
+  return lines
+}

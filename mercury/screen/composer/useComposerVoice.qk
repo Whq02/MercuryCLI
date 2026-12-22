@@ -1,0 +1,77 @@
+const VOICE_RECEIPT_MS = 8000
+const HOLD_TICK_MS = 8
+
+let receiptSeen = 0
+let phaseSeen: voiceSession.VoicePhase = "idle"
+
+door function receiptUnseen(receipt: voiceSession.VoiceReceipt | null): voiceSession.VoiceReceipt | null {
+  if (receipt == null || receipt.seq == receiptSeen) {
+    return null
+  }
+  receiptSeen = receipt.seq
+  return receipt
+}
+
+door function phaseChanged(phase: voiceSession.VoicePhase): bool {
+  if (phaseSeen == phase) { return false }
+  phaseSeen = phase
+  return true
+}
+
+function useComposerVoiceReceipt(now: int) uses files, shell, screen, clock {
+  const voice = voiceSession.voiceSnapshot()
+  const receipt = receiptUnseen(voice.receipt)
+  const changed = phaseChanged(voice.phase)
+  if (receipt == null) {
+    if (changed) { chat.repaint(now) }
+    return
+  }
+  chat.toast(receipt.tone == "error" ? { key: "voice-receipt", text: receipt.text, priority: "immediate", color: "error", timeoutMs: VOICE_RECEIPT_MS } : { key: "voice-receipt", text: receipt.text, priority: "immediate", timeoutMs: VOICE_RECEIPT_MS }, now)
+  chat.repaint(now)
+}
+
+function useComposerHoldToTalk(found: keys.Key[], composerMode: string, now: int): keys.Key[] uses files, shell, clock {
+  let out: keys.Key[] = []
+  for (const key of found) {
+    if (key.name == "escape" && voiceSession.current().phase == "recording" && voiceSession.cancelVoiceCapture(false)) {
+      holdToTalk.keep(null)
+      continue
+    }
+    if (key.name != "text") {
+      holdToTalk.holdToTalkKey("", key, composerMode, now)
+      out.push(key)
+      continue
+    }
+    const filtered = holdToTalk.holdToTalkKey(key.text, key, composerMode, now)
+    if (filtered != "") {
+      out.push(filtered == key.text ? key : { ...key, text: filtered })
+    }
+  }
+  return out
+}
+
+function heldEdits(c: useComposerState.Composer): useComposerState.Composer {
+  let next = c
+  for (const change of holdToTalk.takeEdits()) {
+    if (change.kind == "insert") {
+      next.input = input.insert(next.input, change.text)
+    } else {
+      const at = next.input.at
+      if (at > 0 && next.input.text[at - 1] == " ") {
+        next.input.text = next.input.text.slice(0, at - 1) + next.input.text.slice(at)
+        next.input.at = at - 1
+        next.input.goal = -1
+      }
+    }
+  }
+  const words = voiceSession.landedWords(next.input.text)
+  if (words != "") {
+    const text = next.input.text + words
+    next = { ...next, input: { ...next.input, text, at: text.length, goal: -1 } }
+  }
+  return next
+}
+
+function holdWait(wait: int): int {
+  return wait > HOLD_TICK_MS && (holdToTalk.standing() != null || voiceSession.current().phase != "idle") ? HOLD_TICK_MS : wait
+}

@@ -1,0 +1,959 @@
+const FROM = "[from]"
+const MARK = "vow"
+
+type Known = { kind: int, n: int, s: string }
+
+type Vow = { test: int, what: string, word: int, ensuring: bool }
+
+const EQUAL = 1
+const UNDER = 2
+const WITHIN = 3
+const TRUTH = 4
+const WRITTEN = 1
+const TESTED = 2
+const SEVERAL = 1 << 30
+
+type Atom = { kind: int, a: int, b: int, yes: bool }
+
+type Case = { params: int[], args: int[], facts: int[], held: bool[], sifted: bool }
+
+type Line = { id: int, inner: bool, off: int }
+
+type Web = { terms: int[], inner: bool[], from: int[], to: int[], cost: int[] }
+
+function read(mut t: schema.Tree, at: int, params: int, mut found: Vow[]) {
+  let names: string[] = []
+  for (const param of t.nodes[params].kids) {
+    names.push(t.nodes[param].text)
+  }
+  const call = `${syntax.at(t, at)}(${names.join(", ")})`
+  while (t.error == "" && syntax.kind(t) == tokenkind.ID && (syntax.text(t) == "requires" || syntax.text(t) == "ensures")) {
+    const ensuring = syntax.text(t) == "ensures"
+    const word = t.cursor
+    syntax.advance(t, 1)
+    const first = t.cursor
+    const test = exprparse.expr(t, 0)
+    if (t.error != "") {
+      return
+    }
+    found.push({ test: test, what: `${call} ${ensuring ? "ensures" : "requires"} ${said(t, first, t.cursor)}`, word: word, ensuring: ensuring })
+  }
+  if (found.length > 0) {
+    t.vowing.set(t.tokens[at] & 16777215, true)
+    let kids = t.nodes[params].kids
+    kids.push(ast.at(t, tag.PARAM, FROM, at, [ast.leaf(t, tag.TYPE_NAME, syntax.STRING, at), ast.leaf(t, tag.STRING_LIT, diag.where(t, t.tokens[at] >> 24), at)]))
+    t.nodes[params].kids = kids
+  }
+}
+
+function said(t: schema.Tree, first: int, after: int): string {
+  const src = t.files[t.file].text
+  const from = ((t.tokens[first] >> 24) >> 3) - t.starts[t.file]
+  const to = ((t.tokens[after] >> 24) >> 3) - t.starts[t.file]
+  let out = ""
+  let gap = false
+  for (let i = from; i < to && i < src.length; i += 1) {
+    const c = src.charCodeAt(i)
+    if (c == 32 || c == 9 || c == 10 || c == 13) {
+      gap = out != ""
+    } else {
+      out = out + (gap ? " " : "") + src[i]
+      gap = false
+    }
+  }
+  return out
+}
+
+function check(mut t: schema.Tree, test: int, what: string, where: int, word: int): int {
+  const broken = ast.put(t, tag.CALL, "", -1, t.tokens[word] >> 24, [ast.at(t, tag.MEMBER, "broken", word, [ast.leaf(t, tag.NAME, "vow", word)]), ast.leaf(t, tag.STRING_LIT, what, word), where])
+  return ast.branch(t, tag.IF_STMT, word, [ast.at(t, tag.UNARY, "!", word, [test]), ast.branch(t, tag.BLOCK, word, [ast.at(t, tag.CALL_STMT, MARK, word, [broken])]), -1])
+}
+
+function bind(mut t: schema.Tree, at: int, body: int, result: int, found: Vow[]) {
+  const here = diag.where(t, t.tokens[at] >> 24)
+  let ensured = false
+  for (const vow of found) {
+    ensured = ensured || vow.ensuring
+  }
+  if (ensured) {
+    exits(t, body, found, at, here, result)
+  }
+  let items: int[] = []
+  for (const vow of found) {
+    if (!vow.ensuring) {
+      items.push(check(t, vow.test, vow.what, ast.leaf(t, tag.NAME, FROM, vow.word), vow.word))
+    }
+  }
+  for (const item of t.nodes[body].kids) {
+    items.push(item)
+  }
+  if (result < 0) {
+    for (const vow of found) {
+      if (vow.ensuring) {
+        items.push(check(t, ast.copy(t, vow.test), vow.what, ast.leaf(t, tag.STRING_LIT, here, vow.word), vow.word))
+      }
+    }
+  }
+  t.nodes[body].kids = items
+}
+
+function exits(mut t: schema.Tree, id: int, found: Vow[], at: int, here: string, result: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN || kind == tag.ARROW) {
+    return
+  }
+  if (kind == tag.RETURN_STMT) {
+    const value = t.nodes[id].kids[0]
+    const name = `[vow ${id}]`
+    let items: int[] = []
+    if (value >= 0) {
+      items.push(ast.at(t, tag.CONST_DECL, name, at, [ast.add(t, tag.TYPE_NAME, t.nodes[result].text, t.nodes[result].tok, t.emptyKids), value]))
+    }
+    for (const vow of found) {
+      if (vow.ensuring) {
+        const made = check(t, ast.copy(t, vow.test), vow.what, ast.leaf(t, tag.STRING_LIT, here, vow.word), vow.word)
+        if (value >= 0) {
+          given(t, made, name)
+        }
+        items.push(made)
+      }
+    }
+    let moved: int[] = []
+    moved.push(value < 0 ? -1 : ast.leaf(t, tag.NAME, name, at))
+    items.push(ast.twin(t, id, moved))
+    t.nodes[id].tag = tag.BLOCK
+    t.nodes[id].text = ""
+    t.nodes[id].kids = items
+    return
+  }
+  for (const kid of t.nodes[id].kids) {
+    exits(t, kid, found, at, here, result)
+  }
+}
+
+function given(mut t: schema.Tree, id: int, name: string) {
+  if (id < 0) {
+    return
+  }
+  let kids = t.nodes[id].kids
+  let changed = false
+  for (let k = 0; k < kids.length; k += 1) {
+    const kid = kids[k]
+    if (kid >= 0 && t.nodes[kid].tag == tag.NAME && t.nodes[kid].text == "result") {
+      kids[k] = ast.add(t, tag.NAME, name, t.nodes[kid].tok, t.emptyKids)
+      changed = true
+    } else {
+      given(t, kid, name)
+    }
+  }
+  if (changed) {
+    t.nodes[id].kids = kids
+  }
+}
+
+function held(t: schema.Tree, decl: int): bool {
+  if (decl < 0) {
+    return false
+  }
+  const fn = t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+  if (t.nodes[fn].tag != tag.FN) {
+    return false
+  }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  return params.length > 0 && t.nodes[params[params.length - 1]].text == FROM
+}
+
+function marked(t: schema.Tree, statement: int): bool {
+  if (statement < 0 || t.nodes[statement].tag != tag.IF_STMT) {
+    return false
+  }
+  const then = t.nodes[statement].kids[1]
+  if (then < 0 || t.nodes[then].tag != tag.BLOCK || t.nodes[then].kids.length != 1) {
+    return false
+  }
+  const only = t.nodes[then].kids[0]
+  return t.nodes[only].tag == tag.CALL_STMT && t.nodes[only].text == MARK
+}
+
+function words(t: schema.Tree, statement: int): string {
+  const call = t.nodes[t.nodes[t.nodes[statement].kids[1]].kids[0]].kids[0]
+  return t.nodes[t.nodes[call].kids[1]].text
+}
+
+function pure(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  if (id < 0 || b.error != "") {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.UNARY && (t.nodes[id].text == "await" || t.nodes[id].text == "spawn")) {
+    diag.reject(t, b, id, "keep a vow pure: it neither waits nor starts a job")
+    return
+  }
+  if (kind == tag.CALL) {
+    const row = doortable.called(t.doors, t.nodes[id].target)
+    const decl = t.nodes[id].ref
+    const fn = decl >= 0 && t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+    if (row.name != "" && row.name != "files.system") {
+      diag.reject(t, b, id, `keep a vow pure: ${row.name} reaches outside the program, so test what it gives before the call and state the vow on that`)
+      return
+    }
+    if (row.name == "" && fn >= 0 && t.nodes[fn].tag == tag.FN && t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
+      diag.reject(t, b, id, `keep a vow pure: ${t.nodes[fn].text} has uses, so a vow cannot call it`)
+      return
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    pure(t, b, kid)
+  }
+}
+
+function required(t: schema.Tree, statement: int): bool {
+  const call = t.nodes[t.nodes[t.nodes[statement].kids[1]].kids[0]].kids[0]
+  return t.nodes[t.nodes[call].kids[2]].tag == tag.NAME
+}
+
+function decide(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, call: int, decl: int) {
+  const fn = t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+  const body = t.nodes[fn].kids[3]
+  if (body < 0) {
+    return
+  }
+  let c: Case = { params: t.nodes[t.nodes[fn].kids[0]].kids, args: t.nodes[call].kids, facts: [], held: [], sifted: false }
+  gather(t, s, c)
+  for (const statement of t.nodes[body].kids) {
+    if (!marked(t, statement) || !required(t, statement)) {
+      return
+    }
+    const test = t.nodes[t.nodes[statement].kids[0]].kids[0]
+    let why = refuted(t, c, test)
+    if (why > WRITTEN && !c.sifted) {
+      sift(t, s, c)
+      why = refuted(t, c, test)
+    }
+    if (why != 0) {
+      diag.reject(t, b, call, `${words(t, statement)}: this call breaks it${because(t, c, why)}`)
+      return
+    }
+  }
+}
+
+function because(t: schema.Tree, c: Case, why: int): string {
+  if (why == WRITTEN) {
+    return " as written, so pass what holds or test it before the call"
+  }
+  if (why == SEVERAL) {
+    return " by what was tested before it: call it where the vow holds, or test it before the call"
+  }
+  const fact = c.facts[why - TESTED]
+  return `, since ${stated(t, fact, c.held[why - TESTED])} here (tested at ${diag.where(t, t.nodes[fact].tok)}): call it where the vow holds, or test it before the call`
+}
+
+function stated(t: schema.Tree, id: int, held: bool): string {
+  if (held) {
+    return shown(t, id)
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.BINARY && (t.nodes[id].text == "==" || t.nodes[id].text == "!=")) {
+    return `${shown(t, kids[0])} ${t.nodes[id].text == "==" ? "!=" : "=="} ${shown(t, kids[1])}`
+  }
+  if (t.nodes[id].tag == tag.BINARY && t.nodes[kids[0]].ty == typekey.INT && t.nodes[kids[1]].ty == typekey.INT) {
+    const text = t.nodes[id].text
+    return `${shown(t, kids[0])} ${text == "<" ? ">=" : text == "<=" ? ">" : text == ">" ? "<=" : "<"} ${shown(t, kids[1])}`
+  }
+  return `${shown(t, id)} is false`
+}
+
+function shown(t: schema.Tree, id: int): string {
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  switch (t.nodes[id].tag) {
+    case tag.NAME:
+    case tag.INTEGER:
+    case tag.BOOL_LIT:
+      return text
+    case tag.NONE_LIT:
+      return "null"
+    case tag.STRING_LIT:
+      return `"${text}"`
+    case tag.MEMBER:
+      return `${shown(t, kids[0])}.${text}`
+    case tag.UNARY:
+      return `${text}${shown(t, kids[0])}`
+    case tag.BINARY:
+      return `${shown(t, kids[0])} ${text} ${shown(t, kids[1])}`
+  }
+  return "it"
+}
+
+function fact(t: schema.Tree, key: int): bool {
+  if (key < 0) {
+    return false
+  }
+  const kind = t.nodes[key].tag
+  return kind == tag.BINARY || kind == tag.NAME || kind == tag.MEMBER
+}
+
+function heeds(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.CALL && t.vowing.has(ast.key(t, kids[0]))) {
+    return true
+  }
+  for (const kid of kids) {
+    if (heeds(t, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function learned(t: schema.Tree, mut s: schema.Scope, condition: int, positive: bool) {
+  if (calm(t, condition)) {
+    learn(t, s, condition, positive, t.emptyKids)
+    return
+  }
+  let keys: int[] = []
+  disturbed(t, condition, keys)
+  learn(t, s, condition, positive, keys)
+}
+
+function calm(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return true
+  }
+  if (t.nodes[id].tag == tag.CALL || t.nodes[id].tag == tag.ASSIGN) {
+    return false
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (!calm(t, kid)) {
+      return false
+    }
+  }
+  return true
+}
+
+function learn(t: schema.Tree, mut s: schema.Scope, id: int, positive: bool, keys: int[]) {
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (kind == tag.UNARY && text == "!") {
+    learn(t, s, kids[0], !positive, keys)
+  } else if (kind == tag.BINARY && (text == "&&" || text == "||")) {
+    if (positive == (text == "&&")) {
+      learn(t, s, kids[0], positive, keys)
+      learn(t, s, kids[1], positive, keys)
+    }
+  } else if (kind == tag.BINARY ? atom(t, id, positive).kind != 0 : (kind == tag.NAME || kind == tag.MEMBER) && t.nodes[id].ty == typekey.BOOL) {
+    if (keys.length == 0 || !named(t, id, keys)) {
+      s.narrow.set(id, t.beat * 2 + (positive ? 1 : 0))
+    }
+  }
+}
+
+function atom(t: schema.Tree, id: int, positive: bool): Atom {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag != tag.BINARY) {
+    return { kind: t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.MEMBER ? TRUTH : 0, a: id, b: id, yes: positive }
+  }
+  switch (t.nodes[id].text) {
+    case "==":
+      return { kind: EQUAL, a: kids[0], b: kids[1], yes: positive }
+    case "!=":
+      return { kind: EQUAL, a: kids[0], b: kids[1], yes: !positive }
+    case "<":
+      return { kind: UNDER, a: kids[0], b: kids[1], yes: positive }
+    case ">":
+      return { kind: UNDER, a: kids[1], b: kids[0], yes: positive }
+    case "<=":
+      return { kind: WITHIN, a: kids[0], b: kids[1], yes: positive }
+    case ">=":
+      return { kind: WITHIN, a: kids[1], b: kids[0], yes: positive }
+  }
+  return { kind: 0, a: id, b: id, yes: positive }
+}
+
+function root(t: schema.Tree, id: int): int {
+  let step = id
+  while (step >= 0) {
+    const kind = t.nodes[step].tag
+    if (kind == tag.NAME) {
+      return step
+    }
+    if (kind != tag.MEMBER && kind != tag.OPTIONAL_MEMBER && kind != tag.INDEX && kind != tag.CALL) {
+      return -1
+    }
+    step = t.nodes[step].kids[0]
+  }
+  return -1
+}
+
+function note(t: schema.Tree, id: int, mut keys: int[]) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag != tag.NAME) {
+    for (const kid of t.nodes[id].kids) {
+      note(t, kid, keys)
+    }
+    return
+  }
+  const word = ast.key(t, id)
+  if (word >= 0) {
+    keys.push(word)
+  }
+  if (t.nodes[id].ref >= 0) {
+    keys.push(-1 - t.nodes[id].ref)
+  }
+}
+
+function moved(t: schema.Tree, id: int, mut keys: int[]) {
+  const at = root(t, id)
+  note(t, at < 0 ? id : at, keys)
+}
+
+function disturbed(t: schema.Tree, id: int, mut keys: int[]) {
+  if (id < 0) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.ASSIGN) {
+    moved(t, kids[0], keys)
+  } else if (t.nodes[id].tag == tag.CALL) {
+    const callee = kids[0]
+    if (t.nodes[callee].tag == tag.MEMBER || t.nodes[callee].tag == tag.OPTIONAL_MEMBER) {
+      moved(t, t.nodes[callee].kids[0], keys)
+    }
+    for (let k = 1; k < kids.length; k += 1) {
+      const at = root(t, kids[k])
+      if (at >= 0) {
+        note(t, at, keys)
+      }
+    }
+  }
+  for (const kid of kids) {
+    disturbed(t, kid, keys)
+  }
+}
+
+function named(t: schema.Tree, id: int, keys: int[]): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.NAME) {
+    return keys.indexOf(ast.key(t, id)) >= 0 && ast.key(t, id) >= 0 || t.nodes[id].ref >= 0 && keys.indexOf(-1 - t.nodes[id].ref) >= 0
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (named(t, kid, keys)) {
+      return true
+    }
+  }
+  return false
+}
+
+function mark(mut t: schema.Tree, id: int) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag != tag.NAME) {
+    for (const kid of t.nodes[id].kids) {
+      mark(t, kid)
+    }
+    return
+  }
+  const word = ast.key(t, id)
+  if (word >= 0) {
+    t.stirs.set(word, t.beat)
+  }
+  if (t.nodes[id].ref >= 0) {
+    t.stirs.set(-1 - t.nodes[id].ref, t.beat)
+  }
+}
+
+function shaken(mut t: schema.Tree, id: int) {
+  const at = root(t, id)
+  mark(t, at < 0 ? id : at)
+}
+
+function called(mut t: schema.Tree, call: int) {
+  const kids = t.nodes[call].kids
+  const callee = kids[0]
+  if (t.nodes[callee].tag == tag.MEMBER || t.nodes[callee].tag == tag.OPTIONAL_MEMBER) {
+    shaken(t, t.nodes[callee].kids[0])
+  }
+  for (let k = 1; k < kids.length; k += 1) {
+    const at = root(t, kids[k])
+    if (at >= 0) {
+      mark(t, at)
+    }
+  }
+}
+
+function changed(mut t: schema.Tree, destination: int) {
+  t.beat += 1
+  shaken(t, destination)
+}
+
+function touched(mut t: schema.Tree, call: int) {
+  t.beat += 1
+  called(t, call)
+}
+
+function roused(mut t: schema.Tree, id: int) {
+  t.beat += 1
+  rouse(t, id)
+}
+
+function rouse(mut t: schema.Tree, id: int) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.ASSIGN) {
+    shaken(t, t.nodes[id].kids[0])
+  } else if (t.nodes[id].tag == tag.CALL) {
+    called(t, id)
+  }
+  for (const kid of t.nodes[id].kids) {
+    rouse(t, kid)
+  }
+}
+
+function gather(t: schema.Tree, s: schema.Scope, mut c: Case) {
+  for (const key of s.narrow.keys()) {
+    const value = s.narrow.get(key)
+    if (value == null || !fact(t, key) || !current(t, s, key, value >> 1)) {
+      continue
+    }
+    c.facts.push(key)
+    c.held.push((value & 1) == 1)
+  }
+}
+
+function current(t: schema.Tree, s: schema.Scope, id: int, learnt: int): bool {
+  if (id < 0) {
+    return true
+  }
+  if (t.nodes[id].tag == tag.NAME) {
+    const word = ast.key(t, id)
+    const decl = t.nodes[id].ref
+    if (decl >= 0) {
+      const stirred = t.stirs.get(-1 - decl)
+      if (t.nodes[decl].tag == tag.MEMORY || closures.captured(t, s.fn, decl) || stirred != null && stirred > learnt) {
+        return false
+      }
+    }
+    const stirred = word < 0 ? null : t.stirs.get(word)
+    return (word >= 0 || decl >= 0) && (stirred == null || stirred <= learnt)
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (!current(t, s, kid, learnt)) {
+      return false
+    }
+  }
+  return true
+}
+
+function sift(t: schema.Tree, s: schema.Scope, mut c: Case) {
+  let pens: int[] = []
+  pen(t, t.nodes[s.fn].kids[t.nodes[s.fn].tag == tag.ARROW ? 1 : 3], false, pens)
+  let facts: int[] = []
+  let held: bool[] = []
+  for (let k = 0; k < c.facts.length; k += 1) {
+    if (!named(t, c.facts[k], pens)) {
+      facts.push(c.facts[k])
+      held.push(c.held[k])
+    }
+  }
+  c.facts = facts
+  c.held = held
+  c.sifted = true
+}
+
+function pen(t: schema.Tree, id: int, inside: bool, mut pens: int[]) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (inside && kind == tag.NAME) {
+    note(t, id, pens)
+  }
+  for (const kid of t.nodes[id].kids) {
+    pen(t, kid, inside || kind == tag.ARROW || kind == tag.FN, pens)
+  }
+}
+
+function refuted(t: schema.Tree, c: Case, id: int): int {
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (kind == tag.UNARY && text == "!") {
+    return proven(t, c, kids[0])
+  }
+  if (kind == tag.BINARY && (text == "&&" || text == "||")) {
+    const left = refuted(t, c, kids[0])
+    if ((left != 0) == (text == "&&")) {
+      return left
+    }
+    const right = refuted(t, c, kids[1])
+    return right == 0 || left > right ? left : right
+  }
+  const known = value(t, id, c.params, c.args)
+  if (known.kind == 2) {
+    return known.n == 0 ? WRITTEN : 0
+  }
+  return denied(t, c, id, true)
+}
+
+function proven(t: schema.Tree, c: Case, id: int): int {
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (kind == tag.UNARY && text == "!") {
+    return refuted(t, c, kids[0])
+  }
+  if (kind == tag.BINARY && (text == "&&" || text == "||")) {
+    const left = proven(t, c, kids[0])
+    if ((left != 0) == (text == "||")) {
+      return left
+    }
+    const right = proven(t, c, kids[1])
+    return right == 0 || left > right ? left : right
+  }
+  const known = value(t, id, c.params, c.args)
+  if (known.kind == 2) {
+    return known.n == 1 ? WRITTEN : 0
+  }
+  return denied(t, c, id, false)
+}
+
+function denied(t: schema.Tree, c: Case, id: int, positive: bool): int {
+  const goal = atom(t, id, positive)
+  if (goal.kind == 0) {
+    return 0
+  }
+  for (let k = 0; k < c.facts.length; k += 1) {
+    const fact = atom(t, c.facts[k], c.held[k])
+    if (fact.kind == goal.kind && fact.yes != goal.yes && (alike(t, c, goal.a, true, fact.a, false) && alike(t, c, goal.b, true, fact.b, false) || goal.kind == EQUAL && alike(t, c, goal.a, true, fact.b, false) && alike(t, c, goal.b, true, fact.a, false))) {
+      return TESTED + k
+    }
+    if (goal.kind == EQUAL && fact.kind == EQUAL && goal.yes && fact.yes && apart(t, c, goal, fact)) {
+      return TESTED + k
+    }
+  }
+  if (goal.kind == TRUTH || !whole(t, c, goal.a, true) || !whole(t, c, goal.b, true)) {
+    return 0
+  }
+  if (closed(t, c, goal, -2)) {
+    return WRITTEN
+  }
+  for (let k = 0; k < c.facts.length; k += 1) {
+    if (closed(t, c, goal, k)) {
+      return TESTED + k
+    }
+  }
+  return c.facts.length > 1 && closed(t, c, goal, -1) ? SEVERAL : 0
+}
+
+function apart(t: schema.Tree, c: Case, goal: Atom, fact: Atom): bool {
+  if (alike(t, c, goal.a, true, fact.a, false)) {
+    return unlike(t, c, goal.b, fact.b)
+  }
+  if (alike(t, c, goal.a, true, fact.b, false)) {
+    return unlike(t, c, goal.b, fact.a)
+  }
+  if (alike(t, c, goal.b, true, fact.a, false)) {
+    return unlike(t, c, goal.a, fact.b)
+  }
+  return alike(t, c, goal.b, true, fact.b, false) && unlike(t, c, goal.a, fact.a)
+}
+
+function unlike(t: schema.Tree, c: Case, inside: int, outside: int): bool {
+  const k = bound(t, c, inside)
+  const mine = k < 0 ? inside : c.args[k + 1]
+  const one = t.nodes[mine].tag
+  const other = t.nodes[outside].tag
+  const plain = one == tag.STRING_LIT || one == tag.BOOL_LIT || one == tag.INTEGER
+  if (one == tag.NONE_LIT || other == tag.NONE_LIT) {
+    return one != other && (plain || other == tag.STRING_LIT || other == tag.BOOL_LIT || other == tag.INTEGER)
+  }
+  return plain && one == other && t.nodes[mine].text != t.nodes[outside].text
+}
+
+function bound(t: schema.Tree, c: Case, id: int): int {
+  if (t.nodes[id].tag != tag.NAME) {
+    return -1
+  }
+  for (let k = 0; k < c.params.length && k + 1 < c.args.length; k += 1) {
+    if (t.nodes[c.params[k]].text == t.nodes[id].text) {
+      return k
+    }
+  }
+  return -1
+}
+
+function alike(t: schema.Tree, c: Case, a: int, ina: bool, b: int, inb: bool): bool {
+  const mine = ina ? bound(t, c, a) : -1
+  if (mine >= 0) {
+    return alike(t, c, c.args[mine + 1], false, b, inb)
+  }
+  const theirs = inb ? bound(t, c, b) : -1
+  if (theirs >= 0) {
+    return alike(t, c, a, ina, c.args[theirs + 1], false)
+  }
+  const kind = t.nodes[a].tag
+  const text = t.nodes[a].text
+  if (kind != t.nodes[b].tag || text != t.nodes[b].text) {
+    return false
+  }
+  const left = t.nodes[a].kids
+  const right = t.nodes[b].kids
+  switch (kind) {
+    case tag.NAME:
+      return ina && inb || !ina && !inb && t.nodes[a].ref >= 0 && t.nodes[a].ref == t.nodes[b].ref
+    case tag.INTEGER:
+    case tag.STRING_LIT:
+    case tag.BOOL_LIT:
+    case tag.NONE_LIT:
+      return true
+    case tag.MEMBER:
+      return alike(t, c, left[0], ina, right[0], inb)
+    case tag.UNARY:
+      return text == "-" && alike(t, c, left[0], ina, right[0], inb)
+    case tag.BINARY:
+      return (text == "+" || text == "-" || text == "*") && alike(t, c, left[0], ina, right[0], inb) && alike(t, c, left[1], ina, right[1], inb)
+  }
+  return false
+}
+
+function whole(t: schema.Tree, c: Case, id: int, inside: bool): bool {
+  const k = inside ? bound(t, c, id) : -1
+  if (k >= 0) {
+    return whole(t, c, c.args[k + 1], false)
+  }
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (kind == tag.INTEGER) {
+    return true
+  }
+  if (!inside) {
+    return t.nodes[id].ty == typekey.INT
+  }
+  if (kind == tag.MEMBER && text == "length") {
+    const of = bound(t, c, kids[0])
+    const spelled = of < 0 ? "" : t.nodes[t.nodes[c.params[of]].kids[0]].text
+    return spelled == syntax.STRING || spelled.endsWith("[]")
+  }
+  if (kind == tag.UNARY) {
+    return text == "-" && whole(t, c, kids[0], true)
+  }
+  return kind == tag.BINARY && (text == "+" || text == "-" || text == "*") && whole(t, c, kids[0], true) && whole(t, c, kids[1], true)
+}
+
+function line(t: schema.Tree, c: Case, id: int, inside: bool): Line {
+  if (inside) {
+    const k = bound(t, c, id)
+    if (k >= 0) {
+      return line(t, c, c.args[k + 1], false)
+    }
+    const known = value(t, id, c.params, c.args)
+    if (known.kind == 1) {
+      return { id: -1, inner: false, off: known.n }
+    }
+  }
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.INTEGER) {
+    const n = parseInt(text)
+    if (n != null) {
+      return { id: -1, inner: false, off: n }
+    }
+  }
+  if (t.nodes[id].tag == tag.UNARY && text == "-") {
+    const under = line(t, c, kids[0], inside)
+    if (under.id < 0) {
+      return { id: -1, inner: false, off: 0 - under.off }
+    }
+  }
+  if (t.nodes[id].tag == tag.BINARY && (text == "+" || text == "-")) {
+    const left = line(t, c, kids[0], inside)
+    const right = line(t, c, kids[1], inside)
+    if (right.id < 0) {
+      return { id: left.id, inner: left.inner, off: text == "+" ? left.off + right.off : left.off - right.off }
+    }
+    if (left.id < 0 && text == "+") {
+      return { id: right.id, inner: right.inner, off: left.off + right.off }
+    }
+  }
+  return { id: id, inner: inside, off: 0 }
+}
+
+function spot(t: schema.Tree, c: Case, mut w: Web, at: Line): int {
+  if (at.id < 0) {
+    return 0
+  }
+  for (let k = 1; k < w.terms.length; k += 1) {
+    if (alike(t, c, w.terms[k], w.inner[k], at.id, at.inner)) {
+      return k
+    }
+  }
+  w.terms.push(at.id)
+  w.inner.push(at.inner)
+  if (t.nodes[at.id].tag == tag.MEMBER && t.nodes[at.id].text == "length") {
+    w.from.push(w.terms.length - 1)
+    w.to.push(0)
+    w.cost.push(0)
+  }
+  return w.terms.length - 1
+}
+
+function tie(t: schema.Tree, c: Case, mut w: Web, a: int, b: int, inside: bool, most: int) {
+  const one = line(t, c, a, inside)
+  const other = line(t, c, b, inside)
+  const x = spot(t, c, w, one)
+  const y = spot(t, c, w, other)
+  w.from.push(y)
+  w.to.push(x)
+  w.cost.push(most - one.off + other.off)
+}
+
+function strung(t: schema.Tree, c: Case, mut w: Web, held: Atom, inside: bool) {
+  if (held.kind == EQUAL) {
+    tie(t, c, w, held.a, held.b, inside, 0)
+    tie(t, c, w, held.b, held.a, inside, 0)
+  } else if (held.yes) {
+    tie(t, c, w, held.a, held.b, inside, held.kind == UNDER ? -1 : 0)
+  } else {
+    tie(t, c, w, held.b, held.a, inside, held.kind == UNDER ? 0 : -1)
+  }
+}
+
+function closed(t: schema.Tree, c: Case, goal: Atom, pick: int): bool {
+  if (goal.kind == EQUAL && !goal.yes) {
+    return closed(t, c, { kind: UNDER, a: goal.a, b: goal.b, yes: true }, pick) && closed(t, c, { kind: UNDER, a: goal.b, b: goal.a, yes: true }, pick)
+  }
+  let w: Web = { terms: [-1], inner: [false], from: [], to: [], cost: [] }
+  for (let k = 0; k < c.facts.length; k += 1) {
+    const fact = atom(t, c.facts[k], c.held[k])
+    if ((pick == -1 || pick == k) && fact.kind != 0 && fact.kind != TRUTH && (fact.kind != EQUAL || fact.yes) && t.nodes[fact.a].ty == typekey.INT && t.nodes[fact.b].ty == typekey.INT) {
+      strung(t, c, w, fact, false)
+    }
+  }
+  strung(t, c, w, goal, true)
+  let far: int[] = []
+  for (let k = 0; k < w.terms.length; k += 1) {
+    far.push(0)
+  }
+  for (let round = 0; round <= w.terms.length; round += 1) {
+    let slid = false
+    for (let k = 0; k < w.from.length; k += 1) {
+      const reach = far[w.from[k]] + w.cost[k]
+      if (reach < far[w.to[k]]) {
+        far[w.to[k]] = reach
+        slid = true
+      }
+    }
+    if (!slid) {
+      return false
+    }
+  }
+  return true
+}
+
+function value(t: schema.Tree, id: int, params: int[], args: int[]): Known {
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  if (kind == tag.INTEGER) {
+    const n = parseInt(text)
+    return n == null ? { kind: 0, n: 0, s: "" } : { kind: 1, n: n, s: "" }
+  }
+  if (kind == tag.BOOL_LIT) {
+    return { kind: 2, n: text == "true" ? 1 : 0, s: "" }
+  }
+  if (kind == tag.NONE_LIT) {
+    return { kind: 3, n: 0, s: "" }
+  }
+  if (kind == tag.STRING_LIT) {
+    return { kind: 4, n: 0, s: text }
+  }
+  if (kind == tag.NAME) {
+    for (let k = 0; k < params.length && k + 1 < args.length; k += 1) {
+      if (t.nodes[params[k]].text == text) {
+        const arg = args[k + 1]
+        const given = t.nodes[arg].tag
+        return given == tag.INTEGER || given == tag.BOOL_LIT || given == tag.NONE_LIT || given == tag.STRING_LIT || given == tag.UNARY && t.nodes[arg].text == "-" ? value(t, arg, params, args) : { kind: 0, n: 0, s: "" }
+      }
+    }
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (kind == tag.MEMBER && text == "length") {
+    const of = t.nodes[id].kids[0]
+    if (t.nodes[of].tag == tag.NAME) {
+      for (let k = 0; k < params.length && k + 1 < args.length; k += 1) {
+        if (t.nodes[params[k]].text == t.nodes[of].text) {
+          const arg = args[k + 1]
+          if (t.nodes[arg].tag == tag.STRING_LIT) {
+            return { kind: 1, n: t.nodes[arg].text.length, s: "" }
+          }
+          if (t.nodes[arg].tag == tag.LIST_LIT) {
+            return { kind: 1, n: t.nodes[arg].kids.length, s: "" }
+          }
+        }
+      }
+    }
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (kind == tag.UNARY && (text == "!" || text == "-")) {
+    const inner = value(t, t.nodes[id].kids[0], params, args)
+    if (text == "!" && inner.kind == 2) {
+      return { kind: 2, n: 1 - inner.n, s: "" }
+    }
+    if (text == "-" && inner.kind == 1) {
+      return { kind: 1, n: 0 - inner.n, s: "" }
+    }
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (kind != tag.BINARY) {
+    return { kind: 0, n: 0, s: "" }
+  }
+  const left = value(t, t.nodes[id].kids[0], params, args)
+  const right = value(t, t.nodes[id].kids[1], params, args)
+  if (text == "&&" || text == "||") {
+    const stop = text == "&&" ? 0 : 1
+    if (left.kind == 2 && left.n == stop || right.kind == 2 && right.n == stop) {
+      return { kind: 2, n: stop, s: "" }
+    }
+    return left.kind == 2 && right.kind == 2 ? { kind: 2, n: 1 - stop, s: "" } : { kind: 0, n: 0, s: "" }
+  }
+  if (left.kind == 0 || right.kind == 0) {
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (text == "==" || text == "!=") {
+    const same = left.kind == right.kind && left.n == right.n && left.s == right.s
+    return left.kind != right.kind && left.kind != 3 && right.kind != 3 ? { kind: 0, n: 0, s: "" } : { kind: 2, n: same == (text == "==") ? 1 : 0, s: "" }
+  }
+  if (left.kind != 1 || right.kind != 1) {
+    return { kind: 0, n: 0, s: "" }
+  }
+  switch (text) {
+    case "<":
+      return { kind: 2, n: left.n < right.n ? 1 : 0, s: "" }
+    case "<=":
+      return { kind: 2, n: left.n <= right.n ? 1 : 0, s: "" }
+    case ">":
+      return { kind: 2, n: left.n > right.n ? 1 : 0, s: "" }
+    case ">=":
+      return { kind: 2, n: left.n >= right.n ? 1 : 0, s: "" }
+    case "+":
+      return { kind: 1, n: left.n + right.n, s: "" }
+    case "-":
+      return { kind: 1, n: left.n - right.n, s: "" }
+    case "*":
+      return { kind: 1, n: left.n * right.n, s: "" }
+  }
+  return { kind: 0, n: 0, s: "" }
+}

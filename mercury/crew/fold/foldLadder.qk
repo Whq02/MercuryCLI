@@ -1,0 +1,84 @@
+const NAME_CHARS = 60
+const BLANKS = regex.compile("\\s+", "")
+
+type Rungs = { repository: string, commonDir: string, laneId: string, name: string | null, target: string, targetHead: string, laneTip: string }
+
+type Rung =
+  | { kind: "candidate", commit: string, stage: foldContracts.FoldStage, baseSha: string, stood: foldStore.OlderCopies }
+  | { kind: "blocked", blocked: foldGit.Conflict[], baseSha: string | null, stood: foldStore.OlderCopies, contributes: foldGit.TreeChange[], unmergeable: foldGit.Unmergeable | null }
+  | { kind: "nothing", baseSha: string }
+
+type Older = { stood: foldStore.OlderCopies, differing: foldGit.TreeChange[] }
+
+type Sides = { ours: string, theirs: string, stood: foldStore.OlderCopies, contributes: foldGit.TreeChange[] }
+
+function foldSubject(laneId: string, name: string | null, target: string): string {
+  const named = name == null ? "" : regex.replace(BLANKS, name, " ").trim().slice(0, NAME_CHARS)
+  return `Fold lane ${laneId}${named != "" && named != laneId ? ` (${named})` : ""} into ${target}`
+}
+
+function olderCopies(repository: string, baseSha: string, targetHead: string, laneTip: string): Older uses files, shell fails foldContracts.Stopped {
+  let stood: foldStore.OlderCopies = { target: [], lane: [] }
+  const lane = foldGit.versionsBetween(repository, baseSha, laneTip, null)
+  const differing = foldGit.changesBetween(repository, targetHead, laneTip).filter(change => lane.has(change.path))
+  if (differing.length == 0) {
+    return { stood, differing }
+  }
+  const target = foldGit.versionsBetween(repository, baseSha, targetHead, differing.map(change => change.path))
+  for (const change of differing) {
+    const targetHad = (target.get(change.path) ?? []).includes(`${change.newMode} ${change.newBlob}`)
+    const laneHad = (lane.get(change.path) ?? []).includes(`${change.oldMode} ${change.oldBlob}`)
+    if (targetHad && !laneHad) {
+      stood.target.push(change.path)
+    } else if (laneHad && !targetHad) {
+      stood.lane.push(change.path)
+    }
+  }
+  return { stood, differing }
+}
+
+function newerSide(rungs: Rungs, onto: string, from: string, held: string[]): string | null uses files, shell, random fails foldContracts.Stopped {
+  if (held.length == 0) {
+    return onto
+  }
+  const tree = foldGit.treeWith(rungs.repository, rungs.commonDir, onto, from, held)
+  return tree == null ? null : foldGit.commitTree(rungs.repository, tree, [onto], `Lane ${rungs.laneId}: the newer side of what both hold`)
+}
+
+function sidesOf(rungs: Rungs, baseSha: string): Sides uses files, shell, random fails foldContracts.Stopped {
+  const older = olderCopies(rungs.repository, baseSha, rungs.targetHead, rungs.laneTip)
+  let stood = older.stood
+  const ours = newerSide(rungs, rungs.targetHead, rungs.laneTip, stood.lane)
+  const theirs = newerSide(rungs, rungs.laneTip, rungs.targetHead, stood.target)
+  if (ours == null) {
+    stood.lane = []
+  }
+  if (theirs == null) {
+    stood.target = []
+  }
+  const left = stood.target
+  return { ours: ours ?? rungs.targetHead, theirs: theirs ?? rungs.laneTip, stood, contributes: older.differing.filter(change => !left.includes(change.path)) }
+}
+
+function climb(rungs: Rungs): Rung uses files, shell, random fails foldContracts.Stopped {
+  const baseSha = foldGit.mergeBaseOf(rungs.repository, rungs.targetHead, rungs.laneTip)
+  if (baseSha == null) {
+    return { kind: "blocked", blocked: [], baseSha: null, stood: { target: [], lane: [] }, contributes: [], unmergeable: null }
+  }
+  if (baseSha == rungs.laneTip) {
+    return { kind: "nothing", baseSha }
+  }
+  if (baseSha == rungs.targetHead) {
+    return { kind: "candidate", commit: rungs.laneTip, stage: "fast_forward", baseSha, stood: { target: [], lane: [] } }
+  }
+  const sides = sidesOf(rungs, baseSha)
+  const merged = foldGit.mergeTrees(rungs.repository, rungs.commonDir, baseSha, sides.ours, sides.theirs)
+  const message = foldSubject(rungs.laneId, rungs.name, rungs.target)
+  if (merged.kind == "unmergeable") {
+    return { kind: "blocked", blocked: [], baseSha, stood: sides.stood, contributes: sides.contributes, unmergeable: merged.unmergeable }
+  }
+  if (merged.kind == "conflicts") {
+    return { kind: "blocked", blocked: merged.conflicts, baseSha, stood: sides.stood, contributes: sides.contributes, unmergeable: null }
+  }
+  return { kind: "candidate", commit: foldGit.commitTree(rungs.repository, merged.tree, [rungs.targetHead, rungs.laneTip], message), stage: merged.textual ? "line_merge" : "disjoint", baseSha, stood: sides.stood }
+}

@@ -1,0 +1,742 @@
+type JobAnswer = { job: int | null, reason: string | null }
+
+type JobNamesAnswer = { names: string[], reason: string | null }
+
+type JobEndWithAnswer = { bound: bool, gone: bool, reason: string | null }
+
+type Handed = { pid: int, began: int, value: int }
+
+type Opened = { process: int, opened: bool }
+
+type Wide = { at: int, units: int }
+
+failure Refused { reason: string }
+
+failure Gone { reason: string }
+
+const UNSUPPORTED = "unsupported"
+
+const KERNEL32 = "kernel32.dll"
+const ADVAPI32 = "advapi32.dll"
+const NTDLL = "ntdll.dll"
+
+const JOB_OBJECT_QUERY = 0x0004
+const SYNCHRONIZE = 0x100000
+const DIRECTORY_QUERY = 0x0001
+const PROCESS_SET_QUOTA = 0x0100
+const PROCESS_TERMINATE = 0x0001
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+const PROCESS_DUP_HANDLE = 0x0040
+const JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+const JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x1000
+const DUPLICATE_CLOSE_SOURCE = 0x0001
+const DUPLICATE_SAME_ACCESS = 0x0002
+const WAIT_OBJECT_0 = 0
+const ERROR_FILE_NOT_FOUND = 2
+const ERROR_INVALID_PARAMETER = 87
+const ERROR_ALREADY_EXISTS = 183
+const ERROR_MORE_DATA = 234
+const STATUS_INFO_LENGTH_MISMATCH = -1073741820
+const STATUS_NO_MORE_ENTRIES = -2147483622
+const STATUS_BUFFER_TOO_SMALL = -1073741789
+const STATUS_BUFFER_OVERFLOW = -2147483643
+const MAXIMUM_WAIT_OBJECTS = 64
+const WAIT_FAILED = 0xffffffff
+const INFINITE = 0xffffffff
+const LISTING_RETRY_MS = 100
+const OWNER_QUERY_ONLY = "D:P(A;;0x100004;;;OW)"
+const FORMAT_MESSAGE_SYSTEM = 0x1200
+const FILETIME_AT_UNIX_EPOCH = 116444736000000000
+const TICKS_PER_MS = 10000
+const SECURITY_ATTRIBUTES_SIZE = 24
+const EXTENDED_LIMITS_SIZE = 144
+const LIMIT_FLAGS_AT = 16
+const OBJECT_ATTRIBUTES_SIZE = 48
+const PROCESS_BASIC_INFORMATION_SIZE = 48
+const PARENT_AT = 40
+const SYSTEM_PROCESS_INFORMATION = 5
+const LISTED_CREATION_AT = 32
+const LISTED_PID_AT = 80
+
+growing with nativeJobHandles let jobs: int[] = []
+let handed: Handed[] = []
+
+door function fn(library: string, name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(library, name)
+}
+
+door function kernel(name: string, shape: string, args: int[]): int uses shell fails system.Missing {
+  return system.call(fn(KERNEL32, name), shape, args)
+}
+
+door function lastError(): int uses shell fails system.Missing {
+  return kernel("GetLastError", ">u", [])
+}
+
+door function wide(text: string): Wide uses shell {
+  let units: int[] = []
+  for (const piece of text) {
+    const point = piece.codePointAt(0)
+    if (point > 0xffff) {
+      units.push(0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff))
+    } else {
+      units.push(point)
+    }
+  }
+  const at = system.memory(units.length * 2 + 2)
+  for (let i = 0; i < units.length; i += 1) {
+    system.setWord(at + i * 2, 2, units[i])
+  }
+  return { at, units: units.length }
+}
+
+function fromUnits(units: int[]): string {
+  let out = ""
+  let i = 0
+  while (i < units.length) {
+    const unit = units[i]
+    if (unit >= 0xd800 && unit < 0xdc00 && i + 1 < units.length && units[i + 1] >= 0xdc00 && units[i + 1] < 0xe000) {
+      out += String.fromCodePoint(0x10000 + ((unit - 0xd800) << 10) + (units[i + 1] - 0xdc00))
+      i += 2
+      continue
+    }
+    out += String.fromCodePoint(unit >= 0xd800 && unit < 0xe000 ? 0xfffd : unit)
+    i += 1
+  }
+  return out
+}
+
+door function unitsAt(at: int, count: int): string uses shell {
+  let units: int[] = []
+  for (let i = 0; i < count; i += 1) {
+    units.push(system.word(at + i * 2, 2))
+  }
+  return fromUnits(units)
+}
+
+door function local(name: string): Wide uses shell {
+  return wide(`Local\\${name}`)
+}
+
+door function osError(code: int): string uses shell fails system.Missing {
+  const buffer = system.memory(4096)
+  const length = kernel("FormatMessageW", "ppppppp>u", [FORMAT_MESSAGE_SYSTEM, 0, code, 0, buffer, 2048, 0])
+  if (length == 0) {
+    const fault = lastError()
+    system.release(buffer)
+    return `OS Error ${code} (FormatMessageW() returned error ${fault}) (os error ${code})`
+  }
+  const text = unitsAt(buffer, length).trimEnd()
+  system.release(buffer)
+  return `${text} (os error ${code})`
+}
+
+door function failed(what: string, code: int): string uses shell fails system.Missing {
+  return `${what} failed: ${osError(code)}`
+}
+
+door function close(handle: int) uses shell fails system.Missing {
+  kernel("CloseHandle", "p>i", [handle])
+}
+
+door function keep(job: int): int {
+  jobs.push(job)
+  return jobs.length
+}
+
+door function held(id: int): int fails Refused {
+  if (id < 1 || id > jobs.length) {
+    fail Refused { reason: `no job ${id} is held here` }
+  }
+  return jobs[id - 1]
+}
+
+door function limit(job: int, flags: int): bool uses shell fails system.Missing {
+  const limits = system.memory(EXTENDED_LIMITS_SIZE)
+  system.setWord(limits + LIMIT_FLAGS_AT, 4, flags)
+  const set = kernel("SetInformationJobObject", "pppp>i", [job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, limits, EXTENDED_LIMITS_SIZE])
+  system.release(limits)
+  return set != 0
+}
+
+door function creationTicks(process: int): int uses shell fails system.Missing | Refused {
+  const times = system.memory(32)
+  const read = kernel("GetProcessTimes", "ppppp>i", [process, times, times + 8, times + 16, times + 24])
+  const code = read == 0 ? lastError() : 0
+  const ticks = system.word(times, 8)
+  system.release(times)
+  if (read == 0) {
+    fail Refused { reason: `GetProcessTimes failed: ${osError(code)}` }
+  }
+  return max(0, ticks - FILETIME_AT_UNIX_EPOCH)
+}
+
+door function createdAt(process: int, pid: int, expectedTicks: int) uses shell fails system.Missing | Refused {
+  const began = creationTicks(process)
+  if (Math.abs(began - expectedTicks) >= TICKS_PER_MS) {
+    fail Refused { reason: `process ${pid} is not the process that was asked about: its number now names another process` }
+  }
+}
+
+door function create(name: string | null, killOnClose: bool): int uses shell fails system.Missing | Refused {
+  let descriptor = 0
+  if (name != null) {
+    const sddl = wide(OWNER_QUERY_ONLY)
+    const slot = system.memory(8)
+    const converted = system.call(fn(ADVAPI32, "ConvertStringSecurityDescriptorToSecurityDescriptorW"), "pppp>i", [sddl.at, 1, slot, 0])
+    const code = converted == 0 ? lastError() : 0
+    descriptor = system.word(slot, 8)
+    system.release(slot)
+    system.release(sddl.at)
+    if (converted == 0) {
+      fail Refused { reason: failed("ConvertStringSecurityDescriptorToSecurityDescriptorW", code) }
+    }
+  }
+  const attributes = system.memory(SECURITY_ATTRIBUTES_SIZE)
+  system.setWord(attributes, 4, SECURITY_ATTRIBUTES_SIZE)
+  system.setWord(attributes + 8, 8, descriptor)
+  const named = name == null ? null : local(name)
+  const job = kernel("CreateJobObjectW", "pp>p", [attributes, named == null ? 0 : named.at])
+  const error = lastError()
+  system.release(attributes)
+  if (named != null) {
+    system.release(named.at)
+  }
+  if (descriptor != 0) {
+    kernel("LocalFree", "p>p", [descriptor])
+  }
+  if (job == 0) {
+    fail Refused { reason: failed("CreateJobObjectW", error) }
+  }
+  if (name != null && error == ERROR_ALREADY_EXISTS) {
+    close(job)
+    fail Refused { reason: `a job named ${name} was already there` }
+  }
+  if (killOnClose && !limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)) {
+    const reason = failed("SetInformationJobObject", lastError())
+    close(job)
+    fail Refused { reason }
+  }
+  return keep(job)
+}
+
+door function handOver(waiter: int, pid: int) uses shell fails system.Missing | Refused | Gone {
+  if (kernel("WaitForSingleObject", "pp>u", [waiter, 0]) == WAIT_OBJECT_0) {
+    fail Gone { reason: `process ${pid} has already ended` }
+  }
+  const own = kernel("GetCurrentProcess", ">p", [])
+  const began = creationTicks(waiter)
+  if (began > creationTicks(own)) {
+    fail Gone { reason: `process ${pid} started after this one: its number now names another process` }
+  }
+  const job = kernel("CreateJobObjectW", "pp>p", [0, 0])
+  if (job == 0) {
+    fail Refused { reason: failed("CreateJobObjectW", lastError()) }
+  }
+  if (!limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)) {
+    const reason = failed("SetInformationJobObject", lastError())
+    close(job)
+    fail Refused { reason }
+  }
+  if (kernel("AssignProcessToJobObject", "pp>i", [job, own]) == 0) {
+    const reason = failed("AssignProcessToJobObject", lastError())
+    close(job)
+    fail Refused { reason }
+  }
+  const slot = system.memory(8)
+  const duplicated = kernel("DuplicateHandle", "ppppppp>i", [own, job, waiter, slot, 0, 0, DUPLICATE_SAME_ACCESS])
+  const code = duplicated == 0 ? lastError() : 0
+  const value = system.word(slot, 8)
+  system.release(slot)
+  if (duplicated == 0) {
+    const reason = failed("DuplicateHandle", code)
+    if (limit(job, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)) {
+      close(job)
+    }
+    if (kernel("WaitForSingleObject", "pp>u", [waiter, 0]) == WAIT_OBJECT_0) {
+      fail Gone { reason: `process ${pid} ended before the job reached it` }
+    }
+    fail Refused { reason }
+  }
+  close(job)
+  handed.push({ pid, began, value })
+}
+
+door function endWith(waiter: int) uses shell fails system.Missing | Refused | Gone {
+  const process = kernel("OpenProcess", "ppp>p", [PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, waiter])
+  if (process == 0) {
+    const error = lastError()
+    if (error == ERROR_INVALID_PARAMETER) {
+      fail Gone { reason: `process ${waiter} has already ended` }
+    }
+    fail Refused { reason: failed(`opening process ${waiter}`, error) }
+  }
+  try {
+    handOver(process, waiter)
+  } catch (e: Refused | Gone | system.Missing) {
+    close(process)
+    fail e
+  }
+  close(process)
+}
+
+door function handedFromHere(own: int, job: int): bool uses shell fails system.Missing {
+  const inside = system.memory(4)
+  const asked = kernel("IsProcessInJob", "ppp>i", [own, job, inside])
+  const within = system.word(inside, 4)
+  system.release(inside)
+  if (asked == 0 || within == 0) {
+    return false
+  }
+  const limits = system.memory(EXTENDED_LIMITS_SIZE)
+  const read = kernel("QueryInformationJobObject", "ppppp>i", [job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, limits, EXTENDED_LIMITS_SIZE, 0])
+  const flags = system.word(limits + LIMIT_FLAGS_AT, 4)
+  system.release(limits)
+  const both = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
+  return read != 0 && (flags & both) == both
+}
+
+door function takeBack(own: int, waiter: int, value: int) uses shell fails system.Missing {
+  const slot = system.memory(8)
+  const duplicated = kernel("DuplicateHandle", "ppppppp>i", [waiter, value, own, slot, 0, 0, DUPLICATE_SAME_ACCESS])
+  const job = system.word(slot, 8)
+  system.release(slot)
+  if (duplicated == 0) {
+    return
+  }
+  if (handedFromHere(own, job) && limit(job, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)) {
+    kernel("DuplicateHandle", "ppppppp>i", [waiter, value, 0, 0, 0, 0, DUPLICATE_CLOSE_SOURCE])
+  }
+  close(job)
+}
+
+door function giveBack() uses shell fails system.Missing {
+  const out = handed
+  handed = []
+  const own = kernel("GetCurrentProcess", ">p", [])
+  for (const one of out) {
+    const waiter = kernel("OpenProcess", "ppp>p", [PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION, 0, one.pid])
+    if (waiter == 0) {
+      continue
+    }
+    let same = true
+    try {
+      createdAt(waiter, one.pid, one.began)
+    } catch (e: Refused) {
+      same = false
+    }
+    if (same) {
+      takeBack(own, waiter, one.value)
+    }
+    close(waiter)
+  }
+}
+
+door function open(name: string): int uses shell fails system.Missing | Refused {
+  const named = local(name)
+  const job = kernel("OpenJobObjectW", "ppp>p", [JOB_OBJECT_QUERY | SYNCHRONIZE, 0, named.at])
+  const error = job == 0 ? lastError() : 0
+  system.release(named.at)
+  if (job == 0) {
+    fail Refused { reason: failed("OpenJobObjectW", error) }
+  }
+  return keep(job)
+}
+
+door function processHandle(pid: int, access: int): Opened uses shell fails system.Missing | Refused {
+  if (pid == 0 || pid == kernel("GetCurrentProcessId", ">u", [])) {
+    return { process: kernel("GetCurrentProcess", ">p", []), opened: false }
+  }
+  const process = kernel("OpenProcess", "ppp>p", [access, 0, pid])
+  if (process == 0) {
+    fail Refused { reason: failed("OpenProcess", lastError()) }
+  }
+  return { process, opened: true }
+}
+
+door function assign(id: int, pid: int) uses shell fails system.Missing | Refused {
+  const job = held(id)
+  const handle = processHandle(pid, PROCESS_SET_QUOTA | PROCESS_TERMINATE)
+  const assigned = kernel("AssignProcessToJobObject", "pp>i", [job, handle.process]) != 0
+  const reason = assigned ? "" : failed("AssignProcessToJobObject", lastError())
+  if (handle.opened) {
+    close(handle.process)
+  }
+  if (!assigned) {
+    fail Refused { reason }
+  }
+}
+
+door function queryOnly(id: int) uses shell fails system.Missing | Refused {
+  if (id < 1 || id > jobs.length) {
+    fail Refused { reason: `no job ${id} is held here` }
+  }
+  const job = jobs[id - 1]
+  const own = kernel("GetCurrentProcess", ">p", [])
+  const slot = system.memory(8)
+  const duplicated = kernel("DuplicateHandle", "ppppppp>i", [own, job, own, slot, JOB_OBJECT_QUERY | SYNCHRONIZE, 0, 0])
+  const code = duplicated == 0 ? lastError() : 0
+  const narrowed = system.word(slot, 8)
+  system.release(slot)
+  if (duplicated == 0) {
+    fail Refused { reason: failed("DuplicateHandle", code) }
+  }
+  close(job)
+  jobs[id - 1] = narrowed
+}
+
+door function others(job: int): int[] uses shell fails system.Missing | Refused {
+  let slots = 64
+  while (true) {
+    const length = (1 + slots) * 8
+    const words = system.memory(length)
+    const read = kernel("QueryInformationJobObject", "ppppp>i", [job, JOB_OBJECT_BASIC_PROCESS_ID_LIST, words, length, 0]) != 0
+    const code = read ? 0 : lastError()
+    if (!read && code != ERROR_MORE_DATA) {
+      system.release(words)
+      fail Refused { reason: failed("QueryInformationJobObject", code) }
+    }
+    const assigned = system.word(words, 4)
+    const listed = min(system.word(words + 4, 4), slots)
+    if (!read || assigned > listed) {
+      system.release(words)
+      slots = max(assigned, slots * 2)
+      continue
+    }
+    const own = kernel("GetCurrentProcessId", ">u", [])
+    let pids: int[] = []
+    for (let i = 0; i < listed; i += 1) {
+      const pid = system.word(words + 8 + i * 8, 8)
+      if (pid != own) {
+        pids.push(pid)
+      }
+    }
+    system.release(words)
+    return pids
+  }
+  return []
+}
+
+door function awaitAlone(id: int) uses shell fails system.Missing | Refused {
+  const job = held(id)
+  while (true) {
+    const pids = others(job)
+    if (pids.length == 0) {
+      return
+    }
+    let handles: int[] = []
+    for (const pid of pids.slice(0, MAXIMUM_WAIT_OBJECTS)) {
+      const process = kernel("OpenProcess", "ppp>p", [SYNCHRONIZE, 0, pid])
+      if (process != 0) {
+        handles.push(process)
+      }
+    }
+    if (handles.length == 0) {
+      kernel("Sleep", "p>v", [LISTING_RETRY_MS])
+      continue
+    }
+    const list = system.memory(handles.length * 8)
+    for (let i = 0; i < handles.length; i += 1) {
+      system.setWord(list + i * 8, 8, handles[i])
+    }
+    const waited = kernel("WaitForMultipleObjects", "pppp>u", [handles.length, list, 0, INFINITE])
+    const code = waited == WAIT_FAILED ? lastError() : 0
+    system.release(list)
+    for (const process of handles) {
+      close(process)
+    }
+    if (waited == WAIT_FAILED) {
+      fail Refused { reason: failed("WaitForMultipleObjects", code) }
+    }
+  }
+}
+
+door function namedObjects(): string uses shell fails system.Missing | Refused {
+  const slot = system.memory(4)
+  const found = kernel("ProcessIdToSessionId", "pp>i", [kernel("GetCurrentProcessId", ">u", []), slot])
+  const code = found == 0 ? lastError() : 0
+  const session = system.word(slot, 4)
+  system.release(slot)
+  if (found == 0) {
+    fail Refused { reason: failed("ProcessIdToSessionId", code) }
+  }
+  return session == 0 ? "\\BaseNamedObjects" : `\\Sessions\\${session}\\BaseNamedObjects`
+}
+
+door function unicodeText(at: int): string uses shell {
+  const buffer = system.word(at + 8, 8)
+  return buffer == 0 ? "" : unitsAt(buffer, system.word(at, 2) / 2)
+}
+
+function statusWords(what: string, status: int): string {
+  return `${what} failed with status 0x${(status & 0xffffffff).toString(16)}`
+}
+
+door function jobNames(prefix: string): string[] uses shell fails system.Missing | Refused {
+  const path = wide(namedObjects())
+  const name = system.memory(16)
+  system.setWord(name, 2, path.units * 2)
+  system.setWord(name + 2, 2, path.units * 2)
+  system.setWord(name + 8, 8, path.at)
+  const attributes = system.memory(OBJECT_ATTRIBUTES_SIZE)
+  system.setWord(attributes, 4, OBJECT_ATTRIBUTES_SIZE)
+  system.setWord(attributes + 16, 8, name)
+  const slot = system.memory(8)
+  const status = system.call(fn(NTDLL, "NtOpenDirectoryObject"), "ppp>i", [slot, DIRECTORY_QUERY, attributes])
+  const directory = system.word(slot, 8)
+  system.release(slot)
+  system.release(attributes)
+  system.release(name)
+  system.release(path.at)
+  if (status < 0) {
+    fail Refused { reason: statusWords("NtOpenDirectoryObject", status) }
+  }
+  let names: string[] = []
+  let size = 4096
+  let buffer = system.memory(size)
+  const context = system.memory(4)
+  const needed = system.memory(4)
+  let restart = 1
+  let fault = ""
+  while (true) {
+    system.setWord(needed, 4, 0)
+    const read = system.call(fn(NTDLL, "NtQueryDirectoryObject"), "ppppppp>i", [directory, buffer, size, 1, restart, context, needed])
+    if (read == STATUS_NO_MORE_ENTRIES) {
+      break
+    }
+    const asked = system.word(needed, 4)
+    if ((read == STATUS_BUFFER_TOO_SMALL || read == STATUS_BUFFER_OVERFLOW) && asked > size) {
+      system.release(buffer)
+      size = (asked + 7) / 8 * 8
+      buffer = system.memory(size)
+      continue
+    }
+    restart = 0
+    if (read < 0) {
+      fault = statusWords("NtQueryDirectoryObject", read)
+      break
+    }
+    const found = unicodeText(buffer)
+    if (unicodeText(buffer + 16) == "Job" && found.startsWith(prefix)) {
+      names.push(found)
+    }
+  }
+  system.release(buffer)
+  system.release(context)
+  system.release(needed)
+  system.call(fn(NTDLL, "NtClose"), "p>i", [directory])
+  if (fault != "") {
+    fail Refused { reason: fault }
+  }
+  return names
+}
+
+door function holding(pid: int, prefix: string, createdMs: int | null): string[] uses shell fails system.Missing | Refused {
+  const handle = processHandle(pid, PROCESS_QUERY_LIMITED_INFORMATION)
+  let inside: string[] = []
+  let unread = ""
+  try {
+    if (createdMs != null) {
+      createdAt(handle.process, pid, createdMs * TICKS_PER_MS)
+    }
+    for (const name of jobNames(prefix)) {
+      const named = local(name)
+      const job = kernel("OpenJobObjectW", "ppp>p", [JOB_OBJECT_QUERY, 0, named.at])
+      const opening = job == 0 ? lastError() : 0
+      system.release(named.at)
+      if (job == 0) {
+        if (opening != ERROR_FILE_NOT_FOUND && unread == "") {
+          unread = failed(`opening the job ${name}`, opening)
+        }
+        continue
+      }
+      const slot = system.memory(4)
+      const asked = kernel("IsProcessInJob", "ppp>i", [handle.process, job, slot]) != 0
+      const code = asked ? 0 : lastError()
+      const within = system.word(slot, 4)
+      system.release(slot)
+      if (!asked && unread == "") {
+        unread = failed(`asking the job ${name} about process ${pid}`, code)
+      }
+      close(job)
+      if (asked && within != 0) {
+        inside.push(name)
+      }
+    }
+  } catch (e: Refused | system.Missing) {
+    if (handle.opened) {
+      close(handle.process)
+    }
+    fail e
+  }
+  if (handle.opened) {
+    close(handle.process)
+  }
+  if (unread != "" && inside.length == 0) {
+    fail Refused { reason: unread }
+  }
+  return inside
+}
+
+door function parent(): int | null uses shell fails system.Missing {
+  const information = system.memory(PROCESS_BASIC_INFORMATION_SIZE)
+  const status = system.call(fn(NTDLL, "NtQueryInformationProcess"), "ppppp>i", [kernel("GetCurrentProcess", ">p", []), 0, information, PROCESS_BASIC_INFORMATION_SIZE, 0])
+  const pid = system.word(information + PARENT_AT, 8)
+  system.release(information)
+  return status < 0 || pid == 0 ? null : pid
+}
+
+function missing(e: system.Missing): string {
+  return `the system has no ${e.name}`
+}
+
+function jobCreate(name: string | null, killOnClose: bool): JobAnswer uses files, shell {
+  if (files.system() != "windows") {
+    return { job: null, reason: UNSUPPORTED }
+  }
+  try {
+    return { job: create(name, killOnClose), reason: null }
+  } catch (e: Refused) {
+    return { job: null, reason: e.reason }
+  } catch (e: system.Missing) {
+    return { job: null, reason: missing(e) }
+  }
+}
+
+function jobOpen(name: string): JobAnswer uses files, shell {
+  if (files.system() != "windows") {
+    return { job: null, reason: UNSUPPORTED }
+  }
+  try {
+    return { job: open(name), reason: null }
+  } catch (e: Refused) {
+    return { job: null, reason: e.reason }
+  } catch (e: system.Missing) {
+    return { job: null, reason: missing(e) }
+  }
+}
+
+function jobAssign(job: int, pid: int): string | null uses files, shell {
+  if (files.system() != "windows") {
+    return UNSUPPORTED
+  }
+  try {
+    assign(job, pid)
+  } catch (e: Refused) {
+    return e.reason
+  } catch (e: system.Missing) {
+    return missing(e)
+  }
+  return null
+}
+
+function jobQueryOnly(job: int): string | null uses files, shell {
+  if (files.system() != "windows") {
+    return UNSUPPORTED
+  }
+  try {
+    queryOnly(job)
+  } catch (e: Refused) {
+    return e.reason
+  } catch (e: system.Missing) {
+    return missing(e)
+  }
+  return null
+}
+
+function jobAwaitAlone(job: int): string | null uses files, shell {
+  if (files.system() != "windows") {
+    return UNSUPPORTED
+  }
+  try {
+    awaitAlone(job)
+  } catch (e: Refused) {
+    return e.reason
+  } catch (e: system.Missing) {
+    return missing(e)
+  }
+  return null
+}
+
+function jobsHolding(pid: int, prefix: string, createdMs: int | null): JobNamesAnswer uses files, shell {
+  if (files.system() != "windows") {
+    return { names: [], reason: UNSUPPORTED }
+  }
+  try {
+    return { names: holding(pid, prefix, createdMs), reason: null }
+  } catch (e: Refused) {
+    return { names: [], reason: e.reason }
+  } catch (e: system.Missing) {
+    return { names: [], reason: missing(e) }
+  }
+}
+
+function jobEndWith(waiter: int): JobEndWithAnswer uses files, shell {
+  if (files.system() != "windows") {
+    return { bound: false, gone: false, reason: UNSUPPORTED }
+  }
+  try {
+    endWith(waiter)
+  } catch (e: Gone) {
+    return { bound: false, gone: true, reason: e.reason }
+  } catch (e: Refused) {
+    return { bound: false, gone: false, reason: e.reason }
+  } catch (e: system.Missing) {
+    return { bound: false, gone: false, reason: missing(e) }
+  }
+  return { bound: true, gone: false, reason: null }
+}
+
+function jobGiveBack() uses files, shell {
+  if (files.system() == "windows") {
+    giveBack() catch {}
+  }
+}
+
+door function listedTicks(pid: int): int | null uses shell fails system.Missing {
+  let size = 1048576
+  let list = system.memory(size)
+  let status = system.call(fn(NTDLL, "NtQuerySystemInformation"), "pppp>i", [SYSTEM_PROCESS_INFORMATION, list, size, 0])
+  while (status == STATUS_INFO_LENGTH_MISMATCH) {
+    system.release(list)
+    size *= 2
+    list = system.memory(size)
+    status = system.call(fn(NTDLL, "NtQuerySystemInformation"), "pppp>i", [SYSTEM_PROCESS_INFORMATION, list, size, 0])
+  }
+  let ticks: int | null = null
+  let at = list
+  let step = status < 0 ? 0 : 1
+  while (step != 0) {
+    if (system.word(at + LISTED_PID_AT, 8) == pid) {
+      ticks = max(0, system.word(at + LISTED_CREATION_AT, 8) - FILETIME_AT_UNIX_EPOCH)
+    }
+    step = system.word(at, 4)
+    at += step
+  }
+  system.release(list)
+  return ticks
+}
+
+function processStartMs(pid: int): int | null uses shell {
+  const handle = processHandle(pid, PROCESS_QUERY_LIMITED_INFORMATION) catch {
+    const listed = listedTicks(pid) catch { return null }
+    return listed == null ? null : listed / TICKS_PER_MS
+  }
+  const began = creationTicks(handle.process) catch {
+    if (handle.opened) { close(handle.process) catch {} }
+    return null
+  }
+  if (handle.opened) { close(handle.process) catch {} }
+  return began / TICKS_PER_MS
+}
+
+function parentPid(): int | null uses files, shell {
+  if (files.system() != "windows") {
+    return null
+  }
+  return parent() catch {
+    return null
+  }
+}

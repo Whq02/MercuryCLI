@@ -1,0 +1,9 @@
+const DESCRIPTION = { today: "Calls a tool that ToolSearch loaded; the ToolSearch result gives its name and its parameters.", text: "Call a tool that ToolSearch loaded. The ToolSearch result gives its name and its parameters." }
+
+const FIELD_NAME = { today: "Name of the loaded tool", text: "Name of the loaded tool." }
+
+const FIELD_ARGUMENTS = { today: "That tool's own parameters", text: "Parameters of that tool." }
+
+const LOADED = { today: "Loaded: {names}. Call each one through LoadedTool, with its name in `name` and its parameters in `arguments`.", text: "Loaded: {names}. Call each tool with LoadedTool. Put its name in `name` and its parameters in `arguments`." }
+
+const LOADED_BEFORE = { today: " An earlier ToolSearch result has the parameters.", text: " An earlier ToolSearch result has the parameters." }

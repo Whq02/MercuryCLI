@@ -1,0 +1,36 @@
+const MERCURY_PROJECT_DIR = ".mercury"
+const PROJECT_CONFIG_DIR_NAMES = [MERCURY_PROJECT_DIR]
+const SHARED_SKILL_HOMES = [".agents", ".claude"]
+const SKILL_HOMES = [MERCURY_PROJECT_DIR, ...SHARED_SKILL_HOMES]
+
+function projectConfigDirs(root: string): string[] uses files {
+  return PROJECT_CONFIG_DIR_NAMES.map(home => paths.join(gitRoot.style(), root, home))
+}
+
+function projectLocalPath(root: string, segment: string): string uses files {
+  return paths.join(gitRoot.style(), paths.join(gitRoot.style(), root, MERCURY_PROJECT_DIR), segment)
+}
+
+function skillDirsIn(root: string): string[] uses files {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  return SKILL_HOMES.map(home => paths.join(style, root, `${home}/skills`))
+}
+
+type Located = { path: string, modified: int, size: int }
+
+function locateProjectConfig(root: string, segment: string): Located | null uses files {
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  for (const home of PROJECT_CONFIG_DIR_NAMES) {
+    const candidate = paths.join(style, root, `${home}/${segment}`)
+    try {
+      const file = files.stat(candidate)
+      return { path: candidate, modified: file.modified, size: file.size }
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  return null
+}
+
+function resolveProjectConfigPath(root: string, segment: string): string | null uses files {
+  return locateProjectConfig(root, segment)?.path
+}

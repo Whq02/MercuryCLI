@@ -1,0 +1,60 @@
+type Sso = { startUrl: string, ssoRegion: string, accountId: string, roleName: string, cache: string }
+
+function ssoCacheShaped(name: string): bool {
+  return name.length == 45 && name.endsWith(".json") && name.slice(0, 40).split("").every(c => (c >= "0" && c <= "9") || (c >= "a" && c <= "f"))
+}
+
+function ssoCacheName(key: string): string {
+  return `${hash.sha1Hex(key)}.json`
+}
+
+function portalHost(region: string): string {
+  return `portal.sso.${region}.amazonaws.com`
+}
+
+function ssoCredentials(run: slotSignIn.Run, sso: Sso, path: string, profile: string): bedrockMantleSts.Minted uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const again = `run aws sso login --profile ${profile}, then sign in again`
+  slotIo.field(run, "ssoRegion", sso.ssoRegion)
+  slotIo.field(run, "ssoCache", sso.cache)
+  const read = slotIo.readFile(run, path)
+  if (read == null) {
+    fail slotSignIn.Ended { message: `IAM Identity Center has no sign-in cached at ${path}: ${again}.` }
+  }
+  const cached = wirecore.parse(read ?? "")
+  if (cached == null) {
+    fail slotSignIn.Ended { message: `${path} is not a sign-in Mercury can read: ${again}.` }
+  }
+  const accessToken = wirecore.text(cached, "accessToken")
+  let expiresAtMs = 0
+  try {
+    expiresAtMs = dates.parse(wirecore.text(cached, "expiresAt"))
+  } catch {
+    expiresAtMs = 0
+  }
+  if (accessToken == "" || expiresAtMs == 0) {
+    fail slotSignIn.Ended { message: `${path} holds no access token: ${again}.` }
+  }
+  if (expiresAtMs <= slotIo.now()) {
+    fail slotSignIn.Ended { message: `IAM Identity Center's sign-in for ${sso.startUrl} has run out: ${again}.` }
+  }
+  slotIo.secret(accessToken)
+  const host = portalHost(sso.ssoRegion)
+  const answer = slotIo.fetch(run, "GET", `https://${host}/federation/credentials?account_id=${webUrl.encodeURIComponent(sso.accountId)}&role_name=${webUrl.encodeURIComponent(sso.roleName)}`, { "x-amz-sso_bearer_token": accessToken }, "")
+  if (answer.status == 401 || answer.status == 403 || answer.status == 404) {
+    fail slotSignIn.Ended { message: `IAM Identity Center refused the role ${sso.roleName} in account ${sso.accountId} (HTTP ${answer.status}): check sso_account_id and sso_role_name, or ${again}.` }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: `${host} answered HTTP ${answer.status} for the role ${sso.roleName} in account ${sso.accountId}; try again.` }
+  }
+  const role = wirecore.at(wirecore.parse(answer.text), "roleCredentials")
+  const accessKeyId = wirecore.text(role, "accessKeyId")
+  const secretAccessKey = wirecore.text(role, "secretAccessKey")
+  const sessionToken = wirecore.text(role, "sessionToken")
+  const expiration = wirecore.at(role, "expiration")
+  if (accessKeyId == "" || secretAccessKey == "" || sessionToken == "" || expiration == null || expiration.kind != "int") {
+    fail slotSignIn.Failed { message: `${host} gave no credentials for the role ${sso.roleName} in account ${sso.accountId}.` }
+  }
+  slotIo.secret(secretAccessKey)
+  slotIo.secret(sessionToken)
+  return { accessKeyId, secretAccessKey, sessionToken, expiresAtMs: expiration.int }
+}

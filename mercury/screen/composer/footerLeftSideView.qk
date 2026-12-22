@@ -1,0 +1,53 @@
+type FooterCluster = { columns: int, noticeText: string, noticeDetail: string, noticeWayOut: string, noticeBlock: string[], blockRows: int, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool, tasksPill: string, prBadge: string }
+
+function dim(text: string): string {
+  return ThemedText.dimColor(text)
+}
+
+function muted(text: string, tokens: mercuryTokens.Tokens): string {
+  return color.paint(text, tokens.textMuted)
+}
+
+function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): string[] {
+  let row = cluster.searchField
+  if (cluster.vimInsert && cluster.searchField == "") {
+    row += `${color.bold("INSERT", tokens.warning)} `
+  }
+  if (cluster.tasksPill != "") {
+    row += `${cluster.tasksPill} `
+  }
+  if (cluster.prBadge != "") {
+    row += `${cluster.prBadge} `
+  }
+  if (cluster.hintsShow) {
+    let joined: string[] = []
+    for (let i = 0; i < cluster.parts.length; i += 1) {
+      joined.push((i > 0 ? muted(itemGap.GAP, tokens) : "") + dim(cluster.parts[i]))
+    }
+    row += joined.join("")
+  }
+  if (cluster.idleHintShows && !cluster.vimInsert) {
+    row += click.bare(dim("? shortcuts"), "run /keys")
+  }
+  if (cluster.noticeStands && cluster.noticeText != "") {
+    row += Notifications.NoticeWords(cluster.rowHasContent, cluster.noticeText, cluster.noticeWayOut, cluster.noticeDetail, max(0, cluster.columns - wrap.width(row)), tokens.textMuted)
+  }
+  let rows = [row]
+  if (cluster.noticeStands && cluster.noticeBlock.length > 0) {
+    const lead = row + (cluster.rowHasContent ? muted(itemGap.GAP, tokens) : "")
+    const indent = compositor.spaces(wrap.width(lead))
+    rows = cluster.noticeBlock.slice(0, cluster.blockRows).map(line => line)
+    for (let i = 0; i < rows.length; i += 1) {
+      rows[i] = (i == 0 ? lead : indent) + rows[i]
+    }
+  }
+  return rows.map(line => line == "" ? " " : wrap.clip(line, cluster.columns, "\u{2026}"))
+}
+
+function PrBadge(status: ghPrStatus.PrStatus, linked: bool): string {
+  const theme = useMercuryTokens.theme()
+  const tone = status.reviewState == "approved" ? theme.success : status.reviewState == "changes_requested" ? theme.error : status.reviewState == "pending" ? theme.warning : status.reviewState == "merged" ? theme.merged : -1
+  const label = `#${status.number}`
+  const look = { ...(tone < 0 ? ThemedText.dim() : color.ink(tone)), underline: status.url != "" }
+  return style.paint(`PR ${linked && status.url != "" ? style.link(label, status.url) : label}`, look)
+}

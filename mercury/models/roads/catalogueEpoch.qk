@@ -1,0 +1,9 @@
+let epoch = 0
+
+door function catalogueEpoch(): int {
+  return epoch
+}
+
+door function bumpCatalogueEpoch() {
+  epoch += 1
+}

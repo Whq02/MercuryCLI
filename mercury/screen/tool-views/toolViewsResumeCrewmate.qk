@@ -1,0 +1,6 @@
+function renderToolResultMessage(output: json.Value, text: string, width: int): string[] {
+  if (output == null || output.kind != "map") {
+    return MessageResponse.MessageResponse(ThemedText.dimColor(wrap.plain(text)), width, 0)
+  }
+  return MessageResponse.MessageResponse(ThemedText.dimColor(wrap.plain(wirecore.text(output, "message"))), width, 0)
+}

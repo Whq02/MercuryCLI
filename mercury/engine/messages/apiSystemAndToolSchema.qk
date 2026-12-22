@@ -1,0 +1,71 @@
+type SystemPromptBlock = { text: string, cached: bool, session?: bool }
+
+function joinGroup(blocks: string[]): string {
+  return blocks.filter(block => block != "").join("\n\n")
+}
+
+function splitSystemPromptBlocks(systemPrompt: string[], crewSession: string | null): SystemPromptBlock[] {
+  if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
+    let whole: SystemPromptBlock[] = []
+    for (const text of systemPrompt) {
+      whole.push({ text, cached: !text.startsWith(attributionHeader.ATTRIBUTION_HEADER_NAME) })
+    }
+    return whole
+  }
+  let attribution: string | null = null
+  let others: string[] = []
+  for (const segment of systemPrompt) {
+    if (segment == "") {
+      continue
+    }
+    if (segment.startsWith(attributionHeader.ATTRIBUTION_HEADER_NAME)) {
+      attribution = segment
+    } else {
+      others.push(segment)
+    }
+  }
+  let blocks: SystemPromptBlock[] = []
+  if (attribution != null) {
+    blocks.push({ text: attribution, cached: false })
+  }
+  const contract = behaviourContract.resolveBehaviourContract(others)
+  const prefix = crewSession == null ? null : behaviourContract.withCrewmatePrefix(contract, crewSession)
+  const split = behaviourContract.splitContractByPrefix(prefix ?? contract, "anthropic")
+  if (split.shared != "") {
+    blocks.push({ text: split.shared, cached: true })
+    if (split.session != "") {
+      blocks.push({ text: split.turn == "" ? split.session : `${split.session}\n\n`, cached: false, session: true })
+    }
+    if (split.turn != "") {
+      blocks.push({ text: split.turn, cached: false })
+    }
+    return blocks
+  }
+  const joined = joinGroup(others)
+  if (joined != "") {
+    blocks.push({ text: joined, cached: true })
+  }
+  return blocks
+}
+
+function appendSystemContext(systemPrompt: string[], context: string[][]): string[] {
+  if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
+    return systemPrompt
+  }
+  if (context.length > 0) {
+    const base = behaviourContract.resolveBehaviourContract(systemPrompt)
+    if (base.sections.some(section => section.group == "context")) {
+      behaviourContract.registerComposedContract(base)
+    }
+  }
+  let projectLines: string[] = []
+  let sessionLines: string[] = []
+  for (const [name, value] of context) {
+    if (name == "gitRules") {
+      projectLines.push(`${name}: ${value}`)
+    } else {
+      sessionLines.push(`${name}: ${value}`)
+    }
+  }
+  return [...systemPrompt, projectLines.join("\n"), prompts.CHECK_AFTER_CHANGE, sessionLines.join("\n")].filter(segment => segment != "")
+}

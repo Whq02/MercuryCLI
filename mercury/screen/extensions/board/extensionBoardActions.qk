@@ -1,0 +1,745 @@
+type Done = { kind: "reload", reload: extensionReload.ReloadResult, after: string | null } | { kind: "install", install: extensionInstall.InstallOutcome, label: string, back: extensionBoardShapes.BoardSeed } | { kind: "update", update: extensionInstall.UpdateOutcome, id: string, back: extensionBoardShapes.BoardSeed } | { kind: "refresh", refresh: extensionSources.RefreshOutcome, label: string } | { kind: "add", add: extensionSources.AddOutcome } | { kind: "fetch", add: extensionSources.AddOutcome | null, label: string, install: extensionInstall.InstallOutcome | null, id: string }
+
+let running = -1
+
+let heard: string | null = null
+
+door function hear(line: string) {
+  heard = line
+}
+
+door function heardLine(): string | null {
+  const line = heard
+  heard = null
+  return line
+}
+
+door function busy(): bool {
+  return running >= 0
+}
+
+door function startReload(cwd: string, after: string | null) uses files, network, shell, clock, random, secrets, screen {
+  heard = null
+  running = jobs.kept(spawn reloadJob(cwd, after))
+}
+
+door function startInstall(label: string, name: string, back: extensionBoardShapes.BoardSeed) uses files, shell, network, clock, screen {
+  heard = null
+  running = jobs.kept(spawn installJob(label, name, back))
+}
+
+door function startUpdate(id: string, back: extensionBoardShapes.BoardSeed) uses files, shell, network, clock, screen {
+  heard = null
+  running = jobs.kept(spawn updateJob(id, back))
+}
+
+door function startRefresh(label: string) uses files, shell, network, clock, screen {
+  heard = null
+  running = jobs.kept(spawn refreshJob(label))
+}
+
+door function startAdd(raw: string) uses files, shell, network, clock, random, screen {
+  heard = null
+  running = jobs.kept(spawn addJob(raw))
+}
+
+door function startFetch(id: string, name: string, url: string, ref: string | null) uses files, shell, network, clock, random, screen {
+  heard = null
+  running = jobs.kept(spawn fetchJob(id, name, url, ref))
+}
+
+function reloadJob(cwd: string, after: string | null): Done uses files, network, shell, clock, random, secrets, screen {
+  return { kind: "reload", reload: extensionReload.reloadExtensions(cwd), after }
+}
+
+function installJob(label: string, name: string, back: extensionBoardShapes.BoardSeed): Done uses files, shell, network, clock, screen {
+  return { kind: "install", install: extensionInstall.installFromSource(label, name, line => hear(line)), label, back }
+}
+
+function updateJob(id: string, back: extensionBoardShapes.BoardSeed): Done uses files, shell, network, clock, screen {
+  return { kind: "update", update: extensionInstall.update(id, line => hear(line)), id, back }
+}
+
+function refreshJob(label: string): Done uses files, shell, network, clock, screen {
+  return { kind: "refresh", refresh: extensionSources.refreshSource(label, line => hear(line)), label }
+}
+
+function addJob(raw: string): Done uses files, shell, network, clock, random, screen {
+  return { kind: "add", add: extensionSources.addSource(raw, null, line => hear(line)) }
+}
+
+function fetchJob(id: string, name: string, url: string, ref: string | null): Done uses files, shell, network, clock, random, screen {
+  let label: string | null = null
+  for (const row of extensionSources.listSources(clock.now())) {
+    if (label == null && extensionRecords.textOr(row.record, "where") == url) {
+      label = row.label
+    }
+  }
+  let added: extensionSources.AddOutcome | null = null
+  if (label == null) {
+    hear(`fetching ${url}\u{2026}`)
+    const outcome = extensionSources.addSource(url + (ref != null && ref != "" ? `#${ref}` : ""), null, line => hear(line))
+    added = outcome
+    if (!outcome.ok) {
+      return { kind: "fetch", add: outcome, label: "", install: null, id }
+    }
+    label = outcome.label
+  }
+  const from = label ?? ""
+  hear(`installing ${name}\u{2026}`)
+  return { kind: "fetch", add: added, label: from, install: extensionInstall.installFromSource(from, name, line => hear(line)), id }
+}
+
+door function endedToken(): int {
+  if (running < 0 || !jobs.ended(running)) {
+    return -1
+  }
+  const token = running
+  running = -1
+  return token
+}
+
+door function taken(): Done | null uses files, shell, network, clock, random, secrets, screen {
+  const token = endedToken()
+  if (token < 0) {
+    return null
+  }
+  const job: Job<Done> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`extensions: the board's work failed at ${e.at}: ${e.what}`, "error")
+    return null
+  }
+}
+
+function cwd(): string uses files, shell {
+  return filesCwd.getOriginalCwd()
+}
+
+function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoard.Facts uses files, shell, clock {
+  const now = clock.now()
+  let health: Map<string, extensionHealth.Health> = new Map()
+  for (const row of set.healthById) {
+    const h = row.health
+    if (h == null) {
+      continue
+    }
+    health.set(row.id, h)
+  }
+  const sources = extensionSources.listSources(now)
+  let blocked: Map<string, string> = new Map()
+  for (const row of sources) {
+    const match = extensionBlocklist.matchBlock([row.label, extensionRecords.text(row.record, "where")])
+    if (match == null) {
+      continue
+    }
+    blocked.set(row.label, match.by)
+  }
+  const session = focusedConnector.focusedSessionId()
+  const states = session != "" ? daemonConnector.stampedKit(session)?.extensions ?? new Map() : kitStore.extensionStatesForWorkspace(processState.getOriginalCwd())
+  let chatOff: string[] = []
+  let chatOn: string[] = []
+  let entries: extensionRoster.RosterEntry[] = []
+  for (const entry of set.roster.entries) {
+    if (entry.switchedOn && states.get(entry.name) == "off") {
+      chatOff.push(entry.name)
+      entries.push({ ...entry, switchedOn: false, pending: null })
+    } else if (!entry.switchedOn && states.get(entry.name) == "on") {
+      chatOn.push(entry.name)
+      entries.push({ ...entry, switchedOn: true })
+    } else {
+      entries.push(entry)
+    }
+  }
+  return { entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now, chatOff, chatOn }
+}
+
+function factsNow(): ExtensionsBoard.Facts uses files, shell, clock, random, secrets {
+  return factsOf(activeExtensions.computeActiveSet(cwd()), extensionBoot.isExtensionsPending())
+}
+
+function refreshed(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  let next: ExtensionsBoard.State = { ...s, facts: factsNow() }
+  if (next.view.kind == "ext") {
+    const entry = ExtensionsBoard.entryOf(next, next.view.id)
+    if (entry == null) {
+      return ExtensionsBoard.toBoard(next, { section: "installed", row: null })
+    }
+    next.ext = ExtensionView.gathered(entry)
+  }
+  if (next.view.kind == "source") {
+    const label = next.view.label
+    if (!next.facts.sources.some(row => row.label == label)) {
+      return ExtensionsBoard.toBoard(next, { section: "sources", row: null })
+    }
+  }
+  return next
+}
+
+function opened(s: ExtensionsBoard.State, spec: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, secrets {
+  return { ...s, view: { kind: "card", card: spec }, card: ApprovalCardView.built(spec), scroll: 0 }
+}
+
+function whereOf(entry: extensionRoster.RosterEntry): string | null {
+  const source = entry.source
+  return source == null ? null : extensionRecords.text(source, "where")
+}
+
+function openCardForEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, secrets {
+  const proposal = entry.proposal
+  if (entry.home == "proposal" && proposal != null) {
+    return { ...s, slot: { kind: "fetch", id: entry.id, name: entry.name, url: proposal.source, ref: proposal.ref != "" ? proposal.ref : null } }
+  }
+  const root = entry.root
+  if (root == null) {
+    return ExtensionsBoard.noted(s, `${entry.name}: nothing to approve \u{2014} ${entry.manifestErrors.at(0) ?? "folder missing"}`)
+  }
+  const record = entry.record
+  const pending = record == null ? null : extensionRecords.sub(record, "pendingUpdate")
+  if (record != null && pending != null) {
+    return opened(s, { id: entry.id, cardKind: "update", root: extensionRecords.textOr(pending, "path"), label: entry.label, where: whereOf(entry), commit: extensionRecords.text(pending, "commit"), previous: { root: extensionRecords.textOr(record, "path"), version: extensionRecords.textOr(record, "version") }, back })
+  }
+  return opened(s, { id: entry.id, cardKind: entry.home == "project" ? "project folder" : "install", root, label: entry.label, where: whereOf(entry) ?? (entry.home == "project" ? root : null), commit: record == null ? null : extensionRecords.text(record, "commit"), previous: null, back })
+}
+
+function installedCard(s: ExtensionsBoard.State, out: extensionInstall.InstallOutcome, label: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  if (!out.ok) {
+    return ExtensionsBoard.noted(s, out.reason)
+  }
+  const next = refreshed(ExtensionsBoard.noted(s, null))
+  let where: string | null = null
+  for (const row of next.facts.sources) {
+    if (row.label == label) {
+      where = extensionRecords.text(row.record, "where")
+    }
+  }
+  return opened(next, { id: out.id, cardKind: "install", root: out.root, label, where, commit: extensionRecords.text(out.record, "commit"), previous: null, back })
+}
+
+function doInstall(s: ExtensionsBoard.State, label: string, name: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, network, clock, screen {
+  if (s.busy || busy()) {
+    return s
+  }
+  startInstall(label, name, back)
+  return { ...s, busy: true, note: `installing ${name}\u{2026}` }
+}
+
+function doUpdate(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, network, clock, screen {
+  if (s.busy || busy()) {
+    return s
+  }
+  startUpdate(entry.id, back)
+  return { ...s, busy: true, note: `updating ${entry.name}\u{2026}` }
+}
+
+function doReload(s: ExtensionsBoard.State, after: string | null): ExtensionsBoard.State uses files, network, shell, clock, random, secrets, screen {
+  if (busy()) {
+    return s
+  }
+  startReload(cwd(), after)
+  return { ...s, busy: true }
+}
+
+function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): ExtensionsBoard.State | null uses files, shell, secrets {
+  const read = extensionManifest.readManifest(root, false)
+  if (read.status != "ok") {
+    return null
+  }
+  const schema = jsonvalue.mapOf(extensionManifest.needsOf(read.manifest).get("options"))
+  if (schema.size == 0) {
+    return null
+  }
+  let keys: string[] = []
+  for (const [key, option] of schema) {
+    if (option == null || option.kind != "map" || !extensionRecords.flag(option.map, "required") || extensionOptions.isOptionSet(id, schema, key)) {
+      continue
+    }
+    keys.push(key)
+  }
+  if (keys.length == 0) {
+    return null
+  }
+  return { ...s, slot: { kind: "option", id, schema, keys, index: 0, text: "" } }
+}
+
+function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec, scope: "everywhere" | "project"): ExtensionsBoard.State uses files, shell, clock, random, secrets, screen {
+  if (card.cardKind == "update") {
+    const out = extensionInstall.approveUpdate(card.id)
+    if (!out.ok) {
+      return ExtensionsBoard.noted(s, out.reason)
+    }
+  } else {
+    const refused = extensionInstall.approve(card.id, scope, card.root)
+    if (refused != "") {
+      return ExtensionsBoard.noted(s, refused)
+    }
+  }
+  const next = ExtensionsBoard.toBoard(refreshed(s), { section: "installed", row: `ext:${card.id}` })
+  return startOptionsWalk(next, card.id, card.root) ?? ExtensionsBoard.noted(next, `${card.id} approved${itemGap.GAP}r reloads`)
+}
+
+function keptWords(card: extensionBoardShapes.CardSpec): string {
+  return `${card.id} stays at ${card.previous?.version ?? "its version"} \u{2014} the fetched copy was removed`
+}
+
+function backOf(card: extensionBoardShapes.CardSpec): extensionBoardShapes.BoardSeed {
+  return card.back.row != null ? card.back : { section: "installed", row: `ext:${card.id}` }
+}
+
+function cardKeep(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  let note = `${card.id} kept installed, off`
+  if (card.cardKind == "update") {
+    const refused = extensionInstall.discardUpdate(card.id)
+    note = refused == "" ? keptWords(card) : refused
+  }
+  return ExtensionsBoard.toBoard(refreshed(ExtensionsBoard.noted(s, note)), backOf(card))
+}
+
+function cardEsc(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  if (card.cardKind != "update") {
+    return ExtensionsBoard.toBoard(s, backOf(card))
+  }
+  const refused = extensionInstall.discardUpdate(card.id)
+  return ExtensionsBoard.toBoard(refreshed(ExtensionsBoard.noted(s, refused == "" ? keptWords(card) : refused)), backOf(card))
+}
+
+function wasApproved(s: ExtensionsBoard.State, id: string): bool {
+  const record = ExtensionsBoard.entryOf(s, id)?.record
+  return record != null && extensionRecords.sub(record, "approval") != null
+}
+
+function doUninstallNow(s: ExtensionsBoard.State, id: string, keepData: bool): ExtensionsBoard.State uses files, network, shell, clock, random, secrets, screen {
+  if (s.busy || busy()) {
+    return s
+  }
+  const approved = wasApproved(s, id)
+  const out = extensionInstall.uninstall(id, keepData)
+  if (!out.ok) {
+    return ExtensionsBoard.noted(s, out.reason)
+  }
+  const words = `uninstalled ${id}${keepData ? `${itemGap.GAP}data kept` : ""}`
+  const next = { ...s, slot: null }
+  if (approved) {
+    return doReload(next, words)
+  }
+  return ExtensionsBoard.noted(refreshed(next), words)
+}
+
+function openUninstallConfirm(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell {
+  const preview = extensionInstall.uninstallPreview(entry.id)
+  return { ...s, slot: { kind: "uninstall", id: entry.id, name: entry.name, version: preview?.version ?? entry.version, label: entry.label, dataBytes: preview?.dataBytes ?? 0, inPlace: entry.home == "project" } }
+}
+
+function chatSwitched(s: ExtensionsBoard.State, name: string, on: bool, standingOn: bool): ExtensionsBoard.State {
+  let facts = s.facts
+  let entries: extensionRoster.RosterEntry[] = []
+  for (const entry of facts.entries) {
+    entries.push(entry.name == name ? { ...entry, switchedOn: on, pending: on ? entry.pending : null } : entry)
+  }
+  facts.entries = entries
+  facts.chatOn = facts.chatOn.filter(each => each != name).concat(on && !standingOn ? [name] : [])
+  facts.chatOff = facts.chatOff.filter(each => each != name).concat(!on && standingOn ? [name] : [])
+  return { ...s, facts }
+}
+
+function chatDialed(session: string, entry: extensionRoster.RosterEntry, on: bool): connectorTypes.KitDialReceiptV1 uses files, shell, network, screen, clock, random, secrets {
+  if (session == "") {
+    return { outcome: "applied", detail: null }
+  }
+  const dial: json.Value = { kind: "map", map: { name: jsonvalue.text(entry.name), on: { kind: "bool", bool: on } } }
+  let servers: json.Value[] = []
+  for (const key of jsonvalue.mapOf(extensionManifest.contributes(entry.manifest).get("servers")).keys()) {
+    servers.push({ kind: "map", map: { name: jsonvalue.text(extensionManifest.serverRuntimeName(entry.name, key)), on: { kind: "bool", bool: on } } })
+  }
+  let edit: Map<string, json.Value> = new Map()
+  edit.set("extensions", { kind: "list", list: [dial] })
+  if (servers.length > 0) {
+    edit.set("mcp", { kind: "list", list: servers })
+  }
+  return dials.setKit(session, { kind: "map", map: edit })
+}
+
+function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, network, screen, clock, random, secrets {
+  if (!entry.approved || entry.changedSinceApproval) {
+    return openCardForEntry(s, entry, { section: "installed", row: `ext:${entry.id}` })
+  }
+  const session = focusedConnector.focusedSessionId()
+  const on = !entry.switchedOn
+  const standingOn = entry.switchedOn ? !s.facts.chatOn.includes(entry.name) : s.facts.chatOff.includes(entry.name)
+  if (on && entry.home == "bundled") {
+    for (const def of bundledExtensions.bundledRoster()) {
+      const problem = def.name == entry.name ? bundledExtensions.materialize(def) : ""
+      if (problem != "") {
+        return ExtensionsBoard.noted(s, problem)
+      }
+    }
+  }
+  const receipt = chatDialed(session, entry, on)
+  if (receipt.outcome == "refused") {
+    return ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, entry.name))
+  }
+  kitStore.setExtensionStateForWorkspace(session != "" ? focusedConnector.workspace().projectRoot : processState.getOriginalCwd(), entry.name, on, standingOn)
+  return chatSwitched(refreshed(ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, `${entry.name} ${on ? "on" : "off"}`))), entry.name, on, standingOn)
+}
+
+function toggleBlockEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  if (entry.blockedBy == "policy") {
+    return ExtensionsBoard.noted(s, "blocked by policy \u{2014} ask your administrator")
+  }
+  let refused = ""
+  if (entry.blockedBy == "operator") {
+    const match = extensionBlocklist.matchBlock([entry.id, entry.label, whereOf(entry), entry.proposal?.source])
+    if (match != null) {
+      refused = extensionBlocklist.unblock(match.entry)
+    }
+  } else {
+    refused = extensionBlocklist.block(entry.id)
+  }
+  if (refused != "") {
+    return ExtensionsBoard.noted(s, refused)
+  }
+  return refreshed(ExtensionsBoard.noted(s, null))
+}
+
+function sourceRowOf(s: ExtensionsBoard.State, label: string): extensionSources.SourceRow | null {
+  for (const row of s.facts.sources) {
+    if (row.label == label) {
+      return row
+    }
+  }
+  return null
+}
+
+function toggleBlockSource(s: ExtensionsBoard.State, label: string): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  const row = sourceRowOf(s, label)
+  if (row == null) {
+    return s
+  }
+  const where = extensionRecords.textOr(row.record, "where")
+  const match = extensionBlocklist.matchBlock([row.label, where])
+  if (match != null && match.by == "policy") {
+    return ExtensionsBoard.noted(s, "blocked by policy \u{2014} ask your administrator")
+  }
+  const refused = match != null ? extensionBlocklist.unblock(match.entry) : extensionBlocklist.block(where)
+  if (refused != "") {
+    return ExtensionsBoard.noted(s, refused)
+  }
+  return refreshed(ExtensionsBoard.noted(s, null))
+}
+
+function doRefreshSource(s: ExtensionsBoard.State, label: string): ExtensionsBoard.State uses files, shell, network, clock, screen {
+  if (s.busy || busy()) {
+    return s
+  }
+  startRefresh(label)
+  return { ...s, busy: true, note: `checking ${label}\u{2026}` }
+}
+
+function doRemoveSource(s: ExtensionsBoard.State, label: string, alsoUninstall: bool): ExtensionsBoard.State uses files, network, shell, clock, random, secrets, screen {
+  if (s.busy || busy()) {
+    return s
+  }
+  let next: ExtensionsBoard.State = { ...s, slot: null }
+  let swapped = false
+  const installedFromIt = extensionSources.installedFromSource(label)
+  if (alsoUninstall) {
+    for (const id of installedFromIt) {
+      const approved = wasApproved(s, id)
+      const out = extensionInstall.uninstall(id, false)
+      if (!out.ok) {
+        return ExtensionsBoard.noted(next, out.reason)
+      }
+      swapped = swapped || approved
+    }
+  }
+  const refused = extensionSources.removeSource(label)
+  if (refused != "") {
+    return ExtensionsBoard.noted(next, refused)
+  }
+  const n = installedFromIt.length
+  const words = `removed ${label}${alsoUninstall ? " and its extensions" : n > 0 ? `${itemGap.GAP}${n} installed cop${n == 1 ? "y keeps" : "ies keep"} working` : ""}`
+  if (swapped) {
+    return doReload(next, words)
+  }
+  return ExtensionsBoard.noted(refreshed(next), words)
+}
+
+function runAdd(s: ExtensionsBoard.State, raw: string): ExtensionsBoard.State uses files, shell, network, clock, random, screen {
+  if (s.busy || busy() || raw.trim() == "") {
+    return s
+  }
+  startAdd(raw.trim())
+  return { ...s, busy: true, slot: { kind: "add", text: raw, busy: "adding\u{2026}", error: null } }
+}
+
+function runFetchProposal(s: ExtensionsBoard.State, id: string, name: string, url: string, ref: string | null): ExtensionsBoard.State uses files, shell, network, clock, random, screen {
+  if (s.busy || busy()) {
+    return s
+  }
+  startFetch(id, name, url, ref)
+  return { ...s, busy: true, slot: null }
+}
+
+function doSwapPrevious(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  const out = extensionInstall.swapToPrevious(entry.id)
+  if (!out.ok) {
+    return ExtensionsBoard.noted(s, out.reason)
+  }
+  return refreshed(ExtensionsBoard.noted(s, `${entry.name} swapped back${itemGap.GAP}r reloads`))
+}
+
+function optionSaved(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  const slot = s.slot
+  if (slot == null || slot.kind != "option") {
+    return s
+  }
+  const keyName = slot.keys[slot.index]
+  let values: Map<string, json.Value> = new Map()
+  values.set(keyName, extensionBoardSlot.optionValue(slot.schema.get(keyName), slot.text))
+  const refused = extensionOptions.saveOptionValues(slot.id, slot.schema, values)
+  if (refused != "") {
+    return { ...s, note: refused, slot: null }
+  }
+  if (slot.index + 1 < slot.keys.length) {
+    return { ...s, slot: { kind: "option", id: slot.id, schema: slot.schema, keys: slot.keys, index: slot.index + 1, text: "" } }
+  }
+  extensionBoot.setExtensionsPending(true)
+  return refreshed({ ...s, slot: null, note: "options saved" })
+}
+
+function toggledKind(s: ExtensionsBoard.State, kind: string, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  if (entry.record == null) {
+    return s
+  }
+  const refused = extensionInstall.setKindSwitch(entry.id, kind, !ExtensionView.switchOn(entry, kind))
+  if (refused != "") {
+    return ExtensionsBoard.noted(s, refused)
+  }
+  extensionBoot.setExtensionsPending(true)
+  return refreshed(s)
+}
+
+function viewed(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, secrets {
+  return { ...s, view: { kind: "ext", id: entry.id }, ext: ExtensionView.gathered(entry), scroll: 0 }
+}
+
+function obeyed(s: ExtensionsBoard.State, order: string): ExtensionsBoard.State uses files, network, shell, clock, random, secrets, screen {
+  const at = order.indexOf(":")
+  const verb = at < 0 ? order : order.slice(0, at)
+  const arg = at < 0 ? "" : order.slice(at + 1)
+  const entry = ExtensionsBoard.entryOf(s, arg)
+  const backHere: extensionBoardShapes.BoardSeed = { section: "installed", row: `ext:${arg}` }
+  switch (verb) {
+    case "reload":
+      return s.busy ? s : doReload(s, null)
+    case "add": {
+      const slot = s.slot
+      return slot != null && slot.kind == "add" ? runAdd(s, slot.text) : s
+    }
+    case "fetch": {
+      const slot = s.slot
+      return slot != null && slot.kind == "fetch" ? runFetchProposal(s, slot.id, slot.name, slot.url, slot.ref) : s
+    }
+    case "uninstall-now": {
+      const slot = s.slot
+      return slot != null && slot.kind == "uninstall" ? doUninstallNow(s, slot.id, arg == "keep") : s
+    }
+    case "remove-source-now": {
+      const slot = s.slot
+      return slot != null && slot.kind == "remove-source" ? doRemoveSource(s, slot.label, arg == "all") : s
+    }
+    case "option-save":
+      return optionSaved(s)
+    case "approve":
+    case "card-keep":
+    case "card-uninstall":
+    case "card-esc": {
+      if (s.view.kind != "card") {
+        return s
+      }
+      const card = s.view.card
+      if (verb == "approve") {
+        return cardApprove(s, card, arg == "project" ? "project" : "everywhere")
+      }
+      if (verb == "card-keep") {
+        return cardKeep(s, card)
+      }
+      if (verb == "card-uninstall") {
+        return doUninstallNow(ExtensionsBoard.toBoard(s, card.back), card.id, false)
+      }
+      return cardEsc(s, card)
+    }
+    case "install": {
+      const label = ExtensionsBoard.sourceLabel(s)
+      return doInstall(s, label, arg, { section: "sources", row: `src:${label}` })
+    }
+    case "refresh-source":
+      return doRefreshSource(s, arg)
+    case "remove-source":
+      return { ...s, slot: { kind: "remove-source", label: arg, installedIds: extensionSources.installedFromSource(arg) } }
+    case "block-source":
+      return toggleBlockSource(s, arg)
+    case "kind": {
+      const cut = arg.indexOf(":")
+      const owner = cut < 0 ? null : ExtensionsBoard.entryOf(s, arg.slice(cut + 1))
+      return owner == null ? s : toggledKind(s, arg.slice(0, cut), owner)
+    }
+  }
+  if (entry == null) {
+    return s
+  }
+  switch (verb) {
+    case "ext":
+      return viewed(ExtensionsBoard.noted(s, null), entry)
+    case "card-entry":
+      return openCardForEntry(s, entry, backHere)
+    case "toggle":
+      return toggleRow(s, entry)
+    case "toggle-ext":
+      return toggleRow(s, entry)
+    case "update":
+      return doUpdate(s, entry, backHere)
+    case "update-source": {
+      const label = ExtensionsBoard.sourceLabel(s)
+      return doUpdate(s, entry, { section: "sources", row: `src:${label}` })
+    }
+    case "uninstall-confirm":
+      return openUninstallConfirm(s, entry)
+    case "block-entry":
+      return toggleBlockEntry(s, entry)
+    case "previous":
+      return doSwapPrevious(s, entry)
+  }
+  return s
+}
+
+function updated(s: ExtensionsBoard.State, out: extensionInstall.UpdateOutcome, id: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  if (!out.ok) {
+    return ExtensionsBoard.noted(s, out.reason)
+  }
+  const entry = ExtensionsBoard.entryOf(s, id)
+  const name = entry?.name ?? id
+  if (out.outcome == "current") {
+    return refreshed(ExtensionsBoard.noted(s, `${name} is current`))
+  }
+  if (out.outcome == "carried") {
+    return refreshed(ExtensionsBoard.noted(s, `${name} ${out.from} \u{2192} ${out.to}${itemGap.GAP}approval kept${itemGap.GAP}r reloads`))
+  }
+  const next = refreshed(s)
+  const pending = extensionRecords.sub(out.record, "pendingUpdate")
+  if (pending == null) {
+    return ExtensionsBoard.noted(next, `${name}: the fetched update is missing its record`)
+  }
+  return opened(ExtensionsBoard.noted(next, null), { id, cardKind: "update", root: extensionRecords.textOr(pending, "path"), label: entry?.label ?? "", where: entry == null ? null : whereOf(entry), commit: extensionRecords.text(pending, "commit"), previous: { root: extensionRecords.textOr(out.record, "path"), version: out.from }, back })
+}
+
+function applied(start: ExtensionsBoard.State, done: Done): ExtensionsBoard.State uses files, shell, clock, random, screen, secrets {
+  const s: ExtensionsBoard.State = { ...start, busy: false }
+  switch (done.kind) {
+    case "reload": {
+      extensionBoot.setExtensionsPending(false)
+      chat.noticed("info", done.reload.line)
+      return refreshed(ExtensionsBoard.noted(s, done.after ?? done.reload.line))
+    }
+    case "install":
+      return installedCard(s, done.install, done.label, done.back)
+    case "update":
+      return updated(s, done.update, done.id, done.back)
+    case "refresh": {
+      const out = done.refresh
+      if (!out.ok) {
+        return refreshed(ExtensionsBoard.noted(s, `${done.label}: ${out.reason}`))
+      }
+      const n = out.updates.length
+      return refreshed(ExtensionsBoard.noted(s, `${done.label}: ${n == 0 ? "no updates" : `${n} update${n == 1 ? "" : "s"} found`}${out.delisted.length > 0 ? `${itemGap.GAP}${out.delisted.length} no longer offered` : ""}`))
+    }
+    case "add": {
+      const out = done.add
+      if (!out.ok) {
+        const slot = s.slot
+        return slot != null && slot.kind == "add" ? { ...s, slot: { kind: "add", text: slot.text, busy: null, error: out.reason } } : s
+      }
+      return { ...refreshed({ ...s, slot: null, note: null }), view: { kind: "source", label: out.label }, sourcePanes: ExtensionsBoard.blankPanes(), sourceSeeded: false }
+    }
+    case "fetch": {
+      const added = done.add
+      if (added != null && !added.ok) {
+        return ExtensionsBoard.noted(s, added.reason)
+      }
+      const install = done.install
+      if (install == null) {
+        return s
+      }
+      return installedCard(s, install, done.label, { section: "installed", row: `ext:${done.id}` })
+    }
+  }
+  return s
+}
+
+function heardIn(s: ExtensionsBoard.State, line: string): ExtensionsBoard.State {
+  const slot = s.slot
+  if (slot != null && slot.kind == "add") {
+    return { ...s, slot: { kind: "add", text: slot.text, busy: line, error: null } }
+  }
+  return ExtensionsBoard.noted(s, line)
+}
+
+function routed(s: ExtensionsBoard.State, route: ExtensionsBoard.Route): ExtensionsBoard.State uses files, network, shell, clock, random, secrets, screen {
+  switch (route.kind) {
+    case "add":
+      return runAdd(s, route.raw)
+    case "open": {
+      const name = route.name
+      if (s.facts.sources.some(row => row.label == name)) {
+        return { ...s, view: { kind: "source", label: name } }
+      }
+      for (const entry of s.facts.entries) {
+        if (entry.name == name || entry.id == name) {
+          return viewed(s, entry)
+        }
+      }
+      return ExtensionsBoard.noted(s, `no extension or source named ${name}`)
+    }
+    case "install": {
+      const target = route.target
+      const at = target.lastIndexOf("@")
+      const name = at > 0 ? target.slice(0, at) : target
+      const label = at > 0 ? target.slice(at + 1) : null
+      let found = ExtensionsBoard.entryOf(s, target)
+      if (found == null) {
+        for (const e of s.facts.entries) {
+          if (found == null && e.name == name && (label == null || e.label == label)) {
+            found = e
+          }
+        }
+      }
+      if (found != null) {
+        const seed: extensionBoardShapes.BoardSeed = { section: "installed", row: `ext:${found.id}` }
+        if (extensionRoster.trustStateOf(found) == "on") {
+          return ExtensionsBoard.toBoard(s, seed)
+        }
+        return openCardForEntry(s, found, seed)
+      }
+      let offering: string[] = []
+      for (const row of s.facts.sources) {
+        const catalogue = row.catalogue
+        if (!(label == null || row.label == label) || catalogue == null || !catalogue.extensions.some(e => e.name == name)) {
+          continue
+        }
+        offering.push(row.label)
+      }
+      if (offering.length == 0) {
+        return ExtensionsBoard.noted(s, `no source offers ${name} \u{2014} the sources section lists what you have`)
+      }
+      if (offering.length > 1) {
+        return ExtensionsBoard.noted(s, `${name} is offered by ${offering.join(", ")} \u{2014} open the source and press i`)
+      }
+      return doInstall(s, offering[0], name, { section: "installed", row: null })
+    }
+  }
+  return s
+}

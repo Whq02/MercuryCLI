@@ -1,0 +1,250 @@
+const HOST_IDLE_LIMIT_MS = 7200000
+const HOST_IDLE_POLL_MS = 300000
+const HOURS_WORDS = "2 hours"
+const MEDIA_ID = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$", "")
+
+failure IdleUnread { message: string }
+
+type IdleMark = { marker: string, stamps: string, began: clock.Mark, looked: clock.Mark }
+
+type IdleRead = { stamps: int[], unread: string | null }
+
+type MediaActivity = { at?: float }
+
+let idleReadFailing: string[] = []
+cache(64) let idleReadEpisodes: Map<string, int> = new Map()
+
+door function readFailing(id: string): bool {
+  return idleReadFailing.includes(id)
+}
+
+door function readRecovered(id: string) {
+  idleReadFailing = idleReadFailing.filter(row => row != id)
+}
+
+door function nextEpisode(id: string): int {
+  idleReadFailing.push(id)
+  const episode = (idleReadEpisodes.get(id) ?? 0) + 1
+  idleReadEpisodes.set(id, episode)
+  return episode
+}
+
+function hostEndpointLastTurnAt(record: hostStore.HostRecord): int | null uses files, shell, secrets fails IdleUnread {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch (e: compatEndpoints.CompatSettingsError) {
+    fail IdleUnread { message: e.message }
+  }
+  const provider = record.provider ?? ""
+  const endpoint = endpoints.find(row => row.hostPodId == record.id || (provider != "" && row.name == provider))
+  return endpoint == null ? null : compatPrefixCache.compatEndpointLastTurnAt(endpoint.baseUrl)
+}
+
+function mediaLastRequestAt(id: string): int | null uses files, shell fails IdleUnread {
+  if (!regex.test(MEDIA_ID, id)) {
+    return null
+  }
+  const path = hostStore.joined(hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "media"), id), "activity.json")
+  const text = files.read(path) catch {
+    NotFound => return null
+    e => fail IdleUnread { message: `EACCES: permission denied, open '${path}'` }
+  }
+  const read = json.parse<MediaActivity>(text) catch {
+    fail IdleUnread { message: `Unexpected token in JSON at ${path}` }
+  }
+  const at = read.at
+  return at == null ? null : Math.round(at)
+}
+
+function lastStepAt(record: hostStore.HostRecord, test: (step: string) => bool): int | null {
+  const steps = record.steps ?? []
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    if (test(steps[i].step)) {
+      return steps[i].at
+    }
+  }
+  return null
+}
+
+function unreadable(record: hostStore.HostRecord, message: string): IdleRead uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`[host] idle mark for ${record.id} could not be read (${message}); leaving host running`, "warn")
+  return { stamps: [], unread: message }
+}
+
+function readIdleStamps(record: hostStore.HostRecord): IdleRead uses files, shell, clock, random, screen, secrets {
+  if (hostVendor.vendorInfo(record.vendor ?? "runpod").sleepsAfterMinutes != null) {
+    return { stamps: [], unread: null }
+  }
+  const kind = record.jobKind
+  if (kind != null && kind != "setup") {
+    return { stamps: [], unread: null }
+  }
+  if (record.status == "EXITED" || record.status == "TERMINATED") {
+    return { stamps: [], unread: null }
+  }
+  const paused = record.jobState == "paused"
+  if (!paused && record.jobState != "ready") {
+    return { stamps: [], unread: null }
+  }
+  const setup = lastStepAt(record, step => paused ? step.startsWith("paused") : step == "ready")
+  if (paused && setup == null && record.advancedAt == null) {
+    return { stamps: [], unread: null }
+  }
+  const turn = hostEndpointLastTurnAt(record) catch (e) {
+    return unreadable(record, e.kind == "IdleUnread" ? e.message : `${e}`)
+  }
+  const media = catch mediaLastRequestAt(record.id)
+  if (!media.ok) {
+    return unreadable(record, media.failure.message)
+  }
+  let stamps: int[] = []
+  for (const stamp of [setup, record.advancedAt, turn, media.value]) {
+    if (stamp == null) {
+      continue
+    }
+    stamps.push(stamp)
+  }
+  return { stamps, unread: null }
+}
+
+function machineWords(record: hostStore.HostRecord): string {
+  return record.cluster != null ? `Runpod cluster ${record.id}` : llmhostWords.hostMachineName(record.vendor ?? "runpod", record.id)
+}
+
+function rateWords(record: hostStore.HostRecord): string {
+  return `$${spendSpelling.fixed(record.price, 2)}/hr`
+}
+
+function noteIdleUnread(record: hostStore.HostRecord, error: string) uses files, shell, clock, random {
+  if (readFailing(record.id)) {
+    return
+  }
+  const episode = nextEpisode(record.id)
+  hostNotices.hostNotice(record, `idle-unread-${episode}`, `${record.name}${itemGap.GAP}${machineWords(record)} is still running and bills ${rateWords(record)} because its last use could not be read (${itemGap.oneLine(error)})${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
+}
+
+function hostIdleReason(record: hostStore.HostRecord): string {
+  if (record.jobState != "paused") {
+    return `no model request reached it for ${HOURS_WORDS}`
+  }
+  const cause = record.engineDeath != null ? "the engine died and the pause" : record.linkLost == true ? "the link dropped and the pause" : "the setup pause"
+  return `${cause} went unanswered for ${HOURS_WORDS}`
+}
+
+function endRental(record: hostStore.HostRecord, reason: string, machine: string, read: hostRetry.HostReadOnly) uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | llmHost.HostRefused {
+  const api = hostVendors.recordClient(record)
+  const cluster = record.cluster
+  if (cluster != null) {
+    hostCluster.terminateHostResource(api, { id: record.id, name: record.name, status: record.status, cost: record.price, createdAt: record.startedAt, family: cluster }, read)
+  } else {
+    keptWeights.terminateVerified(api, record.id, read, api.label)
+  }
+  const provider = record.provider
+  if (provider != null && provider != "") {
+    llmHost.removeLlmHostProvider(provider)
+  }
+  const restored = worker.restoreRentingSessionOutcome(record)
+  const restoreNote = restored.state == "failed" ? `${itemGap.GAP}this session stays on a model that is gone (${restored.detail}) \u{2014} run /model ${record.sessionModelBefore ?? ""}` : ""
+  const volumeId = record.volumeId
+  const volume: hostVolumes.KeptVolume | null = volumeId == null ? null : hostVolumes.readKeptVolume(volumeId)
+  if (volume != null && volume.preparingPod == record.id) {
+    hostVolumes.writeKeptVolume({ ...volume, preparingPod: null })
+  }
+  const disk = volume != null && volume.state != "gone" ? `weights disk ${volume.id} is kept and bills ${hostVolumes.keptDiskPrice(volume)}` : volumeId != null ? "weights disk billing is not verified; check your account" : ""
+  const ended = `${reason}${itemGap.GAP}${machine} terminated${itemGap.GAP}${disk != "" ? disk : "nothing more bills"}${restoreNote}`
+  hostStore.forgetPodKnownHosts(record.id, record.target?.pinnedHostsFile)
+  hostStore.patchHostRecord(record.id, row => ({ ...row, status: "TERMINATED", jobState: "failed", step: `terminated after ${HOURS_WORDS} idle`, error: ended }))
+  hostNotices.hostNotice(record, "ended", `${record.name}${itemGap.GAP}${ended}`)
+}
+
+function releaseIdleRental(record: hostStore.HostRecord) uses files, shell, network, clock, random, screen, secrets {
+  const machine = machineWords(record)
+  const rate = rateWords(record)
+  const reason = hostIdleReason(record)
+  hostNotices.hostNotice(record, "idle", `${record.name}${itemGap.GAP}${reason}${itemGap.GAP}terminating ${machine}${itemGap.GAP}it bills ${rate} until it is gone`)
+  hostJobs.stopHostSetup(record.id) catch {
+  }
+  hostSsh.closeHostTunnel(record.id)
+  const id = record.id
+  const read: hostRetry.HostReadOnly = { label: hostVendors.vendorLabel(record.vendor ?? "runpod"), pauseMs: 5000, timeoutMs: 240000, mark: step => {
+    hostStore.patchHostRecord(id, row => ({ ...row, step })) catch {
+    }
+  }, stopped: () => false }
+  try {
+    endRental(record, reason, machine, read)
+  } catch (e: hostRetry.HostTerminationUnconfirmed) {
+    idleEndFailed(record, `${reason}${itemGap.GAP}${itemGap.oneLine(e.message)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
+  } catch (e: hostVendors.VendorFailure | llmHost.HostRefused) {
+    idleEndFailed(record, `${reason}${itemGap.GAP}Mercury could not verify ${machine} termination: ${itemGap.oneLine(e.message)}${itemGap.GAP}check your account; it may still bill ${rate}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
+  }
+}
+
+function idleEndFailed(record: hostStore.HostRecord, words: string) uses files, shell, clock, random {
+  hostStore.patchHostRecord(record.id, row => ({ ...row, jobState: "failed", error: words, step: words })) catch {
+  }
+  hostNotices.hostNotice(record, "failed", `${record.name}${itemGap.GAP}${words}`)
+}
+
+function idleMark(current: hostStore.HostRecord, marker: string, seen: IdleMark | null): IdleMark | null uses files, shell, clock, random, screen, secrets {
+  const read = readIdleStamps(current)
+  const unread = read.unread
+  if (unread != null) {
+    noteIdleUnread(current, unread)
+    return null
+  }
+  readRecovered(current.id)
+  if (read.stamps.length == 0) {
+    return null
+  }
+  const looked = clock.mark()
+  const stamps = read.stamps.join(" ")
+  if (seen == null || seen.marker != marker) {
+    return { marker, stamps, began: looked, looked }
+  }
+  if (seen.stamps == stamps) {
+    return { ...seen, looked }
+  }
+  const latest = read.stamps.reduce((a, b) => max(a, b), 0)
+  return { marker, stamps, began: looked - min(looked - seen.looked, max(0, clock.now() - latest)), looked }
+}
+
+function rests(mark: IdleMark): bool {
+  return mark.looked - mark.began >= HOST_IDLE_LIMIT_MS
+}
+
+function sweepHostIdle(records: hostStore.HostRecord[], given: Map<string, IdleMark>): Map<string, IdleMark> uses files, shell, network, clock, random, screen, secrets {
+  let watched = given
+  for (const row of records) {
+    const current: hostStore.HostRecord | null = hostStore.readHostRecord(row.id) catch {
+      null
+    }
+    if (current == null || current.generation != row.generation || current.jobState != row.jobState) {
+      readRecovered(row.id)
+      continue
+    }
+    const state = row.jobState
+    const marker = `${row.generation ?? ""}:${state == null ? "" : state}`
+    const seen = idleMark(current, marker, watched.get(row.id))
+    if (seen == null) {
+      continue
+    }
+    watched.set(row.id, seen)
+    if (!rests(seen)) {
+      continue
+    }
+    if (current.jobState != "paused") {
+      const refreshed = catch mediaHost.refreshMediaHostActivity(current.id)
+      if (!refreshed.ok) {
+        continue
+      }
+    }
+    const again = idleMark(current, marker, { ...seen, looked: seen.began })
+    if (again == null) {
+      continue
+    }
+    watched.set(row.id, again)
+    if (!rests(again)) {
+      continue
+    }
+    releaseIdleRental(current)
+  }
+  return watched
+}

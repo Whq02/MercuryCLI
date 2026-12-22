@@ -1,0 +1,255 @@
+type InFlight = { id: string, child: int, frame: string, cutAt: int }
+
+let lead: InFlight | null = null
+
+door function running(id: string, child: int, frame: string) {
+  lead = { id, child, frame, cutAt: -1 }
+}
+
+door function interruptLead() uses shell {
+  const active = lead
+  if (active == null || active.cutAt != -1) {
+    return
+  }
+  lead = { ...active, cutAt: clock.ticks() / 1000000 }
+  shell.write(active.child, active.frame) catch {}
+}
+
+door function cutAt(id: string): int {
+  return lead != null && lead.id == id ? lead.cutAt : -1
+}
+
+door function finished() {
+  lead = null
+}
+
+type Entry = { kernel: procKernel.Kernel, usedAt: int }
+type Preparing = { ticket: int, at: int }
+type Held = { ticket: int | null, current: procKernel.Kernel | null, idle: int | null, interrupted: bool }
+
+let preparing: Map<string, Preparing> = new Map()
+let retained: Map<string, Entry> = new Map()
+let reaped: Map<string, int> = new Map()
+let interrupted: Map<string, bool> = new Map()
+let sweeping = false
+
+door function checkout(key: string): Held {
+  const pending = preparing.get(key)
+  preparing.delete(key)
+  const current = retained.get(key)
+  retained.delete(key)
+  const idle = reaped.get(key)
+  reaped.delete(key)
+  const cut = interrupted.delete(key)
+  return { ticket: pending?.ticket, current: current?.kernel, idle: idle, interrupted: cut }
+}
+
+door function cut(key: string) {
+  interrupted.set(key, true)
+}
+
+function identity(seat: string, language: string, cwd: string, interpreter: string, confined: bool): string {
+  return `${seat}\0${language}\0${cwd}\0${interpreter}\0${confined}`
+}
+
+door function warm(key: string): bool {
+  return retained.has(key) || preparing.has(key)
+}
+
+function prepare(text: string, use: tool.Use) uses files, shell, screen, network, clock, random, secrets {
+  const input = json.parse<evalCall.Input>(text) catch { return }
+  if ((input.language != "py" && input.language != "js") || input.reset == true) return
+  const cwd = filesCwd.getCwd(use.seat)
+  const confined = toolExecution.confined()
+  const choice = interpreters.choice(input.language, cwd, false)
+  if (choice.carried != true || choice.pending != null) return
+  const key = identity(use.seat, input.language, cwd, choice.interpreterPath, confined)
+  if (warm(key)) return
+  const given = json.parse(text) catch { return }
+  const checked = toolErrors.checked("Eval", evalPrompt.SCHEMA, given, true)
+  if (checked.problem != "") return
+  const decision = toolExecution.permissionWithoutPrompt(EvalTool.TOOL, checked.value, use)
+  if (decision.behavior != "allow" || offeredInput.isChangedInput(decision.updatedInput ?? null, checked.value)) return
+  if (optionalAdapters.installedOptionalAdapter(interpreters.packKey(input.language)) != choice.interpreterPath) return
+  begin(key, input.language, choice.interpreterPath, cwd, confined)
+}
+
+door function begin(key: string, language: string, interpreter: string, cwd: string, confined: bool) uses files, shell, clock, network, random {
+  if (retained.has(key) || preparing.has(key)) return
+  const ticket = procKernel.starting(language, interpreter, cwd, confined)
+  preparing.set(key, { ticket, at: clock.ticks() / 1000000 })
+  armSweep()
+}
+
+function retire(ticket: int): int uses files, shell, clock, network, random {
+  const kernel = procKernel.started(ticket, "").kernel
+  if (kernel != null) procKernel.dispose(kernel)
+  return 0
+}
+
+door function put(key: string, kernel: procKernel.Kernel): procKernel.Kernel | null uses clock, shell, network, files, random {
+  const other = retained.get(key)?.kernel
+  retained.set(key, { kernel, usedAt: (clock.ticks() / 1000000) })
+  armSweep()
+  return other == null || other.child == kernel.child ? null : other
+}
+
+door function armSweep() uses clock, shell, network, files, random {
+  if (!sweeping) {
+    sweeping = true
+    jobs.kept(spawn sweepIdle())
+  }
+}
+
+door function sweep(): bool uses shell, network, clock, files, random {
+  const now = (clock.ticks() / 1000000)
+  for (const key of retained.keys()) {
+    const entry = retained.get(key)
+    if (entry == null || !(now - entry.usedAt >= evalContracts.EVAL_IDLE_TTL_MS)) {
+      continue
+    }
+    retained.delete(key)
+    reaped.set(key, now - entry.usedAt)
+    jobs.kept(spawn release(entry.kernel))
+  }
+  for (const key of preparing.keys()) {
+    const pending = preparing.get(key)
+    if (pending == null || !(now - pending.at >= evalContracts.EVAL_IDLE_TTL_MS)) {
+      continue
+    }
+    preparing.delete(key)
+    jobs.kept(spawn retire(pending.ticket))
+  }
+  sweeping = retained.size > 0 || preparing.size > 0
+  return sweeping
+}
+
+function sweepIdle(): int uses clock, shell, network, files, random {
+  do {
+    clock.sleep(60000)
+  } while (sweep())
+  return 0
+}
+
+function release(kernel: procKernel.Kernel): int uses shell, network {
+  procKernel.dispose(kernel)
+  return 0
+}
+
+door function disposeOwner(owner: string) uses shell, network, files, clock, random {
+  const prefix = `${owner}\0`
+  for (const key of preparing.keys()) {
+    const pending = preparing.get(key)
+    if (!key.startsWith(prefix) || pending == null) {
+      continue
+    }
+    preparing.delete(key)
+    jobs.kept(spawn retire(pending.ticket))
+  }
+  for (const key of retained.keys()) {
+    const entry = retained.get(key)
+    if (!key.startsWith(prefix) || entry == null) {
+      continue
+    }
+    retained.delete(key)
+    jobs.kept(spawn release(entry.kernel))
+  }
+  for (const key of reaped.keys()) {
+    if (key.startsWith(prefix)) {
+      reaped.delete(key)
+    }
+  }
+  for (const key of interrupted.keys()) {
+    if (key.startsWith(prefix)) {
+      interrupted.delete(key)
+    }
+  }
+}
+
+function formatIdleNote(ms: int): string {
+  return ms >= 60000 ? `${(ms + 30000) / 60000} min` : `${max(1, (ms + 500) / 1000)} s`
+}
+
+function refusal(use: tool.Use, input: evalCall.Input, message: resultText.Pair, notes: resultText.Pair[]): dialog.Part {
+  const empty = outputSink.finalize(outputSink.sink())
+  return EvalTool.result(use.id, { language: input.language, title: input.title, status: "error", executionCount: 0, stdout: empty, stderr: empty, displays: [], samples: [], error: { name: "EvalUnavailable", value: message.today, traceback: "" }, annotations: notes.map(n => n.today), runtimeMs: 0, bridgeMs: 0, bridgeTools: { calls: 0, elapsedMs: 0, made: [] } }, null, notes.map(n => n.text), message.text)
+}
+
+function languageName(language: string): string {
+  return language == "py" ? "Python (py)" : "JavaScript (js)"
+}
+
+function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const lang = input.language
+  const chosen = interpreters.choice(lang, cwd, true)
+  const key = identity(use.seat, lang, cwd, chosen.interpreterPath, confined)
+  const available = input.reset != true && warm(key) ? chosen : interpreters.resolve(chosen)
+  if (!available.available) {
+    const options = interpreters.evalAvailability(cwd).filter(a => a.available && a.language != lang).map(a => languageName(a.language))
+    const rest: resultText.Pair = options.length > 0 ? { today: `${options.join(" and ")} is available.`, text: `${options.join(" and ")} is available.` } : evalResultWords.NO_RUNTIME
+    const who = languageName(lang)
+    const why = available.whyNot == "" ? "" : ` — ${available.whyNot}`
+    return refusal(use, input, { today: resultText.fill(evalResultWords.UNAVAILABLE.today, [["lang", who], ["why", why], ["rest", rest.today]]), text: resultText.fill(evalResultWords.UNAVAILABLE.text, [["lang", who], ["why", why], ["rest", rest.text]]) }, [])
+  }
+  const interpreter = available.interpreterPath
+  const held = checkout(key)
+  let current = held.current
+  let notes: resultText.Pair[] = []
+  if ((input.timeoutSeconds ?? 0) > evalContracts.EVAL_MAX_TIMEOUT_SECONDS) {
+    notes.push(resultText.format(evalResultWords.CLAMP, [["value", String(evalContracts.EVAL_MAX_TIMEOUT_SECONDS)]]))
+  }
+  const earlier = input.reset != true && evalCall.ranCellEarlier(use.history, lang)
+  const fresh = resultText.format(evalResultWords.FRESH, [["lang", lang]])
+  if (current != null && (input.reset == true || !procKernel.alive(current))) {
+    procKernel.dispose(current)
+    current = null
+  }
+  if (input.reset == true) {
+    notes.push(resultText.format(evalResultWords.RESET, [["lang", lang]]))
+  } else if (current == null) {
+    if (held.interrupted) {
+      notes.push(resultText.format(evalResultWords.CUT, [["lang", lang]]))
+    } else if (held.idle != null) {
+      notes.push(resultText.format(evalResultWords.IDLE, [["lang", lang], ["idle", formatIdleNote(held.idle)]]))
+    } else if (earlier) {
+      notes.push(fresh)
+    } else if (held.current != null) {
+      notes.push(evalResultWords.DEAD)
+    }
+  }
+  if (current == null) {
+    const ready = held.ticket ?? procKernel.starting(lang, interpreter, cwd, confined)
+    const started = procKernel.started(ready, interpreter)
+    current = started.kernel
+    if (current == null) {
+      return refusal(use, input, started.error, notes)
+    }
+  }
+  const kernel: procKernel.Kernel = { ...current, count: current.count + 1 }
+  let cell = evalCell.run(kernel, input, use, cwd)
+  const died = cell.exit != -1
+  const aborting = crew.halted(use.seat)
+  if (died || (lang == "js" && cell.status == "cancelled")) {
+    procKernel.dispose(kernel)
+    if (cell.stopped != "" || cell.status == "cancelled") {
+      cut(key)
+    }
+  } else {
+    const displaced = put(key, kernel)
+    if (displaced != null) {
+      procKernel.dispose(displaced)
+    }
+  }
+  if (died && cell.stopped == "") {
+    const reason = `exit ${cell.exit}`
+    notes.push(resultText.format(aborting ? evalResultWords.ABORTED : evalResultWords.STOPPED, [["reason", reason]]))
+    cell.status = "error"
+    if (cell.error == null) {
+      const reasonWords = resultText.format(evalResultWords.EXIT, [["code", String(cell.exit)]])
+      cell.modelError = reasonWords.text
+      cell.error = { name: "KernelDied", value: reasonWords.today, traceback: "" }
+    }
+  }
+  const left = aborting ? shellCall.holderLeftWords(use.seat) : ""
+  return evalCell.finish(cell, input, use.id, kernel.count, notes, left == "" ? null : left)
+}

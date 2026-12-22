@@ -1,0 +1,65 @@
+function multiProps(serverNames: string[]): SelectMulti.Props {
+  return { ...SelectMulti.props(serverNames.map(name => optionMap.textOption(name, name, ""))), submits: true }
+}
+
+function multiCard(select: SelectMulti.State, serverNames: string[], columns: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const body = columns - 4
+  let content: string[] = []
+  for (const line of wrap.lines(color.bold(`${serverNames.length} new MCP servers found in this project's ${serverConfigs.PROJECT_MCP_FILE_SPELLING}`, t.textPrimary), body)) {
+    content.push(line)
+  }
+  content.push("")
+  for (const line of wrap.lines("Select the servers you want to use in this project. MCP servers may execute code or access external systems.", body)) {
+    content.push(line)
+  }
+  content.push("")
+  for (const line of SelectMulti.view(select, multiProps(serverNames), columns, body)) {
+    content.push(line)
+  }
+  content.push("")
+  content.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}space select${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc reject all`))
+  return MCPServerApprovalDialog.boxed(content, columns, t.warning)
+}
+
+function commit(enabled: string[], disabled: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock, random {
+  let approved: mcpUtils.ApprovedServer[] = []
+  for (const name of enabled) {
+    const config = configs.get(name)
+    if (config == null) {
+      continue
+    }
+    approved.push({ name, config })
+  }
+  mcpUtils.recordProjectMcpServerChoices(approved, disabled, false, "localSettings")
+}
+
+function MCPServerMultiselectDialog(serverNames: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock, random {
+  const p = multiProps(serverNames)
+  let select = SelectMulti.start(p.options, 5, serverNames, null)
+  let reader = keys.start(1048576)
+  let previous = setupScreens.paintCard(multiCard(select, serverNames, screen.columns()), compositor.start())
+  while (true) {
+    const found = setupScreens.nextKeys(reader)
+    if (found == null) {
+      commit([], serverNames, configs)
+      return
+    }
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+    }
+    for (const key of found) {
+      const pressed = SelectMulti.press(select, p, key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "submit") {
+        commit(serverNames.filter(name => select.selected.includes(name)), serverNames.filter(name => !select.selected.includes(name)), configs)
+        return
+      }
+      if (pressed.event == "cancel" || key.name == "escape") {
+        commit([], serverNames, configs)
+        return
+      }
+    }
+    previous = setupScreens.paintCard(multiCard(select, serverNames, screen.columns()), previous)
+  }
+}

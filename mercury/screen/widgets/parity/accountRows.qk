@@ -1,0 +1,65 @@
+type BoardRow = { kind: "slot", slot: accountSlots.AccountSlot } | { kind: "absent", family: string }
+
+const CLEARS_ROUTES = ["zai-stored-key", "moonshot-stored-key", "deepseek-stored-key", "xai-stored-key", "meta-stored-key", "compat-stored-key", "mistral-stored-key", "mistral-admin-key", "nous-stored-key", "minimax-stored-key", "together-stored-key", "cohere-stored-key", "groq-stored-key", "melious-stored-key", "orcarouter-stored-key", "cerebras-stored-key", "fireworks-stored-key", "qwen-stored-key", "devin-stored-key", "bedrock-stored-key"]
+
+function rowKey(row: BoardRow): string {
+  switch (row.kind) {
+    case "slot": return row.slot.id
+    case "absent": return `absent:${row.family}`
+  }
+}
+
+function affordanceOf(slot: accountSlots.AccountSlot): string {
+  const route = accountSlotsShapes.routeOf(slot.removal)
+  if (slot.family == "openai") {
+    return slot.kind == "subscription" ? `\u{21b5} opens Logins to reconnect${itemGap.GAP}\u{232b} disconnects` : slot.envPinned ? "the shell's \u{2014} \u{232b} explains" : `\u{21b5} opens Logins (ChatGPT)${itemGap.GAP}\u{232b} clears`
+  }
+  if (slot.envPinned) {
+    return "the shell's \u{2014} \u{232b} explains"
+  }
+  if (route == "moonshot-oauth" || route == "devin-signin" || route == "sign-in") {
+    return `\u{21b5} names the route${itemGap.GAP}\u{232b} disconnects`
+  }
+  if (CLEARS_ROUTES.includes(route)) {
+    return "\u{232b} clears"
+  }
+  return route == "anthropic-managed-key" ? "\u{232b} removes" : "\u{21b5}/\u{232b} name the owning route"
+}
+
+function renderAccountRow(row: BoardRow, selected: bool, identities: accountSlotsSignin.SlotIdentities, accent: int, credits: string | null, tailWidth: int): string[] {
+  let glyph = "\u{2812}"
+  let ink = mercuryPalette.AMBER
+  let name = ""
+  let kindLabel = "absent"
+  let tail = ""
+  switch (row.kind) {
+    case "absent":
+      name = row.family
+      tail = accountSlotsSignin.familyAbsentWords(row.family)
+    case "slot":
+      const slot = row.slot
+      name = slot.name
+      kindLabel = slot.kindLabel
+      if (slot.scope != null) {
+        const state = accountSlotsSignin.slotSigninState(slot, identities)
+        glyph = state.basis == "excluded" ? "\u{2809}" : state.signedIn ? "\u{283f}" : "\u{2812}"
+        ink = state.basis == "excluded" ? mercuryPalette.FAINT : state.signedIn ? mercuryPalette.TEAL : mercuryPalette.AMBER
+        tail = accountSlotsSignin.scopeSlotTail(state, identities.get(slot.id), slot)
+      } else {
+        glyph = slot.active ? "\u{283f}" : "\u{2824}"
+        ink = slot.active ? mercuryPalette.TEAL : slot.envPinned ? mercuryPalette.SECOND : mercuryPalette.AMBER
+        let parts: string[] = []
+        for (const part of [slot.identity, slot.active && slot.kind != "oauth" ? "active source" : "", slot.stateNote ?? "", affordanceOf(slot)]) {
+          if (part != "") {
+            parts.push(part)
+          }
+        }
+        tail = parts.join(itemGap.GAP)
+      }
+  }
+  let out = [color.paint(selected ? "\u{25b8} " : "  ", selected ? accent : mercuryPalette.FAINT) + color.paint(`${glyph} `, ink) + color.paint(glyphs.padTo(name, 12), selected ? mercuryPalette.IVORY : mercuryPalette.SECOND) + color.paint(glyphs.padTo(kindLabel, 15), mercuryPalette.FAINT) + color.paint(glyphs.truncateToWidth(tail, tailWidth), mercuryPalette.FAINT)]
+  if (credits != null) {
+    out.push(color.paint(`    ${credits}`, mercuryPalette.FAINT))
+  }
+  return out
+}

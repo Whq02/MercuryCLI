@@ -1,0 +1,157 @@
+const TICK_MS = 10
+const WINDOW_MS = 1000
+const IDLE_MS = 30
+const LATE_MS = 5000
+const LOOK_MS = 30000
+const BUSY_MOST_MS = 600000
+const CLOCK = regex.compile("^(?:(\\d+)-)?(?:(\\d+):)?(\\d+):(\\d+)(?:[.,](\\d\\d))?$", "")
+
+type Work = { used: int, alone: bool }
+
+type Pulse = { since: clock.Awake, looks: clock.Awake, used: int | null, told: bool }
+
+function heard(mut w: lspServerManager.World, i: int) {
+  w.servers[i].pulse = null
+}
+
+function unanswered(mut w: lspServerManager.World, i: int, posted: clock.Awake) uses clock {
+  const heardAt = w.servers[i].heardAt
+  if (heardAt != null && heardAt >= posted || w.servers[i].pulse != null) return
+  w.servers[i].pulse = { since: posted, looks: posted + LOOK_MS, used: null, told: false }
+}
+
+function noticed(mut w: lspServerManager.World, i: int) uses clock {
+  for (const pull of w.servers[i].pullsInFlight.values()) {
+    if (clock.awake() - pull.at >= LATE_MS) unanswered(w, i, pull.at)
+  }
+}
+
+function due(s: lspServerManager.Server, now: clock.Awake): int | null {
+  let soonest = s.pulse?.looks
+  if (soonest == null) {
+    for (const pull of s.pullsInFlight.values()) soonest = math.min(soonest ?? pull.at + LATE_MS, pull.at + LATE_MS)
+  }
+  return soonest == null ? null : math.max(1, soonest - now)
+}
+
+function spent(time: string): int | null {
+  const m = regex.find(CLOCK, time.trim(), 0)
+  if (m == null) return null
+  const part = (k: int): int => int(regex.group(m, time.trim(), k) ?? "0") ?? 0
+  return (((part(1) * 24 + part(2)) * 60 + part(3)) * 60 + part(4)) * 1000 + part(5) * TICK_MS
+}
+
+function linuxWork(pid: int): Work | null uses files {
+  const stat = files.read(`/proc/${pid}/stat`) catch {
+    return null
+  }
+  const threads = files.list(`/proc/${pid}/task`) catch {
+    return null
+  }
+  let alone = true
+  for (const thread of threads) {
+    const children = files.read(`/proc/${pid}/task/${thread.name}/children`) catch {
+      return null
+    }
+    alone = alone && children.trim() == ""
+  }
+  const fields = stat.slice(stat.lastIndexOf(")") + 1).trim().split(" ")
+  return { used: ((int(fields[11] ?? "") ?? 0) + (int(fields[12] ?? "") ?? 0)) * TICK_MS, alone }
+}
+
+function workOf(child: int): Work | null uses files, shell {
+  const pid = shell.pid(child)
+  if (pid <= 1) return null
+  if (files.system() == "linux") return linuxWork(pid)
+  if (files.system() != "macos") return null
+  const listed = shell.run(["/bin/ps", "-A", "-o", "pgid=,time="], { timeout: 3000, env: shell.environ() }) catch {
+    return null
+  }
+  const rows = listed.stdout.split("\n").map(line => line.trim().split(" ").filter(word => word != "")).filter(words => words.length == 2 && int(words[0]) == pid)
+  const used = rows.length == 0 ? null : spent(rows[0][1])
+  return used == null ? null : { used, alone: rows.length == 1 }
+}
+
+function hung(mut w: lspServerManager.World, i: int): bool uses files, shell, clock {
+  const pulse = w.servers[i].pulse
+  const now = clock.awake()
+  if (pulse == null || now < pulse.looks) return false
+  if (now - pulse.since >= BUSY_MOST_MS) return true
+  const work = workOf(w.servers[i].channel.child)
+  const before = pulse.used
+  if (work != null && work.alone && before == null) {
+    w.servers[i].pulse = { ...pulse, used: work.used, looks: now + WINDOW_MS }
+    return false
+  }
+  if (work != null && work.alone && before != null && work.used - before < IDLE_MS) return true
+  w.servers[i].pulse = { ...pulse, used: null, looks: now + LOOK_MS }
+  return false
+}
+
+function settledSoon(w: lspServerManager.World, i: int): bool uses clock {
+  const pulse = w.servers[i].pulse
+  return pulse != null && pulse.looks - clock.awake() <= WINDOW_MS
+}
+
+function replaced(mut w: lspServerManager.World, i: int): bool uses files, shell, network, clock {
+  const name = w.servers[i].name
+  const config = w.servers[i].config
+  const since = w.servers[i].pulse?.since ?? clock.awake()
+  const words = prompts.lspGaveNoAnswer(name, lspServerInstance.tenths(clock.awake() - since))
+  const most = config.maxRestarts >= 0 ? config.maxRestarts : lspServerInstance.DEFAULT_MAX_RESTARTS
+  const again = config.restartOnCrash && w.servers[i].hangs < most
+  let owed = [...w.servers[i].publications.keys()]
+  for (const pull of w.servers[i].pullsInFlight.values()) {
+    if (!owed.includes(pull.uri)) owed.push(pull.uri)
+  }
+  if (name == builtinServers.MERCURY_TS_SERVER_NAME) tsNative.stop(w)
+  w.servers[i].state = "stopping"
+  lspClient.stopClient(w, i, 1)
+  const k = lspServerManager.find(w, name)
+  w.servers[k].pulse = null
+  w.servers[k].hangs += 1
+  if (!again) {
+    w.servers[k].state = "error"
+    w.servers[k].lastError = words
+    w.servers[k].crashRecoveries = most + 1
+    return false
+  }
+  w.servers[k].state = "stopped"
+  w.servers[k].restartCount += 1
+  try {
+    lspServerInstance.start(w, k)
+  } catch (e: lspServerManager.LspError) {
+    return false
+  }
+  w.servers[lspServerManager.find(w, name)].lastError = words
+  for (const uri of owed) {
+    const path = hostPaths.fileURLToPath(uri)
+    if (path == null) continue
+    try {
+      lspServerManager.openOnServer(w, lspServerManager.find(w, name), path, files.read(path))
+    } catch (e: lspServerManager.LspError | files.NotFound | files.Denied) {
+    }
+  }
+  return true
+}
+
+function tended(mut w: lspServerManager.World) uses files, shell, network, clock {
+  for (let i = 0; i < w.servers.length; i += 1) {
+    if (w.servers[i].state != "running" || w.servers[i].confined) continue
+    noticed(w, i)
+    if (hung(w, i)) replaced(w, i)
+  }
+}
+
+function silentFor(mut w: lspServerManager.World, paths: string[]): string[] uses files {
+  let names: string[] = []
+  for (const path of paths) {
+    for (const i of lspServerManager.getServersForFile(w, path)) {
+      const pulse = w.servers[i].pulse
+      if (pulse == null || pulse.told) continue
+      w.servers[i].pulse = { ...pulse, told: true }
+      names.push(w.servers[i].name)
+    }
+  }
+  return names
+}

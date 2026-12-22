@@ -1,0 +1,81 @@
+type RunnerSpec = { vendor: "box" | "modal" | "vast", maxMs: int, idleMs: int, name: string, image?: string, capUsd?: float, cacheVolume?: string, askId?: int, maxNetworkUsd?: float, cores?: int, memoryGb?: int, startMs?: int }
+
+type RunnerOptions = { idleMs?: int, maxMs?: int, capUsd?: float, cacheVolume?: string, maxNetworkUsd?: float }
+
+type Refused = { message: string }
+
+const BOX_NAME_PATTERN = "/^[a-z0-9][a-z0-9-]{0,27}$/"
+
+const MODAL_IMAGE = regex.compile("^modal:im-[a-zA-Z0-9]+$", "")
+
+const VAST_ASK = regex.compile("^vast:[1-9][0-9]*$", "")
+
+const CACHE_VOLUME = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$", "")
+
+function boxNameRefusal(): string {
+  return `[\n  {\n    "origin": "string",\n    "code": "invalid_format",\n    "format": "regex",\n    "pattern": "${BOX_NAME_PATTERN}",\n    "path": [],\n    "message": "Invalid string: must match pattern ${BOX_NAME_PATTERN}"\n  }\n]`
+}
+
+function computeSeconds(capUsd: float, rate: float, limitMs: int) fails Refused {
+  hostCosts.runnerComputeSeconds(capUsd, rate, limitMs) catch (e: hostCosts.Refused) {
+    fail Refused { message: e.message }
+  }
+}
+
+function runnerSpec(target: string, options: RunnerOptions): RunnerSpec fails Refused {
+  const maxMs = options.maxMs ?? 3600000
+  const idleMs = options.idleMs ?? 300000
+  if (idleMs < 1000 || idleMs > 86400000) {
+    fail Refused { message: "Runner idle timeout must be between one second and one day." }
+  }
+  computeSeconds(0.0, 0.0, maxMs)
+  if (target.startsWith("box:")) {
+    if (options.capUsd != null || options.cacheVolume != null) {
+      fail Refused { message: "A registered box has no new rental; omit --cap-usd and --cache-volume." }
+    }
+    if (options.maxNetworkUsd != null) {
+      fail Refused { message: "--max-network-usd applies only to --target vast." }
+    }
+    const name = target.slice(4)
+    if (!hostBoxes.boxNameFits(name)) {
+      fail Refused { message: boxNameRefusal() }
+    }
+    return { vendor: "box", maxMs, idleMs, name }
+  }
+  if (target == "vast" || regex.test(VAST_ASK, target)) {
+    if (options.capUsd != null) {
+      fail Refused { message: "Vast.ai has no stop of its own, so --cap-usd cannot be kept there. Leave it off and set the time with --max-seconds; the card shows what that time costs. Nothing was rented." }
+    }
+    if (options.cacheVolume != null) {
+      fail Refused { message: "Vast.ai rentals do not use a Modal --cache-volume; omit it. Nothing was rented." }
+    }
+    const maxNetworkUsd = options.maxNetworkUsd ?? vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD
+    if (!Number.isFinite(maxNetworkUsd) || maxNetworkUsd <= 0.0 || maxNetworkUsd > 10000.0) {
+      fail Refused { message: "Give a positive dollar amount for --max-network-usd (for example --max-network-usd 1). Nothing was rented." }
+    }
+    if (target == "vast") {
+      return { vendor: "vast", maxMs, idleMs, name: "", maxNetworkUsd }
+    }
+    return { vendor: "vast", maxMs, idleMs, name: "", askId: Number(target.slice(5)), maxNetworkUsd }
+  }
+  if (options.maxNetworkUsd != null) {
+    fail Refused { message: "--max-network-usd applies only to --target vast." }
+  }
+  if (target != "modal" && !regex.test(MODAL_IMAGE, target)) {
+    fail Refused { message: "Choose box:NAME, modal, modal:im-ID, or vast. No verified provider-side compute cutoff for this target. Register an already running Linux machine with mercury host add and use box:NAME. No machine was requested." }
+  }
+  const capUsd = options.capUsd
+  if (capUsd == null) {
+    fail Refused { message: "Give --cap-usd for the Modal compute rental." }
+  }
+  computeSeconds(capUsd, hostCosts.modalComputeRate(), maxMs)
+  const volume = options.cacheVolume
+  if (volume != null && volume != "" && !regex.test(CACHE_VOLUME, volume)) {
+    fail Refused { message: "Give an existing Modal cache volume name." }
+  }
+  let spec: RunnerSpec = { vendor: "modal", maxMs, idleMs, name: "", capUsd, cacheVolume: volume }
+  if (target != "modal") {
+    spec.image = target.slice(6)
+  }
+  return spec
+}

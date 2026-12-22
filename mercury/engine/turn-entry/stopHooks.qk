@@ -1,0 +1,58 @@
+type StopNote = { level: "info" | "warning" | "suggestion", text: string }
+
+type StopOutcome = { preventContinuation: bool, blocking: bool, interrupted: bool, rows: dialog.Part[], notes: StopNote[], shown: string[] }
+
+function handleStopHooks(history: dialog.Turn[], offered: dialog.Tool[], answer: string, again: bool, turnId: string, seat: string): StopOutcome uses files, shell, screen, network, clock, random, secrets {
+  if (seat == "") {
+    mnemeMaintenance.scheduleMnemeMaintenance("turn-end")
+  }
+  let rows: dialog.Part[] = []
+  let notes: StopNote[] = []
+  const guardKey = seat == "" ? processState.getSessionId() : seat
+  const holds = guards.judgeTurnEnd(guardKey, history)
+  for (const note of guards.takeTurnNotes(guardKey)) {
+    notes.push({ level: note.level, text: note.text })
+  }
+  for (const hold of holds) {
+    rows.push(metaRow(hold.words))
+    if (!hold.silent) {
+      notes.push({ level: "info", text: `${hold.guard} held the turn: ${hold.words.split("\n")[0]}` })
+    }
+  }
+  if (!loadSkillsDir.isBareMode() && !crew.halted(seat) && !again) {
+    for (const found of diagnostics.getLSPDiagnosticAttachments(offered, seat)) {
+      rows.push({ kind: "text", id: "", text: found.text, meta: true, attachment: found.type, fields: found.fields })
+    }
+  }
+  const settled = rows.length > 0
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("turn_id", turnId)
+  if (answer.trim() != "") {
+    fields.set("answer", answer.trim())
+  }
+  fields.set("again", again)
+  const result = toolHooks.runToolHooks(`answer ${turnId}`, hookFire.prepareHooks("turn.answer", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: hookFire.modeOf(seat) }))
+  const shown = toolHooks.hookLines(result)
+  if (result.outcomes.length == 0) {
+    return { preventContinuation: false, blocking: settled, interrupted: false, rows, notes, shown }
+  }
+  if (crew.halted(seat)) {
+    return { preventContinuation: true, blocking: false, interrupted: true, rows, notes, shown }
+  }
+  if (result.answer.stop != null) {
+    return { preventContinuation: true, blocking: false, interrupted: false, rows, notes, shown }
+  }
+  const block = result.answer.block
+  for (const context of result.answer.contexts) {
+    rows.push(metaRow(block == null ? text.wrapInSystemReminder(context) : context))
+  }
+  if (block == null) {
+    return { preventContinuation: false, blocking: settled, interrupted: false, rows, notes, shown }
+  }
+  rows.push(metaRow(block))
+  return { preventContinuation: false, blocking: true, interrupted: false, rows, notes, shown }
+}
+
+function metaRow(words: string): dialog.Part {
+  return { kind: "text", id: "", text: words, meta: true }
+}

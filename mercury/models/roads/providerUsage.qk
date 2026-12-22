@@ -1,0 +1,1161 @@
+type UsageWindowView = {
+  key: string,
+  label: string,
+  state: "live" | "unavailable",
+  usedPct?: float,
+  resetsAtMs?: int,
+  observedAtMs?: int,
+  source?: usageFreshness.UsageFeed,
+  freshForMs?: int
+}
+
+type UsageBindingView = { window: UsageWindowView, claim?: string, windowName: string }
+
+type UsageCreditsView = {
+  state: "reported" | "unreported",
+  display?: string,
+  compact?: string,
+  source?: usageFreshness.UsageFeed,
+  observedAtMs?: int,
+  freshForMs?: int,
+  reason?: string
+}
+
+type UsageCarryView = {
+  state: "carries" | "nothing" | "unstated",
+  display: string,
+  compact: string,
+  source?: usageFreshness.UsageFeed,
+  observedAtMs?: int,
+  freshForMs?: int
+}
+
+type ActiveUsageShape = "subscription-windows" | "api-spend" | "none"
+
+type SourceKind = "subscription-oauth" | "oauth" | "api-key" | "keyless" | "none"
+
+type SpendPricing = { estimatedModels: int, unpricedModels: int, unpricedTurns: int }
+
+type ProviderSessionSpend = { inputTokens: int, outputTokens: int, costUSD: float, models: int, pricing?: SpendPricing, scheduled?: ProviderSessionSpend, advisor?: ProviderSessionSpend, apart?: SpendApart }
+
+type SpendApart = { signIn?: ProviderSessionSpend, keys?: ProviderSessionSpend, otherKeys?: ProviderSessionSpend, unrecorded?: ProviderSessionSpend }
+
+type UsageLimited = { resetsAtMs: int, claim?: string, windowName?: string }
+
+type UsageFigureView = { key: string, label: string, value: string, observedAtMs?: int, resetsAtMs?: int, source?: usageFreshness.UsageFeed, freshForMs?: int }
+
+type ActiveSourceUsage = {
+  provider: string,
+  sourceKind: SourceKind,
+  label: string,
+  identity: string,
+  shape: ActiveUsageShape,
+  windows: UsageWindowView[],
+  pools: UsageWindowView[],
+  binding?: UsageBindingView,
+  credits?: UsageCreditsView,
+  carry?: UsageCarryView,
+  spend: ProviderSessionSpend,
+  limited?: UsageLimited,
+  figures?: UsageFigureView[],
+  tier?: string,
+  readerNote?: string,
+  readerNoteCompact?: string,
+  absence?: string,
+  whyNot?: string
+}
+
+type UsageSlotView = { kind: string, kindLabel: string, words: string, stateNote?: string, active: bool }
+
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string, servers?: string[], probedAtMs?: int, localKey?: string, localServer?: string, rental?: hostCosts.HostRentalUsage }
+
+const NO_ACCOUNT_WORDS = "no account"
+
+const API_BILLING_TIER = "API billing"
+
+const API_KEY_USAGE_ABSENCE_NOTE = "no usage endpoint is read for an API key on this lane \u{2014} the provider console is the view"
+
+const EXTRA_USAGE_NOT_READ_WORDS = "not read yet \u{2014} /usage samples the usage endpoint"
+
+const CREDITS_UNREPORTED_WORDS = "not reported by the provider"
+
+const CARRY_UNSTATED_WORDS = "the provider states nothing about what carries requests past the window"
+
+const CARRY_UNSTATED_COMPACT = "past window: not stated"
+
+function noSpend(): ProviderSessionSpend {
+  return { inputTokens: 0, outputTokens: 0, costUSD: 0.0, models: 0 }
+}
+
+function unrecognised(signedIn: bool): ActiveSourceUsage {
+  return { provider: "unrecognised", sourceKind: "none", label: signedIn ? "Unrecognised model usage" : "Usage", identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: signedIn ? "no provider family declares the session model \u{2014} /model picks a listed row" : "not signed in \u{2014} /logins signs in" }
+}
+
+function absent(provider: string): ActiveSourceUsage {
+  if (provider == "unrecognised") {
+    return unrecognised(false)
+  }
+  const title = routeLaw.providerDisplayName(provider)
+  return { provider, sourceKind: "none", label: `${title} usage`, identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: `not connected \u{2014} /logins connects ${title}` }
+}
+
+const EXTRA_USAGE_OFF_WORDS = "extra usage off"
+
+const EXTRA_USAGE_UNSTATED_WORDS = "not stated by the endpoint"
+
+const EXTRA_USAGE_NO_FIGURE_WORDS = "extra usage on \u{2014} the endpoint states no figure"
+
+const CARRY_NOTHING_TAIL = "nothing carries requests until the reset"
+
+function poolLabel(claim: string): string {
+  switch (claim) {
+    case "seven_day_fable":
+      return "Fable"
+    case "seven_day_opus":
+      return "Opus"
+    case "seven_day_sonnet":
+      return "Sonnet"
+  }
+  return claim
+}
+
+function anthropicWindowViews(raw: Map<string, anthropicLimits.RawWindow>): UsageWindowView[] {
+  const read = quota.quotaWindows(raw)
+  let views: UsageWindowView[] = []
+  for (const w of [read.fiveHour, read.sevenDay]) {
+    if (w.state == "live") {
+      views.push({ key: w.key, label: w.key, state: "live", usedPct: w.usedPct, resetsAtMs: w.resetsAtMs, observedAtMs: w.observedAtMs, source: w.source, freshForMs: w.source == null ? null : usageFreshness.usageStaleAfterMs() })
+    }
+  }
+  return views
+}
+
+function anthropicPoolWindowViews(raw: Map<string, anthropicLimits.RawWindow>): UsageWindowView[] {
+  let views: UsageWindowView[] = []
+  for (const claim of anthropicLimits.WEEKLY_POOL_CLAIMS) {
+    const pool = raw.get(claim)
+    if (pool == null || !anthropicLimits.finite(pool.utilization) || !anthropicLimits.finite(pool.resets_at)) {
+      continue
+    }
+    views.push({
+      key: claim,
+      label: poolLabel(claim),
+      state: "live",
+      usedPct: pool.utilization * 100,
+      resetsAtMs: Math.round(pool.resets_at * 1000),
+      observedAtMs: pool.observedAtMs,
+      source: pool.source,
+      freshForMs: pool.source == null ? null : usageFreshness.usageStaleAfterMs()
+    })
+  }
+  return views
+}
+
+function moneyFigure(m: anthropicLimits.AnthropicMoney): string {
+  const scale: float = 10 ** m.exponent
+  return spendSpelling.fixed(m.amount / scale, max(0, min(6, m.exponent)))
+}
+
+function moneyShort(m: anthropicLimits.AnthropicMoney): string {
+  let figure = moneyFigure(m)
+  if (!figure.includes(".")) {
+    return figure
+  }
+  while (figure.endsWith("0")) {
+    figure = figure.slice(0, figure.length - 1)
+  }
+  return figure.endsWith(".") ? figure.slice(0, figure.length - 1) : figure
+}
+
+function moneyWords(m: anthropicLimits.AnthropicMoney): string {
+  return `${m.currency} ${moneyFigure(m)}`
+}
+
+type Figure = { display: string, compact: string }
+
+function extraUsageFigure(record: anthropicLimits.AnthropicExtraUsageRecord, used: anthropicLimits.AnthropicMoney): Figure {
+  const cap = record.limit
+  const period = record.period == "month" ? " this month" : ""
+  if (cap != null) {
+    return { display: `${moneyWords(used)} of ${moneyFigure(cap)}${period}`, compact: `${moneyFigure(used)}/${moneyShort(cap)}` }
+  }
+  return { display: `${moneyWords(used)}${period}`, compact: moneyFigure(used) }
+}
+
+function extraUsageDisabledWords(reason: string | null): string {
+  if (reason == "org_level_disabled_until") {
+    return "Extra usage is temporarily disabled by your organisation"
+  }
+  if (reason == "out_of_credits") {
+    return "Extra usage is out of credits"
+  }
+  return reason != null && reason != "" ? "Extra usage is disabled" : EXTRA_USAGE_OFF_WORDS
+}
+
+function anthropicExtraUsageCredits(record: anthropicLimits.AnthropicExtraUsageRecord | null): UsageCreditsView {
+  if (record == null) {
+    return { state: "unreported", reason: EXTRA_USAGE_NOT_READ_WORDS, compact: "not read yet" }
+  }
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  if (!record.stated) {
+    return { state: "unreported", reason: EXTRA_USAGE_UNSTATED_WORDS, compact: "not stated", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  if (!record.enabled) {
+    const off = record.disabledReason
+    const reason = off == "org_level_disabled_until"
+      ? "Extra usage is temporarily disabled by your organisation. Included plan usage continues within its limits."
+      : off != null && off != "" ? `${extraUsageDisabledWords(off)}.` : EXTRA_USAGE_OFF_WORDS
+    return { state: "unreported", reason, compact: "extra off", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const used = record.used
+  if (used == null) {
+    return { state: "unreported", reason: EXTRA_USAGE_NO_FIGURE_WORDS, compact: "not stated", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const figure = extraUsageFigure(record, used)
+  const balance = record.balance
+  const reached = record.limitReached ? `${itemGap.GAP}limit reached` : ""
+  const held = balance != null ? `${itemGap.GAP}balance ${moneyWords(balance)}` : ""
+  return { state: "reported", display: `extra usage ${figure.display}${reached}${held}`, compact: `extra ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+}
+
+function anthropicExtraUsageCarry(record: anthropicLimits.AnthropicExtraUsageRecord | null, limits: anthropicLimits.AnthropicLimits | null): UsageCarryView {
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  if (record != null && record.stated && record.enabled && record.limitReached) {
+    return { state: "nothing", display: `extra usage limit reached \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "extra usage limit reached", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  if (limits != null && limits.status == "rejected" && limits.overageStatus == "rejected") {
+    const reason = limits.overageDisabledReason
+    if (reason == "out_of_credits") {
+      return { state: "nothing", display: `extra usage out of credits \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "extra usage out of credits", source: "headers" }
+    }
+    if (reason == null) {
+      return { state: "nothing", display: `extra usage refused \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "extra usage refused", source: "headers" }
+    }
+    return { state: "nothing", display: `${extraUsageDisabledWords(reason)} \u{2014} ${CARRY_NOTHING_TAIL}`, compact: EXTRA_USAGE_OFF_WORDS, source: "headers" }
+  }
+  if (record == null) {
+    if (limits != null && limits.isUsingOverage) {
+      return { state: "carries", display: "on extra usage", compact: "on extra usage", source: "headers" }
+    }
+    return { state: "unstated", display: `extra usage ${EXTRA_USAGE_NOT_READ_WORDS}`, compact: "extra usage not read yet" }
+  }
+  if (!record.stated) {
+    return { state: "unstated", display: `extra usage ${EXTRA_USAGE_UNSTATED_WORDS}`, compact: "extra usage not stated", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  if (!record.enabled) {
+    return { state: "nothing", display: `${extraUsageDisabledWords(record.disabledReason)} \u{2014} ${CARRY_NOTHING_TAIL}`, compact: EXTRA_USAGE_OFF_WORDS, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const used = record.used
+  if (used == null) {
+    return { state: "carries", display: "on extra usage \u{2014} the endpoint states no figure", compact: "on extra usage", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const figure = extraUsageFigure(record, used)
+  return { state: "carries", display: `on extra usage${itemGap.GAP}${figure.display}`, compact: `on extra usage ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+}
+
+function limitBindsWords(claim: string | null, model: string): string {
+  if (claim == null || !anthropicLimits.WEEKLY_POOL_CLAIMS.includes(claim)) {
+    return `binds every model, ${model} among them`
+  }
+  return anthropicLimits.windowClaimBindsModel(claim, model) ? `binds ${model}` : `binds the ${poolLabel(claim)} models, not ${model}`
+}
+
+function worstLiveWindow(windows: UsageWindowView[]): UsageWindowView | null {
+  let worst: UsageWindowView | null = null
+  let most = -1.0
+  for (const w of windows) {
+    const used = w.usedPct
+    if (w.state != "live" || used == null || !anthropicLimits.finite(used) || !(worst == null || used > most)) {
+      continue
+    }
+    worst = w
+    most = used
+  }
+  return worst
+}
+
+function anthropicClaimOf(view: UsageWindowView): string {
+  if (view.key == "5h") {
+    return "five_hour"
+  }
+  if (view.key == "7d") {
+    return "seven_day"
+  }
+  return view.key
+}
+
+function rateLimitWindowName(claim: string): string {
+  switch (claim) {
+    case "overage":
+      return "extra usage"
+    case "seven_day_opus":
+      return "Opus limit"
+    case "seven_day_fable":
+      return "Fable limit"
+    case "seven_day_sonnet":
+      return "Sonnet limit"
+    case "seven_day":
+      return "weekly limit"
+    case "five_hour":
+      return "session limit"
+  }
+  return "usage limit"
+}
+
+function usageWindowWord(view: UsageWindowView): string {
+  if (view.key == "cap" || view.label == "cap") {
+    return "credit cap"
+  }
+  if (view.label == "quota") {
+    return "quota"
+  }
+  if (view.label == "wk") {
+    return "weekly window"
+  }
+  if (view.label == "win") {
+    return "usage window"
+  }
+  return `${view.label} window`
+}
+
+function bindingWindowOf(view: ActiveSourceUsage, model: string): UsageBindingView | null {
+  const firstParty = view.provider == "anthropic" && view.shape == "subscription-windows"
+  let applicable = view.windows.slice()
+  if (firstParty) {
+    const claim = anthropicLimits.weeklyPoolClaimForModel(model)
+    for (const pool of view.pools) {
+      if (pool.key == claim) {
+        applicable.push(pool)
+      }
+    }
+  }
+  const worst = worstLiveWindow(applicable)
+  if (worst == null) {
+    return null
+  }
+  if (firstParty) {
+    const claim = anthropicClaimOf(worst)
+    return { window: worst, claim, windowName: rateLimitWindowName(claim) }
+  }
+  return { window: worst, windowName: usageWindowWord(worst) }
+}
+
+door function keyed(account: string): bool uses secrets, files, shell {
+  try {
+    const name = modelaccess.variable(account)
+    return (name != null && secrets.env(name) != null) || secureStorage.get(account) != null
+  } catch {
+    return false
+  }
+}
+
+function anthropicSubscriptionUsage(model: string): ActiveSourceUsage {
+  const raw = anthropicLimits.getRawUtilization()
+  const windows = anthropicWindowViews(raw)
+  const pools = anthropicPoolWindowViews(raw)
+  const record = anthropicLimits.getEndpointExtraUsage()
+  const email = anthropicUsageState.anthropicAccountEmail()
+  const view: ActiveSourceUsage = {
+    provider: "anthropic",
+    sourceKind: "subscription-oauth",
+    label: "Anthropic usage",
+    identity: email == "" ? "Claude subscription" : email,
+    shape: "subscription-windows",
+    windows,
+    pools,
+    credits: anthropicExtraUsageCredits(record),
+    carry: anthropicExtraUsageCarry(record, anthropicLimits.getCurrentLimits()),
+    spend: noSpend(),
+    limited: anthropicLimits.anthropicLimitedWindow(),
+    readerNoteCompact: anthropicUsageState.anthropicUsageReaderNote(0, true),
+    absence: windows.length == 0 && pools.length == 0 && anthropicLimits.anthropicWindowsRead() ? usageFreshness.NO_WINDOWS_STATED : null
+  }
+  return { ...view, binding: bindingWindowOf(view, model) }
+}
+
+function keyUsage(provider: string): ActiveSourceUsage {
+  return {
+    provider,
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: `${routeLaw.providerDisplayName(provider)} API key`,
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits: provider == "anthropic"
+      ? { state: "unreported", reason: `Anthropic publishes no balance for an API key \u{2014} the Claude Console billing page shows it: ${providerPages.CLAUDE_BILLING}`, compact: "console only" }
+      : { state: "unreported", reason: CREDITS_UNREPORTED_WORDS, compact: "not reported" },
+    carry: { state: "unstated", display: CARRY_UNSTATED_WORDS, compact: CARRY_UNSTATED_COMPACT },
+    spend: noSpend(),
+    tier: API_BILLING_TIER,
+    absence: API_KEY_USAGE_ABSENCE_NOTE
+  }
+}
+
+const OPENAI_CREDITS_NOT_READ_WORDS = "credits not read yet \u{2014} /usage samples the usage endpoint"
+
+function usageWindowLabel(windowMinutes: float | null): string {
+  if (windowMinutes == null) {
+    return "win"
+  }
+  if (windowMinutes >= 8640.0) {
+    return "wk"
+  }
+  if (windowMinutes >= 1440.0) {
+    return `${Math.round(windowMinutes / 1440.0)}d`
+  }
+  if (windowMinutes >= 60.0) {
+    return `${Math.round(windowMinutes / 60.0)}h`
+  }
+  return `${Math.round(windowMinutes)}m`
+}
+
+function groupedDigits(digits: string): string {
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function compactFigure(value: float): string {
+  const units = ["k", "m", "b", "t"]
+  let unit = 0
+  let scaled = value / 1000.0
+  while (unit < units.length - 1 && Math.floor(scaled * 10.0 + 0.5) >= 10000) {
+    scaled = scaled / 1000.0
+    unit += 1
+  }
+  const tenths = Math.floor(scaled * 10.0 + 0.5)
+  return `${tenths / 10}${tenths % 10 == 0 ? "" : `.${tenths % 10}`}${units[unit]}`
+}
+
+function openaiBalanceWords(balance: string): Figure {
+  const dot = balance.indexOf(".")
+  const display = dot < 0 ? groupedDigits(balance) : `${groupedDigits(balance.slice(0, dot))}${balance.slice(dot)}`
+  const value = parseFloat(balance)
+  return { display, compact: value >= 1000.0 && value < 9007199254740992.0 ? compactFigure(value) : display }
+}
+
+function openaiWindowViews(observed: openaiLimitState.OpenaiObservedUsage): UsageWindowView[] {
+  let bands: openaiLimitState.OpenaiObservedWindow[] = []
+  for (const band of [observed.primary, observed.secondary]) {
+    if (band == null || band.usedPct == null) {
+      continue
+    }
+    bands.push(band)
+  }
+  bands.sort((a, b) => {
+    const first = a.windowMinutes ?? 0.0
+    const second = b.windowMinutes ?? 0.0
+    return first < second ? -1 : (first > second ? 1 : 0)
+  })
+  let views: UsageWindowView[] = []
+  for (const band of bands) {
+    const label = usageWindowLabel(band.windowMinutes)
+    const source: usageFreshness.UsageFeed = band.source ?? "headers"
+    const horizon = usageFreshness.usageFreshHorizonMs(source)
+    const resets = band.resetsAtMs
+    views.push({ key: label, label, state: "live", usedPct: band.usedPct, resetsAtMs: resets, observedAtMs: band.observedAtMs, source, freshForMs: resets != null ? min(horizon, resets - band.observedAtMs - 1) : horizon })
+  }
+  return views
+}
+
+function openaiSubscriptionCredits(credits: openaiLimitState.OpenaiObservedCredits | null): UsageCreditsView {
+  if (credits == null) {
+    return { state: "unreported", reason: "not stated on this reply yet", compact: "not stated yet" }
+  }
+  const source: usageFreshness.UsageFeed = credits.source ?? "headers"
+  const freshForMs = usageFreshness.usageFreshHorizonMs(source)
+  if (credits.unlimited) {
+    return { state: "reported", display: "unlimited", compact: "unlimited", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  const balance = credits.balance
+  if (balance != null) {
+    const words = openaiBalanceWords(balance)
+    return { state: "reported", display: words.display, compact: words.compact, source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  return {
+    state: "unreported",
+    reason: credits.hasCredits ? "balance not stated on this reply" : "no credits on this plan",
+    compact: credits.hasCredits ? "not stated" : "none on this plan",
+    source,
+    observedAtMs: credits.observedAtMs,
+    freshForMs
+  }
+}
+
+function openaiCreditsCarry(credits: openaiLimitState.OpenaiObservedCredits | null): UsageCarryView {
+  if (credits == null) {
+    return { state: "unstated", display: OPENAI_CREDITS_NOT_READ_WORDS, compact: "credits not read yet" }
+  }
+  const source: usageFreshness.UsageFeed = credits.source ?? "headers"
+  const freshForMs = usageFreshness.usageFreshHorizonMs(source)
+  if (credits.unlimited) {
+    return { state: "carries", display: `on credits${itemGap.GAP}unlimited`, compact: "on credits unlimited", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  if (!credits.hasCredits) {
+    return { state: "nothing", display: `no credits \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "no credits", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  const stated = credits.balance
+  if (stated == null) {
+    return { state: "carries", display: "on credits \u{2014} the balance is not stated", compact: "on credits", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  const balance = openaiBalanceWords(stated)
+  return { state: "carries", display: `on credits${itemGap.GAP}${balance.display} left`, compact: `on credits ${balance.compact}`, source, observedAtMs: credits.observedAtMs, freshForMs }
+}
+
+function openaiSubscriptionUsage(now: int): ActiveSourceUsage uses files, shell {
+  const observed = openaiLimitState.openaiObservedUsage()
+  const wall = openaiLimitState.openaiLimitWindow("chatgpt-subscription", now)
+  const windows = openaiWindowViews(observed)
+  const file = openaiAccounts.readAuthFile()
+  const note = openaiUsageState.openaiUsageReaderNote()
+  return {
+    provider: "openai",
+    sourceKind: "subscription-oauth",
+    label: "OpenAI usage",
+    identity: file.email ?? openaiAccounts.label(file.planType ?? ""),
+    shape: "subscription-windows",
+    windows,
+    pools: [],
+    credits: openaiSubscriptionCredits(observed.credits),
+    carry: openaiCreditsCarry(observed.credits),
+    spend: noSpend(),
+    readerNote: note,
+    readerNoteCompact: note,
+    absence: windows.length == 0 && openaiLimitState.openaiWindowsRead(observed) ? usageFreshness.NO_WINDOWS_STATED : null,
+    limited: wall.state == "limited" ? { resetsAtMs: wall.resetsAtMs } : null
+  }
+}
+
+door function held(name: string): bool uses secrets, files, shell {
+  try {
+    return secureStorage.get(name) != null
+  } catch {
+    return false
+  }
+}
+
+door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses files, screen, shell, clock, random, secrets {
+  if (provider == "anthropic" && oauthLifecycle.subscribed()) {
+    return anthropicSubscriptionUsage(model)
+  }
+  if (provider == "openai" && openaiAccounts.subscribed()) {
+    return openaiSubscriptionUsage(clock.now())
+  }
+  if (provider == "xai") {
+    return xaiOauth.subscribed() ? providerUsageXai.grokSubscriptionUsage() : providerUsageXai.xaiApiUsage()
+  }
+  if (provider == "moonshot" && moonshotAccounts.subscribed()) {
+    return providerUsageMoonshot.kimiUsage()
+  }
+  if (provider == "moonshot" && compatRoadAccounts.resolveApiKey("moonshot") != null) {
+    return providerUsageMoonshot.moonshotKeyUsage()
+  }
+  if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
+    return providerUsageNous.nousUsageView()
+  }
+  if (provider == "huggingface" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
+    return providerUsageHuggingface.huggingfaceUsageView()
+  }
+  if (provider == "meta" && (metaAccounts.wins() || keyed("meta"))) {
+    return providerUsageMeta.metaUsageView()
+  }
+  if (provider == "groq") {
+    return groqUsageState.groqUsageView()
+  }
+  if (provider == "cerebras") {
+    return cerebrasUsageState.cerebrasUsageView()
+  }
+  if (provider == "fireworks") {
+    return fireworksUsageState.fireworksUsageView()
+  }
+  if (provider == "melious") {
+    return meliousUsageState.meliousUsageView()
+  }
+  if (provider == "zai") {
+    return providerUsageZai.zaiUsageView()
+  }
+  if (provider == "openrouter") {
+    return providerUsageOpenrouter.openrouterUsageView()
+  }
+  if (provider == "gemini") {
+    return providerUsageGemini.geminiUsageView(clock.now())
+  }
+  if (provider == "bedrock") {
+    return bedrockUsageState.bedrockUsageView()
+  }
+  if (provider == "devin") {
+    return devinUsageState.devinUsageView()
+  }
+  if (provider == "together" || provider == "cohere") {
+    return providerUsageTogether.togetherUsageView(provider)
+  }
+  if (provider == "deepseek") {
+    return providerUsageDeepseek.deepseekUsageView()
+  }
+  if (provider == "qwen") {
+    return qwenUsageState.qwenUsageView(noSpend())
+  }
+  if (provider == "local") {
+    return providerUsageLocal.localUsageView(noSpend())
+  }
+  if (provider == "openai-compat") {
+    return providerUsageMimo.view(model) ?? providerUsageDeepseek.compatEndpointUsageView()
+  }
+  if (provider == "mistral") {
+    return providerUsageMistral.mistralUsageView()
+  }
+  if (provider == "minimax") {
+    return providerUsageMinimax.minimaxUsageView()
+  }
+  if (provider == "zen") {
+    return providerUsageZen.zenUsageView()
+  }
+  if (provider == "orcarouter" && keyed("orcarouter")) {
+    return orcarouterUsageState.orcarouterUsageView()
+  }
+  for (const row of route.accounts()) {
+    if (row[1] == provider && keyed(row[0])) {
+      return keyUsage(provider)
+    }
+  }
+  return absent(provider)
+}
+
+function keyTailOf(identity: string): string {
+  const at = identity.lastIndexOf("\u{2026}")
+  return at < 0 || identity.slice(at).includes(" ") ? "" : identity.slice(at)
+}
+
+function doorWordOf(slot: accountSlots.AccountSlot): string {
+  let bare = slot.kindLabel
+  for (const tail of [`${itemGap.GAP}env`, `${itemGap.GAP}helper`]) {
+    if (bare.endsWith(tail)) {
+      bare = bare.slice(0, bare.length - tail.length)
+    }
+  }
+  return bare == "OAuth-minted key" ? "OAuth key" : bare
+}
+
+function shownIdentityWords(family: string, words: string, shown: bool, identity: string): string {
+  if (shown) {
+    return words
+  }
+  const at = words.lastIndexOf("\u{2026}")
+  const bare = at >= 0 && !words.slice(at).includes(" ") ? words.slice(0, at).trimEnd() : words
+  const carries = bare.includes("@") || (identity.trim() != "" && bare.includes(identity.trim()))
+  return carries ? identityWords.familyAccountWord(family) ?? "signed in" : bare
+}
+
+function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: accountSlots.FamilySlotGroup | null, shown: bool): providerIdentityLine.ProviderIdentityLine {
+  if (row == null || row.account.kind == "none") {
+    return { kind: "none", text: NO_ACCOUNT_WORDS }
+  }
+  const identity = (row.identity ?? "").trim()
+  if (identity != "") {
+    return shown ? { kind: "account", text: identity } : { kind: "label", text: identityWords.familyAccountWord(row.id) ?? "signed in" }
+  }
+  const active = accountSlots.sendingSlot(group?.slots ?? [])
+  if (active != null && (active.kind == "api-key" || active.kindLabel == "OAuth-minted key")) {
+    const tail = keyTailOf(active.identity)
+    if (tail != "") {
+      return { kind: "label", text: shown ? `${doorWordOf(active)}${itemGap.GAP}${tail}` : doorWordOf(active) }
+    }
+  }
+  return { kind: "label", text: row.account.label }
+}
+
+function anthropicKeySource(): string uses files, shell, secrets {
+  if (slotSwitch.anthropicEnvCredential() != null) {
+    return "ANTHROPIC_API_KEY"
+  }
+  if (providerKeyCommand.configuredProviderKeyCommand("anthropic") != null) {
+    return "credentials.keyCommand"
+  }
+  return slotSwitch.anthropicManagedKeyPresent() ? "/logins managed key" : ""
+}
+
+door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses files, screen, shell, clock, random, secrets {
+  let presences: ProviderFamilyPresence[] = []
+  const rows = modelRegistry.buildProviderSnapshot()
+  const shown = identityWords.accountIdentityShown()
+  for (const id of families) {
+    let stored = false
+    for (const row of route.accounts()) {
+      stored = stored || (row[1] == id && keyed(row[0]))
+    }
+    let subscription: string | null = null
+    if (id == "anthropic" && held(oauthLifecycle.ACCESS)) {
+      subscription = "Claude subscription"
+    } else if (id == "openai" && openaiAccounts.subscriptionConnected()) {
+      subscription = openaiAccounts.label(openaiAccounts.readAuthFile().planType ?? "")
+    } else if (id == "xai" && xaiOauth.subscriptionConnected()) {
+      subscription = xaiAccounts.GROK_SUBSCRIPTION_LABEL
+    } else if (id == "moonshot" && moonshotAccounts.connected()) {
+      subscription = moonshotAccounts.KIMI_SIGN_IN_LABEL
+    } else if (id == "huggingface" && huggingfaceAccounts.connected()) {
+      subscription = huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL
+    } else if (id == "meta" && metaAccounts.connected()) {
+      const facts = metaAccounts.metaMuseCodeFacts()
+      subscription = `Muse Code (${facts?.tierName ?? facts?.tierId ?? "subscription"})`
+    }
+    const key: string | null = id == "nous" && nousOauth.wins() ? nousOauth.NOUS_SIGN_IN_LABEL : stored ? `${routeLaw.providerDisplayName(id)} API key` : null
+    const row = rows.find(each => each.id == id)
+    const lane = route.lane(id) != null && stored ? compatRoadAccounts.accountLabel(id) : null
+    let presence: ProviderFamilyPresence = { id, usage: usageForProvider(id, model), identityLine: row == null ? null : providerIdentityLineOf(row, accountSlots.familySlotGroup(id), shown), subscriptionLabel: subscription, keyLabel: lane ?? key }
+    if (id == "meta") {
+      const facts = metaLogin.liveMetaConnectFacts()
+      const email = facts.museCodeEmail
+      presence.plan = providerUsageMeta.metaMuseCodeUsage()
+      presence.planIdentity = email == null ? null : identityWords.accountIdentityShown() ? email : identityWords.familyAccountWord("meta") ?? "signed in"
+      presence.planTier = facts.museCodeTier ?? "Muse Code"
+      presence.planReadAtMs = facts.museCodeReadAtMs
+      presence.storedNote = metaLogin.metaStoredSourcesNote(facts)
+      presence.keyLabel = facts.keySource == "env" ? `${facts.keyEnvName} (env)` : facts.keySource == "stored" ? "Meta API key (stored, auth-scoped)" : null
+    }
+    if (id == "zai") {
+      presence.codingPlan = zaiCatalogue.zaiPlan().plan == "coding"
+    }
+    if (id == "huggingface") {
+      const group = accountSlots.familySlotGroup(id)
+      const signedIn = presence.usage.sourceKind == "oauth"
+      const words = signedIn ? presence.usage.identity : presence.keyLabel
+      presence.accountWords = words == null ? null : shownIdentityWords(id, words, shown, group?.identity ?? "")
+      presence.modelsLine = huggingfaceCatalogue.huggingfaceModelsLine(presence.usage.sourceKind != "none")
+    }
+    if (id == "gemini") {
+      const group = accountSlots.familySlotGroup(id)
+      presence.slots = (group?.slots ?? []).filter(slot => slot.signedIn).map(slot => ({ kind: slot.kind, kindLabel: slot.kindLabel, words: shownIdentityWords(id, slot.identity, shown, group?.identity ?? ""), active: slot.active }))
+      presence.storedNote = geminiLogin.geminiStoredSourcesNote()
+      presence.keyLabel = geminiCatalogue.keyLabelNow()
+    }
+    if (id == "anthropic") {
+      const source = anthropicKeySource()
+      presence.keyLabel = source != "" && !oauthLifecycle.subscribed() ? `Anthropic API key (${source})` : null
+    }
+    if (id == "openai") {
+      const source = slotSwitch.openaiKeySource() ?? (providerKeyCommand.configuredProviderKeyCommand("openai") != null ? "stored" : null)
+      presence.keyLabel = source != null ? `OpenAI API key (${source})` : null
+    }
+    if (id == "local") {
+      const account = localAccounts.resolveLocalAccount()
+      const snapshot = localDiscovery.getCachedLocalDiscovery()
+      if (account != null && snapshot != null) {
+        presence.servers = snapshot.servers.map(server => `${server.label}${itemGap.GAP}${localCatalogue.localServerName(server.kind)} at ${server.root}${itemGap.GAP}${server.models.length} model${server.models.length == 1 ? "" : "s"}${server.models.some(model => model.toolsDeclared == false) ? `${itemGap.GAP}some declare no tool support` : ""}`)
+      }
+      const source = account?.keySource
+      if (account != null) {
+        presence.localKey = account.kind == "keyless" || source == null ? "keyless" : `key (${source})`
+        presence.localServer = account.label
+      }
+      presence.probedAtMs = snapshot?.probedAtMs
+    }
+    if (id == "openai-compat" && row != null && row.account.kind != "none") {
+      const label = shownIdentityWords(id, row.account.label, shown, row.identity ?? "")
+      presence.identityLine = { kind: "label", text: label }
+      presence.keyLabel = row.account.kind == "api-key" ? label : null
+    }
+    if (id == "openai-compat" && presence.usage.sourceKind != "none") {
+      presence.rental = hostCosts.hostRentalUsage(model, clock.now())
+    }
+    if (id == "openrouter") {
+      const group = accountSlots.familySlotGroup(id)
+      const observed = openrouterUsageState.openrouterObservedKeyUsage()
+      presence.slots = (group?.slots ?? []).map(slot => {
+        const source = slot.kind == "oauth" ? "oauth" : slot.envPinned ? "env" : "stored"
+        const note = observed.errorSource == source ? observed.lastError : null
+        return { kind: slot.kind, kindLabel: slot.kindLabel, words: shownIdentityWords(id, slot.identity, shown, group?.identity ?? ""), stateNote: slot.stateNote ?? note, active: slot.active }
+      })
+    }
+    presences.push(presence)
+  }
+  return presences
+}
+
+door function activeSourceUsage(model: string): ActiveSourceUsage uses files, screen, shell, clock, random, secrets {
+  if (chooseAModel.isChooseAModel(model) && anyProviderSignedIn()) {
+    return { ...unrecognised(false), whyNot: `${chooseAModel.CHOOSE_A_MODEL_WORDS} \u{2014} /model picks one` }
+  }
+  const target = route.pick(model)
+  if (target == null) {
+    return unrecognised(anyProviderSignedIn())
+  }
+  return usageForProvider(target.family, target.family == "openai-compat" ? model : target.model)
+}
+
+const OBSERVED_FAMILIES = ["anthropic", "openai", "xai", "moonshot", "nous", "huggingface", "meta", "orcarouter", "zai", "deepseek", "mistral", "zen", "minimax"]
+
+function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses files, screen, shell, network, clock, random, secrets {
+  return refreshFamilyUsage(routeLaw.declaredRouteOf(model), model, reason)
+}
+
+function refreshFamilyUsage(family: string | null, model: string, reason: anthropicUsageState.Reason): bool uses files, screen, shell, network, clock, random, secrets {
+  const paced: openaiUsageState.Reason = reason == "operator" ? "operator" : reason == "sign-in" ? "sign-in" : "open"
+  const force = paced != "open"
+  const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)
+  const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(paced)
+  const seat = reason == "pane" ? openaiCatalogue.resolveOpenaiAccount() : null
+  const catalogue = seat != null && openaiCatalogue.refreshOpenaiCatalogue(seat.kind, false, clock.now())
+  const grok = (reason != "open" || family == "xai") && (xaiOauth.subscribed() ? xaiUsageState.refreshXaiSubscriptionCredits(paced) : xaiUsageState.refreshTeamUsage(force))
+  const kimi = (reason != "open" || family == "moonshot") && (moonshotAccounts.subscribed() ? moonshotUsageState.refreshKimiManagedUsage(force) : moonshotUsageState.refreshMoonshotBalance(force) != null)
+  const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(force)
+  const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
+  if (reason == "pane" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
+    compatRoadCatalogue.readIfPending("huggingface", clock.now())
+  }
+  const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
+  const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
+  let lanes = false
+  if (reason != "open" || family == "gemini") {
+    const quota = geminiPlanQuota.refreshGeminiPlanQuota(reason, force, clock.now())
+    const tier = geminiAccounts.rereadGeminiPlanTierOnShow(force)
+    lanes = quota || tier != null || lanes
+  }
+  if (family == "local") {
+    lanes = localDiscovery.refreshLocalDiscovery(force || localAccounts.resolveLocalAccount() == null, clock.now()) || lanes
+  }
+  if (reason != "open" || family == "openrouter") {
+    const previous = openrouterUsageState.lastAttempt()
+    const credit = openrouterUsageState.refreshOpenrouterKeyUsage(force, clock.now())
+    lanes = credit != null || previous != openrouterUsageState.lastAttempt() || lanes
+  }
+  if (reason != "open" || family == "zai") {
+    lanes = zaiUsageState.refreshZaiQuota(force) != null || lanes
+  }
+  if (reason != "open" || family == "deepseek") {
+    lanes = deepseekUsageState.refreshDeepseekBalance(force) != null || lanes
+  }
+  if (reason != "open" || family == "mistral") {
+    lanes = mistralUsageState.refreshMistralUsage(force, paced) != null || lanes
+  }
+  if (reason != "open" || family == "zen") {
+    lanes = zenUsageState.refreshZenGoUsage(force).usage != null || lanes
+  }
+  if (family == "openai-compat") {
+    lanes = providerUsageMimo.refresh(model, force) || lanes
+  }
+  if (reason != "open" || family == "minimax") {
+    lanes = minimaxUsageState.refreshMinimaxPlanUsage(force).usage != null || lanes
+  }
+  const refreshed = anthropic || openai || catalogue || grok || kimi || nous || hub || muse || orca || lanes
+  if (refreshed) {
+    for (const provider of OBSERVED_FAMILIES) {
+      if (reason != "open" || family == provider) {
+        const view = usageForProvider(provider, model)
+        if (view.sourceKind != "none") {
+          usageHistory.recordUsageObservations(provider, usageObservationAccount(provider, view), [...view.windows, ...view.pools])
+        }
+      }
+    }
+  }
+  return refreshed
+}
+
+function usageObservationAccount(provider: string, view: ActiveSourceUsage): string uses files, shell {
+  const record = signInLedger.readSignInRecord(provider)
+  return `${view.sourceKind}:${view.identity != "" ? view.identity : "unidentified"}:${record == null ? "untimed" : `${record.at}`}`
+}
+
+function recordRateHeaders(road: string, headers: Map<string, string>, answered: bool, now: int): bool {
+  let stated: Map<string, string> = new Map()
+  for (const name of headers.keys()) {
+    stated.set(name.toLowerCase(), headers[name])
+  }
+  if (road == "claude") {
+    return answered && anthropicLimits.foldUtilizationFromHeaders(stated, now)
+  }
+  return road == "chatgpt" && openaiLimitState.recordOpenaiRateHeaders(stated, now)
+}
+
+function windowFacts(w: UsageWindowView): usageFreshness.UsageFreshnessFacts {
+  return { source: w.source, observedAtMs: w.observedAtMs, freshForMs: w.freshForMs }
+}
+
+function usageViewIsStale(w: UsageWindowView, now: int): bool {
+  return usageFreshness.usageFreshness(windowFacts(w), now).state == "stale"
+}
+
+function usageCarryWords(carry: UsageCarryView | null, now: int): string | null {
+  if (carry == null) {
+    return null
+  }
+  const stale = usageFreshness.usageStaleTail({ source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }, now)
+  return stale == null ? carry.compact : `${carry.compact} ${stale}`
+}
+
+function usageCarryProse(carry: UsageCarryView | null, now: int): string | null {
+  if (carry == null) {
+    return null
+  }
+  const facts: usageFreshness.UsageFreshnessFacts = { source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }
+  const age = usageFreshness.usageStaleTail(facts, now) != null ? usageFreshness.usageAgeWords(facts, now) : null
+  return age == null ? carry.display : `${carry.display}${itemGap.GAP}${age}`
+}
+
+function usageWindowReached(view: ActiveSourceUsage, now: int): string | null {
+  const limited = view.limited
+  if (limited != null && limited.resetsAtMs > now) {
+    return "wall"
+  }
+  for (const w of view.windows.concat(view.pools)) {
+    const used = w.usedPct
+    const resets = w.resetsAtMs
+    if (w.state != "live" || used == null || !(Math.round(used) >= 100) || !(resets == null || resets > now)) {
+      continue
+    }
+    return "full"
+  }
+  return null
+}
+
+function usageCreditsWords(credits: UsageCreditsView | null, now: int): string | null {
+  if (credits == null) {
+    return null
+  }
+  if (credits.state == "unreported") {
+    return credits.compact ?? "not reported"
+  }
+  const stale = usageFreshness.usageStaleTail({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
+  const words = credits.compact ?? credits.display ?? ""
+  return stale == null ? words : `${words} ${stale}`
+}
+
+function usageCreditsLine(credits: UsageCreditsView | null, now: int): string | null {
+  const words = usageCreditsWords(credits, now)
+  return words == null ? null : `credits ${words}`
+}
+
+function usageResetWords(zone: localtime.Zone, resetsAtMs: int | null, now: int): string | null {
+  if (resetsAtMs == null) {
+    return null
+  }
+  return `resets ${quota.formatClock(zone, resetsAtMs, now)} (in ${quota.formatCountdown(resetsAtMs - now)})`
+}
+
+function usageReachedWords(zone: localtime.Zone, view: ActiveSourceUsage, now: int): string | null {
+  const reached = usageWindowReached(view, now)
+  if (reached == null) {
+    return null
+  }
+  const carry = usageCarryProse(view.carry, now)
+  if (reached == "wall") {
+    const limited = view.limited
+    let parts = ["limit reached"]
+    const reset = limited != null ? usageResetWords(zone, limited.resetsAtMs, now) : null
+    if (reset != null) {
+      parts.push(reset)
+    }
+    if (carry != null) {
+      parts.push(carry)
+    }
+    return parts.join(itemGap.GAP)
+  }
+  return carry != null ? `100%${itemGap.GAP}${carry}` : "100%"
+}
+
+function usageCreditsProseLine(credits: UsageCreditsView | null, now: int): string | null {
+  if (credits == null) {
+    return null
+  }
+  if (credits.state == "unreported") {
+    return `credits: ${credits.reason ?? CREDITS_UNREPORTED_WORDS}`
+  }
+  const words = usageFreshness.usageSourceWords({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
+  return `credits: ${credits.display ?? ""}${words != null ? `${itemGap.GAP}${words}` : ""}`
+}
+
+function freshestUsageView(views: UsageWindowView[]): UsageWindowView | null {
+  let best: UsageWindowView | null = null
+  for (const v of views) {
+    if (v.state == "live" && (best == null || (v.observedAtMs ?? -1) > (best?.observedAtMs ?? -1))) {
+      best = v
+    }
+  }
+  return best
+}
+
+function usageSummaryWords(view: ActiveSourceUsage, now: int): string uses files, shell {
+  if (view.sourceKind == "none") {
+    return view.whyNot ?? "not connected"
+  }
+  const zone = localtime.load()
+  let parts: string[] = []
+  const tier = view.tier
+  if (tier != null) {
+    parts.push(tier)
+  }
+  const metered = view.windows.concat(view.pools).filter(w => w.state == "live" && w.usedPct != null)
+  for (const w of metered) {
+    const reset = usageResetWords(zone, w.resetsAtMs, now)
+    parts.push(`${w.label} ${Math.round(w.usedPct ?? 0.0)}%${reset != null ? `${itemGap.GAP}${reset}` : ""}`)
+  }
+  const stamped = freshestUsageView(metered)
+  const source = stamped != null ? usageFreshness.usageSourceWords(windowFacts(stamped), now) : null
+  if (source != null) {
+    parts.push(source)
+  }
+  const absence = view.absence
+  if (metered.length == 0 && view.shape == "subscription-windows" && absence == null) {
+    parts.push(`${usageFreshness.NO_USAGE_READ_WORDS} yet \u{2014} fills after the first reply, or /usage samples it`)
+  }
+  if (absence != null) {
+    parts.push(absence)
+  }
+  const credits = usageCreditsProseLine(view.credits, now)
+  if (credits != null) {
+    parts.push(credits)
+  }
+  const note = view.readerNote
+  if (note != null) {
+    parts.push(note)
+  }
+  if (view.provider == "anthropic" && view.sourceKind == "subscription-oauth") {
+    const recorded = anthropicUsageState.usageReaderRecordWords(zone)
+    if (recorded != null) parts.push(recorded)
+  }
+  const reached = usageReachedWords(zone, view, now)
+  if (reached != null) {
+    parts.push(reached)
+  }
+  return parts.join(itemGap.GAP)
+}
+
+
+type SignOutCounted = { name: string, family: string, label: string, variable: string | null, userWord: bool }
+
+function switchStands(family: string): bool uses files, shell {
+  const record = signInLedger.readSignInRecord(family)
+  return record != null && record.kind == "operator-switch" && record.at != signInLedger.withdrawnSwitchAt(family)
+}
+
+function userWordStands(family: string): bool uses files, shell, secrets {
+  return switchStands(family) || providerKeyCommand.configuredProviderKeyCommand(family) != null || providerSecrets.familyHoldsStoredKey(family)
+}
+
+function compatEndpointNamed(modelId: string): string | null {
+  const raw = modelId.trim()
+  if (!raw.toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX)) {
+    return null
+  }
+  const inner = raw.slice(idSpaces.COMPAT_MODEL_PREFIX.length)
+  const slash = inner.indexOf("/")
+  return slash >= 1 && slash < inner.length - 1 ? inner.slice(0, slash) : null
+}
+
+function endpointCounted(modelId: string): SignOutCounted | null uses files, shell, secrets {
+  const signIn = compatAccounts.compatSharedVariableSignIn(modelId)
+  return signIn == null ? null : { name: credentialEnvSpellings.endpointSignOutName(signIn.id), family: "openai-compat", label: signIn.label, variable: signIn.variable, userWord: switchStands("openai-compat") }
+}
+
+function familyCounted(modelId: string): SignOutCounted | null uses files, shell, secrets {
+  const family = routeLaw.declaredRouteOf(modelId)
+  if (family == null || !credentialEnvSpellings.familyHasSharedVariable(family)) {
+    return null
+  }
+  return { name: family, family, label: routeLaw.providerDisplayName(family), variable: credentialEnvSpellings.sharedVariableSet(family), userWord: userWordStands(family) }
+}
+
+function signOutCounted(modelId: string): SignOutCounted | null uses files, shell, secrets {
+  return endpointCounted(modelId) ?? familyCounted(modelId)
+}
+
+function signedOutSinceChoice(counted: SignOutCounted, signOutsAtChoice: int): bool uses files, shell {
+  return counted.variable != null && signOutsAtChoice != signInLedger.signOutCount(counted.name) && !counted.userWord
+}
+
+function choiceSignOuts(modelId: string): int | null uses files, shell, secrets {
+  const counted = signOutCounted(modelId)
+  return counted == null ? null : signInLedger.signOutCount(counted.name)
+}
+
+function withdrawnChoiceFamily(modelId: string, signOutsAtChoice: int | null): string | null uses files, shell, secrets {
+  const counted = signOutCounted(modelId)
+  return counted != null && signedOutSinceChoice(counted, signOutsAtChoice ?? 0) ? counted.family : null
+}
+
+function carriedSignOuts(modelId: string, signOuts: int | null): int | null uses files, shell, secrets {
+  return signOutCounted(modelId) == null ? null : signOuts ?? 0
+}
+
+function recordDefaultPickOf(modelId: string) uses files, shell, clock, random, screen, secrets {
+  const counted = signOutCounted(modelId)
+  if (counted == null) {
+    return
+  }
+  signInLedger.recordDefaultPick(counted.name)
+}
+
+function withdrawnRequestFamily(modelId: string, named: processState.ModelChoice | null): string | null uses files, shell, secrets {
+  const counted = signOutCounted(modelId)
+  if (counted == null) {
+    return null
+  }
+  let choice = processState.getModelChoice()
+  if (named != null && signOutCounted(named.model)?.name == counted.name) {
+    choice = named
+  }
+  const signOuts = choice != null && signOutCounted(choice.model)?.name == counted.name ? choice.signOuts : signInLedger.defaultPickCount(counted.name)
+  return signedOutSinceChoice(counted, signOuts ?? 0) ? counted.family : null
+}
+
+function signOutLabel(modelId: string, counted: SignOutCounted | null): string {
+  const family = routeLaw.declaredRouteOf(modelId)
+  return counted?.label ?? (family == null ? modelId : routeLaw.providerDisplayName(family))
+}
+
+function withdrawnChoiceWords(modelId: string, chosen: string): string uses files, shell, secrets {
+  const counted = signOutCounted(modelId)
+  return `${signOutLabel(modelId, counted)} was signed out after ${chosen} was chosen, and ${counted?.variable ?? "its key variable"} is set, not a sign-in`
+}
+
+type FamilyPresence = { id: string, available: bool, reason?: string, credentialed: bool, credentialLabel?: string, identity?: string }
+
+function presenceIdentityWords(presence: FamilyPresence, shown: bool): string | null {
+  if (!presence.credentialed) {
+    return null
+  }
+  if (shown || presence.identity == null) {
+    return presence.identity ?? presence.credentialLabel
+  }
+  return identityWords.familyAccountWord(presence.id) ?? "signed in"
+}
+
+function familyPresences(): FamilyPresence[] uses files, shell, secrets {
+  let presences: FamilyPresence[] = []
+  for (const provider of modelRegistry.buildProviderSnapshot()) {
+    const credentialed = provider.account.kind != "none"
+    presences.push({ id: provider.id, available: provider.available, reason: provider.reason, credentialed, credentialLabel: credentialed ? provider.account.label : null, identity: credentialed ? provider.identity : null })
+  }
+  return presences
+}
+
+function familyPresence(family: string): FamilyPresence uses files, shell, secrets {
+  return familyPresences().find(presence => presence.id == family) ?? { id: family, available: false, credentialed: false }
+}
+
+function presenceSignedIn(presence: FamilyPresence): bool uses files, shell, secrets {
+  if (!presence.credentialed) {
+    return false
+  }
+  if (presence.id == "openai-compat") {
+    return true
+  }
+  return !credentialEnvSpellings.keyInSharedVariable(presence.id) || userWordStands(presence.id)
+}
+
+function signedInPresences(): FamilyPresence[] uses files, shell, secrets {
+  return familyPresences().filter(presence => presenceSignedIn(presence))
+}
+
+function namedOnlyFamilies(): string[] uses files, shell, secrets {
+  return familyPresences().filter(presence => presence.credentialed && !presenceSignedIn(presence)).map(presence => presence.id)
+}
+
+function anyProviderSignedIn(): bool uses files, shell, secrets {
+  return signedInPresences().length > 0
+}

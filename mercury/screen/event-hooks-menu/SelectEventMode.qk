@@ -1,0 +1,22 @@
+function options(f: HooksConfigMenu.Facts): optionMap.SelectOption[] {
+  return contract.hookEvents().map(event => {
+    let count = 0
+    for (const [_, rows] of f.grouped.get(event) ?? new Map()) {
+      count += rows.length
+    }
+    return optionMap.textOption(event, count > 0 ? `${event} (${count})` : event, HooksConfigMenu.cardOf(f, event).moment)
+  })
+}
+
+function props(f: HooksConfigMenu.Facts): Select.Props {
+  return Select.props(options(f))
+}
+
+function start(f: HooksConfigMenu.Facts): Select.State {
+  return Select.start(options(f), 5, null, null)
+}
+
+function SelectEventMode(f: HooksConfigMenu.Facts, list: Select.State, inner: int): HooksConfigMenu.Card {
+  const note = HooksConfigMenu.dimLines("This menu is read-only \u{2014} edit settings.json (or ask Mercury) to change hooks.", inner)
+  return HooksConfigMenu.listed("Hooks", `${f.total} configured ${strings.plural(f.total, "hook", null)}`, note, list, props(f), inner)
+}

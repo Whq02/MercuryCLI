@@ -1,0 +1,29 @@
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[(b >> 4) & 15]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function plural(n: int, word: string): string {
+  return `${n} ${word}${n == 1 ? "" : "s"}`
+}

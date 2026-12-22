@@ -1,0 +1,25 @@
+type ExpectHttp = { status?: int, bodyIncludes?: string, headerIncludes?: Map<string, string>, jsonPath?: string, equals?: string }
+
+type ExpectCommand = { exitCode?: int, stdoutIncludes?: string }
+
+type ExpectFile = { exists?: bool, contains?: string }
+
+type JourneyStepKind = "service.start" | "service.wait" | "http.request" | "command.run" | "file.inspect" | "log.match" | "diagnostic.check" | "value.assert" | "service.stop"
+
+type JourneyStep = { kind: JourneyStepKind, name?: string, command?: string, args?: string[], readiness?: serviceContracts.ReadinessCondition[], readinessMode?: "all" | "any", label?: string, timeoutMs?: int, url?: string, method?: string, body?: string, headers?: Map<string, string>, expect?: json.Value, cwd?: string, path?: string, service?: string, pattern?: string, files?: string[], jsonPath?: string, equals?: string }
+
+type JourneySpec = { objective: string, steps: JourneyStep[], cleanup?: "stop-started" | "keep" }
+
+type JourneyStepState = "passed" | "failed" | "skipped" | "cancelled"
+
+type JourneyStepResult = { index: int, kind: JourneyStepKind, label: string, state: JourneyStepState, detail: string, evidenceRef?: string, elapsedMs: int }
+
+type JourneyState = "running" | "succeeded" | "failed" | "cancelled"
+
+type CleanupRow = { service: string, action: "stopped" | "kept" | "stop-failed", detail?: string }
+
+type JourneyRecord = { id: string, objective: string, state: JourneyState, createdAt: int, settledAt?: int, root: string, steps: JourneyStepResult[], cleanup: CleanupRow[], executionRef: string, evidenceRefs: string[], failedStep?: int }
+
+function journeysEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_JOURNEYS"))
+}

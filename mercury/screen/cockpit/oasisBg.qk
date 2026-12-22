@@ -1,0 +1,233 @@
+type TerminalGround = { state: "painted" | "original" | "unknown", color: int }
+
+let painted = false
+let paintedSpec = 0
+let paintedBy = ""
+let exactOriginal: string | null = null
+let paintedAtQuerySend: bool | null = null
+let terminalModes: string | null = null
+let armedGround = ""
+let taken = false
+
+door function terminalTaken(): bool {
+  return taken
+}
+
+door function armTerminal(modes: string, ground: string): bool uses screen {
+  if (terminalModes == modes && armedGround == ground) {
+    return true
+  }
+  if (!screen.raw(modes + ground)) {
+    return false
+  }
+  terminalModes = modes
+  armedGround = ground
+  taken = true
+  return true
+}
+
+function openTerminal(modes: string): bool uses files, shell, screen {
+  useMercuryTokens.loadTheme()
+  return takeTerminal(modes)
+}
+
+door function takeTerminal(modes: string): bool uses screen, shell {
+  const wantsGround = painted || oasisBgEnabled(useMercuryTokens.themeName())
+  return armTerminal(modes, wantsGround ? restored() : "")
+}
+
+door function guardedModes(): string | null {
+  return terminalModes
+}
+
+function guardGround(ground: string) uses screen {
+  const modes = guardedModes()
+  if (modes == null) {
+    return
+  }
+  armTerminal(modes, ground)
+}
+
+door function guardModes(modes: string) uses screen {
+  if (terminalModes == null || !screen.raw(modes + armedGround)) {
+    return
+  }
+  terminalModes = modes
+}
+
+door function finishTerminal() uses screen {
+  screen.cooked()
+  terminalModes = null
+  armedGround = ""
+  painted = false
+  paintedBy = ""
+}
+
+door function continueTerminal(fallback: string, enter: string): bool uses screen {
+  const modes = terminalModes
+  if (!screen.raw(modes == null ? fallback : modes + armedGround)) {
+    return false
+  }
+  screen.write(enter + (painted ? oasisBgSet(paintedSpec) : ""))
+  return true
+}
+
+
+function oasisBgAllowed(): bool uses screen, shell {
+  if (!flagRegistry.flagEnabled("MERCURY_OASIS_BG")) {
+    return false
+  }
+  if (!screen.isTerminal("out") || shouldHonorNoColor()) {
+    return false
+  }
+  const term = shell.env("TERM") ?? ""
+  return term != "dumb" && term != "linux"
+}
+
+function oasisBgEnabled(theme: string): bool uses screen, shell {
+  return oasisBgAllowed() && mercuryTokens.isDarkThemeFamily(theme)
+}
+
+function shouldHonorNoColor(): bool uses shell {
+  const noColor = shell.env("NO_COLOR") ?? ""
+  const force = shell.env("FORCE_COLOR")
+  return noColor != "" && (force == null || !["", "1", "2", "3", "true"].includes(force))
+}
+
+function hexSpec(rgb: int): string {
+  const digits = "0123456789ABCDEF"
+  let out = "#"
+  for (let shift = 20; shift >= 0; shift -= 4) {
+    out += digits[(rgb >> shift) & 15]
+  }
+  return out
+}
+
+function oasisBgSet(rgb: int): string {
+  return `\x1b]10;${hexSpec(mercuryPalette.IVORY)}\x07\x1b]11;${hexSpec(rgb)}\x07`
+}
+
+function oasisBgSpec(spec: string): string {
+  return `\x1b]110\x07\x1b]11;${spec}\x07`
+}
+
+function oasisBgExit(): string {
+  return "\x1b]110\x07\x1b]111\x07"
+}
+
+door function paint(rgb: int): bool {
+  if (!painted) {
+    painted = true
+    paintedBy = "oasis"
+    paintedSpec = rgb
+    return true
+  }
+  if (paintedBy == "oasis" && paintedSpec != rgb) {
+    paintedSpec = rgb
+    return true
+  }
+  return false
+}
+
+door function unpaint(): bool {
+  if (!painted || paintedBy != "oasis") {
+    return false
+  }
+  painted = false
+  paintedBy = ""
+  return true
+}
+
+door function exited(): bool {
+  if (!painted || terminalModes != null) {
+    return false
+  }
+  painted = false
+  paintedBy = ""
+  return true
+}
+
+door function restored(): string {
+  const original = exactOriginal
+  return original != null ? oasisBgSpec(original) : oasisBgExit()
+}
+
+door function markOriginalGroundQuerySent() {
+  paintedAtQuerySend = painted
+}
+
+door function warmed(spec: string): bool {
+  if (paintedAtQuerySend != false) {
+    return false
+  }
+  if (exactOriginal == null) {
+    exactOriginal = spec
+  }
+  if (painted) {
+    return false
+  }
+  painted = true
+  paintedBy = "warm"
+  paintedSpec = mercuryPalette.NIGHT
+  return true
+}
+
+door function terminalGround(): TerminalGround {
+  if (painted) {
+    return { state: "painted", color: paintedSpec }
+  }
+  const original = exactOriginal
+  const color = original == null ? null : osc.parseOscColor(original)
+  return color == null ? { state: "unknown", color: 0 } : { state: "original", color }
+}
+
+function noteOriginalGroundReply(spec: string) uses screen, shell {
+  const term = shell.env("TERM") ?? ""
+  if (spec == "" || shouldHonorNoColor() || term == "dumb" || term == "linux" || useMercuryTokens.themeName() == "mono") {
+    return
+  }
+  const apply = warmed(spec)
+  if (terminalGround().state == "painted") {
+    guardGround(restored())
+  }
+  if (apply) {
+    screen.write(oasisBgSet(mercuryPalette.NIGHT))
+  }
+}
+
+let allowed = false
+
+door function noteAllowed(on: bool) {
+  allowed = on
+}
+
+door function isAllowed(): bool {
+  return allowed
+}
+
+function syncOasisBgToTheme(theme: string) uses screen, shell {
+  noteAllowed(oasisBgAllowed())
+  syncPainted(theme)
+}
+
+function syncPainted(theme: string) uses screen {
+  if (mercuryTokens.isDarkThemeFamily(theme)) {
+    if (!isAllowed()) {
+      return
+    }
+    const spec = mercuryPalette.groundFamilyFor(theme).NIGHT
+    if (paint(spec)) {
+      guardGround(restored())
+      screen.write(oasisBgSet(spec))
+    }
+  } else if (unpaint()) {
+    screen.write(restored())
+    guardGround("")
+  }
+}
+
+function exitOasisBg() uses screen {
+  if (exited()) {
+    screen.write(restored())
+  }
+}

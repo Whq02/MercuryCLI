@@ -1,0 +1,55 @@
+const COMPONENTS: [string, string][] = [
+  ["LICENSE.bdb.txt", carried("vendor/python-licences/LICENSE.bdb.txt")],
+  ["LICENSE.bzip2.txt", carried("vendor/python-licences/LICENSE.bzip2.txt")],
+  ["LICENSE.expat.txt", carried("vendor/python-licences/LICENSE.expat.txt")],
+  ["LICENSE.libedit.txt", carried("vendor/python-licences/LICENSE.libedit.txt")],
+  ["LICENSE.libffi.txt", carried("vendor/python-licences/LICENSE.libffi.txt")],
+  ["LICENSE.liblzma.txt", carried("vendor/python-licences/LICENSE.liblzma.txt")],
+  ["LICENSE.libuuid.txt", carried("vendor/python-licences/LICENSE.libuuid.txt")],
+  ["LICENSE.mpdecimal.txt", carried("vendor/python-licences/LICENSE.mpdecimal.txt")],
+  ["LICENSE.ncurses.txt", carried("vendor/python-licences/LICENSE.ncurses.txt")],
+  ["LICENSE.openssl-3.txt", carried("vendor/python-licences/LICENSE.openssl-3.txt")],
+  ["LICENSE.sqlite.txt", carried("vendor/python-licences/LICENSE.sqlite.txt")],
+  ["LICENSE.zlib.txt", carried("vendor/python-licences/LICENSE.zlib.txt")],
+  ["LICENSE.zlib-ng.txt", carried("vendor/python-licences/LICENSE.zlib-ng.txt")],
+  ["LICENSE.zstd.txt", carried("vendor/python-licences/LICENSE.zstd.txt")]
+]
+
+const PACK: optionalAdapters.Pin = { key: "python", title: "Python", version: "3.14.10+20261110", repository: "https://github.com/astral-sh/python-build-standalone", license: "Python-2.0", licenseFiles: ["LICENSE.txt", "licenses/LICENSE.bdb.txt", "licenses/LICENSE.bzip2.txt", "licenses/LICENSE.expat.txt", "licenses/LICENSE.libedit.txt", "licenses/LICENSE.libffi.txt", "licenses/LICENSE.liblzma.txt", "licenses/LICENSE.libuuid.txt", "licenses/LICENSE.mpdecimal.txt", "licenses/LICENSE.ncurses.txt", "licenses/LICENSE.openssl-3.txt", "licenses/LICENSE.sqlite.txt", "licenses/LICENSE.zlib.txt", "licenses/LICENSE.zlib-ng.txt", "licenses/LICENSE.zstd.txt"], licenseText: null, hosts: optionalAdapters.RELEASE_HOSTS, entry: "bin/python3", assets: [
+  { platform: "darwin-arm64", archive: "cpython-3.14.10+20261110-aarch64-apple-darwin-install_only_stripped.tar.gz", url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-aarch64-apple-darwin-install_only_stripped.tar.gz", bytes: 26970375, sha256: "f15ec3d15460dd66c2eb88639b152cd9040e7d1ece11e38bf89e8f53f0171e02", sha512: "", unpack: "python", strip: 1 },
+  { platform: "darwin-x64", archive: "cpython-3.14.10+20261110-x86_64-apple-darwin-install_only_stripped.tar.gz", url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-apple-darwin-install_only_stripped.tar.gz", bytes: 27139058, sha256: "85f8e54798e8e6aa58d2253f013d815c5616343cc0d15cbea882fca78bdfeae2", sha512: "", unpack: "python", strip: 1 },
+  { platform: "linux-x64", archive: "cpython-3.14.10+20261110-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", bytes: 36875876, sha256: "c2ff2e97422f5d3896a16e0317fd212ba977bbf2688d93a6f7a03d817506bd30", sha512: "", unpack: "python", strip: 1 },
+  { platform: "linux-arm64", archive: "cpython-3.14.10+20261110-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz", url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz", bytes: 30856932, sha256: "38fd50f07170adc29d481913d1c30b17ecb538fbe290315fe1f83d84fdd5b694", sha512: "", unpack: "python", strip: 1 },
+  { platform: "win32-x64", archive: "cpython-3.14.10+20261110-x86_64-pc-windows-msvc-install_only_stripped.tar.gz", url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-pc-windows-msvc-install_only_stripped.tar.gz", bytes: 23680756, sha256: "32b6cf90a03e2bc15fda8d2ab7ff78c4870f138887d612932650ce764efaab8f", sha512: "", unpack: "python", strip: 1 },
+  { platform: "win32-arm64", archive: "cpython-3.14.10+20261110-aarch64-pc-windows-msvc-install_only_stripped.tar.gz", url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-aarch64-pc-windows-msvc-install_only_stripped.tar.gz", bytes: 22685773, sha256: "0fc229d477a86e9797d4732b03a5bbc02c503cb81515c986b723038a12c520df", sha512: "", unpack: "python", strip: 1 }
+] }
+
+const DROP_ROOTS = ["idlelib", "site-packages", "test", "tkinter", "turtledemo", "turtle.py"]
+const DROP_MEMBER = regex.compile("(^|/)(__pycache__|config-[0-9][^/]*|_tkinter[.][^/]*|_test[\\w]*[.](pyd|so)|_ctypes_test[.](pyd|so)|(tcl|tk)[0-9][^/]*[.]dll)(/|$)", "")
+const WINDOWS_FILES = ["python.exe", "python314.dll", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"]
+
+function member(path: string, windows: bool): string {
+  if (windows && WINDOWS_FILES.includes(path)) {
+    return path
+  }
+  if (!windows && path == "bin/python3.14") {
+    return "bin/python3"
+  }
+  const library = windows ? "Lib/" : "lib/python3.14/"
+  if (!path.startsWith(library) && !(windows && path.startsWith("DLLs/"))) {
+    return ""
+  }
+  if (regex.test(DROP_MEMBER, path) || path.startsWith(library) && DROP_ROOTS.includes(path.slice(library.length).split("/")[0])) {
+    return ""
+  }
+  return !windows && path == `${library}LICENSE.txt` ? "LICENSE.txt" : path
+}
+
+function writeLicences(root: string) uses files {
+  const style = filesPath.style()
+  const folder = paths.join(style, root, "licenses")
+  files.mkdir(folder)
+  for (const [name, text] of COMPONENTS) {
+    files.write(paths.join(style, folder, name), text)
+  }
+}

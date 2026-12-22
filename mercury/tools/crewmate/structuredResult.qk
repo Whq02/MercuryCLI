@@ -1,0 +1,370 @@
+const REPAIR_TURNS = 2
+const FORCED_REFUSALS = 3
+const TOOL = "StructuredOutput"
+const FINAL_TURN_UNSENT = "the turn ended before its request was sent"
+const FINAL_TURN_CLOSING = "the helper reached its turn limit, and the closing request can call no tool"
+const FINAL_TURN_GIVEN_UP = `the ask was given up: the schema refused ${FORCED_REFUSALS} outcome calls in the last repair turn, and the request after them named no tool`
+
+type FinalTurn = { forced: bool, why?: string }
+
+let finalTurns: Map<string, FinalTurn> = new Map()
+
+door function settleFinalTurn(seat: string, turn: FinalTurn) {
+  finalTurns.set(seat, turn)
+}
+
+door function takeFinalTurn(seat: string): FinalTurn | null {
+  const turn = finalTurns.get(seat)
+  finalTurns.delete(seat)
+  return turn
+}
+
+type Yield = { status: "valid" | "repaired" | "missing" | "invalid", data: json.Value, issues: string, repairTurns: int }
+
+type Facts = { data: json.Value, error: string, mode: string, source: string, repairTurns: int }
+
+type Outcome = { outcome: string, summary: string, findings: string[], unresolved: string[], checks: string[], recommendedNextAction: string }
+
+function wordsOf(turn: dialog.Turn): string {
+  let out: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text") {
+      out.push(part.text)
+    }
+  }
+  return out.join("\n")
+}
+
+function isRepairRow(turn: dialog.Turn): bool {
+  return turn.role == "user" && wordsOf(turn).startsWith(`${TOOL} repair`)
+}
+
+function mercuryRow(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true && part.attachment != "queued_command")
+}
+
+function sendsOn(turn: dialog.Turn): bool {
+  return turn.role == "user" && !mercuryRow(turn) && !turn.parts.some(part => part.kind == "result") && wordsOf(turn).trim() != ""
+}
+
+function stretchOf(history: dialog.Turn[]): dialog.Turn[] {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (sendsOn(history[i])) {
+      return history.slice(i + 1)
+    }
+  }
+  return history
+}
+
+function withoutRepairTurns(turns: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  let repairing = false
+  for (const turn of turns) {
+    repairing = isRepairRow(turn) || (repairing && !sendsOn(turn))
+    if (!repairing) {
+      out.push(turn)
+    }
+  }
+  return out
+}
+
+function calls(turn: dialog.Turn): bool {
+  for (const part of turn.parts) {
+    if (part.kind == "call") {
+      return true
+    }
+  }
+  return false
+}
+
+function texts(turn: dialog.Turn): string[] {
+  let out: string[] = []
+  if (turn.role != "assistant") {
+    return out
+  }
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.roadNote != true && part.text.trim() != "") {
+      out.push(part.text)
+    }
+  }
+  return out
+}
+
+function settle(history: dialog.Turn[]): Yield {
+  const turns = stretchOf(history)
+  let repairs = 0
+  for (const turn of turns) {
+    if (isRepairRow(turn)) {
+      repairs += 1
+    }
+  }
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (turns[i].role != "assistant") {
+      continue
+    }
+    for (const part of turns[i].parts) {
+      if (part.kind == "call" && part.name == TOOL) {
+        for (let j = i + 1; j < turns.length; j += 1) {
+          for (const answer of turns[j].parts) {
+            if (answer.kind == "result" && answer.id == part.id) {
+              if (!answer.failed) {
+                const delivered = answer.toolUseResult ?? null
+                if (delivered != null) {
+                  return { status: repairs > 0 ? "repaired" : "valid", data: delivered, issues: "", repairTurns: repairs }
+                }
+                const data = json.parse(part.text) catch {
+                  return { status: "invalid", data: null, issues: "", repairTurns: repairs }
+                }
+                return { status: repairs > 0 ? "repaired" : "valid", data, issues: "", repairTurns: repairs }
+              }
+              return { status: "invalid", data: null, issues: issueWords(answer.text), repairTurns: repairs }
+            }
+          }
+        }
+        return { status: "invalid", data: null, issues: "", repairTurns: repairs }
+      }
+    }
+  }
+  return { status: "missing", data: null, issues: "", repairTurns: repairs }
+}
+
+function issueWords(text: string): string {
+  let words = text.split("<tool_use_error>").join("").split("</tool_use_error>").join("").trim()
+  const head = "Output does not match the required schema: "
+  if (words.startsWith(head)) {
+    words = words.slice(head.length)
+  }
+  let squeezed: string[] = []
+  for (const word of words.split("\n").join(" ").split("\t").join(" ").split(" ")) {
+    if (word != "") {
+      squeezed.push(word)
+    }
+  }
+  const joined = squeezed.join(" ")
+  return joined.length > 300 ? `${joined.slice(0, 300)}\u{2026}` : joined
+}
+
+function endedOnAReply(history: dialog.Turn[]): bool {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      return !calls(history[i])
+    }
+    if (history[i].role == "user" && !mercuryRow(history[i])) {
+      return false
+    }
+  }
+  return false
+}
+
+function yieldAsk(history: dialog.Turn[]): "forced" | "given up" | "over" {
+  let asked = -1
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant" || isRepairRow(history[i])) {
+      asked = i
+      break
+    }
+  }
+  if (asked < 0 || history.slice(asked + 1).some(turn => sendsOn(turn))) {
+    return "over"
+  }
+  let since = 0
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (isRepairRow(history[i])) {
+      since = i + 1
+      break
+    }
+  }
+  const turns = history.slice(since)
+  let ids: string[] = []
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call" && part.name == TOOL) {
+        ids.push(part.id)
+      }
+    }
+  }
+  let refused = 0
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (part.kind == "result" && ids.includes(part.id)) {
+        if (!part.failed) {
+          return "over"
+        }
+        refused += 1
+      }
+    }
+  }
+  return refused < FORCED_REFUSALS ? "forced" : "given up"
+}
+
+function repairOwed(history: dialog.Turn[], contract: structuredOutputContract.StructuredContract, parked: bool): Yield | null {
+  if (!endedOnAReply(history)) {
+    return null
+  }
+  const settled = settle(history)
+  if (settled.status == "valid" || settled.status == "repaired" || settled.repairTurns >= REPAIR_TURNS) {
+    return null
+  }
+  let called = false
+  for (const turn of stretchOf(history)) {
+    called = called || calls(turn)
+  }
+  if (contract.source == "built-in" && contract.mode == "permissive" && (parked || !called)) {
+    return null
+  }
+  return settled
+}
+
+function repairRow(settled: Yield, contract: structuredOutputContract.StructuredContract, stands: bool): string {
+  const turn = settled.repairTurns + 1
+  const fault = settled.status == "invalid" ? (settled.issues == "" ? prompts.structuredRepairInvalid(TOOL) : prompts.structuredRepairInvalidIssues(TOOL, settled.issues)) : prompts.structuredRepairMissing(TOOL)
+  const ask = settled.status == "invalid" ? prompts.structuredRepairAgain(TOOL) : prompts.structuredRepairNow(TOOL)
+  const stakes = contract.mode == "strict" ? prompts.STRUCTURED_STRICT_STAKES : ""
+  const report = stands ? prompts.STRUCTURED_REPORT_STANDS : contract.source == "built-in" ? prompts.STRUCTURED_SUMMARY_IS_REPORT : prompts.STRUCTURED_NO_REPORT
+  return prompts.structuredRepair(TOOL, turn, REPAIR_TURNS, fault, ask, stakes, report, turn >= REPAIR_TURNS)
+}
+
+function contractLine(contract: structuredOutputContract.StructuredContract): string {
+  if (contract.source == "built-in") {
+    return prompts.structuredContractBuiltIn(TOOL, contract.mode == "strict" ? prompts.STRUCTURED_STRICT_STAKES : "")
+  }
+  return prompts.structuredContractDispatch(TOOL, contract.mode == "strict" ? prompts.STRUCTURED_STRICT_STAKES : prompts.STRUCTURED_PROSE_ACCEPTED)
+}
+
+function factsOf(settled: Yield, contract: structuredOutputContract.StructuredContract): Facts {
+  if (settled.status == "valid" || settled.status == "repaired") {
+    return { data: settled.data, error: "", mode: contract.mode, source: contract.source, repairTurns: settled.status == "repaired" ? settled.repairTurns : 0 }
+  }
+  const error = settled.status == "missing" ? prompts.noStructuredYield(TOOL) : settled.issues == "" ? prompts.failedStructuredYield(TOOL) : `${prompts.failedStructuredYield(TOOL)}: ${settled.issues}`
+  return { data: null, error, mode: contract.mode, source: contract.source, repairTurns: 0 }
+}
+
+function blockShown(facts: Facts): bool {
+  return !(facts.source == "built-in" && facts.mode == "permissive")
+}
+
+function structuredResultBlock(facts: Facts): string {
+  if (facts.error == "") {
+    return `<structured status="${facts.repairTurns > 0 ? "repaired" : "valid"}">\n${crewFrames.crewFrameJson(facts.data)}\n</structured>`
+  }
+  const head = prompts.failedStructuredYield(TOOL)
+  if (!facts.error.startsWith(head)) {
+    const words = facts.mode == "strict" ? prompts.structuredMissingStrict(TOOL) : prompts.structuredMissingPermissive(TOOL)
+    return `<structured status="missing">\n${crewFrames.proseForCaller(words)}\n</structured>`
+  }
+  let issues = facts.error.slice(head.length)
+  if (issues.startsWith(": ")) {
+    issues = issues.slice(2)
+  }
+  const failed = prompts.structuredFailedYour(TOOL, issues)
+  const words = facts.mode == "strict" ? prompts.structuredFailedStrict(failed, issues) : prompts.structuredFailedPermissive(failed, issues)
+  return `<structured status="invalid">\n${crewFrames.proseForCaller(words)}\n</structured>`
+}
+
+function outcomeOf(data: json.Value): Outcome | null {
+  if (data == null || data.kind != "map") {
+    return null
+  }
+  const parsed = json.parse<Outcome>(json.stringify(data)) catch {
+    return null
+  }
+  return parsed
+}
+
+function asksToGoOn(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && (part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today || part.text == providerResultWords.ANNOUNCED_STEP_NUDGE.today || apiErrorRows.isStreamFaultRecoveryNudgeText(part.text) || chantGuard.isChantNudgeText(part.text)))
+}
+
+function lastReply(turns: dialog.Turn[]): string {
+  let said = ""
+  let begun = false
+  let goesOn = false
+  let asked = false
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (turns[i].role == "assistant") {
+      if (begun && !goesOn) {
+        break
+      }
+      const own = texts(turns[i]).join("\n")
+      said = own == "" ? said : said == "" ? own : asked ? seam.joined(own + "\n", said, seam.lastWords(own)) : own + "\n" + said
+      begun = true
+      goesOn = false
+      asked = false
+    } else if (begun) {
+      if (!mercuryRow(turns[i])) {
+        break
+      }
+      goesOn = goesOn || asksToGoOn(turns[i])
+      asked = asked || turns[i].parts.some(part => part.kind == "text" && part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today)
+    }
+  }
+  return said
+}
+
+function reportOf(history: dialog.Turn[], completed: bool): string {
+  const turns = stretchOf(history)
+  const own = withoutRepairTurns(turns)
+  const last = lastReply(own)
+  if (last != "") {
+    return last
+  }
+  if (completed) {
+    const declared = outcomeOf(settle(history).data)
+    if (declared != null && declared.summary.trim() != "") {
+      return declared.summary.trim()
+    }
+  }
+  for (let i = own.length - 1; i >= 0; i -= 1) {
+    const said = texts(own[i])
+    if (said.length > 0) {
+      return said.join("\n")
+    }
+  }
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    const said = texts(turns[i])
+    if (said.length > 0) {
+      return said.join("\n")
+    }
+  }
+  return ""
+}
+
+function reportStands(history: dialog.Turn[]): bool {
+  const own = withoutRepairTurns(stretchOf(history))
+  for (const turn of own) {
+    if (texts(turn).length > 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function accepted(call: dialog.Part, results: dialog.Part[]): bool {
+  return call.kind == "call" && dialog.nameOf(call) == TOOL && results.some(result => result.kind == "result" && result.id == dialog.idOf(call) && !result.failed)
+}
+
+function yielded(parts: dialog.Part[], results: dialog.Part[]): bool {
+  const calls = parts.filter(part => part.kind == "call")
+  return calls.length == 1 && accepted(calls[0], results)
+}
+
+function settles(history: dialog.Turn[], parts: dialog.Part[], results: dialog.Part[], contract: structuredOutputContract.StructuredContract, endsWithAnswer: bool): bool {
+  if (endsWithAnswer) {
+    return parts.some(part => accepted(part, results))
+  }
+  if (!yielded(parts, results)) {
+    return false
+  }
+  if (stretchOf(history).some(isRepairRow)) {
+    return true
+  }
+  if (parts.some(part => part.kind == "text" && part.roadNote != true && part.text.trim() != "")) {
+    return true
+  }
+  if (contract.source != "built-in") {
+    return false
+  }
+  const taken = results.find(result => result.kind == "result" && !result.failed)
+  const declared = taken == null || taken.kind != "result" ? null : outcomeOf(taken.toolUseResult ?? null)
+  return declared != null && declared.summary.trim() != ""
+}

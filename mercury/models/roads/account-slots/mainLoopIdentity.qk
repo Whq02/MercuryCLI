@@ -1,0 +1,51 @@
+type MainLoopIdentityBasis = "verified-live" | "credential-present" | "discovered-live" | "checking" | "expired" | "unverified" | "not-signed-in" | "excluded"
+
+type MainLoopIdentity = { route: string, family: string, text: string, basis: MainLoopIdentityBasis }
+
+type MainLoopIdentityInput = { model: string, presences: providerUsage.FamilyPresence[], currentScopeIdentity: accountSlotsSignin.SlotIdentityRead | null, currentScopeClaudeFamily: bool }
+
+function connectHomeWords(route: string): string {
+  const home = subModelSlots.subModelConnectHome(route)
+  return home.command ?? home.note
+}
+
+function mainLoopIdentity(input: MainLoopIdentityInput): MainLoopIdentity {
+  const route = routeLaw.declaredRouteOf(input.model) ?? "unrecognised"
+  const family = accountSlotsSignin.familyDisplayName(route)
+  const presence = input.presences.find(candidate => candidate.id == route)
+  const notSignedIn: MainLoopIdentity = { route, family, text: `not signed in \u{2014} ${connectHomeWords(route)}`, basis: "not-signed-in" }
+  if (presence == null || !presence.credentialed) {
+    return notSignedIn
+  }
+  const label = presence.credentialLabel ?? "credential present"
+  if (route != "anthropic") {
+    const words = providerUsage.presenceIdentityWords(presence, true) ?? label
+    return route == "local" ? { route, family, text: `${words}${itemGap.GAP}discovered live`, basis: "discovered-live" } : { route, family, text: `${words}${itemGap.GAP}credential present`, basis: "credential-present" }
+  }
+  if (!label.startsWith("Claude subscription")) {
+    return { route, family, text: `${label}${itemGap.GAP}credential present`, basis: "credential-present" }
+  }
+  if (input.currentScopeClaudeFamily) {
+    return { route, family, text: "another tool's credential scope \u{2014} never billable from Mercury", basis: "excluded" }
+  }
+  const identity = input.currentScopeIdentity
+  const own = presence.identity
+  const ownTail = own != null ? `${itemGap.GAP}${own}` : ""
+  if (identity == null) {
+    return { route, family, text: `${label}${ownTail}${itemGap.GAP}verifying identity\u{2026}`, basis: "checking" }
+  }
+  switch (identity.state) {
+    case "verified":
+      return { route, family, text: `${identity.email}${itemGap.GAP}verified live`, basis: "verified-live" }
+    case "expired":
+      const recorded = accountSlotsSignin.memory(identity.snapshotEmail, own)
+      return { route, family, text: `not signed in \u{2014} credential expired${ownTail}${recorded != null ? ` (${recorded})` : ""}${itemGap.GAP}\u{21b5} on the Anthropic slot reauths`, basis: "expired" }
+    case "signed-out":
+      return notSignedIn
+    case "unverified":
+      const remembered = accountSlotsSignin.memory(identity.email, own)
+      return { route, family, text: `${label}${itemGap.GAP}unverified \u{2014} ${identity.note}${ownTail}${remembered != null ? `${itemGap.GAP}${remembered}` : ""}`, basis: "unverified" }
+    case "checking":
+      return { route, family, text: `${label}${ownTail}${itemGap.GAP}verifying identity\u{2026}`, basis: "checking" }
+  }
+}

@@ -1,0 +1,330 @@
+const JOB_FLAG = "--mercury-host-job"
+
+function recordsOrNone(): hostStore.HostRecord[] uses files, shell {
+  return hostStore.hostRecords() catch {
+    return []
+  }
+}
+
+function live(record: hostStore.HostRecord): bool {
+  const state = record.jobState
+  return state == "queued" || state == "starting" || state == "running"
+}
+
+function activeHostWatches(): hostStore.HostRecord[] uses files, shell {
+  return recordsOrNone().filter(row => row.jobKind == "watch" && live(row))
+}
+
+function activeHostBanks(): hostStore.HostRecord[] uses files, shell {
+  return recordsOrNone().filter(row => row.jobKind == "bank" && live(row))
+}
+
+function bankJobModel(record: hostStore.HostRecord): string uses files, shell, clock, random, screen {
+  const recipe = recipesFile.currentHostRecipes().find(row => row.id == record.recipe) ?? record.recipeRow
+  return recipe == null ? record.name : `${recipe.model}\n${recipe.include ?? ""}`
+}
+
+function serviceName(id: string): string {
+  return `host-${id.toLowerCase()}`
+}
+
+function active(record: hostStore.HostRecord): bool uses files, shell, clock, random {
+  const service = serviceManager.reconcileRecord(hostStore.hostDirectory(), serviceName(record.id))
+  return service != null && (service.state == "starting" || service.state == "running" || service.state == "ready")
+}
+
+function hostJobRunning(record: hostStore.HostRecord): bool uses files, shell, clock, random {
+  return record.jobState == "queued" || active(record)
+}
+
+function requireHostJobOwner() uses files, shell fails hostStore.HostFailed {
+  const daemon = controlSocket.readDaemonState()
+  if (daemon == null || !ownerWatch.isProcessAlive(daemon.pid)) {
+    fail hostStore.HostFailed { message: "Background setup is not running. Reopen Mercury before renting a machine; no machine was created." }
+  }
+}
+
+function jobRecipe(record: hostStore.HostRecord): recipes.HostRecipe | null uses files, shell, clock, random, screen {
+  return record.recipeRow ?? recipesFile.currentHostRecipes().find(row => row.id == record.recipe)
+}
+
+function jobTune(record: hostStore.HostRecord, recipe: recipes.HostRecipe | null): hostTune.HostTunePreferences | null uses files, shell {
+  if (recipe == null) {
+    return null
+  }
+  const saved = record.tune
+  const preference = saved != null ? saved : hostTune.readTunePreferences(hostTune.titleOf(recipe)) catch {
+    return null
+  }
+  if (preference == null || preference.quality != recipe.id || !hostTune.tunes(recipe, preference)) {
+    return null
+  }
+  return preference
+}
+
+function queueHostSetup(record: hostStore.HostRecord): hostStore.HostRecord uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  if (active(record)) {
+    return hostStore.readHostRecord(record.id) ?? record
+  }
+  const stored = hostStore.readHostRecord(record.id)
+  if (stored != null && hostTune.hostRetuneLive(stored)) {
+    fail hostStore.HostFailed { message: "This pod is reloading its engine; resume setup once the reload ends." }
+  }
+  const recipe = jobRecipe(record)
+  const credential = jobCredentials.captureHostHuggingfaceCredential({ id: record.id, huggingfaceCredential: record.huggingfaceCredential })
+  const now = clock.now()
+  const logs = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "logs"))
+  const queued: hostStore.HostRecord = { ...record, huggingfaceCredential: credential, vendor: record.vendor ?? "runpod", recipeRow: recipe, tune: jobTune(record, recipe), jobKind: "setup", generation: uuid.randomUUID(), jobState: "queued", jobStartedAt: now, advancedAt: now, step: "waiting for SSH", error: null, engineDeath: null, log: hostStore.joined(logs, `${record.id}.log`), steps: [{ step: "waiting for SSH", at: now }] }
+  hostStore.writeHostRecord(queued)
+  return queued
+}
+
+function stopHostSetup(id: string) uses files, shell, clock, random fails hostStore.HostFailed {
+  hostStore.patchHostRecord(id, record => ({ ...record, jobState: "stopped" }))
+  if (serviceManager.reconcileRecord(hostStore.hostDirectory(), serviceName(id)) == null) {
+    return
+  }
+  const stopped = serviceManager.stopService(hostStore.hostDirectory(), serviceName(id))
+  if (stopped.error != "") {
+    fail hostStore.HostFailed { message: stopped.error }
+  }
+  if (stopped.note != "") {
+    fail hostStore.HostFailed { message: stopped.note }
+  }
+}
+
+function hostLogTail(record: hostStore.HostRecord): string uses files {
+  const log = record.log
+  if (log == null) {
+    return ""
+  }
+  const size = files.stat(log).size catch {
+    return ""
+  }
+  const tail = files.part(log, max(0, size - 16384), 16384) catch {
+    return ""
+  }
+  return tail.replaceAll("MERCURY_STEP ", "").replaceAll("\r", "\n").split("\n").filter(line => line != "").slice(-3).join(itemGap.GAP)
+}
+
+const QUOTA = regex.compile("\"(minute|hour|day)\";q=(\\d+)", "")
+const STALL_MS = 600000
+
+type Progress = { at: int, seen: clock.Mark }
+
+let nextSweep = 0
+let sweeps: Set<string> = new Set()
+
+function quota(policy: string): string {
+  let parts: string[] = []
+  for (const m of regex.all(QUOTA, policy)) {
+    const window = regex.group(m, policy, 1) ?? ""
+    parts.push(`${regex.group(m, policy, 2) ?? ""}${window == "hour" ? " an " : " a "}${window}`)
+  }
+  return parts.join(", ")
+}
+
+function watchRateWords(pollMs: int, policy: string | null, vendors: string[]): string {
+  const many = vendors.length > 1
+  const runpodWords = policy == null ? "Runpod meters each account per minute, hour and day" : quota(policy) != "" ? `this account\u{2019}s Runpod quota: ${quota(policy)}` : "Runpod sent no rate-limit policy for this account"
+  const every: float = pollMs
+  return `one catalogue read${many ? ` per provider (${vendors.length})` : ""} every ${pollMs % 1000 == 0 ? `${pollMs / 1000}` : `${every / 1000.0}`} s (${Math.round(60000.0 / every)} a minute${many ? " each" : ""})${itemGap.GAP}${vendors.includes("runpod") ? runpodWords : "each provider meters its own account"}`
+}
+
+function watchModel(record: hostStore.HostRecord): string uses files, shell, clock, random, screen {
+  const label = recipesFile.currentHostRecipes().find(recipe => recipe.id == record.recipe)?.label ?? record.name
+  return label.split(itemGap.GAP)[0]
+}
+
+function bankWords(record: hostStore.HostRecord, detail: string): string {
+  return `${record.name}${itemGap.GAP}${record.bankTask == "verify" ? "bank verification" : "banking"} ${detail}${itemGap.GAP}nothing was rented${itemGap.GAP}/llmhost \u{2192} Bank to try again`
+}
+
+function billsWords(row: hostStore.HostRecord): string {
+  return `Mercury did not terminate the ${row.cluster != null ? "cluster" : "pod"}; it bills $${spendSpelling.fixed(row.price, 2)}/hr while it runs`
+}
+
+function setState(id: string, state: "failed" | "starting", error: string | null) uses files, shell, clock, random {
+  hostStore.patchHostRecord(id, row => error == null ? { ...row, jobState: state } : { ...row, jobState: state, error }) catch {
+  }
+}
+
+function startJob(record: hostStore.HostRecord): string uses files, shell, clock, random {
+  let env = profileCarry.childPin()
+  const spec: serviceContracts.ServiceSpec = { name: serviceName(record.id), command: shell.program(), args: [JOB_FLAG, record.id, record.generation ?? ""], cwd: hostStore.hostDirectory(), env, lifecycle: "project", restart: "never", readiness: [], readinessMode: "all" }
+  return serviceManager.startService(spec, record.sessionId ?? "host", null).error
+}
+
+function progressed(records: hostStore.HostRecord[], given: Map<string, Progress>): Map<string, Progress> uses clock {
+  let progress: Map<string, Progress> = new Map()
+  for (const record of records) {
+    const at = record.advancedAt ?? 0
+    const before = given.get(record.id)
+    progress.set(record.id, before != null && before.at == at ? before : { at, seen: clock.mark() })
+  }
+  return progress
+}
+
+function standsStill(record: hostStore.HostRecord, progress: Map<string, Progress>): bool uses clock {
+  const last = progress.get(record.id)
+  return last != null && clock.mark() - last.seen >= STALL_MS
+}
+
+function sweepHostJobs(records: hostStore.HostRecord[], progress: Map<string, Progress>) uses files, shell, clock, random {
+  for (const record of records) {
+    const state = record.jobState
+    if (record.externalJob != null || state == null || state == "stopped") {
+      continue
+    }
+    const watch = record.jobKind == "watch"
+    const bank = record.jobKind == "bank"
+    const alive = active(record)
+    const moving = state == "running" || state == "starting"
+    if (state == "queued" && !alive) {
+      setState(record.id, "starting", null)
+      const refused = startJob(record)
+      if (refused != "") {
+        setState(record.id, "failed", refused)
+        hostNotices.hostNotice(record, "failed", bank ? bankWords(record, `could not start${itemGap.GAP}${refused}`) : watch ? `${record.name}${itemGap.GAP}stock watch could not start${itemGap.GAP}${refused}${itemGap.GAP}no machine was created` : `${record.name}${itemGap.GAP}setup could not start at ${record.step ?? "undefined"}: ${refused}${itemGap.GAP}${billsWords(record)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`)
+      }
+      continue
+    }
+    if (bank && moving && !alive) {
+      const current: hostStore.HostRecord | null = hostStore.readHostRecord(record.id) catch {
+        null
+      }
+      if (current == null || current.generation != record.generation || !(current.jobState == "running" || current.jobState == "starting")) {
+        continue
+      }
+      const words = bankWords(record, `stopped at ${current.step ?? "undefined"}`)
+      setState(record.id, "failed", words)
+      hostNotices.hostNotice(current, "failed", words)
+      continue
+    }
+    if (bank && moving && standsStill(record, progress)) {
+      hostNotices.hostNotice(record, "stalled", bankWords(record, `has not advanced since ${dates.iso(record.advancedAt ?? 0)} (${record.step ?? "undefined"})`))
+      continue
+    }
+    if (watch && moving && !alive) {
+      const current: hostStore.HostRecord | null = hostStore.readHostRecord(record.id) catch {
+        null
+      }
+      const all: hostStore.HostRecord[] = hostStore.hostRecords() catch {
+        []
+      }
+      if (current == null || current.generation != record.generation || !(current.jobState == "running" || current.jobState == "starting") || all.some(row => row.watchedFrom == record.id)) {
+        continue
+      }
+      const creating = current.creating
+      const words = creating != null ? `${creating} may exist: the stock watch stopped while creating it${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for` : `stock watch stopped${itemGap.GAP}no machine was created${itemGap.GAP}/llmhost \u{2192} the model \u{2192} Watch stock to watch again`
+      setState(record.id, "failed", words)
+      hostNotices.hostNotice(current, "failed", `${current.name}${itemGap.GAP}${words}`)
+      continue
+    }
+    const tunnelled = hostVendor.vendorInfo(record.vendor ?? "runpod").sleepsAfterMinutes == null
+    if ((moving && (!alive || standsStill(record, progress))) || (state == "ready" && !alive && tunnelled)) {
+      const dropped = state == "ready"
+      if (!alive) {
+        setState(record.id, "failed", dropped ? "The tunnel to the machine closed." : "Setup stopped before finishing.")
+      }
+      const watched = record.watchVendors ?? []
+      const since = dates.iso(record.advancedAt ?? 0)
+      const words = watch ? `${itemGap.GAP}stock watch has not read ${watched.length > 1 ? "any provider\u{2019}s stock" : `${hostVendors.vendorLabel(watched.length > 0 ? watched[0] : record.vendor ?? "runpod")}\u{2019}s stock`} since ${since}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Cancel` : dropped ? `${itemGap.GAP}the tunnel to the ${record.cluster != null ? "cluster" : "pod"} closed${itemGap.GAP}${billsWords(record)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume to reconnect, Terminate to stop the bill` : `${itemGap.GAP}setup stalled at ${record.step ?? "undefined"}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`
+      hostNotices.hostNotice(record, "stalled", `${record.name}${words}`)
+    }
+  }
+}
+
+door function sweepStopped(key: string): bool {
+  return !sweeps.has(key)
+}
+
+door function stopHostJobSweep(key: string) {
+  sweeps.delete(key)
+}
+
+door function startHostJobSweep(): string uses files, shell, network, clock, random, screen, secrets {
+  nextSweep += 1
+  const key = `sweep-${nextSweep}`
+  sweeps.add(key)
+  jobs.kept(spawn hostJobSweep(key))
+  return key
+}
+
+function hostJobSweep(key: string) uses files, shell, network, clock, random, screen, secrets {
+  const pods = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "pods"))
+  const watcher = catch files.watch(pods, false)
+  let watched: Map<string, hostIdle.IdleMark> = new Map()
+  let progress: Map<string, Progress> = new Map()
+  while (!sweepStopped(key)) {
+    const records: hostStore.HostRecord[] = hostStore.hostRecords() catch {
+      []
+    }
+    const live = records.some(record => record.jobState == "queued" || record.jobState == "starting" || record.jobState == "running")
+    const idle = records.some(record => record.jobState == "paused" || record.jobState == "ready")
+    if (records.length > 0 && controlSocket.ownsControlPlaneSync()) {
+      progress = progressed(records, progress)
+      sweepHostJobs(records, progress)
+      watched = hostIdle.sweepHostIdle(records, watched)
+    }
+    const wait = live ? 1000 : !watcher.ok ? 15000 : idle ? hostIdle.HOST_IDLE_POLL_MS : 3600000
+    if (watcher.ok && !live) {
+      const changed = files.changes(watcher.value, wait) catch {
+        []
+      }
+      if (changed.length > 0) {
+        clock.sleep(250)
+      }
+    } else {
+      clock.sleep(wait)
+    }
+  }
+  if (watcher.ok) {
+    files.unwatch(watcher.value) catch {
+    }
+  }
+}
+
+const WATCH_POLL_INTERVAL_MS = 5000
+const WATCH_POLL_WINDOW_MS = 43200000
+
+function queueHostWatch(given: hostStore.HostRecord): hostStore.HostRecord uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  const model = watchModel(given)
+  const watching = activeHostWatches().find(row => row.id != given.id && watchModel(row) == model)
+  if (watching != null) {
+    return watching
+  }
+  if (active(given)) {
+    return hostStore.readHostRecord(given.id) ?? given
+  }
+  const now = clock.now()
+  const ceiling = given.maxPrice ?? given.price
+  const pollIntervalMs = given.pollIntervalMs ?? WATCH_POLL_INTERVAL_MS
+  const vendors: hostVendors.HostVendorId[] = (given.watchVendors ?? []).length > 0 ? given.watchVendors ?? [] : [given.vendor ?? "runpod"]
+  const recipe = jobRecipe(given)
+  const credential = jobCredentials.captureHostHuggingfaceCredential({ id: given.id, huggingfaceCredential: given.huggingfaceCredential })
+  const step = `watching for stock \u{2264} $${spendSpelling.fixed(ceiling, 2)}/hr${vendors.length > 1 ? ` across ${vendors.length} providers` : ""}`
+  const logs = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "logs"))
+  const queued: hostStore.HostRecord = { ...given, huggingfaceCredential: credential, recipeRow: recipe, jobKind: "watch", maxPrice: ceiling, pollIntervalMs, pollWindowMs: given.pollWindowMs ?? WATCH_POLL_WINDOW_MS, watchVendors: vendors, rateLimit: watchRateWords(pollIntervalMs, null, vendors), generation: uuid.randomUUID(), jobState: "queued", jobStartedAt: now, advancedAt: now, step, error: null, creating: null, log: hostStore.joined(logs, `${given.id}.log`), steps: [{ step, at: now }] }
+  hostStore.writeHostRecord(queued)
+  return queued
+}
+
+function queueHostBank(given: hostStore.HostRecord): hostStore.HostRecord uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  const model = bankJobModel(given)
+  const busy = activeHostBanks().find(row => row.id != given.id && bankJobModel(row) == model)
+  if (busy != null) {
+    return busy
+  }
+  if (active(given)) {
+    return hostStore.readHostRecord(given.id) ?? given
+  }
+  const recipe = jobRecipe(given)
+  const credential = jobCredentials.captureHostHuggingfaceCredential({ id: given.id, huggingfaceCredential: given.huggingfaceCredential })
+  const now = clock.now()
+  const step = given.bankTask == "verify" ? "verifying the bank" : "downloading from Hugging Face"
+  const logs = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "logs"))
+  const queued: hostStore.HostRecord = { ...given, huggingfaceCredential: credential, vendor: "runpod", recipeRow: recipe, jobKind: "bank", generation: uuid.randomUUID(), jobState: "queued", jobStartedAt: now, advancedAt: now, step, error: null, log: hostStore.joined(logs, `${given.id}.log`), steps: [{ step, at: now }] }
+  hostStore.writeHostRecord(queued)
+  return queued
+}

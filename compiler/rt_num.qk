@@ -1,0 +1,268 @@
+type NotANumber = {}
+
+function text(h: block, value: int): text {
+  let size = value < 0 ? 2 : 1
+  let rest = value / 10
+  while (rest != 0) {
+    size += 1
+    rest = rest / 10
+  }
+  const out = rt_text.make(h, size)
+  const first = out + layout.TEXT
+  let at = first + size
+  rest = value < 0 ? value : 0 - value
+  while (at > first) {
+    at -= 1
+    store8(at, 48 - rest % 10)
+    rest = rest / 10
+  }
+  if (value < 0) {
+    store8(first, 45)
+  }
+  return out
+}
+
+function boolean(h: block, value: int): text {
+  const out = rt_text.make(h, value == 0 ? 5 : 4)
+  store(out + layout.TEXT, value == 0 ? 0x65736c6166 : 0x65757274)
+  return out
+}
+
+function parse(h: block, text: text, radix: number): block {
+  return radix == 0 || radix > 1 && radix < 37 ? read(h, text, radix) : 0
+}
+
+function sure(h: block, text: text, radix: number): int {
+  const found = parse(h, text, radix)
+  return found == 0 ? rt_fail.unread(text) : unboxed(h, found)
+}
+
+function absent(value: int, real: int): bool {
+  return value == 0 || real == 1 && unordered(load(value + layout.FIELDS))
+}
+
+function number(h: block, text: text): int {
+  const found = read(h, text, -1)
+  return found == 0 ? rt_fail.stop(11) : unboxed(h, found)
+}
+
+function checked(h: block, text: text): int fails NotANumber {
+  const found = read(h, text, -1)
+  if (found == 0) {
+    fail NotANumber {}
+  }
+  return unboxed(h, found)
+}
+
+function unboxed(h: block, found: int): int {
+  const value = load(found + layout.FIELDS)
+  rt_heap.free(h, found)
+  return value
+}
+
+function read(h: block, text: text, radix: number): block {
+  let at = text + layout.TEXT
+  let end = at + load(text + layout.LENGTH)
+  while (radix < 0 && at < end && blank(load8(at))) {
+    at += 1
+  }
+  while (radix < 0 && end > at && blank(load8(end - 1))) {
+    end -= 1
+  }
+  if (at == end) {
+    return radix < 0 ? rt_heap.box(h, 0) : 0
+  }
+  const sign = load8(at)
+  const signed = sign == 43 || sign == 45
+  if (signed) {
+    at += 1
+  }
+  let base = radix > 0 ? radix : 10
+  if (end - at > 2 && load8(at) == 48) {
+    const mark = load8(at + 1) | 32
+    const prefix = mark == 120 ? 16 : radix >= 0 ? 0 : mark == 111 ? 8 : mark == 98 ? 2 : 0
+    if (prefix > 0 && (radix < 0 ? !signed : radix == 0 || radix == 16)) {
+      base = prefix
+      at += 2
+    }
+  }
+  const start = at
+  while (at < end && digit(load8(at)) < base) {
+    at += 1
+  }
+  const whole = at - start
+  let fraction = 0
+  let exponent = 0
+  if (radix < 0 && base == 10) {
+    if (at < end && load8(at) == 46) {
+      at += 1
+      while (at < end && digit(load8(at)) < 10) {
+        at += 1
+        fraction += 1
+      }
+    }
+    if (whole + fraction > 0 && at < end && (load8(at) | 32) == 101) {
+      at += 1
+      const below = at < end && load8(at) == 45
+      if (below || at < end && load8(at) == 43) {
+        at += 1
+      }
+      const first = at
+      while (at < end && digit(load8(at)) < 10) {
+        exponent = exponent > end - start + 20 ? exponent : exponent * 10 + digit(load8(at))
+        at += 1
+      }
+      if (at == first) {
+        return 0
+      }
+      if (below) {
+        exponent = 0 - exponent
+      }
+    }
+  }
+  if (at != end || whole + fraction == 0) {
+    return 0
+  }
+  const pattern = radix >= 0 && base == 16
+  const least = 1 << 63
+  const scale = exponent - fraction
+  const keep = whole + fraction + (scale < 0 ? scale : 0)
+  let total = 0
+  for (let i = 0; i < whole + fraction; i += 1) {
+    const value = digit(load8(i < whole ? start + i : start + i + 1))
+    if (i >= keep) {
+      if (value != 0) {
+        return 0
+      }
+    } else {
+      if (pattern ? ((0 - total) >> 60) != 0 : total < (least + value) / base) {
+        return 0
+      }
+      total = total * base - value
+    }
+  }
+  for (let i = 0; i < scale && total != 0; i += 1) {
+    if (total < least / 10) {
+      return 0
+    }
+    total = total * 10
+  }
+  if (sign == 45) {
+    return rt_heap.box(h, total)
+  }
+  if (!pattern && total == least) {
+    return 0
+  }
+  return rt_heap.box(h, 0 - total)
+}
+
+function digit(c: int): int {
+  const letter = c | 32
+  return c >= 48 && c <= 57 ? c - 48 : letter >= 97 && letter <= 122 ? letter - 87 : 99
+}
+
+function blank(c: int): bool {
+  return c == 32 || c >= 9 && c <= 13
+}
+
+function divide(left: number, right: number): number {
+  if (right == 0) {
+    return rt_fail.stop(3)
+  }
+  if (right == -1) {
+    return 0 - left
+  }
+  return left / right
+}
+
+function remain(left: number, right: number): number {
+  if (right == 0) {
+    return rt_fail.stop(3)
+  }
+  if (right == -1) {
+    return 0
+  }
+  return left % right
+}
+
+function power(base: number, exponent: int): int {
+  if (exponent < 0) {
+    if (base == 0) {
+      return rt_fail.stop(3)
+    }
+    return base == 1 || base == -1 && (exponent & 1) == 0 ? 1 : base == -1 ? -1 : 0
+  }
+  let result = 1
+  let factor = base
+  let rest = exponent
+  while (rest > 0) {
+    if ((rest & 1) == 1) {
+      result = result * factor
+    }
+    factor = factor * factor
+    rest = rest >> 1
+  }
+  return result
+}
+
+function widen(value: int): int {
+  if (value == 0) { return 0 }
+  if (value == -9223372036854775808) { return 0xc3e0000000000000 }
+  let n = value < 0 ? -value : value
+  let e = 1075
+  while (n >= 0x20000000000000) {
+    if ((n & 1) != 0) { return rt_fail.stop(11) }
+    n = n >> 1
+    e += 1
+  }
+  while (n < 0x10000000000000) {
+    n = n << 1
+    e -= 1
+  }
+  return (value < 0 ? 0x8000000000000000 : 0) | (e << 52) | (n & 0xfffffffffffff)
+}
+
+function whole(bits: number, mode: number): int {
+  const magnitude = bits & 0x7fffffffffffffff
+  const e = (magnitude >> 52) - 1023
+  if (bits == 0xc3e0000000000000) { return -9223372036854775808 }
+  if (e >= 63) { return rt_fail.stop(11) }
+  if (e < 0) {
+    if (mode == 1 && bits < 0 && magnitude != 0) { return -1 }
+    if (mode == 3 && bits > 0) { return 1 }
+    if (mode == 2 && e == -1) { return bits >= 0 ? 1 : magnitude == 0x3fe0000000000000 ? 0 : -1 }
+    return 0
+  }
+  const m = (magnitude & 0xfffffffffffff) | 0x10000000000000
+  const shift = 52 - e
+  let n = 0
+  if (shift > 0) {
+    n = m >> shift
+    const tail = m - (n << shift)
+    const half = 1 << (shift - 1)
+    if (mode == 1 && bits < 0 && tail != 0 || mode == 2 && (tail > half || tail == half && bits >= 0)) { n += 1 }
+    if (mode == 3 && bits >= 0 && tail != 0) { n += 1 }
+  } else {
+    n = m << (0 - shift)
+  }
+  return bits < 0 ? -n : n
+}
+
+function unordered(n: number): bool {
+  return (n & 0x7fffffffffffffff) > 0x7ff0000000000000
+}
+
+function compare(a: int, b: int, take: int): bool {
+  if (unordered(a) || unordered(b)) { return take == 13 }
+  if (a == b || ((a | b) << 1) == 0) { return (take & 2) != 0 }
+  const less = a < 0 && b < 0 ? a > b : a < b
+  return (take & (less ? 1 : 4)) != 0
+}
+
+function find(items: int[], value: int, start: number, include: bool): int {
+  const at = start < 0 ? items.length + start : start
+  for (let i = at < 0 ? 0 : at; i < items.length; i += 1) {
+    if (compare(items[i], value, 2) || include && unordered(items[i]) && unordered(value)) { return i }
+  }
+  return -1
+}

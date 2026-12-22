@@ -1,0 +1,329 @@
+const ACTOR = "mcp"
+const IDLE_STEP = 20
+const RECENT_LINES = 3
+
+type Live = { channel: rpcChild.Channel, pending: Map<string, int>, max: int, first: string, recent: string[], partial: string, oversized: int }
+
+type Notice = { server: string, kind: string, params: json.Value }
+
+let notices: Notice[] = []
+let changedTools: Set<string> = new Set()
+let gone: Map<string, string> = new Map()
+let listening = 0
+
+door function notice(n: Notice) {
+  if (n.kind == "notifications/tools/list_changed") {
+    changedTools.add(n.server)
+  } else {
+    notices.push(n)
+  }
+  rouse()
+}
+
+door function listen(): int {
+  if (notices.length > 0 || changedTools.size > 0) return 0
+  listening = jobs.signal()
+  return listening
+}
+
+door function rouse() {
+  if (listening != 0) {
+    jobs.wake(listening)
+    listening = 0
+  }
+}
+
+door function changedToolServers(): string[] {
+  const servers = [...changedTools]
+  changedTools = new Set()
+  return servers
+}
+
+door function drained(): Notice[] {
+  const all = notices
+  notices = []
+  return all
+}
+
+door function noticesFor(server: string): Notice[] {
+  let mine: Notice[] = []
+  let kept: Notice[] = []
+  for (const n of notices) {
+    if (n.server == server) {
+      mine.push(n)
+    } else {
+      kept.push(n)
+    }
+  }
+  notices = kept
+  return mine
+}
+
+door function ended(server: string, why: string) {
+  gone.set(server, why)
+}
+
+door function revived(server: string) {
+  gone.delete(server)
+}
+
+door function endedWhy(server: string): string | null {
+  return gone.get(server)
+}
+
+door function summon() uses files, network, shell, clock, random, screen {
+  rpcMail.enlist(ACTOR, jobs.kept(spawn serve()))
+}
+
+function ensure() uses files, network, shell, clock, random, screen {
+  if (!rpcMail.alive(ACTOR)) {
+    summon()
+  }
+}
+
+function serve(): int uses files, network, shell, clock, random, screen {
+  let world: Map<string, Live> = new Map()
+  while (true) {
+    const letter = rpcMail.take(ACTOR)
+    if (letter != null) {
+      handle(world, letter)
+    } else {
+      idle(world)
+    }
+  }
+  return 0
+}
+
+function reply(serial: int, fields: Map<string, json.Value>) {
+  rpcMail.answer(serial, json.stringify({ kind: "map", map: fields }))
+}
+
+function closedReply(live: Live | null): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  let closed: Map<string, json.Value> = new Map()
+  if (live != null) {
+    closed.set("code", { kind: "int", int: live.channel.code })
+    closed.set("oversized", { kind: "int", int: live.oversized })
+  }
+  fields.set("closed", { kind: "map", map: closed })
+  return fields
+}
+
+function ok(): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: true })
+  return fields
+}
+
+function childEnv(given: json.Value): Map<string, string> uses shell {
+  let env = shell.environ()
+  if (given == null || given.kind != "map") {
+    return env
+  }
+  for (const [key, value] of given.map) {
+    if (value == null || value.kind != "string") {
+      continue
+    }
+    for (const name of [...env.keys()]) {
+      if (name.toLowerCase() == key.toLowerCase()) {
+        env.delete(name)
+      }
+    }
+    env.set(key, value.string)
+  }
+  return env
+}
+
+function handle(mut world: Map<string, Live>, letter: rpcMail.Letter) uses files, network, shell, clock {
+  const body = wirecore.parse(letter.body)
+  const op = wirecore.text(body, "op")
+  const server = wirecore.text(body, "server")
+  const found = world.get(server)
+  if (op == "start") {
+    if (found != null) {
+      let old = found.channel
+      rpcChild.close(old)
+    }
+    let argv: string[] = []
+    for (const word of wirecore.list(body, "argv")) {
+      if (word == null || word.kind != "string") {
+        continue
+      }
+      argv.push(word.string)
+    }
+    try {
+      const env = childEnv(wirecore.at(body, "env"))
+      const channel = argv.length > 0 ? rpcChild.startProgram(argv, wirecore.text(body, "cwd"), "line", env, false) : rpcChild.start(wirecore.text(body, "line"), "line", env, false)
+      world.set(server, { channel, pending: new Map(), max: wirecore.number(body, "max"), first: "", recent: [], partial: "", oversized: 0 })
+      revived(server)
+      reply(letter.serial, ok())
+    } catch (e: shell.NotStarted) {
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("error", { kind: "string", string: `spawn ${e.command} failed with code ${e.code}` })
+      reply(letter.serial, fields)
+    }
+    return
+  }
+  if (found == null) {
+    reply(letter.serial, closedReply(null))
+    return
+  }
+  let live = found
+  if (op == "send") {
+    let channel = live.channel
+    const sent = !channel.ended && rpcChild.send(channel, wirecore.text(body, "message"))
+    live.channel = channel
+    if (!sent) {
+      reply(letter.serial, closedReply(live))
+    } else {
+      const id = wirecore.text(body, "id")
+      if (id == "") {
+        reply(letter.serial, ok())
+      } else {
+        live.pending.set(id, letter.serial)
+      }
+    }
+  } else if (op == "drop") {
+    live.pending.delete(wirecore.text(body, "id"))
+    reply(letter.serial, ok())
+  } else if (op == "stop") {
+    let channel = live.channel
+    rpcChild.close(channel)
+    live.channel = channel
+    failAll(live)
+    reply(letter.serial, stderrReply(live))
+    world.delete(server)
+    return
+  } else if (op == "stderr") {
+    reply(letter.serial, stderrReply(live))
+  }
+  world.set(server, live)
+}
+
+function stderrReply(live: Live): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  const pending = live.partial.trim()
+  fields.set("first", { kind: "string", string: live.first != "" ? live.first : pending })
+  let tail: json.Value[] = []
+  for (const line of live.recent) {
+    tail.push({ kind: "string", string: line })
+  }
+  if (pending != "") {
+    tail.push({ kind: "string", string: pending })
+  }
+  fields.set("tail", { kind: "list", list: tail })
+  fields.set("code", { kind: "int", int: live.channel.code })
+  fields.set("ended", { kind: "bool", bool: live.channel.ended })
+  return fields
+}
+
+function remember(mut live: Live, text: string) {
+  if (text == "") {
+    return
+  }
+  const combined = live.partial + text
+  const parts = combined.split("\n")
+  live.partial = parts[parts.length - 1]
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const trimmed = parts[i].trim()
+    if (trimmed == "") {
+      continue
+    }
+    if (live.first == "") {
+      live.first = trimmed
+    }
+    let kept: string[] = []
+    for (const line of live.recent) {
+      if (line != trimmed) {
+        kept.push(line)
+      }
+    }
+    kept.push(trimmed)
+    live.recent = kept.length > RECENT_LINES ? kept.slice(kept.length - RECENT_LINES) : kept
+  }
+}
+
+function failAll(mut live: Live) {
+  for (const [_, serial] of live.pending) {
+    reply(serial, closedReply(live))
+  }
+  live.pending = new Map()
+}
+
+function idle(mut world: Map<string, Live>) uses files, network, shell, clock, random, screen {
+  let names: string[] = []
+  for (const [name, live] of world) {
+    if (!live.channel.ended) {
+      names.push(name)
+    }
+  }
+  if (names.length == 0) {
+    const ticket = rpcMail.watch(ACTOR)
+    if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
+    return
+  }
+  let moved = false
+  for (const name of names) {
+    const found = world.get(name)
+    if (found == null) {
+      continue
+    }
+    let live = found
+    let channel = live.channel
+    const before = channel.held
+    const pumped = rpcChild.glance(channel, 1)
+    moved = moved || channel.held != before
+    live.channel = channel
+    remember(live, pumped.stderr)
+    if (pumped.stderr != "") {
+      errorLog.logMCPError(name, `stderr: ${pumped.stderr}`)
+    }
+    for (const frame of pumped.frames) {
+      route(name, live, frame)
+      moved = true
+    }
+    if (!live.channel.ended && live.max > 0 && live.channel.held > live.max) {
+      live.oversized = live.max
+      let open = live.channel
+      rpcChild.close(open)
+      live.channel = open
+    }
+    if (live.channel.ended) {
+      failAll(live)
+      ended(name, live.oversized > 0 ? "oversized" : "closed")
+    }
+    world.set(name, live)
+  }
+  if (!moved) {
+    clock.sleep(IDLE_STEP)
+  }
+}
+
+function route(server: string, mut live: Live, frame: string) uses files, network, shell {
+  const message = wirecore.parse(frame)
+  if (message == null || message.kind != "map") {
+    return
+  }
+  const method = wirecore.text(message, "method")
+  const id = message.map.get("id")
+  if (method == "") {
+    if (id == null) {
+      return
+    }
+    const key = json.stringify(id)
+    const serial = live.pending.get(key)
+    if (serial != null) {
+      live.pending.delete(key)
+      rpcMail.answer(serial, `{"frame":${frame}}`)
+    }
+    return
+  }
+  if (id == null) {
+    notice({ server, kind: method, params: wirecore.at(message, "params") })
+    return
+  }
+  const reply = elicitationHandler.answered(method, json.stringify(id))
+  let channel = live.channel
+  rpcChild.send(channel, reply)
+  live.channel = channel
+}

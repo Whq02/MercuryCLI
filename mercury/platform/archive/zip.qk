@@ -1,0 +1,198 @@
+type ZipLimits = { maxEntryBytes: int, maxTotalBytes: int }
+
+type ZipRun = { count: int, sum: int, archiveBytes: int }
+
+type ZipEntry = { name: string, bytes: string }
+
+type Central = { at: int, method: int, compressed: int, size: int, checksum: int, nameLength: int, extraLength: int, commentLength: int, external: int, local: int, madeBy: int, name: string }
+
+failure ZipRefused { message: string }
+
+const MAX_FILES = 100000
+const MAX_COMPRESSION_RATIO = 50
+const STORED = 0
+const DEFLATED = 8
+const MIB = 1048576
+const EOCD_SIGNATURE = 0x06054b50
+const EOCD64_SIGNATURE = 0x06064b50
+const EOCD64_LOCATOR_SIGNATURE = 0x07064b50
+const CENTRAL_DIR_SIGNATURE = 0x02014b50
+const EOCD_MIN_LEN = 22
+const MAX_ZIP_COMMENT_LEN = 65535
+
+function u16(data: string, at: int): int {
+  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
+}
+
+function u32(data: string, at: int): int {
+  return u16(data, at) | (u16(data, at + 2) << 16)
+}
+
+function entryFailure(mut run: ZipRun, name: string, size: int, limits: ZipLimits): string | null uses files {
+  run.count += 1
+  let reason: string | null = null
+  if (run.count > MAX_FILES) {
+    reason = `Zip contains too many files (${run.count} > 100000)`
+  }
+  if (filesPath.containsPathTraversal(name) || paths.isAbsolute(filesPath.style(), paths.normalize(filesPath.style(), name))) {
+    reason = `Zip entry has an unsafe path: ${name} (path traversal and absolute paths are not allowed)`
+  }
+  const mib: float = MIB
+  if (size > limits.maxEntryBytes) {
+    reason = `Zip entry ${name} is too large (${Math.round(size / mib)}MB > ${Math.round(limits.maxEntryBytes / mib)}MB)`
+  }
+  run.sum += size
+  if (run.sum > limits.maxTotalBytes) {
+    reason = `Zip uncompressed total is too large (${Math.round(run.sum / mib)}MB > ${Math.round(limits.maxTotalBytes / mib)}MB)`
+  }
+  const archive: float = run.archiveBytes
+  if (run.archiveBytes > 0 && run.sum / archive > MAX_COMPRESSION_RATIO) {
+    reason = `Zip compression ratio is suspicious (${(run.sum / archive).toFixed(1)}:1 > ${MAX_COMPRESSION_RATIO}:1); this may be a zip bomb`
+  }
+  return reason
+}
+
+function centralHeaders(data: string): Central[] {
+  let out: Central[] = []
+  if (data.length < EOCD_MIN_LEN) {
+    return out
+  }
+  const minPos = max(0, data.length - EOCD_MIN_LEN - MAX_ZIP_COMMENT_LEN)
+  let eocd = -1
+  for (let pos = data.length - EOCD_MIN_LEN; pos >= minPos; pos -= 1) {
+    if (u32(data, pos) == EOCD_SIGNATURE) {
+      eocd = pos
+      break
+    }
+  }
+  if (eocd < 0) {
+    return out
+  }
+  let entryCount = u16(data, eocd + 10)
+  let offset = u32(data, eocd + 16)
+  if (eocd >= 20 && u32(data, eocd - 20) == EOCD64_LOCATOR_SIGNATURE) {
+    const eocd64 = u32(data, eocd - 12)
+    if (eocd64 + 56 <= data.length && u32(data, eocd64) == EOCD64_SIGNATURE) {
+      entryCount = u32(data, eocd64 + 32)
+      offset = u32(data, eocd64 + 48)
+    }
+  }
+  for (let i = 0; i < entryCount; i += 1) {
+    if (offset + 46 > data.length || u32(data, offset) != CENTRAL_DIR_SIGNATURE) {
+      return out
+    }
+    const nameLength = u16(data, offset + 28)
+    const extraLength = u16(data, offset + 30)
+    const commentLength = u16(data, offset + 32)
+    out.push({ at: offset, method: u16(data, offset + 10), compressed: u32(data, offset + 20), size: u32(data, offset + 24), checksum: u32(data, offset + 16), nameLength, extraLength, commentLength, external: u32(data, offset + 38), local: u32(data, offset + 42), madeBy: u16(data, offset + 4), name: data.slice(offset + 46, offset + 46 + nameLength) })
+    offset += 46 + nameLength + extraLength + commentLength
+  }
+  return out
+}
+
+function readMember(data: string, header: Central, mut run: ZipRun, limits: ZipLimits): string uses files fails ZipRefused {
+  if (header.method == STORED && header.compressed != header.size) {
+    fail ZipRefused { message: `Zip entry ${header.name} is stored uncompressed, yet its header gives ${header.compressed} bytes in the archive and ${header.size} unpacked` }
+  }
+  const reason = entryFailure(run, header.name, header.size, limits)
+  if (reason != null) {
+    fail ZipRefused { message: reason }
+  }
+  if (header.local + 30 > data.length || u32(data, header.local) != 0x04034b50) {
+    fail ZipRefused { message: `Zip entry ${header.name} points past the end of the archive` }
+  }
+  const dataAt = header.local + 30 + u16(data, header.local + 26) + u16(data, header.local + 28)
+  if (dataAt + header.compressed > data.length) {
+    fail ZipRefused { message: `Zip entry ${header.name} points past the end of the archive` }
+  }
+  const raw = data.slice(dataAt, dataAt + header.compressed)
+  let bytes = raw
+  if (header.method == DEFLATED) {
+    bytes = zlib.inflateRaw(raw) catch {
+      fail ZipRefused { message: `Zip entry ${header.name} does not unpack: the archive is damaged` }
+    }
+  } else if (header.method != STORED) {
+    fail ZipRefused { message: `Zip entry ${header.name} is packed with method ${header.method}, which is not read` }
+  }
+  if (bytes.length != header.size) {
+    fail ZipRefused { message: `Zip entry ${header.name} unpacked to ${bytes.length} bytes, not the ${header.size} its header gives` }
+  }
+  if (zlib.crc32(bytes) != header.checksum) {
+    fail ZipRefused { message: `Zip entry ${header.name} does not match its CRC-32: the archive is damaged, or the entry holds more than its header gives` }
+  }
+  return bytes
+}
+
+function modeOf(header: Central): int {
+  const creator = header.madeBy >> 8
+  return creator == 3 || creator == 19 ? (header.external >> 16) & 65535 : 0
+}
+
+function extractTree(data: string, root: string, limits: ZipLimits) uses files fails ZipRefused | files.NotFound | files.Denied {
+  const style = filesPath.style()
+  let run: ZipRun = { count: 0, sum: 0, archiveBytes: data.length }
+  let links: ZipEntry[] = []
+  const headers = centralHeaders(data)
+  if (headers.length == 0) {
+    fail ZipRefused { message: "Zip has no files" }
+  }
+  files.mkdir(root)
+  for (const header of headers) {
+    const name = header.name
+    const path = paths.join(style, root, name)
+    const bytes = readMember(data, header, run, limits)
+    const mode = modeOf(header)
+    if (name.endsWith("/")) {
+      folders.make(path)
+      continue
+    }
+    folders.make(paths.dirname(style, path))
+    if ((mode & 0o170000) == 0o120000) {
+      const destination = paths.join(style, paths.dirname(style, name), bytes)
+      if (paths.isAbsolute(style, bytes) || filesPath.containsPathTraversal(destination)) {
+        fail ZipRefused { message: `Zip link ${name} points outside the archive` }
+      }
+      links.push({ name: path, bytes })
+    } else {
+      files.write(path, bytes)
+      if ((mode & 0o111) != 0 && files.system() != "windows") {
+        files.chmod(path, mode & 0o777)
+      }
+    }
+  }
+  for (const link of links) {
+    files.symlink(link.bytes, link.name)
+  }
+}
+
+function unzipFile(data: string, limits: ZipLimits): ZipEntry[] uses files, shell, clock, random, screen fails ZipRefused {
+  const out = unzipEntries(data, limits)
+  let sum = 0
+  for (const entry of out) {
+    sum += entry.bytes.length
+  }
+  const kib: float = 1024
+  debugLog.logForDebugging(`unzipped ${out.length} files (${Math.round(sum / kib)}KB uncompressed)`, "debug")
+  return out
+}
+
+function unzipEntries(data: string, limits: ZipLimits): ZipEntry[] uses files fails ZipRefused {
+  let run: ZipRun = { count: 0, sum: 0, archiveBytes: data.length }
+  let out: ZipEntry[] = []
+  for (const header of centralHeaders(data)) {
+    const bytes = readMember(data, header, run, limits)
+    out.push({ name: header.name, bytes })
+  }
+  return out
+}
+
+function parseZipModes(data: string): Map<string, int> {
+  let modes: Map<string, int> = new Map()
+  for (const header of centralHeaders(data)) {
+    const mode = modeOf(header)
+    if (mode != 0) {
+      modes.set(header.name, mode)
+    }
+  }
+  return modes
+}

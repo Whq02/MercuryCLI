@@ -1,0 +1,137 @@
+const RULING_LIFT_PLACES = 2
+
+function liftLinked(order: string[], linked: string[]): string[] {
+  let out = order.slice(0)
+  for (let i = 1; i < out.length; i += 1) {
+    const id = out[i]
+    if (!linked.includes(id)) {
+      continue
+    }
+    let j = i
+    let moved = 0
+    while (moved < RULING_LIFT_PLACES && j > 0 && !linked.includes(out[j - 1])) {
+      out[j] = out[j - 1]
+      out[j - 1] = id
+      j -= 1
+      moved += 1
+    }
+  }
+  return out
+}
+
+function flowedUsage(docs: mnemeTopicDocs.MnemeTopicDoc[], usage: Map<string, mnemeUsage.UsageRecord>): Map<string, mnemeUsage.UsageRecord> {
+  let supersedesOf: Map<int, string> = new Map()
+  for (const doc of docs) {
+    for (const entry of doc.history) {
+      if ((entry.supersedes ?? "") != "") {
+        supersedesOf.set(entry.seq, entry.supersedes ?? "")
+      }
+    }
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        if ((entry.supersedes ?? "") != "") {
+          supersedesOf.set(entry.seq, entry.supersedes ?? "")
+        }
+      }
+    }
+  }
+  let out: Map<string, mnemeUsage.UsageRecord> = new Map()
+  for (const [key, row] of usage) {
+    out.set(key, row)
+  }
+  for (const doc of docs) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        const supersedes = entry.supersedes ?? ""
+        if (supersedes == "") {
+          continue
+        }
+        const own = usage.get(`${entry.seq}`)
+        let count = own?.count ?? 0
+        let last = own?.last ?? ""
+        let seen = [entry.seq]
+        let queue = mnemeFootnotes.expandSeqRange(supersedes)
+        while (queue.length > 0) {
+          const seq = queue.pop() ?? -1
+          if (seen.includes(seq)) {
+            continue
+          }
+          seen.push(seq)
+          const row = usage.get(`${seq}`)
+          if (row != null) {
+            count += Math.max(0, row.count)
+            if (row.last > last) {
+              last = row.last
+            }
+          }
+          const earlier = supersedesOf.get(seq)
+          if (earlier == null) {
+            continue
+          }
+          queue.push(...mnemeFootnotes.expandSeqRange(earlier))
+        }
+        if (count != (own?.count ?? 0) || last != (own?.last ?? "")) {
+          out.set(`${entry.seq}`, { last, count })
+        }
+      }
+    }
+  }
+  return out
+}
+
+function recallUsage(reading: mnemeRetrieval.LibraryRead): Map<string, mnemeUsage.UsageRecord> {
+  return flowedUsage(mnemeRetrieval.docs(reading), reading.usage)
+}
+
+function currentRuling(ctx: mnemeFootnotes.FootnoteContext, sessionId: string): string | null {
+  const ordinal = mnemeFootnotes.sessionOrdinal(sessionId, ctx.sessions)
+  if (ordinal == null) {
+    return null
+  }
+  let best: mnemeFootnotes.RulingRecord | null = null
+  for (const r of ctx.rulings) {
+    if (r.ordinal == ordinal && (best == null || r.seq > best.seq)) {
+      best = r
+    }
+  }
+  return best == null ? null : `seq:${best.seq}`
+}
+
+function rulingLinkedIds(pool: mnemeLookup.LookupCandidate[], ruling: string, ctx: mnemeFootnotes.FootnoteContext, reading: mnemeRetrieval.LibraryRead): string[] {
+  let entries: Map<int, mnemeTopicDocs.MnemeEntry> = new Map()
+  for (const doc of mnemeRetrieval.docs(reading)) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        entries.set(entry.seq, entry)
+      }
+    }
+  }
+  let pending: Map<string, mnemeBuffer.MnemeObservation> = new Map()
+  for (const row of reading.pending) {
+    pending.set(`pending:${row.ts}`, row)
+  }
+  let linked: string[] = []
+  for (const candidate of pool) {
+    const entry = candidate.seq >= 0 ? entries.get(candidate.seq) : null
+    const row = entry == null ? pending.get(candidate.id) : null
+    const made: mnemeTopicDocs.MnemeEntry | null = entry ?? (row != null ? { text: "", seq: 0, time: row.ts, source: row.source } : null)
+    if (made == null || mnemeFootnotes.footnotesOf(made, ctx).ruling != ruling) {
+      continue
+    }
+    linked.push(candidate.id)
+  }
+  return linked
+}
+
+function liftRulingLinks(order: string[], pool: mnemeLookup.LookupCandidate[], reading: mnemeRetrieval.LibraryRead | null, sessions: ledger.Entry[], sessionId: string): string[] {
+  if (reading == null) {
+    return order
+  }
+  const ctx: mnemeFootnotes.FootnoteContext = { sessions, rulings: mnemeFootnotes.rulingRecords(mnemeRetrieval.docs(reading), reading.pins, sessions) }
+  const ruling = currentRuling(ctx, sessionId)
+  if (ruling == null) {
+    return order
+  }
+  const linked = rulingLinkedIds(pool.filter(candidate => order.includes(candidate.id)), ruling, ctx, reading)
+  return linked.length == 0 ? order : liftLinked(order, linked)
+}

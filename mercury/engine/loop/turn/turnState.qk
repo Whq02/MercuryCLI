@@ -1,0 +1,45 @@
+type TurnState = {
+  sends: recoveryBudget.ReplySends,
+  stopHookActive: bool,
+  pauseTurnContinuations: int,
+  reasoningOnlyRecoveryCount: int,
+  maxOutputTokensRecoveryCount: int,
+  lastOutputLimitReply: string | null,
+  emptyReplyRecoveryCount: int,
+  chantRecoveryCount: int,
+  announcedStepNudges: int,
+  checkpointSettleWarned: bool,
+  streamFaultRecoveryCount: int,
+  streamFaultNoProgressCount: int,
+  lastStreamFaultReply: string | null,
+  recoveryBegan: clock.Awake | null,
+  maxOutputTokensOverride: int | null,
+  cutToolCallRecoveryCount: int,
+  toolCallRefusalRecoveryCount: int,
+}
+
+function fresh(): TurnState {
+  return {
+    sends: recoveryBudget.replySends(),
+    stopHookActive: false,
+    pauseTurnContinuations: 0,
+    reasoningOnlyRecoveryCount: 0,
+    maxOutputTokensRecoveryCount: 0,
+    lastOutputLimitReply: null,
+    emptyReplyRecoveryCount: 0,
+    chantRecoveryCount: 0,
+    announcedStepNudges: 0,
+    checkpointSettleWarned: false,
+    streamFaultRecoveryCount: 0,
+    streamFaultNoProgressCount: 0,
+    lastStreamFaultReply: null,
+    recoveryBegan: null,
+    maxOutputTokensOverride: null,
+    cutToolCallRecoveryCount: 0,
+    toolCallRefusalRecoveryCount: 0,
+  }
+}
+
+function afterTools(state: TurnState): TurnState {
+  return { ...fresh(), stopHookActive: state.stopHookActive, announcedStepNudges: state.announcedStepNudges, checkpointSettleWarned: state.checkpointSettleWarned }
+}

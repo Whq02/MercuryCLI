@@ -1,0 +1,196 @@
+type View = { address: int, windows: bool }
+type Point = { x: float, y: float, serial: int }
+const CLEARED = 56
+const BAR = 64
+const SIZE = BAR + 8
+let publisher: View | null = null
+
+door function kernel(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol("kernel32.dll", name)
+}
+
+door function windows(path: string): int uses shell fails system.Missing {
+  const name = windowNative.wide(path)
+  const file = system.call(kernel("CreateFileW"), "ppppppp>p", [name, 0xc0000000, 7, 0, 3, 0x80, 0])
+  system.release(name)
+  if (file == -1) { return 0 }
+  const mapping = system.call(kernel("CreateFileMappingW"), "pppppp>p", [file, 0, 4, 0, 0, 0])
+  system.call(kernel("CloseHandle"), "p>i", [file])
+  if (mapping == 0) { return 0 }
+  const address = system.call(kernel("MapViewOfFile"), "ppppp>p", [mapping, 2, 0, 0, SIZE])
+  system.call(kernel("CloseHandle"), "p>i", [mapping])
+  return address
+}
+
+door function unix(path: string, mac: bool): int uses shell fails system.Missing {
+  const libc = mac ? "/usr/lib/libSystem.B.dylib" : "libc.so.6"
+  const name = windowNative.bytes(path)
+  const flags = (mac ? 0x1000100 : 0xa0000) | 2
+  const file = system.call(windowNative.symbol(libc, "open"), "pp>i", [name, flags])
+  system.release(name)
+  if (file < 0) { return 0 }
+  const address = system.call(windowNative.symbol(libc, "mmap"), "pppppp>p", [0, SIZE, 3, 1, file, 0])
+  system.call(windowNative.symbol(libc, "close"), "p>i", [file])
+  return address == -1 ? 0 : address
+}
+
+function open(path: string, writing: bool): View | null uses files, shell {
+  const os = files.system()
+  if (writing) {
+    files.remove(path) catch {}
+    files.writeNew(path, "\0".repeat(SIZE), 0o600) catch { return null }
+  } else {
+    const bytes = files.read(path) catch { return null }
+    if (bytes.length != SIZE) { return null }
+  }
+  const base = mapped(path, os) catch { return null }
+  return base == 0 ? null : { address: base, windows: os == "windows" }
+}
+
+door function mapped(path: string, os: string): int uses shell fails system.Missing {
+  return os == "windows" ? windows(path) : unix(path, os == "macos")
+}
+
+door function unmap(view: View, mac: bool) uses shell fails system.Missing {
+  if (view.windows) {
+    system.call(kernel("UnmapViewOfFile"), "p>i", [view.address])
+  } else {
+    system.call(windowNative.symbol(mac ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", "munmap"), "pp>i", [view.address, SIZE])
+  }
+}
+
+function close(view: View | null) uses shell, files {
+  if (view == null) {
+    return
+  }
+  unmap(view, files.system() == "macos") catch {}
+}
+
+door function publish(view: View | null): View | null {
+  const old = publisher
+  publisher = view
+  return old
+}
+
+function start(path: string) uses files, shell {
+  close(publish(open(path, true)))
+}
+
+function stop(path: string) uses files, shell {
+  const view = publish(null)
+  close(view)
+  if (view == null) {
+    return
+  }
+  files.remove(path) catch {}
+}
+
+door function point(x: float, y: float): int uses shell, clock {
+  const writer = publisher
+  if (writer == null) { return 0 }
+  const base = writer.address
+  const next = (system.word(base, 1) + 1) & 255
+  const slot = base + 8 + 24 * (next & 1)
+  const serial = clock.ticks()
+  system.setReal(slot, 8, x)
+  system.setReal(slot + 8, 8, y)
+  system.setWord(slot + 16, 8, serial)
+  system.setWord(base, 1, next)
+  return serial
+}
+
+door function cleared(view: View, serial: int) uses shell {
+  system.setWord(view.address + CLEARED, 8, serial)
+}
+
+door function clearedFor(serial: int): bool uses shell {
+  const view = publisher
+  return view == null || !stands(view) || system.word(view.address + CLEARED, 8) == serial
+}
+
+door function read(view: View, seen: int): Point | null uses shell, clock {
+  const base = view.address
+  const n = system.word(base, 1)
+  const slot = base + 8 + 24 * (n & 1)
+  const serial = system.word(slot + 16, 8)
+  if (serial == 0 || serial == seen) { return null }
+  const x = system.real(slot, 8)
+  const y = system.real(slot + 8, 8)
+  if (system.word(base, 1) != n || clock.ticks() - serial > 1000000000) { return null }
+  return { x, y, serial }
+}
+
+let control: View | null = null
+
+door function watch(view: View | null) {
+  control = view
+}
+
+door function requestStop() uses shell {
+  const view = control
+  if (view == null) {
+    return
+  }
+  system.setWord(view.address + 1, 1, 1)
+}
+
+door function stopRequested(): bool uses shell {
+  const view = publisher
+  return view != null && system.word(view.address + 1, 1) != 0
+}
+
+
+door function attached(view: View, active: bool) uses shell {
+  const self = shell.self()
+  if (!active && system.word(view.address + BAR, 8) != self) {
+    return
+  }
+  system.setWord(view.address + BAR, 8, active ? self : 0)
+  system.setWord(view.address + 2, 1, active ? 1 : 0)
+}
+
+door function stands(view: View): bool uses shell {
+  return system.word(view.address + 2, 1) != 0 && shell.alive(system.word(view.address + BAR, 8))
+}
+
+door function standing(view: View): int uses shell {
+  return stands(view) ? system.word(view.address + BAR, 8) : 0
+}
+
+door function camera(view: View, active: bool) uses shell {
+  system.setWord(view.address + 3, 1, active ? 1 : 0)
+}
+
+door function barUp(): bool uses shell {
+  const view = publisher
+  return view != null && stands(view)
+}
+
+door function capturing(view: View): bool uses shell {
+  return system.word(view.address + 3, 1) != 0
+}
+
+door function hidden(view: View, value: bool) uses shell {
+  system.setWord(view.address + 4, 1, value ? 1 : 0)
+}
+
+door function visible(view: View): bool uses shell {
+  return stands(view) && system.word(view.address + 4, 1) == 0
+}
+
+function waitForClear(serial: int, timeout: int) uses shell, clock {
+  const end = clock.now() + timeout
+  while (serial != 0 && !clearedFor(serial) && clock.now() < end) {
+    clock.sleep(1)
+  }
+}
+
+function waitForFrame(view: View, timeout: int): bool uses shell, clock {
+  camera(view, true)
+  const end = clock.awake() + timeout
+  while (visible(view)) {
+    if (clock.awake() >= end) { return false }
+    clock.sleep(1)
+  }
+  return true
+}

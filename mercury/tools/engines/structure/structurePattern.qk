@@ -1,0 +1,985 @@
+const MV_SINGLE = regex.compile("^__MV_([A-Za-z0-9_]*?)__$", "")
+const MV_MULTI = regex.compile("^__MVM_([A-Za-z0-9_]*?)__$", "")
+const MV_QUOTED = regex.compile("^([\"'`])(__MVM?_[A-Za-z0-9_]*?__)\\1$", "")
+const MV_SIGIL = regex.compile("^[$M](__MVM?_[A-Za-z0-9_]*?__)$", "")
+const LOADED = regex.compile("(?<![\\w$])((?:from|import|include)\\s+)(__MV_[A-Za-z0-9_]*?__)(?=\\s*(?:;|$))", "m")
+const NAMED = regex.compile("(?:(?:function|class|extends|implements|interface|trait|enum|namespace|use|new|const|goto)\\s+|->|::|\\\\)$", "")
+const NAMING = regex.compile("^(?:\\(|::|\\s+\\$|\\s+__MV|\\s*\\{|\\\\)", "")
+const TAG_METAVAR = regex.compile("^mercurymv((?:[0-9a-f]{2})+)$", "")
+const MARKERS = regex.compile("__MVM?_[A-Za-z0-9_]*?__", "")
+const TAG_MARKERS = regex.compile("__MVM?_[A-Za-z0-9_]*?__|mercurymv(?:[0-9a-f]{2})+", "")
+const MARKER_PARTS = regex.compile("^__MV(M?)_([A-Za-z0-9_]*?)__$", "")
+const CAUGHT = regex.compile("(\\bcatch\\s*\\{\\s*)(__MVM_[A-Za-z0-9_]*?__)(?=\\s*\\}$)", "")
+const MODULE_NAME = regex.compile("(?<![\\w.])((?:import|module|qualified|as)\\s+)(__MV_[A-Za-z0-9_]*?__)", "")
+const RUBY_CLAUSES = regex.compile("\\s+(?=(?:when|else|elsif|rescue|ensure|end)\\b)", "")
+const MULTI_SIGIL = regex.compile("\\$\\$\\$([A-Z_][A-Z0-9_]*)?(?![A-Za-z0-9_$])", "")
+const SINGLE_SIGIL = regex.compile("(?<!\\$)\\$([A-Z_][A-Z0-9_]*)", "")
+const REWRITE_SIGILS = regex.compile("\\$\\$\\$([A-Z_][A-Z0-9_]*)|\\$([A-Z_][A-Z0-9_]*)", "")
+const TRAILING_SEPARATOR = regex.compile("[;,]$", "")
+const TAG_OPENING = regex.compile("(</?)(__MVM?_[A-Za-z0-9_]*?__)(?=[\\s/>])", "")
+const ENDS_TERMINATED = regex.compile("[;}]$", "")
+const ENDS_MANY = regex.compile("__MVM_[A-Za-z0-9_]*?__$", "")
+const WORDISH_BEFORE = regex.compile("[.\\w$\"']", "")
+const WORDISH_AFTER = regex.compile("[.(\\[\\w$]", "")
+const CONSTANT = regex.compile("(?<![\\w.])((?:class|module)\\s+)(__MV_[A-Za-z0-9_]*?__)", "")
+const ASSIGNED = regex.compile("^__MV_[A-Za-z0-9_]*?__\\s*(?:[-+*/%]|\\?\\?)?=\\s", "")
+const SINGLES = regex.compile("__MV_[A-Za-z0-9_]*?__", "")
+const SEQUENCES = regex.compile("\\s+(__MVM_[A-Za-z0-9_]*?__)(?=\\s)", "")
+const CLAUSE_WORDS = regex.compile("^(?:if|for|while|switch|catch|else|finally|do|try)$", "")
+const PASSED_OVER = regex.compile("[()\\[\\]{},;\"'`\\s]+", "")
+const WHITESPACE = regex.compile("\\s+", "")
+const DART_STATEMENT = regex.compile("^(?:if|for|while|switch|catch)\\b", "")
+const STAND_IN_TRIES = 32
+const TOKENS = "token_tree"
+const ARGUMENT_ENDS = [",", ";", "=>"]
+const COMMENT_TYPES = ["comment", "line_comment", "block_comment", "doc_comment"]
+
+type MetavarInfo = { kind: string, name: string }
+
+type CompiledPattern = { tree: treesitter.Tree, root: int, captureNames: string[], tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>, also: string[], leavesTerminator: bool, chained: bool, others: CompiledPattern[] }
+
+type SecondReading = { type: string, context: string }
+
+type StoodMember = { mark: string, start: int, end: int, ended: int, within: string[] }
+
+type PatternCandidate = { text: string, offset: int, length: int, tagMetavars: bool, quoted: bool, standIn: regex.Regex | null, stood: StoodMember[], leavesTerminator: bool }
+
+type StandIn = { as: string, within: string[] }
+
+type Mark = { at: int, text: string }
+
+type Placed = { mark: Mark, row: StandIn }
+
+type Split = { says: string | null }
+
+type CaptureSpan = { key: string, startIndex: int, endIndex: int, text: string }
+
+type MatchTerm = { capture: MetavarInfo | null, kids: int[], tokens: Map<int, string[]> | null }
+
+type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[], strict: bool, chained: bool }
+
+type PatternMatch = { node: int, last: int, end: int, captures: CaptureSpan[] }
+
+type Found = { matches: PatternMatch[], count: int, capped: bool }
+
+type Substituted = { text: string, refuse: string | null }
+
+const PATTERN_CONTEXTS: Map<string, string[]> = {
+  python: ["try:\n    pass\n<P>", "if mercury_ctx:\n    pass\n<P>"],
+  go: ["package mercury_ctx\n\nfunc mercuryCtx() {\n<P>\n}", "package mercury_ctx\n\nfunc mercuryCtx() {\nswitch {\n<P>\n}\n}"],
+  rust: ["fn mercury_ctx() {\n<P>\n}"],
+  javascript: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}", "function mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n}"],
+  typescript: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}", "function mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n}"],
+  tsx: ["function mercuryCtx() {\n<P>\n}", "class MercuryCtx {\n<P>\n}", "function mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n}"],
+  java: ["class MercuryCtx { void mercuryCtx() {\n<P>\n} }", "class MercuryCtx {\n<P>\n}", "class MercuryCtx { void mercuryCtx() {\nswitch (mercuryCtx) {\n<P>\n}\n} }"],
+  "c-sharp": ["class MercuryCtx { void MercuryFn() {\n<P>\n} }", "class MercuryCtx {\n<P>\n}", "class MercuryCtx { void MercuryFn() {\nswitch (mercuryCtx) {\n<P>\n}\n} }", "<P>\nclass MercuryCtx {}"],
+  cpp: ["void mercury_ctx() {\n<P>\n}", "auto mercury_ctx = <P>;"],
+  c: ["void mercury_ctx() {\n<P>\n}"],
+  swift: ["func mercuryCtx() {\n<P>\n}"],
+  ruby: ["def mercury_ctx\n<P>\nend"],
+  php: ["<?php\n<P>\n", "<?php\nclass MercuryCtx {\n<P>\n}\n", "<?php\n$mercury_ctx = <P>;\n"],
+  bash: [],
+  css: ["mercury-ctx { mercury-ctx: <P>; }"],
+  html: ["<mercury-ctx <P>></mercury-ctx>"],
+  json: ["{<P>}"],
+  ini: ["[mercury_ctx]\n<P>\n"],
+  sql: ["SELECT <P>", "SELECT * FROM mercury_ctx <P>"],
+  lua: ["local mercury_ctx = <P>"],
+  make: ["mercury_ctx:\n\t<P>\n"],
+  xml: ["<mercury_ctx <P>/>"],
+  hcl: ["mercury_ctx = <P>"],
+  graphql: ["type MercuryCtx {\n<P>\n}", "query MercuryCtx {\n<P>\n}", "query MercuryCtx { mercuryCtx(<P>) }"],
+  protobuf: ["message MercuryCtx {\n<P>\n}", "service MercuryCtx {\n<P>\n}", "enum MercuryCtx {\n<P>\n}"],
+  dart: ["void mercuryCtx() async {\n<P>\n}"],
+  scala: ["object MercuryCtx {\n<P>\n}"],
+  zig: ["fn mercuryCtx() void {\n<P>\n}", "const mercury_ctx = <P>;"],
+  haskell: ["mercuryCtx = <P>"],
+  ocaml: ["let mercury_ctx = <P>"],
+  nix: ["{\n<P>\n}"],
+  erlang: ["mercury_ctx() ->\n<P>."],
+  objc: ["void mercury_ctx() {\n<P>\n}", "@implementation MercuryCtx\n<P>\n@end", "@interface MercuryCtx\n<P>\n@end"],
+  fortran: ["program mercury_ctx\n<P>\nend program mercury_ctx"],
+  solidity: ["contract MercuryCtx { function mercuryCtx() public {\n<P>\n} }", "contract MercuryCtx {\n<P>\n}"],
+  verilog: ["module mercury_ctx;\n<P>\nendmodule", "module mercury_ctx;\ninitial begin\n<P>\nend\nendmodule"],
+  just: ["mercury_ctx:\n    <P>\n"],
+  odin: ["package mercury_ctx\nmercury_ctx :: proc() {\n<P>\n}", "package mercury_ctx\n<P>"],
+  tlaplus: ["---- MODULE MercuryCtx ----\n<P>\n====", "---- MODULE MercuryCtx ----\nmercury_ctx == <P>\n===="],
+}
+
+const RAW_CANDIDATE_LAST = ["php", "c", "dart", "objc"]
+
+const STATEMENT_TERMINATED = ["c", "cpp", "c-sharp", "java", "php", "rust", "javascript", "typescript", "tsx", "go", "css", "protobuf", "dart", "zig", "objc", "solidity", "verilog"]
+
+const SWITCHED: StandIn[] = [{ as: "case <M>:", within: ["switch_body"] }]
+
+const STAND_INS: Map<string, StandIn[]> = {
+  javascript: SWITCHED,
+  typescript: SWITCHED,
+  tsx: SWITCHED,
+  go: [{ as: "case <M>:", within: ["expression_switch_statement", "type_switch_statement"] }, { as: "case <M> <- 0:", within: ["select_statement"] }],
+  rust: [{ as: "fn <M>() {}", within: ["declaration_list"] }, { as: "<M>: u8", within: ["field_declaration_list"] }, { as: "<M> => {}", within: ["match_block"] }],
+  java: [{ as: "<M>;", within: ["block", "constructor_body", "switch_block_statement_group"] }, { as: "int <M>;", within: ["class_body", "interface_body", "enum_body_declarations"] }, { as: "int <M>", within: ["formal_parameters"] }, { as: "case <M>:", within: ["switch_block"] }],
+  "c-sharp": [{ as: "<M>();", within: ["block", "switch_section"] }, { as: "int <M>;", within: ["declaration_list"] }, { as: "case <M>: break;", within: ["switch_body"] }],
+  php: [{ as: "<M>;", within: ["compound_statement", "case_statement", "default_statement"] }, { as: "const <M> = 0;", within: ["declaration_list"] }, { as: "$<M>", within: ["formal_parameters"] }, { as: "case <M>:", within: ["switch_block"] }, { as: "<M> => 0", within: ["match_block"] }],
+  ruby: [{ as: "when <M>", within: ["case"] }],
+  powershell: [{ as: "<M> { 0 }", within: ["switch_clauses"] }, { as: "[int]$<M>", within: ["class_statement"] }],
+  kotlin: [{ as: "val <M> = 0;", within: ["class_body"] }, { as: "<M>: Int", within: ["function_value_parameters"] }, { as: "val <M>: Int", within: ["primary_constructor"] }, { as: "<M> -> 0", within: ["when_expression"] }],
+  swift: [{ as: "var <M>: Int", within: ["class_body"] }, { as: "case <M>", within: ["enum_class_body"] }, { as: "func <M>()", within: ["protocol_body"] }, { as: "<M>: Int", within: ["function_declaration"] }, { as: "case <M>: break", within: ["switch_statement"] }],
+  bash: [{ as: "<M>) ;;", within: ["case_statement"] }],
+  haskell: [{ as: "M<M>", within: ["data_constructors", "data_constructor", "data_type"] }, { as: "<M> -> 0", within: ["alternatives"] }],
+  c: [{ as: "<M>;", within: ["compound_statement", "case_statement"] }, { as: "int <M>;", within: ["field_declaration_list"] }],
+  cpp: [{ as: "<M>;", within: ["compound_statement", "case_statement"] }, { as: "int <M>;", within: ["field_declaration_list", "declaration_list"] }],
+  css: [{ as: "<M>: 0;", within: ["block"] }],
+  json: [{ as: "\"<M>\": 0", within: ["object"] }],
+  zig: [{ as: "<M>;", within: ["block"] }, { as: "<M> => {}", within: ["switch_expression"] }],
+  dart: [{ as: "<M>;", within: ["block", "switch_statement_case"] }, { as: "var <M>;", within: ["class_body", "extension_body"] }, { as: "case <M>: break;", within: ["switch_block"] }],
+  objc: [{ as: "<M>;", within: ["compound_statement", "case_statement"] }],
+  solidity: [{ as: "<M>;", within: ["function_body", "block_statement"] }, { as: "uint <M>;", within: ["contract_body", "struct_body"] }],
+  verilog: [{ as: "<M>;", within: ["seq_block", "par_block"] }, { as: "wire <M>;", within: ["module_declaration", "generate_block", "interface_declaration"] }],
+  fortran: [{ as: "call <M>()", within: ["program", "subroutine", "function", "do_loop", "if_statement", "elseif_clause", "else_clause", "case_statement", "block_construct", "associate_statement", "where_statement"] }],
+  hcl: [{ as: "<M> = 0", within: ["body", "object"] }],
+  graphql: [{ as: "<M>: Int", within: ["fields_definition", "input_fields_definition", "arguments_definition", "arguments", "object_value"] }],
+  protobuf: [{ as: "int32 <M> = 1;", within: ["message_body", "oneof"] }, { as: "<M> = 0;", within: ["enum_body"] }, { as: "rpc <M>(A) returns (B);", within: ["service"] }],
+  nix: [{ as: "<M> = 0;", within: ["binding_set"] }],
+  sql: [{ as: "<M> INT", within: ["column_definitions"] }, { as: "<M> = 0", within: ["update"] }],
+  lua: [{ as: "<M>()", within: ["block"] }],
+  cmake: [{ as: "<M>()", within: ["body"] }],
+  xml: [{ as: "<M>=\"0\"", within: ["STag", "EmptyElemTag"] }],
+  scala: [{ as: "<M> : Int", within: ["parameters", "class_parameters"] }, { as: "case <M> => 0", within: ["case_block"] }],
+}
+
+const ALSO_FOUND: Map<string, Map<string, string[]>> = {
+  "c-sharp": { local_function_statement: ["method_declaration"], local_declaration_statement: ["field_declaration"] },
+  java: { local_variable_declaration: ["field_declaration"] },
+}
+
+const SECOND_READINGS: Map<string, SecondReading> = {
+  solidity: { type: "variable_declaration_statement", context: "contract MercuryCtx {\n<P>\n}" },
+  odin: { type: "variable_declaration", context: "package mercury_ctx\nmercury_ctx :: proc() {\n<P>\n}" },
+}
+
+function nodeText(tree: treesitter.Tree, i: int): string {
+  return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
+}
+
+function passedOver(n: treesitter.Node): bool {
+  return n.extra || COMMENT_TYPES.includes(n.type)
+}
+
+function namedChildren(tree: treesitter.Tree, i: int): int[] {
+  let out: int[] = []
+  for (const child of tree.nodes[i].children) {
+    if (tree.nodes[child].named) {
+      out.push(child)
+    }
+  }
+  return out
+}
+
+function charAt(text: string, at: int): string {
+  return at < 0 || at >= text.length ? "" : text.slice(at, at + 1)
+}
+
+function group(m: regex.Match, text: string, k: int): string | null {
+  return regex.group(m, text, k)
+}
+
+function encodePattern(pattern: string): string {
+  let multi = ""
+  let at = 0
+  for (const m of regex.all(MULTI_SIGIL, pattern)) {
+    multi += pattern.slice(at, m.start) + "__MVM_" + (group(m, pattern, 1) ?? "ANON") + "__"
+    at = m.end
+  }
+  multi += pattern.slice(at)
+  let out = ""
+  at = 0
+  for (const m of regex.all(SINGLE_SIGIL, multi)) {
+    const name = group(m, multi, 1) ?? ""
+    out += multi.slice(at, m.start) + "__MV_" + (name == "_" ? "ANON" : name) + "__"
+    at = m.end
+  }
+  return out + multi.slice(at)
+}
+
+function hexValue(c: int): int {
+  if (c >= 48 && c <= 57) {
+    return c - 48
+  }
+  return c - 87
+}
+
+function decodeTagMetavar(text: string): string {
+  const m = regex.find(TAG_METAVAR, text, 0)
+  if (m == null) {
+    return text
+  }
+  const hex = group(m, text, 1) ?? ""
+  let out = ""
+  for (let i = 0; i + 1 < hex.length; i += 2) {
+    out += String.fromCharCode((hexValue(hex.charCodeAt(i)) * 16 + hexValue(hex.charCodeAt(i + 1))) & 127)
+  }
+  return out
+}
+
+function hexOf(text: string): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    out += digits.slice(c >> 4, (c >> 4) + 1) + digits.slice(c & 15, (c & 15) + 1)
+  }
+  return out
+}
+
+function metavarOf(tree: treesitter.Tree, i: int, tagMetavars: bool, standIn: regex.Regex | null): MetavarInfo | null {
+  let text = nodeText(tree, i).trim()
+  if (tagMetavars && tree.nodes[i].type == "tag_name") {
+    text = decodeTagMetavar(text)
+  }
+  if (standIn != null) {
+    const probe = regex.replace(TRAILING_SEPARATOR, text, "").trimEnd()
+    const stood = regex.find(standIn, probe, 0)
+    if (stood != null) {
+      for (let g = 1; g * 2 < stood.groups.length; g += 1) {
+        if (stood.groups[g * 2] >= 0) {
+          text = probe.slice(stood.groups[g * 2], stood.groups[g * 2 + 1])
+          break
+        }
+      }
+    }
+  }
+  const quoted = regex.find(MV_QUOTED, text, 0)
+  if (quoted != null) {
+    text = group(quoted, text, 2) ?? text
+  }
+  const sigil = regex.find(MV_SIGIL, text, 0)
+  if (sigil != null) text = group(sigil, text, 1) ?? text
+  const single = regex.find(MV_SINGLE, text, 0)
+  if (single != null) {
+    const name = group(single, text, 1) ?? ""
+    return { kind: "single", name: name == "ANON" ? "" : name }
+  }
+  const multi = regex.find(MV_MULTI, text, 0)
+  if (multi != null) {
+    const name = group(multi, text, 1) ?? ""
+    return { kind: "multi", name: name == "ANON" ? "" : name }
+  }
+  return null
+}
+
+function metavarOutsideNodes(tree: treesitter.Tree, root: int, text: string, start: int, end: int, tagMetavars: bool, standIn: regex.Regex | null): string | null {
+  let spans: int[] = []
+  let stack = [root]
+  while (stack.length > 0) {
+    const node = stack[stack.length - 1]
+    stack.pop()
+    if (metavarOf(tree, node, tagMetavars, standIn) != null) {
+      spans.push(tree.nodes[node].start, tree.nodes[node].end)
+      continue
+    }
+    for (const child of tree.nodes[node].children) {
+      stack.push(child)
+    }
+  }
+  const piece = text.slice(start, end)
+  for (const found of regex.all(tagMetavars ? TAG_MARKERS : MARKERS, piece)) {
+    const at = start + found.start
+    const length = found.end - found.start
+    let inside = false
+    for (let k = 0; k < spans.length; k += 2) {
+      if (spans[k] <= at && at + length <= spans[k + 1]) {
+        inside = true
+      }
+    }
+    if (inside) {
+      continue
+    }
+    const decoded = decodeTagMetavar(piece.slice(found.start, found.end))
+    const marker = regex.find(MARKER_PARTS, decoded, 0)
+    if (marker == null) {
+      continue
+    }
+    const raw = group(marker, decoded, 2) ?? ""
+    const name = raw == "ANON" ? "" : raw
+    return (group(marker, decoded, 1) ?? "") == "M" ? "$$$" + name : "$" + (name == "" ? "_" : name)
+  }
+  return null
+}
+
+function quotePlaceholders(encoded: string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(MARKERS, encoded)) {
+    out += encoded.slice(at, m.start) + "\"" + encoded.slice(m.start, m.end) + "\""
+    at = m.end
+  }
+  return out + encoded.slice(at)
+}
+
+function bare(text: string, offset: int, length: int): PatternCandidate {
+  return { text, offset, length, tagMetavars: false, quoted: false, standIn: null, stood: [], leavesTerminator: false }
+}
+
+function sides(as: string): string[] {
+  return regex.replace(TRAILING_SEPARATOR, as, "").split("<M>")
+}
+
+function addSubset(mut subsets: Mark[][], mut tried: string[], subset: Mark[]) {
+  let at: string[] = []
+  for (const mark of subset) {
+    at.push(`${mark.at}`)
+  }
+  const key = at.join(",")
+  if (subset.length == 0 || tried.includes(key) || subsets.length >= STAND_IN_TRIES) {
+    return
+  }
+  tried.push(key)
+  subsets.push(subset)
+}
+
+function pickSubsets(mut subsets: Mark[][], mut tried: string[], marks: Mark[], size: int, start: int, chosen: Mark[]) {
+  if (chosen.length == size) {
+    addSubset(subsets, tried, chosen)
+    return
+  }
+  for (let i = start; i < marks.length && subsets.length < STAND_IN_TRIES; i += 1) {
+    pickSubsets(subsets, tried, marks, size, i + 1, chosen.concat([marks[i]]))
+  }
+}
+
+function placeStandIns(candidate: PatternCandidate, placed: Placed[]): PatternCandidate {
+  let text = candidate.text
+  let shift = 0
+  let stood: StoodMember[] = []
+  let forms: Map<string, string[]> = new Map()
+  for (const p of placed) {
+    const side = sides(p.row.as)
+    const start = p.mark.at + shift
+    const cut = p.row.as.indexOf("<M>")
+    const put = p.row.as.slice(0, cut) + p.mark.text + p.row.as.slice(cut + 3)
+    text = text.slice(0, start) + put + text.slice(start + p.mark.text.length)
+    stood.push({ mark: p.mark.text, start, end: start + side[0].length + p.mark.text.length + side[1].length, ended: start + put.length, within: p.row.within })
+    shift += put.length - p.mark.text.length
+    let names = forms.get(p.row.as) ?? []
+    if (!names.includes(p.mark.text)) {
+      names.push(p.mark.text)
+    }
+    forms.set(p.row.as, names)
+  }
+  let alternatives: string[] = []
+  for (const as of forms.keys()) {
+    const side = sides(as)
+    alternatives.push(`${regex.escape(side[0])}(${(forms.get(as) ?? []).join("|")})${regex.escape(side[1])}`)
+  }
+  const standIn = regex.compile(`^(?:${alternatives.join("|")})$`, "") catch {
+    return { ...candidate, text, length: candidate.length + shift, stood }
+  }
+  return { ...candidate, text, length: candidate.length + shift, standIn, stood }
+}
+
+function assignRows(mut mixed: PatternCandidate[], candidate: PatternCandidate, sequences: Mark[], templates: StandIn[], chosen: int[]) {
+  if (mixed.length >= STAND_IN_TRIES) {
+    return
+  }
+  if (chosen.length == sequences.length) {
+    let distinct = false
+    for (const row of chosen) {
+      if (row != chosen[0]) {
+        distinct = true
+      }
+    }
+    if (distinct) {
+      let placed: Placed[] = []
+      for (let i = 0; i < sequences.length; i += 1) {
+        placed.push({ mark: sequences[i], row: templates[chosen[i]] })
+      }
+      mixed.push(placeStandIns(candidate, placed))
+    }
+    return
+  }
+  for (let row = 0; row < templates.length; row += 1) {
+    assignRows(mixed, candidate, sequences, templates, chosen.concat([row]))
+  }
+}
+
+function standInCandidates(langName: string, candidate: PatternCandidate): PatternCandidate[] {
+  const templates = STAND_INS.get(langName)
+  if (templates == null || candidate.quoted) {
+    return []
+  }
+  const from = candidate.offset
+  const piece = candidate.text.slice(from, from + candidate.length)
+  let marks: Mark[] = []
+  for (const found of regex.all(MARKERS, piece)) {
+    const at = from + found.start
+    const text = piece.slice(found.start, found.end)
+    if (!regex.test(WORDISH_BEFORE, charAt(candidate.text, at - 1)) && !regex.test(WORDISH_AFTER, charAt(candidate.text, at + text.length))) {
+      marks.push({ at, text })
+    }
+  }
+  if (marks.length == 0) {
+    return []
+  }
+  let subsets: Mark[][] = []
+  let tried: string[] = []
+  let sequences: Mark[] = []
+  for (const mark of marks) {
+    if (mark.text.startsWith("__MVM_")) {
+      sequences.push(mark)
+    }
+  }
+  addSubset(subsets, tried, sequences)
+  for (let size = 1; size <= marks.length; size += 1) {
+    pickSubsets(subsets, tried, marks, size, 0, [])
+  }
+  let out: PatternCandidate[] = []
+  for (const row of templates) {
+    for (const subset of subsets) {
+      let placed: Placed[] = []
+      for (const mark of subset) {
+        placed.push({ mark, row })
+      }
+      out.push(placeStandIns(candidate, placed))
+    }
+  }
+  if (templates.length > 1 && sequences.length > 1) {
+    let mixed: PatternCandidate[] = []
+    assignRows(mixed, candidate, sequences, templates, [])
+    out = out.concat(mixed)
+  }
+  return out
+}
+
+function standsAsMember(tree: treesitter.Tree, pattern: int, member: StoodMember): string | null {
+  const whole = findExactSpanNode(tree, pattern, member.start, member.ended, null)
+  let node = whole >= 0 ? whole : findExactSpanNode(tree, pattern, member.start, member.end, null)
+  if (node < 0 || (tree.nodes[node].start == tree.nodes[pattern].start && tree.nodes[node].end == tree.nodes[pattern].end)) {
+    return null
+  }
+  const from = tree.nodes[node].start
+  const to = tree.nodes[node].end
+  while (true) {
+    if (member.within.includes(tree.nodes[node].type)) {
+      return whole >= 0 || member.ended == member.end ? "whole" : "detached"
+    }
+    if (tree.nodes[node].start != from || tree.nodes[node].end != to || tree.nodes[node].parent < 0) {
+      return null
+    }
+    node = tree.nodes[node].parent
+  }
+  return null
+}
+
+function alsoFound(langName: string, kind: string): string[] {
+  const byKind = ALSO_FOUND.get(langName)
+  return byKind == null ? [] : byKind.get(kind) ?? []
+}
+
+function namedByAClauseWord(tree: treesitter.Tree, pattern: int): bool {
+  let leaf = pattern
+  while (tree.nodes[leaf].children.length > 0) {
+    leaf = tree.nodes[leaf].children[0]
+  }
+  const text = nodeText(tree, leaf)
+  return tree.nodes[leaf].named && tree.nodes[leaf].type != text && regex.test(CLAUSE_WORDS, text)
+}
+
+function captureKeyOf(mark: string): string {
+  const multi = regex.find(MV_MULTI, mark, 0)
+  if (multi != null) {
+    return "$$$" + (group(multi, mark, 1) ?? "")
+  }
+  const single = regex.find(MV_SINGLE, mark, 0)
+  return "$" + (single == null ? "" : group(single, mark, 1) ?? "")
+}
+
+function splitDeclaration(langName: string, tree: treesitter.Tree, node: int): Split | null {
+  if (langName != "dart") {
+    return null
+  }
+  if (!["lambda_expression", "local_function_declaration"].includes(tree.nodes[node].type)) {
+    let holdsPart = false
+    for (const child of namedChildren(tree, node)) {
+      if (tree.nodes[child].type == "function_body") {
+        holdsPart = true
+      }
+    }
+    if (!(tree.nodes[node].parent < 0 && holdsPart)) {
+      return null
+    }
+  }
+  return { says: regex.test(DART_STATEMENT, nodeText(tree, node).trimStart()) ? null : "a function is two nodes there, its signature and its body: write the signature alone, or a statement of the body" }
+}
+
+function wrapped(marks: regex.Regex, text: string, wrap: (mark: string, before: string, after: string) => string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(marks, text)) {
+    out += text.slice(at, m.start) + wrap(text.slice(m.start, m.end), text.slice(0, m.start), text.slice(m.end))
+    at = m.end
+  }
+  return out + text.slice(at)
+}
+
+function respelled(langName: string, text: string): string[] {
+  let forms: string[] = []
+  if (langName == "php" || langName == "powershell") {
+    forms.push(wrapped(SINGLES, text, (mark, before, after) => before.endsWith("$") || regex.test(NAMED, before) || regex.test(NAMING, after) ? mark : `$${mark}`))
+  } else if (langName == "ruby") {
+    forms.push(regex.replace(CONSTANT, regex.replace(RUBY_CLAUSES, regex.replace(SEQUENCES, text, "\n$1\n"), "\n"), "$1M$2"))
+  } else if (langName == "json") {
+    forms.push(wrapped(SINGLES, text, (mark, before, _after) => before.endsWith("\"") ? mark : `"${mark}"`))
+  }
+  return forms.filter(form => form != text)
+}
+
+function spelledFirst(langName: string, text: string): string {
+  if (["typescript", "tsx", "javascript", "dart"].includes(langName)) return regex.replace(LOADED, text, "$1\"$2\"")
+  if (langName == "haskell") return regex.replace(MODULE_NAME, text, "$1M$2")
+  const other = langName == "powershell" && regex.test(ASSIGNED, text) || langName == "ruby" && text.startsWith("case ")
+  return other ? respelled(langName, text)[0] ?? text : text
+}
+
+function caught(text: string): PatternCandidate[] {
+  const found = regex.find(CAUGHT, text, 0)
+  if (found == null) return []
+  const standIn = regex.compile(`^case (${group(found, text, 2) ?? ""}) => 0$`, "") catch {
+    return []
+  }
+  return candidatesFor("scala", regex.replace(CAUGHT, text, "$1case $2 => 0")).map(candidate => ({ ...candidate, standIn }))
+}
+
+function patternCandidates(langName: string, encoded: string): PatternCandidate[] {
+  const original = encoded.trim()
+  let trimmed = original
+  if (langName == "svelte" || langName == "astro") {
+    let out = ""
+    let at = 0
+    for (const m of regex.all(TAG_OPENING, original)) {
+      const marker = group(m, original, 2) ?? ""
+      out += original.slice(at, m.start) + (group(m, original, 1) ?? "") + "mercurymv" + hexOf(marker)
+      at = m.end
+    }
+    trimmed = out + original.slice(at)
+  }
+  const first = spelledFirst(langName, trimmed)
+  const spellings = langName == "ruby" && first != trimmed ? [first] : [first, trimmed]
+  let all: PatternCandidate[] = langName == "scala" ? caught(trimmed) : []
+  if ((langName == "c" || langName == "cpp") && trimmed.endsWith("};")) {
+    for (const candidate of candidatesFor(langName, trimmed)) all.push({ ...candidate, length: candidate.length - 1, leavesTerminator: true })
+  }
+  for (const spelling of new Set(spellings.concat(respelled(langName, trimmed)))) all = all.concat(candidatesFor(langName, spelling))
+  if (regex.test(MARKERS, trimmed)) {
+    for (const candidate of candidatesFor(langName, quotePlaceholders(trimmed))) {
+      all.push({ ...candidate, quoted: true })
+    }
+  }
+  if (trimmed == original) {
+    return all
+  }
+  let tagged: PatternCandidate[] = []
+  for (const candidate of all) {
+    tagged.push({ ...candidate, tagMetavars: true })
+  }
+  return tagged
+}
+
+function withTerminator(langName: string, trimmed: string, c: PatternCandidate): PatternCandidate[] {
+  const bodied = trimmed.endsWith("}") && (langName == "c" || langName == "cpp")
+  if (!STATEMENT_TERMINATED.includes(langName) || regex.test(ENDS_TERMINATED, trimmed) && !bodied) {
+    return [c]
+  }
+  const head = c.text.slice(0, c.offset + trimmed.length)
+  const tail = c.text.slice(c.offset + trimmed.length)
+  const terminated = bare(`${head};${tail}`, c.offset, c.length)
+  return regex.test(ENDS_MANY, trimmed) ? [c, terminated] : [c, terminated, { ...terminated, length: c.length + 1 }]
+}
+
+function candidatesFor(langName: string, trimmed: string): PatternCandidate[] {
+  const raw = langName == "php" && !trimmed.startsWith("<?") ? [] : withTerminator(langName, trimmed, bare(trimmed, 0, trimmed.length))
+  let embedded: PatternCandidate[] = []
+  for (const template of PATTERN_CONTEXTS.get(langName) ?? []) {
+    const cut = template.indexOf("<P>")
+    embedded = embedded.concat(withTerminator(langName, trimmed, bare(template.slice(0, cut) + trimmed + template.slice(cut + 3), cut, trimmed.length)))
+  }
+  return RAW_CANDIDATE_LAST.includes(langName) ? embedded.concat(raw) : raw.concat(embedded)
+}
+
+function findExactSpanNode(tree: treesitter.Tree, root: int, start: int, end: int, text: string | null): int {
+  let found = -1
+  let cur = root
+  while (cur >= 0) {
+    const node = tree.nodes[cur]
+    if (node.named && node.start == start && (node.end == end || (node.end > end && text != null && text.slice(end, node.end).trim() == ""))) {
+      found = cur
+    }
+    let next = -1
+    for (const child of node.children) {
+      if (next < 0 && tree.nodes[child].named && tree.nodes[child].start <= start && tree.nodes[child].end >= end) {
+        next = child
+      }
+    }
+    cur = next
+  }
+  return found
+}
+
+function holdsError(tree: treesitter.Tree, node: int): bool {
+  let stack = [node]
+  while (stack.length > 0) {
+    const at = stack[stack.length - 1]
+    stack.pop()
+    if (tree.nodes[at].type == "ERROR") return true
+    stack = stack.concat(tree.nodes[at].children)
+  }
+  return false
+}
+
+function collectCaptureNames(tree: treesitter.Tree, node: int, mut into: string[], tagMetavars: bool, standIn: regex.Regex | null) {
+  const mv = metavarOf(tree, node, tagMetavars, standIn)
+  if (mv != null && mv.name != "") {
+    const key = mv.kind == "multi" ? "$$$" + mv.name : "$" + mv.name
+    if (!into.includes(key)) {
+      into.push(key)
+    }
+    return
+  }
+  for (const child of namedChildren(tree, node)) {
+    collectCaptureNames(tree, child, into, tagMetavars, standIn)
+  }
+}
+
+function compilePatternRoot(tree: treesitter.Tree, node: int, tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>): CompiledPattern {
+  let names: string[] = []
+  collectCaptureNames(tree, node, names, tagMetavars, standIn)
+  return { tree, root: node, captureNames: names.sort(), tagMetavars, standIn, detached, also: [], leavesTerminator: false, chained: false, others: [] }
+}
+
+function significantChildren(tree: treesitter.Tree, node: int): int[] {
+  let out: int[] = []
+  const tokens = tree.nodes[node].type == TOKENS
+  const kids = tree.nodes[node].children
+  for (const child of tokens ? kids.slice(1, kids.length - 1) : kids) {
+    const c = tree.nodes[child]
+    if (passedOver(c)) {
+      continue
+    }
+    if (tokens || c.named || c.field != "") {
+      out.push(child)
+    }
+  }
+  return out
+}
+
+function bindCapture(mut state: MatchState, key: string, start: int, end: int, text: string): bool {
+  const existing = state.captures.get(key)
+  if (existing != null) {
+    return existing.text == text
+  }
+  state.captures.set(key, { key, startIndex: start, endIndex: end, text })
+  return true
+}
+
+function writtenTokens(tree: treesitter.Tree, node: int): Map<int, string[]> | null {
+  if (tree.nodes[node].type == TOKENS) return null
+  let gaps: Map<int, string[]> | null = null
+  let gap = 0
+  for (const child of tree.nodes[node].children) {
+    const c = tree.nodes[child]
+    if (passedOver(c)) {
+      continue
+    }
+    if (c.named || c.field != "") {
+      gap += 1
+      continue
+    }
+    const text = nodeText(tree, child)
+    const written = regex.replace(PASSED_OVER, text, "").toLowerCase()
+    if (written == "" || (written == "\\" && text.length > 1)) {
+      continue
+    }
+    let made: Map<int, string[]> = gaps ?? new Map()
+    let row = made.get(gap) ?? []
+    row.push(written)
+    made.set(gap, row)
+    gaps = made
+  }
+  return gaps
+}
+
+function placed(written: Map<int, string[]> | null, present: Map<int, string[]> | null, gap: int, among: int, at: int): int {
+  const wanted = written == null ? null : written.get(gap)
+  if (wanted == null) {
+    return at
+  }
+  const there = present == null ? null : present.get(among)
+  if (there == null) {
+    return -1
+  }
+  let next = at
+  for (const token of wanted) {
+    while (next < there.length && there[next] != token) {
+      next += 1
+    }
+    if (next == there.length) {
+      return -1
+    }
+    next += 1
+  }
+  return next
+}
+
+function spanText(ct: treesitter.Tree, codes: int[], start: int, count: int): string {
+  if (count == 0) {
+    return ""
+  }
+  let texts: string[] = []
+  for (const node of codes.slice(start, start + count)) {
+    texts.push(nodeText(ct, node))
+  }
+  return texts.join(texts.length > 1 ? ", " : "")
+}
+
+function argumentEnd(ct: treesitter.Tree, codes: int[], from: int): int {
+  const ends = (at: int): bool => at >= codes.length || ARGUMENT_ENDS.includes(ct.nodes[codes[at]].type)
+  let last = from
+  if (ct.nodes[ct.nodes[codes[from]].parent].type != TOKENS || ends(from)) return last
+  while (!ends(last + 1)) last += 1
+  return last
+}
+
+function chainEnd(ct: treesitter.Tree, codes: int[], from: int): int {
+  let last = from
+  while (last + 1 < codes.length && ct.nodes[codes[last + 1]].type == "selector") last += 1
+  return last
+}
+
+function step(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[], mut state: MatchState, written: Map<int, string[]> | null, present: Map<int, string[]> | null, pi: int, ci: int, at: int): bool {
+  const from = placed(written, present, pi, ci, at)
+  if (from < 0) {
+    return false
+  }
+  if (pi == pats.length) {
+    return ci == codes.length
+  }
+  const mv = state.terms[pats[pi]].capture
+  if (mv != null && mv.kind == "multi") {
+    const held = pt.nodes[pats[pi]]
+    const slot = state.strict && held.children.length > 0 ? held.field : ""
+    for (let take = 0; ci + take <= codes.length; take += 1) {
+      if (take > 0 && slot != "" && !["", slot].includes(ct.nodes[codes[ci + take - 1]].field)) break
+      const snapshot = state.captures
+      let ok = true
+      if (mv.name != "") {
+        const start = take == 0 ? (ci < codes.length ? ct.nodes[codes[ci]].start : 0) : ct.nodes[codes[ci]].start
+        const end = take == 0 ? start : ct.nodes[codes[ci + take - 1]].end
+        ok = bindCapture(state, "$$$" + mv.name, start, end, spanText(ct, codes, ci, take))
+      }
+      if (ok && step(pt, pats, ct, codes, state, written, present, pi + 1, ci + take, take == 0 ? from : 0)) {
+        return true
+      }
+      state.captures = snapshot
+    }
+    return false
+  }
+  if (ci >= codes.length) {
+    return false
+  }
+  if (mv != null) {
+    const last = argumentEnd(ct, codes, ci)
+    if (last > ci) {
+      const start = ct.nodes[codes[ci]].start
+      const end = ct.nodes[codes[last]].end
+      return (mv.name == "" || bindCapture(state, `$${mv.name}`, start, end, ct.text.slice(start, end))) && step(pt, pats, ct, codes, state, written, present, pi + 1, last + 1, 0)
+    }
+  }
+  if (mv != null && state.chained) {
+    for (let last = chainEnd(ct, codes, ci); last > ci; last -= 1) {
+      const before = state.captures
+      const start = ct.nodes[codes[ci]].start
+      const end = ct.nodes[codes[last]].end
+      if ((mv.name == "" || bindCapture(state, `$${mv.name}`, start, end, ct.text.slice(start, end))) && step(pt, pats, ct, codes, state, written, present, pi + 1, last + 1, 0)) return true
+      state.captures = before
+    }
+  }
+  const snapshot = state.captures
+  if (matchNodePair(pt, pats[pi], ct, codes[ci], state) && step(pt, pats, ct, codes, state, written, present, pi + 1, ci + 1, 0)) {
+    return true
+  }
+  state.captures = snapshot
+  return false
+}
+
+function matchSequence(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[], mut state: MatchState, written: Map<int, string[]> | null, present: Map<int, string[]> | null): bool {
+  return step(pt, pats, ct, codes, state, written, present, 0, 0, 0)
+}
+
+function matchChildren(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code: int, mut state: MatchState): bool {
+  const written = state.terms[pat].tokens
+  return matchSequence(pt, state.terms[pat].kids, ct, significantChildren(ct, code), state, written, written == null ? null : writtenTokens(ct, code))
+}
+
+function matchNodePair(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code: int, mut state: MatchState): bool {
+  const mv = state.terms[pat].capture
+  if (mv != null) {
+    if (mv.name == "") {
+      return true
+    }
+    return bindCapture(state, (mv.kind == "multi" ? "$$$" : "$") + mv.name, ct.nodes[code].start, ct.nodes[code].end, nodeText(ct, code))
+  }
+  if (pt.nodes[pat].type != ct.nodes[code].type) {
+    return false
+  }
+  const patKids = state.terms[pat].kids
+  const codeKids = significantChildren(ct, code)
+  if (patKids.length == 0 && codeKids.length == 0) {
+    if (pt.nodes[pat].children.length == 0 && ct.nodes[code].children.length == 0) {
+      return nodeText(pt, pat).trim() == nodeText(ct, code).trim()
+    }
+    return regex.replace(WHITESPACE, nodeText(pt, pat), "") == regex.replace(WHITESPACE, nodeText(ct, code), "")
+  }
+  const written = state.terms[pat].tokens
+  return matchSequence(pt, patKids, ct, codeKids, state, written, written == null ? null : writtenTokens(ct, code))
+}
+
+function isSpace(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{b}" || c == "\u{c}"
+}
+
+function candidateTypes(pattern: CompiledPattern): string[] {
+  const root = pattern.tree.nodes[pattern.root]
+  if (chainOf(pattern).length > 0 || !root.named || metavarOf(pattern.tree, pattern.root, pattern.tagMetavars, pattern.standIn) != null) {
+    return []
+  }
+  return [root.type, ...pattern.also, ...pattern.others.flatMap(candidateTypes)]
+}
+
+function chainOf(pattern: CompiledPattern): int[] {
+  const kids = pattern.chained && pattern.tree.nodes[pattern.root].type == "expression_statement" ? significantChildren(pattern.tree, pattern.root) : []
+  return kids.length > 1 && pattern.tree.nodes[kids[1]].type == "selector" ? kids : []
+}
+
+function bound(pattern: CompiledPattern, captures: Map<string, CaptureSpan>, sourceText: string): CaptureSpan[] {
+  let spans: CaptureSpan[] = []
+  for (const c of captures.values()) {
+    if (c.endIndex <= c.startIndex) {
+      spans.push(c)
+      continue
+    }
+    let startIndex = c.startIndex
+    let endIndex = c.endIndex
+    const closer = pattern.detached.get(c.key)
+    if (closer != null) {
+      let next = endIndex
+      while (isSpace(charAt(sourceText, next))) next += 1
+      if (charAt(sourceText, next) == closer) endIndex = next + 1
+    }
+    while (startIndex + 1 < endIndex && [" ", "\t"].includes(charAt(sourceText, startIndex))) startIndex += 1
+    spans.push({ ...c, startIndex, endIndex, text: sourceText.slice(startIndex, endIndex) })
+  }
+  return spans
+}
+
+function chainsIn(pattern: CompiledPattern, chain: int[], ct: treesitter.Tree, node: int, terms: MatchTerm[], sourceText: string, strict: bool): PatternMatch[] {
+  let found: PatternMatch[] = []
+  const codes = significantChildren(ct, node)
+  for (let i = 0; i + 1 < codes.length; i += 1) {
+    if (ct.nodes[codes[i]].type == "selector") continue
+    const last = chainEnd(ct, codes, i)
+    for (let stop = i + chain.length; stop <= last + 1; stop += 1) {
+      let state: MatchState = { captures: new Map(), terms, strict, chained: true }
+      if (!matchSequence(pattern.tree, chain, ct, codes.slice(i, stop), state, null, null)) continue
+      found.push({ node: codes[i], last: codes[stop - 1], end: ct.nodes[codes[stop - 1]].end, captures: bound(pattern, state.captures, sourceText) })
+      break
+    }
+  }
+  return found
+}
+
+function matchesOf(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, strict: bool, countOnly: bool): Found {
+  let matches: PatternMatch[] = []
+  let count = 0
+  let capped = false
+  const kinds = candidateTypes(pattern)
+  const chain = chainOf(pattern)
+  let terms: MatchTerm[] = []
+  for (let i = 0; i < pattern.tree.nodes.length; i += 1) {
+    const capture = metavarOf(pattern.tree, i, pattern.tagMetavars, pattern.standIn)
+    terms.push({ capture, kids: significantChildren(pattern.tree, i), tokens: writtenTokens(pattern.tree, i) })
+  }
+  let stack = [0]
+  while (stack.length > 0) {
+    if (count >= cap) {
+      capped = true
+      break
+    }
+    const node = stack[stack.length - 1]
+    stack.pop()
+    const kids = ct.nodes[node].children
+    for (let i = kids.length - 1; i >= 0; i -= 1) {
+      if (ct.nodes[kids[i]].named) stack.push(kids[i])
+    }
+    if (kinds.length > 0 && !kinds.includes(ct.nodes[node].type)) continue
+    let state: MatchState = { captures: new Map(), terms, strict, chained: pattern.chained }
+    if (matchNodePair(pattern.tree, pattern.root, ct, node, state) || (pattern.also.includes(ct.nodes[node].type) && matchChildren(pattern.tree, pattern.root, ct, node, state))) {
+      count += 1
+      if (countOnly) continue
+      const end = ct.nodes[node].end
+      matches.push({ node, last: node, end: pattern.leavesTerminator && charAt(sourceText, end) == ";" ? end + 1 : end, captures: bound(pattern, state.captures, sourceText) })
+    } else if (chain.length > 0) {
+      const chains = chainsIn(pattern, chain, ct, node, terms, sourceText, strict)
+      count += chains.length
+      if (!countOnly) matches = matches.concat(chains)
+    }
+  }
+  return { matches, count, capped }
+}
+
+function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, strict: bool, countOnly: bool = false): Found {
+  let found = matchesOf(pattern, ct, sourceText, cap, strict, countOnly)
+  for (const other of pattern.others) {
+    if (found.count >= cap) {
+      found.capped = true
+      break
+    }
+    const more = matchesOf(other, ct, sourceText, cap - found.count, strict, countOnly)
+    found = { matches: found.matches.concat(more.matches), count: found.count + more.count, capped: more.capped }
+  }
+  if (pattern.others.length > 0 || pattern.chained) found.matches.sort((a, b) => ct.nodes[a.node].start - ct.nodes[b.node].start)
+  return found
+}
+
+function substituteRewrite(out: string, captures: CaptureSpan[], captureNames: string[]): Substituted {
+  let byKey: Map<string, string> = new Map()
+  for (const c of captures) {
+    byKey.set(c.key, c.text)
+  }
+  let refusal: string | null = null
+  let text = ""
+  let at = 0
+  for (const m of regex.all(REWRITE_SIGILS, out)) {
+    const whole = out.slice(m.start, m.end)
+    const multi = group(m, out, 1)
+    const single = group(m, out, 2)
+    text += out.slice(at, m.start)
+    at = m.end
+    if (single == "_") {
+      text += whole
+      continue
+    }
+    const key = multi != null ? "$$$" + multi : "$" + (single ?? "")
+    if (!captureNames.includes(key)) {
+      if (refusal == null) {
+        refusal = `out references ${whole} which the pattern does not capture (captures: ${captureNames.length > 0 ? captureNames.join(", ") : "none"})`
+      }
+      text += whole
+      continue
+    }
+    const given = byKey.get(key) ?? ""
+    const quote = charAt(out, m.start - 1)
+    const quoted = "\"'`".includes(quote) && quote != "" && charAt(out, m.end) == quote && given.length > 1 && given[0] == given[given.length - 1] && "\"'`".includes(given[0])
+    text += quoted ? given.slice(1, given.length - 1) : given
+  }
+  return { text: text + out.slice(at), refuse: refusal }
+}

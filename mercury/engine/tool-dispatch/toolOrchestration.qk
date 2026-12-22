@@ -1,0 +1,58 @@
+const CONCURRENT_CALLS_CEILING = 10
+
+type ClaimedCall = { part: dialog.Part, ordinal: int, claim: toolBatching.BatchClaim }
+
+type CallBatch = { exclusive: bool, calls: ClaimedCall[] }
+
+function batchesOf(calls: ClaimedCall[]): CallBatch[] {
+  let batches: CallBatch[] = []
+  for (const call of calls) {
+    const at = batches.length - 1
+    if (call.claim.kind != "exclusive" && at >= 0 && !batches[at].exclusive && batches[at].calls.length < CONCURRENT_CALLS_CEILING && batches[at].calls.every(held => toolBatching.claimsCompatible(held.claim, call.claim))) {
+      batches[at].calls.push(call)
+      continue
+    }
+    batches.push({ exclusive: call.claim.kind == "exclusive", calls: [call] })
+  }
+  return batches
+}
+
+function stretchFrom(calls: ClaimedCall[], first: int): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  for (const call of calls.slice(first)) {
+    if (call.claim.kind == "exclusive" || call.claim.kind == "writes") {
+      break
+    }
+    parts.push(call.part)
+  }
+  return parts
+}
+
+let ends: Map<string, string[]> = new Map()
+
+door function end(seat: string, id: string) {
+  ends.set(seat, [...(ends.get(seat) ?? []), id])
+}
+
+door function ended(seat: string): string[] {
+  const order = ends.get(seat) ?? []
+  ends.delete(seat)
+  return order
+}
+
+function inEndOrder(landed: dialog.Part[], order: string[]): dialog.Part[] {
+  let out: dialog.Part[] = []
+  for (const id of order) {
+    for (const result of landed) {
+      if (dialog.idOf(result) == id) {
+        out.push(result)
+      }
+    }
+  }
+  for (const result of landed) {
+    if (!order.includes(dialog.idOf(result))) {
+      out.push(result)
+    }
+  }
+  return out
+}

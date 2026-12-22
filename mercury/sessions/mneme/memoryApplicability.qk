@@ -1,0 +1,56 @@
+type PinIntent = { messageId: string, text: string, earlier?: string }
+
+type MemoryApplicability = { scope: "global" | "project", purpose?: "safety" | "honesty", role?: "main" | "child", directive: PinIntent }
+
+const GLOBAL_SAFETY = regex.compile("\\bglobal safety rule\\b", "i")
+const GLOBAL_HONESTY = regex.compile("\\bglobal honesty rule\\b", "i")
+const ONLY_MAIN = regex.compile("\\bonly (?:for )?the (?:main|lead) (?:thread|session|agent)\\b", "i")
+const ONLY_CHILD = regex.compile("\\bonly (?:for )?(?:the )?(?:child|crewmate) (?:threads?|sessions?|agents?)\\b", "i")
+
+function applicabilityOf(directive: PinIntent | null): MemoryApplicability | null {
+  if (directive == null || directive.messageId == "" || directive.text == "") {
+    return null
+  }
+  const text = directive.text
+  if (regex.test(GLOBAL_SAFETY, text)) {
+    return { scope: "global", purpose: "safety", directive }
+  }
+  if (regex.test(GLOBAL_HONESTY, text)) {
+    return { scope: "global", purpose: "honesty", directive }
+  }
+  if (regex.test(ONLY_MAIN, text)) {
+    return { scope: "project", role: "main", directive }
+  }
+  if (regex.test(ONLY_CHILD, text)) {
+    return { scope: "project", role: "child", directive }
+  }
+  return null
+}
+
+function validatedApplicability(value: json.Value): MemoryApplicability | null {
+  const row = entryCodec.object(value)
+  if (row == null) {
+    return null
+  }
+  const directive = entryCodec.object(row.get("directive"))
+  if (directive == null) {
+    return null
+  }
+  const id = directive.get("messageId")
+  const text = directive.get("text")
+  if (id == null || id.kind != "string" || text == null || text.kind != "string") {
+    return null
+  }
+  const derived = applicabilityOf({ messageId: id, text })
+  if (derived == null || entryCodec.str(row.get("scope")) != derived.scope) {
+    return null
+  }
+  const purpose = derived.purpose
+  const role = derived.role
+  const purposeSaid = entryCodec.str(row.get("purpose"))
+  const roleSaid = entryCodec.str(row.get("role"))
+  if ((purpose == null ? purposeSaid != "" : purposeSaid != purpose) || (role == null ? roleSaid != "" : roleSaid != role)) {
+    return null
+  }
+  return derived
+}

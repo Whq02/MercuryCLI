@@ -1,0 +1,494 @@
+failure SetupPaused { message: string, progress: MediaProgress }
+
+const GIB = 1073741824
+const ADD_COMMAND = regex.compile("\\Aadd\\s+([\\s\\S]+)\\z", "")
+
+type MediaFit = { residentBytes: int, peakMetalBytes: int, fits: bool, diskFits: bool }
+
+type MediaRow = { model: mediaCatalogue.MediaModel, installed: bool, bytes: int, pullBytes: int, fit: MediaFit, words: string }
+
+type MediaRuntimeChoice = { variant: string, binary: string, words: string, bytes?: int, args: string[] }
+
+type MediaSnapshot = { root: string, location?: string, host?: string, runtimeInstalled: bool, runtime?: MediaRuntimeChoice, catalogue: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, totalMemoryBytes: int, usableMemoryBytes: int, freeBytes: int, rows: MediaRow[] }
+
+type MediaPullPlan = { args: string[], title: string, bytes?: int, license: string, source: string, root: string, destination?: string }
+
+type MediaProgress = { event: string, file?: string, bytes?: int, total?: int, message?: string, row: json.Value }
+
+type MediaAddPlan = { plan: MediaPullPlan, remote: bool }
+
+type RuntimeRecord = { tag?: string, variant?: string, requestedVariant?: string }
+
+type Machine = { totalMemoryBytes: int, usableMemoryBytes: int }
+
+type Drained = { done: bool, error: string, paused: MediaProgress | null, stderr: string, code: int, unreadable: bool }
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function runtimeWords(variant: string): string {
+  switch (variant) {
+    case "metal": return "Metal"
+    case "vulkan": return "Vulkan"
+    case "cuda12": return "CUDA 12"
+    case "cpu": return "CPU"
+    case "rocm": return "ROCm"
+  }
+  return variant
+}
+
+function mediaRuntimeChoice(catalogue: mediaCatalogue.MediaCatalogue, gpu: string | null, installed: RuntimeRecord | null, platform: string = "", selected: string = ""): MediaRuntimeChoice | null uses files {
+  const variants = catalogue.runtime.platforms.get(platform == "" ? mediaStorage.platformKey() : platform) ?? []
+  if (variants.length == 0) {
+    return null
+  }
+  const requested = variants.find(row => selected != "" && row.variant == selected) ?? (gpu == "nvidia" ? variants.find(row => row.variant == "cuda12") : null) ?? variants[0]
+  const source = requested.source
+  const fallsBack = source != null && installed != null && installed?.tag == catalogue.runtime.tag && installed?.requestedVariant == requested.variant && installed?.variant == source.fallback
+  const chosen = fallsBack ? variants.find(row => row.variant == installed?.variant) ?? requested : requested
+  let bytes = 0
+  for (const file of chosen.files) {
+    bytes += file.bytes
+  }
+  return { variant: chosen.variant, binary: chosen.binary, words: runtimeWords(chosen.variant), bytes: chosen.source != null ? null : bytes, args: ["pull-runtime", "--variant", chosen.variant] }
+}
+
+function mediaRuntimeRowWords(runtime: MediaRuntimeChoice | null, runtimeInstalled: bool, location: string | null): string {
+  const name = runtime != null ? `stable-diffusion.cpp (${runtime.words})` : "stable-diffusion.cpp"
+  const bytes = runtime?.bytes
+  const state = runtimeInstalled ? "installed" : runtime != null ? bytes == null ? "pull" : `pull ${mediaSizeWords(bytes ?? 0)}` : ""
+  let parts = [name, state, "MIT"]
+  if (location != null) {
+    parts.push(location ?? "")
+  }
+  return parts.filter(part => part != "").join(itemGap.GAP)
+}
+
+function tenthsWords(bytes: int, unit: int, name: string): string {
+  const whole: float = bytes
+  const tenths = Math.round(whole * 10.0 / float(`${unit}`))
+  return `${tenths / 10}.${tenths % 10} ${name}`
+}
+
+function mediaSizeWords(bytes: int): string {
+  if (bytes >= 1000000000) {
+    return localServerMemory.gbWords(bytes)
+  }
+  if (bytes >= 1000000) {
+    return tenthsWords(bytes, 1000000, "MB")
+  }
+  if (bytes >= 1000) {
+    return tenthsWords(bytes, 1000, "KB")
+  }
+  return `${bytes} B`
+}
+
+function fitMediaRecipeOn(model: mediaCatalogue.MediaModel, catalogue: mediaCatalogue.MediaCatalogue, machine: Machine, diskBytes: int, freeBytes: int): MediaFit fails mediaSettings.MediaFailed {
+  const modelFiles = mediaCatalogue.mediaModelFiles(catalogue, model)
+  function size(slots: string[]): int {
+    let n = 0
+    for (const [key, path] of model.slots) {
+      if (slots.includes(key)) {
+        n += modelFiles.find(file => file.path == path)?.bytes ?? 0
+      }
+    }
+    return n
+  }
+  const encoder = size(["llm", "llm_vision", "t5xxl", "clip_l", "clip_g"])
+  const vae = size(["vae", "audio_vae"])
+  let diffusion = 0
+  for (const [key, path] of model.slots) {
+    if (key.includes("diffusion")) {
+      diffusion = math.max(diffusion, modelFiles.find(file => file.path == path)?.bytes ?? 0)
+    }
+  }
+  const workspace = model.kind == "image" ? 3 * GIB / 2 : model.slots.has("audio_vae") ? 9 * GIB / 2 : 7 * GIB / 2
+  let total = 0
+  for (const file of modelFiles) {
+    total += file.bytes
+  }
+  const backend = model.paramsBackend ?? ""
+  const residentBytes = model.residentBytes ?? (backend.includes("te=disk") ? diffusion + vae : total) + math.max(workspace, 2 * GIB)
+  const peakMetalBytes = model.peakMetalBytes ?? math.max(encoder, math.max(diffusion + workspace, vae + 2 * GIB))
+  return { residentBytes, peakMetalBytes, fits: (model.peakBytes ?? residentBytes) <= math.max(0, machine.totalMemoryBytes - 8 * GIB) && peakMetalBytes <= machine.usableMemoryBytes, diskFits: diskBytes <= freeBytes }
+}
+
+function secondsWords(model: mediaCatalogue.MediaModel): string {
+  const unit = model.kind == "video" ? "clip" : "image"
+  const seconds = model.secondsPerImage
+  if (seconds == null) {
+    return `\u{2014} s/${unit}`
+  }
+  const tenths = Math.round((seconds ?? 0.0) * 10.0)
+  return tenths % 10 == 0 ? `${tenths / 10} s/${unit}` : `${tenths / 10}.${tenths % 10} s/${unit}`
+}
+
+function remoteInstalled(files: json.Value[], path: string, checkpoint: bool): bool {
+  return files.some(row => wirecore.text(row, "file") == path && mediaHost.flag(row, "installed") && (!checkpoint || mediaHost.flag(row, "checkpoint")))
+}
+
+function remotePartial(files: json.Value[], path: string): int {
+  const row = files.find(item => wirecore.text(item, "file") == path)
+  return row == null ? 0 : wirecore.number(row, "bytes")
+}
+
+function mediaRows(catalogue: mediaCatalogue.MediaCatalogue, root: string, machine: Machine, freeBytes: int, remote: json.Value[] | null = null): MediaRow[] uses files fails mediaSettings.MediaFailed {
+  let rows: MediaRow[] = []
+  for (const model of catalogue.models) {
+    const modelFiles = mediaCatalogue.mediaModelFiles(catalogue, model)
+    let bytes = 0
+    for (const file of modelFiles) {
+      bytes += file.bytes
+    }
+    const isJoined = mediaCatalogue.mediaModelJoined(catalogue, model)
+    const whole = remote == null ? mediaCatalogue.mediaCheckpointInstalled(root, catalogue, model) : remoteInstalled(remote, mediaCatalogue.mediaCheckpointFile(model).path, true)
+    let missing: mediaCatalogue.MediaFile[] = []
+    if (!whole) {
+      for (const file of modelFiles) {
+        if (!(remote == null ? mediaCatalogue.mediaFileInstalled(root, file) : remoteInstalled(remote, file.path, false))) {
+          missing.push(file)
+        }
+      }
+    }
+    const complete = whole || (!isJoined && missing.length == 0)
+    let pullBytes = 0
+    if (!complete) {
+      for (const file of missing) {
+        pullBytes += file.bytes - (remote == null ? mediaCatalogue.mediaPartialBytes(root, file) : remotePartial(remote, file.path))
+      }
+    }
+    const joinBytes = isJoined && !whole ? mediaCatalogue.mediaCheckpointFile(model).bytes ?? bytes : 0
+    const fit = fitMediaRecipeOn(model, catalogue, machine, pullBytes + joinBytes, freeBytes)
+    let words = [complete ? "installed" : `pull ${mediaSizeWords(pullBytes)}`, `${mediaSizeWords(bytes)} disk`]
+    if (joinBytes > 0) {
+      words.push(`${mediaSizeWords(pullBytes + joinBytes)} during the download`)
+    }
+    words.push(`${localServerMemory.gibWords(model.peakBytes ?? fit.residentBytes)} memory`)
+    words.push(secondsWords(model))
+    words.push(!fit.diskFits ? "needs disk space" : fit.fits ? "fits" : "needs more memory")
+    rows.push({ model, installed: complete, bytes, pullBytes, fit, words: words.join(itemGap.GAP) })
+  }
+  return rows
+}
+
+function freeDisk(root: string): int uses files {
+  let current = root
+  while (true) {
+    const found = catch files.stat(current)
+    const parent = paths.dirname(filesPath.style(), current)
+    if (found.ok || parent == current) {
+      break
+    }
+    current = parent
+  }
+  const free = catch files.free(current)
+  return free.ok ? free.value : 0
+}
+
+function runtimeRecord(root: string): RuntimeRecord | null uses files fails mediaSettings.MediaFailed {
+  const record = mediaConfig.readJson(paths.join(filesPath.style(), root, "runtime.json"))
+  if (record == null) {
+    return null
+  }
+  const tag = wirecore.at(record, "tag")
+  const variant = wirecore.at(record, "variant")
+  const requested = wirecore.at(record, "requestedVariant")
+  return { tag: tag != null && tag.kind == "string" ? tag.string : null, variant: variant != null && variant.kind == "string" ? variant.string : null, requestedVariant: requested != null && requested.kind == "string" ? requested.string : null }
+}
+
+function mediaRuntimeInstalled(catalogue: mediaCatalogue.MediaCatalogue, root: string, runtime: MediaRuntimeChoice | null): bool uses files, shell fails mediaSettings.MediaFailed {
+  const record = runtimeRecord(root)
+  if (mediaSettings.mediaHealth({ root, enabled: true }).status != "ok" || record?.tag != catalogue.runtime.tag) {
+    return false
+  }
+  if (runtime == null) {
+    return true
+  }
+  const first = catalogue.runtime.platforms.get(mediaStorage.platformKey()) ?? []
+  const installed = record?.variant ?? (first.length > 0 ? first[0].variant : null)
+  return installed == runtime.variant
+}
+
+function readMediaSnapshot(): MediaSnapshot uses files, shell, clock fails mediaSettings.MediaFailed {
+  const settings = mediaSettings.readMediaSettings()
+  if (settings.host != null) {
+    return mediaHost.readMediaHostSnapshot(settings)
+  }
+  const root = mediaSettings.mediaRoot(settings)
+  const catalogue = mediaCatalogue.readMediaCatalogue(settings)
+  const config = mediaConfig.readMediaConfig(root)
+  const truth = localServerTruth.readLocalMachineTruth("ollama", clock.now())
+  const freeBytes = freeDisk(root)
+  const runtime = mediaRuntimeChoice(catalogue, truth.machine.gpu, runtimeRecord(root))
+  const machine: Machine = { totalMemoryBytes: truth.machine.totalMemoryBytes, usableMemoryBytes: truth.machine.usableMemoryBytes }
+  return { root, runtimeInstalled: mediaRuntimeInstalled(catalogue, root, runtime), runtime, catalogue, config, totalMemoryBytes: machine.totalMemoryBytes, usableMemoryBytes: machine.usableMemoryBytes, freeBytes, rows: mediaRows(catalogue, root, machine, freeBytes) }
+}
+
+function mediaLicenseWords(model: mediaCatalogue.MediaModel): string {
+  if (model.licenseNotice != null) {
+    return model.licenseNotice ?? ""
+  }
+  if (model.license.startsWith("MiniMax H3 Community")) {
+    return prompts.mediaMinimaxLicense(model.license)
+  }
+  return model.license
+}
+
+function mediaPullPlan(snapshot: MediaSnapshot, id: string | null): MediaPullPlan fails mediaSettings.MediaFailed {
+  if (id == null) {
+    return { args: snapshot.runtime?.args ?? ["pull-runtime"], title: "stable-diffusion.cpp", bytes: snapshot.runtime?.bytes, license: "MIT", source: "github.com/leejet/stable-diffusion.cpp", root: snapshot.root, destination: snapshot.location }
+  }
+  const row = snapshot.rows.find(each => each.model.id == id)
+  if (row == null) {
+    fail failed(prompts.MEDIA_CHOOSE_CATALOGUE)
+  }
+  const modelFiles = mediaCatalogue.mediaModelFiles(snapshot.catalogue, row.model)
+  if (modelFiles.some(file => (file.url == null && (file.repo == null || file.source == null)) || file.sha256 == null)) {
+    fail failed(prompts.MEDIA_ADD_LOCAL_FILES)
+  }
+  let sources: string[] = []
+  for (const file of modelFiles) {
+    const named = file.url ?? `huggingface.co/${file.repo ?? ""}`
+    if (!sources.includes(named)) {
+      sources.push(named)
+    }
+  }
+  return { args: ["pull-model", id ?? ""], title: id ?? "", bytes: row.pullBytes, license: mediaLicenseWords(row.model), source: sources.join(", "), root: snapshot.root, destination: snapshot.location }
+}
+
+function pullMedia(plan: MediaPullPlan, consent: (plan: MediaPullPlan) => bool uses files, shell, network, clock, random, screen, secrets, run: (args: string[], onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen) => void uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | SetupPaused | files.Denied | files.NotFound | shell.NotStarted | Fault, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen): bool uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | SetupPaused {
+  if (!consent(plan)) {
+    return false
+  }
+  if (stopped()) {
+    fail failed(prompts.MEDIA_SETUP_ABORTED)
+  }
+  run(plan.args, onProgress, stopped)
+  return true
+}
+
+function mediaAddSource(args: string): string | null fails mediaSettings.MediaFailed {
+  if (args.trim() == "") {
+    return null
+  }
+  const m = regex.find(ADD_COMMAND, args.trim(), 0)
+  const source = m == null ? "" : (regex.group(m, args.trim(), 1) ?? "").trim()
+  if (source == "") {
+    fail failed(prompts.MEDIA_ADD_LOCAL_FILES)
+  }
+  const quoted = source.length > 1 && ((source.startsWith("\"") && source.endsWith("\"")) || (source.startsWith("'") && source.endsWith("'")))
+  return quoted ? source.slice(1, source.length - 1) : source
+}
+
+function progressOf(row: json.Value): MediaProgress {
+  const file = wirecore.at(row, "file")
+  const bytes = wirecore.at(row, "bytes")
+  const total = wirecore.at(row, "total")
+  const message = wirecore.at(row, "message")
+  const event = wirecore.at(row, "event")
+  return { event: event != null && event.kind == "string" ? event.string : "", file: file != null && file.kind == "string" ? file.string : null, bytes: bytes != null && bytes.kind == "int" ? bytes : null, total: total != null && total.kind == "int" ? total : null, message: message != null && message.kind == "string" ? message.string : null, row }
+}
+
+function mediaProgressWords(event: MediaProgress): string {
+  if (event.event == "progress") {
+    return `${strings.stripTerminalControls(event.file ?? "Download")}${itemGap.GAP}${mediaSizeWords(event.bytes ?? 0)} / ${mediaSizeWords(event.total ?? 0)}`
+  }
+  return event.event == "error" ? strings.stripTerminalControls(event.message ?? "Download failed.") : ""
+}
+
+function pausedWords(progress: MediaProgress): string {
+  const bytes = progress.bytes
+  return `Download paused${bytes != null ? `${itemGap.GAP}${mediaSizeWords(bytes ?? 0)} kept` : ""}${itemGap.GAP}p resumes`
+}
+
+function drained(child: int, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen): Drained uses files, shell, clock, random, screen {
+  let state: Drained = { done: false, error: "", paused: null, stderr: "", code: -1, unreadable: false }
+  let pending = ""
+  while (true) {
+    const piece = shell.read(child)
+    if (piece.code >= 0 || (piece.stdout == "" && piece.stderr == "")) {
+      state.code = piece.code
+      break
+    }
+    state.stderr = (state.stderr + piece.stderr).slice(math.max(0, state.stderr.length + piece.stderr.length - 4096))
+    pending += piece.stdout
+    while (pending.includes("\n")) {
+      const cut = pending.indexOf("\n")
+      const line = pending.slice(0, cut)
+      pending = pending.slice(cut + 1)
+      const row = wirecore.parse(line)
+      if (row == null || row.kind != "map") {
+        state.error = prompts.MEDIA_SETUP_UNREADABLE
+        continue
+      }
+      const event = progressOf(row)
+      if (event.event == "done") {
+        state.done = true
+      } else if (event.event == "cancelled") {
+        state.paused = event
+      } else if (event.event == "error") {
+        state.error = event.message ?? prompts.MEDIA_DOWNLOAD_FAILED
+      } else if (event.event != "progress") {
+        continue
+      }
+      onProgress(event)
+    }
+  }
+  return state
+}
+
+door function launched(child: int, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen): int uses files, shell, clock, random, screen {
+  return jobs.kept(spawn drained(child, onProgress))
+}
+
+door function finished(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function outcomeOf(token: int): Drained | null uses files, shell, clock, random, screen {
+  const job: Job<Drained> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  return await job
+}
+
+function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen, given: mediaSettings.MediaSettings) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | SetupPaused {
+  if (stopped()) {
+    fail failed(prompts.MEDIA_SETUP_ABORTED)
+  }
+  if (given.host != null && args.length > 0 && args[0] == "inspect-model") {
+    let local = given
+    local.host = null
+    runMediaSetup(args, onProgress, stopped, local)
+    return
+  }
+  let env = subprocessEnv.subprocessEnv("own", false)
+  for (const [key, value] of mediaSettings.mediaEnvironment(given)) {
+    env.set(key, value)
+  }
+  const node = mediaBundle.ensureMediaNode()
+  const style = filesPath.style()
+  const setup = paths.join(style, paths.dirname(style, mediaBundle.mediaServerPath(given)), "setup.js")
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  let command = [node, setup].concat(args)
+  if (given.host != null) {
+    const payload: json.Value = { kind: "list", list: args.map(item => jsonvalue.text(item)) }
+    command = [node].concat(mediaHost.remoteArgs(given, "setup", payload))
+  }
+  const child = shell.start(command, { env }) catch {
+    e => fail failed(prompts.mediaSpawnFailed(node))
+  }
+  const token = launched(child, onProgress)
+  let asked: clock.Awake | null = null
+  while (!finished(token)) {
+    if (asked == null && stopped()) {
+      shell.signal(shell.pid(child), "TERM")
+      asked = clock.awake()
+    }
+    if (asked != null && clock.awake() - asked > 2000) {
+      shell.stop(child)
+      fail failed(prompts.MEDIA_NO_PAUSE_RESULT)
+    }
+    clock.sleep(50)
+  }
+  const state = outcomeOf(token)
+  if (state == null) {
+    fail failed(prompts.MEDIA_SETUP_UNREADABLE)
+  }
+  const paused = state.paused
+  if (paused != null) {
+    let kept = paused
+    const file = paused.file
+    const root = mediaSettings.mediaRoot(given)
+    if (file != null) {
+      const style = filesPath.style()
+      const rel = paths.relative(style, root, file ?? "") ?? ".."
+      if (!paths.isAbsolute(style, rel) && rel != ".." && !rel.startsWith("../") && !rel.startsWith("..\\")) {
+        for (const candidate of [`${file ?? ""}.part`, file ?? ""]) {
+          const info = catch files.stat(candidate)
+          if (info.ok && info.value.kind == "file") {
+            kept.bytes = info.value.size
+            break
+          }
+        }
+      }
+    }
+    if (kept.bytes == null) {
+      kept.bytes = 0
+    }
+    fail SetupPaused { message: pausedWords(kept), progress: kept }
+  }
+  if (state.code == 0 && state.done && state.error == "") {
+    if (given.host == null && args.at(0) == "pull-runtime") {
+      placeLibraries(mediaSettings.mediaRoot(given), onProgress)
+    }
+    return
+  }
+  const words = strings.stripTerminalControls(state.error != "" ? state.error : state.stderr.trim())
+  fail failed(words != "" ? words : prompts.mediaSetupExited(state.code))
+}
+
+function engineStarts(binary: string): bool uses shell {
+  const said = shell.run([binary, "--version"], { timeout: 15000, env: shell.environ() }) catch {
+    return false
+  }
+  return said.code == 0
+}
+
+function placeLibraries(root: string, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const style = filesPath.style()
+  const binary = wirecore.text(mediaConfig.readJson(paths.join(style, root, "runtime.json")), "binary")
+  if (files.system() != "linux" || binary == "" || engineStarts(binary)) {
+    return
+  }
+  const wanted = localEngineLibraries.linuxLibraries(localEngineIdentity.nodeArch())
+  const stage = paths.join(style, root, "libraries.fetch")
+  let total = 0
+  for (const file of wanted) {
+    total += file.bytes
+  }
+  let got = 0
+  for (const file of wanted) {
+    onProgress({ event: "progress", file: file.name, bytes: got, total, row: null })
+    pinnedDownload.downloadPinnedFile({ file: file.name, url: file.url, bytes: file.bytes, sha256: file.sha256 }, stage, pinnedDownload.PINNED_DOWNLOAD_DEADLINE_MS, true) catch (e: pinnedDownload.PinnedDownloadFailed) {
+      fail failed(e.message)
+    }
+    got += file.bytes
+  }
+  try {
+    localEngineLibraries.startOnLibraries(binary, wanted.map(file => paths.join(style, stage, file.name)))
+    folders.remove(stage)
+  } catch (e: localEngineLibraries.LibrariesUnread) {
+    fail failed(`The libraries the image engine was made with could not be unpacked (${e.message}).`)
+  } catch (e: files.NotFound | files.Denied) {
+    fail failed(`The libraries the image engine was made with could not be put beside it (${e.path} could not be written).`)
+  }
+  if (!engineStarts(binary)) {
+    fail failed(`The image engine does not start on this machine: ${binary}`)
+  }
+}
+
+function mediaAddPlan(source: string, root: string, given: mediaSettings.MediaSettings, stopped: () => bool uses files, shell, clock, random, screen): MediaAddPlan uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | SetupPaused {
+  let info: { name: string, bytes: int, remote: bool } | null = null
+  function heard(event: MediaProgress) uses files, shell, clock, random, screen {
+    const model = wirecore.at(event.row, "model")
+    const name = wirecore.at(model, "name")
+    const bytes = wirecore.at(model, "bytes")
+    const remote = wirecore.at(model, "remote")
+    if (event.event != "done" || name == null || name.kind != "string" || bytes == null || bytes.kind != "int" || !(bytes > 0) || remote == null || remote.kind != "bool") {
+      return
+    }
+    info = { name: name.string, bytes, remote: remote.bool }
+  }
+  runMediaSetup(["inspect-model", source], heard, stopped, given)
+  const found = info
+  if (found == null) {
+    fail failed(prompts.MEDIA_SETUP_UNREADABLE)
+  }
+  return { plan: { args: ["add-model", source], title: strings.stripTerminalControls(found.name), bytes: found.remote ? found.bytes : 0, license: "your own file", source: strings.stripTerminalControls(source), root }, remote: found.remote }
+}

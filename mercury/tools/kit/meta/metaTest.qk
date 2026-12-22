@@ -1,0 +1,7 @@
+function userFacingName(): string {
+  return namesTest.TEST_TOOL_NAME
+}
+
+function isReadOnly(op: string): bool {
+  return op == "report" || op == "compare"
+}

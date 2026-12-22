@@ -1,0 +1,33 @@
+const OVERLOAD_PROBE_FIRST_MS = 30000
+const OVERLOAD_PROBE_EARLY_MS = 60000
+const OVERLOAD_PROBE_EARLY_WINDOW_MS = 10 * 60000
+const OVERLOAD_PROBE_LATE_MS = 5 * 60000
+const OVERLOAD_PROBE_WINDOW_MS = 60 * 60000
+const OVERLOAD_PROBE_REQUEST_MS = 30000
+const CREWMATE_OVERLOAD_RESUME_NOTE = "The provider is answering again and you were resumed by yourself after it was overloaded and paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it."
+
+type Episode = { openedAtMs: int, deaths: int }
+
+function nextOverloadProbeDelayMs(elapsed: int, afterDeath: bool): int | null {
+  const left = OVERLOAD_PROBE_WINDOW_MS - elapsed
+  if (left <= 0) {
+    return null
+  }
+  return min(left, afterDeath ? OVERLOAD_PROBE_FIRST_MS : elapsed < OVERLOAD_PROBE_EARLY_WINDOW_MS ? OVERLOAD_PROBE_EARLY_MS : OVERLOAD_PROBE_LATE_MS)
+}
+
+function isOverloadAnswerText(text: string): bool {
+  return text.includes("\"type\":\"overloaded_error\"") || text.startsWith("API Error: 529") || text.includes("(HTTP 529, overloaded)")
+}
+
+function who(model: string, status: int | null): string {
+  return `${engineModel.getMarketingNameForModel(model) ?? model} is overloaded${status == null ? "" : ` (HTTP ${status})`}`
+}
+
+function overloadPauseWords(model: string, status: int | null): string {
+  return `${who(model, status)} — Mercury probes it for up to ${crewmatePause.pauseCountdownWords(OVERLOAD_PROBE_WINDOW_MS)} and resumes the crewmate when it answers`
+}
+
+function overloadNoticeWords(description: string, model: string, status: int | null): string {
+  return `Crewmate "${description}" paused — ${who(model, status)}; its work so far is kept and rides below; Mercury probes the provider for up to ${crewmatePause.pauseCountdownWords(OVERLOAD_PROBE_WINDOW_MS)} and resumes the crewmate by itself when it answers — a message resumes it sooner; the crew view stops it`
+}

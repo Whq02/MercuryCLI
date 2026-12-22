@@ -1,0 +1,412 @@
+const MODELS_REF = "mercury://models"
+const KNOWN_MODELS_REF = "mercury://models/known"
+
+type LiveListFacts = { kind: "live" | "unread" | "static", count?: int, readAt?: string, error?: string, words?: string }
+
+type LiveModelRow = { id: string, displayName: string, current?: bool, familyWord?: string, contextWindow?: int, efforts?: string[], unavailable?: string, liveUnknown?: bool }
+
+type KnownDefault = { id: string, displayName: string, familyWord: string }
+
+type LiveProviderPage = { provider: string, providerName: string, account: string, list: LiveListFacts, knownDefault?: KnownDefault, models: LiveModelRow[] }
+
+type LiveModelsReference = { readAt: string, providers: LiveProviderPage[], notSignedIn: string[] }
+
+type KnownProviderPage = { provider: string, providerName: string, familyWord?: string, defaultId?: string, models: bareFamilyWords.BareFamilyWordRow[] }
+
+type KnownModelsReference = { version: string, providers: KnownProviderPage[] }
+
+const SIGN_IN_FAMILIES = ["anthropic", "openai", "zai", "moonshot", "deepseek", "xai", "meta", "mistral", "gemini", "openrouter", "huggingface", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+
+const PAGED_PROVIDERS = ["anthropic", "openai", "xai", "meta", "zai", "moonshot", "deepseek", "gemini", "mistral", "openrouter", "huggingface", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+
+const BEDROCK_LIST_WORDS = `pinned list \u{2014} bedrock-runtime has no model list call; the rows are Amazon's model card as read on ${bedrockPins.BEDROCK_OBSERVED_AT}`
+
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "models", describe: prompts.RESOURCE_MODELS_DESCRIBE, resolve: (ref, ctx) => resolveModels(ref, ctx) }
+
+function windowWords(tokens: int, local: bool): string {
+  if (local && tokens > 0 && tokens % 1024 == 0) {
+    return `${contextWindowContextFill.contextWindowLabel(tokens, null, false, true)} window`
+  }
+  if (tokens >= 1000000) {
+    const millions = `${tokens / 1000000.0}`
+    return `${millions.endsWith(".0") ? millions.slice(0, millions.length - 2) : millions}M window`
+  }
+  return `${Math.round(tokens / 1000.0)}k window`
+}
+
+function liveFactsWords(facts: LiveListFacts, models: LiveModelRow[]): string {
+  if (facts.kind == "live") {
+    const rows: modelPickerChoice.ModelChoice[] = models.map(row => ({ id: row.id, name: row.displayName, group: "", tag: "", ctx: "", gated: row.unavailable != null }))
+    return `live list read ${facts.readAt ?? ""} (${modelPickerGroups.liveCount(rows)} live)`
+  }
+  if (facts.kind == "unread") {
+    return `the live list could not be read${facts.error != null ? ` (${facts.error})` : ""}${facts.readAt != null ? `; the rows are the list read ${facts.readAt}` : ""}`
+  }
+  return facts.words ?? ""
+}
+
+function stamp(ms: int): string uses files, shell {
+  return entryPage.stampLocal(localtime.load(), ms)
+}
+
+function live(count: int, fetchedAtMs: int): LiveListFacts uses files, shell {
+  return { kind: "live", count, readAt: stamp(fetchedAtMs) }
+}
+
+function unread(error: string | null): LiveListFacts {
+  return error == null ? { kind: "unread" } : { kind: "unread", error }
+}
+
+function held(count: int, fetchedAtMs: int, attemptAtMs: int | null, error: string | null): LiveListFacts uses files, shell {
+  if (error == null || (attemptAtMs ?? fetchedAtMs) <= fetchedAtMs) {
+    return live(count, fetchedAtMs)
+  }
+  return { kind: "unread", error, readAt: stamp(fetchedAtMs) }
+}
+
+function lane(name: string): LiveListFacts uses files, shell, network, clock, random, screen, secrets {
+  const source = compatRoadCatalogue.rows(name).source
+  const read = compatRoadCatalogue.getCached(name)
+  if (source.kind == "live") {
+    return held(source.count, source.fetchedAtMs, read?.lastAttemptAtMs, read?.lastError)
+  }
+  return unread(read?.lastError)
+}
+
+function snapshotFacts(fetchedAtMs: int, attemptAtMs: int | null, count: int, error: string | null, needsModels: bool): LiveListFacts uses files, shell {
+  if (fetchedAtMs > 0 && (!needsModels || count > 0)) {
+    return held(count, fetchedAtMs, attemptAtMs, error)
+  }
+  return unread(error)
+}
+
+function listFactsOf(route: string): LiveListFacts uses files, shell, network, clock, random, screen, secrets {
+  const family = bareFamilyWords.bareFamilyWordOfRoute(route)
+  if (family != null) {
+    const state = bareFamilyWords.listState(family)
+    if (state.kind == "live") {
+      return live(state.count, state.fetchedAtMs)
+    }
+    return state.kind == "pin" ? unread(null) : unread(state.error)
+  }
+  switch (route) {
+    case "anthropic": {
+      if (modelOptions.stated().gateway) {
+        return { kind: "static", words: "the rows this account offers (no live list to read)" }
+      }
+      const state = anthropicCatalogue.anthropicListState()
+      if (state == null || state.readAtMs == 0) {
+        return unread(state?.error)
+      }
+      return state.error == null ? live(state.models, state.readAtMs) : { kind: "unread", error: state.error, readAt: stamp(state.readAtMs) }
+    }
+    case "zen", "together", "melious", "groq", "orcarouter", "cerebras", "fireworks":
+      return lane(route)
+    case "qwen": {
+      const snapshot = qwenCatalogue.getCachedQwenCatalogue()
+      const words = qwenCatalogue.qwenCatalogueSourceWords()
+      if (snapshot != null && snapshot.fetchedAtMs > 0 && snapshot.models.length > 0 && words == null) {
+        return live(snapshot.models.length, snapshot.fetchedAtMs)
+      }
+      if (words != null) {
+        return { kind: "static", words }
+      }
+      return unread(snapshot?.lastError)
+    }
+    case "devin": {
+      const source = devinCatalogue.devinCatalogueRows().source
+      if (source.kind == "live") {
+        return live(source.count ?? 0, source.fetchedAtMs ?? 0)
+      }
+      return unread(devinCatalogue.getCachedDevinCatalogue()?.lastError)
+    }
+    case "openai": {
+      const account = openaiCatalogue.resolveOpenaiAccount()
+      const snapshot = account == null ? null : openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
+    }
+    case "gemini": {
+      const snapshot = geminiAccounts.resolveGeminiAccount() == null ? null : geminiCatalogue.held()
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
+    }
+    case "openrouter": {
+      const account = openrouterAccounts.resolveOpenrouterAccount()
+      const snapshot = account == null ? null : openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
+    }
+    case "huggingface": {
+      const snapshot = compatRoadCatalogue.getCached("huggingface")
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, false)
+    }
+    case "nous": {
+      const snapshot = compatRoadCatalogue.getCached("nous")
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
+    }
+    case "bedrock":
+      return { kind: "static", words: BEDROCK_LIST_WORDS }
+    case "local":
+      return { kind: "static", words: "the models the local server lists (discovered, not a provider catalogue)" }
+    case "openai-compat":
+      return { kind: "static", words: "the models the operator named for the endpoint (MERCURY_COMPAT_MODELS)" }
+  }
+  return { kind: "static", words: "the rows this account offers (no live list to read)" }
+}
+
+function routeOfRow(option: modelOptions.ModelOption): string | null {
+  return routeLaw.declaredRouteOf(modelOptions.stripContext1m(option.value))
+}
+
+function effortsOf(bare: string): string[] {
+  const target = route.pick(engineModel.parseUserSpecifiedModel(bare))
+  return target != null && modelEffort.modelSupportsEffort(target) ? modelEffort.selectableEffortLevels(target) : []
+}
+
+function rowOf(option: modelOptions.ModelOption, displayName: string, current: string | null, familyWordHeads: Map<string, string>): LiveModelRow uses files, shell {
+  const id = option.value
+  const bare = engineModel.normalizeModelStringForAPI(id)
+  const efforts = effortsOf(bare)
+  const familyWord = familyWordHeads.get(bare.toLowerCase())
+  const stated = modelOverrides.operatorModelFacts(bare, {})?.contextWindow
+  const contextWindow = stated != null ? factsCapabilities.getContextWindowForModel(bare) : option.statedContextWindow
+  let row: LiveModelRow = { id, displayName }
+  if (current != null && (engineModel.normalizeModelStringForAPI(current) == bare || current == id)) {
+    row.current = true
+  }
+  if (familyWord != null) {
+    row.familyWord = familyWord
+  }
+  if (contextWindow != null) {
+    row.contextWindow = contextWindow
+  }
+  if (efforts.length > 0) {
+    row.efforts = efforts
+  }
+  if (option.unavailable != null) {
+    row.unavailable = option.unavailable
+  }
+  if (option.liveUnknown == true) {
+    row.liveUnknown = true
+  }
+  return row
+}
+
+function knownDefaultOf(route: string): KnownDefault | null uses files, shell, clock, random, screen, secrets {
+  const family = bareFamilyWords.bareFamilyWordOfRoute(route)
+  const pinned = family == null ? null : bareFamilyWords.pinnedDefault(family)
+  return family != null && pinned != null ? { id: pinned.id, displayName: pinned.displayName, familyWord: family.word } : null
+}
+
+function compatPages(endpoints: compatEndpoints.CompatEndpoint[], options: modelOptions.ModelOption[], names: Map<string, string>, current: string | null, heads: Map<string, string>): LiveProviderPage[] uses files, shell, clock, random, screen, secrets {
+  let pages: LiveProviderPage[] = []
+  for (const endpoint of endpoints) {
+    const cached = compatCatalogue.cachedCompatCatalogue(endpoint)
+    let list: LiveListFacts = unread(cached?.error)
+    if (endpoint.models.length > 0) {
+      list = { kind: "static", words: "the models named in settings" }
+    } else if (cached != null && cached.fetchedAtMs > 0) {
+      list = live(cached.models.length, cached.fetchedAtMs)
+    }
+    let account = `the endpoint '${endpoint.name}' needs a key: /logins compat/${endpoint.name}`
+    try {
+      account = compatAccounts.resolveCompatAccount(endpoint.name)?.label ?? account
+    } catch (e: compatEndpoints.CompatSettingsError) {
+    }
+    const models = options.filter(option => option.value.startsWith(`compat/${endpoint.name}/`)).map(option => rowOf(option, names.get(option.value) ?? modelOptions.optionNameOf(option), current, heads))
+    pages.push({ provider: `openai-compat/${endpoint.name}`, providerName: `${endpoint.label} (${endpoint.name})`, account, list, models })
+  }
+  return pages
+}
+
+function unfolded(offered: modelOptions.ModelOption[]): modelOptions.ModelOption[] uses files, shell {
+  let out: modelOptions.ModelOption[] = []
+  for (const option of offered) {
+    const group = option.group
+    if (option.catalogueDoor != null && group != null) {
+      const shown = out.map(each => each.value)
+      out = out.concat(pickerRows.doorOptionsOf(group).filter(each => !shown.includes(each.value)))
+    } else if (!modelOptions.isProviderActionRow(option.value)) {
+      out.push(option)
+    }
+  }
+  return out
+}
+
+function liveModelsReference(current: string | null): LiveModelsReference uses files, shell, network, clock, random, screen, secrets {
+  modelNameRoad.readUnreadLiveLists(clock.now())
+  modelOptions.readCompatChoices()
+  const presences = providerUsage.familyPresences().filter(presence => !modelOptions.isProviderDisabled(presence.id))
+  const options = unfolded(modelOptions.getModelOptions())
+  const names = pickerRows.pickerNames(options)
+  let heads: Map<string, string> = new Map()
+  for (const entry of bareFamilyWords.BARE_FAMILY_WORDS) {
+    if (modelOptions.isProviderDisabled(entry.route)) {
+      continue
+    }
+    const head = bareFamilyWords.headRow(entry) ?? bareFamilyWords.pinnedDefault(entry)
+    if (head == null) {
+      continue
+    }
+    heads.set(head.id.toLowerCase(), entry.word)
+  }
+  let byRoute: Map<string, modelOptions.ModelOption[]> = new Map()
+  for (const option of options) {
+    const routed = routeOfRow(option)
+    if (routed == null) {
+      continue
+    }
+    byRoute.set(routed, (byRoute.get(routed) ?? []).concat([option]))
+  }
+  let providers: LiveProviderPage[] = []
+  for (const presence of presences.filter(presence => providerUsage.presenceSignedIn(presence))) {
+    const id = presence.id
+    const rows = byRoute.get(id) ?? []
+    if (id == "openai-compat") {
+      let endpoints: compatEndpoints.CompatEndpoint[] = []
+      try {
+        endpoints = compatAccounts.configuredCompatEndpoints().filter(endpoint => endpoint.named)
+      } catch (e: compatEndpoints.CompatSettingsError) {
+      }
+      if (endpoints.length > 0) {
+        providers = providers.concat(compatPages(endpoints, rows, names, current, heads))
+        continue
+      }
+    }
+    const list = listFactsOf(id)
+    const knownDefault = list.kind == "live" ? null : knownDefaultOf(id)
+    let page: LiveProviderPage = { provider: id, providerName: routeLaw.providerDisplayName(id), account: providerUsage.presenceIdentityWords(presence, true) ?? presence.credentialLabel ?? "signed in", list, models: rows.map(option => rowOf(option, names.get(option.value) ?? modelOptions.optionNameOf(option), current, heads)) }
+    if (knownDefault != null) {
+      page.knownDefault = knownDefault
+    }
+    providers.push(page)
+  }
+  const notSignedIn = presences.filter(presence => !providerUsage.presenceSignedIn(presence) && SIGN_IN_FAMILIES.includes(presence.id)).map(presence => routeLaw.providerDisplayName(presence.id))
+  return { readAt: stamp(clock.now()), providers, notSignedIn }
+}
+
+function liveModelsReferenceText(reference: LiveModelsReference): string {
+  let lines = [`providers the operator is signed into and the models each reaches, read live ${reference.readAt} \u{2014} the same rows /model and /logins show:`]
+  if (reference.providers.length == 0) {
+    lines.push("  no provider is signed in \u{2014} /logins connects one.")
+  }
+  for (const provider of reference.providers) {
+    const known = provider.knownDefault
+    lines.push("", `${provider.providerName} \u{2014} ${provider.account} \u{b7} ${liveFactsWords(provider.list, provider.models)}${known != null ? ` \u{2014} the family word '${known.familyWord}' runs ${known.displayName} (${known.id}), the default this build knows, until the list reads` : ""}`)
+    if (provider.models.length == 0) {
+      lines.push(`  no model row \u{2014} ${provider.list.kind == "unread" ? "nothing is selectable until the list reads; mercury://models/known lists what this build knows" : "the list serves no model this build can run"}`)
+    }
+    for (const row of provider.models) {
+      let facts: string[] = []
+      if (row.displayName != row.id) {
+        facts.push(row.displayName)
+      }
+      if (row.current == true) {
+        facts.push("this turn runs on it")
+      }
+      if (row.familyWord != null) {
+        facts.push(`the family word '${row.familyWord}' runs this`)
+      }
+      if (row.contextWindow != null) {
+        facts.push(windowWords(row.contextWindow, localCatalogue.isLocalModelId(row.id)))
+      }
+      if (row.efforts != null) {
+        facts.push(`efforts ${row.efforts.join(" \u{b7} ")}`)
+      }
+      if (row.liveUnknown == true) {
+        facts.push("listed live, unknown to this build")
+      }
+      if (row.unavailable != null) {
+        facts.push(`not selectable: ${row.unavailable}`)
+      }
+      lines.push(`  ${row.id}${facts.length > 0 ? `  ${facts.join(" \u{b7} ")}` : ""}`)
+    }
+  }
+  if (reference.notSignedIn.length > 0) {
+    lines.push("", `not signed in: ${reference.notSignedIn.join(", ")} \u{2014} /logins connects one; a model of these runs only after the operator signs in.`)
+  }
+  lines.push("", `Name a model by its id above. A family word (grok, glm, kimi, deepseek, muse, mistral) runs that family's current default. When a provider's list could not be read, mercury://models/known lists what this build knows and the default that runs. ${modelLookup.MODEL_LOOKUP_LADDER}`, "", "Published model pages (web text, not account reachability):")
+  for (const provider of PAGED_PROVIDERS) {
+    lines.push(`  ${routeLaw.providerDisplayName(provider)}: ${modelLookup.providerModelPage(provider) ?? ""}`)
+  }
+  return lines.join("\n")
+}
+
+function knownRow(row: bareFamilyWords.BareFamilyWordRow): bareFamilyWords.BareFamilyWordRow {
+  return { id: row.id, displayName: liveModelName.deriveLiveModelName(row.id, row.displayName) }
+}
+
+function knownModelsReference(): KnownModelsReference uses files, shell, clock, random, screen, secrets {
+  let providers: KnownProviderPage[] = []
+  let anthropic: bareFamilyWords.BareFamilyWordRow[] = []
+  for (const keys of builtInModelTable.FAMILY_GENERATIONS.values()) {
+    for (const key of keys) {
+      const config = builtInModelTable.ALL_MODEL_CONFIGS.find(each => each.key == key)
+      if (config == null || anthropic.some(row => row.id == config.firstParty)) {
+        continue
+      }
+      anthropic.push({ id: config.firstParty, displayName: engineModel.getMarketingNameForModel(config.firstParty) ?? config.firstParty })
+    }
+  }
+  providers.push({ provider: "anthropic", providerName: routeLaw.providerDisplayName("anthropic"), models: anthropic })
+  providers.push({ provider: "openai", providerName: routeLaw.providerDisplayName("openai"), familyWord: "gpt", models: gptPins.GPT_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName })) })
+  for (const entry of bareFamilyWords.BARE_FAMILY_WORDS) {
+    const pinned = bareFamilyWords.pinnedDefault(entry)
+    let page: KnownProviderPage = { provider: entry.route, providerName: routeLaw.providerDisplayName(entry.route), familyWord: entry.word, models: bareFamilyWords.knownRows(entry) }
+    if (pinned != null) {
+      page.defaultId = pinned.id
+    }
+    providers.push(page)
+  }
+  providers.push({ provider: "gemini", providerName: routeLaw.providerDisplayName("gemini"), familyWord: "gemini", models: geminiPins.GEMINI_PRICE_PINS.map(pin => ({ id: pin.id, displayName: pin.id })) })
+  providers.push({ provider: "huggingface", providerName: routeLaw.providerDisplayName("huggingface"), familyWord: "huggingface", models: huggingfacePins.HUGGINGFACE_DISPLAY_PINS.map(pin => ({ id: `huggingface/${pin.id}`, displayName: pin.displayName })) })
+  providers.push({ provider: "zen", providerName: routeLaw.providerDisplayName("zen"), familyWord: "zen", models: zenPins.ZEN_DISPLAY_PINS.map(pin => ({ id: zenPins.zenQualifiedId(pin.id), displayName: pin.displayName })) })
+  providers.push({ provider: "together", providerName: routeLaw.providerDisplayName("together"), familyWord: "together", models: togetherPins.TOGETHER_DISPLAY_PINS.map(pin => ({ id: togetherPins.togetherQualifiedId(pin.id), displayName: pin.displayName })) })
+  providers.push({ provider: "groq", providerName: routeLaw.providerDisplayName("groq"), familyWord: "groq", models: groqPins.groqUnlistedPins().map(pin => ({ id: groqPins.groqQualifiedId(pin.id), displayName: pin.displayName })) })
+  providers.push({ provider: "orcarouter", providerName: routeLaw.providerDisplayName("orcarouter"), familyWord: "orcarouter", models: orcarouterCatalogue.ORCAROUTER_DISPLAY_PINS.map(pin => ({ id: orcarouterCatalogue.orcarouterQualifiedId(pin[0]), displayName: pin[1] })) })
+  providers.push({ provider: "cerebras", providerName: routeLaw.providerDisplayName("cerebras"), familyWord: "cerebras", models: cerebrasPins.CEREBRAS_DISPLAY_PINS.map(pin => ({ id: cerebrasPins.cerebrasQualifiedId(pin.id), displayName: pin.displayName })) })
+  providers.push({ provider: "fireworks", providerName: routeLaw.providerDisplayName("fireworks"), familyWord: "fireworks", models: fireworksPins.FIREWORKS_DISPLAY_PINS.map(pin => ({ id: fireworksPins.fireworksQualifiedId(pin.id), displayName: pin.displayName })) })
+  providers.push({ provider: "bedrock", providerName: routeLaw.providerDisplayName("bedrock"), familyWord: "bedrock", models: bedrockPins.BEDROCK_DISPLAY_PINS.map(pin => ({ id: bedrockPins.bedrockQualifiedId(pin.id), displayName: pin.displayName })) })
+  return { version: product.MERCURY_VERSION, providers: providers.map(page => ({ ...page, models: page.models.map(knownRow) })) }
+}
+
+function knownModelsReferenceText(reference: KnownModelsReference): string {
+  let lines = [`what this build knows (Mercury ${reference.version}), not what is reachable now \u{2014} the pin tables this build ships. mercury://models shows the live lists; a model here runs only when its provider is signed in and its live list names it, or the list could not be read:`]
+  for (const provider of reference.providers) {
+    let head = [provider.providerName]
+    if (provider.familyWord != null) {
+      head.push(`family word '${provider.familyWord}'`)
+    }
+    if (provider.defaultId != null) {
+      head.push(`runs ${provider.defaultId} when the live list cannot be read`)
+    }
+    lines.push("", head.join(" \u{2014} "))
+    for (const row of provider.models) {
+      lines.push(`  ${row.id}${row.displayName != row.id ? `  ${row.displayName}` : ""}`)
+    }
+  }
+  lines.push("", "Reachability is the live page's to say: a signed-in provider whose list reads names its own rows there; this page never says a model is reachable.")
+  return lines.join("\n")
+}
+
+function structuredOf(text: string): json.Value | null {
+  return json.parse(text) catch {
+    return null
+  }
+}
+
+function rowCount(pages: int[]): int {
+  return pages.reduce((n, each) => n + each, 0)
+}
+
+function resolveModels(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, network, clock, random, screen, secrets {
+  if (ref.id == "") {
+    const reference = liveModelsReference(ctx.engineModel)
+    const rows = rowCount(reference.providers.map(provider => provider.models.length))
+    return resourceContracts.found({ ref: MODELS_REF, kind: "models", title: "models reachable now", summary: `${reference.providers.length} provider${reference.providers.length == 1 ? "" : "s"} signed in \u{b7} ${rows} model rows \u{b7} read ${reference.readAt}`, mutable: true, structured: structuredOf(json.stringify(reference)), text: liveModelsReferenceText(reference), children: [{ ref: KNOWN_MODELS_REF, title: "models this build knows", summary: "the pin tables this build ships, not what is reachable now" }] })
+  }
+  if (ref.id == "known") {
+    const reference = knownModelsReference()
+    const rows = rowCount(reference.providers.map(provider => provider.models.length))
+    return resourceContracts.found({ ref: KNOWN_MODELS_REF, kind: "models", title: "models this build knows", summary: `Mercury ${reference.version} \u{b7} ${reference.providers.length} providers \u{b7} ${rows} pinned models \u{b7} not a reachability claim`, mutable: false, version: reference.version, structured: structuredOf(json.stringify(reference)), text: knownModelsReferenceText(reference) })
+  }
+  return resourceContracts.missing("absent", "the model pages have two forms: mercury://models (reachable now, read live) and mercury://models/known (what this build knows)")
+}

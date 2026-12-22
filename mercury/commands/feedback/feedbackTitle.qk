@@ -1,0 +1,51 @@
+const TITLE_DEADLINE_MS = 15000
+
+function fallbackTitle(description: string, generic: string): string {
+  const firstLine = (description.split("\n")[0] ?? "").trim()
+  let candidate = firstLine
+  if (firstLine.length < 6 || firstLine.length > 60) {
+    let cut = utf8.slice(firstLine, 0, 60)
+    const boundary = cut.lastIndexOf(" ")
+    if (boundary > 30) {
+      cut = cut.slice(0, boundary)
+    }
+    candidate = firstLine.length > cut.length ? `${cut}\u{2026}` : cut
+  }
+  return candidate.length < 10 ? generic : candidate
+}
+
+function generateTitle(chosen: issueForms.IssueForm, description: string): string | null uses files, shell, screen, network, clock, random, secrets {
+  const target = callModelRouter.declaredRouteOf(utilityModel.utilityCallFor(utilityModel.focusedTranscriptModel(null), false).model)
+  if (target == null) {
+    return null
+  }
+  const text = oneShotCompletion.oneShotCompletion(target, description, prompts.feedbackTitleSystem(chosen.name.toLowerCase())) catch {
+    return null
+  }
+  return text.startsWith("API Error") ? null : text
+}
+
+door function titleOf(chosen: issueForms.IssueForm, description: string): string uses files, shell, screen, network, clock, random, secrets {
+  const fallback = fallbackTitle(description, `${chosen.name} from Mercury`)
+  if (chosen.kind == "tester") {
+    return fallback
+  }
+  const token = jobs.kept(spawn generateTitle(chosen, description))
+  const until = clock.awake() + TITLE_DEADLINE_MS
+  while (!jobs.ended(token)) {
+    if (clock.awake() >= until) {
+      jobs.cancel(token)
+      return fallback
+    }
+    pace.beat(50, "the title the report waits for comes by its deadline")
+  }
+  const job: Job<string | null> | null = jobs.taken(token)
+  if (job == null) {
+    return fallback
+  }
+  try {
+    return (await job) ?? fallback
+  } catch (e: Fault) {
+    return fallback
+  }
+}

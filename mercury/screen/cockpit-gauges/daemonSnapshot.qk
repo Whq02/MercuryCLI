@@ -1,0 +1,121 @@
+type DaemonSnapshot = { state: "live" | "unavailable" | "off", reason: string, source: string }
+
+type DaemonRecord = { pid?: json.Value, version?: json.Value, startedAt?: json.Value, proto?: json.Value }
+
+type PingVerdict = { key: string, ok: bool, at: int }
+
+const PING_TIMEOUT_MS = 5000
+
+const PING_TTL_MS = 15000
+
+let pingVerdict: PingVerdict | null = null
+let pingJob = 0
+let pingKey = ""
+
+door function takeVerdict(key: string): int {
+  if (key != pingKey) {
+    if (pingJob != 0) {
+      jobs.cancel(pingJob)
+      pingJob = 0
+    }
+    pingVerdict = null
+    pingKey = key
+  }
+  if (pingJob == 0 || !jobs.ended(pingJob)) {
+    return 0
+  }
+  const token = pingJob
+  pingJob = 0
+  return token
+}
+
+door function remember(verdict: PingVerdict) {
+  if (verdict.key == pingKey) {
+    pingVerdict = verdict
+  }
+}
+
+door function freshPing(key: string, now: int): PingVerdict | null uses files, shell, network, clock {
+  const verdict = pingVerdict
+  if (verdict != null && verdict.key == key && now - verdict.at <= PING_TTL_MS) {
+    return verdict
+  }
+  if (pingJob == 0 && pingKey == key) {
+    pingJob = jobs.kept(spawn ping(key))
+  }
+  return null
+}
+
+door function verdictFor(key: string, now: int): PingVerdict | null uses files, shell, network, clock {
+  const token = takeVerdict(key)
+  if (token != 0) {
+    const job: Job<PingVerdict> | null = jobs.taken(token)
+    if (job != null) {
+      try {
+        const answer = await job
+        remember(answer)
+      } catch (fault: Fault) {
+        remember({ key, ok: false, at: now })
+      }
+    }
+  }
+  return freshPing(key, now)
+}
+
+function whole(v: json.Value | null): int | null {
+  return v != null && v.kind == "int" ? v.int : null
+}
+
+function versionNoteFor(proto: int | null): string uses files, shell {
+  if (proto == null) {
+    return `${itemGap.GAP}pre-handshake build \u{2014} ${product.binaryName()} daemon restart when ready`
+  }
+  if (proto == protocol.MERCURY_DAEMON_PROTO) {
+    return ""
+  }
+  return `${itemGap.GAP}protocol v${proto} (this Mercury speaks v${protocol.MERCURY_DAEMON_PROTO}) \u{2014} ${product.binaryName()} daemon restart when ready`
+}
+
+function ping(key: string): PingVerdict uses files, shell, network, clock {
+  const reply = controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: PING_TIMEOUT_MS })
+  return { key, ok: reply.ok, at: clock.now() }
+}
+
+function daemonSnapshot(): DaemonSnapshot uses files, shell, network, clock {
+  const command = installPath.thisMercuryCommand()
+  let raw = ""
+  try {
+    raw = files.read(controlSocket.daemonStatePath())
+  } catch (e: files.NotFound) {
+  } catch (e: files.Denied) {
+    return { state: "unavailable", reason: `daemon state unreadable (EACCES: permission denied, open '${controlSocket.daemonStatePath()}')`, source: "daemon" }
+  }
+  let rec: DaemonRecord | null = null
+  if (raw != "") {
+    try {
+      rec = json.parse<DaemonRecord>(raw)
+    } catch (e: JsonError) {
+    }
+  }
+  const pid = rec == null ? null : whole(rec.pid ?? null)
+  if (rec != null && pid != null) {
+    if (pid > 1 && shell.alive(pid)) {
+      const version = rec.version
+      const ver = version != null && version.kind == "string" ? version.string : "?"
+      const startedAt = whole(rec.startedAt ?? null)
+      const now = clock.now()
+      const base = startedAt != null && startedAt > 0 ? `running${itemGap.GAP}pid ${pid}${itemGap.GAP}v${ver} (up ${Math.max(0, Math.round(float(`${now - startedAt}`) / 1000.0))}s)` : `running${itemGap.GAP}pid ${pid}${itemGap.GAP}v${ver}`
+      const key = `${pid}:${startedAt != null ? `${startedAt}` : ""}`
+      const verdict = verdictFor(key, now)
+      if (verdict != null && !verdict.ok) {
+        return { state: "unavailable", reason: `pid ${pid} alive but control socket unresponsive \u{2014} wedged? (restart: \`${command} daemon\`)`, source: "daemon" }
+      }
+      const reason = `${verdict != null ? `${base}${itemGap.GAP}rpc \u{2713}` : `${base}${itemGap.GAP}verifying rpc\u{2026}`}${versionNoteFor(whole(rec.proto ?? null))}`
+      return { state: "live", reason, source: "daemon" }
+    }
+    takeVerdict("")
+    return { state: "unavailable", reason: `stale record${itemGap.GAP}pid ${pid} not running (run \`${command} daemon\` to restart)`, source: "daemon" }
+  }
+  takeVerdict("")
+  return { state: "off", reason: namesCron.isSaturnSchedulingEnabled() ? `opt-in: run \`${command} daemon\` (cron substrate ready)` : `opt-in: run \`${command} daemon\``, source: "daemon" }
+}

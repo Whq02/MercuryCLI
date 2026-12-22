@@ -1,8 +1,0 @@
-{
-  "name": "computerpilot",
-  "version": "1.0.0",
-  "description": "A small message bar while Mercury uses your screen: type to Mercury or stop it without coming back to the terminal. Mercury cannot see it or click it.",
-  "contributes": {
-    "companion": "computer"
-  }
-}

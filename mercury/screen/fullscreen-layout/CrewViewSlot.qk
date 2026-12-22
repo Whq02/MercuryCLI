@@ -1,0 +1,17 @@
+const CREW_POPUP_WIDTH = 124
+const CREW_POPUP_WIDE = 140
+const CREW_VIEW_CHROME = 4
+
+type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
+
+function crewPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, wide: int): PopupGutter.PopupGeometry {
+  const tall = ModelPickerPopupSlot.tallOf(host, terminalRows)
+  return PopupGutter.popupGeometry(host, wide, tall.rows, tall.top, true)
+}
+
+function CrewViewSlot(under: string[], state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int): Raised {
+  const slot = crewPopupGeometry(host, terminalRows, CREW_POPUP_WIDTH)
+  const drawn = CrewView.CrewView(state, slot.width - CREW_VIEW_CHROME, slot.rows, slot.width)
+  const popup = PopupGutter.shown(drawn, slot)
+  return { rows: PopupGutter.PopupGutter(under, drawn, popup), popup }
+}

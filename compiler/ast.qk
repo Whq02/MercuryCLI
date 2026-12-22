@@ -1,0 +1,166 @@
+function leaf(mut t: schema.Tree, kind: int, text: string, tok: int): int {
+  return put(t, kind, text, named(t, kind, text), (t.tokens[tok] >> 24), t.emptyKids)
+}
+
+function at(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
+  return put(t, kind, text, named(t, kind, text), (t.tokens[tok] >> 24), kids)
+}
+
+function branch(mut t: schema.Tree, kind: int, tok: int, kids: int[]): int {
+  return put(t, kind, "", -1, (t.tokens[tok] >> 24), kids)
+}
+
+function word(mut t: schema.Tree, kind: int, tok: int, kids: int[]): int {
+  const name = (t.tokens[tok] & 16777215)
+  return put(t, kind, t.words[name], name, (t.tokens[tok] >> 24), kids)
+}
+
+function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
+  return put(t, kind, text, named(t, kind, text), tok, kids)
+}
+
+function named(mut t: schema.Tree, kind: int, text: string): int {
+  return ((tag.NAMED >> kind) & 1) == 1 && text.length > 0 ? lexer.intern(t, text) : -1
+}
+
+function rename(mut t: schema.Tree, id: int, text: string) {
+  t.nodes[id].text = text
+  identify(t, id, named(t, t.nodes[id].tag, text))
+}
+
+function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, kids: int[]): int {
+  const id = t.nodes.length
+  if (((0x1004000000100 >> kind) & 1) != 0) {
+    track(t, id, kind, text, kids)
+  }
+  t.nodes.push({ tag: kind, text: text, m: name < 0x7ffffff ? (name + 1) << 5 : pair(t, name, -1), tok: tok, kids: kids, ty: 0, target: "", ref: -1 })
+  return id
+}
+
+function twin(mut t: schema.Tree, id: int, kids: int[]): int {
+  const made = put(t, t.nodes[id].tag, t.nodes[id].text, -1, t.nodes[id].tok, kids)
+  t.nodes[made].ty = t.nodes[id].ty
+  t.nodes[made].target = t.nodes[id].target
+  t.nodes[made].ref = t.nodes[id].ref
+  t.nodes[made].m = t.nodes[id].m
+  return made
+}
+
+function copy(mut t: schema.Tree, id: int): int {
+  if (id < 0) {
+    return id
+  }
+  let kids: int[] = []
+  for (const kid of t.nodes[id].kids) {
+    kids.push(copy(t, kid))
+  }
+  return twin(t, id, kids)
+}
+
+function isDoor(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.FN && t.nodes[t.nodes[id].kids[2]].text == "door"
+}
+
+function fnGuard(t: schema.Tree, id: int): int {
+  const result = t.nodes[id].tag == tag.FN ? t.nodes[id].kids[1] : -1
+  return result < 0 || t.nodes[result].kids.length == 0 ? -1 : t.nodes[result].kids[0]
+}
+
+function typeDeclArms(t: schema.Tree, id: int): int[] {
+  const kids = t.nodes[id].kids
+  return kids[kids.length - 1] < 0 ? kids.slice(0, kids.length - 1) : kids
+}
+
+function typeDeclNullable(t: schema.Tree, id: int): bool {
+  const kids = t.nodes[id].kids
+  return kids[kids.length - 1] < 0
+}
+
+function initializer(t: schema.Tree, decl: int, fallback: int): int {
+  const value = decl >= 0 && (t.nodes[decl].tag == tag.CONST_DECL || t.nodes[decl].tag == tag.LET_DECL) ? t.nodes[decl].kids[1] : -1
+  return value < 0 ? fallback : value
+}
+
+function forOfSecond(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids.length > 2 ? t.nodes[id].kids[2] : -1
+}
+
+function tail(t: schema.Tree, id: int, first: int): int[] {
+  const kids = t.nodes[id].kids
+  return kids.slice(first, kids.length)
+}
+
+function makeCatch(mut t: schema.Tree, tok: int, name: string, types: int[], body: int): int {
+  let children = types
+  children.push(body)
+  const id = at(t, tag.CATCH, name, tok, children)
+  if (children.length > 1) {
+    t.failures.push(id)
+  }
+  return id
+}
+
+function catchTypes(t: schema.Tree, id: int): int[] {
+  const children = t.nodes[id].kids
+  return children.slice(0, children.length - 1)
+}
+
+function catchBody(t: schema.Tree, id: int): int {
+  const children = t.nodes[id].kids
+  return children[children.length - 1]
+}
+
+function pair(mut t: schema.Tree, name: int, slot: int): int {
+  if (name < 0x7ffffff && slot >= -1 && slot < 0x7fffffff) {
+    return ((slot + 1) << 32) | ((name + 1) << 5)
+  }
+  t.spill.push(name)
+  t.spill.push(slot)
+  return (1 - t.spill.length) << 5
+}
+
+function key(t: schema.Tree, id: int): int {
+  const m = t.nodes[id].m
+  return m < 0 ? t.spill[-1 - (m >> 5)] : ((m >> 5) & 0x7ffffff) - 1
+}
+
+function home(t: schema.Tree, id: int): int {
+  return atSlot(t, t.nodes[id].m)
+}
+
+function atSlot(t: schema.Tree, m: int): int {
+  return m < 0 ? t.spill[0 - (m >> 5)] : (m >> 32) - 1
+}
+
+function identify(mut t: schema.Tree, id: int, name: int) {
+  t.nodes[id].m = pair(t, name, home(t, id)) | (t.nodes[id].m & 31)
+}
+
+function locate(mut t: schema.Tree, id: int, slot: int) {
+  const m = t.nodes[id].m
+  t.nodes[id].m = pair(t, key(t, id), slot) | (m & 31)
+}
+
+function convert(mut t: schema.Tree, id: int, how: int) {
+  t.nodes[id].m = (t.nodes[id].m & -16) | how
+}
+
+function track(mut t: schema.Tree, id: int, kind: int, text: string, kids: int[]) {
+  if (kind == tag.ARROW) {
+    t.arrows.push(id)
+  } else if (kind == tag.ARM) {
+    t.arms.push(id)
+    for (const field of kids) {
+      if (field >= 0 && t.nodes[field].tag == tag.FIELD && !t.fieldIds.has(t.nodes[field].text)) {
+        t.fieldIds.set(t.nodes[field].text, t.fieldIds.size + 1)
+      }
+    }
+  } else if (kind == tag.UNARY) {
+    if (text == arenas.WORD) {
+      t.arenas.push(id)
+    } else if (text == "spawn") {
+      t.spawning = true
+      t.recording = t.recording || kids.length > 1
+    }
+  }
+}

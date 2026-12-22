@@ -1,0 +1,47 @@
+const NO_CONVERSATION = "No conversation to title yet \u{2014} say something first, or use /title <words>."
+const UNREACHABLE = "the daemon that hosts sessions was unreachable."
+
+function refusedByDaemon(title: string): string uses files, shell, network, clock {
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", { kind: "string", string: "sessionControl" })
+  asked.set("action", { kind: "string", string: "set-title" })
+  asked.set("sessionId", { kind: "string", string: focusedConnector.focusedSessionId() })
+  asked.set("by", { kind: "string", string: "operator" })
+  asked.set("title", { kind: "string", string: title })
+  asked.set("titleSource", { kind: "string", string: "operator" })
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 10000 })
+  if (!reply.ok) {
+    return UNREACHABLE
+  }
+  if (protocol.text(reply.fields, "outcome") == "applied") {
+    return ""
+  }
+  const detail = protocol.text(reply.fields, "detail")
+  return detail == "" ? "the daemon refused it" : detail
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  let title = args.trim()
+  if (title == "") {
+    if (utilityModel.agyOwnsTranscript(utilityModel.focusedTranscriptModel(chatting.selector))) {
+      return processSlashCommand.closed("title", args, utilityModel.AGY_NAME_WORDS, "system", false, chatting)
+    }
+    const history = focusedConnector.hasFocusedSession() ? daemonConnector.sessionRows(focusedConnector.focusedSessionId()) : transcriptReader.history(chatting.kept.record)
+    const generated = sessionTitle.generateSessionTitle(sessionTitle.extractConversationText(history), chatting.target, chatting.selector)
+    if (generated == null) {
+      return processSlashCommand.closed("title", args, NO_CONVERSATION, "system", false, chatting)
+    }
+    title = generated
+  }
+  if (focusedConnector.hasFocusedSession()) {
+    const refused = refusedByDaemon(title)
+    if (refused != "") {
+      return processSlashCommand.closed("title", args, `The title was not set \u{2014} ${refused}`, "system", false, chatting)
+    }
+  } else if (!transcriptsWriter.titled(chatting.kept, clock.now(), title)) {
+    chatting.status = 1
+    return "done"
+  }
+  chat.entitled(title)
+  return processSlashCommand.closed("title", args, `Titled this session "${title}"`, "system", false, chatting)
+}

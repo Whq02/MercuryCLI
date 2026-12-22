@@ -1,0 +1,13 @@
+let changes = 0
+
+door function noteCrewAccountChange() {
+  changes += 1
+}
+
+door function crewAccountChanges(): int {
+  return changes
+}
+
+function crewAccountResumeSummary(name: string): string {
+  return `${name} resumed by itself \u{2014} the operator signed in on another account; its partial work carried forward`
+}

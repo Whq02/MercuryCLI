@@ -1,0 +1,71 @@
+{
+  "name": "quicksilver",
+  "displayName": "Quicksilver",
+  "description": "Colours, refusals as you type, definitions and types for .qk files.",
+  "publisher": "quicksilver",
+  "version": "0.2.0",
+  "engines": { "vscode": "^1.77.0" },
+  "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode the language server that you installed checks the files, not the one of the workspace."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "quicksilver",
+        "aliases": ["Quicksilver", "qk"],
+        "extensions": [".qk"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "quicksilver",
+        "scopeName": "source.quicksilver",
+        "path": "./syntaxes/quicksilver.tmLanguage.json"
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "quick",
+        "owner": "quick",
+        "source": "quick",
+        "applyTo": "closedDocuments",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        }
+      },
+      {
+        "name": "quick-file",
+        "owner": "quick",
+        "source": "quick",
+        "applyTo": "closedDocuments",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "severity": "error",
+        "pattern": {
+          "regexp": "^((?:[A-Za-z]:)?[^:]+\\.qk): (.*)$",
+          "kind": "file",
+          "file": 1,
+          "message": 2
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "quicksilver.restart",
+        "category": "Quicksilver",
+        "title": "Start the Language Server Again"
+      }
+    ]
+  }
+}

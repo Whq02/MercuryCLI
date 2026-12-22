@@ -1,0 +1,25 @@
+const DESCRIPTION = { today: "Edits one text file in place: an exact string swapped for another, line-addressed hunks against a read snapshot, text appended, or a Markdown section replaced or appended to. Edits need current read coverage of the lines they touch; append needs none. A landed edit returns the changed lines with context, which count as read, and names any new syntax error.", text: "Change one text file in place. Replace exact text, apply line hunks, append text, or replace or extend a Markdown section. Exact text needs no Read first while no other session is active in this project. Line hunks need the anchor of a Read. The result shows the changed lines, which count as read, and identifies a new syntax error." }
+
+const FIELD_FILE_PATH = { today: "The absolute path to the file to modify", text: "The file path: absolute, or relative to the working directory." }
+
+const FIELD_OLD_STRING = { today: "The exact text to replace, sent with new_string; unique in the file unless replace_all", text: "The exact text to replace. It must occur only once, or use replace_all." }
+
+const FIELD_NEW_STRING = { today: "The text to replace it with; \"\" deletes old_string, including the following line break for nonblank whole lines", text: "Replacement text. \"\" removes old_string, and the next line break when old_string is a full nonblank line." }
+
+const FIELD_REPLACE_ALL = { today: "Replace every occurrence of old_string", text: "Replace all occurrences of old_string." }
+
+const FIELD_EXPECTED_ANCHOR = { today: "The bare fa:… or ra:… value inside the latest \"(anchor: …)\" for this file — a Read, or an Edit or Write result — without the wrapper", text: "The `fa:…` or `ra:…` value from the latest \"(anchor: …)\" of this file." }
+
+const FIELD_HUNKS = { today: "Line-addressed hunks against the snapshot expected_anchor names, or against the content anchors when every hunk carries one", text: "Line hunks on the expected_anchor snapshot, or on content anchors when each hunk has one." }
+
+const FIELD_LINES = { today: "A 1-based line (\"12\"), an inclusive range (\"12-18\"), or the anchored spelling from a line_anchors read (\"12#ab3f\", \"12#ab3f-18#9c2e\")", text: "Line (\"12\"), range (\"12-18\") or anchors (\"12#ab3f\", \"12#ab3f-18#9c2e\")." }
+
+const FIELD_REPLACE = { today: "The replacement body; \"\" deletes the range; with insert, the inserted body", text: "Replacement text. \"\" removes the lines. With insert, the text to insert." }
+
+const FIELD_INSERT = { today: "Insert beside the single anchor line instead of replacing it", text: "Insert next to the line instead." }
+
+const FIELD_APPEND = { today: "Text added on its own line at the end of the file (created when absent; no prior read needed), or at the end of `section`", text: "Text to add on its own line after the last line of the file or `section`. If the file does not exist, Mercury makes it. No read is necessary." }
+
+const FIELD_SECTION = { today: "A Markdown heading line exactly as it stands in the file (\"## Checks\"), occurring once: with new_string the whole section, heading included, becomes new_string; with append the text is added inside it", text: "Markdown heading line, as it is in the file (\"## Checks\"). The heading must occur one time. With new_string, the full section with its heading becomes new_string. With append, Mercury adds the text in the section." }
+
+const FIELD_FORM = { today: "One of four shapes: old_string + new_string · hunks · append · section + new_string or append", text: "Use old_string with new_string, hunks, append, or section." }

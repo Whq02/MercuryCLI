@@ -1,0 +1,17 @@
+function forcedEditForm(): string uses shell {
+  const value = flagRegistry.flagEnv("MERCURY_EDIT_FORM") ?? ""
+  return value == "full" || value == "plain" ? value : ""
+}
+
+function forcedShortForm(toolName: string): bool | null uses shell {
+  const forced = toolName == namesEdit.EDIT_TOOL_NAME ? forcedEditForm() : ""
+  if (forced == "") {
+    return null
+  }
+  return forced == "plain"
+}
+
+function editFormCacheMark(): string uses shell {
+  const forced = forcedEditForm()
+  return forced == "" ? "" : `:edit-${forced}`
+}

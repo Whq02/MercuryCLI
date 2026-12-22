@@ -1,0 +1,148 @@
+const CHECKED_RECURSION = true
+
+function main(args: string[]): int uses files, screen, clock fails NotFound | Denied {
+  let first = 0
+  let name = files.target()
+  let flags = ""
+  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--proved" || args[first] == "--checked-recursion" || args[first] == "--one-system" || args[first] == "--fresh" || args[first] == "--target")) {
+    flags = flags + args[first]
+    if (args[first] == "--target") {
+      first += 1
+      name = args[first]
+    }
+    first += 1
+  }
+  if (args.length < first + 2) {
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] [--checked-recursion] [--one-system] [--fresh] OUTPUT|--check|--seat|--stack|--effects|--diagnostics PROGRAM.qk ...")
+    return 1
+  }
+  const runtime = flags.indexOf("--fresh") >= 0 ? "" : files.catalog()
+  let meter = times.start(flags.indexOf("--times") >= 0)
+  const output = args[first]
+  const diagnostics = output == "--diagnostics"
+  const check = output == "--check" || diagnostics
+  if (source(output)) {
+    screen.error(`${output}: OUTPUT ends in .qk like a source; name the program without .qk, before the sources`)
+    return 1
+  }
+  const chosen = targets.choose(name)
+  if (chosen == null) {
+    screen.error(`--target ${name}: unknown target`)
+    return 1
+  }
+  const base = flags.indexOf("--debug") >= 0 ? targets.debugging(chosen) : chosen
+  const owned = flags.indexOf("--own") >= 0 ? targets.owning(base) : base
+  const proved = flags.indexOf("--proved") >= 0 ? targets.proving(owned) : owned
+  const target = flags.indexOf("--one-system") >= 0 ? targets.alone(proved) : proved
+  const sources = args.slice(first + 1, args.length)
+  const counting = flags.indexOf("--copies") >= 0
+  const carrying = flags.indexOf("--carry") >= 0
+  const built = output == "--seat" ? build.seats(sources, target, runtime) : build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
+  meter = built.meter
+  if (diagnostics) {
+    screen.print(diagnosticDocument(built.error, sources))
+    times.report(meter)
+    return built.error == "" ? 0 : 1
+  }
+  const notes = built.copyNotes
+  if ((counting || check) && notes != null && notes != "") { screen.error(notes) }
+  if (built.error != "") {
+    screen.error(built.error)
+    times.report(meter)
+    return 1
+  }
+  const table = built.seat
+  if (table != null) {
+    screen.print(table)
+    return 0
+  }
+  if (output == "--effects") {
+    let doors: string[] = []
+    for (const door of syntax.sorted(built.doors)) {
+      if (door != "record") { doors.push(syntax.quote(door)) }
+    }
+    const scheduled = built.program.scheduled ? "true" : "false"
+    screen.print("{\"entrypoint\":\"main\",\"declaredDoors\":[" + doors.join(",") + "],\"usesJobRuntime\":" + scheduled + "}")
+    times.report(meter)
+    return 0
+  }
+  if (check) {
+    times.report(meter)
+    return 0
+  }
+  let program = counting ? copies.link(built.program) : built.program
+  if (flags.indexOf("--checked-recursion") >= 0) { program.checkedRecursion = true }
+  let object = relink.empty(false, 0)
+  const image = targets.generate(program, target, object, output == "--stack")
+  times.mark(meter, "emit")
+  if (image.error != "") {
+    screen.error(image.error)
+    times.report(meter)
+    return 1
+  }
+  if (output != "--stack") {
+    files.image(output, image.words, image.size)
+    times.mark(meter, "write")
+  }
+  times.report(meter)
+  return 0
+}
+
+function source(path: string): bool {
+  const n = path.length
+  return n > 2 && path[n - 3] == "." && (path.charCodeAt(n - 2) | 32) == 113 && (path.charCodeAt(n - 1) | 32) == 107
+}
+
+function diagnosticDocument(error: string, sources: string[]): string {
+  if (error == "") {
+    return "{\"ok\":true,\"diagnostics\":[]}"
+  }
+  let items: string[] = []
+  for (const detail of error.split("\n")) {
+    if (detail != "") {
+      items.push(hereDiagnostic(detail, sources))
+    }
+  }
+  return "{\"ok\":false,\"diagnostics\":[" + items.join(",") + "]}"
+}
+
+function hereDiagnostic(detail: string, sources: string[]): string {
+  let path = ""
+  for (const sourcePath of sources) {
+    if (sourcePath.length > path.length && detail.startsWith(sourcePath + ":")) {
+      path = sourcePath
+    }
+  }
+  if (path != "") {
+    const afterPath = path.length + 1
+    const lineEnd = detail.slice(afterPath, detail.length).indexOf(":") + afterPath
+    const columnEnd = detail.slice(lineEnd + 1, detail.length).indexOf(": ") + lineEnd + 1
+    if (lineEnd > afterPath && columnEnd > lineEnd + 1) {
+      const lineText = detail.slice(afterPath, lineEnd)
+      const columnText = detail.slice(lineEnd + 1, columnEnd)
+      const line = parseInt(lineText)
+      const column = parseInt(columnText)
+      if (line != null && column != null && line > 0 && column > 0 && String(line) == lineText && String(column) == columnText) {
+        return "{\"path\":" + machineQuote(path) + ",\"line\":" + lineText + ",\"column\":" + columnText + ",\"message\":" + machineQuote(detail.slice(columnEnd + 2, detail.length)) + "}"
+      }
+    }
+  }
+  return "{\"path\":null,\"line\":null,\"column\":null,\"message\":" + machineQuote(detail) + "}"
+}
+
+function machineQuote(text: string): string {
+  const hex = "0123456789abcdef"
+  let out = "\""
+  let run = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 34 || c == 92) {
+      out = out + text.slice(run, i) + "\\" + text.slice(i, i + 1)
+      run = i + 1
+    } else if (c < 32) {
+      out = out + text.slice(run, i) + "\\u00" + hex.slice(c >> 4, (c >> 4) + 1) + hex.slice(c & 15, (c & 15) + 1)
+      run = i + 1
+    }
+  }
+  return out + text.slice(run, text.length) + "\""
+}

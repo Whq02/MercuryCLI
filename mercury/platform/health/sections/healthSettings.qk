@@ -1,0 +1,352 @@
+function settingsChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "managed-policy", label: "Managed policy", run: () => managedPolicy() },
+    { id: "settings", label: "Settings", run: () => settingsRow() },
+    { id: "env-limits", label: "Env output limits", run: () => envLimits() },
+    { id: "keybindings", label: "Keybindings", run: () => keybindings() },
+    { id: "model", label: "Model pins", run: () => modelPins() },
+    { id: "frontier", label: "Default model", run: () => defaultModel() },
+    { id: "instruction-profile", label: "Instruction profile", run: () => instructionProfile() },
+    { id: "hidden-characters", label: "Hidden characters", run: () => hiddenCharacters() },
+    { id: "request-context", label: "Request context", run: () => requestContextRow() },
+    { id: "flags", label: "Env overrides", run: () => envOverrides() },
+    { id: "rule-tools", label: "Permission rules", run: () => ruleTools() },
+    { id: "wards", label: "Content wards", run: () => contentWards() },
+    { id: "memory-lifecycle", label: "Memory lifecycle", run: () => memoryLifecycle() },
+  ]
+}
+
+function instructionProfile(): healthReport.CheckResult uses files, shell {
+  const bundle = instructionFiles.getInstructionBundle()
+  const state = instructionFiles.getInstructionCompositionState()
+  const resolution = state.resolution
+  const requested = `${resolution.requested}${resolution.requestedOrigin == "default" ? "" : ` (${resolution.requestedOrigin})`}`
+  const nativeCount = bundle.entries.filter(e => e.family == "native").length
+  const actionable = state.diagnostics.filter(d => d.kind != "duplicate-content")
+  let notes: string[] = []
+  const shared = listing.sharedSourcesNote(bundle.entries)
+  if (shared != null && shared != "") {
+    notes.push(shared)
+  }
+  if (state.skippedDuplicates.length > 0) {
+    notes.push(`${state.skippedDuplicates.length} identical-content duplicate(s) skipped`)
+  }
+  for (const d of actionable) {
+    const parent = d.parent
+    notes.push(`${d.kind}: ${d.path}${parent != null && parent != "" ? ` (from ${parent})` : ""}`)
+  }
+  return {
+    status: actionable.length > 0 ? "warn" : "info",
+    evidence: `requested ${requested} \u{2192} resolved ${resolution.resolved} (${state.adapterId} adapter)${itemGap.GAP}${bundle.entries.length} source(s)${nativeCount > 0 ? ` (${nativeCount} native)` : ""}${itemGap.GAP}digest ${bundle.bundleDigest.slice(0, 12)}${itemGap.GAP}last reload: ${state.loadReason}${notes.length > 0 ? `${itemGap.GAP}${notes.join(itemGap.GAP)}` : ""}`,
+    link: "/memory",
+  }
+}
+
+const OVERSIZED_SECTION_CHARS = 20000
+
+function requestContextRow(): healthReport.CheckResult uses files, shell {
+  const provenance = promptProvenance.readPromptProvenance()
+  const bundle = instructionFiles.getInstructionBundle()
+  let instructionChars = 0
+  for (const entry of bundle.entries) {
+    instructionChars += entry.contentLength
+  }
+  if (provenance == null) {
+    return { status: "info", evidence: `no composition recorded yet this session${itemGap.GAP}instructions ${bundle.entries.length} source(s)${itemGap.GAP}${instructionChars} chars` }
+  }
+  const oversized = provenance.sections.filter(se => se.cacheClass != "turn" && se.chars > OVERSIZED_SECTION_CHARS)
+  let names: string[] = []
+  let counts: Map<string, int> = new Map()
+  for (const se of provenance.sections) {
+    if (!counts.has(se.name)) {
+      names.push(se.name)
+    }
+    counts.set(se.name, (counts.get(se.name) ?? 0) + 1)
+  }
+  const duplicated = names.filter(name => (counts.get(name) ?? 0) > 1)
+  const top = provenance.sections.sorted((a, b) => b.chars - a.chars).slice(0, 3).map(se => `${se.name} ${se.chars}`).join(itemGap.GAP)
+  let notes: string[] = oversized.map(se => `oversized always-loaded section ${se.name} (${se.chars} chars \u{2014} owner ${se.owner})`)
+  for (const name of duplicated) {
+    notes.push(`duplicate section name ${name} \u{d7}${counts.get(name) ?? 0}`)
+  }
+  if (provenance.absent.length > 0) {
+    notes.push(`${provenance.absent.length} registry section(s) absent (composed away)`)
+  }
+  return {
+    status: oversized.length > 0 || duplicated.length > 0 ? "warn" : "info",
+    evidence: `system prompt ${provenance.totalChars} chars / ${provenance.segmentCount} segments (digest ${provenance.digest})${itemGap.GAP}instructions ${instructionChars} chars / ${bundle.entries.length} source(s)${itemGap.GAP}top: ${top}${notes.length > 0 ? `${itemGap.GAP}${notes.join(itemGap.GAP)}` : ""}`,
+  }
+}
+
+function memoryLifecycle(): healthReport.CheckResult uses files, shell, clock {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (!mnemePaths.isMnemeEnabled() || dir == null) {
+    return { status: "off", evidence: "memory is off (memory.enabled is false in settings) \u{2014} nothing saved or recalled this session" }
+  }
+  const st = mnemeMaintenance.mnemeStatus()
+  const unread = mnemeUnread.mnemeUnreadSentence([dir], null)
+  if (unread != null) {
+    return { status: "warn", evidence: unread }
+  }
+  const last = st.lastConsolidatedAt
+  const evidence = [
+    `memory: ${st.entryCount} current${itemGap.GAP}${st.buffered + st.pendingConsuming} recent${itemGap.GAP}${st.historyCount} history${itemGap.GAP}${st.topicCount} topics`,
+    st.running ? "maintenance running" : st.due ? `maintenance DUE (${st.dueReason ?? ""})` : "maintenance idle",
+    last != null && last != "" ? `last ${entryPage.stampLocalIso(localtime.load(), last)}` : "never consolidated",
+  ].join(itemGap.GAP)
+  if (st.degraded.length > 0) {
+    return { status: "warn", evidence, detail: st.degraded.join(itemGap.GAP), fix: "Run maintenance from /memory (the maintenance row) \u{2014} it recovers stranded observations." }
+  }
+  return { status: "ok", evidence }
+}
+
+function ruleTools(): healthReport.CheckResult uses files, shell, clock, random, screen, secrets {
+  let offered: string[] = []
+  for (const t of tools.all()) {
+    offered.push(t.name)
+    offered.push(...(t.aliases ?? []))
+  }
+  const rules = permissionsLoader.loadAllPermissionRulesFromDisk()
+  let spelled: string[] = []
+  for (const rule of rules) {
+    const name = rule.ruleValue.toolName
+    if (name.startsWith("mcp__") || toolFamily.expandLspFamily(name).some(member => offered.includes(member))) {
+      continue
+    }
+    spelled.push(`${rule.ruleBehavior} ${permissionRuleParser.permissionRuleValueToString(rule.ruleValue)} (${settingSources.getSettingSourceDisplayNameLowercase(rule.source)})`)
+  }
+  if (spelled.length == 0) {
+    return { status: "ok", evidence: rules.length == 0 ? "no permission rules in settings" : `${rules.length} rule(s), each names a tool this build offers` }
+  }
+  return {
+    status: "warn",
+    evidence: spelled.length == 1 ? `${spelled[0]} names no tool this build offers; the rule matches nothing` : `${spelled.length} rules name no tool this build offers; each matches nothing: ${spelled.slice(0, 4).join(", ")}${spelled.length > 4 ? "\u{2026}" : ""}`,
+    fix: "Name a tool this build offers, or remove the rule: /capabilities lists the tools, and a rule for an MCP server is spelled mcp__<server>.",
+    link: "/capabilities"
+  }
+}
+
+function contentWards(): healthReport.CheckResult uses files, shell {
+  if (!wardsGuard.wardsEnabled()) {
+    return { status: "off", evidence: "content wards off (/config)" }
+  }
+  const report = wardsGuard.loadProjectWardsWithReport(filesCwd.getCwd(""))
+  const names = wardRules.BUILTIN_WARDS.map(rule => rule.name)
+  const evidence = `builtin ${names.filter((name, at) => names.indexOf(name) == at).length}${itemGap.GAP}project ${report.rules.length} rule(s)${report.problems.length > 0 ? `${itemGap.GAP}${report.problems.length} problem(s): ${report.problems.slice(0, 3).join(" | ")}${report.problems.length > 3 ? "\u{2026}" : ""}` : ""}`
+  if (report.problems.length > 0) {
+    return { status: "warn", evidence, fix: "Fix the named entries in .mercury/wards.json \u{2014} a dropped rule guards nothing, and a salvaged one may not match what you meant. Grammar: [{name, teach, scope: edit|bash, patterns: [regex\u{2026}], flags?}]." }
+  }
+  return { status: "ok", evidence }
+}
+
+function defaultModel(): healthReport.CheckResult uses files, shell, secrets {
+  const decision = computedDefault.computedDefault()
+  const firstParty = frontierPolicy.frontierOperatorDecision()
+  const order = firstParty.candidates.map(c => `${c.family}@${c.rank} ${c.eligible ? "eligible" : c.code}`).join(itemGap.GAP)
+  const described = computedDefault.describeComputedDefault(decision)
+  const computed = decision.source == "keyless" ? described : `fresh-session default ${engineModel.renderModelChip(decision.setting)}${itemGap.GAP}${described}`
+  const disabled = disabledProviders.disabledProvidersHealthSummary()
+  const suffix = disabled != null && disabled.evidence != "" ? `${itemGap.GAP}${disabled.evidence}` : ""
+  const detail = `first-party gating: ${frontierPolicy.describeFrontierDecision(firstParty)} \u{2014} candidates: ${order}`
+  const pinned = engineModel.getUserSpecifiedModelSetting()
+  if (pinned != null) {
+    const resolved = engineModel.parseUserSpecifiedModel(pinned)
+    const pinSource = processState.getEngineModelOverride() != null ? "the --model flag" : (flagRegistry.flagEnv("MERCURY_MODEL") ?? "") != "" ? "MERCURY_MODEL" : "the settings pin engine.model"
+    const without = computed.startsWith("fresh-session default ") ? computed.slice(22, computed.length) : computed
+    return { status: "info", evidence: `fresh-session default ${engineModel.renderModelChip(resolved)}${itemGap.GAP}${pinSource}${resolved != pinned ? ` '${pinned}' (resolved)` : ""} \u{2014} without the pin: ${without}${suffix}`, detail, link: "/model" }
+  }
+  return { status: "info", evidence: `${computed}${suffix}`, detail, link: "/model" }
+}
+
+function keybindings(): healthReport.CheckResult uses files, shell {
+  const warnings = loadUserBindings.loadKeybindingsSyncWithWarnings().warnings
+  if (warnings.length == 0) {
+    return { status: "ok", evidence: "no keybinding-file warnings this session" }
+  }
+  return { status: "warn", evidence: `${warnings.length} keybinding warning(s) \u{2014} first: ${warnings[0].message.slice(0, 140)}`, fix: "Fix the named binding in the keybindings settings file." }
+}
+
+function hiddenCharacters(): healthReport.CheckResult uses files, shell {
+  instructionFiles.getInstructionBundle()
+  loadSkillsDir.getSkillDirCommands(filesCwd.getCwd(""))
+  allErrors.getSettingsWithAllErrors()
+  const counts = hiddenCharacterFindings.hiddenCharacterScanCounts()
+  const scanned = `${counts.instruction} instruction file(s)${itemGap.GAP}${counts.skill} skill(s)${itemGap.GAP}${counts.settings} settings file(s) read as written${itemGap.GAP}${counts.mcp} MCP tool definition(s) stripped at discovery`
+  const found = hiddenCharacterFindings.currentHiddenCharacterFindings()
+  if (found.length == 0) {
+    return { status: "ok", evidence: `no hidden characters${itemGap.GAP}${scanned}` }
+  }
+  const cwd = filesCwd.getCwd("")
+  let characters = 0
+  let fileCount = 0
+  let mcpRead = false
+  let named: string[] = []
+  let detail: string[] = []
+  for (const record of found) {
+    characters += record.findings.length
+    if (record.source != "mcp") {
+      fileCount += 1
+    } else if (!record.removed) {
+      mcpRead = true
+    }
+    const points = hiddenCodePoints.summarizeHiddenCodePoints(record.findings)
+    named.push(record.source == "mcp" ? `MCP tool ${record.path} (${points}${record.removed ? ", removed before the model read it" : ""})` : `${relativeToCwd(cwd, record.path)} line ${record.findings[0].line} (${points})`)
+    detail.push(...hiddenCharacterFindings.hiddenCharacterDetailLines(record))
+  }
+  return {
+    status: "warn",
+    evidence: `${characters} hidden character${characters == 1 ? "" : "s"} in ${found.length} place${found.length == 1 ? "" : "s"} \u{2014} ${named.join(itemGap.GAP)}${itemGap.GAP}${scanned}`,
+    detail: detail.join("\n"),
+    fix: fileCount > 0 ? "Open each named line in an editor that shows invisible characters and delete what you did not write; a direction override or zero-width character in an instruction file is read by the model and seen by nobody. Mercury loaded the files as written and changed nothing." : `The MCP server sent hidden characters in a tool definition; consider whether you trust that server. ${mcpRead ? "Variation selectors survive the discovery strip, so the model reads them as sent." : "Mercury stripped them before the model read the definition."}`
+  }
+}
+
+function relativeToCwd(cwd: string, filePath: string): string {
+  if (!filePath.startsWith(cwd)) {
+    return filePath
+  }
+  const rest = filePath.slice(cwd.length, filePath.length)
+  return rest.startsWith("/") || rest.startsWith("\\") ? rest.slice(1, rest.length) : rest
+}
+
+type ManagedPolicyWarning = { issue: string, fix: string }
+
+const CUSTOMIZATION_SURFACES = ["skills", "hooks", "mcp"]
+
+function jsType(value: json.Value): string {
+  if (typeof value == "string") {
+    return "string"
+  }
+  if (typeof value == "number") {
+    return "number"
+  }
+  if (value != null && value.kind == "decimal") {
+    return "number"
+  }
+  return "object"
+}
+
+function managedPolicyWarnings(policy: string): ManagedPolicyWarning[] uses files {
+  let raw = ""
+  try {
+    raw = files.read(policy)
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    return [{ issue: "managed-settings.json could not be read (EACCES).", fix: `The managed policy at ${policy} exists but is unreadable, so none of its settings apply. Check its permissions and file type.` }]
+  }
+  const parsed = json.parse(raw) catch (e) {
+    throw new Error(`${e}`)
+  }
+  const value = json.field(json.field(parsed, "extensions"), "exclusive")
+  const known = CUSTOMIZATION_SURFACES.join(", ")
+  if (value == null || typeof value == "boolean") {
+    return []
+  }
+  if (!Array.isArray(value)) {
+    return [{ issue: `managed-settings.json: extensions.exclusive has an invalid value of type ${jsType(value)}.`, fix: `The value reads as a full lock \u{2014} every customization surface is restricted to extensions. Acceptable forms: true, or an array of surface names (${known}).` }]
+  }
+  let unrecognised: string[] = []
+  for (const entry of value) {
+    if (typeof entry == "string" && !CUSTOMIZATION_SURFACES.includes(entry)) {
+      unrecognised.push(entry)
+    }
+  }
+  if (unrecognised.length > 0) {
+    return [{ issue: `managed-settings.json: extensions.exclusive contains ${unrecognised.length} unrecognised surface name(s): ${unrecognised.join(", ")}.`, fix: `Unrecognised names are ignored for forwards compatibility. Known surfaces for this version: ${known}. Either remove them, or this client is older than the settings intended.` }]
+  }
+  return []
+}
+
+function managedPolicy(): healthReport.CheckResult uses files, shell {
+  const policy = paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")
+  const warnings = managedPolicyWarnings(policy)
+  if (warnings.length > 0) {
+    return { status: "warn", evidence: warnings.map(w => w.issue).join(itemGap.GAP), fix: warnings.map(w => w.fix).join("\n") }
+  }
+  return folders.exists(policy) ? { status: "ok", evidence: `managed policy at ${policy} read clean` } : { status: "info", evidence: `no managed policy (nothing at ${policy})` }
+}
+
+function settingsRow(): healthReport.CheckResult uses files, shell {
+  settings.resetSettingsCache()
+  const errors = settings.getSettingsWithErrors().errors
+  const sourcesLine = `sources: ${settingSources.getEnabledSettingSources().join(" + ")}`
+  const lock = wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "extensions"), "exclusive")
+  let lockLine = ""
+  if (lock != null && lock.kind == "bool" && lock.bool) {
+    lockLine = `${itemGap.GAP}managed extension-only lock: ALL surfaces`
+  } else if (lock != null && lock.kind == "list" && lock.list.length > 0) {
+    lockLine = `${itemGap.GAP}managed extension-only lock: ${lock.list.map(item => wirecore.text(item, "")).join(", ")}`
+  }
+  if (errors.length == 0) {
+    return { status: "ok", evidence: `${sourcesLine}${lockLine}${itemGap.GAP}0 validation errors (getSettingsWithAllErrors)` }
+  }
+  const first = errors[0]
+  let parts: string[] = []
+  for (const part of [first.file ?? "", first.path, first.message]) {
+    if (part != "") {
+      parts.push(part)
+    }
+  }
+  return { status: "warn", evidence: `${errors.length} settings validation error(s) \u{2014} first: ${parts.join(itemGap.GAP).slice(0, 120)}`, fix: "Fix the named settings file; run /health again for the refreshed list." }
+}
+
+function envLimits(): healthReport.CheckResult uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_SHELL_MAX_OUTPUT")
+  if (raw == null || raw.trim() == "") {
+    return { status: "ok", evidence: "output-limit env rows unset or within bounds" }
+  }
+  const asked = int(raw.trim())
+  if (asked == null || asked <= 0) {
+    return { status: "warn", evidence: `MERCURY_SHELL_MAX_OUTPUT: Invalid value "${raw}" (using default: ${outputLimits.BASH_MAX_OUTPUT_DEFAULT})` }
+  }
+  if (asked > outputLimits.BASH_MAX_OUTPUT_UPPER_LIMIT) {
+    return { status: "warn", evidence: `MERCURY_SHELL_MAX_OUTPUT: Capped from ${asked} to ${outputLimits.BASH_MAX_OUTPUT_UPPER_LIMIT}` }
+  }
+  return { status: "ok", evidence: "output-limit env rows unset or within bounds" }
+}
+
+function modelPins(): healthReport.CheckResult uses files, shell, secrets {
+  const session = engineModel.getEngineModel()
+  const pin = settings.text("engine", "model")
+  if (pin == "") {
+    return { status: "ok", evidence: `session model ${session}${itemGap.GAP}no settings pin` }
+  }
+  const resolved = engineModel.parseUserSpecifiedModel(pin)
+  if (resolved == session) {
+    return { status: "ok", evidence: pin == session ? `session model ${session} = settings pin` : `session model ${session} = settings pin '${pin}' (resolved)` }
+  }
+  return {
+    status: "info",
+    evidence: `session model ${session}${itemGap.GAP}settings pin ${pin}${resolved != pin ? ` (resolves to ${resolved})` : ""} \u{2014} the live session overrides the pin`,
+    detail: "The settings pin is not the live session model \u{2014} crewmates inherit the session. Pass model: explicitly where drift matters.",
+  }
+}
+
+function shortValue(env: string, value: string): string {
+  return `${env}=${value.slice(0, 12)}`
+}
+
+function envOverrides(): healthReport.CheckResult uses shell {
+  let overrides: string[] = []
+  let detail: string[] = []
+  let stamped: string[] = []
+  for (const spec of flagList.FLAG_REGISTRY) {
+    const value = flagRegistry.held(spec.env)
+    if (value == null) {
+      continue
+    }
+    if (spec.selfStamped == true) {
+      stamped.push(shortValue(spec.env, value))
+    } else {
+      overrides.push(`${spec.env}=${value.length > 12 ? `${value.slice(0, 12)}\u{2026}` : value}`)
+      detail.push(`${spec.env}=${value.slice(0, 40)} (${spec.kind})`)
+    }
+  }
+  const stampNote = stamped.length > 0 ? `${itemGap.GAP}self-stamped (not an override): ${stamped.join(", ")}` : ""
+  if (overrides.length == 0) {
+    return { status: "ok", evidence: `no env overrides \u{2014} all ${flagList.FLAG_REGISTRY.length} registered flags at their defaults${stampNote}` }
+  }
+  const more = overrides.length > 4 ? ` \u{2026} +${overrides.length - 4} more` : ""
+  return { status: "info", evidence: `${overrides.length} flag(s) overridden in env: ${overrides.slice(0, 4).join(", ")}${more}${stampNote}`, detail: detail.join(itemGap.GAP), link: "/capabilities" }
+}

@@ -1,0 +1,84 @@
+let shellInputId = ""
+
+function operatorCallId(n: int): string {
+  return `user-${n}`
+}
+
+door function isOperatorCall(toolUseId: string): bool {
+  return toolUseId.startsWith("user-") || (toolUseId != "" && toolUseId == shellInputId)
+}
+
+door function shellInputIs(callId: string) {
+  shellInputId = callId
+}
+
+function command(line: string, id: string): dialog.Part | null {
+  if (line.length <= 6) {
+    return null
+  }
+  const end = line.indexOf(" ", 6)
+  if (end <= 6 || end + 1 == line.length) {
+    return null
+  }
+  return dialog.call(id, line.slice(6, end), line.slice(end + 1))
+}
+
+function outputText(stdout: string, stderr: string, code: int | null, durationMs: int, backgroundTaskId: string): string {
+  const exit = code == null ? "" : `${factories.tagged(messageTags.BASH_EXIT_CODE_TAG, `${code}`)}${factories.tagged(messageTags.BASH_DURATION_MS_TAG, `${durationMs}`)}`
+  const background = backgroundTaskId == "" ? "" : factories.tagged(messageTags.BASH_BACKGROUND_TASK_TAG, xml.escapeXml(backgroundTaskId))
+  return `${factories.tagged(messageTags.BASH_STDOUT_TAG, stdout)}${factories.tagged(messageTags.BASH_STDERR_TAG, xml.escapeXml(stderr))}${exit}${background}`
+}
+
+function processBashCommand(line: string, id: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+  const input = line.slice(1)
+  const at = clock.now()
+  const from = clock.awake()
+  session.user += 1
+  const callId = id != "" ? id : operatorCallId(session.user)
+  request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), meta: true }, { kind: "text", id: callId, text: factories.tagged(messageTags.BASH_INPUT_TAG, input) }], at, id: id == "" ? null : id })
+  const quoted = json.stringify({ kind: "string", string: input })
+  shellInputIs(callId)
+  const result = toolExecution.invoke(dialog.call(callId, "Bash", `{"command":${quoted}}`), request.tools, allowed, target, request.model, "", request.history)
+  shellInputIs("")
+  if (result.kind != "result") {
+    return 1
+  }
+  if (result.text.includes(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) || result.text.includes(prompts.INTERRUPT_MESSAGE)) {
+    request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+    return 1
+  }
+  const out = result.toolUseResult ?? null
+  const given = wirecore.at(out, "code")
+  const code: int | null = given != null && given.kind == "int" ? given.int : null
+  const stdout = out != null ? wirecore.text(out, "stdout") : result.failed ? "" : result.text
+  const stderr = out != null ? wirecore.text(out, "stderr") : result.failed ? result.text : ""
+  runnerRows.commanded(input, sliceAnsi.stripAnsi([stdout, stderr].filter(part => part != "").join("\n")).trim(), clock.now())
+  request.history.push({ role: "user", parts: [dialog.text(outputText(stdout, stderr, code, clock.awake() - from, out != null ? wirecore.text(out, "backgroundTaskId") : ""))], at: clock.now() })
+  return result.failed ? 1 : 0
+}
+
+function direct(line: string, id: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+  if (line.startsWith("!")) {
+    return line.length == 1 ? 2 : processBashCommand(line, id, request, session, allowed, target)
+  }
+  const part = command(line, operatorCallId(session.user + 1))
+  if (part == null) {
+    chat.note("usage: /tool NAME JSON")
+    return 2
+  }
+  session.user += 1
+  const result = toolExecution.invoke(part, request.tools, allowed, target, request.model, "", request.history)
+  request.history.push({ role: "user", parts: [dialog.text(prompts.ranByUser(dialog.nameOf(part), dialog.textOf(part), dialog.failedOf(result), dialog.textOf(result)))] })
+  if (dialog.failedOf(result)) {
+    chat.say(dialog.textOf(result))
+    return 1
+  }
+  if (dialog.textOf(result) != "") {
+    chat.show(dialog.textOf(result))
+  }
+  return 0
+}
+
+function written(line: string): bool {
+  return line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")
+}

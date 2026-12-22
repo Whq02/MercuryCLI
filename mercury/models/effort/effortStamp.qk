@@ -1,0 +1,62 @@
+const EFFORT_STAMP_NONE = "none"
+const EFFORT_STAMP_THINKING_OFF = "thinking off"
+const EFFORT_STAMP_THINKING_ON = "thinking on"
+const EFFORT_STAMP_UNSUPPORTED = "not supported by this model"
+
+type EffortStampV1 = { asked: string, applied: string, wire: string }
+
+type EffortWireSpelling = { parameter: string, value: string }
+
+type EffortWireFact =
+  { kind: "sent", parameter: string, value: string, applied?: string, beside?: EffortWireSpelling[] }
+  | { kind: "omitted" }
+  | { kind: "unsupported" }
+
+function effortAskedWord(asked: string | null): string {
+  return asked == null || asked == "" ? EFFORT_STAMP_NONE : asked
+}
+
+function effortWireSpelling(parameter: string, value: string): string {
+  return `${parameter}=${value}`
+}
+
+function effortStampOf(asked: string | null, fact: EffortWireFact): EffortStampV1 {
+  const askedWord = effortAskedWord(asked)
+  switch (fact.kind) {
+    case "sent": {
+      let spellings = [effortWireSpelling(fact.parameter, fact.value)]
+      for (const other of fact.beside ?? []) {
+        spellings.push(effortWireSpelling(other.parameter, other.value))
+      }
+      return { asked: askedWord, applied: fact.applied ?? fact.value, wire: spellings.join(", ") }
+    }
+    case "omitted":
+      return { asked: askedWord, applied: EFFORT_STAMP_NONE, wire: EFFORT_STAMP_NONE }
+    case "unsupported":
+      return { asked: askedWord, applied: EFFORT_STAMP_UNSUPPORTED, wire: EFFORT_STAMP_NONE }
+  }
+}
+
+function effortNotOnWire(asked: string | null): EffortStampV1 {
+  return effortStampOf(asked, { kind: "omitted" })
+}
+
+function isEffortStamp(value: json.Value): bool {
+  if (value == null || value.kind != "map") {
+    return false
+  }
+  for (const key of ["asked", "applied", "wire"]) {
+    const field = value.map.get(key)
+    if (field == null || field.kind != "string") {
+      return false
+    }
+  }
+  return true
+}
+
+function effortStampLine(stamp: EffortStampV1 | null): string {
+  if (stamp == null) {
+    return "effort unstamped"
+  }
+  return `effort asked ${stamp.asked}${itemGap.GAP}applied ${stamp.applied}${itemGap.GAP}wire ${stamp.wire}`
+}

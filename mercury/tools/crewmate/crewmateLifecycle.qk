@@ -1,0 +1,215 @@
+const RESET_LOOK_MS = 5000
+
+type Registration = { generation: int, record: pauseCarry.Record }
+
+let interrupted: Map<string, crewmatePause.Pause> = new Map()
+let pending: Map<string, Registration> = new Map()
+let resumed: Map<string, pauseCarry.Record> = new Map()
+let serial = 0
+let lastAccountChange = -1
+
+door function remember(seat: string, pause: crewmatePause.Pause | null) {
+  if (pause != null) {
+    interrupted.set(seat, pause)
+  } else {
+    interrupted.delete(seat)
+  }
+}
+
+door function settled(seat: string, failed: bool): { pause: crewmatePause.Pause | null, prior: pauseCarry.Record | null } {
+  const pause = failed ? interrupted.get(seat) : null
+  const prior = resumed.get(seat)
+  resumed.delete(seat)
+  interrupted.delete(seat)
+  return { pause, prior }
+}
+
+door function hadPrior(seat: string): bool {
+  return resumed.has(seat)
+}
+
+door function register(name: string, record: pauseCarry.Record): int {
+  serial += 1
+  pending.set(name, { generation: serial, record })
+  return serial
+}
+
+door function registered(name: string, generation: int): bool {
+  return pending.get(name)?.generation == generation
+}
+
+door function withdraw(name: string, generation: int | null): pauseCarry.Record | null {
+  const active = pending.get(name)
+  if (active == null || (generation != null && active.generation != generation)) {
+    return null
+  }
+  pending.delete(name)
+  if (generation != null) {
+    resumed.set(name, active.record)
+  }
+  return active.record
+}
+
+function disarm(name: string): bool uses files, clock {
+  if (withdraw(name, null) == null && crew.seatFacts(name)?.pause == null) {
+    return false
+  }
+  pauseCarry.clear(name)
+  return true
+}
+
+function stop(name: string) uses files, clock {
+  if (disarm(name)) {
+    crew.markStopped(name)
+    crew.stopping(name, "stopped while paused")
+    crew.ended(name, "stopped")
+    crew.writeSeatMeta(name, false, "stopped")
+    chat.crewed(crew.change(name, { state: "stopped", reason: "stopped while paused", doing: "", ended: clock.now() }))
+  }
+}
+
+function resume(name: string, generation: int, account: bool) uses files, shell, screen, network, clock, random, secrets {
+  const agent = crew.agentNamed(name)
+  if (agent == null || crew.held(name)) {
+    return
+  }
+  const saved = withdraw(name, generation)
+  if (saved == null) {
+    return
+  }
+  pauseCarry.clear(name)
+  const overloaded = saved.pause.why == "provider overloaded"
+  const words = overloaded ? crewmateOverload.CREWMATE_OVERLOAD_RESUME_NOTE : account ? crewmatePause.CREW_ACCOUNT_RESUME_NOTE : crewmatePause.CREWMATE_WINDOW_RESUME_NOTE
+  crew.resumedBy(name, saved.toolUseId)
+  const error = crew.resume(name, words, "mercury")
+  if (error != "") {
+    crewmateTask.enqueueCrewmateReceiptRow(agent.id, `Crewmate "${saved.description}" could not be resumed automatically (${error}) — ${prompts.RESUME_DOOR}`, "failed")
+    return
+  }
+  if (!overloaded) {
+    const who = `Crewmate "${saved.description}"`
+    crewmateTask.enqueueCrewmateReceiptRow(agent.id, account ? crewAccountChange.crewAccountResumeSummary(who) : `${who} resumed by itself — the usage window reset; its partial work carried forward`, "resumed")
+  }
+}
+
+door function changedAccounts(epoch: int): string[] {
+  if (lastAccountChange == epoch) {
+    return []
+  }
+  const first = lastAccountChange < 0
+  lastAccountChange = epoch
+  return first ? [] : pending.keys().filter(name => pending.get(name)?.record.pause.why == "usage limit")
+}
+
+door function generationOf(name: string): int {
+  return pending.get(name)?.generation ?? 0
+}
+
+function accountChanged() uses files, shell, screen, network, clock, random, secrets {
+  for (const name of changedAccounts(signInLedger.signInLedgerEpoch())) {
+    resume(name, generationOf(name), true)
+  }
+}
+
+function probeProviderAnswers(name: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const kept = crew.current(name)
+  if (kept == null) {
+    return false
+  }
+  const check: dialog.Request = { model: kept.on.selector, systemPrompt: [], history: [{ role: "user", parts: [dialog.text("Reply with the single word ready.")] }], tools: [], querySource: "overload_probe", maxOutput: 1, effort: "", thinking: "disabled", maxRetries: 0, skipCacheWrite: true, enablePromptCaching: false, seat: name }
+  const reply = withRetry.receive(kept.on.target, check, false)
+  return reply.fault == null
+}
+
+function timer(name: string, generation: int, saved: pauseCarry.Record): int uses files, shell, screen, network, clock, random, secrets {
+  const until = saved.pause.resumesAtMs
+  if (until != null) {
+    const end = clock.mark() + crewmatePause.windowPauseResumeDelayMs(until, clock.now())
+    while (clock.mark() < end && registered(name, generation)) {
+      clock.sleep(min(end - clock.mark(), RESET_LOOK_MS))
+    }
+    resume(name, generation, false)
+    return 0
+  }
+  const episode = saved.episode
+  if (episode == null) {
+    return 0
+  }
+  const began = clock.awake() - max(0, saved.armedAt - episode.openedAtMs)
+  let afterDeath = true
+  while (registered(name, generation)) {
+    const delay = crewmateOverload.nextOverloadProbeDelayMs(clock.awake() - began, afterDeath)
+    if (delay == null) {
+      if (disarm(name)) {
+        chat.crewed(crew.change(name, { state: "failed", last: saved.pause.words, ended: clock.now() }))
+        crewmateTask.enqueueCrewmateReceiptRow(crew.agentOf(name), `Crewmate "${saved.description}" could not be resumed automatically (${saved.pause.words}) — ${prompts.RESUME_DOOR}`, "failed")
+      }
+      break
+    }
+    clock.sleep(delay)
+    if (!registered(name, generation)) {
+      break
+    }
+    afterDeath = false
+    if (probeProviderAnswers(name)) {
+      resume(name, generation, false)
+      break
+    }
+  }
+  return 0
+}
+
+door function schedule(name: string, generation: int, saved: pauseCarry.Record) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn timer(name, generation, saved))
+}
+
+function arm(name: string, saved: pauseCarry.Record) uses files, shell, screen, network, clock, random, secrets {
+  const generation = register(name, saved)
+  crew.ended(name, "failed")
+  chat.crewed(crew.change(name, { state: "failed", pause: saved.pause, last: saved.pause.words, doing: "", wait: "", ended: saved.armedAt }))
+  crew.writeSeatMeta(name, false, "failed")
+  if (saved.pause.retried != true && (saved.pause.resumesAtMs != null || saved.episode != null)) {
+    pauseCarry.write(name, saved)
+    schedule(name, generation, saved)
+  }
+}
+
+function restore(record: string, name: string) uses files, shell, screen, network, clock, random, secrets {
+  const saved = pauseCarry.read(record, name)
+  if (saved == null) {
+    return
+  }
+  arm(name, saved)
+}
+
+function waitIsWindow(pause: crewmatePause.Pause, now: int): bool uses files, shell {
+  return recoveryBudget.providerWaitIsWindow(pause.resumesAtMs == null ? null : pause.resumesAtMs - now, recoveryBudget.recoveryBudgetMs())
+}
+
+function comesBack(seat: string, pause: crewmatePause.Pause | null, now: int): bool uses files, shell {
+  const agent = crew.agentNamed(seat)
+  if (pause == null || agent == null || (!agent.background && !agent.foreground)) {
+    return false
+  }
+  return pause.why == "provider overloaded" || (pause.resumesAtMs != null && (!hadPrior(seat) || waitIsWindow(pause, now)))
+}
+
+function pauseOf(name: string, agent: crew.Agent, failed: bool, model: string, now: int): pauseCarry.Record | null uses files, shell {
+  const ended = settled(name, failed)
+  if (ended.pause == null || (!agent.background && !agent.foreground) || model == "") {
+    return null
+  }
+  let pause = ended.pause
+  let episode: crewmateOverload.Episode | null = null
+  if (pause.why == "provider overloaded") {
+    const old = ended.prior?.episode
+    episode = old == null || now >= old.openedAtMs + crewmateOverload.OVERLOAD_PROBE_WINDOW_MS ? { openedAtMs: now, deaths: 1 } : { ...old, deaths: old.deaths + 1 }
+  } else if (ended.prior != null && !waitIsWindow(pause, now)) {
+    pause.retried = true
+  }
+  return { description: agent.description, armedAt: now, toolUseId: agent.toolUseId, model, pause, episode }
+}
+
+function notice(saved: pauseCarry.Record, now: int): string {
+  return saved.episode != null ? crewmateOverload.overloadNoticeWords(saved.description, saved.model, saved.pause.status) : `Crewmate "${saved.description}" paused — ${saved.pause.words}; ${crewmatePause.pauseResumeWords(saved.pause, now)} — its work so far is kept and rides below; ${prompts.RESUME_DOOR}`
+}

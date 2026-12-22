@@ -1,0 +1,345 @@
+src/engine/compaction-window/autoFoldWindow.ts -> mercury/engine/compaction-window/autoFoldWindow.qk
+src/engine/compaction-window/contextFill.ts -> mercury/engine/compaction-window/contextFill.qk
+src/engine/compaction/autoFold.ts -> mercury/engine/compaction/autoFold.qk (NotYet inside)
+src/engine/compaction/checkpointRewind.ts -> mercury/engine/compaction/checkpointRewind.qk
+src/engine/compaction/fold/foldBound.ts -> mercury/engine/compaction/fold/foldBound.qk
+src/engine/compaction/fold/foldLanding.ts -> mercury/engine/compaction/fold/foldLanding.qk
+src/engine/compaction/fold/foldLimits.ts -> mercury/engine/compaction/fold/foldLimits.qk
+src/engine/compaction/fold/foldMeasure.ts -> mercury/engine/compaction/fold/foldMeasure.qk
+src/engine/compaction/fold/foldResult.ts -> mercury/engine/compaction/fold/foldResult.qk
+src/engine/compaction/fold/foldStatusAndRestore.ts -> mercury/engine/compaction/fold/foldStatusAndRestore.qk
+src/engine/compaction/fold/foldSummary.ts -> mercury/engine/compaction/fold/foldSummary.qk
+src/engine/compaction/fold/foldTail.ts -> mercury/engine/compaction/fold/foldTail.qk
+src/engine/compaction/fold/hooks.ts -> mercury/engine/compaction/fold/hooks.qk
+src/engine/compaction/fold/ladder.ts -> mercury/engine/compaction/fold/ladder.qk
+src/engine/compaction/fold/projection.ts -> mercury/engine/compaction/fold/projection.qk
+src/engine/compaction/fold/refusals.ts -> mercury/engine/compaction/fold/refusals.qk
+src/engine/compaction/fold/summarise.ts -> mercury/engine/compaction/fold/summarise.qk
+src/engine/compaction/fold/summariserFit.ts -> mercury/engine/compaction/fold/summariserFit.qk (NotYet inside)
+src/engine/compaction/fold/summaryCheck.ts -> mercury/engine/compaction/fold/summaryCheck.qk
+src/engine/compaction/fold/turnAsk.ts -> mercury/engine/compaction/fold/turnAsk.qk
+src/engine/compaction/foldConversation.ts -> mercury/engine/compaction/foldConversation.qk
+src/engine/compaction/foldPolicy.ts -> mercury/engine/compaction/foldPolicy.qk
+src/engine/compaction/foldStatus.ts -> mercury/engine/compaction/foldStatus.qk
+src/engine/compaction/foldWarningSuppression.ts -> mercury/engine/compaction/foldWarningSuppression.qk
+src/engine/compaction/groupByApiRound.ts -> mercury/engine/compaction/groupByApiRound.qk
+src/engine/compaction/overflowRecovery.ts -> mercury/engine/compaction/overflowRecovery.qk
+src/engine/compaction/pruneDigest.ts -> mercury/engine/compaction/pruneDigest.qk
+src/engine/compaction/pruneProtections.ts -> mercury/engine/compaction/pruneProtections.qk
+src/engine/compaction/pruneToolResults.ts -> mercury/engine/compaction/pruneToolResults.qk
+src/engine/compaction/sessionNotesFold.ts -> mercury/engine/compaction/sessionNotesFold.qk (NotYet inside)
+src/engine/compaction/timeBasedPruneConfig.ts -> mercury/engine/compaction/timeBasedPruneConfig.qk
+src/engine/compaction/verbatimTail.ts -> mercury/engine/compaction/verbatimTail.qk
+src/engine/compaction/windowHold.ts -> mercury/engine/compaction/windowHold.qk
+src/engine/connector/crewFacts.ts -> mercury/engine/connector/crewFacts.qk
+src/engine/context-window/fingerprint.ts -> mercury/engine/context-window/fingerprint.qk
+src/engine/context-window/messageContextFill.ts -> mercury/engine/context-window/messageContextFill.qk
+src/engine/context-window/roughTokenEstimation.ts -> mercury/engine/context-window/roughTokenEstimation.qk
+src/engine/loop/pauseGate.ts -> mercury/engine/loop/pauseGate.qk
+src/engine/loop/turn/makeRequest.ts -> mercury/engine/loop/turn/makeRequest.qk
+src/engine/message-shapes/noticeRows.ts -> mercury/engine/message-shapes/noticeRows.qk
+src/engine/message-shapes/turnCut.ts -> mercury/engine/message-shapes/turnCut.qk
+src/engine/messages/apiSystemAndToolSchema.ts -> mercury/engine/messages/apiSystemAndToolSchema.qk (Keep the scratch directory and the board address after the shared crew prompt. d0446336d.)
+src/engine/requests/overflowSignal.ts -> mercury/engine/requests/overflowSignal.qk
+src/engine/run-owner/ownerKey.ts -> mercury/engine/run-owner/ownerKey.qk
+src/engine/run-owner/resolveOwner.ts -> mercury/engine/run-owner/resolveOwner.qk
+src/engine/run/requestGauge.ts -> mercury/engine/run/requestGauge.qk (one live prefix and its checkpoints; 3aa6ac0ab)
+src/engine/system-prompt/behaviourContract.ts -> mercury/engine/system-prompt/behaviourContract.qk
+src/engine/system-prompt/codeMode.ts -> mercury/engine/system-prompt/codeMode.qk
+src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk · Prepare the scratchpad section for the active session. Use a separate key for each session. · Build the tool order once before the first model request.
+src/engine/system-prompt/recordedComposition.ts -> mercury/engine/system-prompt/recordedComposition.qk
+src/engine/task-framework/diskOutput.ts -> mercury/engine/task-framework/diskOutput.qk
+src/engine/task-framework/tasks.ts -> mercury/engine/task-framework/tasks.qk
+src/engine/tasks/local-shell/killShellTasks.ts -> mercury/engine/tasks/local-shell/killShellTasks.qk
+src/engine/tasks/local-shell/shellTask.ts -> mercury/engine/tasks/local-shell/shellTask.qk
+src/engine/tasks/local-shell/shellTaskState.ts -> mercury/engine/tasks/local-shell/shellTaskState.qk
+src/engine/tasks/stopTask.ts -> mercury/engine/tasks/stopTask.qk
+src/engine/tasks/taskBase.ts -> mercury/engine/tasks/taskBase.qk
+src/engine/user-input/processSlashCommand.ts -> mercury/engine/user-input/processSlashCommand.qk
+src/engine/message-shapes/rejectionText.ts -> mercury/engine/message-shapes/rejectionText.qk (isDenialResultText and isUserInterruptResultText wait for turnCut's isInterruptedResultText)
+src/engine/tool-dispatch/toolHooks.ts -> mercury/engine/tool-dispatch/toolHooks.qk
+src/engine/tool-dispatch/promptShellExecution.ts -> mercury/engine/tool-dispatch/promptShellExecution.qk
+src/engine/attachment-shapes/skillListing.ts -> mercury/engine/attachment-shapes/skillListing.qk
+src/engine/attachments/skillListingFormat.ts -> mercury/engine/attachments/skillListingFormat.qk
+src/engine/connector/workCounts.ts -> mercury/engine/connector/workCounts.qk
+src/engine/compaction/fold/hooks.ts -> mercury/engine/compaction/fold/hooks.qk
+src/engine/tasks/local-agent/agentMessage.ts -> mercury/engine/tasks/local-agent/agentMessage.qk
+src/engine/system-prompt/promptTier.ts -> mercury/engine/system-prompt/promptTier.qk
+src/engine/system-prompt/antiSycophancy.ts -> mercury/engine/system-prompt/antiSycophancy.qk
+src/engine/posture/runtimePosture.ts -> mercury/engine/posture/runtimePosture.qk
+src/engine/requestContext.ts -> mercury/engine/requestContext.qk
+src/engine/gitRules.ts -> mercury/engine/gitRules.qk
+src/engine/gitSettings.ts -> mercury/engine/gitSettings.qk
+src/engine/attributionText.ts -> mercury/engine/attributionText.qk
+src/engine/attachments/userContextReminder.ts -> mercury/engine/attachments/userContextReminder.qk
+src/engine/attachment-shapes/userContext.ts -> mercury/engine/attachment-shapes/userContext.qk
+src/engine/system-prompt/mercuryContract.ts -> mercury/engine/system-prompt/mercuryContract.qk
+src/engine/rows/read.ts -> mercury/engine/rows/read.qk
+src/engine/connector/modelSpendFacts.ts -> mercury/engine/connector/modelSpendFacts.qk
+src/engine/attachment-shapes/capsuleKinds.ts -> mercury/engine/attachment-shapes/capsuleKinds.qk
+src/engine/attachment-shapes/capsuleState.ts -> mercury/engine/attachment-shapes/capsuleState.qk
+src/engine/connector/seatProjections.ts -> mercury/engine/connector/seatProjections.qk
+src/engine/messages/toolSearch.ts -> mercury/engine/messages/toolSearch.qk
+src/engine/message-shapes/crewFrames.ts -> mercury/engine/message-shapes/crewFrames.qk
+src/engine/messages/apiFilters.ts -> mercury/engine/messages/apiFilters.qk
+src/engine/message-shapes/resultPairing.ts -> mercury/engine/message-shapes/resultPairing.qk
+src/engine/context-window/contextFill.ts -> mercury/engine/context-window/contextWindowContextFill.qk
+src/engine/context-window/contextTokenCount.ts -> mercury/engine/context-window/contextTokenCount.qk (contextFill; the fold boundary's postTokens correction waits on the boundary carrying them)
+src/engine/turn-entry/stopHooks.ts -> mercury/engine/turn-entry/stopHooks.qk (the failure reminder waits for integrations/ide/txAutoCapture, the turn-end diagnostics for engine/attachments/diagnostics, the turn.answer hook rows for the hook attachment row)
+src/engine/turn-entry/filesReadInMessages.ts -> mercury/engine/turn-entry/filesReadInMessages.qk
+src/engine/attachments/toolManuals.ts -> mercury/engine/attachments/toolManuals.qk
+src/engine/message-shapes/systemMessages.ts -> mercury/engine/message-shapes/systemMessages.qk
+src/engine/rows/vocabulary.ts -> mercury/engine/rows/vocabulary.qk (missing: most row shapes are built as maps in project.qk)
+src/engine/rows/project.ts -> mercury/engine/rows/project.qk (missing: compaction, crewmate, ask, waiting, task and partial-block rows beyond those listed)
+src/engine/connector/projectionFeed.ts -> mercury/engine/connector/projectionFeed.qk
+src/engine/connector/seatLive.ts -> mercury/engine/connector/seatLive.qk
+src/engine/connector/interruptLatch.ts -> mercury/engine/connector/interruptLatch.qk
+src/engine/connector/noSessionConnector.ts -> mercury/engine/connector/noSessionConnector.qk
+src/engine/connector/emptyDetailControls.ts -> mercury/engine/connector/daemon/controlCarrier.qk (folded)
+src/engine/connector/endedRunCalls.ts -> mercury/engine/connector/daemon/daemonTranscript.qk (folded)
+src/engine/connector/queuedNotices.ts -> mercury/engine/connector/daemon/sends.qk (folded)
+src/engine/connector/daemon/admission.ts -> mercury/engine/connector/daemon/daemonAdmission.qk
+src/engine/connector/daemon/asks.ts -> mercury/engine/connector/daemon/daemonAsks.qk
+src/engine/connector/daemon/carrier.ts -> mercury/engine/connector/daemon/carrier.qk
+src/engine/connector/daemon/completion.ts -> mercury/engine/connector/daemon/completion.qk
+src/engine/connector/daemon/controlCarrier.ts -> mercury/engine/connector/daemon/controlCarrier.qk
+src/engine/connector/daemon/facts.ts -> mercury/engine/connector/daemon/daemonFacts.qk
+src/engine/connector/daemon/fold.ts -> mercury/engine/connector/daemon/daemonFold.qk
+src/engine/connector/daemon/live.ts -> mercury/engine/connector/daemon/live.qk
+src/engine/connector/daemon/sends.ts -> mercury/engine/connector/daemon/sends.qk
+src/engine/connector/daemon/shared.ts -> mercury/engine/connector/daemon/daemonShared.qk
+src/engine/connector/daemon/tail.ts -> mercury/engine/connector/daemon/daemonTail.qk
+src/engine/connector/daemon/transcript.ts -> mercury/engine/connector/daemon/daemonTranscript.qk (incremental projection in mercury/sessions/transcripts/liveHistory.qk; 145611812)
+src/engine/connector/daemon/work.ts -> mercury/engine/connector/daemon/work.qk
+src/engine/messages/editForm.ts -> mercury/engine/messages/editForm.qk
+src/engine/connector/seatWire.ts -> mercury/engine/connector/seatWire.qk
+src/engine/requests/apiErrorRows.ts -> mercury/engine/requests/apiErrorRows.qk
+src/engine/requests/apiErrorPrefix.ts -> mercury/engine/requests/apiErrorPrefix.qk
+src/engine/requests/retryAfter.ts -> mercury/engine/requests/retryAfter.qk
+src/engine/requests/recoveryBudget.ts -> mercury/engine/requests/recoveryBudget.qk
+src/engine/requests/retryJitter.ts -> mercury/engine/requests/withRetry.qk (folded: spread)
+src/engine/attachment-shapes/mentions.ts -> mercury/engine/attachment-shapes/mentions.qk
+src/engine/attachments/mentionResolvers.ts -> mercury/engine/attachments/mentionResolvers.qk
+src/engine/attachment-shapes/fileReadDenied.ts -> mercury/engine/attachment-shapes/fileReadDenied.qk
+src/engine/execution-plane/execution.ts -> mercury/engine/execution-plane/execution.qk
+src/engine/execution-plane/executionPlane.ts -> mercury/engine/execution-plane/executionPlane.qk
+src/engine/execution-plane/owner.ts -> mercury/engine/execution-plane/executionOwner.qk
+src/engine/runtime-kernel/evidence.ts -> mercury/engine/runtime-kernel/runtimeEvidence.qk
+src/engine/runtime-kernel/evidencePlane.ts -> mercury/engine/runtime-kernel/evidencePlane.qk
+src/engine/message-shapes/imageRequestFit.ts -> mercury/engine/message-shapes/imageRequestFit.qk
+src/engine/attachments/nestedInstructions.ts -> mercury/engine/attachments/nestedInstructions.qk
+src/engine/loop/turn/judgements.ts -> mercury/engine/loop/turn/judgements.qk
+src/engine/tool-dispatch/chantGuard.ts -> mercury/engine/tool-dispatch/chantGuard.qk
+src/engine/loop/turn/noToolReply.ts -> mercury/engine/loop/turn/noToolReply.qk (overflow, stream-fault and api-error replies are agentLoop's fault branch; tool-call refusal, max turns and queued swarm messages wait for refused-call collection, a turn cap and attachments.getSwarmAttachments) (stream continuation and fault detail: mercury/engine/loop/agentLoop.qk, 1860f1f99)
+src/engine/loop/turn/turnState.ts -> mercury/engine/loop/turn/turnState.qk (the counters a turn carries between rounds; the rest of IterationState is agentLoop's request and reply)
+src/engine/run/completionEvaluator.ts -> mercury/engine/run/completionEvaluator.qk
+src/engine/tool-dispatch/loopGuard.ts -> mercury/engine/tool-dispatch/loopGuard.qk (a round's calls run in order here, so openRoundCall and ambientRound have no order to keep)
+src/engine/connector/daemonConnector.ts -> mercury/engine/connector/daemonConnector.qk
+src/engine/connector/focusedConnector.ts -> mercury/engine/connector/focusedConnector.qk
+src/engine/connector/daemon/delivery.ts -> mercury/engine/connector/daemon/daemonDelivery.qk
+src/engine/connector/daemon/verbs.ts -> mercury/engine/connector/daemon/daemonVerbs.qk
+src/engine/connector/daemon/dials.ts -> mercury/engine/connector/daemon/dials.qk
+src/engine/run/contextCalibration.ts -> mercury/engine/run/contextCalibration.qk
+src/engine/run/contextEpochs.ts -> mercury/engine/run/contextEpochs.qk
+src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers) · Leave the empty list in place until the next operation.
+src/engine/user-input/processBashCommand.ts -> mercury/engine/user-input/processBashCommand.qk
+src/engine/attachments/contextCapsule.ts -> mercury/engine/attachments/contextCapsule.qk (ordered text and image blocks, kept on resume)
+src/engine/attachments/fileAttachments.ts -> mercury/engine/attachments/fileAttachments.qk (image mentions follow image limits, not a text cap; a PDF over ten pages becomes a reference)
+src/engine/attachments/turnAttachments.ts -> mercury/engine/attachments/turnAttachments.qk (queued commands, held tools, the schema delta, diagnostics, dynamic skills, the mode pack, task reminders, the crew board, tasks, background hooks, the budget, the usage notice and the mission status are not gathered here yet)
+src/engine/attachments/toolAndServerDeltas.ts -> mercury/engine/attachments/turnAttachments.qk (folded)
+src/engine/notifications/notificationQueue.ts -> mercury/engine/notifications/notificationQueue.qk
+src/engine/loop/turn/modelReply.ts -> mercury/engine/loop/turn/modelReply.qk (the stream, its chant trim and Esc are agentLoop's and readStream's here; a refused call is read from the reply's call parts, so collectRefusedToolCalls has no stamped messages to gather)
+src/engine/tool-dispatch/toolNameDisplay.ts -> mercury/engine/tool-dispatch/toolNameDisplay.qk
+src/engine/messages/apiViewRows.ts -> mercury/engine/messages/apiPlan.qk (attachments ahead of the user's rows between two replies; the turn boundary after loaded tools; the wire writes the admission record in place of the references)
+src/engine/messages/apiPlan.ts -> mercury/engine/messages/apiPlan.qk
+src/engine/messages/attachmentText.ts -> mercury/engine/messages/attachmentText.qk
+src/engine/run/progressModel.ts -> mercury/engine/run/progressModel.qk
+src/engine/run/runKernel.ts -> mercury/engine/run/runKernel.qk (VerificationState and ToolEffectOutcome are named here until platform/verification/checkCoverage and tools/kit/tool carry them)
+src/engine/run/runCoordinator.ts -> mercury/engine/run/runCoordinator.qk (a run's save is made at once on a lifecycle event and at the turn's end otherwise, with no timer between; subscribeRuns waits for its readers)
+src/engine/run/runSidecar.ts -> mercury/engine/run/runSidecar.qk
+src/engine/run/persistenceActor.ts -> mercury/engine/run/persistenceActor.qk (the writer's identity and generation; each save is written when it is made, so there is no lane to settle)
+src/engine/run/writerEpoch.ts -> mercury/engine/run/writerEpoch.qk
+src/engine/run/runContinuationCapsule.ts -> mercury/engine/run/runContinuationCapsule.qk
+src/engine/run/runTurnObserver.ts -> mercury/engine/run/runTurnObserver.qk
+src/engine/message-shapes/operatorTurns.ts -> mercury/engine/message-shapes/operatorTurns.qk
+src/engine/run/invocationContract.ts -> mercury/engine/run/invocationContract.qk
+src/engine/run/operatorPause.ts -> mercury/engine/run/operatorPause.qk
+src/engine/run/unansweredAsk.ts -> mercury/engine/run/unansweredAsk.qk
+src/engine/run/continuationLatch.ts -> mercury/engine/run/continuationLatch.qk
+src/engine/run-owner/effectObserver.ts -> mercury/engine/run-owner/effectObserver.qk (the run coordinator hears each event by name, the others through subscribeToolStart/subscribeToolTerminal)
+src/engine/tasks/pillLabel.ts -> mercury/engine/tasks/pillLabel.qk (a task is read as its type and kind, the only fields the label names)
+src/engine/loop/agent-loop.ts -> mercury/engine/loop/agentLoop.qk
+src/engine/loop/turn-machine.ts -> mercury/engine/loop/agentLoop.qk (the turn is one loop here, each step a call, not a generator of run events)
+src/engine/loop/events.ts -> mercury/engine/loop/agentLoop.qk (rows go to the screen and the runner by name: chat.noticed, runnerRows, crew.spoken)
+src/engine/loop/turn/streamModel.ts -> mercury/engine/loop/agentLoop.qk
+src/engine/loop/turn/callRequest.ts -> mercury/engine/loop/agentLoop.qk (the request is makeRequest's and operatorRules.tailed's; a closing turn's tool_choice none waits for the runner's --max-turns)
+src/engine/loop/turn/callPolicy.ts -> mercury/engine/loop/turn/modelSeat.qk (the seat a model call takes and gives back) + mercury/engine/loop/turn/failover.qk (the backup engine a failed call moves to) + mercury/engine/loop/turn/thinkingRound.qk (preserved thinking around the call); a failed call is withRetry's, then agentLoop's fault branch
+src/engine/loop/turn/runToolCalls.ts -> mercury/engine/loop/turn/runToolCalls.qk (a round's calls run in toolOrchestration's batches, together where each tool says isConcurrencySafe)
+src/engine/loop/turn/afterTools.ts -> mercury/engine/loop/agentLoop.qk (the drain, the reminders and the counters after a round; the turn budget waits for the runner's --max-turns)
+src/engine/loop/turn/turnHistory.ts -> mercury/engine/loop/agentLoop.qk (rows are pushed to request.history and told by crew.spoken)
+src/engine/loop/budget-guard.ts -> mercury/engine/loop/agentLoop.qk (waits for the runner's --max-turns)
+src/engine/loop/attachment-drain.ts -> mercury/engine/loop/attachmentDrain.qk
+src/engine/loop/turn/readStream.ts -> mercury/engine/loop/turn/readStream.qk
+src/engine/tool-dispatch/toolExecution.ts -> mercury/engine/tool-dispatch/toolExecution.qk (each call goes through canUseTool in tools.called; a refused call answers with today's words, the headless note included)
+src/engine/turn-entry/startTurn.ts -> mercury/engine/turn-entry/startTurn.qk
+src/engine/runtime-kernel/transaction.ts -> mercury/engine/runtime-kernel/transaction.qk
+src/engine/runtime-kernel/transactionPlane.ts -> mercury/engine/runtime-kernel/transactionPlane.qk
+src/engine/tool-dispatch/toolResultStorage.ts -> mercury/engine/tool-dispatch/toolResultStorage.qk (a result past its tool's limit is saved and replaced as today's; the per-message budget's replacements are kept per seat in memory, not written to the transcript, so a resumed session derives them again; a tool's maxResultSizeChars is -1 where today's is Infinity)
+src/engine/tool-dispatch/toolBatching.ts -> mercury/engine/tool-dispatch/toolBatching.qk (a tool's prepare runs inside its call here)
+src/engine/tool-dispatch/toolOrchestration.ts -> mercury/engine/tool-dispatch/toolOrchestration.qk (batches; a batch's calls are jobs started in agentLoop, each showing its result when it ends, and the results are recorded in the order they ended; the Computer call that stops a message waits for tools/computer)
+src/engine/tool-dispatch/schemaNotSentHint.ts -> mercury/engine/tool-dispatch/schemaNotSentHint.qk (tools.invoke adds it to a refused input; the unknown-tool road keeps prompts.noSuchToolDeferredNear)
+src/engine/tool-dispatch/offeredInput.ts -> mercury/engine/tool-dispatch/offeredInput.qk (the changed input's rule check is tools.guardRefusal again; an ask it raises is the tool's own, as Bash's)
+src/engine/tool-dispatch/earlyStarts.ts -> mercury/engine/tool-dispatch/earlyStarts.qk (a started call is a kept job taken back in the round; an ask it raises is answered where it stands, and a retried or cut reply leaves its early calls to end on their own)
+src/engine/run/resultRoom.ts -> mercury/engine/run/resultRoom.qk (a round's room is kept per seat, opened by agentLoop at the round and dropped at its end, where today's binds it to the round's messages)
+src/engine/run/requestContextPlan.ts -> mercury/engine/run/requestContextPlan.qk (plannedHistory: the rewind projection, the result budget and the read invalidation; the prune steps run in engine/loop/turn/makeRequest.planContext; the context selection stage runs between them (engine/run/contextSelection), a crewmate completion's fit for crew/agent-results/summaryRoom, the thinking strip in a kept tail for the fold's preserved segment, and the plan's digest, token estimate and applied-plan record for their readers)
+src/engine/compaction/fold/foldAttachments.ts -> mercury/engine/compaction/fold/foldAttachments.qk
+src/engine/attachments/diagnostics.ts -> mercury/engine/attachments/diagnostics.qk (the wait for fresh reports and the pulls run inside the language-server job: integrations/lsp/lspActor.delivered)
+src/engine/tasks/taskOutcomeEnvelope.ts -> mercury/engine/tasks/taskOutcomeEnvelope.qk (an envelope's `spawn` field is `spawnedAs` here until a record can name a keyword, asked of desk at seq 1482; shellOutcomeState reads the stop reason ours keeps, killedBy, where today's reads it from stderr)
+src/engine/tasks/taskLaunchLedger.ts -> mercury/engine/tasks/taskLaunchLedger.qk
+src/engine/tasks/local-agent/launchReceipts.ts -> mercury/engine/tasks/local-agent/launchReceipts.qk (RunnerRestartReason and coerceRestartReason; the background crewmate launches' reconcile and their receipts wait for engine/tasks/local-agent)
+src/engine/loop/budget-guard.ts -> mercury/engine/loop/budgetGuard.qk (holds the run's --max-turns, --budget and --max-time and their outcome sentences; missing: the budget's input-floor check before a model call, the max_turns_reached transcript row, and cutting a tool that is still running when --max-time passes: ours ends the turn when that step ends)
+src/engine/rows/turn/prompt.ts -> mercury/engine/rows/turn/turnPrompt.qk (the brief, the added brief and the host's note, settled as daemon/runner/boot/settleBriefs.ts does each time a session is joined; the memory mechanics behind a brief wait for sessions/mneme)
+src/daemon/runner/boot/settleBriefs.ts -> mercury/engine/rows/turn/turnPrompt.qk (folded; a main agent's own prompt waits for --agent)
+src/engine/connector/workRoster.ts -> mercury/engine/connector/workRoster.qk (crewmates and shells; a crewmate's cost, context fill, phase and pause, a monitor's own kind and workflow rows are not carried yet)
+src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool) · Prepare the fixed order of built-in tools when the runner starts. Apply the current model rules and server tools when a request needs them.
+src/engine/tool-dispatch/withheldTools.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (folded there; the tools a deny rule withholds are tools.toolsWithheldByDeny)
+src/daemon/runner/boot/watchMode.ts -> mercury/engine/posture/runtimePosture.qk (folded: noteOperatorMode, takeModeNotice; the mode row is runnerRows')
+src/engine/system-prompt/apolloMode.ts -> not in this port: the mode was removed by the user (a resumed record that was in it is told it ended: prompts.exitedApollo)
+src/engine/attachment-shapes/dateAndModeNotices.ts -> mercury/engine/attachments/turnAttachments.qk (folded: dateChange, modePack)
+src/engine/compaction/summariserPrompt.ts -> mercury/prompts.qk (folded: foldPrompt, the recap's words; mercury/engine/compaction/foldEntries.qk lays the summary message out; the folded-work lines, the memory note and the ledger are not in it yet)
+src/engine/tasks/local-agent/crewmateTask.ts -> mercury/engine/tasks/local-agent/crewmateTask.qk (the notice a lead gets: completed, failed, stopped, interrupted, with landed writes and last calls; the task state itself lives in crew.qk; pause, overload and operator messages not ported)
+src/engine/tasks/local-agent/launchReceipts.ts -> mercury/engine/tasks/local-agent/launchReceipts.qk (the restart reason and the stopped notice for a background crewmate a restart cut off, found from the facts kept beside each crewmate's transcript, not from the lead's messages)
+src/engine/attachments/sessionNotices.ts -> mercury/engine/attachments/sessionNotices.qk (the usage-limit notice; the budget line is budgetGuard's)
+src/engine/attachments/reminders.ts -> mercury/engine/attachments/reminders.qk
+src/engine/attachments/agentRoster.ts -> mercury/engine/attachments/agentRoster.qk (the agents in flight at a context turnover, with their words from engine/messages/attachmentText.ts; kept in the fold note so a reopened session reads them back)
+src/engine/compaction/foldLedger.ts -> mercury/engine/compaction/foldLedger.qk (the ledger under a fold's summary and whole in the boundary record; a turn's parts carry their record ids as `row`, kept by sessions/transcripts/transcriptMessages.qk)
+src/engine/messages/apiView.ts -> mercury/engine/messages/apiView.qk (normalizeMessagesForAPI is apiPlan.qk's plan; a call part carries no caller field to strip; normalizeToolInput from apiSystemAndToolSchema.ts lives here)
+src/engine/requests/withRetry.ts -> mercury/engine/requests/withRetry.qk (provider-specific recovery, waits and billing: mercury/models/roads/retryRoad.qk, 8f454ec4a)
+src/engine/requests/outputFit.ts -> mercury/engine/requests/outputFit.qk
+src/engine/requests/bedrockThrottle.ts -> mercury/engine/requests/overflowSignal.qk (folded)
+src/engine/requests/querySource.ts -> mercury/engine/requests/withRetry.qk (folded: a request's source is a plain label)
+src/engine/requests/apiCallLogging.ts -> mercury/engine/requests/apiCallLogging.qk (each attempt's time reaches the session's API duration; the error's debug lines are the roads' own)
+src/engine/requests/apiErrorDetails.ts -> mercury/engine/requests/apiErrorDetails.qk (a connection fault carries a system error code once the network door gives one; until then it reads "Connection failed. Check your internet connection.")
+src/engine/turn-entry/transitions.ts -> mercury/engine/loop/agentLoop.qk (folded: a turn's ending reason is a word on its outcome)
+src/engine/turn-entry/turnLoopDeps.ts -> not needed: the loop calls the road, the fold and the prune itself; nothing stands in for them
+src/engine/turn-entry/turnAnswerContext.ts -> mercury/engine/turn-entry/stopHooks.qk (folded: the answer's context is the request the turn ends on)
+src/engine/requests/imageValidation.ts -> mercury/engine/requests/imageValidation.qk (checked before each request; an image too big ends the turn with today's words and nothing is sent)
+src/engine/messages/messages.ts -> not needed: it only names again what lives in message-shapes and the other messages files
+src/engine/messages/merge.ts -> mercury/engine/messages/apiPlan.qk (folded: user turns are joined and text is smooshed into a tool result as the plan lays them)
+src/engine/messages/lookups.ts -> not needed: a chat row holds its call, its result and its hook rows together, so the screen looks nothing up across the conversation
+src/engine/messages/wirePairing.ts -> mercury/engine/messages/apiPlan.qk (folded: healWalkableForWire is projectForFamily; stripUnsignedThinkingBlocks is models/roads/anthropic/thinkingBinding.qk)
+src/engine/attachments/toolSchemaDelta.ts -> mercury/engine/attachments/toolSchemaDelta.qk (native tool changes use the request timeline; other roads keep the first schema and get its change notice)
+src/engine/compaction/manualReceipt.ts -> mercury/commands/compact/compactCommand.qk (folded: manualFoldDisplayText)
+src/engine/rows/turn/settle.ts -> mercury/engine/loop/agentLoop.qk (folded: a run blocked on an ask nobody answered; the rest of the settle is the loop's and daemon/runner/turnDriver.qk's)
+src/engine/user-input/processUserInput.ts -> mercury/engine/user-input/processUserInput.qk (the turn.start hooks, image refit and dimension notes; warning rows in screen/chat/useChatSession.qk warnedBeforeTurn)
+src/engine/message-shapes/outsideReport.ts -> mercury/engine/message-shapes/outsideReport.qk
+src/engine/tasks/local-agent/crewmateWait.ts -> mercury/engine/tasks/local-agent/crewmateWait.qk (the fold reads the turn's own events: requestSent, firstByte, headed, foldCrewmateWaitEvent, toolCalled)
+src/engine/connector/sendNowLive.ts -> mercury/engine/connector/focusedConnector.qk (folded: sendNow; the live fact is useComposerState.facts.sendNow)
+src/engine/attachments/queuedCommands.ts -> mercury/engine/loop/attachmentDrain.qk (folded: queuedParts; advisor notes are models/advisor/advisorRoads.qk; differs: a queued prompt's images are recorded as their own user row, today's keeps them in the attachment's prompt)
+src/engine/attachment-shapes/attachmentMessage.ts -> mercury/sessions/transcripts/transcriptMessages.qk (folded: attachmentEntry stamps a queued command's row when it was sent)
+src/engine/requests/clientContractLearned.ts -> mercury/engine/requests/clientContractLearned.qk (the daily peek runs as a kept job when a chat opens; its read has its own 3 s deadline and is not cut short at exit; readAnswerText is not needed, a reply's body comes whole; clientContractMoveOf waits on the prefix ledger's first-difference verdict, which wireParams does not keep yet)
+src/engine/request-parts/clientContractGate.ts -> mercury/engine/request-parts/clientContractGate.qk
+src/engine/requests/sideRequest.ts -> mercury/engine/requests/withRetry.qk (folded: a side request is a dialog.Request with its querySource and maxRetries through withRetry.receive, which heals a client-contract refusal once on the subscription and stamps the last completion; the permission explainer asks with today's 1024 tokens and 2 retries)
+src/engine/requests/dumpPrompts.ts -> mercury/engine/requests/dumpPrompts.qk (MERCURY_WIRE_DUMP's request rows, for the anthropic, responses and completions wires, tapped in transport/driver.qk by wireDumpReader.qk beside it; missing: the catalogue rows, the fold's row (waits on foldBound.recordFoldRoad) and captureRejectedOpenaiRequest (waits on models/roads/openai/openaiWire's failure words))
+src/engine/requests/reconnectLadder.ts -> mercury/engine/requests/reconnectLadder.qk (a connect that fails with the system's code (host not found, connection refused, no route, the network down, connect timed out) waits 5 s, 10 s, 20 s … up to 60 s a rung inside the recovery budget, for every road's request through withRetry; the outage and the spent budget are a fault's words, not error classes)
+src/engine/compaction/foldReceipt.ts -> mercury/screen/messages/FoldBoundaryMessage.qk (folded: roundWords, foldReceiptWords; the memory words are held with the memory system)
+src/engine/compaction/foldTransaction.ts -> mercury/engine/compaction/fold/foldAttachments.qk (folded: heldReads and restoreReadState put the read state and the nested instructions back when a fold fails)
+src/engine/compaction/fold/summariserInput.ts -> mercury/engine/compaction/fold/summariserInput.qk (current and legacy retry markers; hook instructions in hooks.qk, media and capsule handling in summariserFit.qk and ladder.qk)
+src/engine/rows/child.ts -> mercury/daemon/runner/runnerRows.qk (folded: a crewmate's message and result rows under its parent call, in replied, running and finished with crewScope)
+src/engine/rows/content.ts -> not needed: a dialog.Part is already the row's item (text, thinking, call, result, image); project.itemRowsOf reads it
+src/engine/rows/request.ts -> not needed: the roads build their wire from dialog.Turn directly
+src/engine/rows/storage.ts -> mercury/sessions/transcripts/transcriptEntries.qk (folded: the stored row kinds are Note's arms and the entries transcriptsWriter writes; the ask row's fields are Note's ask arm)
+src/engine/rows/turn.ts -> mercury/daemon/runner/turnDriver.qk (folded: the conversation a runner drives is turnDriver over engine/loop/agentLoop, its rows runnerRows')
+src/engine/rows/turn/answer.ts -> mercury/daemon/runner/runnerRows.qk (folded: the outcome's answer is the last reply's text, kept in replied)
+src/engine/rows/turn/asks.ts -> mercury/engine/tool-dispatch/toolExecution.qk (folded: denials and unanswered asks are noted where the decision is made; the outcome's denials are runnerRows')
+src/engine/rows/turn/close.ts -> mercury/engine/rows/project.qk (folded: per-model unknown costs in modelUsageRows)
+src/engine/rows/turn/command.ts -> mercury/daemon/runner/runnerRows.qk (folded: a slash command's output row is commanded; the command runs through engine/user-input/processSlashCommand)
+src/engine/rows/turn/context.ts -> mercury/daemon/runner/turnDriver.qk (folded: the turn's tools, model and options are the runner's seat)
+src/engine/rows/turn/cut.ts -> mercury/engine/loop/agentLoop.qk (folded: open calls a limit cuts get turnCut's result text)
+src/engine/rows/turn/end.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled writes the outcome, held while crewmates still run)
+src/engine/rows/turn/guards.ts -> mercury/engine/loop/agentLoop.qk (folded: the run-stop guard is armed per turn; the wards guard is permissions/guards/wardsGuard's; missing: the structured-output guard and the worker parent watch)
+src/engine/rows/turn/ledgerMark.ts -> mercury/engine/rows/turn/ledgerMark.qk (per-model turn deltas in project.modelUsageRows)
+src/engine/rows/turn/messageRows.ts -> mercury/engine/rows/turn/messageRows.qk (cell result previews; project.itemRowsOf supplies message items)
+src/engine/rows/turn/modelRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: the stream's block starts and deltas in relay, the step row in replied; missing: partial-block rows beyond text, reasoning and tool input)
+src/engine/rows/turn/outcome.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled builds the outcome's facts; missing: api_ms and recoveries)
+src/engine/rows/turn/state.ts -> mercury/daemon/runner/runnerRows.qk (folded: the Flight a turn keeps in door memory)
+src/engine/rows/turn/steps.ts -> mercury/daemon/runner/runnerRows.qk (folded: a step row per reply, counted in the Flight)
+src/engine/rows/turn/turnRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: began, relay, replied, running, finished, settled are the turn's rows in order)
+src/engine/message-shapes/batchedContent.ts -> not needed: a turn's parts are a list; engine/messages/apiPlan.joined puts rows together
+src/engine/message-shapes/deepImmutable.ts -> not needed: a TypeScript type; quicksilver values are not changed through another holder
+src/engine/message-shapes/factories.ts -> mercury/engine/message-shapes/factories.qk (folded: a message is a dialog.Turn written where it is made; SYNTHETIC_MODEL, formatCommandInputTags, the model-switch words and the switch clock live here; the breadcrumbs are a virtual command note the runner writes)
+src/engine/message-shapes/identity.ts -> missing: deriveUUID, with the transcript rows that derive their ids from it (screen/messages-list, crew/crewmates/crewmateTranscriptReader)
+src/engine/message-shapes/message.ts -> mercury/dialog.qk (folded: Turn, Part, Fault and Reply are the message shapes)
+src/engine/message-shapes/messagePredicates.ts -> missing: isHumanTurn, with its readers (screen/chat/useChatScroll, computerPilot, integrations/desktop/desktopSession)
+src/engine/message-shapes/noContentMessage.ts -> mercury/prompts.qk (folded: NO_CONTENT_MESSAGE)
+src/engine/message-shapes/normalize.ts -> not needed: a dialog.Turn's parts are already one block each; isToolUseResultMessage is sessions/transcripts/conversationEnd's
+src/engine/message-shapes/openToolUses.ts -> missing: the open tool-use fold, with sessions/resume/conversationRecovery's interrupted-turn read and engine/messages/lookups
+src/engine/message-shapes/streamingTailStore.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: the streaming tail's Store and State)
+src/engine/message-shapes/structuredOutputDialect.ts -> mercury/engine/message-shapes/structuredOutputDialect.qk
+src/engine/message-shapes/tailRetirement.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: computeTailRelease)
+src/engine/message-shapes/text.ts -> mercury/engine/message-shapes/text.qk (extractTag, wrapInSystemReminder, wrapCommandText and the notice heads; missing: stripPromptXMLTags, textForResubmit and the message-text readers, with their screen readers)
+src/engine/message-shapes/thinkingBlock.ts -> not needed: a thinking part is kind "thinking"
+src/engine/message-shapes/wire.ts -> mercury/dialog.qk (folded: the wire shapes are each road's own in mercury/wires)
+src/engine/message-shapes/authWallHold.ts -> mercury/engine/message-shapes/authWallHold.qk (over dialog.Turn: an API error turn keeps its class, written to and read from the transcript as today's error field)
+src/engine/connector/focusedCall.ts -> not needed: the screen reads a call's start and its ask from the focused seat's live state each frame
+src/engine/connector/localCommandRows.ts -> missing: a local command's echo and output placed by their time among the hosted transcript's rows
+src/engine/connector/midTurnText.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: textRowLanded and the committed text row; missing: withoutRetractedReplies)
+src/engine/connector/recordIdentity.ts -> not needed: the hosted transcript is read afresh from its record, no React identity to keep
+src/engine/connector/sessionFlip.ts -> missing: the session flip ring (the composer's flip to the last session of this project), with screen/composer/useComposerRawKeys
+src/engine/connector/shellRunning.ts -> mercury/screen/chat/interruptKeys.qk (folded: shellRunning, the background hint's words, delay and chord, the moved-to-background words; a hosted window's running call and its start come from the seat's live facts in chat.mirrored)
+src/engine/connector/types.ts -> mercury/engine/connector/connectorTypes.qk
+src/engine/tasks/mainSessionTask.ts -> mercury/engine/connector/workRoster.qk (folded: the main-session agent type is left out of the roster)
+src/engine/tasks/taskState.ts -> not needed: a shell task is shellTaskState's and a crewmate's lives in crew.qk; isBackgroundTask comes with its readers (screen/tasks/taskStatus.isManageableTask, task-framework/taskRegistry)
+src/engine/tasks/tasks.ts -> mercury/engine/tasks/stopTask.qk (folded: a stop picks the shell or the crewmate by the task's kind)
+src/engine/tasks/local-agent/crewmateOverload.ts -> mercury/engine/tasks/local-agent/crewmateOverload.qk (Probe after 30 seconds and resume the same transcript when the provider answers (93202c3b9).)
+src/engine/tasks/local-agent/crewmatePause.ts -> mercury/engine/tasks/local-agent/crewmatePause.qk (foreground pause and resume: eee05c576, 581800b7e)
+src/engine/tasks/local-agent/pauseCarry.ts -> mercury/engine/tasks/local-agent/pauseCarry.qk (Keep the reset time and overload episode across a runner restart (93202c3b9).)
+src/engine/message-shapes/replyAddress.ts -> mercury/engine/message-shapes/replyAddress.qk (formatClock is screen/messages/TranscriptNameplate.qk's)
+src/engine/message-shapes/wireEdits.ts -> mercury/engine/message-shapes/wireEdits.qk (a turn's record id is its row; integrations/desktop/screenshotRetention's retiring of older screenshots reads it)
+src/engine/system-prompt/composer.ts -> mercury/engine/system-prompt/systemPromptComposer.qk (composeSystemPrompt and its parts, under the name the folder's other files use)
+src/engine/system-prompt/systemPromptType.ts -> mercury/engine/system-prompt/systemPromptComposer.qk (folded: a system prompt is string[], the brand has nothing to carry here)
+src/engine/request-parts/emptyUsage.ts -> mercury/engine/request-parts/emptyUsage.qk (EMPTY_USAGE in dialog.Usage's shape)
+src/engine/request-parts/mediaRefusal.ts -> mercury/engine/request-parts/mediaRefusal.qk (dialog.Turn carries mediaRefusal; the roads stamp it and apiPlan and the crewmate retry read it as their lanes port those lines)
+src/engine/system-prompt/systemPromptSections.ts -> mercury/engine/system-prompt/systemPromptSections.qk (a section is computed once a session, or once for each key it names, in processState's section cache; cleared when a session is claimed and when the bound prefix changes; the one clear listener, the memory-at-start memo, is entryKnapsack.forgetComposed called by name)
+src/engine/system-prompt/systemPrompt.ts -> mercury/engine/rows/turn/turnPrompt.qk (folded: buildEffectiveSystemPrompt serves today's /compact without a saved request and /context; ours composes the turn's own prompt there, which is today's saved request; the order it gives an added brief, ahead of the session's sections, and a main agent's own prompt wait for --agent)
+src/engine/system-prompt/systemPromptParts.ts -> mercury/screen/chat/useChatSession.qk (folded: fetchSystemPromptParts is composed(): a set brief sends no default prompt and no system context, else the default prompt with the system context; buildSideQuestionFallbackParams serves bindRelaunch, missing in daemon.txt)
+src/engine/attachment-shapes/attachmentTypes.ts -> mercury/engine/attachments/contextCapsule.qk (folded: an attachment is contextCapsule.Raw on its way in and a dialog part with its attachment kind and fields after; each kind's fields are checked by sessions/fabric/fabricValidate's table and worded by engine/messages/attachmentText; the roster row is engine/attachments/agentRoster.AgentRosterRow)
+src/engine/attachment-shapes/fileReadOutput.ts -> mercury/tools/read/call/readSchema.qk (folded: OverCapNote and the read's outputs, text, image, notebook, pdf, parts and file_unchanged, are its Output)
+src/engine/attachment-shapes/missionStatus.ts -> mercury/engine/attachments/turnAttachments.qk (folded: missionStatus and statusAlreadyThisTurn)
+src/engine/attachment-shapes/samplesRoad.ts -> mercury/engine/attachments/turnAttachments.qk (folded: samplesRoadAttachment; its two texts are prompts.SAMPLES_ROAD_ON and SAMPLES_ROAD_OFF)
+src/engine/attachment-shapes/taskStatus.ts -> mercury/integrations/event-hooks/background.qk (folded: getBackgroundHookAttachments; getUnifiedTaskAttachments' offsets and evictions wait for engine/task-framework/taskRegistry)
+src/engine/attachments/attachments.ts -> mercury/engine/attachments/turnAttachments.qk (folded: today's file only gathers the attachment modules' names; each is reached by its own file here)
+src/engine/compaction-window/operatorMessages.ts -> mercury/engine/compaction/foldLedger.qk (folded: operatorTextOf and steerTextOf over the record's rows, beside the ledger that reads them)
+src/engine/cwdMemo.ts -> mercury/engine/cwdMemo.qk (system and user context each keep the 64 most recently used working directories)
+src/engine/compaction/postFoldCleanup.ts -> mercury/engine/compaction/postFoldCleanup.qk (after /compact and after a fold inside a turn: the main seat forgets its system and user context, its instruction files and its frozen prompt sections and takes up the bound prefix the kept rows carry; a crewmate only its roster)
+src/engine/request-parts/transportEvidence.ts -> mercury/engine/request-parts/transportEvidence.qk (a fault carries its own code and cut, so there is no cause chain to walk and no ring of recent failures to read it from)
+src/engine/request-parts/sdkErrors.ts -> mercury/dialog.qk (folded: the SDK's error classes are a dialog.Fault's kind and status, which each wire sorts as it reads the answer, as wires/anthropic.qk sort does)
+src/engine/runtime-kernel/canonicalStream.ts -> mercury/engine/runtime-kernel/canonicalStream.qk
+src/engine/runtime-kernel/runtimeKernel.ts -> mercury/platform/primitives/hash.qk (folded: the runtime's sha256 kernel is hash.sha256Hex)
+src/engine/runtime-kernel/index.ts -> not needed: a file of re-exports; each runtime-kernel and execution-plane file is named by its own module
+src/engine/turnDoor.ts -> mercury/engine/loop/agentLoop.qk (folded: the turn's door is agentLoop's opening and closing lines, observeTurnStart and observeTurnEnd around the loop; missing: an Antigravity turn, which waits for loop/agyTurn)
+src/engine/loop/agyTurn.ts -> missing: a main turn on Antigravity's agy engine over its ACP link; waits for integrations/antigravity/agyClient and agyPermission
+src/engine/loop/call-reference.ts -> mercury/engine/loop/agentLoop.qk (folded: today's model_call_started event carries the call's model, effort, output cap and tool plan digest, read by nothing past the event; ours' loop raises no such event, see loop/events.ts)
+src/engine/loop/model-lane.ts -> mercury/engine/loop/agentLoop.qk (folded: a withheld max-output reply is the loop's continue branch, a retried reply resets the round in tool-dispatch/earlyStarts; missing: backfillCloneForYield, the absolute path a Read, Write, Edit or Git call shows its watchers while the request keeps the model's own words)
+src/engine/loop/project-legacy.ts -> mercury/daemon/runner/runnerRows.qk (folded: today's run events projected to the old stream rows; ours' loop writes its rows by name, see loop/events.ts)
+src/engine/user-input/processTextPrompt.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: promptParts puts a prompt's pasted images after its first text block; the user row and its attachments are written by sessions/transcripts/transcriptMessages)
+src/engine/context-window/tokenUsage.ts -> mercury/engine/context-window/tokenUsage.qk (on dialog.Usage, whose input is the whole prompt and context the stated one)
+src/engine/context-window/contextWindowWarmup.ts -> mercury/engine/context-window/contextWindowWarmup.qk (each road's catalogue refresh keeps its own fetch deadline in place of the 3 s race)
+src/engine/task-framework/taskRegistry.ts -> mercury/engine/task-framework/taskRegistry.qk (today's AppState.tasks is shellTaskState's shells and the crew's seats in this port, so registering, updating, settling and evicting a task are theirs; the live work counts and words the exit asks with, and PANEL_GRACE_MS, are here)
+src/engine/task-framework/taskOutput.ts -> mercury/platform/shell/shellProcess.qk (folded: a command's output goes straight to its task file, by the shell's own redirect or pumped as it comes, and the live view and the size watchdog read that file; nothing is held in memory to spill)
+src/engine/task-framework/circularBuffer.ts -> not needed: TaskOutput's ring of recent lines; the live view reads the tail of the output file (shellProcess)
+src/engine/task-framework/sdkProgress.ts -> mercury/daemon/runner/runnerRows.qk (folded: taskProgress and taskNote write a crewmate's progress row, from crew.qk)
+src/engine/task-framework/sdkCrewmateFrames.ts -> mercury/daemon/runner/runnerRows.qk (folded: a background crewmate's rows go out under its parent call through crewScope, as engine/rows/child.ts's)
+src/engine/execution-plane/externalProjection.ts -> mercury/engine/execution-plane/externalProjection.qk (a state seen outside the plane is registered or walked there along legal transitions; its readers are engine/task-framework/executionProjection's task rows; missing: the language servers' and debug adapters' projections, whose stop domains the plane does not hold yet)
+src/engine/run/sequenceDigest.ts -> mercury/engine/run/requestGauge.qk (folded: requestGaugeDigest hashes the conversation's request parts in order, as today's gauge and plan sequences do; differs: today's keeps each row's running hash state so a longer conversation hashes only its new rows, ours hashes the whole feed each time)
+src/engine/compaction/cacheEpoch.ts -> missing: the bound prefix carried across a fold (its roster's deferred tools flipped to loaded or deferred as the model now wants) and the fold's cache receipt on the boundary and on the first reply after it; the bound prefix rows are written after a reply (engine/loop/agentLoop.boundPrefixRow)
+src/engine/compaction/foldRetirement.ts -> not needed: ours writes nothing of a fold into project memory, which holds what a person asked Mercury to remember; the run's state stays in the session's record, in the fold's capsule
+src/engine/run/contextSelection.ts -> mercury/engine/run/contextSelection.qk (MERCURY_CONTEXT_SELECTION=bounded-optional with MERCURY_SELECTION_BUDGET drops the lowest-scored optional turns of the request past the required closure, tool pairs kept whole; the default preserve-all drops nothing; a turn of the view stands for today's message, its row for the record uuid; the candidate index is kept per owner when the plan applies)
+src/engine/run-owner/ownerLifecycle.ts -> mercury/engine/run-owner/ownerLifecycle.qk (a crewmate's end disposes its live owner state as today's: its run watches, debug sessions, project services, eval keeps and browser sessions, each store called by name where today's registered itself at import; the owner is the crewmate's seat, the key those stores use here; at shutdown every owner's browser sessions close; web fetch pacing keys by the session's main lane in today's, so a crewmate's end never touched it)
+src/engine/run-owner/ownerScopedStore.ts -> not needed: each owner-keyed store holds its own map in door memory, and the live ones are disposed through ownerLifecycle
+src/engine/run-owner/ownerContext.ts -> not needed: what the async-local owner context carried (the crewmate, its directory, its lease holder, the fetch session) goes down each call with the seat (tool.Use.seat, filesCwd.getCwd(seat), the crew's seat facts)
+src/engine/context-window/analyzeContext.ts -> mercury/engine/context-window/analyzeContext.qk (the roster is the request's offered tools, whose deferred flag is today's isDeferredToolFor under tool search; a category's colour is the theme's value)
+src/engine/context-window/contextSuggestions.ts -> mercury/engine/context-window/contextSuggestions.qk
+src/engine/tool-errors/classifyToolError.ts -> mercury/engine/tool-errors/classifyToolError.qk
+src/engine/task-framework/executionProjection.ts -> mercury/engine/task-framework/taskExecution.qk (renamed: tools/engines/project-services holds the name; a shell command is projected from the moment it runs in the background and a Monitor from its start, where today's also projects a foreground command past its progress threshold and leaves it running in the plane; a crewmate's task is projected by crew)
+src/engine/connector/turnEnd.ts -> mercury/engine/connector/turnEnd.qk

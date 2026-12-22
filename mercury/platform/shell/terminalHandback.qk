@@ -1,0 +1,27 @@
+type HandbackReceipt = { label: string, reclaimed: bool, reason: string, note: string, before?: int, after?: int }
+
+type HandbackDescription = { native: bool, line: string }
+
+function reclaimTerminalAfterChild(label: string): HandbackReceipt uses files, shell, clock, random, screen {
+  const groups = screen.reclaim()
+  if (groups < 0) {
+    const reason = groups == -2 ? "unsupported" : groups == -1 ? "no terminal" : "failed"
+    const note = groups == -2 ? "no POSIX job control on this platform" : groups == -1 ? "no terminal descriptor to reclaim through" : "tcsetpgrp did not restore the foreground group"
+    debugLog.logForDebugging(`terminal hand-back [${label}]: ${reason} \u{2014} ${note}`, "debug")
+    return { label, reclaimed: false, reason, note }
+  }
+  const before = groups >> 32
+  const after = groups & 0xffffffff
+  const reclaimed = before != after
+  const reason = reclaimed ? "" : "already foreground"
+  const report = reclaimed ? `reclaimed the foreground group ${before} \u{2192} ${after}` : reason
+  debugLog.logForDebugging(`terminal hand-back [${label}]: ${report}`, "debug")
+  return { label, reclaimed, reason, note: "", before, after }
+}
+
+function describeTerminalHandback(): HandbackDescription uses files {
+  if (files.system() == "windows") {
+    return { native: false, line: "Terminal hand-back: not applicable \u{2014} no POSIX job control on this platform" }
+  }
+  return { native: true, line: "Terminal hand-back: native reclaim available" }
+}

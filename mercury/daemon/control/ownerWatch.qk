@@ -1,0 +1,154 @@
+const OWNER_PID_ENV = "MERCURY_DAEMON_OWNER_PID"
+const OWNER_WATCH_INTERVAL_MS = 250
+const OWNER_WATCH_GRACE_CHECKS = 2
+
+type OwnerWatch = { ownerPid: int, baselineToken: string | null, deadStreak: int, stopped: bool, reaped: string }
+
+const START_INSTANT = regex.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?Z$", "")
+
+function isProcessStartInstant(token: string | null): bool {
+  return token != null && regex.test(START_INSTANT, token.trim())
+}
+
+function isProcessAlive(pid: int): bool uses shell {
+  return shell.alive(pid)
+}
+
+function getProcessStartToken(pid: int): string | null uses files, shell {
+  if (files.system() == "windows") {
+    if (!shell.alive(pid)) {
+      return ""
+    }
+    const began = windowsJobs.processStartMs(pid)
+    return began == null ? null : dates.iso(began)
+  }
+  const probed = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { env: processSweep.psEnvironment(), timeout: 2000 }) catch {
+    return null
+  }
+  if (probed.code != 0) {
+    return ""
+  }
+  const clock = probed.stdout.trim()
+  const at = processSweep.parseProcessStartToken(clock, localtime.utc())
+  return at == null ? clock : dates.iso(at)
+}
+
+function getProcessStartInstant(pid: int): string | null uses files, shell {
+  return getProcessStartToken(pid)
+}
+
+const START_TOKEN_FRESH_NS = 10000000000
+
+type HeldStartToken = { token: string | null, at: int }
+
+type StartTokenRead = { fresh: bool, token: string | null }
+
+cache(64) let startTokens: Map<string, HeldStartToken> = new Map()
+
+let startProbes: Map<string, int> = new Map()
+
+door function readStartToken(pid: int): StartTokenRead {
+  const held = startTokens.get(`${pid}`)
+  if (held == null) {
+    return { fresh: false, token: null }
+  }
+  return { fresh: clock.ticks() - held.at < START_TOKEN_FRESH_NS, token: held.token }
+}
+
+door function noteStartToken(pid: int, token: string | null) {
+  startTokens.set(`${pid}`, { token, at: clock.ticks() })
+  startProbes.delete(`${pid}`)
+}
+
+door function claimStartProbe(pid: int): bool {
+  const since = startProbes.get(`${pid}`)
+  if (since != null && clock.ticks() - since < START_TOKEN_FRESH_NS) {
+    return false
+  }
+  startProbes.set(`${pid}`, clock.ticks())
+  return true
+}
+
+function probedStartToken(pid: int): int uses files, shell {
+  noteStartToken(pid, getProcessStartToken(pid))
+  return 0
+}
+
+door function keepStartProbe(pid: int) uses files, shell {
+  jobs.kept(spawn probedStartToken(pid))
+}
+
+function getProcessStartTokenCachedOrRefresh(pid: int): string | null uses files, shell {
+  const held = readStartToken(pid)
+  if (held.fresh) {
+    return held.token
+  }
+  if (claimStartProbe(pid)) {
+    keepStartProbe(pid)
+  }
+  return held.token
+}
+
+function parseOwnerPid(): int | null uses shell {
+  const pid = parseInt((shell.env(OWNER_PID_ENV) ?? "").trim())
+  if (pid == null || pid <= 0) {
+    return null
+  }
+  return pid
+}
+
+function decideOrphanShutdown(ownerPid: int | null, ownerAlive: bool, deadStreak: int, graceChecks: int, persist: bool): bool {
+  return !persist && ownerPid != null && !ownerAlive && deadStreak >= graceChecks
+}
+
+function startOwnerWatch(ownerPid: int, baselineToken: string | null): OwnerWatch {
+  return { ownerPid, baselineToken, deadStreak: 0, stopped: false, reaped: "" }
+}
+
+function beat(mut watch: OwnerWatch): string uses files, shell {
+  if (watch.stopped) {
+    return ""
+  }
+  let why = "owner-gone"
+  let ownerAlive = isProcessAlive(watch.ownerPid)
+  if (ownerAlive && watch.deadStreak > 0 && watch.baselineToken != null && watch.baselineToken != "") {
+    const token = getProcessStartToken(watch.ownerPid)
+    if (token != null && token != watch.baselineToken) {
+      ownerAlive = false
+      why = "owner-replaced"
+    }
+  }
+  watch.deadStreak = ownerAlive ? 0 : watch.deadStreak + 1
+  if (decideOrphanShutdown(watch.ownerPid, ownerAlive, watch.deadStreak, OWNER_WATCH_GRACE_CHECKS, false)) {
+    watch.stopped = true
+    watch.reaped = why
+    return why
+  }
+  return ""
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+function processStartMs(pid: int): int | null uses files, shell {
+  if (files.system() == "windows") {
+    return windowsJobs.processStartMs(pid)
+  }
+  const probed = shell.run(`LC_ALL=C TZ=UTC ps -o lstart= -p ${pid}`, { timeout: 2000, env: shell.environ() }) catch {
+    return null
+  }
+  const words = probed.stdout.trim().split(" ").filter(word => word != "")
+  if (probed.code != 0 || words.length != 5) {
+    return null
+  }
+  const clockWords = words[3].split(":")
+  const month = MONTHS.indexOf(words[1]) + 1
+  const day = int(words[2])
+  const year = int(words[4])
+  const hour = int(clockWords[0])
+  const minute = int(clockWords.at(1) ?? "")
+  const second = int(clockWords.at(2) ?? "")
+  if (month == 0 || day == null || year == null || hour == null || minute == null || second == null) {
+    return null
+  }
+  return dates.utcDay(year, month, day) + ((hour * 60 + minute) * 60 + second) * 1000
+}

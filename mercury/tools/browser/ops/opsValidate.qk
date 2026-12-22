@@ -1,0 +1,118 @@
+function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shell {
+  if (asked.op == "download") {
+    let given = 0
+    for (const value of [asked.downloadId, asked.url, asked.selector]) {
+      if (value == null || value == "") {
+        continue
+      }
+      given += 1
+    }
+    if (given > 1) {
+      return browserValidationResultWords.DOWNLOAD_ONE_OF
+    }
+  }
+  const given = asked.endpoint ?? ""
+  if (asked.op == browserWords.ATTACH_OP && given.trim() != "") {
+    const endpoint = sessionAttach.parseAttachEndpoint(given)
+    if (endpoint.kind == "refused") {
+      return endpoint.refusal
+    }
+  }
+  if (asked.endpoint != null && asked.op != browserWords.ATTACH_OP) {
+    return browserValidationResultWords.ENDPOINT_NEEDS_ATTACH
+  }
+  const input = downloads.downloadAct(asked)
+  const tab = input.tab
+  if (tab != null && (tab.trim() == "" || tab != tab.trim() || tab.includes("\r") || tab.includes("\n"))) {
+    return browserValidationResultWords.TAB_ONE_LINE
+  }
+  if ((input.persist ?? false) && input.op != "open") {
+    return browserValidationResultWords.PERSIST_NEEDS_OPEN
+  }
+  const downloadId = asked.downloadId
+  if (downloadId != null && downloadId != "" && asked.op != "download") {
+    return browserValidationResultWords.DOWNLOAD_ID_NEEDS_DOWNLOAD
+  }
+  const files = asked.files
+  if (files != null && files.length > 0 && asked.op != "upload") {
+    return browserValidationResultWords.FILES_NEED_UPLOAD
+  }
+  if (asked.op == "upload" && (asked.selector == null || asked.selector == "" || files == null)) {
+    return browserValidationResultWords.UPLOAD_NEEDS
+  }
+  const url = input.url
+  if (input.op == "open" && !(url == null && input.tab != null) && (url == null || url == "" || !webUrl(url))) {
+    return failures.openSchemeRefusal(url)
+  }
+  const selector = input.selector
+  const hasSelector = selector != null && selector != ""
+  if (opsSchema.frameGiven(input) && (!["click", "type", "scroll", "waitFor", "select", "hover", "extract", "screenshot", "upload"].includes(input.op) || ["click", "scroll", "screenshot"].includes(input.op) && !hasSelector || input.op == "waitFor" && !hasSelector && input.text == null)) {
+    return browserValidationResultWords.FRAME_NEEDS
+  }
+  if ((input.force ?? false) && (input.op != "click" || !hasSelector)) {
+    return browserValidationResultWords.FORCE_NEEDS
+  }
+  if (input.op == "click" && !hasSelector && !(input.x != null && input.y != null)) {
+    return browserValidationResultWords.CLICK_NEEDS
+  }
+  const secretRef = input.secretRef
+  if (input.op == "type" && secretRef != null) {
+    if (input.text != null) {
+      return browserValidationResultWords.TEXT_OR_SECRET
+    }
+    if (!hasSelector) {
+      return browserValidationResultWords.SECRET_NEEDS_SELECTOR
+    }
+    if (!browserSecrets.secretRefShaped(secretRef)) {
+      return browserValidationText.secretGrammar("secretRef", secretRef)
+    }
+  }
+  if (input.op == "type" && secretRef == null && input.text == null) {
+    return browserValidationResultWords.TYPE_NEEDS
+  }
+  if (input.op == "type" && (input.clear ?? false) && !hasSelector) {
+    return browserValidationResultWords.CLEAR_NEEDS
+  }
+  if (input.op == "scroll" && !hasSelector && input.dy == null) {
+    return browserValidationResultWords.SCROLL_NEEDS
+  }
+  if (input.op == "waitFor" && selector != null && input.text != null) {
+    return browserValidationResultWords.WAIT_ONE_OF
+  }
+  if (input.op == "waitFor" && input.state != null && selector == null) {
+    return browserValidationResultWords.STATE_NEEDS_SELECTOR
+  }
+  const values = input.values
+  if (input.op == "select" && (!hasSelector || values == null || values.length == 0)) {
+    return browserValidationResultWords.SELECT_NEEDS
+  }
+  const key = input.key
+  if (input.op == "press" && (key == null || key == "" || !opsSchema.PRESS_KEYS.includes(key))) {
+    return browserValidationText.pressAllowlist(opsSchema.PRESS_KEYS)
+  }
+  if (input.op == "hover" && !hasSelector) {
+    return browserValidationResultWords.HOVER_NEEDS
+  }
+  if (input.emulationGiven) {
+    if (input.op != "viewport") {
+      return browserValidationResultWords.EMULATION_NEEDS_VIEWPORT
+    }
+    const parsed = browserEmulation.parseEmulation(input.emulation)
+    if (parsed.refusal.today != "") {
+      return parsed.refusal
+    }
+    const ref = cdp.maybe(cdp.field(input.emulation, "credentials"), "secret")
+    if (ref != null && !browserSecrets.secretRefShaped(ref)) {
+      return browserValidationText.secretGrammar("emulation.credentials.secret", ref)
+    }
+  }
+  const sizes = (input.width == null ? 0 : 1) + (input.height == null ? 0 : 1)
+  if (input.op == "viewport" && !input.emulationGiven && sizes < 2 || input.op == "open" && sizes == 1) {
+    return browserValidationResultWords.VIEWPORT_NEEDS
+  }
+  return webResultText.raw("")
+}
+
+function webUrl(url: string): bool {
+  return url.startsWith("http://") || url.startsWith("https://")
+}

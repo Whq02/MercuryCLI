@@ -1,0 +1,122 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "transcript", describe: prompts.RESOURCE_TRANSCRIPT_DESCRIBE, resolve: (ref, _ctx) => resolveTranscript(ref) }
+
+const SID = regex.compile("^[0-9a-f-]{8,64}$", "i")
+const STEM = regex.compile("^[A-Za-z0-9._-]{1,80}$", "")
+const MAX_ROWS = 2000
+const SAMPLE = 140
+
+function entryOfLine(line: string): Map<string, json.Value> | null {
+  const parsed = wirecore.parse(line)
+  const entry = entryCodec.object(parsed)
+  if (entry == null) return null
+  const version = entry.get("schemaVersion")
+  const payload = entry.get("payload")
+  if (version == null || version.kind != "int" || payload == null || payload.kind != "map") return entry
+  const kind = wirecore.text(payload, "kind")
+  if (kind != "input" && kind != "output") return null
+  const checked = fabricValidate.validateRecord(parsed)
+  return checked.ok ? entryCodec.recordToEntry(checked.record) : null
+}
+
+function suffix(entry: Map<string, json.Value>, zone: localtime.Zone): string {
+  const effort = entry.get("effort")
+  const stamp: effortStamp.EffortStampV1 | null = effortStamp.isEffortStamp(effort) ? { asked: wirecore.text(effort, "asked"), applied: wirecore.text(effort, "applied"), wire: wirecore.text(effort, "wire") } : null
+  const address = replyAddress.replyAddressLine(entry.get("inReplyTo"), zone)
+  return ` \u{b7} ${effortStamp.effortStampLine(stamp)}${address == null ? "" : ` \u{b7} ${address}`}`
+}
+
+function targetOf(input: json.Value): string {
+  const file = entryCodec.string(wirecore.at(input, "file_path"))
+  if (file != null) return file
+  const pattern = entryCodec.string(wirecore.at(input, "pattern"))
+  if (pattern != null) return `/${pattern}/`
+  const command = strings.collapseAndSlice(wirecore.text(input, "command"), SAMPLE)
+  return command.slice(0, cutOutput.byteAt(command, 60, false))
+}
+
+function append(mut rows: string[], entry: Map<string, json.Value>, zone: localtime.Zone) {
+  const role = rowGraph.str(entry.get("type"))
+  if (role != "user" && role != "assistant") return
+  const content = wirecore.at(entry.get("message"), "content")
+  let tail = role == "assistant" ? suffix(entry, zone) : ""
+  if (content == null) return
+  if (content.kind == "string") {
+    if (content.trim() != "") rows.push(`${role}: ${strings.collapseAndSlice(content, SAMPLE)}${tail}`)
+    return
+  }
+  if (content.kind != "list") return
+  for (const block of content.list) {
+    const kind = wirecore.text(block, "type")
+    const text = wirecore.text(block, "text")
+    if (kind == "text" && text.trim() != "") {
+      rows.push(`${role}: ${strings.collapseAndSlice(text, SAMPLE)}${tail}`)
+      tail = ""
+    } else if (kind == "tool_use" && wirecore.isKind(wirecore.at(block, "name"), "string")) {
+      const target = targetOf(wirecore.at(block, "input"))
+      rows.push(`${role}: \u{2192} ${wirecore.text(block, "name")}${target == "" ? "" : ` ${target}`}${tail}`)
+      tail = ""
+    } else if (kind == "tool_result") {
+      const raw = wirecore.at(block, "content")
+      const result = raw != null && raw.kind == "list" ? raw.list.map(piece => wirecore.text(piece, "text")).join(" ") : entryCodec.string(raw) ?? ""
+      if (result.trim() != "") rows.push(`tool: ${strings.collapseAndSlice(result, SAMPLE)}`)
+    }
+  }
+}
+
+function concise(file: string): string[] | null uses files, shell, clock {
+  const zone = localtime.load()
+  let rows: string[] = []
+  let newline = false
+  historyParts.allHistoryLines(file, line => {
+    newline = line.endsWith("\n")
+    if (rows.length >= MAX_ROWS) {
+      newline = true
+      return true
+    }
+    const entry = entryOfLine(line)
+    if (entry != null) append(rows, entry, zone)
+    return false
+  }) catch {
+    return null
+  }
+  if (newline && rows.length >= MAX_ROWS) rows.push(`\u{2026} capped at ${MAX_ROWS} rows`)
+  return rows
+}
+
+function agentStatus(file: string, stem: string): string uses files {
+  if (stem.startsWith("agent-")) {
+    const id = stem.slice(6)
+    const task = agentAdapter.tasksNow().find(row => row.id == id)
+    if (task != null) return agentStatusWord.agentStatusWord(task.status)
+  }
+  return crewmateTranscriptReader.transcriptEndWords(crewmateTranscriptReader.readCrewmateTranscript(file)?.end)
+}
+
+function resolveTranscript(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock {
+  if (!projectIntelContracts.projectIntelEnabled()) return resourceContracts.missing("unavailable", "project intelligence is disabled (MERCURY_PROJECT_INTEL=0)")
+  const parts = ref.id.split("/")
+  const sub = parts[0]
+  const sid = parts.length > 1 ? parts[1] : ""
+  const stem = parts.slice(2).join("/")
+  if (sub == "session") {
+    if (!regex.test(SID, sid)) return resourceContracts.missing("absent", `bad session id '${sid}' \u{2014} mercury://transcript/session/<session-uuid>`)
+    const file = transcriptsPaths.getTranscriptPathForSession(sid)
+    const rows = file == null ? null : concise(file)
+    if (rows == null || rows.length == 0) return resourceContracts.missing("absent", `no transcript found for session '${sid}' (unknown sid, or nothing recorded)`)
+    const view = resourceContracts.boundedTextView(rows.join("\n"), ref.selectors, 100, false)
+    return resourceContracts.found({ ref: `mercury://transcript/session/${sid}`, kind: "transcript", title: `session ${sid.slice(0, 8)} \u{2014} concise transcript`, summary: `${rows.length} row(s) \u{b7} source: transcript JSONL`, mutable: true, text: view.text, page: view.page })
+  }
+  if (sub == "agent") {
+    if (!regex.test(SID, sid) || !regex.test(STEM, stem)) return resourceContracts.missing("absent", "bad agent transcript ref \u{2014} mercury://transcript/agent/<session-uuid>/<agent-file-stem>")
+    const session = transcriptsPaths.getTranscriptPathForSession(sid)
+    if (session == null) return resourceContracts.missing("unavailable", "session storage paths unavailable in this process")
+    const style = filesPath.style()
+    const folder = paths.join(style, paths.dirname(style, session), sid)
+    const file = paths.join(style, paths.join(style, folder, "subagents"), `${stem}.jsonl`)
+    const rows = concise(file)
+    if (rows == null) return resourceContracts.missing("absent", `no crewmate transcript '${stem}' under session '${sid.slice(0, 8)}'`)
+    const view = resourceContracts.boundedTextView(rows.join("\n"), ref.selectors, 100, false)
+    return resourceContracts.found({ ref: `mercury://transcript/agent/${sid}/${stem}`, kind: "transcript", title: `crewmate ${stem} \u{2014} concise transcript`, summary: `${rows.length} row(s) \u{b7} ${agentStatus(file, stem)}`, mutable: false, text: view.text, page: view.page })
+  }
+  return resourceContracts.missing("absent", `unknown transcript form '${ref.id}' \u{2014} use session/<sid> or agent/<sid>/<stem>`)
+}

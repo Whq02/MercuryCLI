@@ -1,0 +1,99 @@
+const BUSY = -11
+const EXPOSED_RECORD = -4097
+
+function readIn(h: block, root: text, relative: text): int {
+  return rt_safeopen.read(h, 1, root, relative)
+}
+
+function writeIn(h: block, root: text, relative: text, text: text, exclusive: bool): int {
+  return rt_safeopen.write(h, 1, root, relative, text, exclusive)
+}
+
+function listIn(h: block, root: text, relative: text): int {
+  return rt_safeopen.list(h, 1, root, relative)
+}
+
+function mkdirIn(h: block, root: text, relative: text): int {
+  return rt_safeopen.mkdir(h, 1, root, relative)
+}
+
+function enroll(h: block, root: text): int {
+  return rt_safeopen.enroll(h, 1, root)
+}
+
+function record(h: block, path: text): int {
+  return rt_safeopen.record(h, 1, path, false)
+}
+
+function reader(h: block, path: text): int {
+  return rt_safeopen.record(h, 1, path, true)
+}
+
+function released(h: block, fd: handle): int {
+  return rt_safeopen.released(h, 1, fd)
+}
+
+function away(h: block, fd: handle, path: text): bool {
+  return rt_safeopen.away(h, 1, fd, path)
+}
+
+function releaseIdle(h: block) {
+  rt_safeopen.releaseParent(load(h + layout.WORKSPACE))
+}
+
+function reading(h: block, path: text, size: slot): int {
+  return readUntil(h, path, size, 0)
+}
+
+function readUntil(h: block, path: text, size: slot, stop: block): int {
+  return rt_safeopen.reading(h, 1, path, size, stop)
+}
+
+function shelf(h: block, at: block, cut: number): int {
+  return rt_safeopen.shelf(h, 1, at, cut)
+}
+
+function unshelve(token: block): int {
+  return rt_os.close(token)
+}
+
+function guarded(h: block): int {
+  return 0
+}
+
+function fetch(h: block, dir: handle, path: block, cut: number, most: number, guard: block, data: block): int {
+  return rt_safeopen.fetch(h, 1, dir, path + cut, most, data)
+}
+
+function stopRead(h: block, handle: handle, stop: slot): int {
+  store(stop, 1)
+  return 0
+}
+
+function abroad(h: block, path: text, whole: bool): bool {
+  return rt_safeopen.abroad(h, 1, path, whole)
+}
+
+function special(h: block, path: text): int {
+  return rt_safeopen.special(h, 1, path + layout.TEXT)
+}
+
+function stands(h: block, path: text): bool {
+  return rt_safeopen.stands(h, 1, path + layout.TEXT)
+}
+
+function known(h: block) {
+  rt_heap.drained(h, rt_safeopen.account(h, 1))
+}
+
+function lend(from: block, to: block) {
+  rt_safeopen.lend(from, to)
+}
+
+function through(h: block, path: text): int {
+  return rt_safeopen.through(h, 1, path + layout.TEXT)
+}
+
+function appendIn(h: block, root: text, relative: text, text: text): int {
+  return rt_safeopen.append(h, 1, root, relative, text)
+}

@@ -1,0 +1,526 @@
+type EngineServedRecord = { repo: string, name: string, port: int, window: int, pid: int, startedAt: string, promptCacheGib: float, backend?: localEngineModels.EngineBackend, placement?: localFitEvaluate.LocalPlacement, kv?: localEngineModels.EngineKv, project: string, busy?: BusyPort, startNeed?: localFitEvaluate.LocalStartNeed }
+
+type BusyPort = { port: int }
+
+type EnginePortPick = { port: int, busy?: BusyPort }
+
+type LiveRecord = { record: EngineServedRecord, service: serviceContracts.ServiceRecord }
+
+type EngineService = { cwd: string, name: string, role: localEngineContracts.EngineServeRole, record: EngineServedRecord, startNeed?: localFitEvaluate.LocalStartNeed }
+
+type KnownEngine = { root: string, service: EngineService }
+
+type EngineTight = { needBytes: int, freeBytes: int, offers: string[], window?: int }
+
+type EngineStarted = { served: localEngineContracts.EngineServed, warnings: string[] }
+
+type EngineStopped = { warnings: string[], readError?: string }
+
+type EngineAddress = { host: string, port: int }
+
+type ServeIo = { owner: string | null, role: localEngineContracts.EngineServeRole | null, stopped: (() => bool) | null, onLoading: ((seconds: int) => void uses clock, screen) | null, onPort: ((pick: EnginePortPick) => void uses clock, screen) | null, keepsPort: bool, onAsk: ((asked: string) => void uses clock, screen) | null }
+
+failure EngineStartError { message: string, refusal: localEngineRefusal.EngineRefusal | null, tight: EngineTight | null }
+
+failure EngineRecordUnread { message: string }
+
+failure EngineStopFailed { message: string }
+
+const ENGINE_DEFAULT_PORT = 8080
+const ENGINE_HOST = "127.0.0.1"
+const ENGINE_DRAIN_SECONDS = 4
+const LIVE_STATES = ["starting", "ready", "running"]
+
+function plainIo(): ServeIo {
+  return { owner: null, role: null, stopped: null, onLoading: null, onPort: null, keepsPort: true, onAsk: null }
+}
+
+function serviceName(role: localEngineContracts.EngineServeRole): string {
+  return role == "session" ? "mercury-engine" : "mercury-engine-helper"
+}
+
+function otherRole(role: localEngineContracts.EngineServeRole): localEngineContracts.EngineServeRole {
+  return role == "session" ? "helper" : "session"
+}
+
+function recordFile(role: localEngineContracts.EngineServeRole): string uses files, shell {
+  return paths.join(filesPath.style(), localEngineIdentity.engineHome(), role == "session" ? "local-engine/served.json" : "local-engine/helper.json")
+}
+
+function helperFailureFile(): string uses files, shell {
+  return paths.join(filesPath.style(), localEngineIdentity.engineHome(), "local-engine/helper-failure.json")
+}
+
+function readServedRecordStrict(role: localEngineContracts.EngineServeRole): EngineServedRecord | null uses files, shell fails EngineRecordUnread {
+  let text = ""
+  try {
+    text = files.read(recordFile(role))
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e: files.Denied) {
+    fail EngineRecordUnread { message: `EACCES: permission denied, open '${recordFile(role)}'` }
+  }
+  let raw: json.Value = null
+  try {
+    raw = json.parse(text)
+  } catch (e: json.BadJson) {
+    fail EngineRecordUnread { message: jsonfault.message(text) ?? "it is not valid JSON" }
+  }
+  if (raw == null) {
+    return null
+  }
+  const repo = wirecore.at(raw, "repo")
+  const port = wirecore.at(raw, "port")
+  const project = wirecore.at(raw, "project")
+  if (repo != null && repo.kind == "string" && port != null && port.kind == "int" && project != null && project.kind == "string") {
+    try {
+      return json.parse<EngineServedRecord>(text)
+    } catch (e: json.BadJson | json.Mismatch) {
+    }
+  }
+  fail EngineRecordUnread { message: "it is not a record of Mercury's engine" }
+}
+
+function readServedRecord(role: localEngineContracts.EngineServeRole): EngineServedRecord | null uses files, shell, clock, random, screen {
+  try {
+    return readServedRecordStrict(role)
+  } catch (e: EngineRecordUnread) {
+    debugLog.logForDebugging(`local-engine: served record at ${recordFile(role)} could not be read (${e.message})`, "warn")
+    return null
+  }
+}
+
+function keepRecord(record: EngineServedRecord | null, role: localEngineContracts.EngineServeRole) uses files, shell, clock, random, screen {
+  try {
+    fileStore.publishAtomicSync(recordFile(role), `${json.stringify(record)}\n`, { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(`local-engine: served record at ${recordFile(role)} could not be written (${e.message})`, "error")
+  }
+}
+
+function servedOf(record: EngineServedRecord, pid: int): localEngineContracts.EngineServed {
+  let served: localEngineContracts.EngineServed = { repo: record.repo, name: record.name, port: record.port, window: record.window, pid, startedAt: record.startedAt, promptCacheGib: record.promptCacheGib }
+  if (record.backend != null) {
+    served.backend = record.backend
+  }
+  if (record.placement != null) {
+    served.placement = record.placement
+  }
+  if (record.kv != null) {
+    served.kv = record.kv
+  }
+  return served
+}
+
+function servedByEngine(role: localEngineContracts.EngineServeRole): localEngineContracts.EngineServed[] uses files, shell, clock, random, screen {
+  const record = readServedRecord(role)
+  if (record == null) {
+    return []
+  }
+  const service = serviceManager.reconcileRecord(record.project, serviceName(role))
+  if (service == null || !LIVE_STATES.includes(service.state) || service.pid == null) {
+    return []
+  }
+  return [servedOf(record, service.pid ?? 0)]
+}
+
+function servedEngineRecord(role: localEngineContracts.EngineServeRole): LiveRecord | null uses files, shell, clock, random, screen {
+  const record = readServedRecord(role)
+  if (record == null) {
+    return null
+  }
+  const service = serviceManager.reconcileRecord(record.project, serviceName(role))
+  return service == null ? null : { record, service }
+}
+
+function servedEngineRecordStrict(role: localEngineContracts.EngineServeRole): LiveRecord | null uses files, shell, clock, random fails EngineRecordUnread {
+  const record = readServedRecordStrict(role)
+  if (record == null) {
+    return null
+  }
+  const service = serviceManager.reconcileRecord(record.project, serviceName(role))
+  return service == null ? null : { record, service }
+}
+
+function engineServiceOf(root: string, deadPid: int | null): EngineService | null uses files, shell, clock, random, screen {
+  const roles: localEngineContracts.EngineServeRole[] = ["session", "helper"]
+  for (const role of roles) {
+    const live = servedEngineRecord(role)
+    if (live == null || root != `http://${ENGINE_HOST}:${live.record.port}`) {
+      continue
+    }
+    const died = deadPid != null && live.record.pid == deadPid && !live.service.explicitStop && (live.service.state == "failed" || live.service.state == "stopped")
+    if (deadPid == null ? LIVE_STATES.includes(live.service.state) : died) {
+      return { cwd: live.record.project, name: serviceName(role), role, record: live.record, startNeed: live.record.startNeed }
+    }
+  }
+  return null
+}
+
+function knownEngineService(model: string): KnownEngine | null uses files, shell, clock, random, screen {
+  const live = servedEngineRecord("session")
+  if (live == null || live.record.name != model || live.service.explicitStop) {
+    return null
+  }
+  return { root: `http://${ENGINE_HOST}:${live.record.port}`, service: { cwd: live.record.project, name: serviceName("session"), role: "session", record: live.record, startNeed: live.record.startNeed } }
+}
+
+function rememberRestart(service: EngineService, pid: int) uses files, shell, clock, random, screen {
+  const held = readServedRecord(service.role)
+  if (held == null || held.pid != service.record.pid || held.project != service.cwd || held.port != service.record.port) {
+    return
+  }
+  keepRecord({ ...held, pid }, service.role)
+}
+
+function rememberedEnginePort(role: localEngineContracts.EngineServeRole): int | null uses files, shell, clock, random, screen {
+  const record = readServedRecord(role)
+  return record == null ? null : record.port
+}
+
+function engineHeldBytes(served: localEngineContracts.EngineServed, onGpu: bool): int {
+  return heldOf(served.repo, served.window, served.promptCacheGib, served.backend, served.kv, onGpu)
+}
+
+function heldOf(repo: string, window: int, promptCacheGib: float, backendSaid: localEngineModels.EngineBackend | null, kvSaid: localEngineModels.EngineKv | null, onGpu: bool): int {
+  const point = localEngineModels.engineCheckpointOf(repo)
+  if (point == null) {
+    return 0
+  }
+  const backend = backendSaid ?? "cpu"
+  if (onGpu ? backend == "cpu" : localEngineModels.onCard(backend)) {
+    return 0
+  }
+  let load = localEngineModels.loadOf(point)
+  load.promptCacheGib = promptCacheGib
+  const seat: localEngineModels.EngineSeat = { backend, kv: kvSaid ?? "f16" }
+  return onGpu ? localEngineModels.engineDeviceBytes(load, window, seat) : localEngineModels.engineMemoryBytes(load, window, seat)
+}
+
+function heldBytesOf(live: LiveRecord | null, states: string[], onGpu: bool): int {
+  if (live == null || !states.includes(live.service.state)) {
+    return 0
+  }
+  const record = live.record
+  return heldOf(record.repo, record.window, record.promptCacheGib, record.backend, record.kv, onGpu)
+}
+
+function serveArgs(repo: string, shortName: string, promptCacheGib: float, window: int, port: int, name: string | null, held: string[]): string[] {
+  return ["serve", repo, "--name", name ?? shortName, "--context", `${window}`, "--prompt-cache-gib", `${promptCacheGib}`, "--port", `${port}`, ...held]
+}
+
+function engineWillRun(row: localEngineContracts.EngineModelRow, window: int, promptCacheGib: float | null): string[] {
+  const port = row.port ?? ENGINE_DEFAULT_PORT
+  const pulls = row.state == "not-pulled" ? [enginePull.pullCommandLine(row.repo)] : []
+  return [...pulls, [localEngine.engineCommandWords(), ...serveArgs(row.repo, row.shortName, promptCacheGib ?? row.promptCacheGib, window, port, null, [])].join(" ")]
+}
+
+function portFree(port: int): bool uses network {
+  try {
+    const probe = network.listen("127.0.0.1", port)
+    network.close(probe)
+    return true
+  } catch (e: network.Taken | network.Untrusted | network.Closed) {
+    return false
+  }
+}
+
+function engineAddressHeld(at: EngineAddress, waitMs: int): bool uses network {
+  try {
+    const fd = network.open(at.host, at.port, waitMs)
+    network.close(fd)
+    return true
+  } catch (e: network.TimedOut) {
+    return true
+  } catch (e: network.Unreachable | network.Untrusted | network.Closed) {
+    return false
+  }
+}
+
+function pickEnginePort(preferred: int, lost: int[]): EnginePortPick uses network fails EngineStartError {
+  for (let port = preferred; port < preferred + 50; port += 1) {
+    if (!lost.includes(port) && portFree(port)) {
+      return port == preferred ? { port } : { port, busy: { port: preferred } }
+    }
+  }
+  fail EngineStartError { message: `no free port from ${preferred} on`, refusal: null, tight: null }
+}
+
+function memoryOffers(ggufRunning: bool, ollamaRunning: bool): string[] {
+  let offers: string[] = []
+  if (ollamaRunning) {
+    offers.push("ollama stop frees its model")
+  }
+  if (ggufRunning) {
+    offers.push("s on Mercury's own llama.cpp server stops it")
+  }
+  return offers
+}
+
+function engineServiceSpec(entry: string, repo: string, shortName: string, promptCacheGib: float, window: int, port: int, project: string, name: string | null, role: localEngineContracts.EngineServeRole, held: string[]): serviceContracts.ServiceSpec uses files, shell {
+  const command = localEngine.engineCommand(entry)
+  return {
+    name: serviceName(role),
+    command: command.command,
+    args: [...command.args, ...serveArgs(repo, shortName, promptCacheGib, window, port, name, held), "--drain-seconds", `${ENGINE_DRAIN_SECONDS}`],
+    cwd: serviceManager.servicesDir(project),
+    project,
+    env: new Map(),
+    readiness: [{ kind: "http", url: `http://${ENGINE_HOST}:${port}/health` }],
+    readinessMode: "all",
+    restart: "never",
+    lifecycle: role == "helper" ? "session" : "project"
+  }
+}
+
+function logTail(record: serviceContracts.ServiceRecord | null): string uses files {
+  if (record == null) {
+    return ""
+  }
+  try {
+    const size = files.stat(record.logFile).size
+    const from = max(record.logStartByte ?? 0, size - 65536)
+    return files.part(record.logFile, from, max(0, size - from))
+  } catch (e: files.NotFound | files.Denied) {
+    return ""
+  }
+}
+
+function placedAt(load: localEngineModels.EngineLoad, point: localEngineModels.EngineCheckpoint, window: int, name: string, machine: engineFit.EngineMachine, freeBytes: int | null, shared: localEngineModels.EngineGpu | null): localEngineModels.EnginePlacement {
+  let at = machine
+  if (freeBytes != null) {
+    at.freeBytes = freeBytes
+  }
+  if (shared != null) {
+    at.gpu = shared
+  }
+  return localEngineModels.placeEngine(load, window, engineFit.engineLimits(at, { point, window, name }))
+}
+
+function startNeedOf(placed: localEngineModels.EnginePlacement): localFitEvaluate.LocalStartNeed {
+  return localEngineModels.engineStartNeed(placed.fits, placed.backend, placed.placement, placed.baseMemoryBytes)
+}
+
+function startEngine(request: localEngineContracts.EngineServeRequest, io: ServeIo): EngineStarted uses files, shell, network, clock, random, screen fails EngineStartError {
+  let warnings: string[] = []
+  const role = request.role ?? io.role ?? "session"
+  const service = serviceName(role)
+  const entry = localEngine.engineEntry()
+  const checkpoint = localEngineModels.engineCheckpointOf(request.repo)
+  if (checkpoint == null) {
+    fail EngineStartError { message: `Mercury's engine has no checkpoint named ${request.repo}`, refusal: null, tight: null }
+  }
+  let load = localEngineModels.loadOf(checkpoint)
+  const askedCache = request.promptCacheGib
+  if (askedCache != null) {
+    load.promptCacheGib = askedCache
+  }
+  const name = request.name ?? checkpoint.shortName
+  const cwd = filesCwd.getCwd("")
+  const sessionId = processState.getSessionId()
+  const llama = localEngine.findLocalEngine(io.onAsk).llamacpp
+  const machine = localEngine.engineMachineOf(llama)
+  let existing: LiveRecord | null = null
+  try {
+    existing = servedEngineRecordStrict(role)
+  } catch (e: EngineRecordUnread) {
+    fail EngineStartError { message: `the record of what is already serving could not be read (${e.message})${itemGap.GAP}nothing was started \u{2014} delete ${recordFile(role)} if nothing is serving, then serve again`, refusal: null, tight: null }
+  }
+  const live = existing != null && LIVE_STATES.includes(existing.service.state) ? existing : null
+  if (live != null && role == "helper") {
+    return { served: servedOf(live.record, live.service.pid ?? live.record.pid), warnings }
+  }
+  const other = servedEngineRecord(otherRole(role))
+  const alone = localEngineModels.placeEngine(load, request.window, engineFit.engineLimits(machine, { point: checkpoint, window: request.window, name }))
+  const gpu = machine.gpu
+  let shared: localEngineModels.EngineGpu | null = null
+  if (gpu != null) {
+    let room: localEngineModels.EngineGpu = gpu
+    room.usableBytes = Math.max(0, gpu.usableBytes + (localEngineModels.onCard(gpu.backend) ? heldBytesOf(live, LIVE_STATES, true) : 0) - heldBytesOf(other, LIVE_STATES, true))
+    shared = room
+  }
+  const raw = availableMemory.readAvailableRamBytes()
+  const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, false) - heldBytesOf(other, ["starting"], false))
+  const placedFree = raw > 0 ? freeBytes : machine.freeBytes
+  const placed = placedAt(load, checkpoint, request.window, name, machine, placedFree, shared)
+  const startNeed = startNeedOf(placed)
+  if (localFitEvaluate.localStartShort(startNeed, freeBytes)) {
+    const needBytes = startNeed.needBytes
+    const ollama = !portFree(11434)
+    const gguf = serviceManager.reconcileRecord(cwd, ggufServers.GGUF_SERVICE)
+    const offers = memoryOffers(role == "session" && gguf != null && LIVE_STATES.includes(gguf.state), ollama)
+    const windows = engineFit.engineLadder(checkpoint, machine).map(rung => rung.window).filter(window => window < request.window).reverse()
+    const holds = windows.find(window => {
+      const seat = placedAt(load, checkpoint, window, name, machine, placedFree, shared)
+      return seat.fits && !localFitEvaluate.localStartShort(startNeedOf(seat), freeBytes)
+    })
+    let tight: EngineTight = { needBytes, freeBytes, offers }
+    if (holds != null) {
+      tight.window = holds
+    }
+    fail EngineStartError { message: `${localServerMemory.gibWords(needBytes)} needed${itemGap.GAP}${localServerMemory.gibWords(freeBytes)} free${live != null ? ` once ${live.record.name} stops` : ""}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(needBytes, freeBytes)}${itemGap.GAP}${localFitEvaluate.START_REFUSED_WORDS}`, refusal: null, tight }
+  }
+  const servedCacheGib = request.promptCacheGib ?? placed.promptCacheGib
+  if (live != null) {
+    try {
+      warnings.push(...stopEngine(live.record.name, role, io.keepsPort).warnings)
+    } catch (e: EngineStopFailed) {
+      fail EngineStartError { message: e.message, refusal: null, tight: null }
+    }
+  }
+  const preferred = request.port ?? rememberedEnginePort(role) ?? ENGINE_DEFAULT_PORT
+  let held: string[] = []
+  if (alone.fits && alone.backend != "cpu" && !(placed.fits && placed.backend != "cpu")) {
+    held.push("--backend", "cpu")
+  }
+  if (placed.fits && placed.kv != alone.kv) {
+    held.push("--kv-cache", placed.kv)
+  }
+  const begun = clock.awake()
+  const deadline = begun + localEngineIdentity.ENGINE_LOAD_WAIT_MS
+  const second: float = 1000
+  let lost: int[] = []
+  let pick: EnginePortPick = { port: preferred }
+  let record: EngineServedRecord = { repo: checkpoint.repo, name, port: preferred, window: request.window, pid: 0, startedAt: "", promptCacheGib: servedCacheGib, project: cwd }
+  while (true) {
+    pick = pickEnginePort(preferred, lost)
+    const onPort = io.onPort
+    if (onPort != null) {
+      onPort(pick)
+    }
+    const spec = engineServiceSpec(entry, checkpoint.repo, checkpoint.shortName, servedCacheGib, request.window, pick.port, cwd, name, role, held)
+    const started = serviceManager.startService(spec, sessionId, io.owner)
+    const startedRecord = started.record
+    if (started.error != "" || startedRecord == null) {
+      fail EngineStartError { message: started.error, refusal: null, tight: null }
+    }
+    record = { repo: checkpoint.repo, name, port: pick.port, window: request.window, pid: startedRecord.pid ?? 0, startedAt: dates.iso(startedRecord.startedAt ?? clock.now()), project: cwd, promptCacheGib: servedCacheGib, startNeed }
+    if (pick.busy != null) {
+      record.busy = pick.busy
+    }
+    if (placed.fits) {
+      record.backend = placed.backend
+      record.placement = placed.placement
+      record.kv = placed.kv
+    }
+    keepRecord(record, role)
+    let outbid = false
+    while (true) {
+      const stopped = io.stopped
+      if (stopped != null && stopped()) {
+        try {
+          stopEngine(name, role, io.keepsPort)
+        } catch (e: EngineStopFailed) {
+        }
+        fail EngineStartError { message: "the start was stopped", refusal: null, tight: null }
+      }
+      const ready = serviceManager.waitForReady(cwd, service, 500)
+      if (ready.ready) {
+        break
+      }
+      const readyRecord = ready.record
+      const state = readyRecord == null ? "" : readyRecord.state
+      if (readyRecord == null || state == "failed" || state == "stopped") {
+        const tail = logTail(readyRecord)
+        const kept = readServedRecord(role)
+        if (role == "session" || (kept != null && kept.port == pick.port)) {
+          keepRecord(null, role)
+        }
+        const code = readyRecord == null ? null : readyRecord.lastExitCode
+        const exit: localEngineRefusal.EngineExit = { code, signal: code == -1 ? "SIGKILL" : null }
+        const refusal = localEngineRefusal.readEngineRefusal(tail, request.window, engineFit.engineLadder(checkpoint, machine), exit)
+        if (refusal.kind != "port" || refusal.port != pick.port) {
+          fail EngineStartError { message: refusal.line, refusal, tight: null }
+        }
+        outbid = true
+        break
+      }
+      const onLoading = io.onLoading
+      if (onLoading != null) {
+        onLoading(Math.round((clock.awake() - begun) / second))
+      }
+      if (clock.awake() >= deadline) {
+        try {
+          stopEngine(name, role, io.keepsPort)
+        } catch (e: EngineStopFailed) {
+        }
+        fail EngineStartError { message: "the model did not finish loading", refusal: null, tight: null }
+      }
+    }
+    if (!outbid) {
+      break
+    }
+    lost.push(pick.port)
+  }
+  if (io.keepsPort) {
+    try {
+      localEngineRemembered.rememberEnginePort(pick.port)
+    } catch (e: localEngineRemembered.RememberedUnread | durablePublish.DurablePublishError) {
+      const detail = `port ${pick.port} of Mercury's engine could not be remembered (${e}) \u{2014} local discovery does not look for it there`
+      errorLog.logError(detail)
+      debugLog.logForDebugging(`local-engine: ${detail}`, "error")
+      warnings.push(`port ${pick.port} could not be saved \u{2014} the next start may pick another`)
+    }
+  }
+  if (role == "session") {
+    try {
+      localEngineRemembered.rememberEngineWindow(checkpoint.repo, request.window)
+    } catch (e: localEngineRemembered.RememberedUnread | durablePublish.DurablePublishError) {
+      const detail = `the window ${request.window} for ${checkpoint.repo} could not be remembered (${e}) \u{2014} the next start offers the earlier window`
+      errorLog.logError(detail)
+      debugLog.logForDebugging(`local-engine: ${detail}`, "error")
+      warnings.push(`the window for ${name} could not be saved \u{2014} the next start may offer the earlier window`)
+    }
+  }
+  const settled = placedAt(load, checkpoint, request.window, name, localEngine.engineMachineOf(llama), placedFree, shared)
+  if (settled.fits && (settled.backend != record.backend || settled.placement != record.placement || settled.kv != record.kv)) {
+    record.backend = settled.backend
+    record.placement = settled.placement
+    record.kv = settled.kv
+    keepRecord(record, role)
+  }
+  const now = serviceManager.readRecord(cwd, service)
+  return { served: servedOf(record, now == null ? record.pid : now.pid ?? record.pid), warnings }
+}
+
+function stopEngine(name: string, role: localEngineContracts.EngineServeRole, keepsPort: bool): EngineStopped uses files, shell, network, clock, random, screen fails EngineStopFailed {
+  let record: EngineServedRecord | null = null
+  try {
+    record = readServedRecordStrict(role)
+  } catch (e: EngineRecordUnread) {
+    debugLog.logForDebugging(`local-engine: served record at ${recordFile(role)} could not be read (${e.message})`, "warn")
+    return { warnings: [], readError: e.message }
+  }
+  const held = record
+  if (held == null) {
+    return { warnings: [] }
+  }
+  if (held.name != name && held.repo != name) {
+    return { warnings: [] }
+  }
+  let warnings: string[] = []
+  const stopped = serviceManager.stopService(held.project, serviceName(role))
+  if (stopped.error == "" && portFree(held.port)) {
+    let said: string[] = []
+    localEngineServe.reapStaleChild(held.port, line => {
+      said.push(line)
+    })
+    warnings.push(...said)
+  }
+  keepRecord(null, role)
+  if (keepsPort) {
+    try {
+      localEngineRemembered.forgetEnginePort(held.port)
+    } catch (e: localEngineRemembered.RememberedUnread | durablePublish.DurablePublishError) {
+      errorLog.logError(`port ${held.port} of the stopped engine could not be forgotten (${e}) \u{2014} discovery keeps probing it`)
+      warnings.push(`port ${held.port} was not removed (${e}), so discovery may still probe it`)
+    }
+  }
+  if (stopped.error != "") {
+    fail EngineStopFailed { message: stopped.error }
+  }
+  if (stopped.note != "") {
+    fail EngineStopFailed { message: stopped.note }
+  }
+  return { warnings }
+}

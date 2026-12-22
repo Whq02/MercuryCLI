@@ -1,0 +1,42 @@
+const CLIENT_REQUEST_ID_HEADER = "x-client-request-id"
+
+function parseProviderHeaders(raw: string): Map<string, string> {
+  let parsed: Map<string, string> = new Map()
+  for (const line of raw.split("\n")) {
+    const trimmed = line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+    const colon = trimmed.indexOf(":")
+    if (trimmed.trim() == "" || colon < 0) {
+      continue
+    }
+    const name = trimmed.slice(0, colon).trim()
+    if (name != "") {
+      parsed.set(name, trimmed.slice(colon + 1).trim())
+    }
+  }
+  return parsed
+}
+
+function defaultHeaders(road: anthropicClient.Road, betas: string): Map<string, string> uses shell, random {
+  let headers: Map<string, string> = new Map()
+  headers.set("x-app", "cli")
+  if (road.kind == "claude") {
+    headers.set("x-claude-code-session-id", processState.getSessionId())
+  }
+  for (const [name, value] of parseProviderHeaders(flagRegistry.flagEnv("MERCURY_PROVIDER_HEADERS") ?? "")) {
+    headers.set(name.toLowerCase(), value)
+  }
+  const hostApp = flagRegistry.flagEnv("MERCURY_HOST_CLIENT_APP") ?? ""
+  if (hostApp != "") {
+    headers.set("x-client-app", hostApp)
+  }
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_ADDITIONAL_PROTECTION"))) {
+    headers.set("x-anthropic-additional-protection", "true")
+  }
+  if (betas != "") {
+    headers.set("anthropic-beta", betas)
+  }
+  if (providers.isFirstPartyAnthropicBaseUrl()) {
+    headers.set(CLIENT_REQUEST_ID_HEADER, oauthLifecycle.uuid(random.bytes(16)))
+  }
+  return headers
+}

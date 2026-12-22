@@ -1,0 +1,208 @@
+type TerminalLabels = { providerLabel: string, authRemedy: string, billingRemedy: string | null, dialect: string | null, requestUrl: string, recovery?: string }
+
+const GOOGLE_STATUS_CLASS: Map<string, string> = { UNAUTHENTICATED: "authentication_failed", PERMISSION_DENIED: "authentication_failed", RESOURCE_EXHAUSTED: "rate_limit", INVALID_ARGUMENT: "invalid_request", FAILED_PRECONDITION: "invalid_request", NOT_FOUND: "invalid_request", UNAVAILABLE: "server_error", INTERNAL: "server_error", DEADLINE_EXCEEDED: "server_error" }
+const ZAI_CODE = regex.compile("^zai-(\\d+)$", "")
+const MINIMAX_CODE = regex.compile("^minimax-(\\d+)$", "")
+const ZEN_BILLING_WORDS = regex.compile("^(?:api|openai)-(?:CreditsError|MonthlyLimitError|UserLimitError)$", "")
+const RATE_WORD = regex.compile("rate[-_]?limit|quota|exhausted", "i")
+const BILLING_WORD = regex.compile("insufficient[-_]?(credit|balance|fund)|billing|payment|balance|arrearage", "i")
+const AUTH_WORD = regex.compile("auth|api[-_]?key|permission|forbidden", "i")
+const INVALID_WORD = regex.compile("invalid|bad[-_]?request|not[-_]?found|unsupported|unprocessable", "i")
+const SERVER_WORD = regex.compile("overload|unavailable|server[-_]?error|internal|timeout", "i")
+const HTTP_AUTH = regex.compile("^http-40[13]$", "")
+const HTTP_CLIENT = regex.compile("^http-4", "")
+const DEFAULT_BILLING_REMEDY = "top up the account at the provider, then retry; /model picks another model meanwhile."
+
+function numberIn(re: regex.Regex, code: string): int | null {
+  const m = regex.find(re, code, 0)
+  return m == null ? null : int(regex.group(m, code, 1) ?? "")
+}
+
+function zaiCodeClass(code: int): string | null {
+  if (code >= 1000 && code <= 1005) {
+    return "authentication_failed"
+  }
+  if (code == 1113) {
+    return "billing_error"
+  }
+  if (code == 1302 || code == 1305 || zaiClient.planLimit(code) != null) {
+    return "rate_limit"
+  }
+  if (code == 1211 || code == 1301) {
+    return "invalid_request"
+  }
+  return null
+}
+
+function minimaxCodeClass(code: int): string | null {
+  if (code == 1004 || code == 2049) {
+    return "authentication_failed"
+  }
+  if (code == 1008) {
+    return "billing_error"
+  }
+  if (code == 1002 || code == 1039 || code == 1041 || code == 2045 || code == 2056) {
+    return "rate_limit"
+  }
+  if (code == 2013 || code == 1026 || code == 1027 || code == 1042) {
+    return "invalid_request"
+  }
+  if (code == 1000 || code == 1001 || code == 1013 || code == 1024 || code == 1033) {
+    return "server_error"
+  }
+  return null
+}
+
+function vendorWordClass(code: string): string | null {
+  const zai = numberIn(ZAI_CODE, code)
+  if (zai != null) {
+    return zaiCodeClass(zai)
+  }
+  const minimax = numberIn(MINIMAX_CODE, code)
+  if (minimax != null) {
+    return minimaxCodeClass(minimax)
+  }
+  if (regex.test(ZEN_BILLING_WORDS, code)) {
+    return "billing_error"
+  }
+  if (!code.startsWith("api-")) {
+    return null
+  }
+  const word = code.slice(4)
+  const google = GOOGLE_STATUS_CLASS.get(word)
+  if (google != null) {
+    return google
+  }
+  if (regex.test(RATE_WORD, word)) {
+    return "rate_limit"
+  }
+  if (regex.test(BILLING_WORD, word)) {
+    return "billing_error"
+  }
+  if (regex.test(AUTH_WORD, word)) {
+    return "authentication_failed"
+  }
+  if (regex.test(INVALID_WORD, word)) {
+    return "invalid_request"
+  }
+  if (regex.test(SERVER_WORD, word)) {
+    return "server_error"
+  }
+  return null
+}
+
+function compatFaultToTypedError(fault: dialog.Fault): string {
+  if (fault.classification != null) {
+    return fault.classification
+  }
+  if (fault.code == "ai-gateway-2044" || fault.code == "ai-gateway-2009") return "authentication_failed"
+  if (fault.code == "ai-gateway-2036" || fault.code == "ai-gateway-2042" || fault.code == "ai-gateway-2049") return "invalid_request"
+  if (fault.code == "ai-gateway-2002" || fault.code == "ai-gateway-2005") return "server_error"
+  if (fault.kind == "auth") return "authentication_failed"
+  if (fault.kind == "rate_limit" && (fault.status == null || fault.code == "openrouter_in_flight_budget")) return "rate_limit"
+  const code = fault.code ?? ""
+  const word = vendorWordClass(code)
+  if (word == "authentication_failed" || word == "billing_error" || word == "rate_limit") {
+    return word ?? "server_error"
+  }
+  if (fault.kind == "billing") {
+    return "billing_error"
+  }
+  const status = fault.status ?? 0
+  if (status > 0) {
+    if (status == 401 || status == 403) {
+      return "authentication_failed"
+    }
+    if (status == 402) {
+      return "billing_error"
+    }
+    if (status == 429) {
+      return "rate_limit"
+    }
+    if (status == 408 || status >= 500) {
+      return "server_error"
+    }
+    if (status >= 400) {
+      return "invalid_request"
+    }
+  }
+  if (word != null) {
+    return word ?? "server_error"
+  }
+  if (code == "http-429") {
+    return "rate_limit"
+  }
+  if (regex.test(HTTP_AUTH, code)) {
+    return "authentication_failed"
+  }
+  if (code == "http-402") {
+    return "billing_error"
+  }
+  if (regex.test(HTTP_CLIENT, code)) {
+    return "invalid_request"
+  }
+  if (fault.kind == "cancelled") {
+    return "unknown"
+  }
+  return "server_error"
+}
+
+function faultKindOf(typed: string, fault: dialog.Fault): string {
+  return match (typed) {
+    "authentication_failed" => "auth",
+    "billing_error" => "billing",
+    "rate_limit" => "rate_limit",
+    _ => fault.kind
+  }
+}
+
+function compatTerminalFaultText(labels: TerminalLabels, fault: dialog.Fault, typed: string, nowMs: int): string uses files, shell {
+  const code = fault.code ?? ""
+  const said = fault.said ?? ""
+  const detail = said != "" ? `${code}: ${said}` : code
+  if (typed == "authentication_failed") {
+    const origin = compatRefusals.llamacppOriginRemedy(labels.dialect, said, fault.status, labels.requestUrl)
+    if (origin != null) {
+      return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} refused the request (${detail}) \u{2014} ${origin}`
+    }
+    const recovery = labels.recovery == "retried" ? " The stored token was refreshed and the call retried once before this refusal." : labels.recovery == "no-new-credential" ? " A token refresh was attempted first and produced no new credential." : ""
+    return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} rejected the credential (${detail}) \u{2014} ${labels.authRemedy}${recovery}`
+  }
+  if (typed == "billing_error") {
+    return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} reports the account out of credit (${detail}) \u{2014} ${labels.billingRemedy ?? DEFAULT_BILLING_REMEDY}`
+  }
+  if (typed == "rate_limit") {
+    const head = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} is rate-limiting this account (${detail})`
+    if (retryAfter.retryBeyondClock(fault.headers, nowMs) != null) {
+      return `${head} \u{2014} /model picks another model meanwhile.`
+    }
+    if (fault.retryMs >= 0) {
+      const wait = recoveryBudget.providerWaitWords(fault.retryMs)
+      if (recoveryBudget.providerWaitIsWindow(fault.retryMs, recoveryBudget.recoveryBudgetMs())) {
+        return `${head} \u{2014} the provider asks for a wait of ${wait}, longer than Mercury waits by itself. Send the message again after it, or /model picks another model meanwhile; a crewmate pauses until then.`
+      }
+      const asked = ` \u{2014} the provider asks for a ${wait} wait`
+      if (fault.retryMs < 60000) {
+        return `${head}${asked} \u{2014} retry in a moment, or /model picks another model meanwhile.`
+      }
+      return `${head}${asked}, or /model picks another model meanwhile.`
+    }
+    const stated = recoveryBudget.statedResetWordsOf(said)
+    if (stated != null) {
+      return `${head} \u{2014} the provider says the limit resets ${stated}, or /model picks another model meanwhile.`
+    }
+    return `${head} \u{2014} retry in a moment, or /model picks another model meanwhile.`
+  }
+  const engine = compatRefusals.compatEngineRefusalText(labels.dialect, said, fault.status, null)
+  return engine != null ? `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${engine}` : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} stream failed (${code}) \u{2014} ${said}`
+}
+
+function terminationNoteOf(lane: string, fault: dialog.Fault): string | null {
+  if (fault.kind != "provider-termination" || (fault.retryable == true && fault.inStream == true)) return null
+  return match (fault.code ?? "") {
+    "finish:content_filter" => `[${lane}] the provider ended this response under its content filter \u{2014} the turn is incomplete by provider policy, not finished.`,
+    "finish:insufficient_system_resource" => `[${lane}] the provider ended this response: insufficient system resources (a documented transient) \u{2014} the turn was cut short by the provider, not finished; continue or retry as needed.`,
+    "finish:network_error" => `[${lane}] the provider ended this response with a network error \u{2014} the turn was cut short by the provider, not finished.`,
+    _ => null
+  }
+}

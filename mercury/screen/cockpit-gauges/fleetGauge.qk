@@ -1,0 +1,26 @@
+const CONCOURSE_STALE_MS = 60000
+
+type FleetRosterEntry = { id: string, name: string, source: "concourse" | "execution", state: string, model?: string, detail?: string }
+
+type FleetData = { roster: FleetRosterEntry[] }
+
+function concourseRows(nowMs: int): FleetRosterEntry[] uses files, shell {
+  let rows: FleetRosterEntry[] = []
+  for (const r of settle.listConcourseWorkers(null)) {
+    rows.push({ id: `concourse:${r.runnerId}`, name: r.agentName ?? r.runnerId, source: "concourse", state: r.pausedAt != null ? "paused" : nowMs - r.lastLiveAt > CONCOURSE_STALE_MS ? "stale" : "running", model: r.modelKey })
+  }
+  return rows
+}
+
+function executionRows(): FleetRosterEntry[] uses files, shell, random {
+  let rows: FleetRosterEntry[] = []
+  for (const r of executionPlane.listExecutions(resolveOwner.processMainOwner(), { liveOnly: true, kind: "agent" })) {
+    rows.push({ id: `execution:${r.spec.id}`, name: r.spec.label, source: "execution", state: r.state })
+  }
+  return rows
+}
+
+function fleetGauge(): cockpitTypes.Snapshot<FleetData> uses files, shell, random, clock {
+  const data: FleetData = { roster: [...concourseRows(clock.now()), ...executionRows()] }
+  return cockpitTypes.withState("off", data, "no fleet", "fleet roster")
+}

@@ -1,0 +1,312 @@
+type Gathered = { inputs: workbenchSelectors.WorkbenchSourceInputs, artifacts: sourceState.SourceState<workbenchSelectors.ArtifactHeadFact[]>, gitWorktrees: sourceState.SourceState<workbenchSelectors.GitWorktreeLaneFact[]> }
+
+const REFRESH_DEBOUNCE_MS = 300
+const HEARTBEAT_MS = 20000
+
+const EXECUTIONS_MAX = 100
+
+let snapshot: workbenchContracts.WorkbenchSnapshot | null = null
+let lane = serialCoalescer.serialCoalescer("workbench")
+let beat = 0
+let seenEvents = -1
+let refreshAt = 0
+let lastArtifacts: workbenchSelectors.ArtifactHeadFact[] | null = null
+let lastWorktrees: workbenchSelectors.GitWorktreeLaneFact[] | null = null
+cache(256) let crewmateMetaCache: Map<string, workbenchSelectors.CrewmateMetaFact> = new Map()
+let oneShotVersion = 0
+
+function withLiveAttention(snap: workbenchContracts.WorkbenchSnapshot, now: int): workbenchContracts.WorkbenchSnapshot {
+  return { ...snap, attention: attentionViewModel.cachedAttentionView(now) }
+}
+
+function pickRunFacts(snap: runKernel.RunSnapshot | null): workbenchSelectors.RunFacts | null {
+  if (snap == null) {
+    return null
+  }
+  let facts: workbenchSelectors.RunFacts = { objective: snap.objective, lifecycle: `${snap.lifecycle}`, phase: snap.phase, nextAction: snap.nextAction, changedPaths: snap.changedPaths, totalChangedPaths: snap.totalChangedPaths, verificationState: `${snap.verification.state}` }
+  const blocker = snap.blocker
+  if (blocker != null) {
+    facts.blocker = `${blocker.ownedBy}: ${blocker.description}`
+  }
+  return facts
+}
+
+door function cachedMeta(agentId: string): workbenchSelectors.CrewmateMetaFact | null {
+  return crewmateMetaCache.get(agentId)
+}
+
+door function keptMeta(agentId: string, fact: workbenchSelectors.CrewmateMetaFact) {
+  crewmateMetaCache.set(agentId, fact)
+}
+
+function crewmateMetaFor(agent: crew.Agent): workbenchSelectors.CrewmateMetaFact uses files {
+  const cached = cachedMeta(agent.id)
+  if (cached != null) {
+    return cached
+  }
+  const seat = crew.seatFacts(agent.name)
+  let fact: workbenchSelectors.CrewmateMetaFact = {}
+  if (agent.agentType != "") {
+    fact.agentType = agent.agentType
+  }
+  if (agent.worktreePath != "") {
+    fact.worktreePath = installProvenance.realpathSafe(agent.worktreePath)
+  }
+  if (seat != null && seat.model != "") {
+    fact.model = seat.model
+  }
+  if (seat != null && seat.effort != "") {
+    fact.effortOverride = seat.effort
+  }
+  keptMeta(agent.id, fact)
+  return fact
+}
+
+function richTaskOf(agent: crew.Agent): workbenchSelectors.RichTaskFact {
+  let fact: workbenchSelectors.RichTaskFact = { id: agent.id, taskType: "local_agent", agentId: agent.id, crewmateName: agent.name }
+  if (agent.description != "") {
+    fact.description = agent.description
+  }
+  if (agent.status != "") {
+    fact.status = agent.status
+  }
+  if (agent.agentType != "") {
+    fact.agentType = agent.agentType
+  }
+  const seat = crew.seatFacts(agent.name)
+  if (seat != null && seat.model != "") {
+    fact.model = seat.model
+  }
+  return fact
+}
+
+function executionFactOf(r: execution.ExecutionRecord): workbenchSelectors.ExecutionFact {
+  let fact: workbenchSelectors.ExecutionFact = { id: r.spec.id, kind: `${r.spec.kind}`, label: r.spec.label, state: `${r.state}`, updatedAt: r.updatedAt }
+  const startedAt = r.startedAt
+  if (startedAt != null) {
+    fact.startedAt = startedAt
+  }
+  const metadata = r.spec.metadata
+  if (metadata != null) {
+    fact.metadata = metadata
+  }
+  const outputRef = r.outputRef
+  if (outputRef != null) {
+    fact.outputRef = outputRef
+  }
+  return fact
+}
+
+function listGitWorktreeLanes(cwd: string): sourceState.SourceState<workbenchSelectors.GitWorktreeLaneFact[]> uses files, clock {
+  const found = worktrees.linkedWorktrees(cwd)
+  const unavailable = found.unavailable
+  if (unavailable != null) {
+    const gone = sourceState.sourceUnavailable(unavailable.note, false)
+    return { state: "unavailable", generation: gone.generation, observedAt: gone.observedAt, reason: gone.reason, retryable: gone.retryable }
+  }
+  let lanes: workbenchSelectors.GitWorktreeLaneFact[] = []
+  for (const w of found.lanes) {
+    if (lanes.length >= 20) {
+      break
+    }
+    let fact: workbenchSelectors.GitWorktreeLaneFact = { path: installProvenance.realpathSafe(w.path), head: w.head }
+    const branch = w.branch
+    if (branch != null) {
+      fact.branch = branch
+    }
+    lanes.push(fact)
+  }
+  if (lanes.length == 0) {
+    const empty = sourceState.sourceEmpty()
+    return { state: "empty", generation: empty.generation, observedAt: empty.observedAt }
+  }
+  return sourceState.sourceReady(lanes)
+}
+
+function listArtifactHeadFacts(cwd: string): sourceState.SourceState<workbenchSelectors.ArtifactHeadFact[]> uses files, shell, clock {
+  let facts: workbenchSelectors.ArtifactHeadFact[] = []
+  for (const h of reviewStore.listReviewArtifactHeads({ root: cwd })) {
+    let fact: workbenchSelectors.ArtifactHeadFact = { id: h.id, kind: `${h.kind}`, title: h.title, latestVersion: h.latestVersion, status: `${h.status}`, openComments: h.openComments, updatedAt: h.updatedAt }
+    const digest = h.treeDigest
+    if (digest != null) {
+      fact.treeDigest = digest
+    }
+    facts.push(fact)
+  }
+  if (facts.length == 0) {
+    const empty = sourceState.sourceEmpty()
+    return { state: "empty", generation: empty.generation, observedAt: empty.observedAt }
+  }
+  return sourceState.sourceReady(facts)
+}
+
+function generationNow(cwd: string, treeDigest: string | null): workbenchContracts.WorkbenchGeneration uses files, shell, clock, random, screen {
+  const repo = git.getGitState(cwd, { untrackedFiles: "normal" })
+  let generation: workbenchContracts.WorkbenchGeneration = {}
+  if (treeDigest != null) {
+    generation.treeDigest = treeDigest
+  }
+  if (repo != null) {
+    generation.headSha = repo.commitHash
+    generation.branch = repo.branchName
+    generation.clean = repo.isClean
+  }
+  return generation
+}
+
+function gatherWorkbenchInputs(now: int, whole: bool): Gathered uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd("")
+  const owner = resolveOwner.processMainOwner()
+  let richTasks: Map<string, workbenchSelectors.RichTaskFact> = new Map()
+  let crewmateMeta: Map<string, workbenchSelectors.CrewmateMetaFact> = new Map()
+  let laneRuns: Map<string, workbenchSelectors.RunFacts> = new Map()
+  for (const agent of crew.everyAgent()) {
+    richTasks.set(agent.id, richTaskOf(agent))
+    crewmateMeta.set(agent.id, crewmateMetaFor(agent))
+    const run = pickRunFacts(runCoordinator.getRunSnapshot(resolveOwner.processOwnerForLane(agent.id)))
+    if (run == null) {
+      continue
+    }
+    laneRuns.set(agent.id, run)
+  }
+  let mainRunSnap = runCoordinator.getRunSnapshot(owner)
+  if (mainRunSnap == null) {
+    const load = runSidecar.loadRunSidecar(owner)
+    if (load.state == "loaded") {
+      mainRunSnap = load.snapshot
+    }
+  }
+  const artifacts = listArtifactHeadFacts(cwd)
+  const compared = whole || sourceState.valueOr(artifacts, []).some(artifact => artifact.treeDigest != null)
+  const treeDigest = compared ? verificationState.computeWorkingTreeDigest(cwd, false) : null
+  const generation: workbenchContracts.WorkbenchGeneration = whole ? generationNow(cwd, treeDigest) : treeDigest == null ? {} : { treeDigest }
+  const gitWorktrees = listGitWorktreeLanes(cwd)
+  const inputs: workbenchSelectors.WorkbenchSourceInputs = {
+    now,
+    projectRoot: cwd,
+    sessionId: processState.getSessionId(),
+    sources: { schema: workbenchContracts.WORKBENCH_SOURCES_SCHEMA, artifacts: sourceState.healthOf(artifacts), gitWorktrees: sourceState.healthOf(gitWorktrees) },
+    generation,
+    executions: executionPlane.listExecutions(owner, { limit: EXECUTIONS_MAX }).map(executionFactOf),
+    mainRun: pickRunFacts(mainRunSnap),
+    richTasks,
+    crewmateMeta,
+    laneRuns,
+    artifacts: sourceState.valueOr(artifacts, []),
+    gitWorktreeLanes: sourceState.valueOr(gitWorktrees, [])
+  }
+  return { inputs, artifacts, gitWorktrees }
+}
+
+door function remembered(g: Gathered): workbenchSelectors.WorkbenchSourceInputs uses clock {
+  let inputs = g.inputs
+  const artifacts = g.artifacts
+  if (artifacts.state == "ready") {
+    lastArtifacts = artifacts.value
+  } else if (artifacts.state == "empty") {
+    lastArtifacts = null
+  } else if (lastArtifacts != null) {
+    const kept = lastArtifacts ?? []
+    inputs.artifacts = kept
+    inputs.sources.artifacts = sourceState.healthOf(sourceState.sourceStale(kept, artifacts.reason))
+  }
+  const worktrees = g.gitWorktrees
+  if (worktrees.state == "ready") {
+    lastWorktrees = worktrees.value
+  } else if (worktrees.state == "empty") {
+    lastWorktrees = null
+  } else if (lastWorktrees != null) {
+    const kept = lastWorktrees ?? []
+    inputs.gitWorktreeLanes = kept
+    inputs.sources.gitWorktrees = sourceState.healthOf(sourceState.sourceStale(kept, worktrees.reason))
+  }
+  return inputs
+}
+
+door function composed(inputs: workbenchSelectors.WorkbenchSourceInputs): workbenchContracts.WorkbenchSnapshot {
+  const next = { ...workbenchSelectors.composeWorkbenchSnapshot(inputs, snapshot?.version ?? 0), gatherGeneration: serialCoalescer.generation(lane) }
+  snapshot = next
+  return next
+}
+
+door function startRefresh(now: int) uses files, shell, clock, random, screen {
+  lane = serialCoalescer.started(lane, jobs.kept(spawn gatherWorkbenchInputs(now, false)))
+}
+
+door function endedToken(): int {
+  if (lane.token < 0 || !jobs.ended(lane.token)) {
+    return -1
+  }
+  const token = lane.token
+  lane = serialCoalescer.finished(lane)
+  return token
+}
+
+door function taken(): Gathered | null uses files, shell, clock, random, screen {
+  const token = endedToken()
+  if (token < 0) {
+    return null
+  }
+  const job: Job<Gathered> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  return await job
+}
+
+door function beatDue(now: int, events: int): bool {
+  if (events != seenEvents) {
+    seenEvents = events
+    refreshAt = now + REFRESH_DEBOUNCE_MS
+  }
+  if (now - beat < HEARTBEAT_MS && (refreshAt == 0 || now < refreshAt)) {
+    return false
+  }
+  beat = now
+  refreshAt = 0
+  lane = serialCoalescer.poke(lane)
+  return serialCoalescer.due(lane)
+}
+
+door function pokeDue(): bool {
+  return serialCoalescer.due(lane)
+}
+
+function executionEvents(owner: string): int {
+  return executionPlane.peek(owner)?.eventSeq ?? 0
+}
+
+function tick(now: int) uses files, shell, clock, random, screen {
+  if (!workbenchContracts.workbenchEnabled()) {
+    return
+  }
+  const gathered = taken()
+  if (gathered != null) {
+    const snap = composed(remembered(gathered))
+    attentionBridge.publishWorkbenchAttention(snap, now)
+  }
+  if (beatDue(now, executionEvents(resolveOwner.processMainOwner())) || pokeDue()) {
+    startRefresh(now)
+  }
+}
+
+door function getWorkbenchSnapshot(): workbenchContracts.WorkbenchSnapshot | null {
+  return snapshot
+}
+
+door function nextOneShotVersion(): int {
+  oneShotVersion += 1
+  return oneShotVersion - 1
+}
+
+function resolveWorkbenchSnapshot(now: int, whole: bool): workbenchContracts.WorkbenchSnapshot | null uses files, shell, clock, random, screen {
+  if (!workbenchContracts.workbenchEnabled()) {
+    return null
+  }
+  const live = getWorkbenchSnapshot()
+  if (live != null) {
+    const cwd = filesCwd.getCwd("")
+    return withLiveAttention(whole ? { ...live, generation: generationNow(cwd, verificationState.computeWorkingTreeDigest(cwd, false)) } : live, now)
+  }
+  return withLiveAttention(workbenchSelectors.composeWorkbenchSnapshot(gatherWorkbenchInputs(now, whole).inputs, nextOneShotVersion()), now)
+}

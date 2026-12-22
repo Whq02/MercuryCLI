@@ -1,0 +1,52 @@
+const CACHE_MS = 15000
+const VM_STAT_TIMEOUT_MS = 2000
+
+type Headroom = { availableB: int, source: "vm_stat" | "meminfo" | "node:os" }
+
+let cached: Headroom | null = null
+let cachedAt = 0
+
+door function recalled(now: int): Headroom | null {
+  const hit = cached
+  return hit != null && now - cachedAt < CACHE_MS ? hit : null
+}
+
+door function remember(value: Headroom, now: int) {
+  cached = value
+  cachedAt = now
+}
+
+function measured(): Headroom uses files, shell {
+  let value: Headroom = { availableB: availableMemory.freemem(), source: "node:os" }
+  const system = files.system()
+  if (system == "macos") {
+    try {
+      const ran = shell.run(["vm_stat"], { timeout: VM_STAT_TIMEOUT_MS, env: shell.environ() })
+      const available = ran.code == 0 ? availableMemory.parseDarwinVmStat(ran.stdout) : null
+      if (available != null && available > 0) {
+        value = { availableB: available, source: "vm_stat" }
+      }
+    } catch {
+    }
+  } else if (system == "linux") {
+    try {
+      const available = availableMemory.parseLinuxMemAvailable(files.read("/proc/meminfo"))
+      if (available != null) {
+        value = { availableB: available, source: "meminfo" }
+      }
+    } catch {
+    }
+  }
+  return value
+}
+
+function deviceHeadroom(): Headroom uses files, shell, clock {
+  const now = clock.now()
+  const hit = recalled(now)
+  if (hit != null) {
+    return hit
+  }
+  const value = measured()
+  remember(value, now)
+  return value
+}

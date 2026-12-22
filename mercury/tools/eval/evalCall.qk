@@ -1,0 +1,61 @@
+type Input = { language: string, code: string, title?: string, timeoutSeconds?: int, reset?: bool }
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const code = wirecore.text(given, "code")
+  const floor = shellProtectedPaths.evalCodePermission(code, filesCwd.getCwd(seat))
+  if (floor != null) {
+    return floor
+  }
+  const leased = filesystem.leaseDenialForProgram(code, shellProtectedPaths.inlineScriptWriteTargets(code), seat)
+  if (leased != null) {
+    return leased
+  }
+  const title = wirecore.text(given, "title")
+  const message = `Run a ${wirecore.text(given, "language")} cell${title == "" ? "" : ` — ${title}`}`
+  const behaviors: permissions.PermissionBehavior[] = ["deny", "ask", "allow"]
+  for (const behavior of behaviors) {
+    const matches = rules.getRuleByContentsForToolName(context, "Eval", behavior)
+    const rule = matches.get(wirecore.text(given, "language")) ?? matches.get("*")
+    if (rule == null) {
+      continue
+    }
+    if (behavior == "allow") {
+      return permissions.allowed(given, { type: "rule", rule })
+    }
+    const reason: permissions.PermissionDecisionReason = { type: "rule", rule }
+    return behavior == "deny" ? permissions.denied(ruleReason.ruleSentence(message, "deny", rule), reason) : permissions.asked(message, reason)
+  }
+  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+}
+
+function ranCellEarlier(history: dialog.Turn[], language: string): bool {
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "result" && wirecore.text(part.toolUseResult, "language") == language && wirecore.number(part.toolUseResult, "executionCount") > 0) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+door function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return dialog.result(use.id, prompts.FIELDS, true, grepResultWords.FIELDS.text)
+  }
+  const leased = filesystem.leaseDenialForProgram(input.code, shellProtectedPaths.inlineScriptWriteTargets(input.code), use.seat)
+  if (leased != null) {
+    return dialog.result(use.id, prompts.toolUseError(leased.message), true)
+  }
+  const cwd = filesCwd.getCwd(use.seat)
+  const active = { ...use, allowed: toolExecution.liveAllowed(use.allowed, use.seat) }
+  const result = kernelManager.runCell(input, active, cwd, toolExecution.confined()) catch (e: Fault) {
+    if (use.seat == "") {
+      kernelManager.finished()
+    }
+    bridgeProgress.ended(use.id)
+    return dialog.result(use.id, `${e.what} at ${e.at}`, true)
+  }
+  bridgeProgress.ended(use.id)
+  return result
+}

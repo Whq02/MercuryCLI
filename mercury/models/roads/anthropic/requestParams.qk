@@ -1,0 +1,59 @@
+function getPromptCachingEnabled(model: string): bool uses shell, files {
+  if (!flagRegistry.flagEnabled("MERCURY_PROMPT_CACHING")) {
+    return false
+  }
+  if (!flagRegistry.flagEnabled("MERCURY_PROMPT_CACHING_SONNET")) {
+    if (model == engineModel.getDefaultSonnetModel()) {
+      return false
+    }
+  }
+  if (!flagRegistry.flagEnabled("MERCURY_PROMPT_CACHING_OPUS")) {
+    if (model == engineModel.getDefaultOpusModel()) {
+      return false
+    }
+  }
+  return true
+}
+
+const CACHE_CONTROL: dialog.CacheControl = { type: "ephemeral" }
+
+function headCacheControl(): dialog.CacheControl uses shell {
+  return providers.isFirstPartyAnthropicBaseUrl() ? { type: "ephemeral", ttl: "1h" } : CACHE_CONTROL
+}
+
+function getAPIMetadata(road: anthropicClient.Road): string uses files, shell, random {
+  let user: Map<string, json.Value> = new Map()
+  user.set("account_uuid", road.kind == "claude" ? oauthLifecycle.accountUuid() : "")
+  user.set("session_id", processState.getSessionId())
+  return json.stringify({ kind: "map", map: user })
+}
+
+const FIRST_PARTY_WIRE_EFFORTS = cataloguePins.FIRST_PARTY_WIRE_EFFORTS.value
+
+const INVALID_KEY_BODY = "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}"
+
+failure KeyCheckFailed { message: string }
+
+function verifyApiKey(apiKey: string, isNonInteractiveSession: bool): bool uses files, shell, screen, network, clock, random, secrets fails KeyCheckFailed {
+  if (isNonInteractiveSession) {
+    return true
+  }
+  const util = utilityModel.utilityCallFor(engineModel.getEngineModel(), false)
+  const model = engineModel.normalizeModelStringForAPI(routeLaw.declaredRouteOf(util.model) == "anthropic" ? util.model : engineModel.getDefaultSonnetModel())
+  const target = route.resolve("anthropic", model)
+  if (target == null) {
+    fail KeyCheckFailed { message: `no Anthropic road serves ${model}` }
+  }
+  const probeEffort = utilityModel.utilityCallFor(model, false).effortValue ?? ""
+  const effort = FIRST_PARTY_WIRE_EFFORTS.includes(probeEffort) && modelEffort.modelSupportsEffort(target) ? probeEffort : ""
+  const request: dialog.Request = { model: target.model, systemPrompt: [], history: [{ role: "user", parts: [dialog.text("test")] }], tools: [], maxOutput: 1, effort, querySource: "verify_api_key", enablePromptCaching: false, thinking: "", maxRetries: 2 }
+  let sends = recoveryBudget.replySends()
+  const fault = withRetry.retried(target, request, false, route.account(target) ?? "", apiKey, anthropicClient.keyRoad(), sends).fault
+  if (fault == null) {
+    return true
+  }
+  if ((fault.wire ?? fault.message).includes(INVALID_KEY_BODY)) {
+    return false
+  }
+  fail KeyCheckFailed { message: fault.message }
+}

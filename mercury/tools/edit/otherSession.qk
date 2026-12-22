@@ -1,0 +1,17 @@
+function liveSessions(): resultText.Pair uses files, shell, random {
+  const project = mnemePaths.mnemeProjectKey()
+  if (project == null) return resultText.data("")
+  const own = processState.getSessionId()
+  const others = ledger.liveSessions(project).filter(session => session.sessionId != own)
+  if (others.length == 0) return resultText.data("")
+  const names = others.map(session => session.sessionId.slice(0, 8) + " since " + session.startedAt)
+  return resultText.format(names.length == 1 ? writeResultWords.OTHER : writeResultWords.OTHERS, [["sessions", names.join(", ")]])
+}
+
+function modified(): resultText.Pair uses files, shell, random {
+  return resultText.append(writeResultWords.CHANGED, liveSessions())
+}
+
+function unread(): resultText.Pair uses files, shell, random {
+  return resultText.append(writeResultWords.UNREAD, liveSessions())
+}

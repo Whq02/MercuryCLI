@@ -1,0 +1,17 @@
+function enterHeldByQueuedWords(words: string): bool {
+  return words.trim() != ""
+}
+
+function queuedWordsHint(row: int | null): string {
+  return row == null ? `\u{21b5} is off while words wait${itemGap.GAP}\u{232b} edits` : `\u{21b5} is off while words wait \u{2014} 1 approves${itemGap.GAP}${row} declines${itemGap.GAP}\u{232b} edits`
+}
+
+function isSeedableInput(key: keys.Key): bool {
+  if (key.name != "text" || key.text == "" || key.ctrl || key.alt) {
+    return false
+  }
+  if (key.text.split("").every(c => c >= "0" && c <= "9")) {
+    return false
+  }
+  return !key.text.split("").some(c => c < " " || c == "\u{7f}")
+}

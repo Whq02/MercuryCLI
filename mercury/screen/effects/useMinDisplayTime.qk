@@ -1,0 +1,25 @@
+type Shown = { value: string | null, shownAt: int }
+
+let shown: Map<string, Shown> = new Map()
+
+door function useMinDisplayTime(key: string, value: string | null, minMs: int, now: int): string | null {
+  const held = shown.get(key)
+  if (held == null) {
+    if (value != null) {
+      shown.set(key, { value, shownAt: now })
+    }
+    return value
+  }
+  if (held.value == value) {
+    return value
+  }
+  if (now - held.shownAt < minMs) {
+    return held.value
+  }
+  if (value == null) {
+    shown.delete(key)
+  } else {
+    shown.set(key, { value, shownAt: now })
+  }
+  return value
+}

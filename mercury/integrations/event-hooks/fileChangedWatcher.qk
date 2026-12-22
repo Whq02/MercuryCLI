@@ -1,0 +1,342 @@
+type Arm = { folder: string, every: bool, names: string[], watched: watchRoot.WatchedRoot }
+
+type Pending = { path: string, change: string, size: int, stableSince: clock.Awake, due: clock.Awake }
+
+const STABILITY_THRESHOLD_MS = 500
+
+const POLL_INTERVAL_MS = 200
+const STALE_MS = 5000
+
+let initialized = false
+let currentCwd = ""
+let dynamicWatchPaths: string[] = []
+let dynamicWatchPathsSorted: string[] = []
+let generation = 0
+let watching = false
+
+door function claim(cwd: string): bool {
+  if (initialized) {
+    return false
+  }
+  initialized = true
+  currentCwd = cwd
+  return true
+}
+
+door function initializedNow(): bool {
+  return initialized
+}
+
+door function cwdNow(): string {
+  return currentCwd
+}
+
+door function dynamicNow(): string[] {
+  return dynamicWatchPaths
+}
+
+door function generationNow(): int {
+  return generation
+}
+
+door function bump() {
+  generation += 1
+}
+
+door function setDynamic(paths: string[]): bool {
+  if (!initialized) {
+    return false
+  }
+  let nextSorted = paths.slice()
+  nextSorted.sort()
+  if (nextSorted.join("\n") == dynamicWatchPathsSorted.join("\n") && nextSorted.length == dynamicWatchPathsSorted.length) {
+    return false
+  }
+  dynamicWatchPaths = paths.slice()
+  dynamicWatchPathsSorted = nextSorted
+  generation += 1
+  return true
+}
+
+door function claimWatching(): bool {
+  if (watching) {
+    return false
+  }
+  watching = true
+  return true
+}
+
+door function release(seen: int): bool {
+  if (initialized && generation != seen) {
+    return false
+  }
+  watching = false
+  return true
+}
+
+door function disposeFileChangedWatcher() {
+  initialized = false
+  currentCwd = ""
+  dynamicWatchPaths = []
+  dynamicWatchPathsSorted = []
+  generation += 1
+}
+
+door function keep(): int uses files, shell, clock, random, screen, network, secrets {
+  return jobs.kept(spawn watchLoop())
+}
+
+function scope(): sessionHooks.HookScope uses random {
+  return { sessionId: processState.getSessionId(), crewmateId: "", cwd: "" }
+}
+
+function resolved(cwd: string, name: string): string uses files {
+  const style = filesPath.style()
+  return paths.isAbsolute(style, name) ? name : paths.normalize(style, paths.join(style, cwd, name))
+}
+
+function resolveWatchPaths(): string[] uses files, shell, random {
+  const cwd = cwdNow()
+  let found: string[] = []
+  for (const hook of hookMatching.hooksFor("file.changed", scope())) {
+    for (const name of hook.entry.watch ?? []) {
+      const trimmed = name.trim()
+      if (trimmed == "") {
+        continue
+      }
+      const path = resolved(cwd, trimmed)
+      if (!found.includes(path)) {
+        found.push(path)
+      }
+    }
+  }
+  for (const dynamic of dynamicNow()) {
+    const path = resolved(cwd, dynamic)
+    if (!found.includes(path)) {
+      found.push(path)
+    }
+  }
+  return found
+}
+
+function changeWords(event: string): string {
+  return match (event) {
+    "change" => "changed",
+    "add" => "added",
+    _ => "removed",
+  }
+}
+
+function handleWatchEvent(event: string, path: string, watchedPaths: string[]) uses files, shell, clock, random, screen, network, secrets {
+  const style = filesPath.style()
+  const known = watchedPaths.includes(path) || watchedPaths.some(watched => paths.basename(style, watched) == paths.basename(style, path))
+  if (!known) {
+    return
+  }
+  const cwd = cwdNow()
+  const relative = paths.isAbsolute(style, path) && cwd != "" ? paths.relative(style, cwd, path) ?? "" : ""
+  const shown = relative != "" ? relative : path
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("path", shown)
+  fields.set("change", changeWords(event))
+  const result = hookFire.fireHooks("file.changed", fields, { scope: scope(), budgetMs: 0, permissionMode: "" })
+  if (result.outcomes.length > 0) {
+    sessionEnvironment.invalidateSessionEnvCache()
+  }
+  background.bankHookOutcomes(result.outcomes)
+  const watch = result.answer.watch
+  if (watch == null || !(watch.length > 0)) {
+    return
+  }
+  updateWatchPaths(watch.map(entry => resolved(cwd, entry)))
+}
+
+function fileSize(path: string): int | null uses files {
+  const seen = files.stat(path) catch {
+    return null
+  }
+  return seen.kind == "file" ? seen.size : null
+}
+
+function armFor(mut arms: Arm[], folder: string, name: string | null) {
+  for (let i = 0; i < arms.length; i += 1) {
+    if (arms[i].folder == folder) {
+      if (name == null) {
+        arms[i].every = true
+      } else if (!arms[i].names.includes(name)) {
+        arms[i].names.push(name)
+      }
+      return
+    }
+  }
+  arms.push({ folder, every: name == null, names: name == null ? [] : [name], watched: { watch: -1, root: folder } })
+}
+
+function armed(targets: string[]): Arm[] uses files, shell, clock, random, screen {
+  const style = filesPath.style()
+  let wanted: Arm[] = []
+  for (const target of targets) {
+    const seen = files.stat(target) catch {
+      const parent = paths.dirname(style, target)
+      if (folders.exists(parent)) {
+        armFor(wanted, parent, null)
+      }
+      continue
+    }
+    if (seen.kind == "folder") {
+      armFor(wanted, target, null)
+    } else {
+      armFor(wanted, paths.dirname(style, target), paths.basename(style, target))
+    }
+  }
+  debugLog.logForDebugging(`file.changed watcher: ${targets.length} watched paths, ${wanted.length} arm targets`, "debug")
+  let arms: Arm[] = []
+  for (const arm of wanted) {
+    try {
+      arms.push({ ...arm, watched: watchRoot.watchDirectory(arm.folder, false) })
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+    }
+  }
+  return arms
+}
+
+function presentIn(arm: Arm): string[] uses files {
+  const style = filesPath.style()
+  let present: string[] = []
+  const listed = files.list(arm.folder) catch {
+    return present
+  }
+  for (const entry of listed) {
+    const path = paths.join(style, arm.folder, entry.name)
+    if (!(arm.every || arm.names.includes(entry.name)) || fileSize(path) == null) {
+      continue
+    }
+    present.push(path)
+  }
+  return present
+}
+
+function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, shell, clock, random, screen, network, secrets {
+  const style = filesPath.style()
+  let present = presentIn(arm)
+  let pending: Pending[] = []
+  while (initializedNow() && generationNow() == seen) {
+    let limit = pending.length > 0 ? POLL_INTERVAL_MS : STALE_MS
+    for (const p of pending) {
+      limit = Math.min(limit, Math.max(0, p.due - clock.awake()))
+    }
+    const read = watchRoot.readWatch(arm.watched, limit) catch {
+      watchRoot.stopWatch(arm.watched)
+      return 0
+    }
+    if (read.gone) {
+      return 0
+    }
+    if (!(initializedNow() && generationNow() == seen)) {
+      break
+    }
+    for (const change of read.changes) {
+      if (change.name == "" || change.name.includes("/") || change.name.includes("\\") || !(arm.every || arm.names.includes(change.name))) {
+        continue
+      }
+      const path = paths.join(style, arm.folder, change.name)
+      const size = fileSize(path)
+      const at = pending.findIndex(p => p.path == path)
+      if (size == null) {
+        if (at >= 0) {
+          const was = pending[at].change
+          pending.splice(at, 1)
+          if (was == "add") {
+            present = present.filter(p => p != path)
+            continue
+          }
+        }
+        if (present.includes(path)) {
+          present = present.filter(p => p != path)
+          handleWatchEvent("unlink", path, watchedPaths)
+        }
+        continue
+      }
+      const now = clock.awake()
+      if (at >= 0) {
+        pending[at].size = size
+        pending[at].stableSince = now
+        continue
+      }
+      pending.push({ path, change: present.includes(path) ? "change" : "add", size, stableSince: now, due: now + POLL_INTERVAL_MS })
+      if (!present.includes(path)) {
+        present.push(path)
+      }
+    }
+    let waiting: Pending[] = []
+    for (const p of pending) {
+      const now = clock.awake()
+      if (now < p.due) {
+        waiting.push(p)
+        continue
+      }
+      const size = fileSize(p.path)
+      if (size == null) {
+        continue
+      }
+      if (size != p.size) {
+        waiting.push({ ...p, size, stableSince: now, due: now + POLL_INTERVAL_MS })
+      } else if (now - p.stableSince >= STABILITY_THRESHOLD_MS) {
+        handleWatchEvent(p.change, p.path, watchedPaths)
+      } else {
+        waiting.push({ ...p, due: p.due + POLL_INTERVAL_MS })
+      }
+    }
+    pending = waiting
+  }
+  watchRoot.stopWatch(arm.watched)
+  return 0
+}
+
+function watchLoop(): int uses files, shell, clock, random, screen, network, secrets {
+  while (true) {
+    const seen = generationNow()
+    const watchedPaths = initializedNow() ? resolveWatchPaths() : []
+    const arms = watchedPaths.length > 0 ? armed(watchedPaths) : []
+    let running: Job<int fails files.Denied>[] = []
+    for (const arm of arms) {
+      running.push(spawn watchArm(arm, seen, watchedPaths))
+    }
+    await running
+    if (release(seen)) {
+      return 0
+    }
+  }
+}
+
+function queueRestart() uses files, shell, clock, random, screen, network, secrets {
+  bump()
+  if (claimWatching()) {
+    keep()
+  }
+}
+
+function initializeFileChangedWatcher(cwd: string) uses files, shell, clock, random, screen, network, secrets {
+  if (!claim(cwd)) {
+    return
+  }
+  if (hookMatching.hooksFor("file.changed", scope()).length == 0) {
+    return
+  }
+  cleanupRegistry.registerCleanup(() => {
+    disposeFileChangedWatcher()
+  })
+  if (resolveWatchPaths().length > 0) {
+    queueRestart()
+  }
+}
+
+function updateWatchPaths(paths: string[]) uses files, shell, clock, random, screen, network, secrets {
+  if (!setDynamic(paths)) {
+    return
+  }
+  if (claimWatching()) {
+    keep()
+  }
+}

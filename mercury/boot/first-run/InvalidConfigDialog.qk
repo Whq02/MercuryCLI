@@ -1,0 +1,176 @@
+const ARM_MS = 350
+
+type Choice = { label: string, value: "restore" | "exit" | "reset" }
+
+function choices(backupPath: string | null): Choice[] uses files {
+  let out: Choice[] = []
+  if (backupPath != null) {
+    out.push({ label: `Restore the last valid copy (${paths.basename(filesPath.style(), backupPath)})`, value: "restore" })
+  }
+  out.push({ label: "Exit. Then repair the file yourself", value: "exit" })
+  out.push({ label: "Start with a new configuration. This removes your account, your trusted folders and your project records", value: "reset" })
+  return out
+}
+
+function body(failure: globalConfig.ConfigParseFailure, backupPath: string | null, selected: int, width: int): string[] uses files {
+  const t = useMercuryTokens.tokens()
+  const inner = width - 4
+  let content = [color.bold("Mercury cannot read its configuration file", t.failure), ""]
+  for (const line of wrap.lines(`The file ${style.bold(failure.filePath)} has an error:`, inner)) {
+    content.push(line)
+  }
+  for (const line of wrap.lines(failure.message, inner)) {
+    content.push(ThemedText.dimColor(line))
+  }
+  if (backupPath != null) {
+    for (const line of wrap.lines(`The last valid copy is ${style.bold(backupPath)}. It has your account, your trusted folders and your project records.`, inner)) {
+      content.push(line)
+    }
+  }
+  content.push("")
+  const options = choices(backupPath)
+  for (let i = 0; i < options.length; i += 1) {
+    const row = `${i + 1}. ${options[i].label}`
+    const wrapped = wrap.lines(row, inner - 2)
+    for (let n = 0; n < wrapped.length; n += 1) {
+      const lead = n == 0 && i == selected ? "\u{276f} " : "  "
+      content.push(i == selected ? color.paint(`${lead}${wrapped[n]}`, t.accent) : `${lead}${wrapped[n]}`)
+    }
+  }
+  content.push("")
+  content.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc exit`))
+  let lines = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.failure)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line
+    lines.push(`${color.paint("\u{2502}", t.failure)} ${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))} ${color.paint("\u{2502}", t.failure)}`)
+  }
+  lines.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, t.failure))
+  return lines
+}
+
+function chooseInvalidConfig(failure: globalConfig.ConfigParseFailure, backupPath: string | null): string uses files, shell, screen, clock {
+  const options = choices(backupPath)
+  const opened = clock.awake()
+  const depth = colorize.depth()
+  let selected = 0
+  let exitUntil = clock.awake()
+  let reader = keys.start(1048576)
+  let previous = compositor.start()
+  while (true) {
+    const columns = screen.columns()
+    const rows = screen.rows()
+    let lines = [""]
+    for (const line of body(failure, backupPath, selected, max(40, columns))) {
+      lines.push(line)
+    }
+    while (lines.length < rows) {
+      lines.push("")
+    }
+    if (exitUntil > clock.awake() && rows > 0) {
+      lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
+    }
+    const next = compositor.frame(lines.slice(0, rows), columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
+    const changed = terminalBidiFrame.drawn(previous, next)
+    if (changed != "") {
+      screen.write(changed)
+    }
+    previous = next
+    const bytes = screen.keys(reader.pending != "" ? 30 : 500)
+    if (bytes == null) {
+      return "exit"
+    }
+    if (clock.awake() - opened < ARM_MS) {
+      continue
+    }
+    const found = bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+      continue
+    }
+    for (const key of found) {
+      if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
+        if (exitUntil > clock.awake()) return "exit"
+        exitUntil = clock.awake() + useDoublePress.QUIT_LINE_MS
+        ExitChordNotice.armed()
+        continue
+      }
+      if (key.mouse == null && key.name != "focus" && key.name != "blur") {
+        exitUntil = clock.awake()
+      }
+      if (key.name == "up") {
+        selected = (selected + options.length - 1) % options.length
+      } else if (key.name == "down") {
+        selected = (selected + 1) % options.length
+      } else if (key.name == "text" && int(key.text) != null && int(key.text) >= 1 && int(key.text) <= options.length) {
+        return options[int(key.text) - 1].value
+      } else if (key.name == "enter") {
+        return options[selected].value
+      } else if (key.name == "escape") {
+        return "exit"
+      }
+    }
+  }
+  return "exit"
+}
+
+function quarantineBeforeReset(filePath: string): string | null uses files, shell, clock {
+  const dir = globalConfig.getConfigBackupDir()
+  folders.make(dir) catch {}
+  const aside = paths.join(filesPath.style(), dir, `${paths.basename(filesPath.style(), filePath)}.corrupted.reset-${clock.now()}`)
+  try {
+    files.write(aside, files.read(filePath))
+  } catch {
+    return null
+  }
+  return aside
+}
+
+function restored(failure: globalConfig.ConfigParseFailure, backupPath: string): int uses files, shell, screen, clock {
+  try {
+    const quarantinePath = globalConfig.restoreConfigFromBackup(failure.filePath, backupPath)
+    const kept = quarantinePath != null ? `. The old file is now ${quarantinePath}` : ""
+    screen.error(`${product.binaryName()}: Mercury restored the configuration from ${backupPath}${kept}. Start Mercury again.`)
+    return 0
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`${product.binaryName()}: Mercury cannot restore ${backupPath}, because it cannot read or write ${e.path}. The file did not change. To copy it yourself, run: cp "${backupPath}" "${failure.filePath}"`)
+    return 1
+  }
+}
+
+function reset(failure: globalConfig.ConfigParseFailure): int uses files, shell, screen, clock {
+  const quarantinePath = quarantineBeforeReset(failure.filePath)
+  try {
+    files.write(failure.filePath, `${slowOperations.jsonStringify({ kind: "map", map: globalConfig.createDefaultGlobalConfig() }, 2)}\n`)
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`${product.binaryName()}: Mercury cannot write ${e.path}. The file ${failure.filePath} did not change. Repair or replace it yourself.`)
+    return 1
+  }
+  const kept = quarantinePath != null ? `. The old file is now ${quarantinePath}` : ""
+  screen.error(`${product.binaryName()}: the configuration is new now${kept}.`)
+  return 0
+}
+
+function showInvalidConfigDialog(failure: globalConfig.ConfigParseFailure, interactive: bool): int uses files, shell, screen, clock {
+  const backupPath = globalConfig.findMostRecentBackup(failure.filePath)
+  if (!interactive || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    let lines = [`Configuration error in ${failure.filePath}: ${failure.message}`]
+    if (backupPath != null) {
+      lines.push(`The last valid copy is: ${backupPath}`)
+      lines.push(`To restore it, run: cp "${backupPath}" "${failure.filePath}"`)
+    }
+    screen.error(lines.join("\n"))
+    return 1
+  }
+  terminalProfile.fitTerminal()
+  screen.write(compositor.enter())
+  const chosen = chooseInvalidConfig(failure, backupPath)
+  screen.write(compositor.leave())
+  screen.cooked()
+  if (chosen == "restore" && backupPath != null) {
+    return restored(failure, backupPath)
+  }
+  if (chosen == "reset") {
+    return reset(failure)
+  }
+  return 1
+}

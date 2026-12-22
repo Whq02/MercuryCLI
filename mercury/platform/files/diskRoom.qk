@@ -1,0 +1,23 @@
+const FULL = "the disk is full"
+
+const PROBE_BYTES = 8192
+
+function full(code: string): bool {
+  return code == "ENOSPC" || code == "EDQUOT" || code == "EFBIG"
+}
+
+function words(code: string): string {
+  return full(code) ? FULL : code == "ENOENT" ? "no such file or directory" : code == "EROFS" ? "the disk is read-only" : "permission denied"
+}
+
+function refusal(folder: string): string uses files, shell {
+  const probe = paths.join(filesPath.style(), folder, `.write-probe-${shell.self()}`)
+  try {
+    files.write(probe, repeat(" ", PROBE_BYTES).join(""))
+    files.remove(probe)
+    return ""
+  } catch (e: NotFound | Denied) {
+    files.remove(probe) catch {}
+    return e.kind == "Denied" ? e.code : "ENOENT"
+  }
+}

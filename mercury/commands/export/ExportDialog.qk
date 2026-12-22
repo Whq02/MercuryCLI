@@ -1,0 +1,98 @@
+const ORDER = "export "
+const CANCELLED = "cancel"
+const CLIPBOARD = "clipboard"
+const FILE = "file "
+const METHOD_OPTIONS = ["Copy to clipboard", "Save to file"]
+const FILENAME_LABEL = "Filename: "
+
+type Held = { step: "method" | "filename", position: int, field: input.Input, stats: string, style: paths.Style, cwd: string }
+
+type Pressed = { held: Held | null, order: string }
+
+function open(stats: string, style: paths.Style, cwd: string, defaultFilename: string): Held {
+  return { step: "method", position: 0, field: input.insert(input.create(history.create(0)), defaultFilename), stats, style, cwd }
+}
+
+function normalizeTxtFilename(filename: string): string {
+  if (filename.endsWith(".txt")) {
+    return filename
+  }
+  const slash = max(filename.lastIndexOf("/"), filename.lastIndexOf("\\"))
+  const dot = filename.lastIndexOf(".")
+  return dot > slash && dot < filename.length - 1 ? `${filename.slice(0, dot)}.txt` : `${filename}.txt`
+}
+
+function ExportDialog(h: Held, columns: int): composerSurface.Surface {
+  const tok = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const dim = ThemedText.dim()
+  const inner = max(1, columns - 4)
+  let lines = [style.paint("Export conversation", { ...style.plain(), bold: true }), "", style.paint(h.stats, dim), ""]
+  let row = 0
+  let column = 2
+  if (h.step == "method") {
+    for (let i = 0; i < METHOD_OPTIONS.length; i += 1) {
+      const label = `${i + 1}. ${METHOD_OPTIONS[i]}`
+      lines.push(i == h.position ? color.paint(`\u{276f} ${label}`, theme.suggestion) : `  ${label}`)
+    }
+    row = 1 + 4 + h.position
+    lines.push("")
+    lines.push(style.paint(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc cancel`, dim))
+  } else {
+    const drawn = BaseTextInput.BaseTextInput(h.field.text, h.field.at, max(1, inner - FILENAME_LABEL.length), 1, "", "", -1, true, null, [], null)
+    const name = normalizeTxtFilename(h.field.text)
+    lines.push(FILENAME_LABEL + (drawn.rows.length > 0 ? drawn.rows[0] : ""))
+    row = 1 + 4
+    column = 2 + FILENAME_LABEL.length + max(0, drawn.column)
+    lines.push("")
+    lines.push(style.paint(wrap.clip(`Will write to: ${name.startsWith("~") ? name : paths.join(h.style, h.cwd, name)}`, inner, "\u{2026}"), dim))
+    lines.push("")
+    lines.push(style.paint(`enter to save${itemGap.GAP}esc back`, dim))
+  }
+  return { rows: compositor.box(lines, columns, lines.length + 2, color.ink(tok.borderSubtle), 1), row, column }
+}
+
+function chosen(h: Held, option: int): Pressed {
+  if (option == 0) {
+    return { held: null, order: `${ORDER}${CLIPBOARD}` }
+  }
+  return { held: { ...h, step: "filename", position: 1, field: input.end(h.field) }, order: "" }
+}
+
+function press(h: Held, key: keys.Key): Pressed {
+  if (h.step == "method") {
+    if (key.name == "escape") {
+      return { held: null, order: `${ORDER}${CANCELLED}` }
+    }
+    if (key.name == "up" || key.name == "down") {
+      return { held: { ...h, position: (h.position + 1) % METHOD_OPTIONS.length }, order: "" }
+    }
+    if (key.name == "enter") {
+      return chosen(h, h.position)
+    }
+    if (key.name == "text" && !key.ctrl && !key.alt && (key.text == "1" || key.text == "2")) {
+      return chosen(h, key.text == "1" ? 0 : 1)
+    }
+    return { held: h, order: "" }
+  }
+  if (key.name == "escape") {
+    return { held: { ...h, step: "method", position: 0 }, order: "" }
+  }
+  if (key.name == "enter") {
+    return { held: null, order: `${ORDER}${FILE}${h.field.text}` }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { held: h, order: "" }
+  }
+  const typed: keys.Key = key.name == "paste" ? { ...key, text: key.text.split("\n").join(" ") } : key
+  return { held: { ...h, field: input.apply(h.field, typed, 1 << 20, BaseTextInput.look("", "", 1, -1)).input }, order: "" }
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
+  if (modal.kind != "export") {
+    return { modal, act: "none", text: "" }
+  }
+  const exported = press(modal.export, key)
+  const held = exported.held
+  return { modal: held == null ? null : { kind: "export", export: held }, act: exported.order == "" ? "none" : "order", text: exported.order }
+}

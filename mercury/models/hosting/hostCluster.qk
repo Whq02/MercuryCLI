@@ -1,0 +1,341 @@
+type HostResources = { pods: runpod.HostPod[], incomplete: string | null }
+
+function hostShape(recipe: recipes.HostRecipe): string {
+  const nodes = recipe.nodes ?? 1
+  return `${nodes > 1 ? `${nodes} nodes \u{d7} ` : ""}${recipe.count}\u{d7} ${recipe.gpu}`
+}
+
+function hostResourceKind(recipe: recipes.HostRecipe): string {
+  return (recipe.nodes ?? 1) > 1 ? "cluster" : "pod"
+}
+
+function gpuWord(id: string): string {
+  return id.startsWith("NVIDIA ") ? id.slice(7) : id
+}
+
+function hostResourceLabel(pod: runpod.HostPod): string {
+  const family = pod.family
+  return family == null ? pod.name : `${pod.name}${itemGap.GAP}${family.compute.podCount} nodes \u{d7} ${family.compute.gpuCountPerPod}\u{d7} ${gpuWord(family.compute.gpuTypeId)}`
+}
+
+function familyPod(cluster: runpod.HostCluster, nodes: runpod.HostClusterPod[], price: float | null): runpod.HostPod {
+  const all = nodes.length == cluster.compute.podCount
+  const status = nodes.some(node => node.status == "ERROR") ? "ERROR" : all && nodes.every(node => node.status == "RUNNING") ? "RUNNING" : all && nodes.every(node => node.status == "EXITED") ? "EXITED" : "PROVISIONING"
+  let sum = 0.0
+  for (const node of nodes) {
+    sum += node.cost
+  }
+  return { id: cluster.id, name: cluster.name, status, cost: all ? sum : price ?? sum, createdAt: cluster.createdAt, family: cluster, nodes }
+}
+
+function recordPrice(id: string): float | null uses files, shell {
+  const record = hostStore.readHostRecord(id) catch {
+    return null
+  }
+  return record?.price
+}
+
+function recordCluster(id: string): bool uses files, shell {
+  const record = hostStore.readHostRecord(id) catch {
+    return false
+  }
+  return record?.cluster != null
+}
+
+function createHostResource(client: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  if (volume != null && volume.kind != "vast") {
+    runpodOnly.runpodOnly(client, "Network and global volumes")
+  }
+  if (volume != null && volume.kind == "vast" && client.vendor != "vast") {
+    fail hostStore.HostFailed { message: `A Vast.ai volume mounts only on a Vast.ai instance on its own machine; ${client.label} cannot attach it. Nothing was created.` }
+  }
+  if ((offer.recipe.nodes ?? 1) == 1) {
+    return hostVendors.create(client, offer, publicKey, name, volume)
+  }
+  if (volume != null) {
+    fail hostStore.HostFailed { message: "A kept weights disk mounts on one pod; a cluster downloads its weights on every node." }
+  }
+  const raw = runpodOnly.runpodOnly(client, "Clusters")
+  const cluster = runpod.createCluster(raw, offer, publicKey, name)
+  const nodes = runpod.clusterPods(raw, cluster.id) catch {
+    return familyPod(cluster, [], offer.price)
+  }
+  return familyPod(cluster, nodes, offer.price)
+}
+
+function clusterFamilies(raw: runpod.RunpodClient): runpod.HostPod[] uses files, shell, clock, network fails hostVendors.VendorFailure {
+  let families: runpod.HostPod[] = []
+  for (const cluster of runpod.clusters(raw)) {
+    families.push(familyPod(cluster, runpod.clusterPods(raw, cluster.id), recordPrice(cluster.id)))
+  }
+  return families
+}
+
+function listHostResources(client: hostVendors.HostVendor, tolerant: bool): HostResources uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const pods = hostVendors.pods(client)
+  if (client.vendor != "runpod") {
+    return { pods, incomplete: null }
+  }
+  const raw = runpodOnly.runpodOnly(client, "Clusters")
+  const read = catch clusterFamilies(raw)
+  if (!read.ok) {
+    if (!tolerant) {
+      fail read.failure
+    }
+    return { pods, incomplete: `The cluster list is incomplete; showing standalone pods only. Check the key\u{2019}s Clusters read permission. Error: ${hostVendors.failureWords(() => {
+      fail read.failure
+    })}` }
+  }
+  const families = read.value
+  return { pods: [...pods.filter(pod => !families.some(family => (family.nodes ?? []).some(node => node.id == pod.id))), ...families], incomplete: null }
+}
+
+function getHostResource(client: hostVendors.HostVendor, id: string, family: runpod.HostCluster | null): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  if (family == null && !recordCluster(id)) {
+    return hostVendors.get(client, id)
+  }
+  const raw = runpodOnly.runpodOnly(client, "Clusters")
+  return familyPod(runpod.getCluster(raw, id), runpod.clusterPods(raw, id), recordPrice(id))
+}
+
+function unconfirmed(label: string, failed: () => void fails hostVendors.VendorFailure): hostRetry.HostTerminationUnconfirmed {
+  return hostRetry.terminationUnconfirmed(label, hostVendors.failureWords(failed), hostVendors.failureStatus(failed))
+}
+
+function listedClusters(raw: runpod.RunpodClient, readOnly: hostRetry.HostReadOnly | null): runpod.HostCluster[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? runpod.clusters(raw) : hostRetry.hostJobReadOnly(readOnly, "cluster listing", () => runpod.clusters(raw))
+}
+
+function listedPods(client: hostVendors.HostVendor, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? hostVendors.pods(client) : hostRetry.hostJobReadOnly(readOnly, "pod listing", () => hostVendors.pods(client))
+}
+
+function terminateHostResource(client: hostVendors.HostVendor, pod: runpod.HostPod, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (pod.family != null) {
+    const raw = runpodOnly.runpodOnly(client, "Clusters")
+    runpod.terminateCluster(raw, pod.id)
+    const listed = catch listedClusters(raw, readOnly)
+    if (!listed.ok) {
+      if (readOnly != null) {
+        fail unconfirmed("Runpod", () => {
+          fail listed.failure
+        })
+      }
+      fail listed.failure
+    }
+    if (listed.value.some(row => row.id == pod.id)) {
+      fail hostStore.HostFailed { message: "Runpod accepted termination but still lists this cluster. Check it again; deletion is not yet verified." }
+    }
+  } else {
+    const label = client.label
+    hostVendors.terminate(client, pod.id, readOnly)
+    const listed = catch listedPods(client, readOnly)
+    if (!listed.ok) {
+      if (readOnly != null) {
+        fail unconfirmed(label, () => {
+          fail listed.failure
+        })
+      }
+      fail listed.failure
+    }
+    if (listed.value.some(row => row.id == pod.id && row.status != "TERMINATED")) {
+      fail hostStore.HostFailed { message: `${label} accepted termination but still lists this pod. Check it again; deletion is not yet verified.` }
+    }
+  }
+  const record = hostStore.readHostRecord(pod.id) catch {
+    hostStore.forgetPodKnownHosts(pod.id, null)
+    return
+  }
+  hostStore.forgetPodKnownHosts(pod.id, record?.target?.pinnedHostsFile)
+}
+
+type CreateRefusal = { status: int | null, detail: string }
+
+function withCluster(record: hostStore.HostRecord, pod: runpod.HostPod): hostStore.HostRecord {
+  const family = pod.family
+  return family != null ? { ...record, cluster: family, nodes: pod.nodes ?? [] } : record
+}
+
+function hostCreateRefusal(recipe: recipes.HostRecipe, failed: () => void fails hostVendors.VendorFailure): CreateRefusal | null {
+  try {
+    failed()
+  } catch (e: hostHttp.HostCreateError) {
+    return e.outcome == "refused" ? { status: e.status, detail: e.message } : null
+  } catch (e: runpod.RunpodHttpError) {
+    const refused = (recipe.nodes ?? 1) > 1 ? runpod.clusterCreateRefusal(e.status) : runpod.createRefusal(e.status)
+    return refused ? { status: e.status, detail: e.detail } : null
+  } catch {
+  }
+  return null
+}
+
+const CLUSTER_PLACEMENT_MS = 1800000
+
+function hostClusterRecord(record: hostStore.HostRecord, pod: runpod.HostPod): hostStore.HostRecord {
+  const family = pod.family
+  return family != null ? { ...record, cluster: family, nodes: pod.nodes ?? [] } : record
+}
+
+function privateIp(value: string | null): bool {
+  if (value == null) {
+    return false
+  }
+  const parts = value.split(".")
+  if (parts.length != 4 || !parts.every(part => part != "" && part.length <= 3 && part.split("").every(c => c >= "0" && c <= "9") && (int(part) ?? 256) <= 255)) {
+    return false
+  }
+  const a = int(parts[0]) ?? 0
+  const b = int(parts[1]) ?? 0
+  return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)
+}
+
+function endHostCluster(record: hostStore.HostRecord, reason: string, detail: string): hostStore.HostFailed {
+  return { message: `Cluster ${record.id} ${reason}${detail != "" ? `${itemGap.GAP}${detail}` : ""}` }
+}
+
+function cudaParts(version: string): int[] {
+  return version.split(".").map(part => int(part) ?? 0)
+}
+
+function rankOf(node: runpod.HostClusterPod): int {
+  return node.cluster.rank ?? 2147483647
+}
+
+function placedNodes(api: runpod.RunpodClient, record: hostStore.HostRecord, read: hostRetry.HostReadOnly): runpod.HostClusterPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return hostRetry.hostJobReadOnly(read, "cluster node", () => runpod.clusterPods(api, record.id)).sort((a, b) => rankOf(a) - rankOf(b))
+}
+
+function startHostCluster(api: runpod.RunpodClient, record: hostStore.HostRecord, recipe: recipes.HostRecipe, pauseMs: int, timeoutMs: int, onStep: (step: string) => void uses files, shell, clock, random, screen, onHead: (target: hostSsh.SshTarget) => void uses files, shell, clock, random, stopped: () => bool): hostSsh.SshTarget uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  const deadline = clock.now() + timeoutMs
+  const readOnly: hostRetry.HostReadOnly = { label: "Runpod", pauseMs, timeoutMs, deadline, mark: onStep, stopped }
+  const cluster = hostRetry.hostJobReadOnly(readOnly, "cluster", () => runpod.getCluster(api, record.id))
+  const want = recipe.nodes ?? 1
+  const memory: float = recipe.vramGb
+  if (cluster.compute.podCount != want || cluster.compute.gpuCountPerPod != recipe.count || !recipes.recipeFits(recipe, cluster.compute.gpuTypeId, memory, cluster.compute.gpuCountPerPod, cluster.compute.podCount)) {
+    fail endHostCluster(record, "shape does not match the saved recipe", "")
+  }
+  const placementMs = min(timeoutMs, CLUSTER_PLACEMENT_MS)
+  const placed = clock.now() + placementMs
+  const placementRead: hostRetry.HostReadOnly = { ...readOnly, deadline: placed + timeoutMs }
+  const lateWords = `did not bring all ${want} nodes up with SSH within ${max(1, placementMs / 60000)} min`
+  let last = "Cluster nodes have not all received private addresses and SSH access."
+  let rated = false
+  let nodes: runpod.HostClusterPod[] = []
+  let targets: hostSsh.SshTarget[] = []
+  while (targets.length == 0) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    if (clock.now() >= placed) {
+      fail endHostCluster(record, lateWords, last)
+    }
+    nodes = placedNodes(api, record, placementRead)
+    const seen = nodes
+    hostStore.patchHostRecord(record.id, row => ({ ...row, nodes: seen, cluster })) catch {
+    }
+    const failed = nodes.find(node => node.status == "ERROR" || node.status == "EXITED" || node.status == "TERMINATED")
+    if (failed != null) {
+      const log = hostRetry.hostJobReadOnly(readOnly, "log", () => runpod.logs(api, failed.id, false))
+      fail endHostCluster(record, `lost node ${failed.id} (${failed.status}) before setup began`, log)
+    }
+    let ready = nodes.length == want
+    for (let rank = 0; ready && rank < nodes.length; rank += 1) {
+      const node = nodes[rank]
+      ready = node.cluster.id == cluster.id && node.cluster.rank == rank && privateIp(node.cluster.ip) && node.status == "RUNNING" && node.ssh?.direct != null
+    }
+    if (ready) {
+      let billed = 0.0
+      for (const node of nodes) {
+        billed += node.cost
+      }
+      const confirmed: hostStore.HostRecord | null = hostStore.readHostRecord(record.id) catch {
+        null
+      }
+      if (!rated && billed > 0.0 && confirmed != null && runpod.cents(billed) != runpod.cents(confirmed.price)) {
+        const price = billed
+        const repriced: hostStore.HostRecord | null = hostStore.patchHostRecord(record.id, row => ({ ...row, price })) catch {
+          null
+        }
+        if (repriced != null && runpod.cents(billed) > runpod.cents(confirmed.price)) {
+          hostNotices.hostNotice(repriced, "rate", `${repriced.name}${itemGap.GAP}Runpod bills this cluster at $${spendSpelling.fixed(billed, 2)}/hr, above the $${spendSpelling.fixed(confirmed.price, 2)}/hr catalogue figure that was confirmed${itemGap.GAP}setup continues${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
+        }
+      }
+      rated = true
+      const floor = cudaParts(recipe.cuda)
+      for (const node of nodes) {
+        const version = node.cudaVersion
+        const cuda = version == null ? null : cudaParts(version)
+        if (cuda == null || cuda[0] < floor[0] || (cuda[0] == floor[0] && cuda.length > 1 && floor.length > 1 && cuda[1] < floor[1])) {
+          fail endHostCluster(record, `was placed on node ${node.id} reporting CUDA ${version ?? "unknown"}, below the recipe\u{2019}s ${recipe.cuda}`, "")
+        }
+      }
+      let pinned: hostSsh.SshTarget[] = []
+      let broken = ""
+      for (const node of nodes) {
+        const direct = node.ssh?.direct
+        if (direct == null) {
+          continue
+        }
+        const key = record.sshKey ?? record.target?.key
+        const candidate: hostSsh.SshTarget = key == null ? { host: direct.host, port: direct.port, user: direct.username } : { host: direct.host, port: direct.port, user: direct.username, key }
+        const held = catch hostSsh.pinPodSshTarget(`${record.id}-${node.id}`, candidate, "true")
+        if (!held.ok) {
+          broken = held.failure.message
+          break
+        }
+        pinned.push(held.value)
+      }
+      if (broken == "") {
+        targets = pinned
+        break
+      }
+      last = broken
+    }
+    let left = min(pauseMs, max(0, placed - clock.now()))
+    while (left > 0) {
+      if (stopped()) {
+        fail hostStore.HostFailed { message: hostRetry.STOPPED }
+      }
+      clock.sleep(min(250, left))
+      left -= 250
+    }
+  }
+  const head = nodes[0].cluster.ip ?? ""
+  onHead(targets[0])
+  onStep(`installing on ${nodes.length} nodes`)
+  const started = catch clusterEngines(recipe, nodes, targets, head, deadline, pauseMs, onStep, stopped)
+  if (!started.ok) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    fail endHostCluster(record, "failed during engine setup", started.failure.message)
+  }
+  return targets[0]
+}
+
+function clusterEngines(recipe: recipes.HostRecipe, nodes: runpod.HostClusterPod[], targets: hostSsh.SshTarget[], head: string, deadline: int, pauseMs: int, onStep: (step: string) => void uses files, shell, clock, random, screen, stopped: () => bool) uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  for (let rank = 0; rank < targets.length; rank += 1) {
+    hostSsh.startHostEngine(targets[rank], recipe, false, true, null, null, { nodes: nodes.length, rank, head, address: nodes[rank].cluster.ip ?? "" }, null, stopped)
+  }
+  onStep(`waiting for cluster head ${head}`)
+  const dir = `/workspace/mercury-host/${recipe.id}`
+  while (true) {
+    const waited = catch hostSsh.waitHostEngine(targets[0], recipe, pauseMs, max(1, min(deadline - clock.now(), pauseMs * 12)), _text => {}, stopped)
+    if (waited.ok) {
+      return
+    }
+    if (stopped() || clock.now() >= deadline || !waited.failure.message.includes("Engine not ready.")) {
+      fail waited.failure
+    }
+    for (let rank = 1; rank < targets.length; rank += 1) {
+      const args = hostSsh.sshArguments(targets[rank])
+      const state: string = hostSsh.hostRun("ssh", [...args, `if kill -0 "$(cat ${boxExecution.shQuote(`${dir}/engine.pid`)})" 2>/dev/null; then echo MERCURY_ENGINE_ALIVE; else echo MERCURY_ENGINE_GONE; tail -n 12 ${boxExecution.shQuote(`${dir}/engine.log`)}; fi`], 30000, null) catch {
+        ""
+      }
+      const gone = state.split("\n").findIndex(line => line == "MERCURY_ENGINE_GONE" || line.startsWith("MERCURY_ENGINE_GONE "))
+      if (gone >= 0) {
+        fail hostStore.HostFailed { message: `Cluster node ${nodes[rank].id} (rank ${rank}) stopped its engine, so the head cannot finish loading. ${state.replace("MERCURY_ENGINE_GONE", "").trim()}` }
+      }
+    }
+  }
+}

@@ -1,0 +1,540 @@
+type VoicePhase = "idle" | "recording" | "transcribing"
+
+type VoiceReceipt = { seq: int, text: string, tone: "info" | "error" }
+
+type VoiceSnapshot = { enabled: bool, phase: VoicePhase, startedAt: int | null, receipt: VoiceReceipt | null }
+
+type Take = { capture: capture.CaptureHandle, stream: int, transcriber: string, road: VoiceRoad }
+
+type VoiceToggleOutcome = { kind: "started" | "stopping" | "busy" | "refused", text: string }
+
+type VoiceRoad = "hold" | "command"
+
+type VoiceReadiness = { ready: bool, line: string, detail: string }
+
+type StreamErrorNotice = { kind: "fatal", text: string } | { kind: "transient", debug: string } | { kind: "clean" }
+
+const HOLD_TO_TALK_MS = 1000
+const HOLD_WORDS = "hold space for 1 s to speak, release it to stop, esc cancels"
+const NO_REPEAT_WORDS = "/voice starts and stops a take without the key \u{2014} the road for a terminal whose key repeat is off (a held key that never repeats cannot open a take)"
+const TRANSCRIBING_FOOTER = "transcribing\u{2026}"
+const VOICE_OFF_RECEIPT = "voice input is off \u{2014} /voice on turns it on; then hold space for 1 s to speak, release it to stop, esc cancels"
+const ALREADY_RECORDING_RECEIPT = "already recording \u{2014} /voice again or esc ends the take"
+const CANCELLED_RECEIPT = "capture cancelled \u{2014} nothing sent"
+const BUSY_RECEIPT = "transcribing the last take \u{2014} a moment"
+const ENGINE_BUSY_RECEIPT = "the on-device transcriber is still decoding the previous take \u{2014} try again in a moment"
+
+const TRAILING_SPACE = regex.compile("\\s$", "")
+
+const BOUND_NAP = 250
+
+let snapshot: VoiceSnapshot = { enabled: false, phase: "idle", startedAt: null, receipt: null }
+let receiptSeq = 0
+let active: Take | null = null
+let lastHeard: transcribe.LiveWords | null = null
+let lastStreamErrors: capture.CaptureStreamErrors | null = null
+let landed: string[] = []
+let cleanupArmed = false
+
+function streamErrorNotice(errors: capture.CaptureStreamErrors): StreamErrorNotice {
+  const fatal = errors.fatal
+  if (fatal != null) {
+    return { kind: "fatal", text: `the input stream failed during the take \u{2014} ${fatal}` }
+  }
+  if (errors.transient > 0) {
+    return { kind: "transient", debug: `voice capture: ${errors.transient} transient stream error${errors.transient == 1 ? "" : "s"} (${errors.lastTransient ?? "buffer underrun or overrun"})` }
+  }
+  return { kind: "clean" }
+}
+
+function lastTakeStreamWords(errors: capture.CaptureStreamErrors | null, take: string): string | null {
+  if (errors == null) {
+    return null
+  }
+  match (streamErrorNotice(errors)) {
+    { kind: "clean" } => {
+      return `${take}: the input stream ${take == "this take" ? "is" : "stayed"} clean`
+    },
+    { kind: "fatal", text } => {
+      return `${take}: ${text}`
+    },
+    { kind: "transient" } => {
+      return `${take}: ${errors.transient} transient stream error${errors.transient == 1 ? "" : "s"}, the capture ${take == "this take" ? "keeps" : "kept"} going`
+    }
+  }
+}
+
+function currentTakeStreamWords(): string | null {
+  const take = activeTake()
+  if (take != null && !capture.settledOf(take.capture)) {
+    return lastTakeStreamWords(capture.NO_STREAM_ERRORS, "this take")
+  }
+  return lastTakeStreamWords(lastErrors(), "last take")
+}
+
+function voiceInputEnabled(): bool uses files, shell {
+  return globalConfig.getGlobalConfig().voiceInputEnabled == true
+}
+
+door function publish(enabled: bool, phase: VoicePhase, startedAt: int | null) {
+  snapshot = { ...snapshot, enabled, phase, startedAt }
+}
+
+door function receipted(enabled: bool, text: string, tone: "info" | "error") {
+  receiptSeq += 1
+  snapshot = { ...snapshot, enabled, receipt: { seq: receiptSeq, text, tone } }
+}
+
+door function enabledNow(enabled: bool) {
+  snapshot = { ...snapshot, enabled }
+}
+
+door function current(): VoiceSnapshot {
+  return snapshot
+}
+
+door function activeTake(): Take | null {
+  return active
+}
+
+door function setActive(take: Take | null) {
+  active = take
+}
+
+door function takeActive(): Take | null {
+  const take = active
+  active = null
+  return take
+}
+
+door function lastErrors(): capture.CaptureStreamErrors | null {
+  return lastStreamErrors
+}
+
+door function setLastErrors(errors: capture.CaptureStreamErrors) {
+  lastStreamErrors = errors
+}
+
+function receipt(text: string, tone: "info" | "error") uses files, shell {
+  receipted(voiceInputEnabled(), text, tone)
+}
+
+function idle() uses files, shell {
+  publish(voiceInputEnabled(), "idle", null)
+}
+
+function voiceSnapshot(): VoiceSnapshot uses files, shell {
+  enabledNow(voiceInputEnabled())
+  return current()
+}
+
+function setVoiceInputEnabled(on: bool) uses files, shell, clock {
+  globalConfig.saveGlobalConfig("voiceInputEnabled", { kind: "bool", bool: on })
+  if (!on) { transcriberEngine.release() }
+  if (!on && activeTake() != null) {
+    cancelVoiceCapture()
+  }
+  enabledNow(voiceInputEnabled())
+}
+
+function seconds(ms: int): string {
+  const span: float = ms
+  return `${Math.max(1, Math.round(span / 1000))}s`
+}
+
+function boundLabel(ms: int): string {
+  if (ms % 60000 == 0) {
+    return `${ms / 60000}-minute`
+  }
+  const tenths: float = Math.round(ms / 100)
+  return `${tenths / 10}-second`
+}
+
+door function land(text: string) {
+  landed.push(text)
+}
+
+door function takeLanded(): string[] {
+  const words = landed
+  landed = []
+  return words
+}
+
+function joint(draft: string): string {
+  return draft == "" || regex.test(TRAILING_SPACE, draft) ? "" : " "
+}
+
+function landedWords(draft: string): string {
+  let text = draft
+  for (const words of takeLanded()) {
+    text += joint(text) + words
+  }
+  return text.slice(draft.length)
+}
+
+function finishCapture(reason: "key" | "bound"): int uses files, shell, clock, random, screen {
+  const take = takeActive()
+  if (take == null || capture.settledOf(take.capture)) {
+    return 0
+  }
+  if (reason == "bound") {
+    receipt(`capture stopped at the ${boundLabel(capture.CAPTURE_BOUND_MS)} bound \u{2014} transcribing`, "info")
+  }
+  const result = capture.stop(take.capture) catch (e: capture.CaptureError) {
+    transcribe.cancelStream(take.stream)
+    receipt(e.message, "error")
+    idle()
+    return 0
+  }
+  setLastErrors(result.streamErrors)
+  match (streamErrorNotice(result.streamErrors)) {
+    { kind: "transient", debug } => {
+      debugLog.logForDebugging(debug, "debug")
+    },
+    { kind: "fatal", text } => {
+      transcribe.cancelStream(take.stream)
+      receipt(`${text} \u{2014} ${capture.microphonePermissionHint()}`, "error")
+      idle()
+      return 0
+    },
+    _ => {}
+  }
+  if (result.silent) {
+    transcribe.cancelStream(take.stream)
+    receipt(`only silence reached the microphone (${seconds(result.durationMs)}) \u{2014} ${capture.microphonePermissionHint()}`, "error")
+    idle()
+    return 0
+  }
+  const transcript = transcribe.finish(take.stream, result.durationMs) catch (e: transcribe.TranscribeError) {
+    receipt(`transcription failed \u{2014} ${e.message}`, "error")
+    idle()
+    return 0
+  }
+  if (transcript.text == "") {
+    receipt(`${take.transcriber} heard no words in this take (${seconds(result.durationMs)})`, "info")
+  } else {
+    land(transcript.text)
+    receipt(`transcribed on this machine (${transcript.model})${itemGap.GAP}${seconds(result.durationMs)}`, "info")
+  }
+  idle()
+  return 0
+}
+
+door function finishing(reason: "key" | "bound") uses files, shell, clock, random, screen {
+  const before = current()
+  if (before.phase != "recording") { return }
+  const take = activeTake()
+  lastHeard = take == null ? null : transcribe.liveWords(take.stream)
+  publish(before.enabled, "transcribing", before.startedAt)
+  jobs.kept(spawn finishCapture(reason))
+}
+
+function watchingBound(take: Take): int uses files, shell, clock, random, screen {
+  while (activeTake() != null && activeTake()?.capture?.id == take.capture.id) {
+    if (capture.boundPassed(take.capture.id)) {
+      finishing("bound")
+      return 0
+    }
+    clock.sleep(BOUND_NAP)
+  }
+  return 0
+}
+
+door function watchBound(take: Take) uses files, shell, clock, random, screen {
+  jobs.kept(spawn watchingBound(take))
+}
+
+function toggleVoiceCapture(): VoiceToggleOutcome uses files, shell, clock, random, screen {
+  if (current().phase == "recording" && activeTake() != null) {
+    stopVoiceCapture()
+    return { kind: "stopping", text: TRANSCRIBING_FOOTER }
+  }
+  return startVoiceCapture("command")
+}
+
+function stopVoiceCapture(): bool uses files, shell, clock, random, screen {
+  if (current().phase != "recording" || activeTake() == null) {
+    return false
+  }
+  finishing("key")
+  return true
+}
+
+door function armCleanup() {
+  if (!cleanupArmed) {
+    cleanupArmed = true
+    cleanupRegistry.registerCleanup(() => {
+      try {
+        releaseVoiceCaptureOnExit()
+      } catch (e: files.Denied) {
+      }
+    })
+  }
+}
+
+function refuse(text: string): VoiceToggleOutcome uses files, shell {
+  receipt(text, "error")
+  return { kind: "refused", text }
+}
+
+function preroll() uses files, shell, clock, random, screen {
+  if (activeTake() != null || current().phase != "idle" || !voiceInputEnabled() || transcribe.localDecodesInFlight() > 0) {
+    return
+  }
+  const backend = capture.resolveCapture()
+  match (backend) {
+    { state: "none" } => {
+      return
+    },
+    _ => {}
+  }
+  match (transcribe.resolveTranscriber()) {
+    { state: "ok", choice } => {
+      const stream = transcribe.openLocalStream(choice) catch (e: transcribe.TranscribeError) { return }
+      const handle = capture.startCapture(backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
+        transcribe.cancelStream(stream)
+        return
+      }
+      setActive({ capture: handle, stream, transcriber: choice.label, road: "hold" })
+      armCleanup()
+    },
+    _ => {}
+  }
+}
+
+function dropPreroll() uses files, shell, clock {
+  if (activeTake() == null || current().phase != "idle") {
+    return
+  }
+  cancelVoiceCapture(false)
+}
+
+door function liveWords(): transcribe.LiveWords | null {
+  if (snapshot.phase == "transcribing") { return lastHeard }
+  const take = active
+  if (take == null || snapshot.phase != "recording") { return null }
+  return transcribe.liveWords(take.stream)
+}
+
+function stopWords(road: VoiceRoad): string {
+  return road == "command" ? "/voice again stops it" : "release space to stop"
+}
+
+function startedWords(take: Take): string {
+  return `recording \u{2014} ${stopWords(take.road)}, esc cancels (${take.transcriber} transcribes)`
+}
+
+function recordingFooter(): string | null {
+  const take = activeTake()
+  if (current().phase != "recording" || take == null) {
+    return null
+  }
+  return `recording${itemGap.GAP}${stopWords(take.road)}${itemGap.GAP}esc cancels`
+}
+
+function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shell, clock, random, screen {
+  const phase = current().phase
+  if (phase == "transcribing") {
+    receipt(BUSY_RECEIPT, "info")
+    return { kind: "busy", text: BUSY_RECEIPT }
+  }
+  if (phase == "recording" && activeTake() != null) {
+    receipt(ALREADY_RECORDING_RECEIPT, "info")
+    return { kind: "busy", text: ALREADY_RECORDING_RECEIPT }
+  }
+  const rolling = activeTake()
+  if (road == "hold" && rolling != null) {
+    publish(voiceInputEnabled(), "recording", rolling.capture.startedAt)
+    watchBound(rolling)
+    debugLog.logForDebugging(`voice: capture started on vendored at the press; transcriber on-device (${rolling.transcriber})`, "debug")
+    return { kind: "started", text: startedWords(rolling) }
+  }
+  if (!voiceInputEnabled()) {
+    return refuse(VOICE_OFF_RECEIPT)
+  }
+  const backend = capture.resolveCapture()
+  match (backend) {
+    { state: "none", note } => {
+      return refuse(note)
+    },
+    _ => {}
+  }
+  let choice: transcribe.TranscriberChoice | null = null
+  match (transcribe.resolveTranscriber()) {
+    { state: "none", note } => {
+      return refuse(note)
+    },
+    { state: "ok", choice: chosen } => {
+      choice = chosen
+    }
+  }
+  if (choice == null) {
+    return refuse(VOICE_OFF_RECEIPT)
+  }
+  if (transcribe.localDecodesInFlight() > 0) {
+    return refuse(ENGINE_BUSY_RECEIPT)
+  }
+  const stream = transcribe.openLocalStream(choice) catch (e: transcribe.TranscribeError) { return refuse(e.message) }
+  const handle = capture.startCapture(backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
+    transcribe.cancelStream(stream)
+    return refuse(e.message)
+  }
+  const take: Take = { capture: handle, stream, transcriber: choice.label, road }
+  setActive(take)
+  armCleanup()
+  publish(voiceInputEnabled(), "recording", handle.startedAt)
+  watchBound(take)
+  debugLog.logForDebugging(`voice: capture started on vendored; transcriber on-device (${choice.label})`, "debug")
+  return { kind: "started", text: startedWords(take) }
+}
+
+function cancelVoiceCapture(notify: bool = true): bool uses files, shell, clock {
+  const take = takeActive()
+  if (take == null) {
+    return false
+  }
+  capture.cancel(take.capture)
+  transcribe.cancelStream(take.stream)
+  idle()
+  if (notify) { receipt(CANCELLED_RECEIPT, "info") }
+  return true
+}
+
+function releaseVoiceCaptureOnExit(): bool uses files, shell, clock {
+  transcriberEngine.release()
+  const take = takeActive()
+  if (take == null) {
+    return false
+  }
+  transcribe.cancelStream(take.stream)
+  capture.cancel(take.capture)
+  idle()
+  return true
+}
+
+function backendWords(backend: capture.CaptureResolution): string {
+  match (backend) {
+    { state: "ok", detail } => {
+      return detail
+    },
+    { state: "none", note } => {
+      return `none \u{2014} ${note}`
+    }
+  }
+}
+
+function transcriberWords(transcriber: transcribe.TranscriberResolution): string {
+  match (transcriber) {
+    { state: "none", note } => {
+      return `none \u{2014} ${note}`
+    },
+    { state: "ok", local } => {
+      match (local) {
+        { state: "ok", model, pack } => {
+          return `on-device \u{2014} ${pack.engine} ${model}`
+        },
+        _ => {
+          return ""
+        }
+      }
+    }
+  }
+}
+
+function downloadDoorWords(transcriber: transcribe.TranscriberResolution): string | null uses files, shell {
+  match (transcriber.local) {
+    { state: "absent", reason, download } => {
+      return reason == "model" && download != null ? whisperModels.whisperDownloadDoor(download) : null
+    },
+    _ => {
+      return null
+    }
+  }
+}
+
+function onDeviceMemoryWords(model: string): string {
+  const row = whisperModels.whisperModelByName(model)
+  const bytes: float = row?.bytes ?? 59721011
+  const mb = Math.round(bytes / 1000000 * 1.35 / 5) * 5
+  return `about ${mb} MB more memory while the model is loaded${row != null ? ` (the file is ${whisperModels.mbWords(row.bytes)})` : ""}`
+}
+
+function onDeviceCostWords(transcriber: transcribe.TranscriberResolution): string | null {
+  match (transcriber.local) {
+    { state: "ok", model, language, pack } => {
+      const road = pack.gpu == "metal" ? "Metal on the GPU" : "OpenCL on the GPU where an OpenCL driver is installed, the CPU's vector instructions otherwise"
+      return `on-device: ${pack.engine}, ${model} (${language == "en" ? "English" : "multilingual"}), ${road}; ${onDeviceMemoryWords(model)}`
+    },
+    _ => {
+      return null
+    }
+  }
+}
+
+function describeVoiceEngine(): string uses files, shell {
+  const transcriber = transcribe.resolveTranscriber()
+  const door = downloadDoorWords(transcriber)
+  const stream = currentTakeStreamWords()
+  let lines = [`transcriber: ${transcriberWords(transcriber)}`]
+  if (door != null) {
+    lines.push(door)
+  }
+  lines.push(`backend: ${backendWords(capture.resolveCapture())}`)
+  if (stream != null) {
+    lines.push(stream)
+  }
+  return lines.join("\n")
+}
+
+function describeVoiceStatus(): string uses files, shell {
+  const on = voiceInputEnabled()
+  let lines = [`voice input ${on ? `ON \u{2014} ${HOLD_WORDS}` : "OFF \u{2014} /voice on turns it on"}`]
+  if (on) {
+    lines.push(NO_REPEAT_WORDS)
+  }
+  lines.push(describeVoiceEngine())
+  return lines.join("\n")
+}
+
+function describeVoiceReadiness(): VoiceReadiness uses files, shell {
+  const backend = capture.resolveCapture()
+  const transcriber = transcribe.resolveTranscriber()
+  const on = voiceInputEnabled()
+  const permission = files.system() == "macos" ? "microphone permission: macOS asks for the terminal on the first capture \u{2014} not knowable before it" : "microphone permission: the operating system decides at the first capture"
+  const line = `backend: ${backendWords(backend)}${itemGap.GAP}transcriber: ${transcriberWords(transcriber)}${itemGap.GAP}/voice ${on ? "on" : "off"}`
+  const cost = onDeviceCostWords(transcriber)
+  const door = downloadDoorWords(transcriber)
+  let detail: string[] = []
+  let ready = false
+  match (backend) {
+    { state: "ok", detail: said } => {
+      detail.push(`capture: ${said}`)
+      ready = true
+    },
+    { state: "none", note } => {
+      detail.push(`capture: ${note}`)
+    }
+  }
+  detail.push(`transcriber: ${transcriberWords(transcriber)}`)
+  match (transcriber.local) {
+    { state: "ok", pack } => {
+      if (pack.floor != "") { detail.push(`on-device CPU floor: ${pack.floor}`) }
+    },
+    _ => {}
+  }
+  if (cost != null) {
+    detail.push(cost)
+  }
+  if (door != null) {
+    detail.push(door)
+  }
+  detail.push(permission)
+  detail.push("audio never leaves the box: the take is transcribed on this machine; nothing is written to disk")
+  match (transcriber) {
+    { state: "none" } => {
+      ready = false
+    },
+    _ => {}
+  }
+  return { ready, line, detail: detail.join("\n") }
+}

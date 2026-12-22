@@ -1,0 +1,126 @@
+failure BadSums { message: string }
+
+function hex64(text: string): bool {
+  if (text.length != 64) {
+    return false
+  }
+  for (let i = 0; i < 64; i += 1) {
+    const c = text[i].toLowerCase()
+    if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function unsafePath(file: string): bool {
+  return file.startsWith("/") || file.includes("\\") || file.split("/").some(part => part == ".." || part == "") || file.includes("\u{0}") || file.includes("\r") || file.includes("\n") || file.includes(":")
+}
+
+function parseBankSums(manifest: string): Map<string, string> fails BadSums {
+  let hashes: Map<string, string> = new Map()
+  for (const raw of manifest.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (line == "") {
+      continue
+    }
+    const mark = line.slice(65, 66)
+    if (line.length < 67 || !hex64(line.slice(0, 64)) || line[64] != " " || (mark != " " && mark != "*")) {
+      fail BadSums { message: "The bank needs a SHA256SUMS manifest containing hashes, not only a verification marker." }
+    }
+    const named = line.slice(66)
+    const file = named.startsWith("./") ? named.slice(2) : named
+    if (unsafePath(file)) {
+      fail BadSums { message: "Unsafe path in bank checksums." }
+    }
+    if (hashes.has(file)) {
+      fail BadSums { message: "Duplicate path in bank checksums." }
+    }
+    hashes.set(file, line.slice(0, 64).toLowerCase())
+  }
+  return hashes
+}
+
+function readBankText(box: hostBoxes.HostBox, path: string): string uses files, shell fails hostStore.HostFailed {
+  return boxExecution.runBoxScript(box, box.os == "windows" ? `Get-Content -LiteralPath ${boxExecution.psQuote(path)} -Raw` : `cat ${boxExecution.shQuote(path)}`, 30000, null)
+}
+
+function hashScript(box: hostBoxes.HostBox, path: string): string {
+  return box.os == "windows" ? boxExecution.psFileHash(boxExecution.psQuote(path)) : `${box.os == "darwin" ? "shasum -a 256 " : "sha256sum "}${boxExecution.shQuote(path)}`
+}
+
+function firstWord(text: string): string {
+  return text.trim().split(" ")[0].split("\t")[0].split("\n")[0].toLowerCase()
+}
+
+type OllamaLayer = { digest: string }
+
+type OllamaManifest = { config?: OllamaLayer, layers?: OllamaLayer[] }
+
+function verifyBoxBank(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, destination: string) uses files, shell fails hostStore.HostFailed {
+  boxExecution.boxAbsolutePath(box, destination)
+  let manifest = ""
+  for (const name of ["SHA256SUMS", "SHA256SUMS.txt", "SHA256SUMS.manifest", "SHA256SUMS.verified"]) {
+    const read: string = readBankText(box, boxExecution.boxJoin(box.os, destination, name)) catch {
+      ""
+    }
+    manifest = read
+    if (read.split("\n").some(line => line.length > 65 && hex64(line.slice(0, 64).toLowerCase()) && (line[64] == " " || line[64] == "\t"))) {
+      break
+    }
+  }
+  const hashes = parseBankSums(manifest) catch (e: BadSums) {
+    fail hostStore.HostFailed { message: e.message }
+  }
+  let required = recipe.files ?? []
+  if (recipe.engine == "ollama") {
+    const named = recipe.model.split(":")
+    const relative = `manifests/registry.ollama.ai/library/${named[0]}/${named.length > 1 ? named[1] : "latest"}`
+    const raw = json.parse<OllamaManifest>(readBankText(box, boxExecution.boxJoin(box.os, destination, relative))) catch {
+      fail hostStore.HostFailed { message: "The bank has no complete Ollama model manifest." }
+    }
+    let digests: string[] = []
+    const config = raw.config
+    if (config != null) {
+      digests.push(config.digest)
+    }
+    for (const layer of raw.layers ?? []) {
+      digests.push(layer.digest)
+    }
+    if (digests.length == 0 || digests.some(digest => !digest.startsWith("sha256:") || !hex64(digest.slice(7)))) {
+      fail hostStore.HostFailed { message: "The bank has no complete Ollama model manifest." }
+    }
+    required = [relative, ...digests.map(digest => `blobs/${digest.replace(":", "-")}`)]
+  }
+  if (required.length == 0 || required.some(file => !hashes.has(file))) {
+    fail hostStore.HostFailed { message: "SHA256SUMS does not cover every selected model file." }
+  }
+  for (const file of required) {
+    const pinned = recipe.hashes?.get(file)
+    const expected = pinned ?? (file.startsWith("blobs/sha256-") ? file.slice(13) : hashes.get(file) ?? "")
+    if (hashes.get(file) != expected) {
+      fail hostStore.HostFailed { message: `Bank checksum differs from the documented model: ${file}` }
+    }
+    const actual = firstWord(boxExecution.runBoxScript(box, hashScript(box, boxExecution.boxJoin(box.os, destination, file)), 43200000, null))
+    if (actual != expected) {
+      fail hostStore.HostFailed { message: `Bank checksum failed: ${file}` }
+    }
+  }
+}
+
+function sealDownloadedBank(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, destination: string) uses files, shell fails hostStore.HostFailed {
+  const listed = recipe.files ?? []
+  if (listed.length == 0) {
+    return
+  }
+  let rows: string[] = []
+  for (const file of listed) {
+    const digest = firstWord(boxExecution.runBoxScript(box, hashScript(box, boxExecution.boxJoin(box.os, destination, file)), 43200000, null))
+    const pinned = recipe.hashes?.get(file)
+    if (!hex64(digest) || (pinned != null && digest != pinned)) {
+      fail hostStore.HostFailed { message: `Downloaded model checksum failed: ${file}` }
+    }
+    rows.push(`${digest}  ${file}`)
+  }
+  boxExecution.writeBoxFile(box, boxExecution.boxJoin(box.os, destination, "SHA256SUMS"), `${rows.join("\n")}\n`)
+}

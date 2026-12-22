@@ -1,0 +1,152 @@
+const RESULT_WHOLE_CHARS = 100000
+
+type TurnWait = { atWork: int, most: int, inLine: int, door: string }
+
+type Launched = { agentId: string, agentName: string, modelNote: string, modelEngine?: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string, turn?: TurnWait }
+
+type Finished = { billingSources?: crewBilling.Source[], status: "completed" | "failed", agentId: string, prompt: string, content: string, error: string, totalTokens: int, costUSD: float, unpricedTurns: int, contextTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: resultText.Pair, lastCalls: string[] }
+
+function continuationHint(agentId: string, name: string): resultText.Pair {
+  return resultText.format(name == "" ? crewResultWords.CONTINUE_ID : crewResultWords.CONTINUE_NAME, [["agentId", agentId], ["name", name]])
+}
+
+function turnWait(seat: string): TurnWait | null uses shell {
+  if (!governor.waitsTurn(seat)) {
+    return null
+  }
+  const turn = governor.turnFacts()
+  return { atWork: turn.atWork, most: turn.most, inLine: turn.inLine, door: crewmateDoctrine.crewmateFanoutCap() != null ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config" }
+}
+
+function turnWaitWords(words: resultText.Pair, turn: TurnWait): resultText.Pair {
+  return resultText.format(words, [["atWork", `${turn.atWork}`], ["most", `${turn.most}`], ["door", turn.door], ["inLine", `${turn.inLine}`]])
+}
+
+function launched(l: Launched, description: string, prompt: string): crew.Launch {
+  const turn = l.turn
+  let lines = [turn == null ? crewResultWords.CREWMATE_LAUNCHED_BACKGROUND : turnWaitWords(crewResultWords.CREWMATE_WAITS_TURN, turn)]
+  if (l.backgroundReason != "") {
+    lines.push(match (l.backgroundReason) {
+      "turn-interrupted" => crewResultWords.INTERRUPTED,
+      "backgrounded" => crewResultWords.BACKGROUND,
+      "message-queued" => crewResultWords.QUEUED,
+      _ => crewResultWords.ALWAYS
+    })
+  }
+  if (l.modelNote != "") {
+    lines.push(crewResult.words(l.modelNote, l.modelEngine))
+  }
+  lines.push(continuationHint(l.agentId, l.agentName))
+  lines.push(crewResultWords.CREWMATE_WORKING_BACKGROUND)
+  if (l.canReadOutputFile) {
+    lines.push(crewResultWords.CREWMATE_DO_NOT_REPEAT)
+    lines.push(resultText.format(crewResultWords.OUTPUT, [["path", l.outputFile]]))
+  } else {
+    lines.push(crewResultWords.CREWMATE_NOTE_AND_STOP)
+  }
+  const message = crewResult.join(lines, "\n")
+  return { text: message.today, modelText: message.text, failed: false, agentId: l.agentId, wait: false, prompt, output: launchedOutput(l, description, prompt) }
+}
+
+function launchPart(callId: string, done: crew.Launch): dialog.Part {
+  return { kind: "result", id: callId, text: done.text, modelText: done.modelText, failed: done.failed, toolUseResult: done.output }
+}
+
+function usageBlock(f: Finished): string {
+  return crewFrames.crewElement("usage", `total_tokens: ${f.totalTokens}\ntool_uses: ${f.toolUses}\nduration_ms: ${f.durationMs}`)
+}
+
+function prose(part: resultText.Pair): resultText.Pair {
+  return { today: crewFrames.proseForCaller(part.today), text: crewFrames.proseForCaller(part.text) }
+}
+
+function finishedPart(callId: string, f: Finished): dialog.Part {
+  const failed = f.status == "failed"
+  let parts: resultText.Pair[] = []
+  if (f.structuredBlock != "") {
+    parts.push(crewResult.words(f.structuredBlock))
+  }
+  if (f.content != "") {
+    parts.push(crewResult.words(crewFrames.proseForCaller(f.content)))
+  } else {
+    parts.push(failed && f.error.startsWith("paused — ") ? crewResultWords.PAUSED : failed ? crewResultWords.CREWMATE_FAILED_EMPTY : crewResultWords.CREWMATE_FINISHED_EMPTY)
+  }
+  let trailer: resultText.Pair[] = []
+  if (failed) {
+    trailer.push(prose(resultText.format(crewResultWords.FAILED, [["error", f.error == "" ? prompts.UNKNOWN_ERROR : f.error]])))
+    trailer.push(crewResultWords.CREWMATE_PARTIAL_WORK)
+  }
+  trailer.push(continuationHint(f.agentId, ""))
+  if (f.kept.today != "") {
+    trailer.push(prose(f.kept))
+  }
+  if (failed && f.lastCalls.length > 0) {
+    trailer.push(prose(resultText.format(crewResultWords.LAST_CALLS, [["calls", f.lastCalls.map(call => `  ${call}`).join("\n")]])))
+  }
+  trailer.push(crewResult.words(usageBlock(f)))
+  const whole = !failed && f.content != "" && f.content.length <= RESULT_WHOLE_CHARS
+  const envelope = whole ? f.envelopeWhole : f.envelope
+  if (envelope != "") {
+    trailer.push(crewResult.words(envelope))
+  }
+  parts.push(crewResult.join(trailer, "\n"))
+
+  let blocks: dialog.Block[] = []
+  for (const part of parts) {
+    blocks.push({ kind: "text", text: part.today, modelText: resultText.changed(part.today, part.text) })
+  }
+  const message = crewResult.join(parts, "\n")
+  return { kind: "result", id: callId, text: message.today, modelText: resultText.changed(message.today, message.text), failed, blocks, toolUseResult: finishedOutput(f) }
+}
+
+function finishedOutput(f: Finished): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("status", { kind: "string", string: f.status })
+  out.set("agentId", { kind: "string", string: f.agentId })
+  out.set("prompt", { kind: "string", string: f.prompt })
+  if (f.status == "failed") {
+    out.set("error", { kind: "string", string: f.error })
+  }
+  let content: json.Value[] = []
+  if (f.content != "") {
+    let block: Map<string, json.Value> = new Map()
+    block.set("type", { kind: "string", string: "text" })
+    block.set("text", { kind: "string", string: f.content })
+    content.push({ kind: "map", map: block })
+  }
+  out.set("content", { kind: "list", list: content })
+  out.set("totalToolUseCount", { kind: "int", int: f.toolUses })
+  out.set("totalDurationMs", { kind: "int", int: f.durationMs })
+  out.set("totalTokens", { kind: "int", int: f.totalTokens })
+  out.set("costUSD", sessionCost.amount(f.costUSD))
+  if (f.billingSources != null && f.billingSources.length > 0) {
+    out.set("billingSources", wirecore.parse(json.stringify(f.billingSources)))
+  }
+  out.set("unpricedTurns", { kind: "int", int: f.unpricedTurns })
+  out.set("contextTokens", { kind: "int", int: f.contextTokens })
+  return { kind: "map", map: out }
+}
+
+function launchedOutput(l: Launched, description: string, prompt: string): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("isAsync", { kind: "bool", bool: true })
+  out.set("status", { kind: "string", string: "async_launched" })
+  out.set("agentId", { kind: "string", string: l.agentId })
+  out.set("description", { kind: "string", string: description })
+  out.set("prompt", { kind: "string", string: prompt })
+  out.set("outputFile", { kind: "string", string: l.outputFile })
+  out.set("canReadOutputFile", { kind: "bool", bool: l.canReadOutputFile })
+  if (l.modelNote != "") {
+    out.set("modelNote", { kind: "string", string: l.modelNote })
+  }
+  if (l.agentName != "") {
+    out.set("agentName", { kind: "string", string: l.agentName })
+  }
+  if (l.backgroundReason != "") {
+    out.set("backgroundReason", { kind: "string", string: l.backgroundReason })
+  }
+  if (l.turn != null) {
+    out.set("waitsTurn", { kind: "bool", bool: true })
+  }
+  return { kind: "map", map: out }
+}

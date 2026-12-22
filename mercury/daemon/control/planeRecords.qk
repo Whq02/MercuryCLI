@@ -1,0 +1,73 @@
+type LockRecord = { id: string, startedAt: int, owner: string, pid: int, acquiredAt: int, procStart: string }
+
+type PlaneOwnerV1 = { pid: int, buildTree: string | null, alive: bool }
+
+function lockHeldByLivePidSync(): int | null uses files, shell {
+  const text = files.read(controlSocket.daemonLockPath()) catch {
+    return null
+  }
+  const holder = json.parse<LockRecord>(text) catch {
+    return null
+  }
+  return holder.pid > 0 && shell.alive(holder.pid) && lockTaken(controlSocket.daemonLockPath()) ? holder.pid : null
+}
+
+function lockTaken(path: string): bool uses files {
+  try {
+    files.stat(path)
+    files.unlock(files.lock(path))
+  } catch (e: NotFound) {
+    return false
+  } catch (e: Denied | files.Locked) {
+    return true
+  }
+  return false
+}
+
+function recordedDaemonLives(record: daemonHome.DaemonState): bool uses files, shell {
+  if (!shell.alive(record.pid)) {
+    return false
+  }
+  if (lockTaken(controlSocket.daemonLockPath())) {
+    return true
+  }
+  const start = record.startToken
+  return start != null && start != "" && ownerWatch.getProcessStartToken(record.pid) == start
+}
+
+type PlaneRecordRead = { state: "missing" } | { state: "unreadable", why: string } | { state: "read", owner: PlaneOwnerV1 }
+
+type Recorded = { pid?: json.Value, buildTree?: json.Value }
+
+function readPlaneRecordSync(): PlaneRecordRead uses files, shell {
+  let text = ""
+  try {
+    text = files.read(controlSocket.daemonStatePath())
+  } catch (e: NotFound) {
+    return { state: "missing" }
+  } catch (e: Denied) {
+    return { state: "unreadable", why: "EACCES" }
+  }
+  const parsed = json.parse<Recorded>(text) catch {
+    return { state: "unreadable", why: "it is not valid JSON" }
+  }
+  const pid = parsed.pid
+  if (pid == null || pid.kind != "int" || pid.int <= 0) {
+    return { state: "unreadable", why: "it names no daemon pid" }
+  }
+  const tree = parsed.buildTree
+  return { state: "read", owner: { pid: pid.int, buildTree: tree != null && tree.kind == "string" ? tree.string : null, alive: shell.alive(pid.int) } }
+}
+
+function readPlaneOwnerSync(): PlaneOwnerV1 | null uses files, shell {
+  const record = readPlaneRecordSync()
+  return record.state == "read" ? record.owner : null
+}
+
+function supersededByLivePlaneOwnerSync(): PlaneOwnerV1 | null uses files, shell {
+  const owner = readPlaneOwnerSync()
+  if (owner == null || owner.pid == shell.self() || !owner.alive) {
+    return null
+  }
+  return owner
+}

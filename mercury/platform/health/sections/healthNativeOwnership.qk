@@ -1,0 +1,9 @@
+function nativeOwnershipChecks(): healthReport.CheckSpec[] {
+  return [{ id: "terminal-runtime", label: "Terminal runtime", run: () => terminalRuntime() }]
+}
+
+function terminalRuntime(): healthReport.CheckResult {
+  const ring = frameTrace.readFrameTrace()
+  const last = ring.length > 0 ? ring[ring.length - 1] : null
+  return { status: "ok", evidence: `Quicksilver compositor (owned) \u{2014} last pass: ${last?.patches ?? 0} rows repainted${itemGap.GAP}${last?.wireBytes ?? 0} bytes written` }
+}

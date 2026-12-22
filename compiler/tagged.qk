@@ -1,0 +1,324 @@
+type Arm = { label: string, ty: int }
+
+type Union = { field: string, arms: Arm[] }
+
+function union(t: schema.Tree, b: schema.Table, ty: int): Union {
+  const decl = b.symbols.get(t.types[ty])
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return { field: "", arms: [] }
+  }
+  const arms = ast.typeDeclArms(t, decl)
+  if (arms.length < 2 || t.nodes[arms[0]].tag != tag.ARM) {
+    return { field: "", arms: [] }
+  }
+  const inside = boxed(t, b, t.types[ty])
+  let found: Arm[] = []
+  if (inside.length > 0) {
+    const field = records.discriminant(t, only(t, b, inside[0]))
+    for (const each of inside) {
+      found.push({ label: label(t, only(t, b, each), field), ty: each })
+    }
+    return { field: field, arms: found }
+  }
+  const field = records.discriminant(t, arms[0])
+  for (const arm of arms) {
+    const fields = t.nodes[arm].kids
+    found.push({ label: label(t, arm, field), ty: held(t, arm) ? t.nodes[fields[1]].ty : 0 })
+  }
+  return { field: field, arms: found }
+}
+
+function opened(mut t: schema.Tree, b: schema.Table, ty: int): int {
+  let texts: string[] = []
+  for (const each of boxed(t, b, t.types[ty])) {
+    texts.push(t.types[each])
+  }
+  return typekey.id(t, b, texts.join(" or "))
+}
+
+function fits(t: schema.Tree, b: schema.Table, actual: int, want: int): bool {
+  let inside: string[] = []
+  for (const each of boxed(t, b, t.types[want])) {
+    inside.push(t.types[each])
+  }
+  const each = syntax.members(t.types[actual])
+  for (const one of each) {
+    if (!named(inside, one)) {
+      return false
+    }
+  }
+  return each.length > 0
+}
+
+function decls(t: schema.Tree, b: schema.Table, ty: string): int[] {
+  let found: int[] = []
+  const inside = boxed(t, b, ty)
+  for (const key of inside.length > 0 ? typekey.texts(t, inside) : [ty]) {
+    const decl = b.symbols.get(key)
+    if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+      continue
+    }
+    found.push(decl)
+  }
+  return found
+}
+
+function boxed(t: schema.Tree, b: schema.Table, key: string): int[] {
+  const decl = b.symbols.get(key)
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return []
+  }
+  const arms = ast.typeDeclArms(t, decl)
+  let found: int[] = []
+  let labels: string[] = []
+  let field = ""
+  for (const arm of arms) {
+    if (!held(t, arm)) {
+      return []
+    }
+    const inner = t.nodes[t.nodes[arm].kids[1]].ty
+    const record = only(t, b, inner)
+    if (record < 0) {
+      return []
+    }
+    field = field == "" ? records.discriminant(t, record) : field
+    const text = label(t, record, field)
+    if (text == "" || named(labels, text)) {
+      return []
+    }
+    labels.push(text)
+    found.push(inner)
+  }
+  return arms.length > 1 ? found : []
+}
+
+function held(t: schema.Tree, arm: int): bool {
+  const fields = t.nodes[arm].kids
+  return t.nodes[arm].tag == tag.ARM && fields.length == 2 && t.nodes[fields[1]].tok == t.nodes[arm].tok
+}
+
+function only(t: schema.Tree, b: schema.Table, ty: int): int {
+  const decl = b.symbols.get(t.types[ty])
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclArms(t, decl).length != 1) {
+    return -1
+  }
+  const arm = ast.typeDeclArms(t, decl)[0]
+  return t.nodes[arm].tag == tag.ARM && !held(t, arm) ? arm : -1
+}
+
+function label(t: schema.Tree, arm: int, field: string): string {
+  for (const each of t.nodes[arm].kids) {
+    const typeNode = t.nodes[each].kids[0]
+    if (t.nodes[each].text == field && t.nodes[typeNode].tag == tag.KIND_TYPE) {
+      return t.nodes[typeNode].text
+    }
+  }
+  return ""
+}
+
+function named(labels: string[], text: string): bool {
+  for (const each of labels) {
+    if (each == text) {
+      return true
+    }
+  }
+  return false
+}
+
+function data(t: schema.Tree, ty: int): string {
+  if (ty == typekey.INT || typekey.real(ty)) { return "number" }
+  if (ty == typekey.BOOL) { return "boolean" }
+  if (ty == typekey.STRING) { return "string" }
+  if (t.forms[ty] == typekey.FUNCTION) { return "function" }
+  return "object"
+}
+
+function category(t: schema.Tree, base: int, arm: int, array: bool): string {
+  const inner = variant(t, arm)
+  if (array) { return t.forms[inner] == typekey.LIST ? builtin.ARRAY_TEST : "" }
+  return jsonform.raw(t.types[base]) && inner == 0 ? "number" : data(t, t.plains[inner])
+}
+
+function variant(t: schema.Tree, arm: int): int {
+  return held(t, arm) ? t.nodes[t.nodes[arm].kids[1]].ty : 0
+}
+
+function refine(t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, what: string, positive: bool) {
+  const decl = t.nodes[subject].tag == tag.NAME ? t.nodes[subject].ref : -1
+  if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) { return }
+  const ty = t.nodes[subject].ty
+  const base = typekey.base(t, ty)
+  const array = what == builtin.ARRAY_TEST
+  if (array && !positive) {
+    s.narrow.set(-1 - decl, 0)
+  }
+  if (typekey.absent(t, ty) && (what == "object") == positive) { return }
+  const noList = s.narrow.has(-1 - decl)
+  let choice = 0
+  const symbol = bindings.found(b, t.types[base])
+  if (symbol >= 0 && t.nodes[symbol].tag == tag.TYPE_DECL) {
+    const arms = ast.typeDeclArms(t, symbol)
+    let selected = 0
+    let excluded = false
+    for (let k = 0; k < arms.length; k += 1) {
+      const arm = arms[k]
+      const inner = variant(t, arm)
+      if ((category(t, base, arm, array) == what) == positive && (!noList || t.forms[inner] != typekey.LIST)) {
+        choice = inner == 0 || choice != 0 ? -1 : inner
+        selected = selected | 1 << k
+      } else if (inner != 0) {
+        excluded = true
+      }
+    }
+    if (choice < 0) {
+      if (excluded) { restrict(s, decl, arms.length, selected, true) }
+      return
+    }
+  } else if (typekey.absent(t, ty) && (array ? t.forms[base] == typekey.LIST : data(t, base) == what) == positive) {
+    choice = base
+  }
+  if (choice != 0) { s.narrow.set(decl, choice) }
+}
+
+function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int, positive: bool) {
+  if (t.nodes[member].target == builtin.TYPEOF && t.nodes[label].tag == tag.STRING_LIT) {
+    const kids = t.nodes[member].kids
+    refine(t, b, s, kids[kids.length - 1], t.nodes[label].text, positive)
+    return
+  }
+  if (t.nodes[member].tag != tag.MEMBER || t.nodes[label].tag != tag.STRING_LIT) {
+    return
+  }
+  const subject = t.nodes[member].kids[0]
+  const decl = t.nodes[subject].tag == tag.NAME ? t.nodes[subject].ref : -1
+  if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) {
+    if (decl < 0 && nulls.member(t, subject)) {
+      pathed(t, b, s, member, label, positive)
+    }
+    return
+  }
+  const u = union(t, b, typekey.base(t, t.nodes[decl].ty))
+  if (u.field != t.nodes[member].text) {
+    return
+  }
+  let named = 0
+  for (let k = 0; k < u.arms.length; k += 1) {
+    if (u.arms[k].label == t.nodes[label].text) {
+      if (u.arms[k].ty != 0) {
+        if (positive) {
+          s.narrow.set(decl, u.arms[k].ty)
+          return
+        } else if (u.arms.length == 2 && u.arms[1 - k].ty != 0) {
+          s.narrow.set(decl, u.arms[1 - k].ty)
+          return
+        }
+      }
+      named = named | 1 << k
+    }
+  }
+  restrict(s, decl, u.arms.length, named, positive)
+}
+
+function restrict(mut s: schema.Scope, decl: int, width: int, named: int, positive: bool) {
+  if (named == 0 || width > 60) {
+    return
+  }
+  const key = nulls.path(decl, decl)
+  const had = s.narrow.get(key)
+  const open = had == null ? (1 << width) - 1 : had
+  s.narrow.set(key, positive ? open & named : open - (open & named))
+}
+
+function among(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, tests: int[], others: int[]) {
+  const base = s.narrow
+  let any = base
+  for (let k = 0; k < tests.length; k += 1) {
+    s.narrow = base
+    tested(t, b, s, subject, tests[k], true)
+    const one = s.narrow
+    if (k > 0) {
+      s.narrow = base
+      scopes.either(t, b, s, any, one)
+    }
+    any = s.narrow
+  }
+  s.narrow = any
+  for (const each of others) {
+    tested(t, b, s, subject, each, false)
+  }
+}
+
+function pathed(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int, positive: bool) {
+  const subject = t.nodes[member].kids[0]
+  const u = union(t, b, typekey.base(t, t.nodes[subject].ty))
+  if (u.field != t.nodes[member].text || u.arms.length > 60) {
+    return
+  }
+  let named = 0
+  for (let k = 0; k < u.arms.length; k += 1) {
+    if (u.arms[k].ty != 0 && !jsonform.raw(t.types[typekey.base(t, t.nodes[subject].ty)])) {
+      return
+    }
+    if (u.arms[k].label == t.nodes[label].text) {
+      named = named | 1 << k
+    }
+  }
+  const path = named == 0 ? -1 : nulls.key(t, s, subject)
+  if (path >= -1) {
+    return
+  }
+  const key = nulls.masked(path)
+  const had = s.narrow.get(key)
+  const open = had == null ? (1 << u.arms.length) - 1 : had
+  s.narrow.set(key, positive ? open & named : open - (open & named))
+}
+
+function armed(t: schema.Tree, s: schema.Scope, receiver: int): int {
+  if (s.narrow.size > 0 && nulls.member(t, receiver) && nulls.masking(s)) {
+    const path = nulls.key(t, s, receiver)
+    const held = path < -1 ? s.narrow.get(nulls.masked(path)) : null
+    return held == null || held == 0 ? -1 : held
+  }
+  const decl = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].ref : -1
+  if (decl < 0 || s.narrow.size == 0 || caught(t, decl)) {
+    return -1
+  }
+  const open = s.narrow.get(nulls.path(decl, decl))
+  return open == null || open == 0 ? -1 : open
+}
+
+function caught(t: schema.Tree, decl: int): bool {
+  return t.types[t.nodes[decl].ty].startsWith("Caught<")
+}
+
+function masked(t: schema.Tree, key: int): bool {
+  return nulls.arms(key) && !caught(t, (-1 - key) % nulls.SPAN)
+}
+
+function left(arms: int[], open: int): int[] {
+  if (open < 0) {
+    return arms
+  }
+  let found: int[] = []
+  for (let k = 0; k < arms.length; k += 1) {
+    if ((open >> k & 1) == 1) {
+      found.push(arms[k])
+    }
+  }
+  return found
+}
+
+function chosen(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int {
+  const u = union(t, b, ty)
+  const entry = records.find(t, t.nodes[id].kids, u.field)
+  const value = entry < 0 ? -1 : t.nodes[entry].kids[0]
+  let labels: string[] = []
+  for (const arm of u.arms) {
+    if (value >= 0 && t.nodes[value].tag == tag.STRING_LIT && t.nodes[value].text == arm.label) {
+      return arm.ty
+    }
+    labels.push(`"${arm.label}"`)
+  }
+  diag.reject(t, b, id, `set ${u.field} to one of ${labels.join(", ")} for this ${t.types[ty]}`)
+  return 0
+}

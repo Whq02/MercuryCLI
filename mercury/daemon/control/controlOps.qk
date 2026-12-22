@@ -1,0 +1,670 @@
+failure NotYet { asked: string }
+
+const TTY_PATH = regex.compile("^/dev/[A-Za-z0-9/_]+$", "")
+
+function controlRefusal(action: string, raw: Map<string, json.Value>): string | null uses files {
+  for (const [key, named] of [["model", "the model id"], ["words", "the typed model"], ["replacedDefault", "the replaced default"]]) {
+    const value = protocol.text(raw, key)
+    if (value.length > runnerArgv.RUNNER_ARGV_TOKEN_MAX) {
+      return `${named} is ${value.length} characters, longer than the ${runnerArgv.RUNNER_ARGV_TOKEN_MAX} a model id may be`
+    }
+  }
+  if (action == sessionVerbs.daemonAction("postBoard")) {
+    const post = raw.get("boardPost")
+    const p = post != null && post.kind == "map" ? post.map : new Map()
+    const channel = protocol.text(p, "channel")
+    const clientOpId = protocol.text(p, "clientOpId")
+    const target = p.get("target")
+    if ((channel != "general" && channel != "team" && channel != "whisper") || clientOpId == "" || clientOpId.length > 160 || protocol.text(p, "text") == "" || (target != null && target.kind != "string")) {
+      return "board-post requires { boardPost: { clientOpId, channel, target?, text } }"
+    }
+  }
+  if (action == sessionVerbs.daemonAction("windowEnvironment") && windowEnvironments.parsed(raw.get("environment")) == null) {
+    return "window-environment requires { environment: { name: value } }"
+  }
+  if (action == sessionVerbs.daemonAction("screenCompanion")) {
+    const companion = raw.get("companion")
+    const took = companion != null && companion.kind == "map" ? companion.map.get("took") : null
+    if (took == null || took.kind != "list" || took.list.length < 1 || took.list.length > 64 || !took.list.every(at => at != null && (at.kind == "int" || at.kind == "decimal"))) {
+      return "screen-companion requires { companion: { took: [1 to 64 times] } }"
+    }
+  }
+  if (action == sessionVerbs.daemonAction("mcpAction")) {
+    const m = raw.get("mcpAction")
+    const name = m != null && m.kind == "map" ? protocol.text(m.map, "name") : ""
+    const verb = m != null && m.kind == "map" ? protocol.text(m.map, "action") : ""
+    if (name == "" || name.length > 200 || !["authenticate", "reconnect", "cancel-auth"].includes(verb)) {
+      return "mcp-action requires { name, action: authenticate|reconnect|cancel-auth }"
+    }
+  }
+  if (action == sessionVerbs.daemonAction("mcpTools")) {
+    const server = protocol.text(raw, "mcpServer")
+    if (server == "" || server.length > 200) {
+      return "mcp-tools requires { mcpServer }"
+    }
+  }
+  if (raw.has("kitEdit")) {
+    const verdict = sessionKit.validateSessionKitEdit(raw.get("kitEdit"))
+    if (!verdict.ok) {
+      return `kitEdit refused \u{2014} ${verdict.reason}`
+    }
+  }
+  if (raw.has("scheduleEdit")) {
+    const edit = raw.get("scheduleEdit")
+    const op = edit != null && edit.kind == "map" ? protocol.text(edit.map, "op") : ""
+    if (edit == null || edit.kind != "map" || !["add", "remove", "pause", "resume"].includes(op)) {
+      return "scheduleEdit refused \u{2014} op must be add|remove|pause|resume"
+    }
+    if (op == "add") {
+      const verdict = saturn.validateSaturnSubmission(edit.map.get("schedule"))
+      if (verdict.kind == "no") {
+        return `scheduleEdit refused \u{2014} ${verdict.reason}`
+      }
+    } else if (!regex.test(secretRefusal.SATURN_ID, protocol.text(edit.map, "scheduleId"))) {
+      return "scheduleEdit refused \u{2014} scheduleId must be eight hex characters"
+    }
+  }
+  if (raw.has("terminalApplication")) {
+    if (action != sessionVerbs.daemonAction("focus")) {
+      return "terminalApplication belongs to focus only"
+    }
+    const candidate = raw.get("terminalApplication")
+    if (candidate != null) {
+      const identity = candidate.kind == "map" ? protocol.text(candidate.map, "identity") : ""
+      const name = candidate.kind == "map" ? protocol.text(candidate.map, "name") : ""
+      if (candidate.kind != "map" || identity == "" || identity.length > 512 || name == "" || name.length > 512) {
+        return "terminalApplication requires nonempty identity and name strings"
+      }
+      const windowId = candidate.map.get("windowId")
+      if (windowId != null && (windowId.kind != "string" || windowId.string == "" || windowId.string.length > 128)) {
+        return "terminalApplication.windowId requires a nonempty string of at most 128 characters or null"
+      }
+      const tty = candidate.map.get("tty")
+      if (tty != null && (tty.kind != "string" || tty.string.length > 1024 || !regex.test(TTY_PATH, tty.string))) {
+        return "terminalApplication.tty requires a terminal device path or null"
+      }
+    }
+  }
+  return null
+}
+
+function controlled(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const action = protocol.text(raw, "action")
+  const sessionId = protocol.text(raw, "sessionId")
+  const by = protocol.text(raw, "by")
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: true })
+  fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseControl" ? "concourseControl" : "sessionControl" })
+  try {
+    const result = concourseControl.concourseControl(action, sessionId, by, raw)
+    fields.set("outcome", { kind: "string", string: result.outcome })
+    if (result.detail != "") {
+      fields.set("detail", { kind: "string", string: result.detail })
+    }
+    for (const [key, value] of result.more ?? new Map()) {
+      fields.set(key, value)
+    }
+  } catch (e: concourseControl.NotYet) {
+    fail NotYet { asked: e.asked }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    fields.set("outcome", { kind: "string", string: "refused" })
+    fields.set("detail", { kind: "string", string: e.words })
+  }
+  return json.stringify({ kind: "map", map: fields })
+}
+
+type Killed = { ok: bool, op: string }
+
+type Released = { ok: bool, op: string, settled: bool, killed: bool }
+
+function listed(raw: Map<string, json.Value>): string uses files, shell, clock {
+  const entries = roster.list().filter(j => j.outcome == null)
+  let workers: json.Value[] = []
+  for (const rec of settle.listConcourseWorkers(entries.map(j => j.short).concat(handover.heldRunners(null)))) {
+    const row = json.parse(json.stringify(rec)) catch {
+      continue
+    }
+    if ((row == null || row.kind != "map")) {
+      continue
+    }
+    row.map.set("workerId", { kind: "string", string: rec.runnerId })
+    const pid = entries.find(j => j.short == rec.runnerId)?.pid
+    if (pid != null) {
+      row.map.set("pid", { kind: "int", int: pid })
+    }
+    workers.push(row)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: true })
+  fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseList" ? "concourseList" : "sessionList" })
+  fields.set("workers", { kind: "list", list: workers })
+  return json.stringify({ kind: "map", map: fields })
+}
+
+function released(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets {
+  const runnerId = protocol.text(raw, "runnerId") == "" ? protocol.text(raw, "workerId") : protocol.text(raw, "runnerId")
+  if (runnerId == "") {
+    return protocol.refusal("EUNKNOWN", "sessionRelease requires { runnerId }")
+  }
+  const op = protocol.text(raw, "op") == "concourseRelease" ? "concourseRelease" : "sessionRelease"
+  const killed = roster.release(runnerId)
+  const rec = concourseStore.readSessionWorkers().get(runnerId)
+  if (!killed && rec != null && rec.endedAt == null && workerIdentity.workerPidAlive(rec)) {
+    const kept: Released = { ok: true, op, settled: false, killed: false }
+    return json.stringify(kept)
+  }
+  let settled = false
+  try {
+    settled = settle.settleConcourseWorker(runnerId)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.words}`)
+  }
+  const done: Released = { ok: true, op, settled, killed }
+  return json.stringify(done)
+}
+
+type SignIns = { ok: bool, op: string, view: signInView.DaemonSignInView }
+
+type Withdrawn = { ok: bool, op: string, withdrawn: bool }
+
+function refusedDispatch(code: string, error: string): string {
+  return protocol.refusal(code, error)
+}
+
+function tokensOf(argv: json.Value): string[] {
+  let tokens: string[] = []
+  if (argv != null && argv.kind == "list") {
+    for (const token of argv.list) {
+      if (token == null || token.kind != "string") {
+        continue
+      }
+      tokens.push(token.string)
+    }
+  }
+  return tokens
+}
+
+function dispatched(raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const clientMessageId = protocol.text(raw, "clientMessageId")
+  const prompt = protocol.text(raw, "prompt")
+  const workspaceDir = protocol.text(raw, "workspaceDir")
+  const target = protocol.text(raw, "targetSessionId")
+  const origin = raw.get("origin")
+  const screenCommand = origin != null && origin.kind == "map" && protocol.text(origin.map, "kind") == "screen-command"
+  const report = origin != null && origin.kind == "map" && origin.map.has("sender")
+  if (origin != null && screenCommand && target == "") {
+    return refusedDispatch("EREFUSED", "A screen command's meta row requires an existing target session")
+  }
+  if (origin != null && !screenCommand && (!report || target == "")) {
+    return refusedDispatch("EREFUSED", "An outside report requires a sender and an existing target session")
+  }
+  if (clientMessageId == "" || prompt == "" || (workspaceDir == "" && target == "")) {
+    return refusedDispatch("EREFUSED", "sessionDispatch requires { clientMessageId, prompt, workspaceDir } (workspaceDir optional with targetSessionId)")
+  }
+  const asked = raw.get("isolation")
+  const word = protocol.text(raw, "isolation")
+  const isolation: concourseAdmission.WorkspaceIsolation | null = word == "exclusive" ? "exclusive" : word == "worktree-isolated" ? "worktree-isolated" : word == "read-only" ? "read-only" : null
+  if (asked != null && isolation == null) {
+    return refusedDispatch("EREFUSED", `unknown isolation '${asked.kind == "string" ? asked.string : json.stringify(asked)}' \u{2014} the closed vocabulary is exclusive | worktree-isolated | read-only`)
+  }
+  const argv = raw.get("runnerArgv")
+  if (argv != null) {
+    const refusal = runnerArgv.refuseRunnerArgv(argv)
+    if (refusal != null) {
+      return refusedDispatch("EREFUSED", `runnerArgv refused \u{2014} ${refusal}`)
+    }
+  }
+  const conflict = requestedModelConflict(raw)
+  if (conflict != null) {
+    return refusedDispatch("EREFUSED", `${conflict}; nothing was dispatched`)
+  }
+  const mode = protocol.text(raw, "mode")
+  const priority = protocol.text(raw, "priority")
+  const content = raw.get("content")
+  const seatsMax = protocol.number(raw, "seatsMax")
+  const request: concourseDispatch.ConcourseDispatchRequest = {
+    clientMessageId, prompt, workspaceDir,
+    targetSessionId: target == "" ? null : target,
+    by: named(raw, "by"),
+    title: named(raw, "title"),
+    mode: mode == "bash" || mode == "prompt" || mode == "task-notification" ? mode : null,
+    agentId: mode == "task-notification" ? named(raw, "agentId") : null,
+    priority: priority == "now" || priority == "next" || priority == "later" ? priority : null,
+    content: content != null && content.kind == "list" && content.list.length > 0 ? content.list : null,
+    sentAt: named(raw, "sentAt"),
+    origin: report || screenCommand ? origin : null,
+    holdWhilePaused: protocol.flag(raw, "holdWhilePaused"),
+    launch: {
+      workspaceDir, isolation,
+      modelKey: named(raw, "model") ?? named(raw, "modelKey"),
+      effort: named(raw, "effort"),
+      title: named(raw, "title"),
+      agentName: named(raw, "agentName"),
+      seatsMax: seatsMax == 1 || seatsMax == 2 ? seatsMax : null,
+      resumeSessionId: named(raw, "resumeSessionId"),
+      permissionMode: named(raw, "permissionMode"),
+      permissionModeTyped: false,
+      runnerArgv: tokensOf(argv),
+      bornBlank: false,
+      resumedAtRest: false,
+      vacatingSessionId: null,
+      birthKey: null,
+      kit: null,
+      bypassConsent: false,
+      by: named(raw, "by")
+    }
+  }
+  windowEnvironments.heard(target, raw)
+  sweep.windowTold(target)
+  let fields: Map<string, json.Value> = new Map()
+  try {
+    const r = concourseDispatch.dispatch(request)
+    const held = r.sessionId
+    if (phone != null && held != null && ((r.ok && r.replay == null) || r.unconfirmed == true)) {
+      phoneDoor.siblingLine(held, phone)
+    }
+    const value = json.parse(json.stringify(r))
+    const all = value != null && value.kind == "map" ? value.map : fields
+    if (!r.ok) {
+      fields = protocol.refusalFields(r.unconfirmed == true ? "EUNCONFIRMED" : "EREFUSED", r.error ?? "dispatch refused")
+      const replay = r.replay
+      if (replay != null) {
+        fields.set("refusal", { kind: "string", string: replay })
+      }
+      for (const key of ["state", "stateRevision", "heldReason", "heldByTitle", "moves"]) {
+        const kept = all.get(key)
+        if (kept == null) {
+          continue
+        }
+        fields.set(key, kept)
+      }
+      return json.stringify({ kind: "map", map: fields })
+    }
+    fields.set("ok", { kind: "bool", bool: true })
+    fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseDispatch" ? "concourseDispatch" : "sessionDispatch" })
+    const runnerId = r.runnerId
+    if (runnerId != null) {
+      fields.set("workerId", { kind: "string", string: runnerId })
+    }
+    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "liveHop"]) {
+      const kept = all.get(key)
+      if (kept == null) {
+        continue
+      }
+      fields.set(key, kept)
+    }
+    return json.stringify({ kind: "map", map: fields })
+  } catch (e: concourseDispatch.NotYet) {
+    fail NotYet { asked: e.asked }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return refusedDispatch("EREFUSED", e.words)
+  } catch (e: JsonError) {
+    return refusedDispatch("EUNKNOWN", "daemon error \u{2014} the dispatch answer could not be written")
+  }
+}
+
+const BIRTH_KEY = regex.compile("^[A-Za-z0-9-]{8,64}$", "")
+
+function named(raw: Map<string, json.Value>, key: string): string | null {
+  const found = protocol.text(raw, key)
+  return found == "" ? null : found
+}
+
+function requestedModelConflict(raw: Map<string, json.Value>): string | null {
+  const model = named(raw, "model")
+  const alias = named(raw, "modelKey")
+  if (model != null && alias != null && model != alias) {
+    return `\`model\` (${model}) and \`modelKey\` (${alias}) name different models \u{2014} spell it once, in \`model\``
+  }
+  return null
+}
+
+function admitted(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const resumeSessionId = named(raw, "resumeSessionId")
+  if (raw.has("resumeSessionId") && (resumeSessionId == null || uuid.validateUuid(resumeSessionId) == null)) {
+    return protocol.refusal("EUNKNOWN", "no live session record owns this id")
+  }
+  const sessionId = named(raw, "sessionId")
+  if (raw.has("sessionId") && (sessionId == null || uuid.validateUuid(sessionId) == null)) {
+    return protocol.refusal("EUNKNOWN", "sessionId refused \u{2014} a new session takes a UUID; nothing was admitted")
+  }
+  const workspaceDir = protocol.text(raw, "workspaceDir")
+  if (workspaceDir == "") {
+    return protocol.refusal("EUNKNOWN", "sessionAdmit requires { workspaceDir }")
+  }
+  const asked = protocol.text(raw, "isolation")
+  const isolation: concourseAdmission.WorkspaceIsolation | null = asked == "exclusive" ? "exclusive" : asked == "shared" ? "shared" : asked == "worktree-isolated" ? "worktree-isolated" : asked == "read-only" ? "read-only" : null
+  const argv = raw.get("runnerArgv")
+  if (argv != null) {
+    const refusal = runnerArgv.refuseRunnerArgv(argv)
+    if (refusal != null) {
+      return protocol.refusal("EUNKNOWN", `runnerArgv refused \u{2014} ${refusal}`)
+    }
+  }
+  let kit: sessionKit.SessionKitV1 | null = null
+  if (raw.has("kit")) {
+    const verdict = sessionKit.validateSessionKit(raw.get("kit"))
+    if (!verdict.ok) {
+      return protocol.refusal("EUNKNOWN", `kit refused \u{2014} ${verdict.reason}`)
+    }
+    kit = verdict.kit
+  }
+  const conflict = requestedModelConflict(raw)
+  if (conflict != null) {
+    return protocol.refusal("EUNKNOWN", `${conflict}; nothing was admitted`)
+  }
+  const birthKey = named(raw, "birthKey")
+  if (raw.has("birthKey") && (birthKey == null || !regex.test(BIRTH_KEY, birthKey))) {
+    return protocol.refusal("EUNKNOWN", "birthKey refused \u{2014} a birth names itself with one key of 8 to 64 letters, digits or dashes; nothing was admitted")
+  }
+  const waitForSeatMs = Math.max(0, Math.min(protocol.number(raw, "waitForSeatMs") ?? 0, 120000))
+  const seatsMax = protocol.number(raw, "seatsMax")
+  const permissionMode = named(raw, "permissionMode")
+  const bornBlank = protocol.flag(raw, "bornBlank")
+  const request: admit.ConcourseAdmitRequest = {
+    workspaceDir, isolation, birthKey, runnerArgv: tokensOf(argv), kit, bornBlank,
+    modelKey: named(raw, "model") ?? named(raw, "modelKey"),
+    effort: named(raw, "effort"),
+    title: named(raw, "title"),
+    agentName: named(raw, "agentName"),
+    seatsMax: seatsMax == 1 || seatsMax == 2 ? seatsMax : null,
+    resumeSessionId,
+    sessionId,
+    permissionMode,
+    permissionModeTyped: protocol.flag(raw, "permissionModeTyped") && permissionMode != null,
+    bypassConsent: protocol.flag(raw, "bypassConsent"),
+    resumedAtRest: resumeSessionId != null && !bornBlank,
+    by: named(raw, "by"),
+    vacatingSessionId: named(raw, "vacatingSessionId"),
+    environment: windowEnvironments.parsed(raw.get("environment")),
+    lastGood: raw.get("lastGoodSettings")
+  }
+  const until = clock.now() + waitForSeatMs
+  let r: admit.ConcourseAdmitResult = { ok: false }
+  try {
+    r = admit.admit(request)
+    while (!r.ok && r.code == "runtime-ceiling" && until - clock.now() > 0) {
+      clock.sleep(Math.min(1000, Math.max(50, until - clock.now())))
+      r = admit.admit(request)
+    }
+  } catch (e: admit.NotYet) {
+    fail NotYet { asked: e.asked }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  try {
+    if (!r.ok) {
+      const waited = waitForSeatMs > 0 && r.code == "runtime-ceiling" ? ` \u{2014} no seat freed in ${Math.round(waitForSeatMs / 1000)} s` : ""
+      fields = protocol.refusalFields("EUNKNOWN", `${r.error ?? ""}${waited}`)
+      fields.set("refusal", { kind: "string", string: r.code ?? "" })
+      if (r.code == "runtime-ceiling") {
+        fields.set("ceiling", { kind: "int", int: concourseAdmission.effectiveSeatCeiling() })
+      }
+      const moves = r.moves
+      if (moves != null) {
+        fields.set("moves", json.parse(json.stringify(moves)))
+      }
+      return json.stringify({ kind: "map", map: fields })
+    }
+    fields.set("ok", { kind: "bool", bool: true })
+    fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseAdmit" ? "concourseAdmit" : "sessionAdmit" })
+    const runnerId = r.runnerId
+    if (runnerId != null) {
+      fields.set("workerId", { kind: "string", string: runnerId })
+    }
+    const value = json.parse(json.stringify(r))
+    const all = value != null && value.kind == "map" ? value.map : fields
+    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "liveHop"]) {
+      const kept = all.get(key)
+      if (kept == null) {
+        continue
+      }
+      fields.set(key, kept)
+    }
+    return json.stringify({ kind: "map", map: fields })
+  } catch (e: JsonError) {
+    return protocol.refusal("EUNKNOWN", "daemon error \u{2014} the admit answer could not be written")
+  }
+}
+
+function rewound(op: string, receipt: json.Value): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: true })
+  fields.set("op", { kind: "string", string: op })
+  if (receipt != null && receipt.kind == "map") {
+    for (const [key, value] of receipt.map) {
+      fields.set(key, value)
+    }
+  }
+  return json.stringify({ kind: "map", map: fields })
+}
+
+let applying: Set<string> = new Set()
+
+door function beginControl(id: string): bool {
+  if (applying.has(id)) return false
+  applying.add(id)
+  return true
+}
+
+door function endControl(id: string) {
+  applying.delete(id)
+}
+
+function replay(raw: Map<string, json.Value>, prior: concourseDispatch.ConcourseControlOpRecordV1): string {
+  const op = protocol.text(raw, "op")
+  if (prior.action == "sessionRelease") {
+    const result: Released = { ok: true, op, settled: prior.outcome == "applied", killed: prior.detail == "killed" }
+    return json.stringify(result)
+  }
+  if (prior.action == "concourseWithdraw") {
+    const result: Withdrawn = { ok: true, op, withdrawn: prior.outcome == "applied" }
+    return json.stringify(result)
+  }
+  let fields: Map<string, json.Value> = { ok: true, op, outcome: prior.outcome }
+  const detail = prior.detail ?? ""
+  if (detail != "") fields.set("detail", jsonvalue.text(detail))
+  return json.stringify({ kind: "map", map: fields })
+}
+
+function answer(op: string, raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  if (op == "sessionControl") {
+    const action = protocol.text(raw, "action")
+    const sessionId = protocol.text(raw, "sessionId")
+    const by = protocol.text(raw, "by")
+    if (!concourseControl.isSessionControlAction(action) || sessionId == "" || by == "") {
+      return protocol.refusal("EUNKNOWN", concourseControl.unknownControlActionError())
+    }
+    const refusal = controlRefusal(action, raw)
+    if (refusal != null) {
+      return protocol.refusal("EUNKNOWN", refusal)
+    }
+  }
+  const id = protocol.text(raw, "clientOpId")
+  if (id == "" || (op != "sessionControl" && op != "sessionRelease" && op != "concourseWithdraw")) return execute(op, raw, phone)
+  const action = op == "sessionControl" ? protocol.text(raw, "action") : op
+  const sessionId = op == "sessionRelease" ? protocol.text(raw, "runnerId") : op == "concourseWithdraw" ? protocol.text(raw, "clientMessageId") : protocol.text(raw, "sessionId")
+  if (sessionId == "" || action == "") return execute(op, raw, phone)
+  while (!beginControl(id)) { clock.sleep(10) }
+  try {
+    const prior = concourseDispatch.readConcourseControlOps().get(id)
+    if (prior != null && prior.action == action && prior.sessionId == sessionId) return replay(raw, prior)
+    const answer = execute(op, raw, phone)
+    const result = protocol.read(answer)
+    if (!result.ok) return answer
+    const fields = result.fields
+    const outcome = op == "sessionRelease" ? (protocol.flag(fields, "settled") ? "applied" : "noop") : op == "concourseWithdraw" ? (protocol.flag(fields, "withdrawn") ? "applied" : "noop") : protocol.text(fields, "outcome")
+    if (outcome != "applied" && outcome != "noop" && outcome != "refused" && outcome != "queued") return answer
+    const detail = op == "sessionRelease" && protocol.flag(fields, "killed") ? "killed" : protocol.text(fields, "detail")
+    if (!concourseDispatch.recordConcourseControlOp({ clientOpId: id, action, sessionId, outcome, detail, atMs: clock.now() })) {
+      let unrecorded = fields
+      unrecorded.set("detail", jsonvalue.text(`${detail != "" ? detail : outcome} — not recorded, so sending it again may apply it twice`))
+      return json.stringify({ kind: "map", map: unrecorded })
+    }
+    return answer
+  } finally {
+    endControl(id)
+  }
+}
+
+function execute(op: string, raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  if (op == "sessionAdmit") {
+    return admitted(raw)
+  }
+  if (op == "sessionDispatch") {
+    return dispatched(raw, phone)
+  }
+  if (op == "concourseWithdraw") {
+    const clientMessageId = protocol.text(raw, "clientMessageId")
+    if (clientMessageId == "") {
+      return protocol.refusal("EUNKNOWN", "concourseWithdraw requires { clientMessageId }")
+    }
+    try {
+      const withdrawn: Withdrawn = { ok: true, op, withdrawn: concourseDispatch.withdrawConcourseDispatch(clientMessageId) }
+      const folder = withdrawn.withdrawn ? concourseDispatch.readConcourseDispatches().get(clientMessageId)?.workspaceId : null
+      if (folder != null && concourseDispatch.heldGitLaunchesFor(folder).length == 0) {
+        permissionAsks.withdrawGitOffer(folder)
+      }
+      return json.stringify(withdrawn)
+    } catch (e: storeLock.LockBusy) {
+      return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.words}`)
+    }
+  }
+  if (op == "process-session") {
+    const pid = protocol.number(raw, "pid")
+    const startedAtMs = protocol.number(raw, "startedAtMs")
+    if (pid == null || startedAtMs == null) {
+      return protocol.refusal("EUNKNOWN", "process-session needs the pid and start time of the process to place")
+    }
+    const sessions = controlGate.runnerSessions()
+    const judged = operatorCaller.judgePeer({ pid, startedAtMs }, runner => sessions.get(runner))
+    const result: { ok: bool, op: string, session: string | null } = { ok: true, op, session: judged.session }
+    return json.stringify(result)
+  }
+  if (op == "sessionControl") {
+    return controlled(raw)
+  }
+  if (op == "sessionList") {
+    return listed(raw)
+  }
+  if (op == "sessionRelease") {
+    return released(raw)
+  }
+  if (op == sessionVerbs.daemonOp("rewind")) {
+    const sessionId = protocol.text(raw, "sessionId")
+    const mode = protocol.text(raw, "mode")
+    const userMessageId = protocol.text(raw, "userMessageId").slice(0, 128)
+    if (sessionId == "" || protocol.text(raw, "by") == "" || (mode != "code" && mode != "conversation" && mode != "both" && mode != "summarize") || userMessageId == "") {
+      return protocol.refusal("EUNKNOWN", "sessionRewind requires { sessionId, by, mode: code|conversation|both|summarize, userMessageId }")
+    }
+    return rewound(op, seatVerbs.rewindSession(sessionId, mode, userMessageId, protocol.flag(raw, "dryRun"), null, protocol.text(raw, "instructions")))
+  }
+  if (op == sessionVerbs.daemonOp("fileRestore")) {
+    const sessionId = protocol.text(raw, "sessionId")
+    const action = protocol.text(raw, "action")
+    const userMessageId = protocol.text(raw, "userMessageId")
+    if (sessionId == "" || protocol.text(raw, "by") == "" || userMessageId == "" || (action != "restore" && action != "undo") || (action == "restore" && protocol.text(raw, "filePath") == "")) {
+      return protocol.refusal("EUNKNOWN", "sessionFileRestore requires a session, checkpoint and restore file or undo action")
+    }
+    return rewound(op, seatVerbs.rewindSession(sessionId, "code", userMessageId, false, { kind: "map", map: raw }))
+  }
+  if (op == sessionVerbs.daemonOp("phoneDoor")) {
+    return phoneDoor.answer(raw)
+  }
+  if (op == sessionVerbs.daemonOp("phoneDoorStandby")) {
+    phoneDoor.standby()
+    let ended: Map<string, json.Value> = new Map()
+    ended.set("ok", { kind: "bool", bool: true })
+    ended.set("op", { kind: "string", string: op })
+    ended.set("ended", { kind: "bool", bool: true })
+    return json.stringify({ kind: "map", map: ended })
+  }
+  if (op == "concourseWarm") {
+    const kitValue = raw.get("kit")
+    let kit: sessionKit.SessionKitV1 | null = null
+    if (kitValue != null && kitValue.kind == "map") {
+      kit = json.parse<sessionKit.SessionKitV1>(json.stringify(kitValue)) catch {
+        return protocol.refusal("EUNKNOWN", "concourseWarm carried a kit it could not read")
+      }
+    }
+    const retiring = protocol.text(raw, "retiring")
+    const warmed = warmRunner.ensureWarmRunner({ workspaceDir: protocol.text(raw, "workspaceDir"), retiring: retiring == "" ? null : retiring, bootCarriesRunnerOptions: protocol.flag(raw, "runnerOptionsPresent"), kit, bypassConsent: protocol.flag(raw, "bypassConsent"), spareDefault: null })
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("ok", { kind: "bool", bool: true })
+    fields.set("op", { kind: "string", string: op })
+    fields.set("state", { kind: "string", string: warmed.state })
+    fields.set("detail", { kind: "string", string: warmed.detail })
+    return json.stringify({ kind: "map", map: fields })
+  }
+  if (op == "processSweep") {
+    return sweep.processSweepAnswer(raw)
+  }
+  if (op == "dispatch") {
+    const body = raw.get("d")
+    if (!(body is rosterTypes.DispatchBody)) return protocol.refusal("EUNKNOWN", "dispatch requires { d: { prompt } }")
+    const sent = roster.dispatch(body)
+    if (!sent.ok) return protocol.refusal(sent.code == null ? "EUNKNOWN" : sent.code, sent.error ?? "dispatch failed")
+    let fields = controlSocket.request(op)
+    fields.set("ok", true)
+    fields.set("short", sent.short)
+    if (sent.pid != null) fields.set("pid", sent.pid)
+    if (sent.via != null) fields.set("via", sent.via)
+    return json.stringify(entryCodec.value(fields))
+  }
+  if (op == "reply") {
+    const short = protocol.text(raw, "short")
+    if (!roster.has(short).present) return protocol.refusal("ENOJOB", "job not found — it may have already exited")
+    const reply = roster.reply(short, { kind: "map", map: { type: jsonvalue.text("prompt"), content: jsonvalue.text(protocol.text(raw, "text")) } }, "bounded")
+    if (!reply.accepted) return protocol.refusal("ENOREPLY", reply.reason)
+    return json.stringify({ ok: true, op })
+  }
+  if (op == "reconfigure") {
+    const short = protocol.text(raw, "short")
+    const needsWorker = "not a long-lived worker — reconfigure only retargets a supervised seat"
+    if (!roster.has(short).present) return protocol.refusal("ENOJOB", needsWorker)
+    const model = protocol.text(raw, "model")
+    let seatModel: string | null = null
+    if (model.trim() != "") {
+      const validated = workerModels.validateWorkerModelChoice(model.trim(), "session", "agent")
+      const entry = validated.entry
+      if (!validated.ok || entry == null) return protocol.refusal("EUNKNOWN", `${admit.modelRefusalWords(validated)} (got ${json.stringify(model)})`)
+      seatModel = entry.modelId
+    }
+    const effort = raw.get("effort")
+    const result = roster.reconfigureLongLived(short, seatModel, effort != null && effort.kind == "string" ? effort.string : null)
+    if (!result.ok) return protocol.refusal("ENOJOB", result.error ?? needsWorker)
+    let fields = controlSocket.request(op)
+    fields.set("ok", true)
+    fields.set("respawned", result.respawned)
+    fields.set("pending", result.pending)
+    if (result.note != null) fields.set("note", result.note)
+    return json.stringify(entryCodec.value(fields))
+  }
+  if (op == "extensionsChanged") {
+    const told = seatDoor.relayToLongLivedRunners(sessionVerbs.runnerName("extensionsChanged"))
+    return json.stringify({ ok: true, op, told: told.length })
+  }
+  if (op == "kill") {
+    if (!roster.kill(protocol.text(raw, "short"), protocol.text(raw, "signal") == "" ? "SIGTERM" : protocol.text(raw, "signal"))) {
+      return protocol.refusal("ENOJOB", "job not found \u{2014} it may have already exited")
+    }
+    const killed: Killed = { ok: true, op: "kill" }
+    return json.stringify(killed)
+  }
+  if (op == sessionVerbs.daemonOp("signIns")) {
+    const refresh = protocol.flag(raw, "refresh")
+    if (refresh) runnerMethods.credentialsChanged()
+    const view = signInView.composeSignInView(refresh)
+    if (refresh && !protocol.flag(raw, "readOnly")) {
+      const told = seatDoor.relayToLongLivedRunners(sessionVerbs.runnerName("credentialsChanged"))
+      for (const short of told) {
+        seatFacts.requestSessionFacts(short, true)
+      }
+      if (told.length > 0) {
+        debugLog.logForDebugging(`[daemon] a credential moved in the screen: told ${told.length} runner(s) to read the account again \u{2014} ${told.join(", ")}`, "debug")
+      }
+    }
+    const answered: SignIns = { ok: true, op, view }
+    return json.stringify(answered)
+  }
+  fail NotYet { asked: `the daemon's ${op}` }
+}

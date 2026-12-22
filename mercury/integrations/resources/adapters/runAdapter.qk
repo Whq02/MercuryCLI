@@ -1,0 +1,46 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "run", describe: prompts.RESOURCE_RUN_DESCRIBE, resolve }
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random {
+  if (ref.id != "" && ref.id != "current") {
+    return resourceContracts.missing("absent", "run refs address the owner's live run: mercury://run/current")
+  }
+  const snapshot = runCoordinator.getRunSnapshot(receiptAdapter.ownerOf(ctx))
+  if (snapshot == null) {
+    return resourceContracts.missing("absent", "no substantive run is active for this conversation")
+  }
+  const deliverables = snapshot.deliverables
+  const effects = snapshot.recentEffects
+  let lines = [
+    `lifecycle: ${snapshot.lifecycle} \u{b7} phase: ${snapshot.phase}`,
+    `objective: ${snapshot.objective != "" ? snapshot.objective : "(none recorded)"}`,
+    `verification: ${snapshot.verification.state} \u{2014} ${snapshot.verification.detail}`,
+    `ide feedback: ${snapshot.ideFeedback.state} \u{2014} ${snapshot.ideFeedback.detail}`,
+  ]
+  const blocker = snapshot.blocker
+  if (blocker != null) {
+    lines.push(`blocker: ${json.stringify(blocker)}`)
+  }
+  lines.push("", `deliverables (${deliverables.length}):`)
+  for (const d of deliverables) {
+    lines.push(`  ${d.state} \u{2014} ?`)
+  }
+  lines.push("", `recent effects (${effects.length} of ${snapshot.totalEvents} events):`)
+  for (const e of effects) {
+    lines.push(`  ${e.outcome} ${e.operation}${e.changedPaths.length > 0 ? ` \u{2192} ${e.changedPaths.join(", ")}` : ""}`)
+  }
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("lifecycle", snapshot.lifecycle)
+  structured.set("deliverables", deliverables.length)
+  structured.set("changedPaths", { kind: "list", list: snapshot.changedPaths.slice(0, 50).map(p => ({ kind: "string", string: p })) })
+  structured.set("verification", snapshot.verification.state)
+  return resourceContracts.found({
+    ref: ref.canonical != "" ? ref.canonical : "mercury://run/current",
+    kind: "run",
+    title: `run ${snapshot.runId} (${snapshot.lifecycle})`,
+    summary: `${deliverables.length} deliverable(s) \u{b7} ${effects.length} recent effect(s) \u{b7} ${snapshot.totalChangedPaths} changed path(s) \u{b7} verification ${snapshot.verification.state}`,
+    version: `e${snapshot.totalEvents}`,
+    mutable: false,
+    text: lines.join("\n"),
+    structured: { kind: "map", map: structured },
+  })
+}

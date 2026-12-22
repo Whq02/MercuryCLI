@@ -1,0 +1,84 @@
+const OPENING_WAIT_MS = 60
+
+let probing = 0
+
+door function startProbe() uses files, shell, network, clock, random, screen {
+  if (probing == 0) {
+    probing = jobs.kept(spawn status.getMercuryDaemonStatus())
+  }
+}
+
+door function endedProbe(): int {
+  if (probing == 0 || !jobs.ended(probing)) {
+    return 0
+  }
+  const token = probing
+  probing = 0
+  return token
+}
+
+door function answered(): status.MercuryDaemonStatus | null uses files, shell, network, clock, random, screen {
+  const token = endedProbe()
+  if (token == 0) {
+    return null
+  }
+  const job: Job<status.MercuryDaemonStatus> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`daemon view: the probe failed at ${e.at}: ${e.what}`, "error")
+    return null
+  }
+}
+
+function firstAnswer(): status.MercuryDaemonStatus | null uses files, shell, network, clock, random, screen {
+  answered()
+  startProbe()
+  const until = clock.now() + OPENING_WAIT_MS
+  let first = answered()
+  while (first == null && clock.now() < until) {
+    clock.sleep(4)
+    first = answered()
+  }
+  return first
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const said = args.trim()
+  const verb = said.split(" ")[0]
+  if (verb == "halt") {
+    const focused = focusedConnector.focusedSessionId()
+    if (focused != "" && daemonConnector.turnActive(focused)) {
+      focusedConnector.interrupt(focused, clock.now())
+    }
+    return processSlashCommand.painted("daemon", said, `\u{2298} Hard stop \u{2014} ${haltDecide.summarizeHalt(haltAll.haltDaemon([], []))}.`, chatting)
+  }
+  if (verb == "restart") {
+    return processSlashCommand.closed("daemon", said, handshake.restartDaemon("operator", false, filesCwd.getCwd("")).line, "system", false, chatting)
+  }
+  if (!chat.modal({ kind: "daemon", daemon: DaemonView.opened(firstAnswer(), daemonSnapshot.daemonSnapshot(), flagRegistry.flagEnabled("MERCURY_DAEMON_COCKPIT_POLL"), clock.now()) })) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
+  startProbe()
+  return "done"
+}
+
+function tick(now: int) uses files, shell, screen, network, clock, random {
+  const open = chat.openModal()
+  if (open == null || open.kind != "daemon") {
+    return
+  }
+  const answer = answered()
+  if (answer != null) {
+    chat.modal({ kind: "daemon", daemon: DaemonView.probed(open.daemon, answer, now) })
+  } else if (DaemonView.due(open.daemon, now)) {
+    startProbe()
+  }
+}

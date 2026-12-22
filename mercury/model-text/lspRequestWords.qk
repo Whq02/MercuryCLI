@@ -1,0 +1,7 @@
+const DESCRIPTION = { today: "Sends one raw request to the language server for a file — any method, with params as JSON text — and returns its raw answer; nothing it returns is applied.", text: "Send one raw request to the file's language server with any method and JSON params. Get its raw reply. Mercury applies nothing from the reply." }
+
+const FIELD_FILE_PATH = { today: "Absolute file path", text: "Absolute file path." }
+
+const FIELD_METHOD = { today: "Read-only LSP method (editing methods refused: textDocument/rename, codeAction, codeAction/resolve, formatting, rangeFormatting; workspace/executeCommand, willRenameFiles, applyEdit)", text: "Read-only LSP method. Refused: textDocument/rename, codeAction, codeAction/resolve, `formatting`, rangeFormatting, workspace/executeCommand, willRenameFiles and applyEdit." }
+
+const FIELD_PARAMS = { today: "Verbatim JSON params string (textDocument/position not auto-filled)", text: "Exact JSON params string. No automatic textDocument/position." }

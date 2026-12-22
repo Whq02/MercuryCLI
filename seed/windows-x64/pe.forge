@@ -1,0 +1,109 @@
+:container
+ rtend #400 - !c @c #1ff + #fffffffffffffe00 & !r
+ #5a4d image #0 + s
+ #4000000000 image #38 + s
+ #1866400004550 image #40 + s
+ #2200f000000000 image #50 + s
+ #20b image #58 + s
+ #100000001000 image #68 + s
+ #140000000 image #70 + s
+ #20000001000 image #78 + s
+ #6 image #80 + s
+ #6 image #88 + s
+ #40000000000 image #90 + s
+ #8160000300000000 image #98 + s
+ #1000000 image #a0 + s
+ #1000000 image #a8 + s
+ #100000 image #b0 + s
+ #1000 image #b8 + s
+ #1000000000 image #c0 + s
+ #2800000170 image #d0 + s
+ #7800000210 image #128 + s
+ #747865742e image #148 + s
+ #100000000000 image #150 + s
+ #40000000000 image #158 + s
+ #6000002000000000 image #168 + s
+ #198 image #170 + s
+ #37200000000 image #178 + s
+ #210 image #180 + s
+ #288 image #198 + s
+ #296 image #1a0 + s
+ #2a6 image #1a8 + s
+ #2b2 image #1b0 + s
+ #2be image #1b8 + s
+ #2cc image #1c0 + s
+ #2da image #1c8 + s
+ #2ea image #1d0 + s
+ #2f8 image #1d8 + s
+ #30a image #1e0 + s
+ #31e image #1e8 + s
+ #32c image #1f0 + s
+ #33c image #1f8 + s
+ #356 image #200 + s
+ #288 image #210 + s
+ #296 image #218 + s
+ #2a6 image #220 + s
+ #2b2 image #228 + s
+ #2be image #230 + s
+ #2cc image #238 + s
+ #2da image #240 + s
+ #2ea image #248 + s
+ #2f8 image #250 + s
+ #30a image #258 + s
+ #31e image #260 + s
+ #32c image #268 + s
+ #33c image #270 + s
+ #356 image #278 + s
+ #7250746978450000 image #288 + s
+ #737365636f image #290 + s
+ #6148647453746547 image #298 + s
+ #656c646e image #2a0 + s
+ #656c694664616552 image #2a8 + s
+ #7469725700000000 image #2b0 + s
+ #656c694665 image #2b8 + s
+ #6946657461657243 image #2c0 + s
+ #6c4300000041656c image #2c8 + s
+ #6c646e614865736f image #2d0 + s
+ #7472695600000065 image #2d8 + s
+ #636f6c6c416c6175 image #2e0 + s
+ #7472695600000000 image #2e8 + s
+ #656572466c6175 image #2f0 + s
+ #6d6f437465470000 image #2f8 + s
+ #656e694c646e616d image #300 + s
+ #6165724300000041 image #308 + s
+ #7463657269446574 image #310 + s
+ #4179726f image #318 + s
+ #656c694665766f4d image #320 + s
+ #6547000000417845 image #328 + s
+ #7272457473614c74 image #330 + s
+ #755100000000726f image #338 + s
+ #6f66726550797265 image #340 + s
+ #6f4365636e616d72 image #348 + s
+ #7265746e75 image #350 + s
+ #7265507972657551 image #358 + s
+ #65636e616d726f66 image #360 + s
+ #636e657571657246 image #368 + s
+ #4c454e52454b0079 image #370 + s
+ #6c6c642e3233 image #378 + s
+ @r image #5c + v @c #fff + #fffffffffffff000 & #1000 + image #90 + v
+ @c image #150 + v @r image #158 + v
+ @r #400 +
+;
+
+:mtboot
+ #48f0e48348e58948 #8 mtbytes #25348b486520ec83 #8 mtbytes #10768b4800000060 #8 mtbytes #4121000000bac931 #8 mtbytes
+ #4b94100003000b8 #8 mtbytes #24096ff000000 #8 mtbytes #a5840fc0854800 #8 mtbytes #bac931c389480000 #8 mtbytes
+ #3000b84100030000 #8 mtbytes #4b9410000 #8 mtbytes #85480000024096ff #8 mtbytes #4900000080840fc0 #8 mtbytes
+ #25096ffc489 #8 mtbytes #24ac8d4dc68949 #8 mtbytes #8a41ff3145000200 #8 mtbytes #74203c4b74c08406 #8 mtbytes
+ #2c894f3e74093c42 #8 mtbytes #8a41d231c7ff49fc #8 mtbytes #75223c2474c08406 #8 mtbytes #ebc6ff4901f28308 #8 mtbytes
+ #74203c0875d285ed #8 mtbytes #4588410c74093c10 #8 mtbytes #ebc6ff49c5ff4900 #8 mtbytes #ff49000045c641d5 #8 mtbytes
+ #aeebc6ff49b3ebc5 #8 mtbytes #4c00000800bb894c #8 mtbytes #8d4800000808a389 #8 mtbytes #b923eb21000000a3 #8 mtbytes
+ #48ec894800000001 #8 mtbytes #6520ec8348f0e483 #8 mtbytes #6025048b48 #8 mtbytes #21090ff10408b48 #8 mtbytes
+ #0 #2 mtbytes
+;
+
+:mtstop
+ #e48348ec8948c189 #8 mtbytes #8b486520ec8348f0 #8 mtbytes #8b48000000602504 #8 mtbytes #21090ff1040 #8 mtbytes
+;
+
+:mtsize #131 ;

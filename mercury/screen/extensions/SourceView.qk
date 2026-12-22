@@ -1,0 +1,149 @@
+type EntryRow = { name: string, version: string, description: string, git: string | null, path: string | null, installed: extensionRoster.RosterEntry | null, health: extensionHealth.Health | null }
+
+type SourceAction = { action: NavigablePanes.RowAction<EntryRow>, verb: string }
+
+const LEADING_DOT_SLASH = regex.compile("^\\./", "")
+
+function rowsOf(label: string, entries: extensionRoster.RosterEntry[], health: Map<string, extensionHealth.Health>, source: extensionSources.SourceRow | null): EntryRow[] {
+  const catalogue = source?.catalogue
+  if (catalogue == null) {
+    return []
+  }
+  let rows: EntryRow[] = []
+  for (const e of catalogue.extensions) {
+    let installed: extensionRoster.RosterEntry | null = null
+    for (const x of entries) {
+      if (installed == null && x.name == e.name && x.label == label) {
+        installed = x
+      }
+    }
+    rows.push({ name: e.name, version: e.version, description: e.description, git: e.git, path: e.path, installed, health: installed == null ? null : health.get(installed.id) })
+  }
+  return rows
+}
+
+function stateOf(r: EntryRow): extensionRowWords.StateWord {
+  const installed = r.installed
+  return installed != null ? extensionRowWords.trustWord(extensionRoster.trustStateOf(installed), r.health) : { glyph: "\u{2014}", word: "", role: "textMuted" }
+}
+
+function sourceActions(kb: extensionBindings.ExtensionsBindings): SourceAction[] {
+  let out: SourceAction[] = []
+  const act = (action: string, label: string, verb: string, when: (r: EntryRow) => bool) => {
+    const char = kb.chars.get(`extensions:${action}`)
+    if (char == null) {
+      return
+    }
+    out.push({ action: { key: char, label, hint: char == " " ? `space ${label}` : "", when }, verb })
+  }
+  act("install", "install", "install", r => r.installed == null)
+  act("update", "update", "update", r => r.installed != null && r.installed?.availableVersion != null)
+  act("remove", "uninstall", "uninstall", r => r.installed != null && r.installed?.home == "installed")
+  return out
+}
+
+function verbOf(actions: SourceAction[], key: string, row: EntryRow): string {
+  for (const a of actions) {
+    if (a.action.key == key && a.action.when(row)) {
+      return a.verb
+    }
+  }
+  return ""
+}
+
+function detail(r: EntryRow, withName: bool, width: int, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  if (withName) {
+    out.push(wrap.clip(color.bold(`${r.name} ${r.version}`, t.accent), width, "\u{2026}"))
+  }
+  const git = r.git
+  out.push(wrap.clip(color.paint(git != null ? `git ${git}` : `in ./${regex.replace(LEADING_DOT_SLASH, r.path ?? r.name, "")}`, t.textMuted), width, "\u{2026}"))
+  const installed = r.installed
+  if (installed != null) {
+    const w = stateOf(r)
+    out.push(wrap.clip(color.paint(`installed ${installed.version}`, t.textPrimary) + color.paint(`${itemGap.GAP}${w.glyph} ${w.word}`, extensionRowWords.roleColor(t, w.role)), width, "\u{2026}"))
+  } else {
+    out.push(color.paint("not installed", t.textMuted))
+  }
+  out.push(wrap.clip(color.paint(`catalogue says ${r.version}`, t.textMuted), width, "\u{2026}"))
+  if (r.description != "") {
+    out.push("")
+    for (const line of wrap.lines(r.description, max(1, width))) {
+      out.push(color.paint(line, t.textSecondary))
+    }
+  }
+  if (installed == null) {
+    out.push("")
+    for (const line of wrap.lines("i fetches it and shows the approval card \u{2014} nothing runs before you approve", max(1, width))) {
+      out.push(color.paint(line, t.textMuted))
+    }
+  } else if (installed.availableVersion != null) {
+    out.push("")
+    for (const line of wrap.lines(`U fetches ${installed.availableVersion ?? ""} and shows the approval card when its contributions changed`, max(1, width))) {
+      out.push(color.paint(line, t.textMuted))
+    }
+  }
+  return out
+}
+
+function headerRightOf(source: extensionSources.SourceRow | null, now: int, t: mercuryTokens.Tokens): string {
+  if (source == null) {
+    return ""
+  }
+  const kind = extensionRecords.textOr(source.record, "kind")
+  const w = extensionRowWords.sourceStateWord(source.state)
+  return color.paint(`${kind}${itemGap.GAP}${source.offered} offered${kind != "folder" ? `${itemGap.GAP}checked ${extensionRowWords.age(extensionRecords.text(source.record, "checkedAt"), now)}` : ""}`, t.textMuted) + (source.state != "ok" ? color.paint(`${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)) : "")
+}
+
+function emptyHintOf(source: extensionSources.SourceRow | null): string {
+  if (source == null) {
+    return "this source was removed \u{2014} esc returns to sources"
+  }
+  const reason = source.reason
+  if (source.catalogue == null && reason != null) {
+    return `catalogue unreadable: ${extensionRowWords.plainRowText(reason)}`
+  }
+  return "this source offers nothing yet"
+}
+
+function sourceProps(label: string, entries: extensionRoster.RosterEntry[], health: Map<string, extensionHealth.Health>, sources: extensionSources.SourceRow[], kb: extensionBindings.ExtensionsBindings, slot: navigablePanesViews.ComposerSlot | null, now: int, t: mercuryTokens.Tokens): navigablePanesViews.NavigablePanesProps<EntryRow> {
+  let source: extensionSources.SourceRow | null = null
+  for (const row of sources) {
+    if (row.label == label) {
+      source = row
+    }
+  }
+  const rows = rowsOf(label, entries, health, source)
+  const columns: NavigablePanes.ColumnDef<EntryRow>[] = [
+    { key: "state", header: "state", width: 10, align: "left", cell: r => {
+      const w = stateOf(r)
+      return color.paint(`${w.glyph}${w.word != "" ? ` ${w.word}` : ""}`, extensionRowWords.roleColor(t, w.role))
+    } },
+    { key: "name", header: "name", width: 16, align: "left", cell: r => color.paint(r.name, t.textPrimary) },
+    { key: "ver", header: "ver", width: 7, align: "left", cell: r => color.paint(r.version, t.textMuted) },
+    { key: "description", header: "description", width: null, align: "left", cell: r => color.paint(r.description, t.textMuted) + (r.installed?.availableVersion != null ? color.paint(`${itemGap.GAP}\u{2191} update available`, t.warning) : "") }
+  ]
+  const sections: NavigablePanes.SectionDef<EntryRow>[] = [{ id: "entries", label, count: rows.length, rows, emptyHint: emptyHintOf(source) }]
+  return {
+    view: "extensions",
+    subtitle: label,
+    headerLine: [],
+    headerRight: headerRightOf(source, now, t),
+    sections,
+    columns,
+    rowKey: r => r.name,
+    renderDetail: (r, width) => detail(r, false, width, t),
+    detailTitle: r => `${r.name} ${r.version}`,
+    sideInfo: (r, width) => detail(r, true, width, t),
+    sideInfoLack: null,
+    activates: false,
+    detailActs: true,
+    rowActions: sourceActions(kb).map(a => a.action),
+    footerHints: "",
+    detailFooterHints: "",
+    closeHint: "esc back to sources",
+    maxContentWidth: null,
+    composerSlot: slot,
+    borderColor: null
+  }
+}

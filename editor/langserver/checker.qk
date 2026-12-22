@@ -1,0 +1,231 @@
+type Refusal = { line: int, column: int, message: string }
+
+type Told = { path: string, refusals: Refusal[] }
+
+type Request = { root: string, path: string, texts: Map<string, string>, shown: string[], tables: string[] }
+
+type Answer = { told: Told[], uses: probe.Uses[], note: string }
+
+type Known = { paths: string[], runtime: int, receipt: freshcheck.Receipt }
+
+type Runtime = { raw: string, data: string }
+
+type Checker = { target: schema.Target, library: string, runtimes: Runtime[], trees: Map<string, sourceset.Tree>, known: Known[] }
+
+type Judged = { error: string, uses: probe.Uses[] }
+
+const IDLE = 3600000
+const KEPT = 4
+const CHANGED = "quickls was built again: restart the language server in the editor"
+
+function start(carried: string, target: schema.Target): Checker uses files, clock {
+  let r: shelf.Reader = { data: carried, at: 4 }
+  const words = shelf.get(r)
+  shelf.pass(r, words)
+  shelf.get(r)
+  const size = shelf.get(r)
+  const raw = carried.slice(r.at, r.at + size)
+  let t = schema.empty([], target)
+  shelf.open(t, [], new Map(), carried, "") catch {}
+  return { target, library: carried.slice(t.catalog.length), runtimes: [{ raw, data: t.catalog }], trees: new Map(), known: [] }
+}
+
+function native(path: string, host: schema.Target): schema.Target {
+  const name = inputs.stem(path)
+  return [host, ...targets.all()].find(each => name == `rt_${each.system}` || name == `rt_${each.system}path`) ?? host
+}
+
+function serve(carried: string, host: schema.Target): int uses files, screen, clock {
+  let checkers: Map<string, Checker> = new Map()
+  let input = ""
+  while (true) {
+    const got = frames.next(input)
+    const body = got.body
+    if (body == null) {
+      const more = screen.keys(IDLE)
+      if (more == null) {
+        return 0
+      }
+      input += more
+      continue
+    }
+    input = got.rest
+    const request = json.parse<Request>(body) catch {
+      screen.error(CHANGED)
+      return 1
+    }
+    const target = native(request.path, host)
+    let c = checkers.get(target.name) ?? start(carried, target)
+    screen.write(frames.of(json.stringify(answer(c, request))))
+    checkers.set(target.name, c)
+  }
+  return 0
+}
+
+function answer(mut c: Checker, request: Request): Answer uses files, clock {
+  const home = root(request.path, request.root)
+  let w = c.trees.get(home) ?? sourceset.tree(home, c.target)
+  sourceset.open(w, request.texts)
+  const paths = sourceset.program(w, request.path)
+  const given = sourceset.texts(w, paths)
+  c.trees.set(home, w)
+  files.chdir(home) catch {}
+  const target = c.target
+  const mine = (path: string) => given.has(path) && native(path, target).system == target.system
+  const judged = judge(c, paths, given, stands(w), request.tables.filter(mine))
+  const refused = places(judged.error, request.path)
+  let told: Told[] = []
+  for (const [path, refusals] of refused) {
+    told.push({ path, refusals })
+  }
+  for (const path of new Set([...request.texts.keys(), ...request.shown])) {
+    if (mine(path) && !refused.has(path)) {
+      told.push({ path, refusals: [] })
+    }
+  }
+  const note = w.whole ? "" : `${home} holds more than ${sourceset.MOST} files, and quickls did not look at all of them. Open the folder of your program, or make it a git repository.`
+  return { told, uses: judged.uses, note }
+}
+
+function root(path: string, workspace: string): string uses files {
+  let at = sourceset.folder(path)
+  while (at.length > 1) {
+    const marked = catch files.stat(`${at}.git`)
+    if (marked.ok) {
+      return at.slice(0, at.length - 1)
+    }
+    at = sourceset.folder(at.slice(0, at.length - 1))
+  }
+  return workspace != "" && sourceset.inside(path, workspace) ? workspace : sourceset.folder(path)
+}
+
+function stands(w: sourceset.Tree): bool {
+  return (w.named.get("network") ?? []).some(path => path.endsWith("library/network.qk"))
+}
+
+function judge(mut c: Checker, paths: string[], given: Map<string, string>, whole: bool, tables: string[]): Judged uses files, clock {
+  try {
+    const at = fitting(c, given)
+    const before = c.known.find(each => each.runtime == at && each.paths == paths)
+    const checked = build.explained(paths, given, c.target, c.runtimes[at].data + (whole ? "" : c.library), before == null ? null : before.receipt, tables)
+    const receipt = checked.receipt
+    if (receipt != null && checked.error == "") {
+      c.known = [{ paths, runtime: at, receipt }, ...c.known.filter(each => each.paths != paths)].slice(0, KEPT)
+    }
+    return { error: checked.error, uses: checked.uses ?? [] }
+  } catch (e: files.NotFound | files.Denied) {
+    return { error: `${e.path}: cannot be read`, uses: [] }
+  } catch (e: Unfit) {
+    return { error: e.error, uses: [] }
+  }
+}
+
+type Unfit = { error: string }
+
+function fitting(mut c: Checker, given: Map<string, string>): int uses files, clock fails Unfit | files.NotFound | files.Denied {
+  let parts: string[] = []
+  const own = given.keys().find(path => inputs.stem(path) == "rt_job")
+  if (own == null) {
+    return 0
+  }
+  const home = sourceset.folder(own)
+  for (const name of inputs.catalogue()) {
+    const text = given.get(`${home}${name}.qk`)
+    if (text == null) {
+      return 0
+    }
+    parts.push(`${text.length}:${text}`)
+  }
+  const raw = parts.join("")
+  for (let i = 0; i < c.runtimes.length; i += 1) {
+    if (c.runtimes[i].raw == raw) {
+      return i
+    }
+  }
+  let t = schema.empty([], targets.alone(c.target))
+  const data = shelf.create(t, raw)
+  if (t.error != "") {
+    fail Unfit { error: t.error.split("compiler/").join(home) }
+  }
+  c.runtimes = [c.runtimes[0], { raw, data }]
+  c.known = c.known.filter(each => each.runtime == 0)
+  return 1
+}
+
+function places(error: string, path: string): Map<string, Refusal[]> {
+  let found: Map<string, Refusal[]> = new Map()
+  for (const line of error.split("\n")) {
+    if (line == "") {
+      continue
+    }
+    const at = place(line)
+    const file = at == null ? path : at.path
+    found.set(file, [...(found.get(file) ?? []), at == null ? { line: 1, column: 1, message: line } : at.refusal])
+  }
+  return found
+}
+
+type Place = { path: string, refusal: Refusal }
+
+function place(said: string): Place | null {
+  let from = 0
+  while (true) {
+    const colon = said.indexOf(":", from)
+    const second = colon < 0 ? -1 : said.indexOf(":", colon + 1)
+    const third = second < 0 ? -1 : said.indexOf(":", second + 1)
+    if (third < 0) {
+      return null
+    }
+    const line = int(said.slice(colon + 1, second))
+    const column = int(said.slice(second + 1, third))
+    if (line != null && column != null && line > 0 && column > 0) {
+      return { path: said.slice(0, colon), refusal: { line, column, message: said.slice(third + 1).trim() } }
+    }
+    from = colon + 1
+  }
+  return null
+}
+
+function built(carried: string, target: schema.Target, file: string, check: bool): front.Front uses files, clock fails Unfit | files.NotFound | files.Denied {
+  let c = start(carried, target)
+  let w = sourceset.tree(".", target)
+  sourceset.open(w, new Map())
+  const paths = sourceset.program(w, file.startsWith("./") ? file.slice(2) : file)
+  const given = sourceset.texts(w, paths)
+  return build.program(paths, given, target, c.runtimes[fitting(c, given)].data + (stands(w) ? "" : c.library), true, false, check, false, times.start(false))
+}
+
+function verdict(carried: string, host: schema.Target, file: string): int uses files, screen, clock {
+  try {
+    const made = built(carried, native(file, host), file, true)
+    if (made.error == "") {
+      return 0
+    }
+    screen.error(made.error)
+  } catch (e: Unfit) {
+    screen.error(e.error)
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`${e.path}: cannot be read`)
+  }
+  return 1
+}
+
+function image(carried: string, target: schema.Target, output: string, file: string): int uses files, screen, clock {
+  const debugging = targets.debugging(target)
+  try {
+    const made = built(carried, debugging, file, false)
+    let object = relink.empty(false, 0)
+    const image = targets.generate(made.program, debugging, object, false)
+    const error = made.error != "" ? made.error : image.error
+    if (error == "") {
+      files.image(output, image.words, image.size)
+      return 0
+    }
+    screen.error(error)
+  } catch (e: Unfit) {
+    screen.error(e.error)
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(`${e.path}: cannot be read or written`)
+  }
+  return 1
+}

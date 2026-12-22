@@ -1,0 +1,9 @@
+function fold(path: string): string uses files {
+  return hostPaths.foldPathCase(path.split("\\").join("/"))
+}
+
+function isPathInside(filePath: string, dir: string): bool uses files {
+  const f = fold(filePath)
+  const d = fold(dir)
+  return f == d || f.startsWith(`${d}/`)
+}

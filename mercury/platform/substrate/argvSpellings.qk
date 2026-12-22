@@ -1,0 +1,19 @@
+const BANKED_FLAG_SPELLINGS: Map<string, string> = { "-chat": "--chat", "-concourse-off": "--concourse-off", "-concourse-on": "--concourse-on" }
+
+function applyBankedFlagSpellings(argv: string[]): string[] {
+  let out: string[] = []
+  let optionsEnded = false
+  for (const token of argv) {
+    if (optionsEnded) {
+      out.push(token)
+      continue
+    }
+    if (token == "--") {
+      optionsEnded = true
+      out.push(token)
+      continue
+    }
+    out.push(BANKED_FLAG_SPELLINGS.get(token) ?? token)
+  }
+  return out
+}

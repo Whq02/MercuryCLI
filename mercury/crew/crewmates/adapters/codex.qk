@@ -1,0 +1,206 @@
+const HANDSHAKE_TIMEOUT_MS = 20000
+
+type CodexState = { child: int, eventSeq: int, seatId: string | null }
+
+let states: Map<int, CodexState> = new Map()
+let made = 0
+
+function codexDeclaredCapabilities(): Map<string, crewCapabilities.Declared> {
+  let out: Map<string, crewCapabilities.Declared> = new Map()
+  out.set("structured-activity", { state: "supported", source: "profile:app-server notifications" })
+  out.set("steer-current", { state: "unsupported", source: "profile:no mid-turn injection method" })
+  out.set("start-turn", { state: "unknown", source: "profile:app-server turn surface is experimental \u{2014} unnegotiated" })
+  out.set("hold-next", { state: "unknown", source: "profile:app-server turn surface is experimental \u{2014} unnegotiated" })
+  out.set("cancel-turn", { state: "unknown", source: "profile:app-server turn surface is experimental \u{2014} unnegotiated" })
+  out.set("attach-file", { state: "unknown", source: "profile:unnegotiated" })
+  out.set("attach-image", { state: "unknown", source: "profile:unnegotiated" })
+  out.set("attach-selection", { state: "unsupported", source: "profile:no selection vocabulary" })
+  out.set("resume-session", { state: "unknown", source: "profile:CLI resume exists; app-server resume unnegotiated" })
+  out.set("set-title", { state: "unsupported", source: "profile:no title operation" })
+  out.set("usage-totals", { state: "unknown", source: "profile:unnegotiated" })
+  out.set("artifact-replies", { state: "unsupported", source: "profile:no artifact-thread vocabulary" })
+  return out
+}
+
+door function opened(): int {
+  made += 1
+  states.set(made, { child: 0, eventSeq: 0, seatId: null })
+  return made
+}
+
+door function stateOf(cid: int): CodexState | null {
+  return states.get(cid)
+}
+
+door function childSet(cid: int, child: int) {
+  const found = states.get(cid)
+  if (found == null) {
+    return
+  }
+  states.set(cid, { ...found, child })
+}
+
+door function childCleared(cid: int, child: int): bool {
+  const found = states.get(cid)
+  if (found == null || found.child != child) {
+    return false
+  }
+  states.set(cid, { ...found, child: 0 })
+  return true
+}
+
+door function bound(cid: int, seatId: string) {
+  const found = states.get(cid)
+  if (found == null) {
+    return
+  }
+  states.set(cid, { ...found, seatId })
+}
+
+door function nextEvent(cid: int): int {
+  const found = states.get(cid)
+  if (found == null) {
+    return 0
+  }
+  states.set(cid, { ...found, eventSeq: found.eventSeq + 1 })
+  return found.eventSeq + 1
+}
+
+function note(words: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(words, "debug")
+}
+
+function lineHeard(cid: int, line: string) uses files, shell, screen, network, clock, random, secrets {
+  const parsed = json.parse(line) catch {
+    return
+  }
+  const method = wirecore.at(parsed, "method")
+  if (method == null || method.kind != "string" || parsed == null || parsed.kind != "map" || parsed.map.has("id")) {
+    return
+  }
+  const seq = nextEvent(cid)
+  const state = stateOf(cid)
+  const seatId = state?.seatId
+  if (seatId == null) {
+    return
+  }
+  seatBridge.seatEvent(seatId, { sourceEventId: `${method.string}-${seq}`, kind: method.string, payload: wirecore.at(parsed, "params"), atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
+    note(`[crew/codex] activity not kept: ${e.kind}`)
+  }
+}
+
+function exited(cid: int, child: int) uses files, shell, screen, network, clock, random, secrets {
+  childCleared(cid, child)
+  const state = stateOf(cid)
+  const seatId = state?.seatId
+  if (seatId == null) {
+    return
+  }
+  seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
+    note(`[crew/codex] seat lifecycle not kept: ${e.kind}`)
+  }
+}
+
+function lineListener(cid: int): ndjsonChild.LineListener {
+  return line => lineHeard(cid, line)
+}
+
+function exitListener(cid: int, child: int): ndjsonChild.ExitListener {
+  return (_code, _reason) => exited(cid, child)
+}
+
+function ensureChild(cid: int): int uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(cid)
+  if (state != null && state.child != 0) {
+    return state.child
+  }
+  const child = ndjsonChild.realNdjsonChild("codex", ["app-server"], null, subprocessEnv.subprocessEnv("window", false))
+  childSet(cid, child)
+  ndjsonChild.onLine(child, lineListener(cid))
+  ndjsonChild.onExit(child, exitListener(cid, child))
+  return child
+}
+
+function answersId(id: int): ndjsonChild.LineMatch {
+  return (parsed, _raw) => {
+    const given = wirecore.at(parsed, "id")
+    return given != null && given.kind == "int" && given.int == id
+  }
+}
+
+function randomId(): int uses random {
+  const bytes = random.bytes(4)
+  return ((bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3]) & 2147483647) % 1000000 + 1
+}
+
+function initializeLine(id: int): string uses random {
+  let clientInfo: Map<string, json.Value> = new Map()
+  clientInfo.set("name", jsonvalue.text("mercury"))
+  clientInfo.set("title", jsonvalue.text("Mercury"))
+  clientInfo.set("version", jsonvalue.text("1.0"))
+  let params: Map<string, json.Value> = new Map()
+  params.set("clientInfo", { kind: "map", map: clientInfo })
+  params.set("requestId", jsonvalue.text(uuid.randomUUID()))
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("jsonrpc", jsonvalue.text("2.0"))
+  frame.set("id", { kind: "int", int: id })
+  frame.set("method", jsonvalue.text("initialize"))
+  frame.set("params", { kind: "map", map: params })
+  return json.stringify({ kind: "map", map: frame })
+}
+
+function handshake(cid: int): seatBridge.SeatHandshakeResult uses files, shell, screen, network, clock, random, secrets fails seatBridge.TransportFailed {
+  const child = ensureChild(cid)
+  const id = randomId()
+  ndjsonChild.write(child, initializeLine(id))
+  const result = ndjsonChild.awaitLine(child, answersId(id), HANDSHAKE_TIMEOUT_MS)
+  if (!result.ok) {
+    fail seatBridge.TransportFailed { message: `codex handshake failed: ${result.reason}` }
+  }
+  const error = wirecore.at(result.parsed, "error")
+  if (error != null) {
+    const message = wirecore.at(error, "message")
+    fail seatBridge.TransportFailed { message: `codex handshake refused: ${message != null && message.kind == "string" ? message.string : "undefined"}` }
+  }
+  const agent = wirecore.at(wirecore.at(result.parsed, "result"), "userAgent")
+  const userAgent = agent != null && agent.kind == "string" ? agent.string : null
+  let raw: Map<string, json.Value> = new Map()
+  if (userAgent != null) {
+    raw.set("userAgent", jsonvalue.text(userAgent))
+  }
+  return { protocol: "codex-app-server@jsonrpc-initialize", revision: userAgent ?? "unknown-revision", declared: codexDeclaredCapabilities(), raw: { kind: "map", map: raw } }
+}
+
+door function retired(cid: int) {
+  states.delete(cid)
+}
+
+function detach(cid: int) uses files, shell, screen, network, clock, random, secrets fails seatBridge.TransportFailed {
+  const state = stateOf(cid)
+  if (state == null || state.child == 0) {
+    retired(cid)
+    return
+  }
+  const child = state.child
+  childCleared(cid, child)
+  ndjsonChild.killAndWait(child, ndjsonChild.KILL_ESCALATION_GRACE_MS) catch (e: ndjsonChild.NotExited) {
+    retired(cid)
+    fail seatBridge.TransportFailed { message: e.message }
+  }
+  retired(cid)
+}
+
+function transportOf(cid: int): seatBridge.ExternalSeatTransport {
+  return {
+    adapterKind: "codex",
+    displayName: "Codex",
+    mercuryOwnsProcess: true,
+    handshake: () => handshake(cid),
+    bindSeat: (seatId, _agentId) => bound(cid, seatId),
+    detach: () => detach(cid)
+  }
+}
+
+function codexSeatTransport(): seatBridge.ExternalSeatTransport {
+  return transportOf(opened())
+}

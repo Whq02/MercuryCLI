@@ -1,0 +1,622 @@
+type ModalClient = { id: int, token: string, base: string | null }
+
+type SandboxOpened = { id: string, host: string, port: int, pub: string }
+
+let clients = 0
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+function modalClient(key: string, base: string | null): ModalClient fails hostStore.HostFailed {
+  const joined = hostVendor.joinModalToken(key, null)
+  if (joined.key == "") {
+    fail failed(joined.words)
+  }
+  return { id: nextClient(), token: joined.key, base }
+}
+
+function failed(message: string): hostStore.HostFailed {
+  return { message }
+}
+
+type AppRow = { app_id: string, description: string, state: string, tasks: string, created_at: string | null }
+type ServerRow = { app_id: string, server_url: string, unauthenticated: bool }
+type StatRow = { container_error_count: int }
+type BillingRow = { object_id: string, interval_start: string, cost: string }
+type VolumeRow = { name: string, created_at: string | null }
+type FileRow = { filename: string, type: string, size: float }
+type TokenRow = { token_id: string }
+type ImageRow = { id: string }
+
+function shape(what: string): hostHttp.HostVendorShapeError {
+  return { message: `Modal’s tool answered ${what} in a shape Mercury does not read; Mercury needs an update for this version of Modal’s tool.` }
+}
+
+function appRows(text: string): AppRow[] fails hostHttp.HostVendorShapeError {
+  const result: AppRow[] = json.parse(modalCli.jsonOf(text)) catch {
+    fail shape("app list")
+  }
+  return result
+}
+
+function serverRow(text: string): ServerRow fails hostHttp.HostVendorShapeError {
+  const result: ServerRow = json.parse(modalCli.jsonOf(text)) catch {
+    fail shape("server info")
+  }
+  return result
+}
+
+function statsOf(text: string): StatRow fails hostHttp.HostVendorShapeError {
+  const result: StatRow = json.parse(modalCli.jsonOf(text)) catch {
+    fail shape("server stats")
+  }
+  return result
+}
+
+function reports(text: string): BillingRow[] fails hostHttp.HostVendorShapeError {
+  const result: BillingRow[] = json.parse(modalCli.jsonOf(text)) catch {
+    fail shape("billing report")
+  }
+  return result
+}
+
+function volumeRows(text: string): VolumeRow[] fails hostHttp.HostVendorShapeError {
+  const result: VolumeRow[] = json.parse(modalCli.jsonOf(text)) catch {
+    fail shape("volume list")
+  }
+  return result
+}
+
+function fileRows(text: string): FileRow[] fails hostHttp.HostVendorShapeError {
+  const result: FileRow[] = json.parse(modalCli.jsonOf(text)) catch {
+    fail shape("volume ls")
+  }
+  return result
+}
+
+function tokens(text: string): TokenRow[] fails hostHttp.HostVendorShapeError {
+  const result: TokenRow[] = json.parse(modalCli.jsonOf(text)) catch {
+    fail shape("proxy-tokens list")
+  }
+  return result
+}
+
+function ensureImage(client: ModalClient, limitMs: int, stopped: () => bool): string uses files, shell, clock, network, random fails modalCli.ModalFailure {
+  if (stopped()) {
+    fail failed("The run was stopped.")
+  }
+  const output = modalCli.sandbox(client, ["ensure-image"], limitMs)
+  const built: ImageRow = json.parse(modalCli.jsonOf(output)) catch {
+    fail failed("Modal did not return an image id.")
+  }
+  if (!built.id.startsWith("im-")) {
+    fail failed("Modal did not return an image id.")
+  }
+  return built.id
+}
+
+function sandboxOpen(client: ModalClient, name: string, image: string, publicKey: string, seconds: int, idle: int, volume: string, cores: int = 2, memoryGb: int = 4, limitMs: int = 120000): SandboxOpened uses files, shell, clock, network, random fails modalCli.ModalFailure {
+  const output = modalCli.sandbox(client, ["open", name, image, publicKey, String(seconds), String(idle), volume, String(cores), String(memoryGb * 1024)], limitMs)
+  const row: SandboxOpened = json.parse(modalCli.jsonOf(output)) catch {
+    fail failed("Modal did not return the sandbox and its SSH address.")
+  }
+  if (row.id == "" || row.host == "" || row.port < 1 || row.port > 65535 || row.pub == "") {
+    fail failed("Modal did not return the sandbox and its SSH address.")
+  }
+  return row
+}
+
+function sandboxEnd(client: ModalClient, key: string, limitMs: int = 120000) uses files, shell, clock, network, random fails modalCli.ModalFailure {
+  modalCli.sandbox(client, ["end", key], limitMs)
+}
+
+type ModalGpu = { modal: string, perSecond: float, memoryGb: float }
+
+type ModalServer = { appId: string, serverUrl: string }
+
+type ModalVolumeUse = { users: Map<string, string[]>, unrecorded: string[] }
+
+type ModalVolumeWords = { row: string, refusal?: string }
+
+type ModalManaged = { pod: runpod.HostPod, baseUrl: string | null }
+
+type ModalState = { state: string, words: string }
+
+type ModalControl = { close: string, wakeRow: string, wakeTitle: string, wakeWords: string, wakeConfirm: string, terminateRow: string, terminateWords: string, terminateEnded: string }
+
+const IDLE_MINUTES = hostVendor.MODAL_SLEEPS_AFTER_MINUTES
+
+const IDLE_SECONDS = IDLE_MINUTES * 60
+
+const GPUS: Map<string, ModalGpu> = { H200: { modal: "H200", perSecond: 0.001386, memoryGb: 141.0 }, H100: { modal: "H100", perSecond: 0.001192, memoryGb: 80.0 } }
+
+const APP_NAME = regex.compile("^mercury-[0-9a-f-]{12}$", "")
+
+const TASK_COUNT = regex.compile("^[0-9]+$", "")
+const PROXY_ID = regex.compile("^wk-[A-Za-z0-9_-]+$", "")
+
+const PROXY_SECRET = regex.compile("^ws-[A-Za-z0-9_-]+$", "")
+
+const VOLUME_CHARS = regex.compile("[^a-z0-9._-]+", "g")
+
+const CONTROLS = regex.compile("[\\p{Cc}\\p{Cf}]+", "gu")
+
+const PORT = 30000
+
+const MODAL_KEY_NOTICE = "Mercury runs Modal’s own command-line tool from its folder and hands it your token in its environment only; the endpoint gets a proxy token of its own, deleted at Terminate"
+
+const MODAL_VOLUME_PRICE = "$0.09 a GiB a month with 1 TiB a month free"
+
+const MODAL_STORAGE_NOTICE = `Billed by the second while a container runs. It sleeps after ${IDLE_MINUTES} min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, ${MODAL_VOLUME_PRICE}, until you delete it.`
+
+const TOKEN_REFUSED = "Modal refused this token. Make a new one at https://modal.com/settings/tokens and paste both parts. Nothing was saved."
+
+const TOKEN_DENIED = "Modal knows this token but gives it no access to this workspace. Make one with access at https://modal.com/settings/tokens and paste both parts. Nothing was saved."
+
+const TOKEN_SILENT = "Modal did not answer in 30 s. Nothing was saved. Check the connection and paste the token again."
+
+let servers: Map<string, ModalServer> = new Map()
+cache(64) let errorsReadAt: Map<string, int> = new Map()
+cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+
+door function serverKnown(client: int, id: string): ModalServer | null {
+  return servers.get(`${client}:${id}`)
+}
+
+door function serverKept(client: int, id: string, server: ModalServer | null) {
+  if (server == null) {
+    servers.delete(`${client}:${id}`)
+  } else {
+    servers.set(`${client}:${id}`, server)
+  }
+}
+
+door function errorsDue(client: int, id: string, now: int): bool {
+  if (now - (errorsReadAt.get(`${client}:${id}`) ?? 0) < 60000) {
+    return false
+  }
+  errorsReadAt.set(`${client}:${id}`, now)
+  return true
+}
+
+door function shapes(client: ModalClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function keepShapes(client: int, found: runpod.HostOffer[]) {
+  lastShapes.set(client, found)
+}
+
+function rateLimitPolicy(_client: ModalClient): string {
+  return "Modal is driven through its own command-line tool; Mercury retries reads on the screen and never sends a deploy twice."
+}
+
+function offersNote(_client: ModalClient): string {
+  return `Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used${itemGap.GAP}sleeps after ${IDLE_MINUTES} min idle${itemGap.GAP}$0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.`
+}
+
+function proxyPath(id: string): string uses files, shell fails hostStore.HostFailed {
+  if (!regex.test(APP_NAME, id)) {
+    fail failed(`Modal rentals carry one of Mercury\u{2019}s app names; ${id} is not one.`)
+  }
+  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "modal-proxy"))
+  files.chmod(dir, 0o700) catch {
+  }
+  return hostStore.joined(dir, `${id}.key`)
+}
+
+function readProxyBearer(id: string): string | null uses files, shell fails hostStore.HostFailed {
+  const path = proxyPath(id)
+  const text = files.read(path) catch {
+    files.NotFound => return null
+    files.Denied => fail failed(`EACCES: permission denied, open '${path}'`)
+  }
+  return text.trim() == "" ? null : text.trim()
+}
+
+function forgetProxyBearer(id: string) uses files, shell fails hostStore.HostFailed {
+  const path = proxyPath(id)
+  files.remove(path) catch {
+    files.NotFound => return
+    files.Denied => fail failed(`EACCES: permission denied, unlink '${path}'`)
+  }
+}
+
+function modalVolume(recipe: recipes.HostRecipe): string {
+  return `mercury-${regex.replace(VOLUME_CHARS, recipe.model.toLowerCase(), "-")}`.slice(0, 64)
+}
+
+function recordVolume(record: hostStore.HostRecord): string | null {
+  const recipe = recipesFile.hostRecipeOfRecord(record.recipe, record.recipeRow)
+  return recipe == null ? null : modalVolume(recipe)
+}
+
+function modalVolumeUseWords(use: ModalVolumeUse, name: string): ModalVolumeWords {
+  const users = use.users.get(name) ?? []
+  if (users.length > 0) {
+    return { row: `${itemGap.GAP}used by server ${users.join(", ")}`, refusal: `The Modal server ${users.join(", ")} uses the Volume ${name}. Terminate it first; nothing was deleted.` }
+  }
+  if (use.unrecorded.length > 0) {
+    return { row: `${itemGap.GAP}may be used by server ${use.unrecorded.join(", ")}`, refusal: `Modal lists the Mercury server ${use.unrecorded.join(", ")}, and this profile cannot tell which Volume it uses. Terminate it in Machines I\u{2019}m paying for, or delete the Volume ${name} from the profile that rented it; nothing was deleted.` }
+  }
+  return { row: "" }
+}
+
+function registryImage(image: string): string {
+  const slash = image.indexOf("/")
+  const host = image.slice(0, Math.max(slash, 0))
+  return slash >= 0 && (host.includes(".") || host.includes(":") || host == "localhost") ? image : `docker.io/${image}`
+}
+
+function serverOrigin(value: string): string fails hostStore.HostFailed {
+  const url = webUrl.parse(value) ?? fail failed("Modal gave the Server an address Mercury cannot read; no token was sent.")
+  const origin = `${url.protocol}//${url.hostname}${url.port != "" ? `:${url.port}` : ""}`
+  if (url.username != "" || url.password != "" || url.search != "" || url.hash != "" || url.pathname != "/" || !((url.protocol == "https:" && url.port == "" && url.hostname.endsWith(".modal.run")) || (url.protocol == "http:" && (url.hostname == "127.0.0.1" || url.hostname == "[::1]")))) {
+    fail failed(`The Server\u{2019}s address ${origin} is not a Modal address; no token was sent.`)
+  }
+  return origin
+}
+
+function recordOf(id: string): hostStore.HostRecord | null uses files, shell {
+  const record = hostStore.readHostRecord(id) catch {
+    null
+  }
+  return record
+}
+
+function checkKey(client: ModalClient) uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  try {
+    modalCli.call(client, "token info", [], "check the token", 30000)
+  } catch (e: hostHttp.HostVendorNetworkError) {
+    fail hostHttp.HostVendorNetworkError { message: TOKEN_SILENT, reason: e.reason }
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status == 401 || e.status == 403) {
+      fail hostHttp.HostVendorHttpError { message: e.status == 401 ? TOKEN_REFUSED : TOKEN_DENIED, status: e.status }
+    }
+    fail failed(`${e.message}. Nothing was saved.`)
+  } catch (e: hostStore.HostFailed) {
+    fail failed(`${e.message}. Nothing was saved.`)
+  }
+}
+
+function search(listed: recipes.HostRecipe[]): runpod.HostOffer[] {
+  let found: runpod.HostOffer[] = []
+  for (const recipe of listed) {
+    const gpu = GPUS.get(recipe.gpu)
+    if (gpu == null || (recipe.nodes ?? 1) != 1 || !(recipe.count <= 8) || !recipes.recipeFits(recipe, `NVIDIA ${recipe.gpu}`, gpu.memoryGb, recipe.count, 1)) {
+      continue
+    }
+    found.push({ recipe, gpuId: `NVIDIA ${recipe.gpu}`, price: gpu.perSecond * 3600.0 * recipe.count })
+  }
+  found.sort((a, b) => a.price != b.price ? (a.price < b.price ? -1 : 1) : a.recipe.id.localeCompare(b.recipe.id))
+  return found
+}
+
+function offers(client: ModalClient): runpod.HostOffer[] uses files, shell, clock, random, screen {
+  const found = search(recipesFile.currentHostRecipes())
+  keepShapes(client.id, found)
+  return found
+}
+
+function watchOffer(_client: ModalClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null {
+  return search([recipe]).find(row => row.price <= maxPrice)
+}
+
+function isoOf(text: string | null): string uses clock {
+  if (text == null || text == "") {
+    return dates.iso(clock.now())
+  }
+  const instant = catch dates.parse(text)
+  return dates.iso(instant.ok ? instant.value : clock.now())
+}
+
+function apps(client: ModalClient): AppRow[] uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const rows = appRows(modalCli.call(client, "app list", ["--json"], "list its apps"))
+  if (!rows.every(row => regex.test(TASK_COUNT, row.tasks))) {
+    fail shape("app list")
+  }
+  return rows
+}
+
+function podOf(row: AppRow): runpod.HostPod uses files, shell, clock {
+  const state = row.state
+  const status = state == "deployed" ? (row.tasks != "0" ? "RUNNING" : "EXITED") : state.startsWith("initializing") ? "PROVISIONING" : state.startsWith("stopping") ? "STOPPING" : state.toUpperCase()
+  const createdAt = isoOf(row.created_at)
+  return { id: row.description, name: row.description, status, cost: status == "EXITED" ? 0.0 : recordOf(row.description)?.price ?? 0.0, createdAt, startedAt: createdAt }
+}
+
+function pods(client: ModalClient): runpod.HostPod[] uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  return apps(client).filter(row => regex.test(APP_NAME, row.description) && row.state != "stopped").map(row => podOf(row))
+}
+
+function get(client: ModalClient, id: string): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const row = apps(client).find(app => app.description == id && app.state != "stopped")
+  if (row == null) {
+    fail hostHttp.HostVendorHttpError { message: `Modal no longer lists ${id}.`, status: 404 }
+  }
+  return podOf(row)
+}
+
+function server(client: ModalClient, id: string): ModalServer uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const known = serverKnown(client.id, id)
+  if (known != null) {
+    return known
+  }
+  const row = serverRow(modalCli.call(client, "server info", [id + "/Server", "--json"], "read the Server of " + id))
+  if (row.app_id == "") {
+    fail shape("server info")
+  }
+  if (row.unauthenticated) {
+    fail failed(`The Server of ${id} accepts requests without a token; Terminate it and rent again.`)
+  }
+  serverOrigin(row.server_url)
+  const found: ModalServer = { appId: row.app_id, serverUrl: row.server_url }
+  serverKept(client.id, id, found)
+  return found
+}
+
+function recorded(id: string, status: string, now: int): runpod.HostPod uses files, shell {
+  const record = recordOf(id)
+  const startedAt = record?.startedAt ?? dates.iso(now)
+  return { id, name: id, status, cost: status == "EXITED" ? 0.0 : record?.price ?? 0.0, createdAt: startedAt, startedAt, ssh: { direct: null } }
+}
+
+function knock(client: ModalClient, id: string): int uses files, shell, clock, network, random fails hostVendors.VendorFailure | hostHttp.HostVendorShapeError {
+  const origin = serverOrigin(server(client, id).serverUrl)
+  const bearer = readProxyBearer(id) ?? fail failed(`The proxy token of ${id} is not on this computer, so Mercury cannot reach its Server; Terminate it and start again.`)
+  const answer = fetchDeadline.fetchWithProviderDeadline("Modal", 15000, "GET", `${origin}/v1/models`, { Authorization: `Bearer ${bearer}` }, "")
+  if (answer.status == 0) {
+    fail hostHttp.HostVendorNetworkError { message: `The Server of ${id} did not answer${itemGap.GAP}${modalCli.clean(client, answer.error).split(bearer).join("[redacted]").slice(0, 160)}`, reason: "no answer" }
+  }
+  if (answer.status == 401 || answer.status == 403) {
+    fail hostHttp.HostVendorHttpError { message: `The Server of ${id} refused its proxy token (HTTP ${answer.status}); Terminate it and start again.`, status: answer.status }
+  }
+  return answer.status
+}
+
+function containersFailed(client: ModalClient, id: string): bool uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const now = clock.now()
+  if (!errorsDue(client.id, id, now)) {
+    return false
+  }
+  const started = catch dates.parse(recordOf(id)?.startedAt ?? "")
+  const since = dates.iso(started.ok ? started.value : now - 3600000)
+  const stats = statsOf(modalCli.call(client, "server stats", [id + "/Server", "--since", since, "--json"], "read the Server statistics of " + id))
+  if (stats.container_error_count < 0) {
+    fail shape("server stats")
+  }
+  return stats.container_error_count > 0
+}
+
+function managedEndpoint(client: ModalClient, id: string): ModalManaged uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const up = knock(client, id) == 200
+  const status = up ? "RUNNING" : containersFailed(client, id) ? "ERROR" : "PROVISIONING"
+  const baseUrl: string | null = up ? serverOrigin(server(client, id).serverUrl) + "/v1" : null
+  return { pod: recorded(id, status, clock.now()), baseUrl }
+}
+
+function spend(client: ModalClient, id: string): hostVendor.HostSpend | null uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const started = catch dates.parse(recordOf(id)?.startedAt ?? "")
+  if (!started.ok) {
+    return null
+  }
+  const hour = started.value / 3600000 * 3600000
+  const app = server(client, id)
+  const rows = reports(modalCli.call(client, "billing report", ["--start", dates.iso(hour).slice(0, 19), "-r", "h", "--json"], "read the billing report"))
+  let usd = 0.0
+  let through = hour
+  for (const row of rows) {
+    if (row.object_id == app.appId) {
+      const cost = parseNumber(row.cost)
+      if (cost == null || !Number.isFinite(cost) || cost < 0.0) {
+        fail shape("billing report")
+      }
+      usd += cost
+      const stamp = catch dates.parse(row.interval_start)
+      if (stamp.ok) {
+        through = max(through, stamp.value + 3600000)
+      }
+    }
+  }
+  return { usd, through: dates.iso(through) }
+}
+
+function uncertainDeployment(name: string, detail: string): hostHttp.HostCreateError {
+  return { message: `Modal may have deployed ${name} (${detail}); no second deploy was sent. If it exists it shows under Machines I’m paying for.`, outcome: "ambiguous", instanceId: name }
+}
+
+function create(client: ModalClient, offer: runpod.HostOffer, name: string, now: int): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  if (!regex.test(APP_NAME, name)) {
+    fail failed("Modal rentals carry one of Mercury\u{2019}s app names; nothing was deployed.")
+  }
+  const original = offer.recipe
+  const saved = hostTune.readTunePreferences(original.label.split(itemGap.GAP)[0])
+  const recipe = hostTune.tunedRecipe(original, saved != null && saved.quality == original.id ? saved : hostTune.defaultTune(original, now)) catch (e: hostTune.TuneRefused) {
+    fail failed(e.message)
+  }
+  const gpu = GPUS.get(recipe.gpu) ?? fail failed(`Modal does not sell ${recipe.gpu} here; nothing was deployed.`)
+  const dir = `/workspace/mercury-host/${recipe.id}`
+  const script = [`mkdir -p ${boxExecution.shQuote(dir)}`, ...hostSsh.hostRecipeFileWrites(recipe, dir), hostSsh.hostEngineScript(recipe, dir, { prebuilt: recipe.engine == "llamacpp", pod: false, host: "0.0.0.0" })].join("\n")
+  const made = modalCli.call(client, "workspace proxy-tokens create", ["--name", name, "--json"], "make a proxy token") catch (e) {
+    fail hostHttp.HostCreateError { message: e.message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused" }
+  }
+  const token = json.parse(modalCli.jsonOf(made)) catch {
+    fail hostHttp.HostCreateError { message: shape("proxy-tokens create").message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused" }
+  }
+  const key = wirecore.text(token, "Modal-Key")
+  const secret = wirecore.text(token, "Modal-Secret")
+  if (!regex.test(PROXY_ID, key) || !regex.test(PROXY_SECRET, secret)) {
+    fail hostHttp.HostCreateError { message: shape("proxy-tokens create").message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused" }
+  }
+  fileStore.publishAtomicSync(proxyPath(name), key + "." + secret + "\n", { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail failed(e.message)
+  }
+  const timeout = (hostCosts.hostSetupTimeout(recipe) + 999) / 1000
+  const args = ["--image", registryImage(recipe.image), "--port", String(PORT), "--entrypoint", "bash", "--cmd", "-c " + boxExecution.shQuote(script), "--gpu", gpu.modal + ":" + String(recipe.count), "--volume", modalVolume(recipe) + ":" + dir, "--app-name", name, "--target-concurrency", "none", "--scaledown-window", String(IDLE_SECONDS), "--startup-timeout", String(timeout), "-y"]
+  try {
+    modalCli.call(client, "server deploy", args, "deploy " + name, 3600000)
+  } catch (error: hostHttp.HostVendorHttpError) {
+    if (error.status == 401 || error.status == 403) {
+      const removed = catch modalCli.call(client, "workspace proxy-tokens delete", [key, "-y"], "delete the proxy token of " + name)
+      if (removed.ok) {
+        forgetProxyBearer(name)
+      }
+      fail hostHttp.HostCreateError { message: error.message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused", status: error.status }
+    }
+    fail uncertainDeployment(name, error.message)
+  } catch (error: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
+    fail uncertainDeployment(name, error.message)
+  }
+  return { ...get(client, name), status: "PROVISIONING", cost: offer.price }
+}
+
+function stop(_client: ModalClient, _id: string): runpod.HostPod fails hostStore.HostFailed {
+  fail failed(`Modal has no Stop: the Server sleeps by itself after ${IDLE_MINUTES} min idle and costs $0 asleep. Terminate ends it.`)
+}
+
+function resume(client: ModalClient, id: string): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  return recorded(id, knock(client, id) == 200 ? "RUNNING" : "PROVISIONING", clock.now())
+}
+
+function priceLines(price: float): string[] {
+  return [`$${price.toFixed(2)}/hr: the GPU list price of 4 Dec 2026, billed by the second, + CPU and memory as used`, `After the last request it stays up ${IDLE_MINUTES} min (about $${(price * IDLE_SECONDS / 3600.0).toFixed(2)}), then sleeps at $0; the next request wakes it`]
+}
+
+function stateWords(status: string, cost: float): ModalState {
+  if (status == "TERMINATED") {
+    return { state: "terminated", words: `Modal server terminated${itemGap.GAP}no compute bills` }
+  }
+  const lower = status.toLowerCase()
+  const pair = status == "RUNNING" ? ["awake", `awake${itemGap.GAP}$${cost.toFixed(2)}/hr until ${IDLE_MINUTES} min after the last request`] : status == "EXITED" ? [`asleep${itemGap.GAP}wakes on a request`, `asleep${itemGap.GAP}$0 now${itemGap.GAP}the next request wakes it`] : status == "PROVISIONING" ? ["waking", `waking${itemGap.GAP}billed from now`] : status == "ERROR" ? ["failed to start", `its engine failed to start${itemGap.GAP}Logs shows why${itemGap.GAP}Terminate ends it`] : [lower, `${lower}${itemGap.GAP}may still bill`]
+  return { state: pair[0], words: `Modal server${itemGap.GAP}${pair[1]}` }
+}
+
+function controlWords(pod: runpod.HostPod): ModalControl uses files, shell {
+  const record = recordOf(pod.id)
+  const price = `$${(record?.price ?? pod.cost).toFixed(2)}/hr`
+  const name = record == null ? null : recordVolume(record)
+  const volume = name != null ? `the Modal Volume ${name}` : "its Modal Volume"
+  return {
+    close: pod.status == "EXITED" ? `Close${itemGap.GAP}leave it asleep at $0` : pod.status == "RUNNING" ? `Close${itemGap.GAP}it sleeps ${IDLE_MINUTES} min after the last request` : "Close",
+    wakeRow: `Wake it${itemGap.GAP}billed from now`,
+    wakeTitle: `Wake ${hostVendor.vendorInfo("modal").resourceWord}`,
+    wakeWords: `Its first request starts the container at ${price}, billed by the second from now, + CPU and memory as used; it sleeps again ${IDLE_MINUTES} min after the last request.`,
+    wakeConfirm: "Confirm wake",
+    terminateRow: `Terminate${itemGap.GAP}${name != null ? `Volume ${name}` : "its Volume"} stays${itemGap.GAP}${MODAL_VOLUME_PRICE}`,
+    terminateWords: `Stops the server and deletes its proxy token. The weights stay on ${volume}, ${MODAL_VOLUME_PRICE}, until you delete it in Machines I\u{2019}m paying for.`,
+    terminateEnded: `Modal server terminated${itemGap.GAP}no compute bills${itemGap.GAP}the weights stay on ${volume}, ${MODAL_VOLUME_PRICE}${itemGap.GAP}Machines I\u{2019}m paying for deletes it`
+  }
+}
+
+function weightBytes(client: ModalClient, name: string): int uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const output = modalCli.call(client, "volume ls", [name, "/weights", "--json"], "list the weights in " + name) catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status == 404) {
+      return 0
+    }
+    fail e
+  }
+  let size = 0
+  for (const row of fileRows(output)) {
+    if (row.size < 0.0) {
+      fail shape("volume ls")
+    }
+    size += Math.round(row.size)
+  }
+  return size
+}
+
+function keptVolumes(client: ModalClient): hostVendor.HostKeptVolume[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  const rows = volumeRows(modalCli.call(client, "volume list", ["--json"], "list its volumes"))
+  let result: hostVendor.HostKeptVolume[] = []
+  const listed = recipesFile.currentHostRecipes()
+  for (const row of rows) {
+    if (row.name.startsWith("mercury-")) {
+      const matching = listed.find(recipe => modalVolume(recipe) == row.name)
+      const value: hostVendor.HostKeptVolume = { name: row.name, bytes: weightBytes(client, row.name), createdAt: isoOf(row.created_at) }
+      result.push(matching != null ? { ...value, model: matching.model } : value)
+    }
+  }
+  return result
+}
+
+function volumeUse(client: ModalClient): ModalVolumeUse uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let users: Map<string, string[]> = new Map()
+  let unrecorded: string[] = []
+  for (const pod of pods(client)) {
+    const record = recordOf(pod.id)
+    const volume = record == null ? null : recordVolume(record)
+    if (volume != null) {
+      users.set(volume, [...(users.get(volume) ?? []), pod.id])
+    } else {
+      unrecorded.push(pod.id)
+    }
+  }
+  return { users, unrecorded }
+}
+
+function deleteKeptVolume(client: ModalClient, name: string) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  if (!name.startsWith("mercury-")) {
+    fail failed(`Mercury deletes only the Volumes it named; ${name} was left alone.`)
+  }
+  const refusal = modalVolumeUseWords(volumeUse(client), name).refusal
+  if (refusal != null) {
+    fail failed(refusal)
+  }
+  modalCli.call(client, "volume delete", [name, "-y"], "delete the Volume " + name)
+}
+
+function proxyTokens(client: ModalClient): string[] uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  return tokens(modalCli.call(client, "workspace proxy-tokens list", ["--json"], "list its proxy tokens")).map(row => row.token_id)
+}
+
+function stillListed(client: ModalClient, id: string, token: string | null, readOnly: hostRetry.HostReadOnly | null): bool uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  const listed = readOnly == null ? pods(client) : hostRetry.hostJobReadOnly(readOnly, "app listing", () => pods(client))
+  if (listed.some(row => row.id == id) || token == null) {
+    return token != null || listed.some(row => row.id == id)
+  }
+  const read = (): string[] => proxyTokens(client)
+  return (readOnly == null ? read() : hostRetry.hostJobReadOnly(readOnly, "proxy-token listing", read)).includes(token)
+}
+
+function stopOrGone(client: ModalClient, verb: string, id: string, what: string) uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  modalCli.call(client, verb, [id, "-y"], what) catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status != 404 && e.status != 410) {
+      fail e
+    }
+  }
+}
+
+function terminate(client: ModalClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  const token = readProxyBearer(id)?.split(".")[0]
+  stopOrGone(client, "app stop", id, "stop " + id)
+  if (token != null) {
+    stopOrGone(client, "workspace proxy-tokens delete", token, "delete the proxy token of " + id)
+  }
+  const until = clock.now() + 120000
+  while (true) {
+    const listed = catch stillListed(client, id, token, readOnly)
+    if (!listed.ok) {
+      fail hostRetry.terminationUnconfirmed("Modal", hostVendors.failureWords(() => {
+        fail listed.failure
+      }), hostVendors.failureStatus(() => {
+        fail listed.failure
+      }))
+    }
+    if (!listed.value) {
+      break
+    }
+    if (clock.now() >= until) {
+      fail failed(`Modal still lists ${id} or its proxy token, so the stop is not confirmed and it may still bill. Check https://modal.com/apps and Terminate again.`)
+    }
+    clock.sleep(2000)
+  }
+  forgetProxyBearer(id)
+  serverKept(client.id, id, null)
+}
+
+function logs(client: ModalClient, id: string): string uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const text = modalCli.clean(client, modalCli.call(client, "server logs", [id + "/Server", "--tail", "20"], "read the logs of " + id)).trim()
+  return text != "" ? text : "Modal returned no logs for " + id + "."
+}

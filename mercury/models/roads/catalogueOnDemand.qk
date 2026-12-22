@@ -1,0 +1,163 @@
+const LISTS_OF_THEIR_OWN = ["qwen", "devin", "openai-compat"]
+
+function keyedCatalogueFamilies(): string[] {
+  return [...laneList.LANES.map(each => each.lane), ...LISTS_OF_THEIR_OWN]
+}
+
+function isKeyedCatalogueFamily(family: string): bool {
+  return keyedCatalogueFamilies().includes(family)
+}
+
+type HeldList = { models: int, lastError: string | null }
+
+function heldOf(models: int, lastError: string | null): HeldList {
+  return { models, lastError }
+}
+
+function heldList(family: string): HeldList | null uses files, shell, secrets {
+  switch (family) {
+    case "openrouter": {
+      const account = openrouterAccounts.resolveOpenrouterAccount()
+      const cached = account == null ? null : openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "openai": {
+      const account = openaiCatalogue.resolveOpenaiAccount()
+      const cached = account == null ? null : openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "qwen": {
+      const cached = qwenCatalogue.held()
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "devin": {
+      const cached = devinCatalogue.getCachedDevinCatalogue()
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+    case "gemini": {
+      const cached = geminiCatalogue.held()
+      return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+    }
+  }
+  const cached = compatRoadCatalogue.getCached(family)
+  return cached == null ? null : heldOf(cached.models.length, cached.lastError)
+}
+
+function readCatalogueIfPending(family: string, force: bool): bool uses files, shell, network, clock, random, screen, secrets {
+  if (!isKeyedCatalogueFamily(family)) {
+    return false
+  }
+  if (family == "anthropic") {
+    anthropicCatalogue.primed()
+  }
+  if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
+    return false
+  }
+  signin.runKeyCommand(family)
+  const now = clock.now()
+  if (family == "anthropic") {
+    let read = false
+    for (const door of anthropicCatalogue.anthropicDoors()) {
+      const held = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+      if (force || held == null || held.models.length == 0) {
+        anthropicCatalogue.refreshAnthropicCatalogue(door, force, now)
+        read = true
+      }
+    }
+    return read
+  }
+  const held = family == "qwen" && qwenCatalogue.getCachedQwenCatalogue() == null ? null : heldList(family)
+  if (!force && held != null && (held.models > 0 || held.lastError == null)) {
+    return false
+  }
+  switch (family) {
+    case "openai-compat":
+      compatCatalogue.refreshCompatCatalogues(force, null, now)
+      return true
+    case "openrouter": {
+      const account = openrouterAccounts.resolveOpenrouterAccount()
+      if (account == null) return false
+      openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, force, now)
+      return true
+    }
+    case "openai": {
+      const account = openaiCatalogue.resolveOpenaiAccount()
+      if (account == null) return false
+      openaiCatalogue.refreshOpenaiCatalogue(account.kind, force, now)
+      return true
+    }
+    case "qwen":
+      qwenCatalogue.refreshQwenCatalogue(force, now)
+      return true
+    case "devin":
+      return devinCatalogue.refreshDevinCatalogue(force) != null
+    case "gemini":
+      geminiCatalogue.refreshGeminiCatalogue(force, now)
+      return true
+  }
+  compatRoadCatalogue.refresh(family, force, now)
+  return true
+}
+
+function unreadFamilies(): string[] uses files, shell, secrets {
+  return keyedCatalogueFamilies().filter(family => catalogueGate.catalogueTrafficVerdict(family).allowed && (family == "anthropic" ? anthropicCatalogue.anthropicDoors().some(door => (anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)?.models ?? []).length == 0) : (heldList(family)?.models ?? 0) == 0))
+}
+
+function readCataloguesForOtherFamilies(home: string | null): string[] uses files, shell, network, clock, random, screen, secrets {
+  let read: string[] = []
+  for (const family of keyedCatalogueFamilies()) {
+    if (family == home) {
+      continue
+    }
+    if (readCatalogueIfPending(family, false)) {
+      read.push(family)
+    }
+  }
+  return read
+}
+
+function anthropicListReadForRefusal(now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  const allowed = catalogueGate.catalogueTrafficVerdict("anthropic").allowed
+  for (const door of anthropicCatalogue.anthropicDoors()) {
+    if (allowed) {
+      anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)
+    }
+    const read = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+    if (read == null || read.lastError != null || read.models.length == 0 || catalogueKeep.due(read.fetchedAtMs, now)) {
+      return false
+    }
+  }
+  return true
+}
+
+function openaiListReadForRefusal(now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  const allowed = catalogueGate.catalogueTrafficVerdict("openai").allowed
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account == null) {
+    return true
+  }
+  if (allowed) {
+    openaiCatalogue.refreshOpenaiCatalogue(account.kind, false, now)
+  }
+  const read = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+  return read != null && read.lastError == null && read.models.length > 0 && !catalogueKeep.due(read.lastAttemptAtMs ?? read.fetchedAtMs, now)
+}
+
+function readCatalogueForRefusal(family: string, now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  if (family == "anthropic") {
+    return anthropicListReadForRefusal(now)
+  }
+  if (family == "openai") {
+    return openaiListReadForRefusal(now)
+  }
+  if (family == "qwen") {
+    return qwenAccounts.resolveQwenAccount() == null || qwenCatalogue.readForRefusal(now) != null
+  }
+  if (family == "devin") {
+    return devinAccounts.resolveDevinAccount() == null || devinCatalogue.readForRefusal(now) != null
+  }
+  if (compatChatCallModel.road(family) == null || !compatChatCallModel.credentialed(family)) {
+    return true
+  }
+  return compatRoadCatalogue.readForRefusal(family, now) != null
+}

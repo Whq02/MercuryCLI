@@ -1,0 +1,116 @@
+const DEMO_PATCH: diff.StructuredPatchHunk = { oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines: [" export function greet(name: string): string {", "-  return 'Hello, ' + name", "+  return `Hello, ${name}!`", " }"] }
+
+let picker: Select.State | null = null
+let savedSetting = ""
+
+type Picked = { kind: "none" | "chosen" | "cancelled" | "syntax", setting: string }
+
+function description(setting: string): string {
+  const words = match (setting) {
+    "true-black" => "a pure-black ground",
+    "dark" => "the same palette on the oasis ground",
+    "mono" => "no colour at all \u{2014} the terminal\u{2019}s own ink on its own ground",
+    _ => "a Mercury appearance"
+  }
+  return `${words}${setting == storedThemeSetting.DEFAULT_THEME_SETTING ? " (default)" : ""}`
+}
+
+function themeOptions(): optionMap.SelectOption[] {
+  return themeTheme.REACHABLE_THEME_SETTINGS.map(setting => optionMap.textOption(setting, themeTheme.themeLabel(setting), description(setting)))
+}
+
+function toThemeSetting(value: string): string {
+  return themeTheme.REACHABLE_THEME_SETTINGS.includes(value) ? value : storedThemeSetting.DEFAULT_THEME_SETTING
+}
+
+door function open() {
+  savedSetting = useMercuryTokens.themeSetting()
+  const initial = toThemeSetting(savedSetting)
+  const options = themeOptions()
+  picker = Select.start(options, options.length, initial, initial)
+}
+
+door function held(): Select.State {
+  return picker ?? Select.start(themeOptions(), themeTheme.REACHABLE_THEME_SETTINGS.length, null, null)
+}
+
+door function hold(s: Select.State) {
+  picker = s
+}
+
+door function cancelPreview() {
+  if (savedSetting != "") {
+    useMercuryTokens.chooseTheme(savedSetting)
+  }
+  picker = null
+}
+
+door function chosen(setting: string) {
+  savedSetting = setting
+  useMercuryTokens.chooseTheme(setting)
+  picker = null
+}
+
+function press(key: keys.Key, columns: int, system: string): Picked {
+  const bound = keysResolver.resolveKeyWithChordState(key, ["ThemePicker"], KeybindingProviderSetup.bindings(system), [])
+  if (bound.type == "match" && bound.action == "theme:toggleSyntaxHighlighting") {
+    return { kind: "syntax", setting: "" }
+  }
+  if (key.name == "escape") {
+    cancelPreview()
+    return { kind: "cancelled", setting: "" }
+  }
+  const options = themeOptions()
+  const before = held()
+  const pressed = Select.press(before, Select.props(options), key, columns)
+  if (pressed.event == "cancel") {
+    cancelPreview()
+    return { kind: "cancelled", setting: "" }
+  }
+  if (pressed.event == "change") {
+    const setting = toThemeSetting(pressed.value)
+    chosen(setting)
+    return { kind: "chosen", setting }
+  }
+  hold(pressed.state)
+  const focus = Select.focusedValue(pressed.state, options)
+  if (focus != Select.focusedValue(before, options)) {
+    useMercuryTokens.chooseTheme(toThemeSetting(focus))
+  }
+  return { kind: "none", setting: "" }
+}
+
+function syntaxStatusLine(syntaxOff: bool, system: string): string {
+  const chord = shortcutFormat.getShortcutDisplay("theme:toggleSyntaxHighlighting", "ThemePicker", "ctrl+t", system)
+  if (syntaxOff) {
+    return `Syntax highlighting disabled (${chord} to enable)`
+  }
+  const resolved = useMercuryTokens.themeName()
+  if (themeTheme.isMonochromeTheme(resolved)) {
+    return `Syntax highlighting enabled \u{2014} no colour on Black and white (${chord} to disable)`
+  }
+  return `Syntax theme: ${syntaxName(resolved)} (${chord} to disable)`
+}
+
+function ThemePicker(width: int, columns: int, syntaxOff: bool, exitNotice: string, system: string): string[] {
+  const theme = useMercuryTokens.theme()
+  const options = themeOptions()
+  let rows = [style.paint("The Mercury appearance:", { ...style.plain(), bold: true })]
+  for (const row of Select.view(held(), { ...Select.props(options), visibleOptionCount: options.length }, columns, width)) {
+    rows.push(row)
+  }
+  rows.push(Divider.Divider(width, theme.subtle, "\u{2504}", 0, ""))
+  for (const row of StructuredDiffList.StructuredDiffList(theme, [DEMO_PATCH], false, width, "demo.ts")) {
+    rows.push(row)
+  }
+  rows.push(Divider.Divider(width, theme.subtle, "\u{2504}", 0, ""))
+  rows.push("")
+  rows.push(ThemedText.dimColor(syntaxStatusLine(syntaxOff, system)))
+  rows.push("")
+  rows.push(ThemedText.dimColor(exitNotice != "" ? exitNotice : `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select`))
+  return rows
+}
+
+function syntaxName(resolved: string): string {
+  return resolved == "true-black" || resolved == "dark" ? "Monokai Extended" : "GitHub"
+}

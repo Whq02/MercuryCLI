@@ -1,0 +1,151 @@
+const PENDING = ".moving-extensions"
+const NOTICE = "not-moved.json"
+
+type Left = { id: string, reason: string }
+
+function joined(root: string, name: string): string uses files {
+  return paths.join(filesPath.style(), root, name)
+}
+
+function validId(id: string): bool {
+  const parts = extensionManifest.parseExtensionId(id)
+  return parts != null && regex.test(extensionManifest.NAME_PATTERN, parts.name) && regex.test(extensionManifest.NAME_PATTERN, parts.label) && !extensionManifest.isReservedLabel(parts.label)
+}
+
+function plainTree(root: string, to: string | null): bool uses files fails NotFound | Denied {
+  if (files.lstat(root).kind != "folder") return false
+  if (to != null) folders.make(to)
+  for (const child of files.list(root)) {
+    if (child.name == ".git") continue
+    const source = joined(root, child.name)
+    const target = to == null ? null : joined(to, child.name)
+    if (child.kind == "folder") {
+      if (child.name == "node_modules" || !plainTree(source, target)) return false
+    } else if (child.kind != "file") {
+      return false
+    } else if (target != null) {
+      files.copy(source, target)
+      files.chmod(target, files.lstat(source).mode & 0o777)
+    }
+  }
+  return true
+}
+
+function matches(manifest: json.Value, name: string, version: string): bool {
+  return extensionManifest.textOf(manifest, "name") == name && extensionManifest.textOf(manifest, "version") == version && extensionHealth.versionFloorUnmet(extensionManifest.textOf(manifest, "mercury")) == null
+}
+
+function installedCopy(old: string, id: string, row: Map<string, json.Value>, stage: string): string uses files, shell fails NotFound | Denied {
+  const name = extensionRecords.textOr(row, "name")
+  const version = extensionRecords.textOr(row, "version")
+  const versionDir = extensionPaths.versionFolderName(version) catch { return "invalid version" }
+  const parent = joined(old, "installed")
+  const owner = joined(parent, extensionPaths.idFolderName(id))
+  const from = joined(owner, versionDir)
+  if (id != extensionManifest.extensionId(name, extensionRecords.textOr(row, "label")) || extensionRecords.textOr(row, "path") != from || !folders.exists(from)) return "installed copy not found"
+  folders.remove(stage)
+  if (files.lstat(parent).kind != "folder" || files.lstat(owner).kind != "folder" || !plainTree(from, stage)) return "the folder contains a link or external dependencies"
+  const read = extensionManifest.readManifest(stage, false)
+  if (read.status == "missing") return "the manifest is missing"
+  if (read.status != "ok") {
+    const raw = wirecore.parse(files.read(joined(stage, extensionPaths.MANIFEST_FILE)))
+    return extensionManifest.contributes(raw).has("agents") ? "Mercury 2.0 does not load extension agents" : "Mercury 2.0 cannot load this manifest"
+  }
+  if (!matches(read.manifest, name, version)) return "the manifest does not match this version of Mercury or the installed record"
+  if (extensionTree.hashTree(stage) != extensionRecords.textOr(row, "contentHash") || extensionManifest.contributionsHash(read.manifest, stage) != extensionRecords.textOr(row, "contributionsHash")) return "the installed files have changed"
+  return ""
+}
+
+function moveInstalled(old: string, root: string, pending: string) uses files, shell, clock, random fails NotFound | Denied | durablePublish.DurablePublishError {
+  const previous = extensionRecords.readRecordsFile(joined(old, extensionPaths.INSTALLED_FILE), extensionPaths.INSTALLED_FILE, "id", _ => null)
+  const from = extensionRecords.readRecordsFile(joined(old, extensionPaths.SOURCES_FILE), extensionPaths.SOURCES_FILE, "label", extensionRecords.sourceProblem)
+  const now = extensionRecords.readInstalled()
+  const sources = extensionRecords.readSources()
+  if (!previous.ok || !previous.exists || !from.ok || !now.ok || !sources.ok) return
+  let installed = now.data
+  let known = sources.data
+  let left: Left[] = []
+  const stage = joined(root, ".copying-1.1")
+  for (const [id, row] of previous.data) {
+    if (!validId(id) || installed.has(id)) continue
+    const label = extensionRecords.textOr(row, "label")
+    const source = from.data.get(label)
+    if (source != null && !known.has(label)) known.set(label, source)
+    const problem = extensionRecords.installedProblem({ kind: "map", map: row })
+    const why = problem == null ? installedCopy(old, id, row, stage) : "the installation record is incomplete"
+    if (why != "") {
+      left.push({ id, reason: why })
+      continue
+    }
+    const destination = extensionPaths.getInstalledVersionDir(id, extensionRecords.textOr(row, "version")) catch { continue }
+    if (!folders.exists(destination)) {
+      folders.make(extensionPaths.getInstalledIdDir(id))
+      files.rename(stage, destination)
+    } else if (!plainTree(destination, null) || extensionTree.hashTree(destination) != extensionRecords.textOr(row, "contentHash")) {
+      left.push({ id, reason: "a different copy is already here" })
+      continue
+    }
+    let current = row
+    current.set("path", destination)
+    current.set("previous", null)
+    current.delete("pendingUpdate")
+    installed.set(id, current)
+  }
+  folders.remove(stage)
+  if (known.size != sources.data.size) fileStore.publishAtomicSync(extensionPaths.getSourcesFile(), json.stringify(extensionRecords.documentOf(known), 2), { mode: 0o600 })
+  if (left.length > 0) fileStore.publishAtomicSync(joined(root, NOTICE), json.stringify(left), { mode: 0o600 })
+  if (installed.size != now.data.size) fileStore.publishAtomicSync(extensionPaths.getInstalledFile(), json.stringify(extensionRecords.documentOf(installed), 2), { mode: 0o600 })
+  files.remove(pending)
+}
+
+function takeOver(theirs: string, ours: string) uses files, shell, clock, random {
+  const root = extensionPaths.getExtensionsRoot()
+  const old = joined(theirs, "extensions")
+  const pending = joined(ours, PENDING)
+  if (!folders.exists(pending) && (folders.exists(globalConfig.getGlobalMercuryFile()) || folders.exists(root))) return
+  if (!folders.exists(joined(old, extensionPaths.INSTALLED_FILE))) return
+  folders.make(ours) catch { return }
+  const lock = files.lock(joined(ours, ".extensions.lock")) catch { return }
+  try {
+    if (files.lstat(old).kind == "folder" && (folders.exists(pending) || !folders.exists(root))) {
+      if (!folders.exists(pending)) files.writeNew(pending, "1.1", 0o600)
+      folders.make(root)
+      moveInstalled(old, root, pending)
+    }
+  } catch (e: NotFound | Denied | files.Exists | durablePublish.DurablePublishError) {
+  }
+  files.unlock(lock)
+}
+
+function replacement(id: string): bool uses files, shell {
+  const parsed = extensionManifest.parseExtensionId(id)
+  if (parsed == null) return false
+  const source = extensionRecords.sourcesOrEmpty().get(parsed.label)
+  if (source == null || extensionBlocklist.matchBlock([id, parsed.label, extensionRecords.text(source, "where")]) != null) return false
+  const read = extensionSources.readSourceCatalogue(parsed.label, source)
+  const entry = read.catalogue?.extensions.find(item => item.name == parsed.name)
+  if (entry == null || entry.git != null) return false
+  const dir = extensionCatalogue.entryDirectory(read.root, entry)
+  if (dir == null) return false
+  const plain = plainTree(dir, null) catch { false }
+  if (!plain) return false
+  const loaded = extensionManifest.readManifest(dir, false)
+  return loaded.status == "ok" && matches(loaded.manifest, parsed.name, entry.version)
+}
+
+function takeNotice(): string[] uses files, shell {
+  const root = extensionPaths.getExtensionsRoot()
+  const home = settings.home()
+  if (home == null || folders.exists(joined(home, PENDING))) return []
+  const path = joined(root, NOTICE)
+  const left = json.parse<Left[]>(files.read(path)) catch { return [] }
+  const installed = extensionRecords.installedOrEmpty()
+  let lines: string[] = []
+  for (const item of left) {
+    if (!validId(item.id) || installed.has(item.id)) continue
+    lines.push(`${item.id} was not moved: ${item.reason}.`)
+    if (replacement(item.id)) lines.push(`Install: ${product.binaryName()} extensions install ${item.id}`)
+  }
+  files.remove(path) catch { return [] }
+  return lines
+}

@@ -1,0 +1,496 @@
+const AUTH_FETCH_TIMEOUT_MS = 30000
+const MAX_REDIRECTS = 5
+const RESPONSE_TYPE = "code"
+const CHALLENGE_METHOD = "S256"
+const INVALID_GRANT_ALIASES = ["invalid_refresh_token", "expired_refresh_token", "token_expired"]
+
+failure OAuthError { code: string, message: string }
+
+failure AuthFailed { message: string }
+
+type Fetched = { status: int, headers: Map<string, string>, body: string }
+
+type Fetcher = { origin: string, configured: Map<string, string> }
+
+type Tokens = { access_token: string, token_type: string, expires_in: int | null, scope: string | null, refresh_token: string | null, issuer: string | null }
+
+type ClientInformation = { client_id: string, client_secret: string | null, issuer: string | null, token_endpoint_auth_method: string | null }
+
+type ServerInfo = { authorizationServerUrl: string, authorizationServerMetadata: json.Value, resourceMetadata: json.Value }
+
+type Started = { authorizationUrl: string, codeVerifier: string }
+
+function header(found: Fetched, name: string): string {
+  for (const [key, value] of found.headers) {
+    if (key.toLowerCase() == name) {
+      return value
+    }
+  }
+  return ""
+}
+
+function ok(found: Fetched): bool {
+  return found.status >= 200 && found.status < 300
+}
+
+function originOf(url: string): string | null {
+  const parsed = webUrl.parse(url)
+  return parsed == null ? null : webUrl.origin(parsed)
+}
+
+function isWithinOrigin(from: webUrl.Url, to: webUrl.Url): bool {
+  if (from.protocol == to.protocol && from.hostname == to.hostname && from.port == to.port) {
+    return true
+  }
+  return from.protocol == "http:" && to.protocol == "https:" && from.hostname == to.hostname && from.port == "" && to.port == ""
+}
+
+function normalizeOAuthErrorBody(found: Fetched): Fetched {
+  if (!ok(found)) {
+    return found
+  }
+  const parsed = wirecore.parse(found.body)
+  if (parsed == null || parsed.kind != "map") {
+    return found
+  }
+  if (wirecore.text(parsed, "access_token") != "" && wirecore.text(parsed, "token_type") != "") {
+    return found
+  }
+  const code = wirecore.text(parsed, "error")
+  if (code == "") {
+    return found
+  }
+  let body: Map<string, json.Value> = new Map()
+  for (const [key, value] of parsed) {
+    body.set(key, value)
+  }
+  if (INVALID_GRANT_ALIASES.includes(code)) {
+    body.set("error", "invalid_grant")
+    if (!body.has("error_description")) {
+      body.set("error_description", `Non-standard error code "${code}" normalised to invalid_grant`)
+    }
+  }
+  return { status: 400, headers: found.headers, body: json.stringify(body) }
+}
+
+function once(fetcher: Fetcher, method: string, url: string, headers: Map<string, string>, body: string | null): Fetched uses network fails AuthFailed {
+  let sent: Map<string, string> = new Map()
+  for (const [key, value] of headers) {
+    sent.set(key, value)
+  }
+  if (fetcher.origin != "" && originOf(url) == fetcher.origin) {
+    for (const [key, value] of fetcher.configured) {
+      let had = false
+      for (const name of sent.keys()) {
+        had = had || name.toLowerCase() == key.toLowerCase()
+      }
+      if (!had) {
+        sent.set(key, value)
+      }
+    }
+  }
+  try {
+    const reply = body == null ? network.request({ method, url, headers: sent, timeoutMs: AUTH_FETCH_TIMEOUT_MS }) : network.request({ method, url, headers: sent, body, timeoutMs: AUTH_FETCH_TIMEOUT_MS })
+    const found: Fetched = { status: reply.status, headers: reply.headers, body: reply.body }
+    return method == "POST" ? normalizeOAuthErrorBody(found) : found
+  } catch (e: network.TimedOut) {
+    fail AuthFailed { message: "OAuth request timed out" }
+  } catch (e: network.Unreachable) {
+    fail AuthFailed { message: `fetch failed: ${e.host} could not be reached` }
+  } catch (e: network.Untrusted) {
+    fail AuthFailed { message: `fetch failed: ${e.host} is not trusted (${e.reason})` }
+  } catch (e: network.Closed) {
+    fail AuthFailed { message: "fetch failed: ECONNRESET" }
+  }
+}
+
+function fetched(fetcher: Fetcher, method: string, url: string, headers: Map<string, string>, body: string | null): Fetched uses network fails AuthFailed {
+  let current = url
+  for (let followed = 0; ; followed += 1) {
+    const found = once(fetcher, method, current, headers, body)
+    const location = [301, 302, 303, 307, 308].includes(found.status) ? header(found, "location") : ""
+    const from = webUrl.parse(current)
+    const target = location == "" || from == null ? null : webUrl.resolve(location, from)
+    if (target == null || from == null || followed == MAX_REDIRECTS) {
+      return found
+    }
+    const keepsMethod = method == "GET" || found.status == 307 || found.status == 308
+    const keepsUserinfo = (target.username == "" && target.password == "") || (target.username == from.username && target.password == from.password)
+    if (!keepsMethod || !keepsUserinfo || !isWithinOrigin(from, target)) {
+      return found
+    }
+    current = webUrl.href(target)
+  }
+  fail AuthFailed { message: "fetch failed" }
+}
+
+function strings(v: json.Value, key: string): string[] {
+  let out: string[] = []
+  for (const item of wirecore.list(v, key)) {
+    if (typeof item == "string") {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function flag(v: json.Value, key: string): bool {
+  const held = wirecore.at(v, key)
+  return typeof held == "boolean" && held
+}
+
+function isIssParameterSupported(metadata: json.Value): bool {
+  return flag(metadata, "authorization_response_iss_parameter_supported")
+}
+
+function validateAuthorizationResponseIssuer(iss: string | null, expectedIssuer: string, issParameterSupported: bool) fails AuthFailed {
+  if (expectedIssuer == "") {
+    return
+  }
+  if (iss == null) {
+    if (issParameterSupported) {
+      fail AuthFailed { message: `Issuer mismatch in authorization_response: expected ${expectedIssuer}, got undefined` }
+    }
+    return
+  }
+  if (iss != expectedIssuer) {
+    fail AuthFailed { message: `Issuer mismatch in authorization_response: expected ${expectedIssuer}, got ${iss}` }
+  }
+}
+
+function issuersMatch(a: string, b: string): bool {
+  return a == b || (a.endsWith("/") && a.slice(0, a.length - 1) == b) || (b.endsWith("/") && b.slice(0, b.length - 1) == a)
+}
+
+function selectClientAuthMethod(client: ClientInformation, supported: string[]): string {
+  const hasSecret = client.client_secret != null
+  const stated = client.token_endpoint_auth_method
+  if (stated != null && ["client_secret_basic", "client_secret_post", "none"].includes(stated) && (supported.length == 0 || supported.includes(stated))) {
+    return stated
+  }
+  if (supported.length == 0) {
+    return hasSecret ? "client_secret_basic" : "none"
+  }
+  if (hasSecret && supported.includes("client_secret_basic")) {
+    return "client_secret_basic"
+  }
+  if (hasSecret && supported.includes("client_secret_post")) {
+    return "client_secret_post"
+  }
+  if (supported.includes("none")) {
+    return "none"
+  }
+  return hasSecret ? "client_secret_post" : "none"
+}
+
+function isLoopbackHost(hostname: string): bool {
+  return hostname == "localhost" || hostname.endsWith(".localhost") || hostname == "127.0.0.1" || hostname == "[::1]" || hostname == "::1"
+}
+
+function formEncoded(params: Map<string, string>): string {
+  let pairs: string[] = []
+  for (const [key, value] of params) {
+    pairs.push(`${webUrl.encodeURIComponent(key).split("%20").join("+")}=${webUrl.encodeURIComponent(value).split("%20").join("+")}`)
+  }
+  return pairs.join("&")
+}
+
+function withQuery(url: string, params: [string, string][]): string {
+  const hashAt = url.indexOf("#")
+  const base = hashAt < 0 ? url : url.slice(0, hashAt)
+  const queryAt = base.indexOf("?")
+  let kept: string[] = []
+  if (queryAt >= 0) {
+    for (const pair of base.slice(queryAt + 1).split("&")) {
+      const raw = pair.split("=")[0]
+      const name = webUrl.decodeURIComponent(raw.split("+").join(" ")) ?? raw
+      let replaced = false
+      for (const param of params) {
+        replaced = replaced || param[0] == name
+      }
+      if (pair != "" && !replaced) {
+        kept.push(pair)
+      }
+    }
+  }
+  for (const [key, value] of params) {
+    let one: Map<string, string> = new Map()
+    one.set(key, value)
+    kept.push(formEncoded(one))
+  }
+  return `${queryAt < 0 ? base : base.slice(0, queryAt)}${kept.length > 0 ? `?${kept.join("&")}` : ""}${hashAt < 0 ? "" : url.slice(hashAt)}`
+}
+
+function parseErrorResponse(status: int, body: string): OAuthError {
+  const parsed = wirecore.parse(body)
+  const code = wirecore.text(parsed, "error")
+  if (code != "") {
+    const description = wirecore.text(parsed, "error_description")
+    return { code, message: description == "" ? code : description }
+  }
+  return { code: "server_error", message: `${status > 0 ? `HTTP ${status}: ` : ""}Invalid OAuth error response. Raw body: ${body}` }
+}
+
+function buildWellKnownPath(prefix: string, pathname: string): string {
+  const trimmed = pathname.endsWith("/") ? pathname.slice(0, pathname.length - 1) : pathname
+  return `/.well-known/${prefix}${trimmed}`
+}
+
+function discoverMetadataWithFallback(fetcher: Fetcher, serverUrl: string, wellKnownType: string, metadataUrl: string | null, metadataServerUrl: string | null): Fetched uses network fails AuthFailed {
+  const issuer = webUrl.parse(serverUrl) ?? fail AuthFailed { message: `Invalid URL: ${serverUrl}` }
+  const headers: Map<string, string> = { "MCP-Protocol-Version": protocolClient.LATEST_PROTOCOL_VERSION }
+  if (metadataUrl != null) {
+    return fetched(fetcher, "GET", metadataUrl, headers, null)
+  }
+  const base = metadataServerUrl == null ? issuer : webUrl.parse(metadataServerUrl) ?? issuer
+  const first = webUrl.resolve(buildWellKnownPath(wellKnownType, issuer.pathname), base) ?? fail AuthFailed { message: `Invalid URL: ${serverUrl}` }
+  const response = fetched(fetcher, "GET", `${webUrl.origin(first)}${first.pathname}${issuer.search}`, headers, null)
+  if (issuer.pathname != "/" && ((!ok(response) && response.status < 500) || response.status == 502)) {
+    return fetched(fetcher, "GET", `${webUrl.origin(issuer)}/.well-known/${wellKnownType}`, headers, null)
+  }
+  return response
+}
+
+function discoverOAuthProtectedResourceMetadata(fetcher: Fetcher, serverUrl: string, resourceMetadataUrl: string | null): json.Value uses network fails AuthFailed {
+  const response = discoverMetadataWithFallback(fetcher, serverUrl, "oauth-protected-resource", resourceMetadataUrl, null)
+  if (response.status == 404) {
+    fail AuthFailed { message: "Resource server does not implement OAuth 2.0 Protected Resource Metadata." }
+  }
+  if (!ok(response)) {
+    fail AuthFailed { message: `HTTP ${response.status} trying to load well-known OAuth protected resource metadata.` }
+  }
+  const parsed = wirecore.parse(response.body)
+  if (parsed == null || parsed.kind != "map" || wirecore.text(parsed, "resource") == "") {
+    fail AuthFailed { message: "Invalid OAuth protected resource metadata" }
+  }
+  return parsed
+}
+
+function buildDiscoveryUrls(authorizationServerUrl: string): [string, string][] fails AuthFailed {
+  const url = webUrl.parse(authorizationServerUrl) ?? fail AuthFailed { message: `Invalid URL: ${authorizationServerUrl}` }
+  const origin = webUrl.origin(url)
+  if (url.pathname == "/" || url.pathname == "") {
+    return [[`${origin}/.well-known/oauth-authorization-server`, "oauth"], [`${origin}/.well-known/openid-configuration`, "oidc"]]
+  }
+  const pathname = url.pathname.endsWith("/") ? url.pathname.slice(0, url.pathname.length - 1) : url.pathname
+  return [[`${origin}/.well-known/oauth-authorization-server${pathname}`, "oauth"], [`${origin}/.well-known/openid-configuration${pathname}`, "oidc"], [`${origin}${pathname}/.well-known/openid-configuration`, "oidc"]]
+}
+
+function metadataShaped(parsed: json.Value | null): bool {
+  return parsed != null && parsed.kind == "map" && wirecore.text(parsed, "issuer") != "" && wirecore.text(parsed, "authorization_endpoint") != "" && wirecore.text(parsed, "token_endpoint") != ""
+}
+
+function discoverAuthorizationServerMetadata(fetcher: Fetcher, authorizationServerUrl: string): json.Value uses network fails AuthFailed {
+  const headers: Map<string, string> = { "MCP-Protocol-Version": protocolClient.LATEST_PROTOCOL_VERSION, Accept: "application/json" }
+  for (const [endpoint, kind] of buildDiscoveryUrls(authorizationServerUrl)) {
+    const response = fetched(fetcher, "GET", endpoint, headers, null)
+    if (!ok(response)) {
+      if (response.status < 500 || response.status == 502) {
+        continue
+      }
+      fail AuthFailed { message: `HTTP ${response.status} trying to load ${kind == "oauth" ? "OAuth" : "OpenID provider"} metadata from ${endpoint}` }
+    }
+    const parsed = wirecore.parse(response.body)
+    if (!metadataShaped(parsed)) {
+      fail AuthFailed { message: `Invalid ${kind == "oauth" ? "OAuth" : "OpenID provider"} metadata from ${endpoint}` }
+    }
+    const issuer = wirecore.text(parsed, "issuer")
+    if (!(issuer == authorizationServerUrl || (authorizationServerUrl.endsWith("/") && issuer == authorizationServerUrl.slice(0, authorizationServerUrl.length - 1)))) {
+      fail AuthFailed { message: `Issuer mismatch in metadata: expected ${authorizationServerUrl}, got ${issuer}` }
+    }
+    return parsed
+  }
+  return null
+}
+
+function discoverOAuthServerInfo(fetcher: Fetcher, serverUrl: string, resourceMetadataUrl: string | null): ServerInfo uses network fails AuthFailed {
+  let resourceMetadata: json.Value = null
+  let authorizationServerUrl = ""
+  try {
+    resourceMetadata = discoverOAuthProtectedResourceMetadata(fetcher, serverUrl, resourceMetadataUrl)
+    const servers = strings(resourceMetadata, "authorization_servers")
+    if (servers.length > 0) {
+      authorizationServerUrl = servers[0]
+    }
+  } catch (e: AuthFailed) {
+  }
+  if (authorizationServerUrl == "") {
+    authorizationServerUrl = `${originOf(serverUrl) ?? serverUrl}/`
+  }
+  return { authorizationServerUrl, authorizationServerMetadata: discoverAuthorizationServerMetadata(fetcher, authorizationServerUrl), resourceMetadata }
+}
+
+function resourceUrlFromServerUrl(url: string): string {
+  const parsed = webUrl.parse(url)
+  if (parsed == null) {
+    return url
+  }
+  return webUrl.href({ ...parsed, hash: "" })
+}
+
+function checkResourceAllowed(requestedResource: string, configuredResource: string): bool {
+  const requested = webUrl.parse(requestedResource)
+  const configured = webUrl.parse(configuredResource)
+  if (requested == null || configured == null || webUrl.origin(requested) != webUrl.origin(configured) || requested.pathname.length < configured.pathname.length) {
+    return false
+  }
+  const requestedPath = requested.pathname.endsWith("/") ? requested.pathname : `${requested.pathname}/`
+  const configuredPath = configured.pathname.endsWith("/") ? configured.pathname : `${configured.pathname}/`
+  return requestedPath.startsWith(configuredPath)
+}
+
+function selectResourceURL(serverUrl: string, resourceMetadata: json.Value): string | null fails AuthFailed {
+  if (resourceMetadata == null) {
+    return null
+  }
+  const defaultResource = resourceUrlFromServerUrl(serverUrl)
+  const resource = wirecore.text(resourceMetadata, "resource")
+  if (!checkResourceAllowed(defaultResource, resource)) {
+    fail AuthFailed { message: `Protected resource ${resource} does not match expected ${defaultResource} (or origin)` }
+  }
+  return resource
+}
+
+function determineScope(requestedScope: string | null, resourceMetadata: json.Value, metadata: json.Value, clientScope: string | null, refreshGranted: bool): string | null {
+  const fromResource = strings(resourceMetadata, "scopes_supported").join(" ")
+  let effective = requestedScope != null && requestedScope != "" ? requestedScope : fromResource != "" ? fromResource : clientScope
+  if (effective != null && effective != "" && strings(metadata, "scopes_supported").includes("offline_access") && !effective.split(" ").includes("offline_access") && refreshGranted) {
+    effective = `${effective} offline_access`
+  }
+  return effective
+}
+
+function startAuthorization(authorizationServerUrl: string, metadata: json.Value, client: ClientInformation, redirectUrl: string, scope: string | null, state: string, resource: string | null): Started uses random fails AuthFailed {
+  let authorizationUrl = `${originOf(authorizationServerUrl) ?? authorizationServerUrl}/authorize`
+  if (metadata != null) {
+    authorizationUrl = wirecore.text(metadata, "authorization_endpoint")
+    if (!strings(metadata, "response_types_supported").includes(RESPONSE_TYPE)) {
+      fail AuthFailed { message: `Incompatible auth server: does not support response type ${RESPONSE_TYPE}` }
+    }
+    const methods = strings(metadata, "code_challenge_methods_supported")
+    if (wirecore.at(metadata, "code_challenge_methods_supported") != null && !methods.includes(CHALLENGE_METHOD)) {
+      fail AuthFailed { message: `Incompatible auth server: does not support code challenge method ${CHALLENGE_METHOD}` }
+    }
+  }
+  const codeVerifier = crypto.generateCodeVerifier()
+  let params: [string, string][] = [["response_type", RESPONSE_TYPE], ["client_id", client.client_id], ["code_challenge", crypto.generateCodeChallenge(codeVerifier)], ["code_challenge_method", CHALLENGE_METHOD], ["redirect_uri", redirectUrl]]
+  if (state != "") {
+    params.push(["state", state])
+  }
+  if (scope != null && scope != "") {
+    params.push(["scope", scope])
+    if (scope.split(" ").includes("offline_access")) {
+      params.push(["prompt", "consent"])
+    }
+  }
+  if (resource != null) {
+    params.push(["resource", resource])
+  }
+  return { authorizationUrl: withQuery(authorizationUrl, params), codeVerifier }
+}
+
+function tokensOf(parsed: json.Value): Tokens | null {
+  const access = wirecore.text(parsed, "access_token")
+  const kind = wirecore.text(parsed, "token_type")
+  if (parsed == null || parsed.kind != "map" || access == "" || kind == "") {
+    return null
+  }
+  const expires = wirecore.at(parsed, "expires_in")
+  let expiresIn: int | null = null
+  if (expires != null && expires.kind == "int") {
+    expiresIn = expires.int
+  } else if (expires != null && expires.kind == "string") {
+    expiresIn = parseInt(expires.string)
+  }
+  const scope = wirecore.text(parsed, "scope")
+  const refresh = wirecore.text(parsed, "refresh_token")
+  return { access_token: access, token_type: kind, expires_in: expiresIn, scope: scope == "" ? null : scope, refresh_token: refresh == "" ? null : refresh, issuer: null }
+}
+
+function executeTokenRequest(fetcher: Fetcher, authorizationServerUrl: string, metadata: json.Value, mut params: Map<string, string>, client: ClientInformation | null, resource: string | null): Tokens uses network fails AuthFailed | OAuthError {
+  const endpoint = metadata != null && wirecore.text(metadata, "token_endpoint") != "" ? wirecore.text(metadata, "token_endpoint") : `${originOf(authorizationServerUrl) ?? authorizationServerUrl}/token`
+  const tokenUrl = webUrl.parse(endpoint) ?? fail AuthFailed { message: `Invalid URL: ${endpoint}` }
+  if (tokenUrl.protocol != "https:" && !isLoopbackHost(tokenUrl.hostname)) {
+    fail AuthFailed { message: `Refusing to send credentials to a token endpoint that is not https: ${webUrl.href(tokenUrl)}` }
+  }
+  let headers: Map<string, string> = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }
+  if (resource != null) {
+    params.set("resource", resource)
+  }
+  if (client != null) {
+    const method = selectClientAuthMethod(client, strings(metadata, "token_endpoint_auth_methods_supported"))
+    const secret = client.client_secret
+    if (method == "client_secret_basic") {
+      if (secret == null || secret == "") {
+        fail AuthFailed { message: "client_secret_basic authentication requires a client_secret" }
+      }
+      headers.set("Authorization", `Basic ${wirebase64.encode(`${client.client_id}:${secret}`.bytes())}`)
+    } else {
+      params.set("client_id", client.client_id)
+      if (method == "client_secret_post" && secret != null && secret != "") {
+        params.set("client_secret", secret)
+      }
+    }
+  }
+  const response = fetched(fetcher, "POST", webUrl.href(tokenUrl), headers, formEncoded(params))
+  if (!ok(response)) {
+    const refused = parseErrorResponse(response.status, response.body)
+    fail refused
+  }
+  const parsed = wirecore.parse(response.body)
+  const tokens = tokensOf(parsed)
+  if (tokens == null) {
+    if (wirecore.text(parsed, "error") != "") {
+      const refused = parseErrorResponse(0, response.body)
+      fail refused
+    }
+    fail AuthFailed { message: "The token endpoint answered without an access token" }
+  }
+  return tokens
+}
+
+function exchangeAuthorization(fetcher: Fetcher, authorizationServerUrl: string, metadata: json.Value, client: ClientInformation, authorizationCode: string, iss: string | null, codeVerifier: string, redirectUri: string, resource: string | null): Tokens uses network fails AuthFailed | OAuthError {
+  validateAuthorizationResponseIssuer(iss, wirecore.text(metadata, "issuer"), isIssParameterSupported(metadata))
+  let params: Map<string, string> = { grant_type: "authorization_code", code: authorizationCode, code_verifier: codeVerifier, redirect_uri: redirectUri }
+  return executeTokenRequest(fetcher, authorizationServerUrl, metadata, params, client, resource)
+}
+
+function refreshAuthorization(fetcher: Fetcher, authorizationServerUrl: string, metadata: json.Value, client: ClientInformation, refreshToken: string, resource: string | null): Tokens uses network fails AuthFailed | OAuthError {
+  let params: Map<string, string> = { grant_type: "refresh_token", refresh_token: refreshToken }
+  const tokens = executeTokenRequest(fetcher, authorizationServerUrl, metadata, params, client, resource)
+  return tokens.refresh_token == null ? { ...tokens, refresh_token: refreshToken } : tokens
+}
+
+function registerClient(fetcher: Fetcher, authorizationServerUrl: string, metadata: json.Value, clientMetadata: Map<string, json.Value>, scope: string | null): ClientInformation uses network fails AuthFailed {
+  let registrationUrl = `${originOf(authorizationServerUrl) ?? authorizationServerUrl}/register`
+  if (metadata != null) {
+    registrationUrl = wirecore.text(metadata, "registration_endpoint")
+    if (registrationUrl == "") {
+      fail AuthFailed { message: "Incompatible auth server: does not support dynamic client registration" }
+    }
+  }
+  let submitted: Map<string, json.Value> = new Map()
+  for (const [key, value] of clientMetadata) {
+    submitted.set(key, value)
+  }
+  if (scope != null) {
+    submitted.set("scope", scope)
+  }
+  const response = fetched(fetcher, "POST", registrationUrl, { "Content-Type": "application/json" }, json.stringify(submitted))
+  if (!ok(response)) {
+    fail AuthFailed { message: `Dynamic client registration failed: HTTP ${response.status} ${response.body}` }
+  }
+  const parsed = wirecore.parse(response.body)
+  const id = wirecore.text(parsed, "client_id")
+  if (id == "") {
+    fail AuthFailed { message: "Dynamic client registration answered without a client_id" }
+  }
+  const secret = wirecore.text(parsed, "client_secret")
+  const method = wirecore.text(parsed, "token_endpoint_auth_method")
+  return { client_id: id, client_secret: secret == "" ? null : secret, issuer: null, token_endpoint_auth_method: method == "" ? null : method }
+}
+
+function isHttpsUrl(value: string): bool {
+  const url = webUrl.parse(value)
+  return url != null && url.protocol == "https:" && url.pathname != "/"
+}

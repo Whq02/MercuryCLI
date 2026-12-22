@@ -1,0 +1,158 @@
+type EngineRelease = { build: string, commit: string }
+
+type EngineLlamaFacts = { found: bool, binary?: string, pinned?: bool, refused?: string, refusals?: localEngineLlama.LlamaRefusal[], gpu?: localEngineModels.EngineGpu, runtime: string, release: EngineRelease, version?: string, build?: string, commit?: string }
+
+function usage(): string {
+  return `usage: ${product.binaryName()} ${localEngineIdentity.ENGINE_FLAG} --version | models [--json] | pull REPO | serve MODEL [flags] | install`
+}
+
+function readLlamaFacts(onAsk: ((asked: string) => void uses clock, screen) | null): EngineLlamaFacts uses files, shell, clock, screen {
+  const runtime = localEngineLlama.llamaRuntimeBin()
+  const resolved = localEngineLlama.resolveLlamaServer(localEngineServe.engineLineNeeds(), "auto", onAsk)
+  let facts: EngineLlamaFacts = { found: resolved.found, runtime, release: { build: localEngineIdentity.LLAMACPP_RELEASE.build, commit: localEngineIdentity.LLAMACPP_RELEASE.commit } }
+  if (resolved.found) {
+    facts.binary = resolved.binary
+    facts.pinned = resolved.pinned
+  }
+  if (resolved.refused != null) {
+    facts.refused = resolved.refused
+  }
+  if (resolved.refusals != null) {
+    facts.refusals = resolved.refusals
+  }
+  if (resolved.gpu != null) {
+    facts.gpu = resolved.gpu
+  }
+  if (resolved.version != null) {
+    facts.version = resolved.version
+  }
+  if (resolved.build != null) {
+    facts.build = resolved.build
+  }
+  if (resolved.commit != null) {
+    facts.commit = resolved.commit
+  }
+  return facts
+}
+
+type ModelsDraft = { type: string, depth: int, since_build: int }
+
+type ModelsDrafter = { repo: string, type: string, depth: int, gguf: hfCache.GgufSource }
+
+type ModelsRow = { repo: string, name: string, label: string, family: string, gguf: hfCache.GgufSource, on_disk: bool, bytes_on_disk: int, bytes: int, qualified: bool, kv_cache: localEngineModels.EngineKv[], draft?: ModelsDraft, drafters?: ModelsDrafter[] }
+
+type ModelsList = { served_by: string, cache: string, models: ModelsRow[] }
+
+function modelsJson(root: string): string uses files, shell, screen {
+  let models: ModelsRow[] = []
+  for (const point of localEngineModels.ENGINE_CHECKPOINTS) {
+    const disk = hfCache.ggufOnDisk(root, point.gguf)
+    let row: ModelsRow = { repo: point.repo, name: point.shortName, label: point.label, family: point.family, gguf: point.gguf, on_disk: disk.complete, bytes_on_disk: disk.bytes, bytes: point.gguf.bytes, qualified: point.qualified, kv_cache: point.kvCache }
+    const draft = point.draft
+    if (draft != null) {
+      row.draft = { type: draft.type, depth: draft.depth, since_build: draft.sinceBuild }
+    }
+    const drafters = point.drafters
+    if (drafters != null) {
+      row.drafters = drafters.map(drafter => {
+        const shown: ModelsDrafter = { repo: drafter.repo, type: drafter.type, depth: drafter.depth, gguf: drafter.gguf }
+        return shown
+      })
+    }
+    models.push(row)
+  }
+  const listed: ModelsList = { served_by: localEngineIdentity.ENGINE_SERVED_BY, cache: root, models }
+  return machineJson.machineJsonFromText(json.stringify(listed))
+}
+
+function modelsText(root: string): string uses files, shell {
+  const rows = localEngineModels.ENGINE_CHECKPOINTS.map(point => {
+    const disk = hfCache.ggufOnDisk(root, point.gguf)
+    return `${point.repo}: ${point.label} (${point.family}) \u{2192} ${point.gguf.file}${itemGap.GAP}${disk.complete ? "on disk" : disk.bytes > 0 ? `${disk.bytes} of ${point.gguf.bytes} bytes on disk` : "not pulled"}`
+  })
+  return `${rows.join("\n")}\n`
+}
+
+function gb(bytes: int): string {
+  const scale: float = 1000000000
+  return (bytes / scale).toFixed(2)
+}
+
+function out(text: string) uses screen {
+  screen.write(text)
+}
+
+function err(text: string) uses screen {
+  screen.error(text.endsWith("\n") ? text.slice(0, text.length - 1) : text)
+}
+
+function spoken(message: string): string {
+  return message.startsWith(`${localEngineIdentity.ENGINE_SPEAKER}:`) ? message : `${localEngineIdentity.ENGINE_SPEAKER}: ${message}`
+}
+
+function runLocalEngine(argv: string[]): int uses files, shell, network, clock, random, screen {
+  const verb = argv.at(0)
+  const rest = argv.slice(1)
+  if (verb == "--version" || verb == "version") {
+    out(`${localEngineIdentity.engineVersionLine()}\n`)
+    return 0
+  }
+  if (verb == "models") {
+    const root = hfCache.hfCacheRoot()
+    if (rest.length > 1 || (rest.length == 1 && rest[0] != "--json")) {
+      err(`${usage()}\n`)
+      return 2
+    }
+    out(rest.at(0) == "--json" ? `${modelsJson(root)}\n` : modelsText(root))
+    return 0
+  }
+  if (verb == "pull") {
+    const spec = rest.at(0)
+    if (spec == null || rest.length != 1) {
+      err(`${usage()}\n`)
+      return 2
+    }
+    const gguf = localEngineModels.engineGgufOf(spec)
+    if (gguf == null) {
+      err(`${localEngineIdentity.ENGINE_SPEAKER}: no backend for ${spec} on Mercury's engine; it serves ${localEngineModels.ENGINE_CHECKPOINTS.map(row => row.repo).join(", ")}\n`)
+      return 1
+    }
+    const root = hfCache.hfCacheRoot()
+    const named = `${gguf.repo}@${gguf.revision.slice(0, 7)} ${gguf.file}`
+    const onStart = (have: int) => {
+      out(have == 0 ? `[${localEngineIdentity.ENGINE_SPEAKER}] downloading ${named} (${gb(gguf.bytes)} GB) from Hugging Face\n` : `[${localEngineIdentity.ENGINE_SPEAKER}] resuming ${named} from Hugging Face${itemGap.GAP}${gb(have)} of ${gb(gguf.bytes)} GB on disk, ${gb(gguf.bytes - have)} GB left\n`)
+    }
+    try {
+      const outcome = localEnginePull.pullGguf(root, gguf, onStart)
+      out(`[${localEngineIdentity.ENGINE_SPEAKER}] ${gguf.repo}: ${outcome.bytes} bytes on disk${itemGap.GAP}sha256 verified${outcome.downloaded ? "" : `${itemGap.GAP}already in the cache`}\n`)
+      return 0
+    } catch (e: localEnginePull.GgufPullError) {
+      err(`${localEngineIdentity.ENGINE_SPEAKER}: ${e.message}\n`)
+      return e.stopped ? 143 : 1
+    }
+  }
+  if (verb == "serve") {
+    try {
+      return localEngineServe.runServe(localEngineServe.parseServeArgs(rest))
+    } catch (e: localEngineServe.ServeRefusal) {
+      err(`${spoken(e.message)}\n`)
+      return e.code
+    }
+  }
+  if (verb == "install") {
+    if (rest.length != 0) {
+      err(`${usage()}\n`)
+      return 2
+    }
+    try {
+      const found = localEngineLlama.installLlamaServer(line => out(`[${localEngineIdentity.ENGINE_SPEAKER}] ${line}\n`))
+      out(`[${localEngineIdentity.ENGINE_SPEAKER}] ${localEngineIdentity.llamaCppWords(found.build, found.commit)} installed at ${found.binary}\n`)
+      return 0
+    } catch (e: localEngineLlama.LlamaInstallError) {
+      err(`${localEngineIdentity.ENGINE_SPEAKER}: ${e.message}\n`)
+      return 1
+    }
+  }
+  err(`${usage()}\n`)
+  return 2
+}

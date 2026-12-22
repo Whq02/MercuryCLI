@@ -1,0 +1,115 @@
+type EngineRefusalKind = "port" | "memory" | "not-pulled" | "family" | "exited" | "other"
+
+type EngineRefusal = { kind: EngineRefusalKind, line: string, port?: int, needGib?: float, leftGib?: float, window?: int, nextWindow?: int, cacheGibAt?: float }
+
+type EngineExit = { code: int | null, signal: string | null }
+
+type CacheRoom = { needGib: float | null, leftGib: float | null }
+
+type NextWindow = { window: int, cacheGib: float }
+
+const ENGINE_PREFIX = regex.compile(prefixPattern(), "")
+const SPOKEN_ASIDE = regex.compile(asidePattern(), "")
+const ESCAPES = regex.compile("\\x1b\\[[0-9;]*[A-Za-z]", "")
+const GIBS = regex.compile("(?<!\\d)(\\d+(?:\\.\\d+)?)\\s*GiB", "")
+const CANNOT_LISTEN = regex.compile("cannot listen on ([^\\s:]+):(\\d+) \\(AddressInUse\\)", "")
+const NOT_PULLED = regex.compile("is not in the Hugging Face cache", "")
+const NO_BACKEND = regex.compile("no backend for", "")
+const OVER_LIMIT = regex.compile("more than the .* left under the load limit|lower --context", "")
+const GPU_HAS = regex.compile("GiB the GPU has", "")
+const TOKEN_WINDOW = regex.compile("(?<!\\d)(\\d+)-token", "")
+const SIGNALS: Map<string, int> = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGABRT: 6, SIGBUS: 10, SIGKILL: 9, SIGSEGV: 11, SIGTERM: 15 }
+const SIGNAL_WORDS: Map<string, string> = { SIGKILL: "killed", SIGTERM: "terminated", SIGINT: "interrupted", SIGSEGV: "crashed", SIGABRT: "aborted", SIGBUS: "crashed", SIGILL: "crashed", SIGHUP: "hung up", SIGQUIT: "quit" }
+
+function prefixPattern(): string {
+  return `^${localEngineIdentity.ENGINE_SPEAKER}:\\s*`
+}
+
+function asidePattern(): string {
+  return `^\\[(?:${localEngineIdentity.ENGINE_SPEAKER}|llama\\.cpp)\\] `
+}
+
+function lastStderrLine(text: string): string {
+  const lines = text.split("\n")
+    .map(line => regex.replace(ESCAPES, line.endsWith("\r") ? line.slice(0, line.length - 1) : line, "").trim())
+    .filter(line => line != "" && !line.startsWith("warning:") && !regex.test(SPOKEN_ASIDE, line))
+  return lines.at(-1) ?? ""
+}
+
+function gibsOf(line: string): float[] {
+  return regex.all(GIBS, line).map(m => parseFloat(regex.group(m, line, 1) ?? ""))
+}
+
+function readEngineRefusal(stderr: string, window: int | null, ladder: localEngineContracts.EngineLadderRung[] | null, exit: EngineExit | null): EngineRefusal {
+  const raw = lastStderrLine(stderr)
+  const line = regex.replace(ENGINE_PREFIX, raw, "").trim()
+  const port = regex.find(CANNOT_LISTEN, line, 0)
+  if (port != null) {
+    return { kind: "port", line, port: int(regex.group(port, line, 2) ?? "") ?? 0 }
+  }
+  if (regex.test(NOT_PULLED, line)) {
+    return { kind: "not-pulled", line }
+  }
+  if (regex.test(NO_BACKEND, line)) {
+    return { kind: "family", line }
+  }
+  if (regex.test(OVER_LIMIT, line)) {
+    const gibs = gibsOf(line)
+    const rung = ladder == null ? null : (ladder ?? []).find(r => r.window == window)
+    const room: CacheRoom = regex.test(GPU_HAS, line) ? cacheRoom(gibs, rung == null ? null : rung.fit.parts.cacheGib) : { needGib: gibs.at(0), leftGib: gibs.at(1) }
+    const tokenWindow = regex.find(TOKEN_WINDOW, line, 0)
+    const said = tokenWindow == null ? null : int(regex.group(tokenWindow, line, 1) ?? "")
+    const shown = said != null && said != 0 ? said : window
+    const next = nextWindowUnder(ladder, window, room.leftGib)
+    let refusal: EngineRefusal = { kind: "memory", line }
+    if (room.needGib != null) {
+      refusal.needGib = room.needGib
+    }
+    if (room.leftGib != null) {
+      refusal.leftGib = room.leftGib
+    }
+    if (shown != null) {
+      refusal.window = shown
+    }
+    if (next != null) {
+      refusal.nextWindow = next.window
+      refusal.cacheGibAt = next.cacheGib
+    }
+    return refusal
+  }
+  const spoken = regex.test(ENGINE_PREFIX, raw) ? line : ""
+  if (exit != null && (exit.signal != null || spoken == "")) {
+    return { kind: "exited", line: spoken == "" ? exitWords(exit) : spoken }
+  }
+  return { kind: "other", line: spoken == "" ? exitWords(exit) : spoken }
+}
+
+function exitWords(exit: EngineExit | null): string {
+  if (exit == null) {
+    return "the engine stopped without a word"
+  }
+  const signal = exit.signal
+  if (signal != null) {
+    const number = SIGNALS.get(signal)
+    return `signal ${number != null ? `${number}` : signal} (${SIGNAL_WORDS.get(signal) ?? signal.toLowerCase()})`
+  }
+  return `exit ${exit.code != null ? `${exit.code}` : "unknown"}`
+}
+
+function cacheRoom(gibs: float[], cacheGib: float | null): CacheRoom {
+  const needs = gibs.at(0)
+  const has = gibs.at(1)
+  if (needs == null || has == null || cacheGib == null) {
+    return { needGib: needs, leftGib: null }
+  }
+  return { needGib: cacheGib, leftGib: Math.max(0.0, has - (needs - cacheGib)) }
+}
+
+function nextWindowUnder(ladder: localEngineContracts.EngineLadderRung[] | null, window: int | null, leftGib: float | null): NextWindow | null {
+  if (ladder == null || window == null || leftGib == null) {
+    return null
+  }
+  const below = (ladder ?? []).filter(rung => rung.window < (window ?? 0) && rung.fit.parts.cacheGib <= (leftGib ?? 0.0))
+  const pick = below.at(-1)
+  return pick == null ? null : { window: pick.window, cacheGib: pick.fit.parts.cacheGib }
+}

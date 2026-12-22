@@ -1,0 +1,129 @@
+const HELP_WIDTH = 100
+const KINDS: Map<string, string> = { string: "text", integer: "whole number", number: "number", boolean: "`true` or `false`", array: "list", object: "map" }
+
+function pages(cwd: string): [string, string][] uses files, shell {
+  return [["COMMANDS.md", commandsPage(cwd)], ["COMMAND-LINE.md", commandLinePage()], ["KEYS.md", keysPage()], ["PROVIDER-LIST.md", providersPage()], ["SETTINGS-REFERENCE.md", settingsPage()]]
+}
+
+function commandLine(command: commands.Command): string {
+  const hint = command.argumentHint == "" ? "" : ` ${command.argumentHint}`
+  const others = command.aliases.length == 0 ? "" : ` Other name: ${command.aliases.map(name => `\`/${name}\``).join(", ")}.`
+  const words = (command.menuDescription ?? command.description).trim()
+  return `- \`/${command.name}${hint}\`: ${words}${words.endsWith(".") ? "" : "."}${others}`
+}
+
+function commandsPage(cwd: string): string uses files, shell {
+  const offered = commands.getCommands(cwd).filter(command => !command.isHidden)
+  const own = offered.filter(command => command.source == null).sorted((a, b) => a.name.localeCompare(b.name))
+  const skills = offered.filter(command => command.source == "bundled").sorted((a, b) => a.name.localeCompare(b.name))
+  const lines = ["# Slash commands", "", "<!-- answers: every slash command this version offers: its name, its other names, what it takes and what it does. -->", "",
+    `Write a command in the composer of a chat and press Enter. Mercury ${product.MERCURY_VERSION} writes this list from the commands that it has on this computer.`, ""]
+  return lines.concat(own.map(command => commandLine(command)), ["", "## Skills that are commands", "", "A skill is a set of instructions for the model. You can start these with their names.", ""], skills.map(command => commandLine(command)), [""]).join("\n")
+}
+
+function fenced(title: string, text: string): string[] {
+  return [`## ${title}`, "", "```text", text.trimEnd(), "```", ""]
+}
+
+function commandLinePage(): string {
+  const name = product.binaryName()
+  let lines = ["# The command line", "", `<!-- answers: every command and option of \`${name}\` in a terminal, as \`${name} --help\` prints them. -->`, "",
+    `Mercury ${product.MERCURY_VERSION} writes this page from its own help. \`${name} help COMMAND\` prints one part of it.`, ""]
+  lines = lines.concat(fenced(name, commandHelp.page(main.rootPage(), HELP_WIDTH)))
+  for (const term of cliTerms.COMMANDS) {
+    if (term.hidden ?? false) continue
+    const verb = commandHelp.nameOf(term.term)
+    lines = lines.concat(fenced(`${name} ${verb}`, term.help(HELP_WIDTH)))
+    const group = subcommands.groupNamed(verb)
+    if (group == null) continue
+    for (const sub of group.subs) lines = lines.concat(fenced(`${name} ${verb} ${sub.name}`, subcommands.subPageText(group, sub, HELP_WIDTH)))
+  }
+  return lines.join("\n")
+}
+
+function keysPage(): string uses files {
+  const lines = ["# Keys", "", "<!-- answers: every key that you can change: what it does, its default key, where it works, and the action name to bind it to a different key. -->", "",
+    "These are the default keys that you can change, on this system. `/keys` shows the keys in effect, with your changes. `/keybindings` opens the file for your changes.", "", "The keys in cards, lists and the transcript are fixed. The keys to stop a turn (`ctrl+c`) and to close Mercury (`ctrl+d`) are also fixed.", ""]
+  return lines.concat(keybindings.buildActionTable(files.system(), false), "", "## Where a key works", "", keybindings.buildContextTable(false), "").join("\n")
+}
+
+function words(shape: Map<string, json.Value>, name: string): string {
+  const value = shape.get(name)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function valuesOf(shape: Map<string, json.Value>): string {
+  const listed = shape.get("enum")
+  if (listed == null || listed.kind != "list") return KINDS.get(words(shape, "type")) ?? "text or map"
+  let names: string[] = []
+  for (const one of listed.list) {
+    if (one == null || one.kind != "string") continue
+    names.push(`\`${one.string}\``)
+  }
+  return names.join(", ")
+}
+
+function settingsPage(): string {
+  let lines = ["# Every setting", "", "<!-- answers: every key of settings.json: its full name, the values it takes and what it does. -->", "",
+    `Mercury ${product.MERCURY_VERSION} writes this page from its own settings schema. [Settings](SETTINGS.md) tells where the file is and which file wins.`, "A name with a dot is a key inside a key: `engine.model` is `{\"engine\": {\"model\": \"...\"}}`.", ""]
+  let group = ""
+  for (const key of settingsSchema.SETTINGS) {
+    const shape = schemaOutput.shapeOf(key)
+    const said = words(shape, "description")
+    if (key.path == "" || key.path.startsWith("$") || words(shape, "type") == "object" && said == "") continue
+    const first = key.path.split(".")[0]
+    if (first != group) {
+      group = first
+      lines.push(...(lines[lines.length - 1] == "" ? [] : [""]), `## ${first}`, "")
+    }
+    lines.push(`- \`${key.path}\` (${valuesOf(shape)})${said == "" ? "" : `: ${said}`}`)
+  }
+  return lines.concat("").join("\n")
+}
+
+function coded(names: string[]): string {
+  return names.map(name => `\`${name}\``).join(", ")
+}
+
+function tableRow(cells: string[]): string {
+  return `| ${cells.map(cell => cell.split("|").join("\\|")).join(" | ")} |`
+}
+
+function afterName(label: string): string {
+  return label.split(" \u{2014} ").slice(1).join(" \u{2014} ")
+}
+
+function modelStarts(family: string): string[] {
+  const space = idSpaces.providerIdSpaces().find(each => each.route == family)
+  if (space == null) return [idSpaces.FIRST_PARTY_ID_MARK]
+  const prefix = space.qualifiedPrefix
+  return [...(prefix == null ? [] : [prefix]), ...(space.barePrefixes ?? [])]
+}
+
+function providersPage(): string {
+  const name = product.binaryName()
+  let lines = ["# Every provider", "", "<!-- answers: every provider and key host Mercury can sign in to: its word for /logins, the ways to sign in, the environment variable it reads, the page where its key is made and how its model ids start. -->", "",
+    `Mercury ${product.MERCURY_VERSION} writes this page from its own tables. [Providers and sign-in](PROVIDERS.md) tells how to sign in, which key is used and what the messages mean.`, "",
+    "## Providers", "", `The word is for \`/logins WORD\` in a chat and \`${name} auth login WORD\` in a terminal.`, "",
+    "| Provider | Word | Ways to sign in | Variables | Model ids start with | Key page |", "| --- | --- | --- | --- | --- | --- |"]
+  for (const card of loginCards.CARDS) {
+    const page = card.keyPage
+    lines.push(tableRow([card.row.split(" \u{2014} ")[0], coded([card.family]), afterName(card.row), coded(modelaccess.variables(card.family)), coded(modelStarts(card.family)), page == null ? "" : `https://${page}`]))
+  }
+  lines.push("", "Google Gemini reads `GOOGLE_API_KEY` too, and that one wins. xAI and Mistral read a second key for the usage of a team: `XAI_MANAGEMENT_API_KEY` and `MISTRAL_ADMIN_API_KEY`.")
+  lines.push("", "## Sign-ins and accounts", "", `Open one of these with \`/logins WORD\` in a chat, or with \`${name} auth login WORD\` in a terminal. A model id starts with the word: \`compat/github-copilot/MODEL\`. The settings beside the key hold no secret.`, "",
+    "| Account | Word | How | Variables for the key | Settings it reads | Note |", "| --- | --- | --- | --- | --- | --- |")
+  for (const row of loginFamilyRows.signInRows()) {
+    const signIn = signInList.signInOf(row.value.slice("compat/".length))
+    if (signIn == null) continue
+    lines.push(tableRow([signIn.label, coded([row.value]), signIn.how, coded([...(signIn.env ?? []), ...(signIn.sharedEnv ?? [])]), coded(signIn.plainEnv ?? []), signIn.note ?? ""]))
+  }
+  lines.push("", "## Key hosts", "", "Each host takes one API key. A model id starts with the word: `compat/deepinfra/MODEL`.", "",
+    "| Host | Word | Variables | Key page | Note |", "| --- | --- | --- | --- | --- |")
+  for (const row of loginFamilyRows.hostRows([])) {
+    const host = keyHost.keyHostById(row.value.slice("compat/".length))
+    if (host == null) continue
+    lines.push(tableRow([host.label, coded([row.value]), coded(host.keyEnv), host.keyPage, host.addressIsYours ?? false ? `a gateway you run; the address is ${host.baseUrl} until you change it` : host.note ?? ""]))
+  }
+  return lines.concat("").join("\n")
+}

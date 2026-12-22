@@ -1,0 +1,58 @@
+const SETTLE_MS = 1000
+
+function childZombies(): string[] uses files {
+  let zombies: string[] = []
+  const tasks = files.list("/proc/self/task") catch {
+    return zombies
+  }
+  for (const task of tasks) {
+    const children = files.read(`/proc/self/task/${task.name}/children`) catch {
+      continue
+    }
+    for (const pid of children.trim().split(" ").filter(word => word != "")) {
+      const stat = files.read(`/proc/${pid}/stat`) catch {
+        continue
+      }
+      const close = stat.indexOf(") ")
+      let fields: string[] = []
+      if (close >= 0) {
+        fields = stat.slice(close + 2).split(" ")
+      }
+      if (fields.at(0) == "Z") {
+        zombies.push(`${pid}:${fields.at(19) ?? ""}`)
+      }
+    }
+  }
+  return zombies
+}
+
+function sweeping(): int uses files, shell, clock {
+  let seen: string[] = []
+  while (true) {
+    clock.sleep(SETTLE_MS)
+    let zombies = childZombies()
+    for (const zombie of seen) {
+      if (zombies.includes(zombie) && shell.reap(int(zombie.split(":")[0]) ?? 0)) {
+        zombies = zombies.filter(each => each != zombie)
+      }
+    }
+    seen = zombies
+  }
+  return 0
+}
+
+door function sweep(): int uses files, shell, clock {
+  return jobs.kept(spawn sweeping())
+}
+
+function adoptOrphans(): string | null uses files, shell, clock {
+  if (files.system() != "linux") {
+    return null
+  }
+  const refused = shell.adoptOrphans()
+  if (refused != null) {
+    return refused
+  }
+  sweep()
+  return null
+}

@@ -1,0 +1,182 @@
+const PS = "/bin/ps"
+const PROC_TICKS_PER_SECOND = 100
+const READ_WITHIN_MS = 3000
+const STARTED = regex.compile("^\\s*(\\d+)\\s+(.+?)\\s*$", "")
+
+type PeerRead = { kind: "process", process: operatorCaller.PeerProcess } | { kind: "unread", unread: string }
+
+type Ran = { said: string, fault: string | null }
+
+type Started = { processes: operatorCaller.PeerProcess[], fault: string | null }
+
+function baseOf(file: string): string {
+  return file.slice(file.lastIndexOf("/") + 1)
+}
+
+function ran(file: string, args: string[], utc: bool): Ran uses files, shell {
+  let env = hostEnv.hostEnv("own")
+  if (utc) {
+    env.set("LC_ALL", "C")
+    env.set("TZ", "UTC")
+  }
+  try {
+    const out = shell.run([file, ...args], { timeout: READ_WITHIN_MS, env })
+    if (out.timedOut) {
+      return { said: "", fault: `${baseOf(file)} did not answer within ${READ_WITHIN_MS / 1000} s` }
+    }
+    if (out.code == 0) {
+      return { said: out.stdout, fault: null }
+    }
+    const complaint = out.stderr.trim().split("\n")[0] ?? ""
+    return { said: out.stdout, fault: complaint == "" ? null : `${baseOf(file)} said: ${complaint}` }
+  } catch (e: shell.NotStarted) {
+    return { said: "", fault: `${file} could not be run (ENOENT)` }
+  }
+}
+
+const PROC_PIDTBSDINFO = 3
+const BSD_INFO_BYTES = 136
+const BSD_INFO_PID = 12
+const BSD_INFO_START_SECONDS = 120
+
+door function darwinStartToken(pid: int): string | null uses shell fails system.Missing {
+  const library = system.open("/usr/lib/libSystem.B.dylib")
+  const pidInfo = system.find(library, "proc_pidinfo")
+  const info = system.memory(BSD_INFO_BYTES)
+  const got = system.call(pidInfo, "ppppp>i", [pid, PROC_PIDTBSDINFO, 0, info, BSD_INFO_BYTES])
+  const seconds = got == BSD_INFO_BYTES && system.word(info + BSD_INFO_PID, 4) == pid ? system.word(info + BSD_INFO_START_SECONDS, 8) : 0
+  system.release(info)
+  return seconds > 0 ? dates.iso(seconds * 1000) : null
+}
+
+door function darwinArguments(pids: int[]): Map<int, string[]> uses shell fails system.Missing {
+  let result: Map<int, string[]> = new Map()
+  const library = system.open("/usr/lib/libSystem.B.dylib")
+  const sysctl = system.find(library, "sysctl")
+  const memchr = system.find(library, "memchr")
+  const query = system.memory(24)
+  const size = query + 16
+  system.setWord(query, 4, 1)
+  system.setWord(query + 4, 4, 8)
+  system.setWord(size, 8, 4)
+  const read = system.call(sysctl, "pppppp>i", [query, 2, query + 8, size, 0, 0])
+  const capacity = system.word(query + 8, 4)
+  if (read != 0 || capacity < 4) {
+    system.release(query)
+    return result
+  }
+  const block = system.memory(capacity)
+  system.setWord(query + 4, 4, 49)
+  for (const pid of pids) {
+    system.setWord(query + 8, 4, pid)
+    system.setWord(size, 8, capacity)
+    if (system.call(sysctl, "pppppp>i", [query, 3, block, size, 0, 0]) != 0) {
+      continue
+    }
+    const length = system.word(size, 8)
+    if (length < 4 || length > capacity) {
+      continue
+    }
+    const args = countedArguments(memchr, block, length)
+    if (args == null) {
+      continue
+    }
+    result.set(pid, args)
+  }
+  system.release(block)
+  system.release(query)
+  return result
+}
+
+door function countedArguments(memchr: int, block: int, length: int): string[] | null uses shell {
+  const count = system.word(block, 4)
+  const end = block + length
+  let at = system.call(memchr, "ppp>p", [block + 4, 0, length - 4])
+  if (at == 0 || count <= 0) {
+    return null
+  }
+  while (at < end && system.word(at, 1) == 0) {
+    at += 1
+  }
+  let args: string[] = []
+  while (args.length < count) {
+    if (at >= end) {
+      return null
+    }
+    const stop = system.call(memchr, "ppp>p", [at, 0, end - at])
+    if (stop == 0) {
+      return null
+    }
+    args.push(system.read(at, stop - at))
+    at = stop + 1
+  }
+  return args
+}
+
+function startedOnDarwin(pids: int[]): Started uses files, shell {
+  const listed = ran(PS, ["-o", "pid=,lstart=", "-p", pids.map(one => String(one)).join(",")], true)
+  let processes: operatorCaller.PeerProcess[] = []
+  for (const line of listed.said.split("\n")) {
+    const m = regex.find(STARTED, line, 0)
+    if (m == null) continue
+    const pid = int(regex.group(m, line, 1) ?? "") ?? 0
+    const at = processSweep.parseProcessStartToken(regex.group(m, line, 2) ?? "", localtime.utc())
+    if (!pids.includes(pid) || at == null) {
+      continue
+    }
+    processes.push({ pid, startedAtMs: at })
+  }
+  return { processes, fault: listed.fault }
+}
+
+function startedOnLinux(pid: int): int | null uses files {
+  try {
+    const stat = files.read(`/proc/${pid}/stat`)
+    const ticks = int(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? "")
+    let booted: int | null = null
+    for (const line of files.read("/proc/stat").split("\n")) {
+      if (line.startsWith("btime ")) booted = int(line.slice(6).trim())
+    }
+    return ticks == null || booted == null ? null : booted * 1000 + ticks * 1000 / PROC_TICKS_PER_SECOND
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function readPeerProcess(conn: int): PeerRead uses files, shell, network {
+  const system = files.system()
+  if (system != "macos" && system != "linux" && system != "windows") {
+    return { kind: "unread", unread: `Mercury reads the process on the other end of a connection only on macOS, Linux and Windows, and this is ${system}` }
+  }
+  const peer = network.peer(conn)
+  if (peer.pid <= 0) {
+    return { kind: "unread", unread: "the kernel did not name the process that connected (no reason given)" }
+  }
+  if (system == "windows") {
+    const started = windowsJobs.processStartMs(peer.pid)
+    if (started == null) {
+      return { kind: "unread", unread: `process ${peer.pid} ended before it could be read (no reason given)` }
+    }
+    return { kind: "process", process: { pid: peer.pid, startedAtMs: started } }
+  }
+  if (peer.uid != shell.uid()) {
+    return { kind: "unread", unread: `process ${peer.pid} runs as another user` }
+  }
+  if (system == "linux") {
+    const at = startedOnLinux(peer.pid)
+    return at == null ? { kind: "unread", unread: `process ${peer.pid} ended before it could be read (no reason given)` } : { kind: "process", process: { pid: peer.pid, startedAtMs: at } }
+  }
+  const started = startedOnDarwin([peer.pid])
+  if (started.processes.length == 0) {
+    return { kind: "unread", unread: `process ${peer.pid} ended before it could be read (${started.fault ?? "no reason given"})` }
+  }
+  return { kind: "process", process: started.processes[0] }
+}
+
+function peerReadingFault(): { status: "ok" | "fail", words: string } uses files {
+  const system = files.system()
+  if (system != "macos" && system != "linux" && system != "windows") {
+    return { status: "fail", words: `Mercury reads the process on the other end of a connection only on macOS, Linux and Windows, and this is ${system}, so the daemon takes no verb that acts for the operator from any process` }
+  }
+  return { status: "ok", words: "the daemon reads the process on the other end of each control connection from the system and refuses a verb that acts for the operator to a process inside a Mercury session" }
+}

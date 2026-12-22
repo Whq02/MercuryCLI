@@ -1,0 +1,28 @@
+const NOTIFICATION_KEY = "settings-errors"
+const NOTIFICATION_TIMEOUT_MS = 60000
+
+let seenGeneration = -1
+
+door function settingsMoved(generation: int): bool {
+  if (generation == seenGeneration) {
+    return false
+  }
+  seenGeneration = generation
+  return true
+}
+
+function useSettingsErrors(now: int): bool uses files, shell {
+  if (!settingsMoved(changeDetector.currentGeneration())) {
+    return false
+  }
+  const errors = allErrors.getSettingsWithAllErrors().errors
+  if (processState.getIsRemoteMode()) {
+    return false
+  }
+  if (errors.length > 0) {
+    chat.toast({ key: NOTIFICATION_KEY, text: `${errors.length} settings ${errors.length == 1 ? "issue" : "issues"} \u{2014} /health for details`, color: "warning", priority: "high", timeoutMs: NOTIFICATION_TIMEOUT_MS }, now)
+  } else {
+    chat.untoast(NOTIFICATION_KEY, now)
+  }
+  return true
+}

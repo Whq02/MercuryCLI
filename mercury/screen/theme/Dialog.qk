@@ -1,0 +1,28 @@
+function inputGuide(): string {
+  return Byline.Byline([`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page`, KeyboardShortcutHint.KeyboardShortcutHint("Enter", "confirm", false), KeyboardShortcutHint.KeyboardShortcutHint("esc", "cancel", false)])
+}
+
+function foot(words: string, inner: int): string[] {
+  return wrap.lines(words, inner).map(row => style.paint(row, { ...ThemedText.dim(), italic: true }))
+}
+
+function body(subtitle: string, children: string[], inner: int): string[] {
+  const under: string[] = subtitle == "" ? [] : wrap.lines(subtitle, inner).map(row => ThemedText.dimColor(row))
+  return [...under, "", ...children]
+}
+
+function Dialog(title: string, subtitle: string, children: string[], width: int, insideModal: bool, exitNotice: string, t: mercuryTokens.Tokens): string[] {
+  const ink = useMercuryTokens.theme().permission
+  const inner = max(1, width - (insideModal ? 3 : 4))
+  return Pane.Pane([color.bold(title, ink), ...body(subtitle, children, inner), "", ...foot(exitNotice != "" ? exitNotice : inputGuide(), inner)], width, insideModal, ink, t)
+}
+
+function bodyRoom(guide: string, inner: int, rows: int): int {
+  return max(1, rows - 2 - wrap.lines(guide, inner).length)
+}
+
+function DialogWithin(title: string, body: string[], top: int, width: int, rows: int, guide: string, t: mercuryTokens.Tokens): string[] {
+  const ink = useMercuryTokens.theme().permission
+  const inner = max(1, width - 3)
+  return Pane.Pane([color.bold(wrap.clip(title, inner, "\u{2026}"), ink), ...widgetsComponents.windowed(body, top, bodyRoom(guide, inner, rows), inner), "", ...foot(guide, inner)], width, true, ink, t)
+}

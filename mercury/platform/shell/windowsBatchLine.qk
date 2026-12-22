@@ -1,0 +1,46 @@
+function quotedSegment(segment: string): string {
+  let end = segment.length
+  while (end > 0 && segment[end - 1] == "\\") {
+    end -= 1
+  }
+  return `"${segment}${segment.slice(end)}"`
+}
+
+const PLAIN_NAME = regex.compile("^[A-Za-z0-9_.-]+$", "")
+
+const NEVER_CARRIED = regex.compile("[\"\\r\\n\\x00]|%[^%:\\p{L}\\p{N}_.-]+[%:]", "u")
+
+const NOT_CARRIED = "starts through cmd.exe, which cannot carry"
+
+const FIRST_OF_VARIABLE_NAME = regex.compile("(?<=%[^%:\\p{L}\\p{N}_.-]*)[\\p{L}\\p{N}_.-](?=[^%:]*[%:])", "u")
+
+function quotedWord(word: string): string {
+  let quoted = ""
+  let from = 0
+  for (const bare of regex.all(FIRST_OF_VARIABLE_NAME, word)) {
+    quoted += `${quotedSegment(word.slice(from, bare.start))}${word.slice(bare.start, bare.end)}`
+    from = bare.end
+  }
+  return `${quoted}${quotedSegment(word.slice(from))}`
+}
+
+function uncarried(words: string[]): string | null {
+  return words.find(word => regex.test(NEVER_CARRIED, word))
+}
+
+function notCarried(program: string, word: string): string {
+  const what = word.includes("\"") ? "a double quote" : word.includes("\n") || word.includes("\r") ? "a line break" : "two percent signs with no letter or digit between them"
+  return `${program} ${NOT_CARRIED} ${what}`
+}
+
+function refusal(words: string[]): string | null uses files {
+  const word = files.system() == "windows" && programs.isBatchFile(words[0]) ? uncarried(words) : null
+  return word == null ? null : `${notCarried(words[0], word)} \u{2014} change the word ${json.stringify(word)}`
+}
+
+function cmdLineOf(words: string[]): string | null {
+  if (uncarried(words) != null) {
+    return null
+  }
+  return words.map((word, i) => i == 0 && regex.test(PLAIN_NAME, word) ? word : quotedWord(word)).join(" ")
+}

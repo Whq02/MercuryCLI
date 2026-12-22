@@ -1,0 +1,97 @@
+type BrokenReason = { id: string, reason: string }
+
+type ExtensionsHealthRow = { summary: extensionHealth.HealthSummary, problems: string[], brokenReasons: BrokenReason[], onlyPlatformUnavailable: bool }
+
+function ensureExtensionsLoaded(): activeExtensions.ActiveSet uses files, shell, clock, random, secrets {
+  const kept = activeExtensions.held()
+  if (kept != null) {
+    return kept
+  }
+  return extensionReload.reloaded(filesCwd.getOriginalCwd()).set
+}
+
+function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, random, secrets {
+  const held = activeExtensions.held()
+  const set = held ?? activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
+  if (held == null) {
+    activeExtensions.publishActiveSet(null)
+  }
+  let rows: extensionHealth.SummaryRow[] = []
+  let brokenReasons: BrokenReason[] = []
+  let partials = 0
+  let platformOnly = 0
+  for (const entry of set.roster.entries) {
+    let health: extensionHealth.Health | null = null
+    for (const row of set.healthById) {
+      if (row.id == entry.id) {
+        health = row.health
+      }
+    }
+    rows.push({ id: entry.id, active: health != null, health })
+    if (health == null) {
+      continue
+    }
+    if (health.outcome == "broken") {
+      brokenReasons.push({ id: entry.id, reason: health.reasons.at(0) ?? "broken" })
+    } else if (health.outcome == "partial") {
+      partials += 1
+      if (entry.home == "bundled" && health.reasons.length > 0 && health.reasons.every(reason => bundledExtensions.isBundledNoReleaseDefect(reason))) {
+        platformOnly += 1
+      }
+    }
+  }
+  return { summary: extensionHealth.summariseHealth(rows), problems: set.roster.problems, brokenReasons, onlyPlatformUnavailable: partials > 0 && platformOnly == partials }
+}
+
+function extensionReadinessRows(): readiness.ReadinessRecord[] uses files, shell, clock, random, secrets {
+  const row = extensionsHealthRow()
+  const summary = row.summary
+  const source = "extensions health (one owner)"
+  if (row.problems.length > 0) {
+    return [readiness.record("extension:health", "extension", "extensions", "unavailable", row.problems[0], source, "fix or remove the record file it names under <config home>/extensions")]
+  }
+  if (summary.status == "off") {
+    return [readiness.record("extension:health", "extension", "extensions", "disabled", "no extensions installed", source)]
+  }
+  const state: readiness.ReadinessState = summary.status == "fail" ? "failed" : summary.status == "warn" && !row.onlyPlatformUnavailable ? "degraded" : "ready"
+  let rows = [readiness.record("extension:health", "extension", "extensions", state, row.onlyPlatformUnavailable ? `${summary.evidence} (bundled extensions with no release for this platform)` : summary.evidence, source)]
+  for (const broken of row.brokenReasons.slice(0, 3)) {
+    rows.push(readiness.record(`extension:${broken.id}:broken`, "extension", broken.id, "failed", broken.reason, source, `Run ${product.binaryName()} extensions list.`))
+  }
+  return rows
+}
+
+const SWITCH_SOURCES: settingSources.SettingSource[] = ["userSettings", "localSettings", "projectSettings"]
+
+let pendingFlag = false
+
+let switchesSeen = ""
+
+function switchesSnapshot(): string uses files, shell {
+  let parts: string[] = []
+  for (const source of SWITCH_SOURCES) {
+    const held = extensionBlocklist.at(settings.getSettingsForSource(source), ["extensions"])
+    parts.push(held == null ? "{}" : json.stringify(held))
+  }
+  return parts.join("\n")
+}
+
+door function switchesMoved(snapshot: string): bool {
+  if (switchesSeen != "" && snapshot != switchesSeen) {
+    pendingFlag = true
+  }
+  switchesSeen = snapshot
+  return pendingFlag
+}
+
+door function setExtensionsPending(value: bool) {
+  pendingFlag = value
+}
+
+function isExtensionsPending(): bool uses files, shell {
+  return switchesMoved(switchesSnapshot())
+}
+
+function watchExtensionSwitches() uses files, shell {
+  switchesMoved(switchesSnapshot())
+}

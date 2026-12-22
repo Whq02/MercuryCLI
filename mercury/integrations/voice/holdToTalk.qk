@@ -1,0 +1,199 @@
+type HoldPhase = "holding" | "opening" | "recording" | "spent"
+
+type Hold = { id: int, phase: HoldPhase, pressedAt: int, lastAt: int, repeats: int, heldBack: int, interval: int | null, released: bool, releaseAt: int, openDue: bool, rollDue: bool, widest: int }
+
+type HoldEdit = { kind: "withdrawSpace" } | { kind: "insert", text: string }
+
+const FIRST_REPEAT_WINDOW_MS = 1000
+const RELEASE_GAP_FLOOR_MS = 50
+const RELEASE_GAP_CEILING_MS = 1000
+const RELEASE_GAP_FACTOR = 2
+
+const SPACES = regex.compile("^ +$", "")
+const CONTROL = regex.compile("[\\x{0}-\\x{8}\\x{b}-\\x{1f}\\x{7f}]", "")
+
+let hold: Hold | null = null
+let holds = 0
+let edits: HoldEdit[] = []
+let firstRepeat = 0
+
+function releaseGapMs(current: Hold): int {
+  const interval = current.interval
+  if (interval == null) {
+    const first = firstRepeatMs()
+    return first == 0 ? FIRST_REPEAT_WINDOW_MS : Math.min(FIRST_REPEAT_WINDOW_MS, first * 3 / 2)
+  }
+  return Math.min(RELEASE_GAP_CEILING_MS, Math.max(RELEASE_GAP_FLOOR_MS, Math.max(interval * RELEASE_GAP_FACTOR, current.widest * 3 / 2)))
+}
+
+door function firstRepeatMs(): int {
+  return firstRepeat
+}
+
+door function learnFirstRepeat(delay: int) {
+  firstRepeat = firstRepeat == 0 ? delay : Math.max(delay, (firstRepeat * 3 + delay) / 4)
+}
+
+door function standing(): Hold | null {
+  return hold
+}
+
+door function keep(next: Hold | null) {
+  hold = next
+}
+
+door function edit(change: HoldEdit) {
+  edits.push(change)
+}
+
+door function takeEdits(): HoldEdit[] {
+  const taken = edits
+  edits = []
+  return taken
+}
+
+door function opened(now: int): Hold {
+  holds += 1
+  const next: Hold = { id: holds, phase: "holding", pressedAt: now, lastAt: now, repeats: 0, heldBack: 0, interval: null, released: false, releaseAt: 0, openDue: false, rollDue: false, widest: 0 }
+  hold = next
+  return next
+}
+
+function isPlainText(rawInput: string, key: keys.Key): bool {
+  if (rawInput == "" || key.ctrl || key.alt || key.name != "text") {
+    return false
+  }
+  return !regex.test(CONTROL, rawInput)
+}
+
+function flushHeldBack(count: int) {
+  if (count > 0) {
+    edit({ kind: "insert", text: " ".repeat(count) })
+  }
+}
+
+function release(current: Hold) uses files, shell, clock, random, screen {
+  match (current.phase) {
+    "holding" => {
+      keep(null)
+      flushHeldBack(current.heldBack)
+    },
+    "opening" => {
+      keep({ ...current, released: true })
+    },
+    "recording" => {
+      keep(null)
+      voiceSession.stopVoiceCapture()
+    },
+    _ => {
+      keep(null)
+    }
+  }
+}
+
+function arm(current: Hold): Hold {
+  return { ...current, releaseAt: current.lastAt + releaseGapMs(current) }
+}
+
+function noteRepeats(held: Hold, now: int, count: int): Hold uses files, shell {
+  let current = held
+  for (let i = 0; i < count; i += 1) {
+    if (current.repeats > 0 && now > current.lastAt) {
+      const gap = (now - current.lastAt) / count
+      const prior = current.interval ?? gap
+      current.interval = Math.max(gap, (prior * 3 + gap) / 4)
+      current.widest = Math.max(current.widest, gap)
+    } else if (current.repeats == 0 && i == 0 && now > current.pressedAt) {
+      learnFirstRepeat(now - current.pressedAt)
+    }
+    if (current.repeats == 0 && current.phase == "holding") {
+      current.rollDue = true
+    }
+    current.repeats += 1
+    current.lastAt = now
+    if (current.phase == "holding") {
+      if (now - current.pressedAt >= voiceSession.HOLD_TO_TALK_MS) {
+        current.phase = "opening"
+        current.heldBack = 0
+        current.openDue = true
+      } else {
+        current.heldBack += 1
+      }
+    } else if (current.phase == "recording" && voiceSession.voiceSnapshot().phase != "recording") {
+      current.phase = "spent"
+    }
+  }
+  return current
+}
+
+function openTake(current: Hold) uses files, shell, clock, random, screen {
+  const outcome = voiceSession.startVoiceCapture("hold")
+  const now = standing()
+  if (now == null || now.id != current.id) {
+    return
+  }
+  if (outcome.kind != "started") {
+    keep({ ...now, phase: "spent" })
+    return
+  }
+  edit({ kind: "withdrawSpace" })
+  if (now.released) {
+    voiceSession.cancelVoiceCapture()
+    keep(null)
+    return
+  }
+  keep({ ...now, phase: "recording", lastAt: clock.now() })
+}
+
+function tick(now: int) uses files, shell, clock, random, screen {
+  const before = standing()
+  if (before == null || before.phase == "spent") {
+    voiceSession.dropPreroll()
+  }
+  const held = standing()
+  if (held == null) {
+    return
+  }
+  if (held.rollDue) {
+    keep({ ...held, rollDue: false })
+    voiceSession.preroll()
+    tick(now)
+    return
+  }
+  if (held.openDue) {
+    const opening = { ...held, openDue: false }
+    keep(opening)
+    openTake(opening)
+    return
+  }
+  if (now >= held.releaseAt) {
+    release(held)
+  }
+}
+
+function holdToTalkKey(rawInput: string, key: keys.Key, composerMode: string, now: int): string uses files, shell {
+  const mouse = key.mouse
+  if (mouse != null && (mouse.action == "wheelup" || mouse.action == "wheeldown")) {
+    return rawInput
+  }
+  const spaces = !key.ctrl && !key.alt && key.name == "text" && regex.test(SPACES, rawInput) ? rawInput.length : 0
+  if (spaces == 0) {
+    const held = standing()
+    if (held == null || held.phase != "holding") {
+      return rawInput
+    }
+    keep(null)
+    return held.heldBack > 0 && isPlainText(rawInput, key) ? " ".repeat(held.heldBack) + rawInput : rawInput
+  }
+  const held = standing()
+  if (held == null) {
+    if (!voiceSession.voiceSnapshot().enabled || composerMode != "prompt") {
+      return rawInput
+    }
+    keep(arm(noteRepeats(opened(now), now, spaces - 1)))
+    return " "
+  }
+  const next = noteRepeats(held, now, spaces)
+  keep(arm(next))
+  return ""
+}

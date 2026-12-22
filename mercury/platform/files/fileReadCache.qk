@@ -1,0 +1,31 @@
+const MOST_BYTES = 4194304
+
+type Cached = { content: string, modified: int, changed: int, size: int, device: int, inode: int }
+
+let entries: Map<string, Cached> = new Map()
+let bytes = 0
+
+door function readFile(path: string): string uses files fails syncFileRead.NotARegularFile {
+  const seen = files.stat(path)
+  const cached = entries.get(path)
+  if (cached != null && cached.modified == seen.modified && cached.changed == seen.changed && cached.size == seen.size && cached.device == seen.device && cached.inode == seen.inode) {
+    return cached.content
+  }
+  if (cached != null) {
+    bytes -= cached.content.length
+    entries.delete(path)
+  }
+  const decoded = syncFileRead.readFileSyncWithMetadata(path)
+  const content = filesFile.needsPowerShellBom(path) ? utf8.unmarked(decoded.content) : decoded.content
+  if (content.length > MOST_BYTES) {
+    return content
+  }
+  while (bytes + content.length > MOST_BYTES) {
+    const oldest = entries.keys()[0]
+    bytes -= entries[oldest].content.length
+    entries.delete(oldest)
+  }
+  entries.set(path, { content, modified: seen.modified, changed: seen.changed, size: seen.size, device: seen.device, inode: seen.inode })
+  bytes += content.length
+  return content
+}

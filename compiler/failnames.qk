@@ -1,0 +1,48 @@
+function read(t: schema.Tree, b: schema.Table, module: string, spelling: string): string[] {
+  let found: string[] = []
+  let opened: Map<string, bool> = new Map()
+  gather(t, b, module, module, spelling, found, opened)
+  return found
+}
+
+function gather(t: schema.Tree, b: schema.Table, user: string, home: string, spelling: string, mut found: string[], mut opened: Map<string, bool>) {
+  const kin = typekey.failures(b, home, spelling)
+  if (kin.length > 1) {
+    for (const each of kin) {
+      found.push(each)
+    }
+    return
+  }
+  const key = typekey.qualifiedName(t, b, home, spelling)
+  const decl = b.symbols.get(key)
+  if (decl == null || !union(t, decl, true)) {
+    found.push(home == user ? spelling : key)
+    return
+  }
+  if (opened.has(key)) {
+    return
+  }
+  opened.set(key, true)
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const member = t.nodes[t.nodes[arm].kids[1]].kids[0]
+    gather(t, b, user, bindings.moduleOf(t, decl), t.nodes[member].text, found, opened)
+  }
+}
+
+function union(t: schema.Tree, decl: int, wrap: bool): bool {
+  if (t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclNullable(t, decl)) {
+    return false
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const fields = t.nodes[arm].kids
+    if (t.nodes[arm].tag != tag.ARM || (fields.length == 2 && t.nodes[fields[0]].tok == t.nodes[arm].tok) != wrap) {
+      return false
+    }
+  }
+  return true
+}
+
+function failure(t: schema.Tree, b: schema.Table, ty: string): bool {
+  const decl = b.symbols.get(ty)
+  return decl != null && union(t, decl, false)
+}

@@ -1,0 +1,539 @@
+const IMAGE_SETUP_HINT = `\u{2191}\u{2193} select${itemGap.GAP}p pull${itemGap.GAP}d default${itemGap.GAP}t test image${itemGap.GAP}esc closes`
+const IMAGE_SETUP_LINE = "Local images and video"
+const IMAGE_SETUP_WIDTH = 110
+const IMAGE_SETUP_ROWS = 30
+const ORDER = "imagesetup:"
+
+type Place = { id: string, words: string }
+
+type Work = () => int uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused | files.Denied | files.NotFound | shell.NotStarted | Fault
+
+type DialogState = {
+  snapshot: mediaSetup.MediaSnapshot | null,
+  preview: string[],
+  error: string,
+  cursor: int,
+  places: Place[] | null,
+  placeCursor: int,
+  busy: string,
+  notice: string,
+  ask: mediaSetup.MediaPullPlan | null,
+  answer: int,
+  stop: bool,
+  running: bool,
+  source: string | null
+}
+
+let dialog: DialogState = fresh(null, "")
+
+function fresh(source: string | null, error: string): DialogState {
+  return { preview: [], snapshot: null, error, cursor: 0, places: null, placeCursor: 0, busy: "", notice: "", ask: null, answer: 0, stop: false, running: false, source }
+}
+
+door function begin(source: string | null, error: string) {
+  dialog = fresh(source, error)
+}
+
+door function current(): DialogState {
+  return dialog
+}
+
+door function loaded(snapshot: mediaSetup.MediaSnapshot | null) {
+  dialog.snapshot = snapshot
+}
+
+door function failedWith(words: string) {
+  dialog.error = words
+}
+
+door function noticed(words: string) {
+  dialog.notice = words
+}
+
+door function busyWith(words: string) {
+  dialog.busy = words
+}
+
+door function asked(plan: mediaSetup.MediaPullPlan) {
+  dialog.ask = plan
+  dialog.answer = 0
+}
+
+door function answered(yes: bool) {
+  dialog.answer = yes ? 1 : -1
+  dialog.ask = null
+}
+
+door function answer(): int {
+  return dialog.answer
+}
+
+door function stopAsked() {
+  dialog.stop = true
+}
+
+door function stopped(): bool {
+  return dialog.stop
+}
+
+door function moved(cursor: int) {
+  dialog.cursor = cursor
+}
+
+door function placesShown(places: Place[] | null, cursor: int) {
+  dialog.places = places
+  dialog.placeCursor = cursor
+}
+
+door function sourceTaken() {
+  dialog.source = null
+}
+
+door function claimed(label: string): bool {
+  if (dialog.running) {
+    return false
+  }
+  dialog.running = true
+  dialog.stop = false
+  dialog.busy = label
+  dialog.error = ""
+  dialog.notice = ""
+  return true
+}
+
+door function released() {
+  dialog.running = false
+  dialog.busy = ""
+  dialog.ask = null
+}
+
+function settingsFor(snapshot: mediaSetup.MediaSnapshot, root: string): mediaSettings.MediaSettings uses files, shell {
+  const given = mediaSettings.readMediaSettings()
+  return snapshot.host == null ? { ...given, root } : given
+}
+
+function stopFlag(): bool {
+  return stopped()
+}
+
+function progressOf(title: string): (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen {
+  return event => {
+    const words = mediaSetup.mediaProgressWords(event)
+    busyWith(words != "" ? words : title)
+  }
+}
+
+function consent(plan: mediaSetup.MediaPullPlan): bool uses clock {
+  asked(plan)
+  while (answer() == 0 && !stopped()) {
+    pace.beat(50, "the user's answer on the image setup card")
+  }
+  return answer() > 0
+}
+
+function refresh() uses files, shell, network, clock, random, screen, secrets {
+  if (mediaSettings.readMediaSettings().enabled ?? false) {
+    extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
+  }
+}
+
+function pulled(args: string[], onProgress: (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen, given: mediaSettings.MediaSettings) uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused {
+  mediaSetup.runMediaSetup(args, onProgress, stopped, given)
+  const first = args.length > 0 ? args[0] : ""
+  const newlyEnabled = (first == "pull-model" || first == "add-model") && !(mediaSettings.readMediaSettings().enabled ?? false)
+  if (newlyEnabled) {
+    mediaSettings.saveMediaSettings({ enabled: true })
+  }
+  if (newlyEnabled || (mediaSettings.readMediaSettings().host != null && first == "pull-runtime")) {
+    refresh()
+  }
+}
+
+function runWith(given: mediaSettings.MediaSettings): (args: string[], onProgress: (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen) => void uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused | files.Denied | files.NotFound | shell.NotStarted | Fault {
+  return (args, onProgress, stopped) => pulled(args, onProgress, stopped, given)
+}
+
+function pullWorkOf(plan: mediaSetup.MediaPullPlan, given: mediaSettings.MediaSettings): Work {
+  return () => {
+    mediaSetup.pullMedia(plan, consent, runWith(given), progressOf(plan.title), stopFlag)
+    return 0
+  }
+}
+
+function addWorkOf(source: string, root: string, given: mediaSettings.MediaSettings): Work {
+  return () => {
+    const added = mediaSetup.mediaAddPlan(source, root, given, stopFlag)
+    const progress = progressOf(added.plan.title)
+    if (added.remote) {
+      mediaSetup.pullMedia(added.plan, consent, runWith(given), progress, stopFlag)
+    } else {
+      pulled(added.plan.args, progress, stopFlag, given)
+    }
+    sourceTaken()
+    return 0
+  }
+}
+
+function chooseWorkOf(host: string): Work {
+  return () => {
+    mediaSettings.saveMediaSettings({ host: host == "" ? null : host })
+    refresh()
+    return 0
+  }
+}
+
+function defaultWorkOf(kind: string, model: string): Work {
+  return () => {
+    mediaSettings.saveMediaSettings(kind == "image" ? { imageModel: model } : { videoModel: model })
+    return 0
+  }
+}
+
+function reload() uses files, shell, clock, network, random, screen fails mediaSettings.MediaFailed {
+  const given = mediaSettings.readMediaSettings()
+  if (given.host != null) {
+    mediaBundle.ensureMediaNode()
+    mediaBundle.mediaServerPath(given)
+  }
+  loaded(mediaSetup.readMediaSnapshot())
+}
+
+function openFailed(code: string, where: string): string {
+  return code + ", open '" + where + "'"
+}
+
+function settled(work: Work): int uses files, shell, network, clock, random, screen, secrets {
+  try {
+    work()
+    reload()
+  } catch (e: mediaSetup.SetupPaused) {
+    noticed(e.message)
+    try {
+      reload()
+    } catch (e: mediaSettings.MediaFailed) {
+      failedWith(e.message)
+    }
+  } catch (e: mediaSettings.MediaFailed) {
+    failedWith(e.message)
+  } catch (e: files.NotFound) {
+    failedWith(openFailed("ENOENT: no such file or directory", e.path))
+  } catch (e: files.Denied) {
+    failedWith(openFailed("EACCES: permission denied", e.path))
+  } catch (e: shell.NotStarted) {
+    failedWith("spawn " + e.command + " ENOENT")
+  } catch (e: Fault) {
+    failedWith(e.what + " at " + e.at)
+  }
+  released()
+  return 0
+}
+
+door function launched(work: Work) uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn settled(work))
+}
+
+function perform(label: string, work: Work) uses files, shell, network, clock, random, screen, secrets {
+  if (claimed(label)) {
+    launched(work)
+  }
+}
+
+function firstLoad(): int uses files, shell, network, clock, random, screen, secrets {
+  try {
+    reload()
+  } catch (e: mediaSettings.MediaFailed) {
+    failedWith(e.message)
+    return 0
+  }
+  const state = current()
+  const source = state.source
+  const snapshot = state.snapshot
+  if (source != null && snapshot != null) {
+    perform(source, addWorkOf(source, snapshot.root, settingsFor(snapshot, snapshot.root)))
+  }
+  return 0
+}
+
+door function opened() uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn firstLoad())
+}
+
+function hostPlaces(): Place[] uses files, shell, clock fails hostStore.HostFailed {
+  let out: Place[] = [{ id: "", words: IMAGE_SETUP_LINE }]
+  const zone = localtime.load()
+  for (const record of mediaHost.mediaHostChoices()) {
+    out.push({ id: record.id, words: llmhostWords.hostPaidPodWords({ id: record.id, name: record.name, status: record.status, cost: record.price, startedAt: record.startedAt, createdAt: record.startedAt, vendor: record.vendor }, record.step, record.startedAt, clock.now(), zone) })
+  }
+  return out
+}
+
+function lineOf(state: DialogState): string {
+  if (state.places != null) {
+    return llmhostWords.LLM_HOST_WORDS.where
+  }
+  const snapshot = state.snapshot
+  if (snapshot == null) {
+    return IMAGE_SETUP_LINE
+  }
+  return `${snapshot.location ?? snapshot.root}${itemGap.GAP}${localServerMemory.gibWords(snapshot.totalMemoryBytes)} memory${itemGap.GAP}${mediaSetup.mediaSizeWords(snapshot.freeBytes)} free`
+}
+
+function picked(text: string, on: bool, tok: mercuryTokens.Tokens): string {
+  return color.paint(`${on ? "\u{203a} " : "  "}${text}`, on ? tok.accent : tok.textPrimary)
+}
+
+function laid(mut rows: string[], text: string, columns: int) {
+  for (const row of wrap.lines(text, max(1, columns))) {
+    rows.push(row)
+  }
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const tok = useMercuryTokens.tokens()
+  const state = current()
+  const hint = state.places != null ? llmhostWords.LLM_HOST_WORDS.hint : IMAGE_SETUP_HINT
+  if (state.preview.length > 0) {
+    return { rows: state.preview.slice(0, geometry.rowBudget), line: IMAGE_SETUP_LINE, hint: IMAGE_SETUP_HINT }
+  }
+  let rows: string[] = []
+  const places = state.places
+  if (places != null) {
+    for (let i = 0; i < places.length; i += 1) {
+      rows.push(picked(truncate.truncateToWidth(strings.stripTerminalControls(places[i].words), max(1, geometry.inner - 2)), i == state.placeCursor, tok))
+    }
+    return { rows, line: lineOf(state), hint }
+  }
+  const ask = state.ask
+  if (ask != null) {
+    const bytes = ask.bytes
+    laid(rows, style.paint(ask.title, { ...style.plain(), bold: true }), geometry.inner)
+    laid(rows, `${bytes == null ? "" : `${mediaSetup.mediaSizeWords(bytes)} `}download \u{2192} ${ask.destination ?? ask.root}`, geometry.inner)
+    laid(rows, ask.license, geometry.inner)
+    laid(rows, ask.source, geometry.inner)
+    rows.push(`y download${itemGap.GAP}n back`)
+    return { rows, line: lineOf(state), hint }
+  }
+  const snapshot = state.snapshot
+  if (snapshot == null) {
+    laid(rows, state.error != "" ? strings.stripTerminalControls(state.error) : IMAGE_SETUP_LINE, geometry.inner)
+    return { rows, line: lineOf(state), hint }
+  }
+  laid(rows, picked(mediaSetup.mediaRuntimeRowWords(snapshot.runtime, snapshot.runtimeInstalled, snapshot.location ?? IMAGE_SETUP_LINE), state.cursor == 0, tok), geometry.inner)
+  const visible = max(1, (geometry.rowBudget - 4) / 2)
+  const start = max(0, min(state.cursor - 1, snapshot.rows.length - visible))
+  const end = min(snapshot.rows.length, start + visible)
+  for (let i = start; i < end; i += 1) {
+    const item = snapshot.rows[i]
+    const isDefault = (item.model.kind == "image" ? snapshot.config.imageModel : snapshot.config.videoModel) == item.model.id
+    laid(rows, picked(`${item.model.id}${itemGap.GAP}${item.model.kind}${itemGap.GAP}${item.model.license}${isDefault ? `${itemGap.GAP}default` : ""}`, state.cursor == i + 1, tok), geometry.inner)
+    rows.push(color.paint(truncate.truncateToWidth(`  ${item.words}`, geometry.inner), tok.textMuted))
+  }
+  if (state.busy != "") {
+    rows.push(truncate.truncateToWidth(`${strings.stripTerminalControls(state.busy)}${itemGap.GAP}esc cancels`, geometry.inner))
+  }
+  if (state.notice != "") {
+    rows.push(truncate.truncateToWidth(strings.stripTerminalControls(state.notice), geometry.inner))
+  }
+  if (state.error != "") {
+    laid(rows, color.paint(strings.stripTerminalControls(state.error), tok.failure), geometry.inner)
+  }
+  return { rows, line: lineOf(state), hint }
+}
+
+function ordered(mut state: AppStateStore.AppState, action: string): settingsPopup.Pressed {
+  state.order = `${ORDER}${action}`
+  return { position: 0 }
+}
+
+function press(mut app: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  const state = current()
+  if (key.name == "escape" && state.preview.length > 0) {
+    preview([])
+    return { position: 0 }
+  }
+  if (key.name == "escape") {
+    if (state.ask != null) {
+      answered(false)
+    } else if (state.running) {
+      stopAsked()
+    } else if (state.places != null) {
+      placesShown(null, 0)
+    } else {
+      return { position: 0, close: true }
+    }
+    return { position: 0 }
+  }
+  if (key.ctrl || key.alt) {
+    return { position: 0 }
+  }
+  const text = key.name == "text" ? key.text.toLowerCase() : ""
+  if (state.ask != null) {
+    if (deliberateAnswerKey.deliberateAnswerKey(key)) {
+      if (text == "y") {
+        answered(true)
+      } else if (text == "n") {
+        answered(false)
+      }
+    }
+    return { position: 0 }
+  }
+  if (state.running) {
+    return { position: 0 }
+  }
+  const places = state.places
+  if (places != null) {
+    if (key.name == "up") {
+      placesShown(places, max(0, state.placeCursor - 1))
+    } else if (key.name == "down") {
+      placesShown(places, min(places.length - 1, state.placeCursor + 1))
+    } else if (key.name == "enter" && state.placeCursor < places.length) {
+      return ordered(app, "choose")
+    }
+    return { position: 0 }
+  }
+  if (key.name == "enter" && state.cursor == 0) {
+    return ordered(app, "places")
+  }
+  const snapshot = state.snapshot
+  if (snapshot == null) {
+    return { position: 0 }
+  }
+  if (key.name == "up") {
+    moved(max(0, state.cursor - 1))
+    return { position: 0 }
+  }
+  if (key.name == "down") {
+    moved(min(snapshot.rows.length, state.cursor + 1))
+    return { position: 0 }
+  }
+  const row = state.cursor > 0 ? snapshot.rows[state.cursor - 1] : null
+  const plain = row != null && row.model.control == null && row.model.upscaler == null
+  if (text == "p") {
+    return ordered(app, "pull")
+  }
+  if (text == "d" && plain) {
+    return ordered(app, "default")
+  }
+  if (text == "t" && plain && row?.model.kind == "image") {
+    return ordered(app, "test")
+  }
+  return { position: 0 }
+}
+
+function chosenRow(state: DialogState): mediaSetup.MediaRow | null {
+  const snapshot = state.snapshot
+  return snapshot != null && state.cursor > 0 ? snapshot.rows[state.cursor - 1] : null
+}
+
+function obeyPlaces() uses files, shell, clock {
+  try {
+    placesShown(hostPlaces(), 0)
+  } catch (e: hostStore.HostFailed) {
+    failedWith(e.message)
+  }
+}
+
+function obeyChoose() uses files, shell, network, clock, random, screen, secrets {
+  const state = current()
+  const places = state.places
+  if (places == null || state.placeCursor >= places.length) {
+    return
+  }
+  const chosen = places[state.placeCursor]
+  placesShown(null, 0)
+  loaded(null)
+  perform(chosen.words, chooseWorkOf(chosen.id))
+}
+
+function obeyPull() uses files, shell, network, clock, random, screen, secrets {
+  const state = current()
+  const snapshot = state.snapshot
+  if (snapshot == null) {
+    return
+  }
+  const pending = state.source
+  if (pending != null) {
+    perform(pending, addWorkOf(pending, snapshot.root, settingsFor(snapshot, snapshot.root)))
+    return
+  }
+  try {
+    const plan = mediaSetup.mediaPullPlan(snapshot, chosenRow(state)?.model.id)
+    perform(plan.title, pullWorkOf(plan, settingsFor(snapshot, plan.root)))
+  } catch (e: mediaSettings.MediaFailed) {
+    failedWith(e.message)
+  }
+}
+
+function obeyDefault() uses files, shell, network, clock, random, screen, secrets {
+  const row = chosenRow(current())
+  if (row == null) {
+    return
+  }
+  perform(row.model.id, defaultWorkOf(row.model.kind, row.model.id))
+}
+
+door function preview(rows: string[]) {
+  dialog.preview = rows
+  dialog.error = ""
+}
+
+function refusalOf(text: string): string {
+  const from = text.indexOf("{")
+  const job: json.Value = json.parse(text.slice(max(0, from), text.lastIndexOf("}") + 1)) catch { null }
+  const error = wirecore.text(job, "error")
+  return error != "" ? error : text != "" ? text : "No image returned."
+}
+
+function testImage(model: string, allowed: bool, target: route.Target, selector: string): int uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed {
+  mcpClient.connectConfigured()
+  const name = mcpToolNames.wireSafeMcpToolName(mediaSettings.MEDIA_SERVER_NAME, "image_generate")
+  const offered = MCPTool.tools().map(t => t.name)
+  if (!offered.includes(name)) {
+    fail mediaSettings.MediaFailed { message: "Turn on Local media in /config, then reopen /imagesetup in a session." }
+  }
+  const prompt = "A red apple on a wooden table, soft daylight"
+  const input = json.stringify({ model, prompt, width: 256, height: 256, wait: true, cwd: filesCwd.getCwd("") })
+  const part = dialog.call(loadSkillsDir.hex(random.bytes(16)), name, input)
+  if (part.kind != "call") {
+    fail mediaSettings.MediaFailed { message: "Image cancelled." }
+  }
+  const result = tools.invoke(part, "", allowed, target, selector, offered, []) catch {
+    fail mediaSettings.MediaFailed { message: "Image cancelled." }
+  }
+  if (result.kind != "result") {
+    fail mediaSettings.MediaFailed { message: "No image returned." }
+  }
+  if (result.failed || !(result.images ?? []).some(image => image.media == "image/png")) {
+    fail mediaSettings.MediaFailed { message: refusalOf(result.text) }
+  }
+  const meta = json.parse(result.text) catch {
+    fail mediaSettings.MediaFailed { message: "image_generate answered text that is not JSON: " + result.text.slice(0, 200) }
+  }
+  const path = wirecore.text(meta, "path")
+  if (path == "") {
+    fail mediaSettings.MediaFailed { message: "Image output path is missing." }
+  }
+  const drawn = imageDisplay.renderImageForTerminal(path, IMAGE_SETUP_WIDTH - 4, IMAGE_SETUP_ROWS - 3, "cells")
+  preview([strings.stripTerminalControls(path)].concat(drawn.payload.split("\n")))
+  return 0
+}
+
+function obeyTest(chatting: chat.Chatting) uses files, shell, network, clock, random, screen, secrets {
+  const state = current()
+  const snapshot = state.snapshot
+  const row = chosenRow(state)
+  if (snapshot == null || row == null) {
+    return
+  }
+  if (!(mediaSettings.readMediaSettings().enabled ?? false)) {
+    failedWith("Turn on Local media in /config.")
+  } else if (!row.installed || !snapshot.runtimeInstalled) {
+    failedWith("Select the runtime and model, then press p to pull.")
+  } else {
+    const allowed = chatting.allowed
+    const target = chatting.target
+    const selector = chatting.selector
+    const model = row.model.id
+    perform("Local test image", () => testImage(model, allowed, target, selector))
+  }
+}

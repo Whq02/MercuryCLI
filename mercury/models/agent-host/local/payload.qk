@@ -1,0 +1,221 @@
+type RunnerPayload = { program: string, uploaded: string[], uploadedBytes: int }
+
+type Preparing = (row: "program-start" | "program-ready", system: string, from: "source" | "release") => void uses screen, files, shell, clock
+
+const RUNNER_BUILD_FLAG = "--mercury-runner-build"
+
+const BUILD_RUNNER_FLAG = "--mercury-build-runner"
+
+const FETCH_RUNNER_FLAG = "--mercury-fetch-runner"
+
+const RENTED = "linux-x86-64"
+
+const TURN_MS = 200
+
+const NO_INPUT: computeTransport.RunInput = { cwd: null, inputFile: null, outputFile: null }
+
+function linuxTargetOf(machine: string): string fails computeTransport.ComputeFailed {
+  if (machine == "x86_64") {
+    return "linux-x86-64"
+  }
+  if (machine == "aarch64" || machine == "arm64") {
+    return "linux-arm64"
+  }
+  fail computeTransport.ComputeFailed { message: `The runner is ${machine}; Mercury builds its Linux runner for x86_64 and aarch64 only. Nothing was sent.` }
+}
+
+function isFile(path: string): bool uses files {
+  const found = files.lstat(path) catch {
+    return false
+  }
+  return found.kind == "file"
+}
+
+function buildRunner(args: string[]): int uses files, screen, clock {
+  const target = targets.choose(args.at(0) ?? "")
+  const out = args.at(1) ?? ""
+  if (target == null || out == "") {
+    screen.error(`usage: ${BUILD_RUNNER_FLAG} TARGET OUTPUT, in Mercury\u{2019}s source tree`)
+    return 2
+  }
+  try {
+    const built = build.program(mercurySources.application(), new Map(), target, files.catalog(), true, false, false, false, times.start(false))
+    if (built.error != "") {
+      screen.error(built.error)
+      return 1
+    }
+    const image = targets.build(built.program, target)
+    if (image.error != "") {
+      screen.error(image.error)
+      return 1
+    }
+    files.image(out, image.words, image.size)
+  } catch (e: NotFound | Denied) {
+    screen.error(`${e.path} could not be read or written`)
+    return 1
+  }
+  return 0
+}
+
+function fetchRunner(args: string[]): int uses files, screen, network {
+  const said = releaseProgram.fetched(args.at(0) ?? "", args.at(1) ?? "", args.at(2) ?? "")
+  if (said != "") {
+    screen.error(said)
+    return 1
+  }
+  return 0
+}
+
+function ownProgram(): string uses files, shell {
+  const own = files.realpath(shell.program()) catch {
+    shell.program()
+  }
+  return own
+}
+
+function sourceTree(own: string): string | null uses files {
+  const style = filesPath.style()
+  const tree = paths.dirname(style, paths.dirname(style, paths.dirname(style, own)))
+  return isFile(paths.join(style, tree, "mercury/main.qk")) && isFile(paths.join(style, tree, "compiler/build.qk")) ? tree : null
+}
+
+function dropOthers(folder: string, name: string, path: string) uses files {
+  const style = filesPath.style()
+  const held = files.list(folder) catch {
+    return
+  }
+  for (const each of held) {
+    const other = paths.join(style, folder, each.name)
+    if (each.name.startsWith(`quicksilver-${name}-`) && other != path) {
+      files.remove(other) catch {
+      }
+    }
+  }
+}
+
+function ownTurn(path: string, stopped: () => bool): int uses files, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  while (true) {
+    try {
+      return files.lock(path)
+    } catch (e: files.Locked) {
+      if (stopped()) {
+        fail computeTransport.ComputeStopped { reason: "stopped" }
+      }
+      pace.beat(TURN_MS, "another start of this computer prepares the same program")
+    } catch (e: files.NotFound | files.Denied) {
+      fail computeTransport.ComputeFailed { message: `This computer could not write ${path}. Nothing was sent.` }
+    }
+  }
+  fail computeTransport.ComputeStopped { reason: "stopped" }
+}
+
+function readyToRent(vendor: "box" | "modal" | "vast", preparing: Preparing, stopped: () => bool) uses files, shell, random, screen, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  if (vendor != "box") {
+    runnerProgram(RENTED, preparing, stopped)
+  }
+}
+
+function runnerProgram(name: string, preparing: Preparing, stopped: () => bool): string uses files, shell, random, screen, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const own = ownProgram()
+  if (files.target() == name) {
+    return own
+  }
+  const style = filesPath.style()
+  const beside = paths.join(style, paths.dirname(style, own), `quicksilver-${name}`)
+  if (isFile(beside)) {
+    return beside
+  }
+  const folder = paths.join(style, hostStore.hostDirectory(), "runner-runtime")
+  const path = paths.join(style, folder, `quicksilver-${name}-${files.build()}`)
+  if (isFile(path)) {
+    return path
+  }
+  const tree = sourceTree(own)
+  const address = releaseProgram.addressOf(name)
+  if (tree == null && address == null) {
+    fail computeTransport.ComputeFailed { message: `Mercury for ${name} comes from the release of Mercury ${product.MERCURY_VERSION}, and no release channel is set. Nothing was sent.` }
+  }
+  const from: "source" | "release" = tree == null ? "release" : "source"
+  const part = `${path}.${hash.hexOf(random.bytes(6))}.part`
+  folders.make(folder) catch {
+  }
+  files.chmod(folder, 0o700) catch {
+  }
+  preparing("program-start", name, from)
+  const turn = ownTurn(paths.join(style, folder, `quicksilver-${name}.lock`), stopped)
+  try {
+    if (!isFile(path)) {
+      const ran = computeTransport.execute(own, tree == null ? [FETCH_RUNNER_FLAG, name, address ?? "", part] : [BUILD_RUNNER_FLAG, name, part], { cwd: tree, inputFile: null, outputFile: null }, stopped)
+      if (ran.code != 0) {
+        const said = computeTransport.stripTerminalControls(ran.stderr != "" ? ran.stderr : ran.stdout).trim()
+        const why = said != "" ? said : `exit ${ran.code}`
+        fail computeTransport.ComputeFailed { message: tree == null ? why : `This computer could not build Mercury for ${name}: ${why}. Nothing was sent.` }
+      }
+      files.rename(part, path)
+    }
+  } catch (e: NotFound | Denied) {
+    fail computeTransport.ComputeFailed { message: `This computer could not keep the Mercury for ${name} at ${path}. Nothing was sent.` }
+  } finally {
+    dropOthers(folder, name, path)
+    files.unlock(turn)
+  }
+  preparing("program-ready", name, from)
+  return path
+}
+
+function startRefusal(output: string): string {
+  const line = output.split("\n").map(row => computeTransport.stripTerminalControls(row)).find(row => row != "") ?? "exit non-zero"
+  return `Mercury will not start on that machine: ${line}. Nothing was started.`
+}
+
+function verifyRunnerStart(reply: string, local: string) uses files, shell fails computeTransport.ComputeFailed {
+  if (!reply.startsWith("ready:")) {
+    fail computeTransport.ComputeFailed { message: startRefusal(reply.startsWith("refused:") ? reply.slice(8) : reply) }
+  }
+  const said = reply.slice(6).trim()
+  if (said != files.build()) {
+    if (local.endsWith(`-${files.build()}`)) {
+      files.remove(local) catch {
+      }
+    }
+    const why = sourceTree(ownProgram()) == null ? `this computer does not run the released Mercury ${product.MERCURY_VERSION}. Install it` : "this computer\u{2019}s sources changed since its Mercury was built. Build it again"
+    fail computeTransport.ComputeFailed { message: `The Mercury sent to the runner is build ${said} and this computer runs build ${files.build()}: ${why}, restart Mercury and start again. Nothing was started.` }
+  }
+}
+
+function stageRunnerPayload(target: hostSsh.SshTarget, cacheRoot: string | null, preparing: Preparing, stopped: () => bool): RunnerPayload uses files, shell, random, screen, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const q = boxExecution.shQuote
+  const rootOf = cacheRoot == null ? "root=\"$HOME/.cache/mercury-runner\"" : `root=${q(cacheRoot)}`
+  const named = computeTransport.remote(target, `set -eu; umask 077; ${rootOf}; mkdir -p "$root"; uname -m; echo "$root"`, NO_INPUT, stopped).split("\n")
+  const name = linuxTargetOf(named.at(0) ?? "")
+  const root = named.at(1) ?? ""
+  if (!root.startsWith("/")) {
+    fail computeTransport.ComputeFailed { message: "The runner did not name its cache folder." }
+  }
+  const local = runnerProgram(name, preparing, stopped)
+  let sha = ""
+  let bytes = 0
+  try {
+    sha = files.digest(local)
+    bytes = files.stat(local).size
+  } catch (e: NotFound | Denied) {
+    fail computeTransport.ComputeFailed { message: `This computer could not read the Mercury it sends to the runner, ${local}. Nothing was sent.` }
+  }
+  const build = `build-${sha.slice(0, 24)}`
+  const program = `${root}/${build}/quicksilver`
+  const held = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq 1 ] && printf '%s  %s\\n' ${sha} "$root/${build}/quicksilver" | sha256sum -c - >/dev/null 2>&1`
+  const probe = `if out=$(${q(program)} ${RUNNER_BUILD_FLAG} 2>&1); then printf 'ready:%s\\n' "$out"; else printf 'refused:%s\\n' "$out"; fi`
+  let state = computeTransport.remote(target, `set -eu; umask 077; root=${q(root)}\nif ${held}; then ${probe}; else echo build-missing; fi`, NO_INPUT, stopped)
+  let uploaded: string[] = []
+  if (state == "build-missing") {
+    state = computeTransport.checked("ssh", [...computeTransport.runnerSshArgs(target), `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT
+mkdir "$t/build"; cat > "$t/build/quicksilver"; chmod 700 "$t/build/quicksilver"
+printf '%s  %s\\n' ${sha} "$t/build/quicksilver" | sha256sum -c - >/dev/null
+rm -rf -- "$root/${build}"
+mv -T "$t/build" "$root/${build}" 2>/dev/null || (${held})
+${probe}`], { cwd: null, inputFile: local, outputFile: null }, stopped)
+    uploaded = ["build"]
+  }
+  verifyRunnerStart(state, local)
+  return { program, uploaded, uploadedBytes: uploaded.length == 0 ? 0 : bytes }
+}

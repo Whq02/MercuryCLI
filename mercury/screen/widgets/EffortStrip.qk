@@ -1,0 +1,17 @@
+const EFFORT_LEAD = "effort  "
+
+function levelText(level: string, current: string): string {
+  return level == current ? `[${level}] ` : `${level} `
+}
+
+function effortStripText(levels: string[], current: string): string {
+  return EFFORT_LEAD + levels.map(level => levelText(level, current)).join("")
+}
+
+function EffortStrip(levels: string[], current: string, accent: int, faint: int): string {
+  let out = color.paint(EFFORT_LEAD, faint)
+  for (const level of levels) {
+    out += level == current ? color.bold(levelText(level, current), accent) : color.paint(levelText(level, current), faint)
+  }
+  return out
+}

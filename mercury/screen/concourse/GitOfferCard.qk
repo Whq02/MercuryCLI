@@ -1,0 +1,51 @@
+type GitOffer = { requestId: string, obligationId: string, folder: string, folderHeld: bool }
+
+const CLAIM_STATES = ["working", "needs-you", "stalled", "paused", "ready-to-review", "attached", "starting"]
+
+function gitOfferFolderHeld(snapshot: contracts.ConcourseSnapshotV1, folder: string): bool {
+  const rowHolds = snapshot.groups.some(g => g.rows.some(r => r.workspaceDir == folder && CLAIM_STATES.includes(r.state)))
+  const elsewhereHolds = snapshot.elsewhere.some(p => p.dir == folder && p.running > 0)
+  return rowHolds || elsewhereHolds
+}
+
+function gitOfferNoLabel(folderHeld: bool): string {
+  return folderHeld ? "No, keep the folder as it is (esc)" : "No \u{2014} run here as it is, alone (esc)"
+}
+
+function gitOfferDescription(folder: string, folderHeld: bool): string {
+  const base = `creates the repository (plus one base commit) in ${folder} so sessions can fork it \u{2014} the launch held on this folder starts on its own. `
+  return folderHeld ? `${base}Saying No keeps the folder as it is: the launch stays queued until the folder frees or git lands` : `${base}Saying No runs the session in this folder as it is, alone \u{2014} no isolated copy is made`
+}
+
+function deriveGitOffer(snapshot: contracts.ConcourseSnapshotV1): GitOffer | null {
+  for (const o of snapshot.needsYou) {
+    const ref = o.ref ?? ""
+    if (ref.startsWith("permission:git-init:") && o.sessionId.startsWith("folder:")) {
+      const folder = o.sessionId.slice(7)
+      return { requestId: ref.slice(11), obligationId: o.obligationId, folder, folderHeld: gitOfferFolderHeld(snapshot, folder) }
+    }
+  }
+  return null
+}
+
+function options(offer: GitOffer): PermissionPrompt.Option[] {
+  return [{ value: "yes", label: "Yes", feedback: "" }, { value: "no", label: gitOfferNoLabel(offer.folderHeld), feedback: "" }]
+}
+
+function gitOfferCardRows(folder: string, interior: int, folderHeld: bool): int {
+  const textCols = max(20, interior - 4)
+  const descLen = splashCore.jsLength(gitOfferDescription(folder, folderHeld))
+  const gitLines = max(1, (splashCore.jsLength(`git init(${folder})`) + textCols - 1) / textCols)
+  const descLines = max(1, (descLen + textCols - 1) / textCols)
+  return 9 + gitLines + descLines
+}
+
+function GitOfferCard(offer: GitOffer, state: PermissionPrompt.State, columns: int, t: mercuryTokens.Tokens): string[] {
+  const width = PermissionDialog.contentWidth(columns)
+  let children: string[] = wrap.lines(`git init(${color.bold(offer.folder, t.textPrimary)})`, width)
+  for (const line of wrap.lines(gitOfferDescription(offer.folder, offer.folderHeld), width)) {
+    children.push(ThemedText.dimColor(line))
+  }
+  children = [...children, ...PermissionPrompt.PermissionPrompt("Do you want to proceed?", state, options(offer), width, t)]
+  return PermissionDialog.PermissionDialog("Start a git repository", "", "", null, null, children, columns)
+}

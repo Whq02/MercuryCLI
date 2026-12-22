@@ -1,0 +1,146 @@
+const POPUP_GUTTER = 1
+const LEAST_ROWS = 3
+const LEAST_WIDTH = 4
+const OUTSIDE_PRESS: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
+
+type PopupBounds = { left: int, top: int, columns: int, rows: int }
+
+type PopupGeometry = { left: int, top: int, width: int, rows: int }
+
+function popupWidth(requested: int, columns: int): int {
+  return max(0, min(requested, columns - 2 * POPUP_GUTTER))
+}
+
+function popupTop(host: PopupBounds, rows: int, preferredTop: int): int {
+  return max(host.top + POPUP_GUTTER, min(preferredTop, host.top + host.rows - POPUP_GUTTER - rows))
+}
+
+function popupGeometry(host: PopupBounds, width: int, rows: int, preferredTop: int | null, centred: bool): PopupGeometry {
+  const wide = popupWidth(width, host.columns)
+  const tall = max(0, min(rows, host.rows - 2 * POPUP_GUTTER))
+  const left = host.left + (centred ? max(POPUP_GUTTER, (host.columns - wide) / 2) : POPUP_GUTTER)
+  return settled({ left, top: popupTop(host, tall, preferredTop ?? host.top + (host.rows - tall + 1) / 2), width: wide, rows: tall })
+}
+
+function fits(popup: PopupGeometry): bool {
+  return popup.rows >= LEAST_ROWS && popup.width >= LEAST_WIDTH
+}
+
+function closed(popup: string[], rows: int): string[] {
+  if (popup.length <= rows || rows < LEAST_ROWS) {
+    return popup.slice(0, max(0, rows))
+  }
+  const last = popup[popup.length - 1]
+  return wrap.plain(last).trimStart().startsWith("\u{2570}") ? [...popup.slice(0, rows - 1), last] : popup.slice(0, rows)
+}
+
+type Shift = { dx: int, dy: int }
+
+type Room = { columns: int, rows: int }
+
+type Drag = { on: bool, row: int, column: int, left: int, top: int }
+
+const STILL: Drag = { on: false, row: 0, column: 0, left: 0, top: 0 }
+
+let moved: Shift = { dx: 0, dy: 0 }
+let drag: Drag = STILL
+let room: Room = { columns: 0, rows: 0 }
+let home: PopupGeometry | null = null
+let placed: PopupGeometry | null = null
+let laid: PopupGeometry | null = null
+
+door function within(columns: int, rows: int) {
+  room = { columns, rows }
+  home = null
+  laid = null
+}
+
+door function placedNow(): PopupGeometry | null {
+  return placed
+}
+
+door function held(): bool {
+  return drag.on
+}
+
+door function settled(at: PopupGeometry): PopupGeometry {
+  home = at
+  if (room.columns <= 0 || room.rows <= 0) {
+    placed = at
+    return at
+  }
+  const width = min(at.width, room.columns)
+  const rows = min(at.rows, room.rows)
+  const here: PopupGeometry = { left: max(0, min(room.columns - width, at.left + moved.dx)), top: max(0, min(room.rows - rows, at.top + moved.dy)), width, rows }
+  placed = here
+  return here
+}
+
+door function laidAt(popup: PopupGeometry) {
+  laid = popup
+}
+
+door function rest() {
+  moved = { dx: 0, dy: 0 }
+  drag = STILL
+  placed = null
+}
+
+door function dragged(key: keys.Key): bool {
+  const m = key.mouse
+  const popup = laid
+  const from = home
+  if (m == null || popup == null || from == null) {
+    return false
+  }
+  if (m.action == "press" && m.button == "left" && m.row >= popup.top && m.row <= popup.top + 1 && m.column >= popup.left && m.column < popup.left + popup.width) {
+    moved = { dx: popup.left - from.left, dy: popup.top - from.top }
+    drag = { on: true, row: m.row, column: m.column, left: popup.left, top: popup.top }
+    return true
+  }
+  if (!drag.on) {
+    return false
+  }
+  if (m.action == "move" && m.button == "left") {
+    const left = max(0, min(room.columns - popup.width, drag.left + m.column - drag.column))
+    const top = max(0, min(room.rows - popup.rows, drag.top + m.row - drag.row))
+    moved = { dx: left - from.left, dy: top - from.top }
+    return true
+  }
+  drag = STILL
+  return m.action == "release"
+}
+
+door function shown(popup: string[], geometry: PopupGeometry): PopupGeometry {
+  const rows = min(popup.length, geometry.rows)
+  const from = home
+  return from == null || room.rows <= 0 ? { ...geometry, rows } : { ...geometry, top: max(0, min(room.rows - rows, from.top + moved.dy)), rows }
+}
+
+function outside(key: keys.Key, popup: PopupGeometry | null): bool {
+  const m = key.mouse
+  if (m == null || popup == null || m.action != "press" || m.button != "left") {
+    return false
+  }
+  return m.row < popup.top || m.row >= popup.top + popup.rows || m.column < popup.left || m.column >= popup.left + popup.width
+}
+
+function PopupGutter(under: string[], popup: string[], geometry: PopupGeometry): string[] {
+  if (!fits(geometry)) {
+    return under
+  }
+  const box = closed(popup, geometry.rows)
+  laidAt({ ...geometry, rows: box.length })
+  const gutter = " ".repeat(POPUP_GUTTER)
+  const lead = min(POPUP_GUTTER, geometry.left)
+  let out = under
+  for (let i = -POPUP_GUTTER; i < box.length + POPUP_GUTTER; i += 1) {
+    const at = geometry.top + i
+    if (at < 0 || at >= out.length) {
+      continue
+    }
+    const body = i >= 0 && i < box.length ? compositor.fit(box[i], geometry.width) : " ".repeat(geometry.width)
+    out[at] = compositor.fit(out[at], geometry.left - lead) + " ".repeat(lead) + body + gutter + wrap.drop(out[at], geometry.left + geometry.width + POPUP_GUTTER)
+  }
+  return out
+}

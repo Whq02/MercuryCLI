@@ -1,0 +1,13 @@
+type ParsedSlashCommand = { commandName: string, args: string }
+
+function parseSlashCommand(input: string): ParsedSlashCommand | null {
+  const trimmed = input.trim()
+  if (!trimmed.startsWith("/")) {
+    return null
+  }
+  const words = trimmed.split(" ")
+  if (words[0] == "/") {
+    return null
+  }
+  return { commandName: words[0].slice(1), args: words.slice(1).join(" ") }
+}

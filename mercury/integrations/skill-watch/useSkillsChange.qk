@@ -1,0 +1,30 @@
+function refreshed(state: AppStateStore.AppState, list: commands.Command[]): AppStateStore.AppState {
+  return { ...state, commands: list }
+}
+
+function watch(cwd: string, mine: int): int uses files, shell, clock, screen, secrets {
+  let detector = skillChangeDetector.open(cwd)
+  let commandList = commands.menuCommands(cwd)
+  let dynamic = loadSkillsDir.getDynamicSkills()
+  while (chat.stays(mine)) {
+    if (!chat.setAppState(state => refreshed(state, commandList))) {
+      break
+    }
+    chat.repaint(clock.now())
+    while (chat.stays(mine)) {
+      const ticket = skillChangeDetector.listen(detector)
+      if (ticket != 0) clock.wait(ticket, skillChangeDetector.waitFor(detector))
+      if (skillChangeDetector.changed(detector) || dynamic != loadSkillsDir.getDynamicSkills()) {
+        dynamic = loadSkillsDir.getDynamicSkills()
+        commandList = commands.menuCommands(cwd)
+        break
+      }
+    }
+  }
+  skillChangeDetector.close(detector)
+  return 0
+}
+
+door function start(cwd: string, mine: int): int uses files, shell, clock, screen, secrets {
+  return jobs.kept(spawn watch(cwd, mine))
+}

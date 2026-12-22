@@ -1,0 +1,23 @@
+type CommitContext = { generation: int, epoch: int, writerId: string }
+
+let writer: string | null = null
+let generation = 0
+
+door function writerId(): string uses shell, random {
+  const held = writer
+  if (held != null) {
+    return held
+  }
+  const minted = `${shell.self()}-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 8)}`
+  writer = minted
+  return minted
+}
+
+door function nextGeneration(): int {
+  generation += 1
+  return generation
+}
+
+function commitContext(_owner: string): CommitContext uses files, shell, clock, random {
+  return { generation: nextGeneration(), epoch: writerEpoch.writerEpoch(), writerId: writerId() }
+}

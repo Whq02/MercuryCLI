@@ -1,0 +1,19 @@
+const SAMPLES_TITLE_WIDTH = 22
+
+const SAMPLES_LIST_WINDOW = 10
+
+const SAMPLES_EMPTY_LINE = "no samples in this session \u{2014} ask the model to show you something"
+
+const SAMPLES_LIST_KEYS = ["\u{2191}\u{2193} move", "pgup/pgdn page", "\u{21b5} open", "esc back"]
+
+function samplesListTitle(count: int): string {
+  return `SAMPLES${itemGap.GAP}this session${itemGap.GAP}${count}`
+}
+
+function sampleListRow(sample: connectorTypes.SampleRowV1, now: int): string {
+  const title = glyphs.truncateToWidth(sample.title, SAMPLES_TITLE_WIDTH)
+  const pad = compositor.spaces(Math.max(0, SAMPLES_TITLE_WIDTH - wrap.width(title)))
+  const at = dates.parse(sample.updatedAt) catch { now }
+  const age = textFormat.formatRelativeTimeAgo(at, now, "narrow")
+  return `${title}${pad} v${sample.version}${itemGap.GAP}${sampleContracts.sampleStateWord(sample.state)}${itemGap.GAP}${age}`
+}

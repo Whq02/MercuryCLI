@@ -1,0 +1,486 @@
+type LocalServerChange = { name: string, before?: string, after: string }
+
+type LocalServerRestart = { argv: string[][], words: string }
+
+type LocalServerApplyPlan = {
+  kind: "nothing" | "refused" | "restart" | "write" | "app" | "by-hand",
+  form: localServerTruth.LaunchFormKind,
+  changes: LocalServerChange[],
+  note: string,
+  fit?: localServerKnobs.FitVerdict,
+  path?: string,
+  root?: string,
+  restart?: LocalServerRestart,
+  backupPath?: string,
+  before?: string,
+  after?: string,
+  lines?: string[],
+  previous?: LocalServerChange[],
+  steps?: string[],
+  revert?: string[]
+}
+
+type LocalServerApplyOutcome = { outcome: "refused" | "stale" | "failed" | "applied", reason?: string, backupPath?: string, revert?: string[], restarted?: bool, restartWords?: string }
+
+type Rewrite = { text: string, lines: string[] }
+
+type Restarted = { restarted: bool, restartWords: string }
+
+const APP_NAME = "Ollama"
+const APP_QUIT_ARGV = ["osascript", "-e", "tell application \"Ollama\" to quit"]
+const APP_OPEN_ARGV = ["open", "-a", "Ollama"]
+const APP_CLOSE_WAIT_MS = 20000
+const APP_UP_WAIT_MS = 60000
+const APP_POLL_MS = 500
+const RESTART_ATTEMPTS = 4
+const RESTART_RETRY_MS = 1500
+const LEADING_SPACE = regex.compile("^(\\s*)", "")
+const ENVIRONMENT_KEY = regex.compile("^\\s*<key>EnvironmentVariables</key>\\s*$", "")
+const DICT_OPEN = regex.compile("^\\s*<dict>\\s*$", "")
+const DICT_EMPTY = regex.compile("^\\s*<dict\\s*/>\\s*$", "")
+const DICT_CLOSE = regex.compile("^\\s*</dict>\\s*$", "")
+const KEY_LINE = regex.compile("^\\s*<key>([^<]+)</key>\\s*$", "")
+const SERVICE_SECTION = regex.compile("^\\s*\\[Service\\]\\s*$", "")
+const SECTION_START = regex.compile("^\\s*\\[", "")
+const SCHEME = regex.compile("^https?://", "")
+
+function plistEscape(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+}
+
+function indentOf(line: string): string {
+  const m = regex.find(LEADING_SPACE, line, 0)
+  return m == null ? "" : regex.group(m, line, 1) ?? ""
+}
+
+function sortedNames(env: Map<string, string>): string[] {
+  let names = env.keys()
+  names.sort()
+  return names
+}
+
+function rewritePlistEnvironment(text: string, env: Map<string, string>): Rewrite {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n"
+  let lines = text.split(newline)
+  const names = sortedNames(env)
+  const step = text.includes("\t") ? "\t" : "  "
+  let shown: string[] = []
+  const keyAt = lines.findIndex(line => regex.test(ENVIRONMENT_KEY, line))
+  if (keyAt < 0) {
+    const topDict = lines.findIndex(line => regex.test(DICT_OPEN, line))
+    if (topDict < 0) {
+      return { text, lines: [] }
+    }
+    const indent = `${indentOf(lines[topDict])}${step}`
+    const inner = `${indent}${step}`
+    let block = [`${indent}<key>EnvironmentVariables</key>`, `${indent}<dict>`]
+    for (const name of names) {
+      block.push(`${inner}<key>${name}</key>`, `${inner}<string>${plistEscape(env.get(name) ?? "")}</string>`)
+    }
+    block.push(`${indent}</dict>`)
+    lines = [...lines.slice(0, topDict + 1), ...block, ...lines.slice(topDict + 1)]
+    return { text: lines.join(newline), lines: block.map(line => `+${line}`) }
+  }
+  const dictAt = keyAt + 1
+  if (regex.test(DICT_EMPTY, lines.at(dictAt) ?? "")) {
+    const indent = indentOf(lines[dictAt])
+    lines = [...lines.slice(0, dictAt), `${indent}<dict>`, `${indent}</dict>`, ...lines.slice(dictAt + 1)]
+  }
+  if (!regex.test(DICT_OPEN, lines.at(dictAt) ?? "")) {
+    return { text, lines: [] }
+  }
+  const dictIndent = indentOf(lines[dictAt])
+  let endAt = -1
+  for (let i = dictAt + 1; i < lines.length; i += 1) {
+    if (lines[i] == `${dictIndent}</dict>` || (regex.test(DICT_CLOSE, lines[i]) && indentOf(lines[i]) == dictIndent)) {
+      endAt = i
+      break
+    }
+  }
+  if (endAt < 0) {
+    return { text, lines: [] }
+  }
+  const inner = dictAt + 1 < endAt ? indentOf(lines[dictAt + 1]) : `${dictIndent}${step}`
+  for (const name of names) {
+    const value = `${inner}<string>${plistEscape(env.get(name) ?? "")}</string>`
+    let placed = false
+    for (let i = dictAt + 1; i < endAt; i += 1) {
+      const m = regex.find(KEY_LINE, lines[i], 0)
+      if (m == null) {
+        continue
+      }
+      const key = regex.group(m, lines[i], 1) ?? ""
+      if (key == name) {
+        if (lines.at(i + 1) != value) {
+          shown.push(` ${lines[i]}`, `-${lines.at(i + 1) ?? ""}`, `+${value}`)
+          lines[i + 1] = value
+        }
+        placed = true
+        break
+      }
+      if (key > name) {
+        lines = [...lines.slice(0, i), `${inner}<key>${name}</key>`, value, ...lines.slice(i)]
+        shown.push(`+${inner}<key>${name}</key>`, `+${value}`)
+        endAt += 2
+        placed = true
+        break
+      }
+    }
+    if (!placed) {
+      lines = [...lines.slice(0, endAt), `${inner}<key>${name}</key>`, value, ...lines.slice(endAt)]
+      shown.push(`+${inner}<key>${name}</key>`, `+${value}`)
+      endAt += 2
+    }
+  }
+  return { text: lines.join(newline), lines: shown }
+}
+
+function rewriteSystemdOverride(text: string, env: Map<string, string>): Rewrite {
+  let lines = text == "" ? ["[Service]"] : (text.endsWith("\n") ? text.slice(0, text.length - 1) : text).split("\n")
+  const names = sortedNames(env)
+  let shown: string[] = []
+  let serviceAt = lines.findIndex(line => regex.test(SERVICE_SECTION, line))
+  if (serviceAt < 0) {
+    lines.push("[Service]")
+    serviceAt = lines.length - 1
+  }
+  let sectionEnd = -1
+  for (let i = serviceAt + 1; i < lines.length; i += 1) {
+    if (regex.test(SECTION_START, lines[i])) {
+      sectionEnd = i
+      break
+    }
+  }
+  if (sectionEnd < 0) {
+    sectionEnd = lines.length
+  }
+  for (const name of names) {
+    const wanted = `Environment="${name}=${env.get(name) ?? ""}"`
+    const pattern = regex.compile(`^\\s*Environment\\s*=\\s*"?${regex.escape(name)}=`, "") catch {
+      continue
+    }
+    let placed = false
+    for (let i = serviceAt + 1; i < sectionEnd; i += 1) {
+      if (!regex.test(pattern, lines[i])) {
+        continue
+      }
+      if (lines[i] != wanted) {
+        shown.push(`-${lines[i]}`, `+${wanted}`)
+        lines[i] = wanted
+      }
+      placed = true
+      break
+    }
+    if (!placed) {
+      lines = [...lines.slice(0, sectionEnd), wanted, ...lines.slice(sectionEnd)]
+      shown.push(`+${wanted}`)
+      sectionEnd += 1
+    }
+  }
+  return { text: `${lines.join("\n")}\n`, lines: shown }
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.lstat(path)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function backupPathFor(path: string, now: int): string uses files {
+  const base = `${path}.bak`
+  if (!exists(base)) {
+    return base
+  }
+  for (let n = 1; n < 1000; n += 1) {
+    const candidate = `${base}.${n}`
+    if (!exists(candidate)) {
+      return candidate
+    }
+  }
+  return `${base}.${now}`
+}
+
+function changesBetween(current: Map<string, string>, desired: Map<string, string>): LocalServerChange[] {
+  let changes: LocalServerChange[] = []
+  for (const knob of localServerKnobs.LOCAL_SERVER_KNOBS) {
+    const after = desired.get(knob.envName)
+    if (after == null) {
+      continue
+    }
+    const before = current.get(knob.envName)
+    if (before == after) {
+      continue
+    }
+    changes.push(before != null ? { name: knob.envName, before, after } : { name: knob.envName, after })
+  }
+  return changes
+}
+
+function byHandLines(form: localServerTruth.LaunchFormKind, desired: Map<string, string>): string[] {
+  const names = sortedNames(desired)
+  if (form == "app") {
+    return [...names.map(name => `launchctl setenv ${name} ${desired.get(name) ?? ""}`), "then quit the Ollama app and open it again"]
+  }
+  if (form == "windows") {
+    return [...names.map(name => `setx ${name} "${desired.get(name) ?? ""}"`), "then quit Ollama from the tray and start it again"]
+  }
+  if (form == "systemd") {
+    return ["sudo systemctl edit ollama.service", "[Service]", ...names.map(name => `Environment="${name}=${desired.get(name) ?? ""}"`), "sudo systemctl daemon-reload && sudo systemctl restart ollama.service"]
+  }
+  if (form == "launch-agent" || form == "homebrew") {
+    return names.map(name => `<key>${name}</key> <string>${plistEscape(desired.get(name) ?? "")}</string>`)
+  }
+  return [`${names.map(name => `${name}=${desired.get(name) ?? ""}`).join(" ")} ollama serve`]
+}
+
+function appRevertLines(previous: LocalServerChange[]): string[] {
+  let sorted = previous.slice()
+  sorted.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  return sorted.map(change => change.before == null ? `launchctl unsetenv ${change.name}` : `launchctl setenv ${change.name} ${change.before ?? ""}`)
+}
+
+function hostOf(root: string): string {
+  return regex.replace(SCHEME, root, "")
+}
+
+function planLocalServerApply(truth: localServerTruth.LocalServerTruth, settings: localServerKnobs.LocalServerSettings, now: int): LocalServerApplyPlan uses files, shell {
+  const uid = localServerTruth.localUid()
+  const desired = localServerKnobs.settingsAsEnv(settings)
+  const form = truth.launchForm
+  const running = truth.process
+  const runningEnv: Map<string, string> = running == null ? new Map() : running.env
+  if (desired.size == 0) {
+    return { kind: "nothing", form: form.kind, changes: [], note: "no knob is set; \u{2190}/\u{2192} on a knob row chooses a value first" }
+  }
+  const fileChanges = changesBetween(form.env ?? new Map(), desired)
+  const runningChanges = changesBetween(runningEnv, desired)
+  const fit = localServerKnobs.fitVerdict(localServerKnobs.memoryFactsOf(truth), localServerKnobs.chosenKnobs(truth, settings))
+  if (!fit.fits) {
+    return { kind: "refused", form: form.kind, changes: runningChanges.length > 0 ? runningChanges : fileChanges, fit, note: fit.words }
+  }
+  const server = truth.server
+  if (server != null && server.kind != "ollama") {
+    return { kind: "by-hand", form: "unknown", changes: runningChanges, lines: byHandLines("unknown", desired), note: `${server.label} takes these as start-up flags; Mercury shows the values, the server is started by hand` }
+  }
+  if (form.kind == "app") {
+    const root = server == null ? "http://127.0.0.1:11434" : server.root
+    const restart: LocalServerRestart = { argv: [APP_QUIT_ARGV, APP_OPEN_ARGV], words: `${APP_QUIT_ARGV.join(" ")}${itemGap.GAP}wait for ${hostOf(root)} to close${itemGap.GAP}${APP_OPEN_ARGV.join(" ")}${itemGap.GAP}wait for /api/version` }
+    if (fileChanges.length == 0) {
+      if (runningChanges.length == 0 || running == null) {
+        return { kind: "nothing", form: "app", changes: [], note: `launchctl already carries every set value${running != null ? " and the running app has them" : ""}` }
+      }
+      return { kind: "restart", form: "app", path: "launchctl setenv", root, changes: runningChanges, restart, note: "launchctl already carries the values; the running app does not \u{2014} quit and open it again" }
+    }
+    const previous = fileChanges.map(change => {
+      const was: LocalServerChange = change.before != null ? { name: change.name, before: change.before, after: "" } : { name: change.name, after: "" }
+      return was
+    })
+    const lines = fileChanges.map(change => `launchctl setenv ${change.name} ${change.after}`)
+    return {
+      kind: "app",
+      form: "app",
+      root,
+      changes: fileChanges,
+      previous,
+      lines,
+      steps: [...lines, APP_QUIT_ARGV.join(" "), `wait for ${hostOf(root)} to close`, APP_OPEN_ARGV.join(" "), "wait for /api/version to answer"],
+      revert: appRevertLines(previous),
+      restart,
+      note: "launchctl setenv holds for this login session (the FAQ road for the app); the loaded models unload when the app restarts"
+    }
+  }
+  if (form.kind == "launch-agent" || form.kind == "homebrew") {
+    const path = form.path
+    if (path == null) {
+      return { kind: "by-hand", form: form.kind, changes: fileChanges, lines: byHandLines(form.kind, desired), note: form.note }
+    }
+    const label = form.label ?? ""
+    const restart: LocalServerRestart = uid != null && label != ""
+      ? { argv: [["launchctl", "bootout", `gui/${uid ?? 0}/${label}`], ["launchctl", "bootstrap", `gui/${uid ?? 0}`, path]], words: `launchctl bootout gui/${uid ?? 0}/${label} && launchctl bootstrap gui/${uid ?? 0} ${path}` }
+      : { argv: [], words: "restart the agent by hand (no label read)" }
+    if (fileChanges.length == 0) {
+      if (runningChanges.length == 0 || running == null) {
+        return { kind: "nothing", form: form.kind, changes: [], note: `${path} already carries every set value${running != null ? " and the running server has them" : ""}` }
+      }
+      return { kind: "restart", form: form.kind, path, changes: runningChanges, restart, note: `${path} already carries the values; the running server does not \u{2014} a restart applies them` }
+    }
+    const before = localServerTruth.readText(path)
+    if (before == null || form.writable == false) {
+      return { kind: "by-hand", form: form.kind, changes: fileChanges, lines: byHandLines(form.kind, desired), note: `${path} is not writable by Mercury; put these inside its EnvironmentVariables dict, then ${restart.words}` }
+    }
+    const rewrite = rewritePlistEnvironment(before ?? "", desired)
+    if (rewrite.lines.length == 0 || rewrite.text == before) {
+      return { kind: "by-hand", form: form.kind, changes: fileChanges, lines: byHandLines(form.kind, desired), note: `${path} has no EnvironmentVariables dict Mercury can edit; add these by hand, then ${restart.words}` }
+    }
+    return { kind: "write", form: form.kind, path, backupPath: backupPathFor(path, now), before: before ?? "", after: rewrite.text, changes: fileChanges, lines: rewrite.lines, restart, note: form.kind == "homebrew" ? "brew services restart or a brew upgrade rewrites this file; re-apply after either" : "the loaded models unload on the restart; a session on them ingests its prompt again" }
+  }
+  if (form.kind == "systemd") {
+    const path = form.path ?? "/etc/systemd/system/ollama.service.d/override.conf"
+    const restart: LocalServerRestart = { argv: [["systemctl", "daemon-reload"], ["systemctl", "restart", "ollama.service"]], words: "systemctl daemon-reload && systemctl restart ollama.service" }
+    if (fileChanges.length == 0) {
+      if (runningChanges.length == 0 || running == null) {
+        return { kind: "nothing", form: form.kind, changes: [], note: `${path} already carries every set value` }
+      }
+      return { kind: "restart", form: form.kind, path, changes: runningChanges, restart, note: `${path} already carries the values; the running server does not \u{2014} a restart applies them` }
+    }
+    if (form.writable == false) {
+      return { kind: "by-hand", form: form.kind, changes: fileChanges, lines: byHandLines("systemd", desired), note: `${path} needs root; run these by hand` }
+    }
+    const read = localServerTruth.readText(path)
+    if (read == null && exists(path)) {
+      return { kind: "by-hand", form: form.kind, changes: fileChanges, lines: byHandLines("systemd", desired), note: `${path} needs root; run these by hand` }
+    }
+    const before = read ?? ""
+    const rewrite = rewriteSystemdOverride(before, desired)
+    return { kind: "write", form: form.kind, path, backupPath: backupPathFor(path, now), before, after: rewrite.text, changes: fileChanges, lines: rewrite.lines, restart, note: "the loaded models unload on the restart" }
+  }
+  return { kind: "by-hand", form: form.kind, changes: runningChanges.length > 0 ? runningChanges : fileChanges, lines: byHandLines(form.kind, desired), note: form.note }
+}
+
+function answers(url: string): bool uses network {
+  const port = localDiscovery.loopbackPort(url)
+  if (port == null) {
+    return false
+  }
+  const scheme = url.indexOf("://")
+  const rest = url.slice(scheme + 3)
+  const slash = rest.indexOf("/")
+  let c = localFetch.request(port, "GET", slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(new Map()), "", 900)
+  while (!c.done) {
+    loophttp.next(c)
+  }
+  loophttp.close(c)
+  return c.http.code >= 200 && c.http.code <= 299
+}
+
+function waitUntil(up: bool, url: string, budgetMs: int): bool uses network, clock {
+  const deadline = clock.awake() + budgetMs
+  while (true) {
+    if (answers(url) == up) {
+      return true
+    }
+    if (clock.awake() >= deadline) {
+      return false
+    }
+    clock.sleep(APP_POLL_MS)
+  }
+  return false
+}
+
+function restartApp(root: string, words: string): Restarted uses files, shell, network, clock {
+  const version = `${root}/api/version`
+  if (localServerTruth.runForText(APP_QUIT_ARGV[0], APP_QUIT_ARGV.slice(1)) == null) {
+    return { restarted: false, restartWords: `the variables are set; quitting ${APP_NAME} failed \u{2014} quit and open the app by hand` }
+  }
+  if (!waitUntil(false, version, APP_CLOSE_WAIT_MS)) {
+    return { restarted: false, restartWords: `the variables are set; ${APP_NAME} did not close within ${APP_CLOSE_WAIT_MS / 1000} s \u{2014} quit and open the app by hand` }
+  }
+  if (localServerTruth.runForText(APP_OPEN_ARGV[0], APP_OPEN_ARGV.slice(1)) == null) {
+    return { restarted: false, restartWords: `the variables are set and ${APP_NAME} quit; open -a ${APP_NAME} failed \u{2014} open the app by hand` }
+  }
+  const up = waitUntil(true, version, APP_UP_WAIT_MS)
+  return { restarted: up, restartWords: up ? words : `the variables are set and ${APP_NAME} was opened; /api/version has not answered within ${APP_UP_WAIT_MS / 1000} s \u{2014} it may still be starting` }
+}
+
+function applied(restarted: Restarted, backupPath: string | null, revert: string[] | null): LocalServerApplyOutcome {
+  let outcome: LocalServerApplyOutcome = { outcome: "applied", restarted: restarted.restarted, restartWords: restarted.restartWords }
+  if (backupPath != null) {
+    outcome.backupPath = backupPath
+  }
+  if (revert != null) {
+    outcome.revert = revert
+  }
+  return outcome
+}
+
+function applyAppPlan(plan: LocalServerApplyPlan): LocalServerApplyOutcome uses files, shell, network, clock {
+  for (const change of plan.changes) {
+    if (localServerTruth.runForText("launchctl", ["setenv", change.name, change.after]) == null) {
+      return { outcome: "failed", reason: `launchctl setenv ${change.name} failed; nothing restarted`, revert: plan.revert ?? [] }
+    }
+  }
+  return applied(restartApp(plan.root ?? "http://127.0.0.1:11434", plan.restart?.words ?? ""), null, plan.revert ?? [])
+}
+
+function applyLocalServerPlan(plan: LocalServerApplyPlan, confirmed: bool): LocalServerApplyOutcome uses files, shell, network, clock {
+  if (plan.kind == "refused") {
+    return { outcome: "refused", reason: plan.fit?.words ?? plan.note }
+  }
+  if (!confirmed) {
+    return { outcome: "refused", reason: "not confirmed: nothing was written and nothing restarted" }
+  }
+  if (plan.kind == "nothing") {
+    return { outcome: "refused", reason: plan.note }
+  }
+  if (plan.kind == "by-hand") {
+    return { outcome: "refused", reason: `Mercury cannot write this launch form: ${plan.note}` }
+  }
+  if (plan.kind == "app") {
+    return applyAppPlan(plan)
+  }
+  const restart = plan.restart ?? { argv: [], words: "" }
+  if (plan.kind == "restart" && plan.form == "app") {
+    return applied(restartApp(plan.root ?? "http://127.0.0.1:11434", restart.words), null, null)
+  }
+  let backupPath: string | null = null
+  if (plan.kind == "write") {
+    const path = plan.path ?? ""
+    const onDisk = localServerTruth.readText(path)
+    if (onDisk != plan.before && !(onDisk == null && plan.before == "" && !exists(path))) {
+      return { outcome: "stale", reason: `${path} changed since the plan was made; review it again` }
+    }
+    try {
+      if (onDisk != null) {
+        files.copy(path, plan.backupPath ?? `${path}.bak`)
+        backupPath = plan.backupPath ?? `${path}.bak`
+      }
+      folders.make(paths.dirname(filesPath.style(), path))
+      files.write(path, plan.after ?? "")
+    } catch (e: files.NotFound | files.Denied) {
+      let failed: LocalServerApplyOutcome = { outcome: "failed", reason: `writing ${path} failed: ${e}` }
+      if (backupPath != null) {
+        failed.backupPath = backupPath
+      }
+      return failed
+    }
+  }
+  if (restart.argv.length == 0) {
+    return applied({ restarted: false, restartWords: restart.words }, backupPath, null)
+  }
+  let restarted = true
+  for (let index = 0; index < restart.argv.length; index += 1) {
+    const command = restart.argv[index]
+    let output: string | null = null
+    const attempts = index == restart.argv.length - 1 ? RESTART_ATTEMPTS : 1
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      output = localServerTruth.runForText(command[0], command.slice(1))
+      if (output != null) {
+        break
+      }
+      if (attempt < attempts - 1) {
+        clock.sleep(RESTART_RETRY_MS)
+      }
+    }
+    if (output == null) {
+      restarted = false
+      break
+    }
+  }
+  return applied({ restarted, restartWords: restarted ? restart.words : `restart did not complete; run by hand: ${restart.words}` }, backupPath, null)
+}
+
+function planWords(plan: LocalServerApplyPlan): string {
+  const count = plan.changes.length
+  const change = `${count} change${count == 1 ? "" : "s"}`
+  return match (plan.kind) {
+    "nothing" => plan.note,
+    "refused" => `${plan.fit?.short ?? plan.note} \u{2014} ${localServerKnobs.FIT_REMEDY}`,
+    "restart" => `${change} \u{2014} a restart applies them${itemGap.GAP}\u{2192} reviews`,
+    "by-hand" => `${change} by hand \u{2014} \u{2192} shows the lines`,
+    "app" => `${change} + the app restarts${itemGap.GAP}\u{2192} reviews the lines first`,
+    _ => `${change} + a restart${itemGap.GAP}\u{2192} reviews the file before anything is written`
+  }
+}

@@ -1,0 +1,13 @@
+function General(columns: int, facts: useComposerState.Facts): string[] {
+  const room = max(1, columns)
+  let rows = [""]
+  for (const line of wrap.lines("Mercury is an agent in your terminal. It reads and edits the files of your project, and it runs commands.", room)) {
+    rows.push(line)
+  }
+  rows.push("")
+  for (const line of itemGap.rows(["! shell", "/ commands", "@ files", "? keys", facts.newline, "esc esc clears"], room)) {
+    rows.push(line)
+  }
+  rows.push("")
+  return rows
+}

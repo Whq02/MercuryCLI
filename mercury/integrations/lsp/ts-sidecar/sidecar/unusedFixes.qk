@@ -1,0 +1,558 @@
+const UNUSED_CODES = [6133, 6196, 6138, 6192, 6198, 6199, 6205]
+
+type Changes = { nodes: int[], edits: tsEdits.Edit[], listed: int[] }
+
+type Token = { node: int, kind: string }
+
+type Fix = { title: string, edits: tsEdits.Edit[] }
+
+type Ref = { t: tsNative.Source, node: int }
+
+type Span = { start: int, end: int }
+
+function unused(code: int): bool {
+  return UNUSED_CODES.includes(code)
+}
+
+function blank(): Changes {
+  return { nodes: [], edits: [], listed: [] }
+}
+
+function items(t: tsNative.Source, i: int, field: string): int[] {
+  return t.nodes[i].children.filter(c => t.nodes[c].field == field)
+}
+
+function siblings(t: tsNative.Source, i: int): int[] {
+  return items(t, t.nodes[i].parent, t.nodes[i].field)
+}
+
+function kind(t: tsNative.Source, i: int): string {
+  return t.nodes[i].kind
+}
+
+function up(t: tsNative.Source, i: int): int {
+  return t.nodes[i].parent
+}
+
+function named(t: tsNative.Source, i: int): bool {
+  return kind(t, i) == "Identifier" || kind(t, i) == "PrivateIdentifier"
+}
+
+function tokenAt(t: tsNative.Source, at: int): Token {
+  const n = tsNative.covering(t, at, at)
+  if (named(t, n)) return { node: n, kind: "name" }
+  if (t.text[at] == "<" && items(t, n, "typeParameters").length > 0) return { node: n, kind: "<" }
+  if (at == t.nodes[n].start) {
+    const k = kind(t, n)
+    if (k == "ObjectBindingPattern" || k == "ArrayBindingPattern") return { node: n, kind: "pattern" }
+    if (k == "VariableDeclarationList") return { node: n, kind: "keyword" }
+    if (k == "ImportDeclaration") return { node: n, kind: "import" }
+    if (k == "InferType") return { node: n, kind: "infer" }
+  }
+  return { node: n, kind: "" }
+}
+
+function lineBreak(c: string): bool {
+  return c == "\n" || c == "\r"
+}
+
+function space(c: string): bool {
+  return c == " " || c == "\t" || c == "\u{b}" || c == "\u{c}"
+}
+
+function skipTrivia(text: string, from: int, stopAfterLineBreak: bool, stopAtComments: bool): int {
+  let at = from
+  while (at < text.length) {
+    if (lineBreak(text[at])) {
+      at += text.startsWith("\r\n", at) ? 2 : 1
+      if (stopAfterLineBreak) return at
+    } else if (space(text[at])) {
+      at += 1
+    } else if (!stopAtComments && text.startsWith("//", at)) {
+      while (at < text.length && !lineBreak(text[at])) at += 1
+    } else if (!stopAtComments && text.startsWith("/*", at)) {
+      const close = text.indexOf("*/", at + 2)
+      at = close < 0 ? text.length : close + 2
+    } else {
+      return at
+    }
+  }
+  return at
+}
+
+function leadingComments(text: string, from: int): Span[] {
+  let out: Span[] = []
+  let collecting = from == 0
+  let at = from
+  while (at < text.length) {
+    if (lineBreak(text[at])) {
+      at += text.startsWith("\r\n", at) ? 2 : 1
+      collecting = true
+    } else if (space(text[at])) {
+      at += 1
+    } else if (text.startsWith("//", at)) {
+      let end = at
+      while (end < text.length && !lineBreak(text[end])) end += 1
+      if (collecting) out.push({ start: at, end })
+      at = end
+    } else if (text.startsWith("/*", at)) {
+      const close = text.indexOf("*/", at + 2)
+      const end = close < 0 ? text.length : close + 2
+      if (collecting) out.push({ start: at, end })
+      at = end
+    } else {
+      break
+    }
+  }
+  return out
+}
+
+function docs(t: tsNative.Source, i: int): int[] {
+  let out: int[] = []
+  for (const comment of leadingComments(t.text, t.nodes[i].pos)) {
+    if (t.text.startsWith("/**", comment.start) && !t.text.startsWith("/**/", comment.start)) out.push(comment.start)
+  }
+  return out
+}
+
+function lineOf(t: tsNative.Source, at: int): int {
+  return tsNative.position(t, at).line
+}
+
+function adjustedStart(t: tsNative.Source, i: int, leading: string): int {
+  const n = t.nodes[i]
+  if (leading == "Exclude") return n.start
+  if (leading == "StartLine") {
+    const line = tsEdits.lineStart(t, n.start)
+    return line >= n.pos ? line : n.start
+  }
+  if (leading == "JSDoc") {
+    const found = docs(t, i)
+    if (found.length > 0) return tsEdits.lineStart(t, found[0])
+  }
+  if (n.pos == n.start) return n.start
+  if (tsEdits.lineStart(t, n.pos) == tsEdits.lineStart(t, n.start)) return leading == "IncludeAll" ? n.pos : n.start
+  const line = lineOf(t, n.pos) + (n.pos > 0 ? 1 : 0)
+  let at = line < t.lines.length ? t.lines[line] : t.text.length
+  while (at < t.text.length && (space(t.text[at]) || lineBreak(t.text[at]))) at += 1
+  return tsEdits.lineStart(t, at)
+}
+
+function adjustedEnd(t: tsNative.Source, end: int): int {
+  const next = skipTrivia(t.text, end, true, false)
+  return next != end && lineBreak(t.text[next - 1]) ? next : end
+}
+
+function cut(mut c: Changes, start: int, end: int) {
+  c.edits.push({ start, end, text: "" })
+}
+
+function deleteNode(mut c: Changes, t: tsNative.Source, i: int, leading: string) {
+  cut(c, adjustedStart(t, i, leading), adjustedEnd(t, t.nodes[i].end))
+}
+
+function startInList(t: tsNative.Source, i: int): int {
+  return skipTrivia(t.text, adjustedStart(t, i, "IncludeAll"), false, true)
+}
+
+function commaAfter(t: tsNative.Source, i: int): int {
+  const at = skipTrivia(t.text, t.nodes[i].end, false, false)
+  return t.text[at] == "," ? at : -1
+}
+
+function endInList(t: tsNative.Source, i: int, prev: int, next: int): int {
+  const end = startInList(t, next)
+  if (prev == 0 || lineOf(t, adjustedEnd(t, t.nodes[i].end)) == lineOf(t, end)) return end
+  const token = commaAfter(t, i)
+  const before = commaAfter(t, prev)
+  if (token >= 0 && before >= 0) {
+    const at = skipTrivia(t.text, token + 1, true, true)
+    if (lineOf(t, before) == lineOf(t, token)) return lineBreak(t.text[at - 1]) ? at - 1 : at
+    if (at < t.text.length && lineBreak(t.text[at])) return at
+  }
+  return end
+}
+
+function deleteInList(mut c: Changes, t: tsNative.Source, i: int) {
+  const list = siblings(t, i)
+  const index = list.indexOf(i)
+  if (list.length == 1) {
+    deleteNode(c, t, i, "IncludeAll")
+    return
+  }
+  if (c.listed.includes(i)) return
+  c.listed.push(i)
+  cut(c, startInList(t, i), index == list.length - 1 ? adjustedEnd(t, t.nodes[i].end) : endInList(t, i, index > 0 ? list[index - 1] : 0, list[index + 1]))
+}
+
+function firstImport(t: tsNative.Source, i: int): bool {
+  for (const s of items(t, 1, "statements")) {
+    if (kind(t, s) == "ImportDeclaration" || kind(t, s) == "ImportEqualsDeclaration") return s == i
+  }
+  return false
+}
+
+function deleteImportBinding(mut c: Changes, t: tsNative.Source, i: int) {
+  const name = tsNative.child(t, up(t, i), "name")
+  if (name != 0) {
+    cut(c, skipTrivia(t.text, t.nodes[name].end, false, false), t.nodes[i].end)
+  } else {
+    deleteNode(c, t, tsNative.ancestor(t, i, "ImportDeclaration"), "IncludeAll")
+  }
+}
+
+function deleteDefaultImport(mut c: Changes, t: tsNative.Source, clause: int) {
+  const name = tsNative.child(t, clause, "name")
+  if (tsNative.child(t, clause, "namedBindings") == 0) {
+    deleteNode(c, t, up(t, clause), "IncludeAll")
+    return
+  }
+  const after = skipTrivia(t.text, t.nodes[name].end, false, false)
+  if (t.text[after] == ",") cut(c, t.nodes[name].start, skipTrivia(t.text, after + 1, false, true))
+  else deleteNode(c, t, name, "IncludeAll")
+}
+
+function deleteVariable(mut c: Changes, t: tsNative.Source, i: int) {
+  const list = up(t, i)
+  if (kind(t, list) == "CatchClause") {
+    const open = t.text.lastIndexOf("(", t.nodes[i].start)
+    const close = t.text.indexOf(")", t.nodes[i].end)
+    if (open >= 0 && close >= 0) cut(c, open, close + 1)
+    return
+  }
+  if (items(t, list, "declarations").length != 1) {
+    deleteInList(c, t, i)
+    return
+  }
+  const statement = up(t, list)
+  const k = kind(t, statement)
+  if (k == "ForOfStatement" || k == "ForInStatement") {
+    c.edits.push({ start: t.nodes[i].start, end: t.nodes[i].end, text: "{}" })
+  } else if (k == "ForStatement") {
+    deleteNode(c, t, list, "IncludeAll")
+  } else if (k == "VariableStatement") {
+    deleteNode(c, t, statement, docs(t, statement).length > 0 ? "JSDoc" : "StartLine")
+  }
+}
+
+function deleteDeclaration(mut c: Changes, t: tsNative.Source, i: int) {
+  const parent = up(t, i)
+  const k = kind(t, i)
+  if (k == "Parameter") {
+    if (kind(t, parent) == "ArrowFunction" && items(t, parent, "parameters").length == 1 && !t.text.slice(t.nodes[parent].start, t.nodes[i].start).includes("(")) {
+      c.edits.push({ start: t.nodes[i].start, end: t.nodes[i].end, text: "()" })
+    } else {
+      deleteInList(c, t, i)
+    }
+  } else if (k == "ImportDeclaration" || k == "ImportEqualsDeclaration") {
+    deleteNode(c, t, i, firstImport(t, i) ? "Exclude" : docs(t, i).length > 0 ? "JSDoc" : "StartLine")
+  } else if (k == "BindingElement") {
+    const elements = items(t, parent, "elements")
+    if (kind(t, parent) == "ArrayBindingPattern" && i != elements[elements.length - 1]) deleteNode(c, t, i, "IncludeAll")
+    else deleteInList(c, t, i)
+  } else if (k == "VariableDeclaration") {
+    deleteVariable(c, t, i)
+  } else if (k == "TypeParameter") {
+    deleteInList(c, t, i)
+  } else if (k == "ImportSpecifier") {
+    if (items(t, parent, "elements").length == 1) deleteImportBinding(c, t, parent)
+    else deleteInList(c, t, i)
+  } else if (k == "NamespaceImport") {
+    deleteImportBinding(c, t, i)
+  } else if (k == "ClassDeclaration" || k == "FunctionDeclaration") {
+    deleteNode(c, t, i, docs(t, i).length > 0 ? "JSDoc" : "StartLine")
+  } else if (kind(t, parent) == "ImportClause" && t.nodes[i].field == "name") {
+    deleteDefaultImport(c, t, parent)
+  } else if (kind(t, parent) == "CallExpression" && t.nodes[i].field == "arguments") {
+    deleteInList(c, t, i)
+  } else {
+    deleteNode(c, t, i, "IncludeAll")
+  }
+}
+
+function typeParameterRange(t: tsNative.Source, owner: int, at: int): Span {
+  const list = items(t, owner, "typeParameters")
+  let end = skipTrivia(t.text, t.nodes[list[list.length - 1]].end, false, false)
+  if (t.text[end] == ",") end = skipTrivia(t.text, end + 1, false, false)
+  return { start: at, end: math.min(t.text.length, end + 1) }
+}
+
+function finish(t: tsNative.Source, mut c: Changes): tsEdits.Edit[] {
+  let done: int[] = []
+  for (const i of c.nodes) {
+    if (done.includes(i)) continue
+    done.push(i)
+    let inside = false
+    for (const d of c.nodes) {
+      inside = inside || t.nodes[d].pos < t.nodes[i].pos && t.nodes[i].end < t.nodes[d].end
+    }
+    if (!inside) deleteDeclaration(c, t, i)
+  }
+  for (const i of c.listed) {
+    const list = siblings(t, i)
+    if (list[list.length - 1] != i) continue
+    let k = list.length - 2
+    while (k >= 0 && c.listed.includes(list[k])) k -= 1
+    if (k >= 0) cut(c, t.nodes[list[k]].end, startInList(t, list[k + 1]))
+  }
+  const sorted = c.edits.sorted((a, b) => a.start != b.start ? a.start - b.start : a.end - b.end)
+  for (let n = 0; n + 1 < sorted.length; n += 1) {
+    if (sorted[n].end > sorted[n + 1].start) return []
+  }
+  return sorted
+}
+
+function same(mut w: lspServerManager.World, t: tsNative.Source, ref: int, node: int): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  for (const link of tsEdits.locations(w, t, ref, "definition")) {
+    if (tsEdits.pathOf(link) == t.path && tsEdits.linkedNode(t, link) == node) return true
+  }
+  return false
+}
+
+function refs(mut w: lspServerManager.World, t: tsNative.Source, node: int, exact: bool): Ref[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let out: Ref[] = []
+  let parsed: Map<string, tsNative.Source> = new Map()
+  for (const link of tsEdits.locations(w, t, node, "references")) {
+    const path = tsEdits.pathOf(link)
+    let source = parsed.get(path) ?? null
+    if (path == t.path) {
+      source = t
+    } else if (source == null && path != "") {
+      const text = files.read(path) catch {
+        continue
+      }
+      source = tsNative.forFile(w, path, text)
+      parsed.set(path, source)
+    }
+    if (source == null) continue
+    const at = tsEdits.linkedNode(source, link)
+    if (source.path == t.path && (at == node || exact && !same(w, t, at, node))) continue
+    out.push({ t: source, node: at })
+  }
+  return out
+}
+
+function referencedInFile(mut w: lspServerManager.World, t: tsNative.Source, name: int): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  for (const ref of refs(w, t, name, true)) {
+    if (ref.t.path == t.path) return true
+  }
+  return false
+}
+
+function calledWith(ref: Ref): int {
+  const t = ref.t
+  let called = ref.node
+  while (kind(t, up(t, called)) == "PropertyAccessExpression" && t.nodes[called].field == "name") called = up(t, called)
+  const parent = up(t, called)
+  if (kind(t, parent) == "CallExpression" && t.nodes[called].field == "expression") return items(t, parent, "arguments").length
+  return -1
+}
+
+function notProvided(mut w: lspServerManager.World, t: tsNative.Source, param: int): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  const fn = up(t, param)
+  const name = tsNative.child(t, fn, "name")
+  if (name == 0 || kind(t, name) != "Identifier") return true
+  const index = items(t, fn, "parameters").indexOf(param)
+  for (const ref of refs(w, t, name, true)) {
+    const count = calledWith(ref)
+    if (count < 0 || count > index) return false
+  }
+  return true
+}
+
+function callbackLike(mut w: lspServerManager.World, t: tsNative.Source, name: int): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  for (const ref of refs(w, t, name, true)) {
+    if (ref.t.path == t.path && named(t, ref.node) && kind(t, up(t, ref.node)) == "CallExpression" && t.nodes[ref.node].field == "arguments") return true
+  }
+  return false
+}
+
+function lastParameter(mut w: lspServerManager.World, t: tsNative.Source, fn: int, param: int, all: bool): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  const params = items(t, fn, "parameters")
+  const index = params.indexOf(param)
+  if (!all) return index == params.length - 1
+  for (const later of params.slice(index + 1)) {
+    const name = tsNative.child(t, later, "name")
+    if (kind(t, name) != "Identifier" || referencedInFile(w, t, name)) return false
+  }
+  return true
+}
+
+function overridden(mut w: lspServerManager.World, t: tsNative.Source, fn: int, index: int): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  const referent = kind(t, fn) == "MethodDeclaration" ? tsNative.child(t, fn, "name") : fn
+  for (const ref of refs(w, t, referent, false)) {
+    const r = ref.t
+    const parent = up(r, ref.node)
+    if (kind(r, ref.node) == "SuperKeyword" && kind(r, parent) == "CallExpression" && items(r, parent, "arguments").length > index) return true
+    if (kind(r, parent) == "PropertyAccessExpression" && kind(r, tsNative.child(r, parent, "expression")) == "SuperKeyword" && kind(r, up(r, parent)) == "CallExpression" && items(r, up(r, parent), "arguments").length > index) return true
+    if ((kind(r, parent) == "MethodDeclaration" || kind(r, parent) == "MethodSignature") && !(r.path == t.path && parent == fn) && items(r, parent, "parameters").length > index) return true
+  }
+  return false
+}
+
+function mayDeleteParameter(mut w: lspServerManager.World, t: tsNative.Source, param: int, all: bool): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  const fn = up(t, param)
+  const k = kind(t, fn)
+  if (k == "MethodDeclaration" || k == "Constructor") return !overridden(w, t, fn, items(t, fn, "parameters").indexOf(param))
+  if (k == "FunctionDeclaration") {
+    const name = tsNative.child(t, fn, "name")
+    return name != 0 && callbackLike(w, t, name) ? lastParameter(w, t, fn, param, all) : true
+  }
+  if (k == "FunctionExpression" || k == "ArrowFunction") return lastParameter(w, t, fn, param, all)
+  return k == "GetAccessor"
+}
+
+function deleteParameter(mut w: lspServerManager.World, mut c: Changes, t: tsNative.Source, param: int, all: bool) uses files, shell, network, clock fails lspServerManager.LspError {
+  if (!mayDeleteParameter(w, t, param, all)) return
+  const modifiers = items(t, param, "modifiers").filter(m => kind(t, m) != "Decorator")
+  const name = tsNative.child(t, param, "name")
+  if (modifiers.length > 0 && (kind(t, name) != "Identifier" || referencedInFile(w, t, name))) {
+    for (const m of modifiers) cut(c, t.nodes[m].start, skipTrivia(t.text, t.nodes[m].end, true, false))
+  } else if (tsNative.child(t, param, "initializer") == 0 && notProvided(w, t, param)) {
+    c.nodes.push(param)
+  }
+}
+
+function writeOnly(t: tsNative.Source, ref: int): int {
+  let node = ref
+  if (kind(t, up(t, node)) == "PropertyAccessExpression" && t.nodes[node].field == "name") node = up(t, node)
+  const parent = up(t, node)
+  const k = kind(t, parent)
+  const target = k == "BinaryExpression" && t.nodes[node].field == "left" || (k == "PrefixUnaryExpression" || k == "PostfixUnaryExpression") && t.nodes[node].field == "operand"
+  return target && kind(t, up(t, parent)) == "ExpressionStatement" ? up(t, parent) : 0
+}
+
+function deleteName(mut w: lspServerManager.World, mut c: Changes, t: tsNative.Source, token: int, all: bool) uses files, shell, network, clock fails lspServerManager.LspError {
+  const parent = up(t, token)
+  if (kind(t, parent) == "Parameter") {
+    deleteParameter(w, c, t, parent, all)
+  } else if (!(all && kind(t, token) == "Identifier" && referencedInFile(w, t, token))) {
+    c.nodes.push(kind(t, parent) == "ImportClause" ? token : kind(t, parent) == "ComputedPropertyName" ? up(t, parent) : parent)
+  }
+  if (!all && kind(t, token) == "Identifier") {
+    for (const ref of refs(w, t, token, true)) {
+      if (ref.t.path != t.path) continue
+      const statement = writeOnly(t, ref.node)
+      if (statement != 0) c.nodes.push(statement)
+    }
+  }
+}
+
+function deleteFunction(mut c: Changes, t: tsNative.Source, fn: int) {
+  const name = tsNative.name(t, fn)
+  for (const s of siblings(t, fn)) {
+    if (kind(t, s) == "FunctionDeclaration" && tsNative.name(t, s) == name) c.nodes.push(s)
+  }
+}
+
+function importName(t: tsNative.Source, token: Token): bool {
+  if (token.kind == "import") return true
+  const parent = kind(t, up(t, token.node))
+  return token.kind == "name" && (parent == "ImportSpecifier" || parent == "ImportClause" || parent == "NamespaceImport")
+}
+
+function removeAll(mut w: lspServerManager.World, t: tsNative.Source, starts: int[]): tsEdits.Edit[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let c = blank()
+  for (const at of starts) {
+    const token = tokenAt(t, at)
+    const node = token.node
+    const parent = up(t, node)
+    if (token.kind == "infer" || token.kind == "" || importName(t, token)) continue
+    if (token.kind == "<") {
+      const range = typeParameterRange(t, node, at)
+      cut(c, range.start, range.end)
+    } else if (token.kind == "pattern") {
+      if (tsNative.child(t, parent, "initializer") == 0 && (kind(t, parent) != "Parameter" || notProvided(w, t, parent))) c.nodes.push(parent)
+    } else if (token.kind == "keyword") {
+      c.nodes.push(kind(t, parent) == "VariableStatement" ? parent : node)
+    } else if (kind(t, parent) == "BindingElement" && kind(t, up(t, parent)) == "ArrayBindingPattern" && tsNative.child(t, up(t, up(t, parent)), "initializer") != 0) {
+      continue
+    } else if (kind(t, node) == "Identifier" && kind(t, parent) == "FunctionDeclaration") {
+      deleteFunction(c, t, parent)
+    } else {
+      deleteName(w, c, t, node, true)
+    }
+  }
+  return finish(t, c)
+}
+
+function destructuring(t: tsNative.Source, pattern: int): Fix {
+  const declaration = up(t, pattern)
+  const title = "Remove unused destructuring declaration"
+  let c = blank()
+  const init = tsNative.child(t, declaration, "initializer")
+  if (kind(t, declaration) == "VariableDeclaration" && init != 0 && ["CallExpression", "NewExpression", "TaggedTemplateExpression", "Decorator", "JsxOpeningElement", "JsxSelfClosingElement"].includes(kind(t, init))) {
+    const list = up(t, declaration)
+    if (items(t, list, "declarations").length == 1) {
+      return { title, edits: [{ start: t.nodes[list].start, end: t.nodes[list].end, text: tsNative.code(t, init) }] }
+    }
+    const statement = up(t, list)
+    let before = t.nodes[statement].start - 1
+    while (before > 0 && (space(t.text[before]) || lineBreak(t.text[before]))) before -= 1
+    c.nodes.push(declaration)
+    let edits = finish(t, c)
+    edits.push(tsEdits.insert(t.nodes[statement].end, `\n${t.text.slice(before + 1, t.nodes[statement].start)}${tsNative.code(t, init)}${tsEdits.semi(t)}`))
+    return { title, edits }
+  }
+  c.nodes.push(declaration)
+  return { title, edits: finish(t, c) }
+}
+
+function fixesAt(mut w: lspServerManager.World, t: tsNative.Source, at: int, code: int): Fix[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const token = tokenAt(t, at)
+  const node = token.node
+  const parent = up(t, node)
+  let fixes: Fix[] = []
+  if (token.kind == "") return fixes
+  if (token.kind == "<") {
+    const range = typeParameterRange(t, node, at)
+    return [{ title: "Remove type parameters", edits: [{ start: range.start, end: range.end, text: "" }] }]
+  }
+  if (token.kind == "import") {
+    let c = blank()
+    c.nodes.push(node)
+    const spec = tsNative.child(t, node, "moduleSpecifier")
+    const written = tsNative.code(t, spec)
+    return [{ title: `Remove import from '${kind(t, spec) == "StringLiteral" ? written.slice(1, written.length - 1) : written}'`, edits: finish(t, c) }]
+  }
+  if (token.kind == "name" && (kind(t, parent) == "ImportSpecifier" || kind(t, parent) == "ImportClause")) {
+    let c = blank()
+    deleteName(w, c, t, node, false)
+    const edits = finish(t, c)
+    return edits.length > 0 ? [{ title: `Remove unused declaration for: '${tsNative.code(t, node)}'`, edits }] : fixes
+  }
+  if (token.kind == "pattern") {
+    if (kind(t, parent) != "Parameter") return [destructuring(t, node)]
+    const elements = items(t, node, "elements")
+    let c = blank()
+    for (const e of elements) c.nodes.push(e)
+    const names = elements.map(e => tsNative.code(t, e)).join(", ")
+    return [{ title: `${elements.length > 1 ? "Remove unused declarations for" : "Remove unused declaration for"}: '${names}'`, edits: finish(t, c) }]
+  }
+  if (token.kind == "keyword") {
+    let c = blank()
+    c.nodes.push(kind(t, parent) == "VariableStatement" ? parent : node)
+    return [{ title: "Remove variable statement", edits: finish(t, c) }]
+  }
+  if (token.kind == "name" && kind(t, parent) == "FunctionDeclaration") {
+    let c = blank()
+    deleteFunction(c, t, parent)
+    return [{ title: `Remove unused declaration for: '${tsNative.code(t, node)}'`, edits: finish(t, c) }]
+  }
+  if (token.kind == "infer") {
+    const name = tsNative.name(t, tsNative.child(t, node, "typeParameter"))
+    fixes.push({ title: `Replace 'infer ${name}' with 'unknown'`, edits: [{ start: t.nodes[node].start, end: t.nodes[node].end, text: "unknown" }] })
+  } else {
+    let c = blank()
+    deleteName(w, c, t, node, false)
+    const edits = finish(t, c)
+    if (edits.length > 0) fixes.push({ title: `Remove unused declaration for: '${tsNative.code(t, kind(t, parent) == "ComputedPropertyName" ? parent : node)}'`, edits })
+  }
+  const target = token.kind == "infer" ? tsNative.child(t, tsNative.child(t, node, "typeParameter"), "name") : node
+  const owner = kind(t, up(t, target))
+  const loop = owner == "VariableDeclaration" && ["ForOfStatement", "ForInStatement"].includes(kind(t, up(t, up(t, up(t, target)))))
+  if (code != 6138 && kind(t, target) == "Identifier" && (owner == "Parameter" || owner == "TypeParameter" || loop)) {
+    fixes.push({ title: `Prefix '${tsNative.code(t, target)}' with an underscore`, edits: [{ start: t.nodes[target].start, end: t.nodes[target].end, text: `_${tsNative.code(t, target)}` }] })
+  }
+  return fixes
+}

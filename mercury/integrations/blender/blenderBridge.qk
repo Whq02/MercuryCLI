@@ -1,0 +1,339 @@
+type Event = { event: string, data: json.Value, at: int }
+
+type Client = { key: string, port: int, token: string, fd: int, ready: bool, buffer: string, nextId: int }
+
+type Lent = { client: Client, serial: int }
+
+type Read = { frames: blenderProtocol.Frame[], closed: bool, oversized: bool }
+
+const MAX_EVENTS = 500
+
+const REQUEST_TIMEOUT_MS = 30000
+
+const CONNECT_TIMEOUT_MS = 3000
+
+const HELLO_TIMEOUT_MS = 5000
+
+const SLICE_MS = 200
+
+const PROBE_TIMEOUT_MS = 400
+
+const READ_BYTES = 65536
+
+let held: Client | null = null
+
+let lending = 0
+
+let serials = 0
+
+let events: Event[] = []
+
+door function heldClient(): Client | null {
+  return held
+}
+
+door function keepClient(next: Client) {
+  held = next
+  lending = 0
+  events = []
+}
+
+door function clientDropped(): Client | null {
+  const open = lending == 0 ? held : null
+  held = null
+  lending = 0
+  events = []
+  return open
+}
+
+door function clientLent(key: string): Lent | null {
+  if (held == null || held.key != key || lending != 0) {
+    return null
+  }
+  serials += 1
+  lending = serials
+  return { client: held, serial: serials }
+}
+
+door function clientReturned(lent: Lent): bool {
+  if (held == null || lending != lent.serial) {
+    return false
+  }
+  held = lent.client
+  lending = 0
+  return true
+}
+
+door function eventSeen(key: string, event: Event) {
+  if (held == null || held.key != key) {
+    return
+  }
+  events.push(event)
+  if (events.length > MAX_EVENTS) {
+    events = events.slice(events.length - MAX_EVENTS)
+  }
+}
+
+door function drainEvents(): Event[] {
+  const out = events
+  events = []
+  return out
+}
+
+function hint(port: int): string {
+  return `is Blender open with the Mercury bridge add-on installed AND enabled? blender_bridge_install materializes mercury_blender_bridge into the user addon home; enable it in Blender (Edit > Preferences > Add-ons, search "Mercury") \u{2014} it then listens on 127.0.0.1:${port}; blender_status probes everything`
+}
+
+function loopbackReachable(port: int): bool uses network {
+  try {
+    network.close(network.open("127.0.0.1", port, PROBE_TIMEOUT_MS))
+    return true
+  } catch (e: network.Unreachable | network.TimedOut) {
+    return false
+  }
+}
+
+function shut(mut c: Client) uses network {
+  if (c.fd >= 0) {
+    network.close(c.fd)
+  }
+  c.fd = -1
+  c.ready = false
+  c.buffer = ""
+}
+
+function closeHeld() uses network {
+  let c = clientDropped()
+  if (c == null) {
+    return
+  }
+  shut(c)
+}
+
+function client(): Client | null uses files, shell, network, clock, random, screen {
+  if (!blenderProject.blenderExtensionOn()) {
+    closeHeld()
+    return null
+  }
+  const port = blenderProject.bridgePort()
+  const home = blenderAddon.resolveAddonHome(null).home
+  const token = home == null ? null : blenderAddon.readToken(home.path)
+  if (token == null) {
+    closeHeld()
+    return null
+  }
+  const key = `${port}:${token}`
+  const existing = heldClient()
+  if (existing != null && existing.key == key) {
+    return existing
+  }
+  closeHeld()
+  const fresh: Client = { key, port, token, fd: -1, ready: false, buffer: "", nextId: 1 }
+  keepClient(fresh)
+  return fresh
+}
+
+function clientAvailable(): bool uses files, shell, network, clock, random, screen {
+  return client() != null
+}
+
+function clientStatus(): string {
+  const c = heldClient()
+  return c != null && c.ready ? "ready" : "disconnected"
+}
+
+function split(mut c: Client): blenderProtocol.Frame[] {
+  let out: blenderProtocol.Frame[] = []
+  let cut = c.buffer.indexOf("\n")
+  while (cut >= 0) {
+    const line = c.buffer.slice(0, cut).trim()
+    c.buffer = c.buffer.slice(cut + 1)
+    if (line != "") {
+      out.push(blenderProtocol.parseFrame(line))
+    }
+    cut = c.buffer.indexOf("\n")
+  }
+  return out
+}
+
+function receive(mut c: Client, limitMs: int): Read uses network {
+  try {
+    const got = network.receiveText(c.fd, READ_BYTES, max(1, limitMs))
+    if (got == "") {
+      return { frames: [], closed: true, oversized: false }
+    }
+    c.buffer += got
+  } catch (e: network.TimedOut) {
+    return { frames: [], closed: false, oversized: false }
+  } catch (e: network.Closed) {
+    return { frames: [], closed: true, oversized: false }
+  }
+  if (c.buffer.length > blenderProtocol.MAX_LINE_BYTES) {
+    return { frames: [], closed: true, oversized: true }
+  }
+  return { frames: split(c), closed: false, oversized: false }
+}
+
+function remember(c: Client, frame: blenderProtocol.Frame) uses clock {
+  eventSeen(c.key, { event: frame.event, data: frame.data, at: clock.now() })
+}
+
+function handshakeClosed(port: int): blenderProtocol.BridgeResult {
+  return blenderProtocol.failed("HANDSHAKE_CLOSED", `could not establish the bridge handshake on 127.0.0.1:${port}`, hint(port))
+}
+
+function connect(mut c: Client, op: string, timeoutMs: int, began: clock.Awake): blenderProtocol.BridgeResult | null uses network, clock {
+  const waited = blenderProtocol.failed("REQUEST_TIMEOUT", `${op} timed out after ${timeoutMs}ms waiting for the bridge connection`, hint(c.port))
+  const left = began + timeoutMs - clock.awake()
+  if (left <= 0) {
+    return waited
+  }
+  try {
+    c.fd = network.open("127.0.0.1", c.port, min(CONNECT_TIMEOUT_MS, left))
+  } catch (e: network.Unreachable) {
+    return handshakeClosed(c.port)
+  } catch (e: network.TimedOut) {
+    return left <= CONNECT_TIMEOUT_MS ? waited : handshakeClosed(c.port)
+  }
+  c.buffer = ""
+  try {
+    network.send(c.fd, blenderProtocol.helloFrame(c.token).bytes())
+  } catch (e: network.Closed) {
+    shut(c)
+    return handshakeClosed(c.port)
+  }
+  const helloBy = clock.awake() + HELLO_TIMEOUT_MS
+  while (true) {
+    const now = clock.awake()
+    if (now >= began + timeoutMs) {
+      shut(c)
+      return waited
+    }
+    if (now >= helloBy) {
+      shut(c)
+      return handshakeClosed(c.port)
+    }
+    const got = receive(c, min(helloBy, began + timeoutMs) - now)
+    for (const frame of got.frames) {
+      if (frame.kind == "unknown") {
+        shut(c)
+        return handshakeClosed(c.port)
+      }
+      if ((frame.kind == "hello-reply" || frame.kind == "response") && frame.ok) {
+        const remote = wirecore.at(frame.result, "version")
+        if (remote == null || remote.kind != "int" || remote.int != blenderProtocol.PROTOCOL_VERSION) {
+          shut(c)
+          return blenderProtocol.failed("BRIDGE_VERSION_SKEW", `the bridge add-on speaks protocol ${remote != null && remote.kind == "int" ? `${remote.int}` : "(unstated)"} but this Mercury speaks ${blenderProtocol.PROTOCOL_VERSION}`, "blender_bridge_install refreshes the bundled add-on so both halves match (Blender reloads it on restart or via the add-on refresh)")
+        }
+        c.ready = true
+        return null
+      }
+      shut(c)
+      const refused = frame.error
+      return refused != null ? { ok: false, result: null, error: refused } : blenderProtocol.failed("AUTH_FAILED", "handshake refused", "")
+    }
+    if (got.closed) {
+      shut(c)
+      return handshakeClosed(c.port)
+    }
+  }
+  return handshakeClosed(c.port)
+}
+
+function settle(mut c: Client) uses network, clock {
+  while (c.ready) {
+    const got = receive(c, 1)
+    for (const frame of got.frames) {
+      if (frame.kind == "event") {
+        remember(c, frame)
+      }
+    }
+    if (got.closed) {
+      shut(c)
+      return
+    }
+    if (got.frames.length == 0) {
+      return
+    }
+  }
+}
+
+function lost(): blenderProtocol.BridgeResult {
+  return blenderProtocol.failed("CONNECTION_LOST", "the Blender connection dropped mid-flight (did Blender quit, or was the add-on disabled? Blender has no reload that drops this by design)", "retry \u{2014} the client reconnects on the next call")
+}
+
+function exchange(mut c: Client, op: string, args: Map<string, json.Value> | null, timeoutMs: int, seat: string): blenderProtocol.BridgeResult uses network, clock {
+  const began = clock.awake()
+  if (crew.halted(seat)) {
+    return blenderProtocol.failed("REQUEST_ABORTED", `${op} was aborted before it was sent to Blender`, "")
+  }
+  settle(c)
+  if (!c.ready) {
+    const refused = connect(c, op, timeoutMs, began)
+    if (refused != null) {
+      return refused
+    }
+  }
+  const id = c.nextId
+  c.nextId += 1
+  try {
+    network.send(c.fd, blenderProtocol.requestFrame(id, op, args).bytes())
+  } catch (e: network.Closed) {
+    shut(c)
+    return blenderProtocol.failed("CONNECTION_LOST", `connection lost before ${op} was sent`, "")
+  }
+  const deadline = began + timeoutMs
+  while (clock.awake() < deadline) {
+    if (crew.halted(seat)) {
+      return blenderProtocol.failed("REQUEST_ABORTED", `${op} was aborted before the bridge answered`, "the bridge had taken the operation, and Blender may still finish it (bpy cannot abort a running script or render); op:\"render_state\" or op:\"scene_info\" reads where it stands")
+    }
+    const got = receive(c, min(SLICE_MS, deadline - clock.awake()))
+    let answer: blenderProtocol.BridgeResult | null = null
+    for (const frame of got.frames) {
+      if (frame.kind == "response" && frame.id == id && answer == null) {
+        answer = frame.ok ? { ok: true, result: frame.result, error: null } : { ok: false, result: null, error: frame.error ?? { code: "BAD_FRAME", message: "error frame without error body", hint: "" } }
+      }
+      if (frame.kind == "event") {
+        remember(c, frame)
+      }
+    }
+    if (answer != null) {
+      if (got.closed) {
+        shut(c)
+      }
+      return answer
+    }
+    if (got.closed) {
+      shut(c)
+      return lost()
+    }
+  }
+  return blenderProtocol.failed("REQUEST_TIMEOUT", `${op} did not answer within ${timeoutMs}ms`, "Blender may be busy (a long python_run blocks the main thread by design; a render job holds it too); retry, or blender_status to probe")
+}
+
+function request(op: string, args: Map<string, json.Value> | null, timeoutMs: int, seat: string): blenderProtocol.BridgeResult uses files, shell, network, clock, random, screen {
+  const began = clock.awake()
+  while (true) {
+    const c = client()
+    if (c == null) {
+      return blenderProtocol.failed("CLIENT_CLOSED", "the Blender bridge client was closed", "")
+    }
+    const taken = clientLent(c.key)
+    if (taken != null) {
+      let lent = taken
+      const answer = exchange(lent.client, op, args, max(1, began + timeoutMs - clock.awake()), seat)
+      if (!clientReturned(lent)) {
+        shut(lent.client)
+      }
+      return answer
+    }
+    if (crew.halted(seat)) {
+      return blenderProtocol.failed("REQUEST_ABORTED", `${op} was aborted before it was sent to Blender`, "")
+    }
+    if (clock.awake() - began >= timeoutMs) {
+      return blenderProtocol.failed("REQUEST_TIMEOUT", `${op} did not answer within ${timeoutMs}ms`, "another Blender request held the bridge connection the whole time; retry, or blender_status to probe")
+    }
+    clock.sleep(SLICE_MS)
+  }
+  return blenderProtocol.failed("CLIENT_CLOSED", "the Blender bridge client was closed", "")
+}

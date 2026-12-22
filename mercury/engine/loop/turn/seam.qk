@@ -1,0 +1,46 @@
+const LAST_WORDS = 60
+const LEAST_SHARED = 8
+const LEAST_WORD = 3
+const MOST_SHARED = 4000
+
+function lastWords(said: string): string {
+  const stood = said.trimEnd()
+  const from = max(0, stood.length - LAST_WORDS)
+  if (from == 0) {
+    return stood.trimStart()
+  }
+  for (let at = from; at < stood.length - LEAST_SHARED; at += 1) {
+    if (stood.charAt(at).trim() == "") {
+      return stood.slice(at).trimStart()
+    }
+  }
+  let start = from
+  while (stood.charCodeAt(start) >= 128 && stood.charCodeAt(start) < 192) {
+    start += 1
+  }
+  return stood.slice(start)
+}
+
+function joined(stood: string, next: string, last: string): string {
+  const before = stood.trimEnd()
+  const after = next.trimStart()
+  if (after.startsWith(last)) {
+    return before + after.slice(last.length)
+  }
+  let met = 0
+  for (let shared = min(MOST_SHARED, min(before.length, after.length)); shared >= (met == 0 ? LEAST_WORD : LEAST_SHARED); shared -= 1) {
+    const wordStarts = shared == before.length || before.charAt(before.length - shared - 1).trim() == ""
+    if ((shared >= LEAST_SHARED || wordStarts) && before.endsWith(after.slice(0, shared))) {
+      if (met > 0) {
+        return stood + next
+      }
+      met = shared
+    }
+  }
+  return met == 0 ? stood + next : before + after.slice(met)
+}
+
+function outputLimitContent(last: string): resultText.Pair[] {
+  const head = providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT
+  return last == "" ? [head] : [head, resultText.format(providerResultWords.OUTPUT_LIMIT_LAST_WORDS, [["last", last]])]
+}

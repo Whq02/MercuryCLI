@@ -1,0 +1,69 @@
+const APPEND: resultText.Pair = { today: "append stands alone (or with section): drop old_string, new_string and hunks.", text: "Use `append` alone or with `section`. Remove `old_string`, `new_string` and `hunks`." }
+
+const SECTION: resultText.Pair = { today: "section takes exactly one of new_string (replace the section) or append (add inside it), and no old_string or hunks.", text: "With `section`, use only one: `new_string` to replace the section or `append` to add text in it. Do not use `old_string` or `hunks`." }
+
+const BOTH: resultText.Pair = { today: "old_string and new_string are required unless hunks, append or section are provided.", text: "Supply `old_string` and `new_string` unless you use `hunks`, `append` or `section`." }
+
+const IDENTICAL: resultText.Pair = { today: "old_string and new_string are identical — there is no edit to apply.", text: "`old_string` and `new_string` are identical. No edit to apply." }
+
+const EXCLUSIVE: resultText.Pair = { today: "hunks and old_string/new_string/replace_all are mutually exclusive — use one edit mode per call.", text: "Use one edit mode per call. Do not use `hunks` with `old_string`, `new_string` or `replace_all`." }
+
+const EXISTS: resultText.Pair = { today: "Cannot create a new file — a file already exists at this path with content in it.", text: "Cannot create the file. A file with content already exists at this path." }
+
+const NOTEBOOK: resultText.Pair = { today: "Use the NotebookEdit tool to edit Jupyter notebooks.", text: "Use NotebookEdit for Jupyter notebooks." }
+
+const LOSSY: resultText.Pair = { today: "File is not valid UTF-8 (or UTF-16LE): editing would rewrite the undecodable bytes as replacement characters (U+FFFD), destroying content the edit never touches. Convert it first (for example `iconv -f cp1252 -t utf-8`), or change it with a shell command that preserves its encoding.", text: "Invalid UTF-8 or UTF-16LE. An edit replaces invalid bytes with replacement characters (U+FFFD), even outside the edit. This removes the original content. Convert the file first (for example, `iconv -f cp1252 -t utf-8`). Or use a shell command that keeps the file encoding." }
+
+const STRUCTURED: resultText.Pair = { today: "Edit inside a zip archive or a SQLite database takes old_string and new_string only: hunks, append and section apply to plain files.", text: "For a zip archive or a SQLite database, Edit takes only `old_string` and `new_string`. Use `hunks`, `append` and `section` for plain files." }
+
+const CLOSE: resultText.Pair = { today: "Checking this edit needs no Read; Read only lines this result does not show.", text: "No Read necessary to check this edit. Read only lines not shown here." }
+
+const WHOLE: resultText.Pair = { today: "The whole file as read back right after the write; it counts as read:", text: "Complete file immediately after the write. All lines count as read:" }
+
+const ROW_NEW: resultText.Pair = { today: "Not checkpointed: a rewind will not remove this row.", text: "No checkpoint. A rewind does not remove this row." }
+
+const ANCHOR: resultText.Pair = { today: "hunks require expected_anchor — the bare fa:… or ra:… value inside the \"(anchor: …)\" of your preceding Read of this file, without the wrapper.", text: "For `hunks`, use `expected_anchor` from the last Read of this file. Supply only `fa:…` or `ra:…` from `(anchor: …)`." }
+
+const ANCHORED: resultText.Pair = { today: " (Or anchor-qualify every hunk's lines from a line_anchors read, such as \"12#ab3f\", in place of expected_anchor.)", text: " Or use `line_anchors` in Read. Then supply an anchor in `lines` for each hunk (for example, `12#ab3f`) instead of `expected_anchor`." }
+
+const REMOTE_NOTEBOOK: resultText.Pair = { today: "Edit does not change a notebook on another machine, and NotebookEdit works on this machine's files; change it with a command run on {host}.", text: "Edit does not change a notebook on another machine. NotebookEdit uses local files. Run a command on {host} to change the notebook." }
+
+const SIZE: resultText.Pair = { today: "File is too large to edit ({size}; the maximum is {most}).", text: "Cannot edit this file. File size: {size}. Maximum: {most}." }
+
+const NO_CHANGE: resultText.Pair = { today: "No changes made to {path}: the computed result is byte-identical to the current file content, so nothing was written.", text: "No change to {path}. The result matches the current file byte for byte. Nothing written." }
+
+const NO_ENTRY: resultText.Pair = { today: "There is no entry at {rawPath}.", text: "No entry at {rawPath}." }
+
+const NO_ROW: resultText.Pair = { today: "There is no row at {rawPath}.", text: "No row at {rawPath}." }
+
+const UNREAD: resultText.Pair = { today: "Read the file before editing it — it exists and was not read in this session, so it may be another session's work; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). No lines of {path} were read this session — a Read of the file shows what stands.", text: "Read the file before you edit it. It exists and can contain changes from another session. This session read no lines of {path}. Use Read to see the current content. Read the lines to change or supply `expected_anchor` from a full Read of the current file." }
+
+const GAP: resultText.Pair = { today: "Line {ranges} did not count as read before this edit", text: "Before this edit, line {ranges} did not count as read" }
+
+const GAPS: resultText.Pair = { today: "Lines {ranges} did not count as read before this edit", text: "Before this edit, lines {ranges} did not count as read" }
+
+const SHOWN_ONE: resultText.Pair = { today: "; line {ranges} as it stands now is below, numbered with its anchor, and counts as read:", text: ". Current line {ranges} follows with its number and anchor. It counts as read:" }
+
+const SHOWN: resultText.Pair = { today: "; lines {ranges} as they stand now are below, numbered with their anchor, and count as read:", text: ". Current lines {ranges} follow with line numbers and their anchor. They count as read:" }
+
+const CHANGED: resultText.Pair = { today: "Lines {spelled} as read back right after the write differ from what this edit wrote — the file changed again at once; these are what stands and count as read:", text: "The file changed again immediately after the write. Lines {spelled} are not the lines from the edit. These current lines count as read:" }
+
+const LINES: resultText.Pair = { today: "Lines {spelled} as read back right after the write; they count as read:", text: "Lines {spelled} immediately after the write. They count as read:" }
+
+const NOT_SHOWN: resultText.Pair = { today: "Not shown: changed lines {ranges} — Read(offset: {offset}, limit: {limit}) shows the first of them.", text: "Changed lines not shown: {ranges}. Use `Read(offset: {offset}, limit: {limit})` for the first of them." }
+
+const UPDATED: resultText.Pair = { today: "The file {path} has been updated successfully: ", text: "Updated file {path}: " }
+
+const EMPTY: resultText.Pair = { today: "the file is now empty", text: "empty file" }
+
+const ONE: resultText.Pair = { today: "the file has {count} line", text: "file: {count} line" }
+
+const MANY: resultText.Pair = { today: "the file has {count} lines", text: "file: {count} lines" }
+
+const NO_NEWLINE: resultText.Pair = { today: " and does not end with a newline", text: ", no final newline" }
+
+const ROW_OLD: resultText.Pair = { today: "Not checkpointed: a rewind will not restore this row.", text: "No checkpoint. A rewind does not restore this row." }
+
+const ROW_FILE: resultText.Pair = { today: " The row was {count} characters: kept whole at {file}.", text: " Previous row: {count} characters. Complete row at {file}." }
+
+const ROW_DATA: resultText.Pair = { today: " The row was:\n", text: " Previous row:\n" }

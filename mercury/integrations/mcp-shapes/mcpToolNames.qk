@@ -1,0 +1,67 @@
+const MCP_SEGMENT_SEPARATOR = "__"
+
+const WIRE_TOOL_NAME_MAX = 64
+
+type McpTarget = { serverName: string, toolName?: string }
+
+function mcpInfoFromString(toolString: string): McpTarget | null {
+  const parts = toolString.split(MCP_SEGMENT_SEPARATOR)
+  if (parts[0] != "mcp" || parts.length < 2 || parts[1] == "") {
+    return null
+  }
+  if (parts.length == 2) {
+    return { serverName: parts[1] }
+  }
+  return { serverName: parts[1], toolName: parts.slice(2).join(MCP_SEGMENT_SEPARATOR) }
+}
+
+function getMcpPrefix(serverName: string): string {
+  return `mcp${MCP_SEGMENT_SEPARATOR}${normalization.normalizeNameForMCP(serverName)}${MCP_SEGMENT_SEPARATOR}`
+}
+
+function buildMcpToolName(serverName: string, toolName: string): string {
+  return `${getMcpPrefix(serverName)}${normalization.normalizeNameForMCP(toolName)}`
+}
+
+function shortDigest(value: string): string {
+  return hash.sha256Hex(value).slice(0, 6)
+}
+
+function extensionServer(serverName: string): bool {
+  if (!serverName.startsWith("ext:") || serverName.length == 4) {
+    return false
+  }
+  for (let i = 4; i < serverName.length; i += 1) {
+    const c = serverName.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 58 || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function wireSafeMcpToolName(serverName: string, toolName: string): string {
+  const full = buildMcpToolName(serverName, toolName)
+  const lossless = full == `mcp__${serverName}__${toolName}` || (extensionServer(serverName) && normalization.normalizeNameForMCP(toolName) == toolName)
+  if (lossless && full.length <= WIRE_TOOL_NAME_MAX) {
+    return full
+  }
+  const tool = normalization.normalizeNameForMCP(toolName)
+  const suffix = `_${shortDigest(`${serverName}\0${toolName}`)}`
+  const prefix = getMcpPrefix(serverName)
+  const room = WIRE_TOOL_NAME_MAX - prefix.length - suffix.length
+  if (room >= 8) {
+    return `${prefix}${tool.slice(0, room)}${suffix}`
+  }
+  const server = normalization.normalizeNameForMCP(serverName)
+  const shortServer = `${server.slice(0, 16)}_${shortDigest(serverName)}`
+  const shortPrefix = `mcp${MCP_SEGMENT_SEPARATOR}${shortServer}${MCP_SEGMENT_SEPARATOR}`
+  return `${shortPrefix}${tool.slice(0, WIRE_TOOL_NAME_MAX - shortPrefix.length - suffix.length)}${suffix}`
+}
+
+function getToolNameForPermissionCheck(name: string, mcpInfo: permissions.McpInfo | null): string {
+  if (mcpInfo != null && mcpInfo.serverName != "" && mcpInfo.toolName != "") {
+    return buildMcpToolName(mcpInfo.serverName, mcpInfo.toolName)
+  }
+  return name
+}

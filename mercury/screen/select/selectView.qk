@@ -1,0 +1,57 @@
+function compactVertical(options: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, isDisabled: bool, width: int, action: string): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const above = nav.visibleFromIndex
+  const below = options.length - nav.visibleToIndex
+  const scrolls = above > 0 || below > 0
+  const room = scrolls ? max(1, width - 1) : width
+  const quiet = ThemedText.dim()
+  let rows: string[] = []
+  for (let i = nav.visibleFromIndex; i < min(nav.visibleToIndex, options.length); i += 1) {
+    const option = options[i]
+    const isFocused = !isDisabled && nav.focused == i
+    const indicator = isFocused && !option.disabled ? color.paint("\u{276f}", theme.suggestion) : " "
+    const label = option.disabled ? style.paint(option.label, { ...quiet, bold: true }) : (isFocused ? color.paint(option.label, theme.suggestion) : option.label)
+    const line = compositor.fit(wrap.clip(`${indicator} ${label}`, room, "\u{2026}"), room)
+    const banded = isFocused && !option.disabled ? celltint.paint(line, 0, room, celltint.ground(tokens.selectionBand), "49") : line
+    rows.push(option.disabled || isDisabled ? banded : click.bare(banded, `${action} ${i}`))
+    if (option.description != "") {
+      const ink = isFocused ? ThemedText.dim() : quiet
+      const detail = compositor.fit("    " + style.paint(wrap.clip(option.description, max(0, room - 4), "\u{2026}"), ink), room)
+      rows.push(option.disabled || isDisabled ? detail : click.bare(detail, `${action} ${i}`))
+    }
+  }
+  if (!scrolls) {
+    return rows
+  }
+  let out: string[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const mark = i == 0 && above > 0 ? "\u{2191}" : (i == rows.length - 1 && below > 0 ? "\u{2193}" : " ")
+    out.push(rows[i] + style.paint(mark, quiet))
+  }
+  return out
+}
+
+function twoColumnList(options: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, selectedValue: string, width: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const indexWidth = `${options.length}`.length + 2
+  let labelColumnWidth = 0
+  for (const option of options) {
+    labelColumnWidth = max(labelColumnWidth, 2 + indexWidth + wrap.width(option.label) + (option.value == selectedValue ? 2 : 0))
+  }
+  let rows: string[] = []
+  for (let i = nav.visibleFromIndex; i < min(nav.visibleToIndex, options.length); i += 1) {
+    const option = options[i]
+    const isFocused = nav.focused == i
+    const isSelected = option.value == selectedValue
+    const ink: int | null = option.disabled ? null : isSelected ? theme.success : isFocused ? theme.suggestion : null
+    const raw = `${optionMap.ordinalPrefix("", i + 1, indexWidth)}${option.label}${isSelected ? ` ${glyphs.GLYPH.check}` : ""}`
+    const label = `${isFocused ? "\u{276f}" : " "} ${raw}${glyphs.padTo("", max(0, labelColumnWidth - 2 - wrap.width(raw)))}`
+    const left = ink == null ? (option.disabled ? ThemedText.dimColor(label) : label) : color.paint(label, ink)
+    const room = max(1, width - wrap.width(label) - 2)
+    const described = option.description == "" ? " " : wrap.clip(option.description, room, "\u{2026}")
+    const right = ink == null ? ThemedText.dimColor(described) : color.paint(described, ink)
+    rows.push(popupList.row(`${left}  ${right}`, option.disabled ? -1 : i, width))
+  }
+  return popupList.PopupListViewport(rows, width, nav.visibleFromIndex, options.length - nav.visibleToIndex)
+}

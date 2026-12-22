@@ -1,0 +1,26 @@
+type ValidateModelResult = { valid: bool, error: string, unserved: bool }
+
+function valid(): ValidateModelResult {
+  return { valid: true, error: "", unserved: false }
+}
+
+function refused(error: string): ValidateModelResult {
+  return { valid: false, error, unserved: false }
+}
+
+function unserved(error: string): ValidateModelResult {
+  return { valid: false, error, unserved: true }
+}
+
+function pending(family: string) uses files, shell, network, clock, random, screen, secrets {
+  catalogueOnDemand.readCatalogueIfPending(family, false)
+}
+
+function admitted(lane: string, model: string): ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
+  const refusal = compatChatCallModel.modelRefusal(lane, model, clock.now())
+  return refusal == "" ? valid() : refused(refusal)
+}
+
+function credentialRefused(lastError: string | null): bool {
+  return (lastError ?? "").includes("refused the credential")
+}

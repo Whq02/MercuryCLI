@@ -1,0 +1,75 @@
+const DEFAULT_HEADLESS_IDLE_MINUTES = 20
+
+let limitMs = 0
+let started = 0
+let progress = 0
+let touched = 0
+let parked = 0
+let promiseUntil = 0
+
+door function arm() uses shell {
+  limitMs = deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_HEADLESS_IDLE_MINUTES"), DEFAULT_HEADLESS_IDLE_MINUTES)
+}
+
+door function begin() {
+  structuredIO.wakeWriter()
+  started = clock.ticks() / 1000000
+  touched = started
+  parked = 0
+  progress = 0
+  promiseUntil = 0
+}
+
+door function noteParked() {
+  if (started == 0) return
+  structuredIO.wakeWriter()
+  parked += 1
+  touched = clock.ticks() / 1000000
+  progress += 1
+}
+
+door function noteSettled() {
+  if (parked == 0) return
+  structuredIO.wakeWriter()
+  parked -= 1
+  touched = clock.ticks() / 1000000
+  progress += 1
+}
+
+door function promised(ms: int) {
+  structuredIO.wakeWriter()
+  promiseUntil = ms <= 0 ? 0 : clock.ticks() / 1000000 + ms
+}
+
+door function stop() {
+  started = 0
+  parked = 0
+  promiseUntil = 0
+}
+
+function progressInterval(limit: int): int {
+  return max(1000, min(30000, limit / 4))
+}
+
+door function remainingMs(): int {
+  if (started == 0 || limitMs <= 0) return clock.NO_DEADLINE
+  const now = clock.ticks() / 1000000
+  const until = parked > 0 ? touched + progressInterval(limitMs) : now < promiseUntil ? min(promiseUntil, touched + progressInterval(limitMs)) : touched + limitMs
+  return max(1, until - now)
+}
+
+door function tick(advanced: bool): string | null {
+  if (started == 0 || limitMs <= 0) return null
+  const now = clock.ticks() / 1000000
+  if (advanced || parked > 0 || now < promiseUntil) {
+    if (advanced || now - touched >= progressInterval(limitMs)) {
+      touched = now
+      progress += 1
+    }
+    return null
+  }
+  if (now - touched < limitMs) return null
+  const total = now - started
+  started = 0
+  return `unattended turn: no progress for ${deadline.formatLimit(limitMs)} (${progress} progress event${progress == 1 ? "" : "s"} before the silence, ${deadline.formatLimit(total)} total) — no engine event for the whole limit — the turn was aborted; MERCURY_HEADLESS_IDLE_MINUTES tunes the limit (0 disables)`
+}

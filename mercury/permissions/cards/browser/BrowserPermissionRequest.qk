@@ -1,0 +1,58 @@
+const BROWSER_ATTACH_DESCRIPTION = "Join a Chromium the user started with remote debugging on (loopback only): read and drive tabs with per-origin consent; close detaches without closing the browser"
+const BROWSER_DRIVE_DESCRIPTION = "Drive a headless Chrome for Testing from the managed cache (or an operator-pinned browser; installed browsers are never launched) with full provenance: navigate, click, type, scroll, wait on events, extract text or the accessibility tree, read the console, screenshot; attach joins a Chromium the user started with remote debugging on"
+const ORIGIN_PREFIX = "origin:"
+
+function describedFor(given: json.Value): string {
+  return wirecore.text(given, "op") == browserWords.ATTACH_OP ? BROWSER_ATTACH_DESCRIPTION : BROWSER_DRIVE_DESCRIPTION
+}
+
+function withoutOrigin(content: string): string {
+  return content.startsWith(ORIGIN_PREFIX) ? content.slice(ORIGIN_PREFIX.length) : content
+}
+
+function present(value: json.Value): bool {
+  return value != null
+}
+
+function suggestedContent(suggestions: permissions.PermissionUpdate[]): string | null {
+  for (const suggestion of suggestions) {
+    if (suggestion.type == "addRules") {
+      return suggestion.rules.length > 0 ? suggestion.rules[0].ruleContent ?? null : null
+    }
+  }
+  return null
+}
+
+function browserCard(ask: PermissionRequest.CardAsk): PermissionRequest.CardFacts uses files, shell {
+  const given = ask.given
+  const op = wirecore.text(given, "op")
+  const ruleContent = browserWords.checkedRuleContent({ behavior: "ask", message: "", suggestions: ask.suggestions }, given)
+  const provisioning = op == "provision"
+  const askedOrigin = withoutOrigin(ruleContent ?? suggestedContent(ask.suggestions) ?? "")
+  const emulation = wirecore.at(given, "emulation")
+  const emulationAct = op == "viewport" && emulation != null && emulation.kind == "map" && (present(emulation.map.get("headers")) || present(emulation.map.get("credentials")))
+  const secretRef = given != null && given.kind == "map" && given.map.has("secretRef")
+  const url = wirecore.text(given, "url")
+  const scopeLines: string[] = provisioning || emulationAct || secretRef || (ruleContent ?? "").startsWith("secret:") || !askedOrigin.startsWith("http")
+    ? []
+    : op == "open" || (op == "download" && url != "")
+      ? browserWords.approvalScopeWords(askedOrigin)
+      : ask.reasonType == "safetyCheck" && ask.reasonText.includes("reached by navigation")
+        ? browserWords.crossingScopeWords(askedOrigin)
+        : []
+  let choices: PermissionRequest.CardChoice[] = [{ value: "yes", label: provisioning ? "Yes, download it" : "Yes", outcome: "allow", rules: [], feedback: "" }]
+  if (ruleContent != null && permissionsLoader.shouldShowAlwaysAllowOptions()) {
+    choices.push({ value: "yes-dont-ask-origin", label: `Yes, and don't ask again for ${style.paint(withoutOrigin(ruleContent), { ...style.plain(), bold: true })} in this project`, outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName: ask.toolName, ruleContent }], behavior: "allow", destination: "localSettings" }], feedback: "" })
+  }
+  choices.push({ value: "no", label: PermissionRequest.NO_LABEL, outcome: "deny", rules: [], feedback: "" })
+  const useMessage = toolViewsRegistry.renderToolUseMessage(ask.toolName, given, false) ?? ""
+  if (provisioning) {
+    const downloadLines = ask.reasonType == "other" ? ask.reasonText.split("\n").filter(line => line != "") : []
+    return { title: "Browser download", body: "", after: "", started: "", lines: [...downloadLines, ThemedText.dimColor("Nothing is downloaded until you say yes; your installed browsers are never launched.")], lead: "", description: "", question: "Download this browser build?", prompt: false, choices, unexplained: true }
+  }
+  if (op == browserWords.ATTACH_OP) {
+    return { title: "Browser attach", body: useMessage, after: "", started: "", lines: [`${prompts.BROWSER_ATTACH_SEES}.`], lead: "", description: "", question: "Attach Mercury to this browser?", prompt: false, choices }
+  }
+  const quiet = scopeLines.length > 0 || (ask.reasonType == "safetyCheck" && !(emulationAct && ruleContent != null))
+  return { title: "Browser", body: useMessage, after: "", started: "", lines: scopeLines, lead: "", description: quiet ? "" : ask.description, question: "Do you want to allow Mercury to drive this page?", prompt: false, choices }
+}

@@ -1,0 +1,13 @@
+type RunProgressState = { progressSinceDecision: int }
+
+function emptyProgressState(): RunProgressState {
+  return { progressSinceDecision: 0 }
+}
+
+function foldEligibleProgress(prev: RunProgressState): RunProgressState {
+  return { ...prev, progressSinceDecision: prev.progressSinceDecision + 1 }
+}
+
+function foldStopDecision(prev: RunProgressState): RunProgressState {
+  return { ...prev, progressSinceDecision: 0 }
+}

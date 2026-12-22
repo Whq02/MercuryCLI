@@ -1,0 +1,340 @@
+const LOAD_MORE_BATCH = 20
+
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const LOADING_AFTER_MS = 100
+
+const PASTE = 1048576
+
+const PR_ADDRESS = regex.compile("github\\.com/([\\w.-]+/[\\w.-]+)/pull/(\\d+)", "")
+
+type PrAsked = { number: int, repository: string }
+
+type Listed = { worktreePaths: string[], logs: transcriptEntries.SessionListing[], allStatLogs: transcriptEntries.SessionListing[], nextIndex: int, readFailures: sessionListings.SessionReadFailures | null }
+
+type Resume = {
+  reading: int,
+  readingFrom: int,
+  ahead: keys.Key[],
+  motion: motionGovernor.Motion,
+  browser: SessionBrowser.Browser | null,
+  allStatLogs: transcriptEntries.SessionListing[],
+  nextIndex: int,
+  readFailures: sessionListings.SessionReadFailures | null,
+  worktreeFailure: sessionListings.SessionReadFailures | null,
+  showAllProjects: bool,
+  worktreePaths: string[],
+  initialQuery: string,
+  pr: PrAsked | null,
+  notice: string | null,
+  preview: SessionPreview.Preview | null,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  exitUntil: int,
+  picked: string | null,
+  done: bool
+}
+
+function prAsked(value: string): PrAsked | null {
+  const text = value.trim()
+  if (text == "") {
+    return { number: 0, repository: "" }
+  }
+  const address = regex.find(PR_ADDRESS, text, 0)
+  const digits = address == null ? (text.startsWith("#") ? text.slice(1) : text) : regex.group(address, text, 2) ?? ""
+  const number = parseInt(digits, 10) ?? 0
+  return number > 0 && `${number}` == digits ? { number, repository: address == null ? "" : regex.group(address, text, 1) ?? "" } : null
+}
+
+function matchesPr(log: transcriptEntries.SessionListing, pr: PrAsked | null): bool {
+  if (pr == null) {
+    return true
+  }
+  return log.prNumber != null && (pr.number == 0 || log.prNumber == pr.number) && (pr.repository == "" || (log.prRepository ?? "").toLowerCase() == pr.repository.toLowerCase())
+}
+
+function resumable(logs: transcriptEntries.SessionListing[], pr: PrAsked | null): transcriptEntries.SessionListing[] {
+  return logs.filter(log => !log.isSidechain && matchesPr(log, pr))
+}
+
+function nothingFound(pr: PrAsked | null): string {
+  const found = pr == null ? "No conversations to resume." : pr.number == 0 ? "No session of this project opened a pull request." : `No session of this project opened pull request #${pr.number}.`
+  return `${found} Press ctrl+c to exit and start fresh.`
+}
+
+function listed(showAllProjects: bool, pr: PrAsked | null, nowMs: int): Listed uses files, shell, clock {
+  const trees = worktreePaths.getWorktreePaths(processState.getOriginalCwd())
+  const page = showAllProjects ? sessionListings.listSessionsAcrossProjectsProgressive(nowMs) : sessionListings.listRepoSessionsProgressive(trees, nowMs)
+  const logs = resumable(page.logs, pr)
+  if (pr == null) {
+    return { worktreePaths: trees, logs, allStatLogs: page.allStatLogs, nextIndex: page.nextIndex, readFailures: page.readFailures }
+  }
+  const rest = sessionListings.enrichSessionListings(page.allStatLogs, page.nextIndex, page.allStatLogs.length, nowMs)
+  return { worktreePaths: trees, logs: transcriptEntries.sortSessionListings(logs.concat(resumable(rest.logs, pr))), allStatLogs: page.allStatLogs, nextIndex: rest.nextIndex, readFailures: sessionListings.mergeSessionReadFailures(page.readFailures, rest.readFailures) }
+}
+
+door function listBegun(showAllProjects: bool, pr: PrAsked | null, nowMs: int): int uses files, shell, clock {
+  return jobs.kept(spawn listed(showAllProjects, pr, nowMs))
+}
+
+door function listLeft(token: int) {
+  jobs.cancel(token)
+}
+
+door function listRead(token: int): Listed | null uses files, shell, clock {
+  if (!jobs.ended(token)) {
+    return null
+  }
+  const job: Job<Listed> | null = jobs.taken(token)
+  return job == null ? null : await job
+}
+
+function landed(mut r: Resume) uses files, shell, screen, clock, random {
+  const read = r.reading == 0 ? null : listRead(r.reading)
+  if (read == null) {
+    return
+  }
+  r.reading = 0
+  r.worktreePaths = read.worktreePaths
+  r.allStatLogs = read.allStatLogs
+  r.nextIndex = read.nextIndex
+  r.readFailures = read.readFailures
+  r.browser = read.logs.length == 0 ? null : SessionBrowser.start(read.logs, screen.rows(), r.showAllProjects, true, r.initialQuery)
+  const ahead = r.ahead
+  r.ahead = []
+  for (const key of ahead) {
+    if (!r.done) {
+      press(r, key, clock.now())
+    }
+  }
+}
+
+function loadMore(mut r: Resume, count: int, nowMs: int) uses files, clock {
+  const browser = r.browser
+  if (browser == null || r.nextIndex >= r.allStatLogs.length) {
+    return
+  }
+  const batch = sessionListings.enrichSessionListings(r.allStatLogs, r.nextIndex, count > 0 ? count : LOAD_MORE_BATCH, nowMs)
+  r.nextIndex = batch.nextIndex
+  r.readFailures = sessionListings.mergeSessionReadFailures(r.readFailures, batch.readFailures)
+  const more = resumable(batch.logs, r.pr)
+  if (more.length > 0) {
+    let b = browser
+    b.logs = transcriptEntries.sortSessionListings([...b.logs, ...more])
+    r.browser = b
+  }
+}
+
+function readNotice(r: Resume): string | null {
+  return sessionListings.formatSessionReadFailures(sessionListings.mergeSessionReadFailures(r.worktreeFailure, r.readFailures))
+}
+
+function selectListing(mut r: Resume, log: transcriptEntries.SessionListing) uses clock, files, shell, screen {
+  r.notice = null
+  const cross = crossProjectResume.checkCrossProjectResume(log, r.showAllProjects, r.worktreePaths)
+  if (cross.isCrossProject && !cross.isSameRepoWorktree) {
+    const receipt = osc.setClipboardWithReceipt(cross.command, files.system())
+    screen.write(receipt.sequence)
+    r.notice = `that conversation lives in another folder \u{2014} to resume it run: ${cross.command} (copied to the clipboard)${itemGap.GAP}the picker stays open`
+    return
+  }
+  if ((sessionListings.sessionIdOfListing(log) ?? "") == "") {
+    r.notice = `could not resume \u{2014} the session file carries no session id${itemGap.GAP}the file was left untouched`
+    return
+  }
+  r.picked = log.fullPath
+  r.done = true
+}
+
+function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, screen, clock, random {
+  if (r.reading != 0) {
+    if (key.name == "escape" || (key.name == "text" && key.ctrl && key.text == "c")) {
+      listLeft(r.reading)
+      r.done = true
+    } else {
+      r.ahead.push(key)
+    }
+    return
+  }
+  const preview = r.preview
+  if (preview != null) {
+    if (key.name == "enter" || (key.name == "text" && key.text == "y" && !key.ctrl)) {
+      r.preview = null
+      selectListing(r, preview.log)
+    } else if (key.name == "escape" || (key.name == "text" && key.text == "n" && !key.ctrl)) {
+      r.preview = null
+    }
+    return
+  }
+  const browser = r.browser
+  if (browser == null) {
+    if (key.name == "text" && key.ctrl && key.text == "c") {
+      r.done = true
+    }
+    return
+  }
+  let b = browser
+  const outcome = SessionBrowser.press(b, key, screen.columns(), nowMs)
+  r.browser = b
+  const listing = outcome.listing
+  if (outcome.kind == "select" && listing != null) {
+    selectListing(r, listing)
+  } else if (outcome.kind == "cancel") {
+    r.done = true
+  } else if (outcome.kind == "toggle-all") {
+    r.showAllProjects = !r.showAllProjects
+    r.reading = listBegun(r.showAllProjects, r.pr, nowMs)
+    r.readingFrom = nowMs
+  } else if (outcome.kind == "renamed" && listing != null) {
+    r.allStatLogs = r.allStatLogs.map(log => log.sessionId == listing.sessionId ? { ...log, customTitle: outcome.title } : log)
+  }
+  const opened = b.previewLog
+  if (opened != null) {
+    b.previewLog = null
+    r.browser = b
+    r.preview = SessionPreview.load(opened)
+  }
+  const live = r.browser
+  if (live == null || r.done) {
+    return
+  }
+  const want = SessionBrowser.wantsMore(live, SessionBrowser.grouped(live))
+  if (want > 0) {
+    loadMore(r, want, nowMs)
+  }
+}
+
+function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
+  const cols = screen.columns()
+  const termRows = screen.rows()
+  if (cols < 1 || termRows < 1 || r.reading != 0 && nowMs - r.readingFrom < LOADING_AFTER_MS) {
+    return
+  }
+  const t = useMercuryTokens.tokens()
+  let lines: string[] = []
+  const preview = r.preview
+  const browser = r.browser
+  const notice = readNotice(r)
+  if (r.reading != 0) {
+    const glyph = LiveGlyphs.WorkingGlyph(useMercuryTokens.theme().systemSpinner, true, { level: motionGovernor.idleMotionLevel(r.motion, "glyphs", true), reducedMotion: r.motion.reducedMotionSetting, typing: false, now: nowMs })
+    lines = [`${glyph}  Loading conversations\u{2026}`, `  ${ThemedText.dimColor("esc or ctrl+c quits")}`]
+  } else if (preview != null) {
+    lines = SessionPreview.SessionPreview(preview, cols, termRows, localtime.load(), nowMs)
+  } else if (browser == null) {
+    if (notice != null) {
+      for (const line of wrap.lines(notice, max(1, cols - 2))) {
+        lines.push(" " + color.paint(line, t.warning))
+      }
+    }
+    lines.push(` ${nothingFound(r.pr)}`)
+  } else {
+    if (notice != null) {
+      for (const line of wrap.lines(notice, max(1, cols - 2))) {
+        lines.push(" " + color.paint(line, t.warning))
+      }
+    }
+    const said = r.notice
+    if (said != null) {
+      for (const line of wrap.lines(`\u{2715} ${said}`, max(1, cols - 2))) {
+        lines.push(" " + color.paint(line, t.failureText))
+      }
+    }
+    let b = browser
+    SessionBrowser.settle(b, SessionBrowser.rowsOf(b, SessionBrowser.grouped(b), cols, nowMs))
+    r.browser = b
+    lines = [...lines, ...views.sessionBrowserView(b, cols, nowMs)]
+  }
+  while (lines.length < termRows) {
+    lines.push("")
+  }
+  const read = click.read(lines.slice(0, termRows))
+  const next = compositor.frame(read.rows, cols, termRows, -1, 0, r.ground, r.depth)
+  const changed = terminalBidiFrame.drawn(r.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  r.previous = next
+}
+
+function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null uses files, shell, screen, clock, random {
+  if (!screen.isTerminal() || !oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
+    return null
+  }
+  screen.write(compositor.enter() + keys.mouseOn() + paste.on())
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  const now = clock.now()
+  const depth = colorize.paintDepth(colorize.depth())
+  let r: Resume = {
+    reading: listBegun(false, pr, now),
+    readingFrom: now,
+    ahead: [],
+    motion: motionGovernor.readMotion(),
+    browser: null,
+    allStatLogs: [],
+    nextIndex: 0,
+    readFailures: null,
+    worktreeFailure: null,
+    showAllProjects: false,
+    worktreePaths: [],
+    initialQuery,
+    pr,
+    notice: null,
+    preview: null,
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
+    exitUntil: 0,
+    picked: null,
+    done: false
+  }
+  paint(r, clock.now())
+  while (!r.done) {
+    const browser = r.browser
+    const exitPending = browser != null && browser.exitUntil > clock.now()
+    const bytes = screen.keys(r.reader.pending != "" || r.reading != 0 ? HELD : exitPending ? TICK : IDLE)
+    if (bytes == null) {
+      break
+    }
+    let reader = r.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      r.fed = clock.now()
+    } else if (clock.now() - r.fed >= HELD) {
+      found = keyCarry.expire(reader)
+      if (reader.pending != "" || reader.pasting) r.fed = clock.now()
+    }
+    r.reader = reader
+    if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
+      r.previous = compositor.start()
+      paint(r, clock.now())
+    }
+    for (const key of found) {
+      press(r, keysMatch.wheelKey(key), clock.now())
+      if (r.done) {
+        break
+      }
+    }
+    if (!r.done) {
+      landed(r)
+    }
+    if (!r.done) {
+      paint(r, clock.now())
+    }
+  }
+  if (r.picked == null) {
+    oasisBg.finishTerminal()
+  } else {
+    screen.write(keys.mouseOff() + paste.off())
+  }
+  return r.picked
+}

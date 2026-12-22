@@ -1,0 +1,80 @@
+type HudSegment = { key: string, text: string }
+
+type HudFacts = { mode: streamToScreen.SpinnerMode, message: string, columns: int, verbose: bool, still: bool, suffixText: string, timerText: string, tokensText: string, attentionText: string, effectiveElapsedMs: int, otps: int, wasStacked: bool }
+
+type HudPlan = { stacked: bool, secondRow: bool, ordered: HudSegment[], showOtps: bool, otpsText: string, metaVisible: bool, segBVisible: bool }
+
+const STACK_EXIT_SLACK = 6
+const RAIL_INSET = 2
+const SEPARATOR_WIDTH = 3
+const HUD_ORDER = ["timer", "tokens", "attention"]
+
+function spinnerStackDecision(eligible: bool, cost: int, space: int, wasStacked: bool): bool {
+  if (!eligible) {
+    return false
+  }
+  if (cost > space) {
+    return true
+  }
+  return wasStacked && cost > space - STACK_EXIT_SLACK
+}
+
+function planSpinnerHud(f: HudFacts, stripLines: (wanted: int) => int): HudPlan {
+  const messageWidth = wrap.width(f.message) + 2
+  const suffixWidth = f.suffixText == "" ? 0 : wrap.width(f.suffixText) + SEPARATOR_WIDTH
+  const metaGate = f.verbose || f.effectiveElapsedMs > 0
+  const otpsText = (f.mode == "responding" || f.mode == "tool-input") && f.otps >= 1 ? `~${f.otps} tok/s` : ""
+  const otpsWidth = wrap.width(otpsText) + SEPARATOR_WIDTH
+  let full: string[] = []
+  if (metaGate && f.effectiveElapsedMs >= 1000) {
+    full.push(f.timerText)
+  }
+  if (metaGate && f.tokensText != "") {
+    full.push(f.tokensText)
+  }
+  if (metaGate && otpsText != "") {
+    full.push(otpsText)
+  }
+  if (f.attentionText != "") {
+    full.push(f.attentionText)
+  }
+  let fullCost = 0
+  for (const text of full) {
+    fullCost += wrap.width(text) + SEPARATOR_WIDTH
+  }
+  const railSpace = f.columns - RAIL_INSET
+  const oneLineSpace = railSpace - messageWidth - suffixWidth - 5
+  const stacked = spinnerStackDecision(fullCost > 0 || f.suffixText != "", fullCost, oneLineSpace, f.wasStacked)
+  const secondRow = stripLines(stacked ? 2 : 1) > 1
+  const availableSpace = secondRow ? railSpace - suffixWidth - 5 : oneLineSpace
+  let admitted: HudSegment[] = []
+  let used = 0
+  let wanted: HudSegment[] = []
+  if (f.attentionText != "") {
+    wanted.push({ key: "attention", text: f.attentionText })
+  }
+  if (metaGate && f.effectiveElapsedMs >= 1000) {
+    wanted.push({ key: "timer", text: f.timerText })
+  }
+  if (metaGate && f.tokensText != "") {
+    wanted.push({ key: "tokens", text: f.tokensText })
+  }
+  for (const segment of wanted) {
+    const cost = wrap.width(segment.text) + SEPARATOR_WIDTH
+    if (availableSpace - used - cost >= 0) {
+      used += cost
+      admitted.push(segment)
+    }
+  }
+  const showOtps = metaGate && otpsText != "" && availableSpace > used + otpsWidth
+  let ordered: HudSegment[] = []
+  for (const key of HUD_ORDER) {
+    for (const segment of admitted) {
+      if (segment.key == key) {
+        ordered.push(segment)
+      }
+    }
+  }
+  const metaVisible = ordered.length > 0 || showOtps
+  return { stacked, secondRow, ordered, showOtps, otpsText, metaVisible, segBVisible: !f.still && (f.suffixText != "" || metaVisible) }
+}

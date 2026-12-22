@@ -1,0 +1,3 @@
+function bedrockCatalogueRows(): modelOptions.KeyLanePin[] {
+  return bedrockPins.BEDROCK_DISPLAY_PINS.map(pin => ({ id: bedrockPins.bedrockQualifiedId(pin.id), displayName: pin.displayName, observedAt: bedrockPins.BEDROCK_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
+}

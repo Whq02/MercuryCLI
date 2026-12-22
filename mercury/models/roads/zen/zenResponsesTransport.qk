@@ -1,0 +1,7 @@
+function zenSystemText(contract: behaviourContract.BehaviourContract, model: string): headFirst.Told {
+  const split = behaviourContract.renderGenericInstructionsByLifetime(contract)
+  if (!gptPins.gptAppendsInstructionsAfterInput(model)) {
+    return { system: { instructions: split.shared != "" ? split.shared : behaviourContract.renderGenericInstructions(contract), developer: "", developerCacheBreakpoint: false }, session: behaviourContract.afterShared(split) }
+  }
+  return { system: { instructions: split.turn, developer: split.shared != "" ? split.shared : split.session, developerCacheBreakpoint: false }, session: split.shared != "" ? split.session : "" }
+}

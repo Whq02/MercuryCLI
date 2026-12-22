@@ -1,0 +1,1079 @@
+type Pair = { publicKey: int[], privateKey: int[] }
+
+type Session = { publicKey: int[], work: int[], hash: int[], seed: int[], matrix: int[][], vector: int[][] }
+
+const Q = 3329
+const BOTH = 0xffff0000ffff
+const BIAS = 0x1a0200001a02
+const ACC = 384
+const TEMP = 512
+const SIZE = 896
+
+const ROOTS = [
+  0x1300000001, 0x84f5000006c1, 0xc66600000a14, 0xfcec00000cd9, 0xcb2b00000a52, 0x307200000276, 0x91e100000769, 0x413600000350,
+  0x51aa00000426, 0x93920000077f, 0xed7000000c1, 0x3d4a0000031d, 0xd63e00000ae2, 0xfab100000cbc, 0x2bc100000239, 0x8644000006d2,
+  0x16c300000128, 0xbc2c0000098f, 0x66f80000053b, 0x7181000005c4, 0xea3c00000be6, 0x44e00000038, 0xac41000008c0, 0x668100000535,
+  0x6da800000592, 0xa1070000082e, 0x292400000217, 0xdda000000b42, 0xb80500000959, 0xdd6500000b3f, 0x97cc000007b6, 0x3f2200000335,
+  0x163900000121, 0x19740000014b, 0xfa2700000cb5, 0x8709000006dc, 0x5c0c000004ad, 0xb12d00000900, 0xaf19000008e5, 0x9e0700000807,
+  0x31fc0000028a, 0x9807000007b9, 0xc13f000009d1, 0x309900000278, 0xdc5100000b31, 0x28900000021, 0x658200000528, 0x93430000077b,
+  0xb2540000090f, 0x6e590000059b, 0x3e0e00000327, 0x22c2000001c4, 0x6e950000059e, 0xdc8c00000b34, 0x75f6000005fe, 0xb8b600000962,
+  0xcb8d00000a57, 0xc93f00000a39, 0x71e3000005c9, 0x31d400000288, 0xbe40000009aa, 0xef2800000c26, 0x5e5b000004cb, 0x45fa0000038e,
+  0x14e00000011, 0xd45200000ac9, 0x2cd500000247, 0xcbb500000a59, 0x7de200000665, 0x3799000002d3, 0xaff2000008f0, 0x54970000044c,
+  0x6c5a00000581, 0xccb500000a66, 0xfc4f00000cd1, 0x11ea000000e9, 0x3a22000002f4, 0xa5cb0000086c, 0xe7da00000bc7, 0xea8b00000bea,
+  0x82f5000006a7, 0x7ef600000673, 0xd67900000ae5, 0x8992000006fd, 0x8e0800000737, 0x4935000003b8, 0x7059000005b5, 0xcea100000a7f,
+  0x4835000003ab, 0xb17c00000904, 0xbb6700000985, 0xb7a300000954, 0x385e000002dd, 0xb3b700000921, 0x149b0000010c, 0x314a00000281,
+  0x79cf00000630, 0xb0b7000008fa, 0x9ca5000007f5, 0xf79e00000c94, 0x1cd600000177, 0xc404000009f5, 0xa0b80000082a, 0x7e800000066d,
+  0x51be00000427, 0x18870000013f, 0xd53e00000ad5, 0x3a36000002f5, 0xa16900000833, 0x2b2400000231, 0xbda2000009a2, 0xc77a00000a22,
+  0xd7a000000af4, 0x53f900000444, 0x1efd00000193, 0x4ee600000402, 0x57e500000477, 0xa55500000866, 0xd56500000ad7, 0x442200000376,
+  0x846b000006ba, 0x5d33000004bc, 0x901c00000752, 0x4f2100000405, 0xa2420000083e, 0xe1b300000b77, 0x440e00000375, 0xa5a40000086a,
+  17, 3312, 2761, 568, 583, 2746, 2649, 680, 1637, 1692, 723, 2606, 2288, 1041, 1100, 2229,
+  1409, 1920, 2662, 667, 3281, 48, 233, 3096, 756, 2573, 2156, 1173, 3015, 314, 3050, 279,
+  1703, 1626, 1651, 1678, 2789, 540, 1789, 1540, 1847, 1482, 952, 2377, 1461, 1868, 2687, 642,
+  939, 2390, 2308, 1021, 2437, 892, 2388, 941, 733, 2596, 2337, 992, 268, 3061, 641, 2688,
+  1584, 1745, 2298, 1031, 2037, 1292, 3220, 109, 375, 2954, 2549, 780, 2090, 1239, 1645, 1684,
+  1063, 2266, 319, 3010, 2773, 556, 757, 2572, 2099, 1230, 561, 2768, 2466, 863, 2594, 735,
+  2804, 525, 1092, 2237, 403, 2926, 1026, 2303, 1143, 2186, 2150, 1179, 2775, 554, 886, 2443,
+  1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394, 885, 2444, 2154, 1175
+]
+
+function keygen(seed: int[]): Pair | null {
+  const session = generate(seed)
+  if (session == null) {
+    return null
+  }
+  let w = session.work
+  let privateKey: int[] = []
+  for (let n = 0; n < 3; n += 1) {
+    pack12(privateKey, w, TEMP + n * 128)
+  }
+  wipe(w)
+  for (const b of session.publicKey) privateKey.push(b)
+  for (const b of session.hash) privateKey.push(b)
+  for (const b of session.seed) privateKey.push(b)
+  return { publicKey: session.publicKey, privateKey }
+}
+
+function generate(seed: int[]): Session | null {
+  if (seed.length != 64 || !octets(seed)) {
+    return null
+  }
+  let input = seed.slice(0, 32)
+  input.push(3)
+  const g = keccak.sha512(input)
+  const rho = g.slice(0, 32)
+  const sigma = g.slice(32, 64)
+  const roots = ROOTS
+  let w = workspace()
+  for (let n = 0; n < 3; n += 1) {
+    noise(w, n * 128, sigma, n)
+    ntt(w, n * 128, roots)
+  }
+  let publicKey: int[] = []
+  let matrix: int[][] = []
+  let vector: int[][] = []
+  for (let i = 0; i < 3; i += 1) {
+    noise(w, ACC, sigma, 3 + i)
+    ntt(w, ACC, roots)
+    for (let j = 0; j < 3; j += 1) {
+      sample(w, TEMP + j * 128, rho, j, i)
+    }
+    matrix.push(w.slice(TEMP, SIZE))
+    multiply(w, roots, true)
+    pack12(publicKey, w, ACC)
+    vector.push(w.slice(ACC, TEMP))
+  }
+  for (const b of rho) publicKey.push(b)
+  matrix.push(rho)
+  for (let j = 0; j < ACC; j += 1) {
+    const v = w[j]
+    const partial = v - (v * 19 >> 16 & BOTH) * Q
+    w[TEMP + j] = partial - ((partial + 0x72ff000072ff) >> 15 & 0x100000001) * Q
+  }
+  return { publicKey, work: w, hash: keccak.sha256(publicKey), seed: seed.slice(32, 64), matrix, vector }
+}
+
+function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
+  if (privateKey.length != 2400 || ciphertext.length != 1088 || !octets(privateKey) || !octets(ciphertext)) {
+    return null
+  }
+  const publicKey = privateKey.slice(1152, 2336)
+  const h = privateKey.slice(2336, 2368)
+  if (differs(keccak.sha256(publicKey), h) != 0) {
+    return null
+  }
+  let w = workspace()
+  for (let i = 0; i < 3; i += 1) {
+    unpack12(w, TEMP + i * 128, privateKey, i * 384)
+  }
+  return accept(w, publicKey, h, privateKey.slice(2368, 2400), ciphertext, [], [])
+}
+
+function open(session: Session, ciphertext: int[]): int[] | null {
+  if (ciphertext.length != 1088) {
+    return null
+  }
+  let w = session.work
+  return accept(w, session.publicKey, session.hash, session.seed, ciphertext, session.matrix, session.vector)
+}
+
+function accept(mut w: int[], publicKey: int[], h: int[], z: int[], ciphertext: int[], matrix: int[][], vector: int[][]): int[] | null {
+  const fallback = keccak.shake256([...z, ...ciphertext], 32)
+  if (fallback.length == 0) {
+    return null
+  }
+  const roots = ROOTS
+  const message = decrypt(w, roots, ciphertext)
+  const g = keccak.sha512([...message, ...h])
+  let unused: int[] = []
+  const mask = (0 - seal(w, roots, publicKey, message, g.slice(32, 64), matrix, vector, ciphertext, unused)) >> 63
+  wipe(w)
+  let key = g.slice(0, 32)
+  for (let i = 0; i < 32; i += 1) {
+    key[i] = key[i] ^ ((key[i] ^ fallback[i]) & mask)
+  }
+  return key
+}
+
+function decrypt(mut w: int[], roots: int[], ciphertext: int[]): int[] {
+  for (let i = 0; i < 3; i += 1) {
+    unpack10(w, i * 128, ciphertext, i * 320)
+    ntt(w, i * 128, roots)
+  }
+  multiply(w, roots, false)
+  invert(w, roots)
+  let message: int[] = []
+  for (let i = 0; i < 128; i += 4) {
+    let bits = 0
+    for (let j = 0; j < 4; j += 1) {
+      const data = ciphertext[960 + i + j]
+      const a = w[ACC + i + j]
+      const lo = ((Q * (data & 15) + 8) >> 4) + 2 * Q - (a & 65535)
+      const hi = ((Q * (data >> 4) + 8) >> 4) + 2 * Q - (a >> 32)
+      bits |= ((((lo << 2) + Q) * 10321340 >> 36 & 1) | (((hi << 2) + Q) * 10321340 >> 36 & 1) << 1) << (j * 2)
+    }
+    message.push(bits)
+  }
+  return message
+}
+
+function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[]): int[] {
+  let out: int[] = []
+  seal(w, roots, publicKey, message, r, [], [], [], out)
+  return out
+}
+
+function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[], matrix: int[][], vector: int[][], check: int[], mut out: int[]): int {
+  const rho = publicKey.slice(1152, 1184)
+  const ready = matrix.length == 4 && matrix[3].length == 32 && differs(rho, matrix[3]) == 0
+  for (let n = 0; n < 3; n += 1) {
+    noise(w, n * 128, r, n)
+    ntt(w, n * 128, roots)
+  }
+  let diff = 0
+  for (let i = 0; i < 4; i += 1) {
+    if (i < 3 && ready) {
+      transpose(w, roots, matrix, i * 128)
+    } else if (ready && vector.length == 3) {
+      transpose(w, roots, vector, 0)
+    } else {
+      for (let j = 0; j < 3; j += 1) {
+        if (i < 3) {
+          sample(w, TEMP + j * 128, rho, i, j)
+        } else {
+          unpack12(w, TEMP + j * 128, publicKey, j * 384)
+        }
+      }
+      multiply(w, roots, false)
+    }
+    invert(w, roots)
+    noise(w, TEMP, r, 3 + i)
+    if (i < 3) {
+      diff |= pack10(out, w, check, i * 320)
+    } else if (check.length == 0) {
+      for (let j = 0; j < 128; j += 1) {
+        out.push(pack4(w, message, j))
+      }
+    } else {
+      for (let j = 0; j < 128; j += 1) {
+        diff |= check[960 + j] ^ pack4(w, message, j)
+      }
+    }
+  }
+  return diff
+}
+
+function pack4(w: int[], message: int[], j: int): int {
+  const m = message[j >> 2] >> (2 * (j & 3))
+  const a = w[ACC + j] + w[TEMP + j]
+  const lo = ((((a & 65535) + (m & 1) * 1665) << 5) + Q) * 10321340 >> 36 & 15
+  const hi = ((((a >> 32) + (m >> 1 & 1) * 1665) << 5) + Q) * 10321340 >> 36 & 15
+  return lo | hi << 4
+}
+
+function workspace(): int[] {
+  return [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+  ]
+}
+
+function seedState(seed: int[], suffix: int, last: int): int[] {
+  let state = [0, 0, 0, 0, suffix, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (let i = 0; i < 32; i += 8) {
+    state[i >> 3] = seed[i] | seed[i + 1] << 8 | seed[i + 2] << 16 | seed[i + 3] << 24 | seed[i + 4] << 32 | seed[i + 5] << 40 | seed[i + 6] << 48 | seed[i + 7] << 56
+  }
+  state[last] = 1 << 63
+  return state
+}
+
+function sample(mut w: int[], to: int, rho: int[], a: int, b: int) {
+  let state = seedState(rho, a | b << 8 | 31 << 16, 20)
+  let n = to
+  const end = to + 128
+  let first = -1
+  const rc = keccak.RC
+  while (n < end) {
+    keccak.permute(state, rc)
+    for (let lane = 0; lane < 21; lane += 3) {
+      const x = state[lane]
+      const y = state[lane + 1]
+      const z = state[lane + 2]
+      let bits = x
+      for (let part = 0; part < 4; part += 1) {
+        const u = bits & 4095
+        const v = bits >> 12 & 4095
+        const p = bits >> 24 & 4095
+        const q = bits >> 36 & 4095
+        if (u < Q) {
+          if (first < 0) {
+            first = u
+          } else {
+            w[n] = first | u << 32
+            first = -1
+            n += 1
+            if (n == end) { return }
+          }
+        }
+        if (v < Q) {
+          if (first < 0) {
+            first = v
+          } else {
+            w[n] = first | v << 32
+            first = -1
+            n += 1
+            if (n == end) { return }
+          }
+        }
+        if (p < Q) {
+          if (first < 0) {
+            first = p
+          } else {
+            w[n] = first | p << 32
+            first = -1
+            n += 1
+            if (n == end) { return }
+          }
+        }
+        if (q < Q) {
+          if (first < 0) {
+            first = q
+          } else {
+            w[n] = first | q << 32
+            first = -1
+            n += 1
+            if (n == end) { return }
+          }
+        }
+        if (part == 0) {
+          bits = (x >> 48 & 65535) | y << 16
+        } else if (part == 1) {
+          bits = (y >> 32 & 0xffffffff) | z << 32
+        } else {
+          bits = z >> 16
+        }
+      }
+    }
+  }
+}
+
+function noise(mut w: int[], at: int, seed: int[], nonce: int) {
+  const bias = 0xd0100000d01
+  const top = 0x72ff000072ff
+  const q = Q
+  let v = 0
+  let e = 0
+  let c = 0
+  let state = seedState(seed, nonce | 31 << 8, 16)
+  keccak.permute(state, keccak.RC)
+  for (let lane = 0; lane < 16; lane += 1) {
+    const x = state[lane]
+    const t = (x & 0x5555555555555555) + (x >> 1 & 0x5555555555555555)
+    v = t & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 8 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 1] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 16 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 2] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 24 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 3] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 32 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 4] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 40 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 5] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 48 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 6] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 56 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 7] = c - ((c + top) >> 15 & 0x100000001) * q
+    at += 8
+  }
+}
+
+function ntt(mut w: int[], at: int, roots: int[]) {
+  const bias = BIAS
+  const q = Q
+  let t = 0
+  let z = 0
+  let m = 0
+  let x0 = 0
+  let x1 = 0
+  let x2 = 0
+  let x3 = 0
+  let x4 = 0
+  let x5 = 0
+  let x6 = 0
+  let x7 = 0
+  let x8 = 0
+  let x9 = 0
+  let x10 = 0
+  let x11 = 0
+  let x12 = 0
+  let x13 = 0
+  let x14 = 0
+  let x15 = 0
+  const top = roots[1]
+  const z1 = top & 4095
+  const m1 = top >> 32
+  for (let j = at; j < at + 8; j += 1) {
+    x0 = w[j]
+    x1 = w[j + 8]
+    x2 = w[j + 16]
+    x3 = w[j + 24]
+    x4 = w[j + 32]
+    x5 = w[j + 40]
+    x6 = w[j + 48]
+    x7 = w[j + 56]
+    x8 = w[j + 64]
+    x9 = w[j + 72]
+    x10 = w[j + 80]
+    x11 = w[j + 88]
+    x12 = w[j + 96]
+    x13 = w[j + 104]
+    x14 = w[j + 112]
+    x15 = w[j + 120]
+    t = x8 * z1 - (x8 * m1 >> 16 & BOTH) * q
+    x8 = x0 + bias - t
+    x0 += t
+    t = x9 * z1 - (x9 * m1 >> 16 & BOTH) * q
+    x9 = x1 + bias - t
+    x1 += t
+    t = x10 * z1 - (x10 * m1 >> 16 & BOTH) * q
+    x10 = x2 + bias - t
+    x2 += t
+    t = x11 * z1 - (x11 * m1 >> 16 & BOTH) * q
+    x11 = x3 + bias - t
+    x3 += t
+    t = x12 * z1 - (x12 * m1 >> 16 & BOTH) * q
+    x12 = x4 + bias - t
+    x4 += t
+    t = x13 * z1 - (x13 * m1 >> 16 & BOTH) * q
+    x13 = x5 + bias - t
+    x5 += t
+    t = x14 * z1 - (x14 * m1 >> 16 & BOTH) * q
+    x14 = x6 + bias - t
+    x6 += t
+    t = x15 * z1 - (x15 * m1 >> 16 & BOTH) * q
+    x15 = x7 + bias - t
+    x7 += t
+    z = roots[2]
+    m = z >> 32
+    z = z & 4095
+    t = x4 * z - (x4 * m >> 16 & BOTH) * q
+    x4 = x0 + bias - t
+    x0 += t
+    t = x5 * z - (x5 * m >> 16 & BOTH) * q
+    x5 = x1 + bias - t
+    x1 += t
+    t = x6 * z - (x6 * m >> 16 & BOTH) * q
+    x6 = x2 + bias - t
+    x2 += t
+    t = x7 * z - (x7 * m >> 16 & BOTH) * q
+    x7 = x3 + bias - t
+    x3 += t
+    z = roots[3]
+    m = z >> 32
+    z = z & 4095
+    t = x12 * z - (x12 * m >> 16 & BOTH) * q
+    x12 = x8 + bias - t
+    x8 += t
+    t = x13 * z - (x13 * m >> 16 & BOTH) * q
+    x13 = x9 + bias - t
+    x9 += t
+    t = x14 * z - (x14 * m >> 16 & BOTH) * q
+    x14 = x10 + bias - t
+    x10 += t
+    t = x15 * z - (x15 * m >> 16 & BOTH) * q
+    x15 = x11 + bias - t
+    x11 += t
+    z = roots[4]
+    m = z >> 32
+    z = z & 4095
+    t = x2 * z - (x2 * m >> 16 & BOTH) * q
+    x2 = x0 + bias - t
+    x0 += t
+    t = x3 * z - (x3 * m >> 16 & BOTH) * q
+    x3 = x1 + bias - t
+    x1 += t
+    z = roots[5]
+    m = z >> 32
+    z = z & 4095
+    t = x6 * z - (x6 * m >> 16 & BOTH) * q
+    x6 = x4 + bias - t
+    x4 += t
+    t = x7 * z - (x7 * m >> 16 & BOTH) * q
+    x7 = x5 + bias - t
+    x5 += t
+    z = roots[6]
+    m = z >> 32
+    z = z & 4095
+    t = x10 * z - (x10 * m >> 16 & BOTH) * q
+    x10 = x8 + bias - t
+    x8 += t
+    t = x11 * z - (x11 * m >> 16 & BOTH) * q
+    x11 = x9 + bias - t
+    x9 += t
+    z = roots[7]
+    m = z >> 32
+    z = z & 4095
+    t = x14 * z - (x14 * m >> 16 & BOTH) * q
+    x14 = x12 + bias - t
+    x12 += t
+    t = x15 * z - (x15 * m >> 16 & BOTH) * q
+    x15 = x13 + bias - t
+    x13 += t
+    z = roots[8]
+    m = z >> 32
+    z = z & 4095
+    t = x1 * z - (x1 * m >> 16 & BOTH) * q
+    x1 = x0 + bias - t
+    x0 += t
+    z = roots[9]
+    m = z >> 32
+    z = z & 4095
+    t = x3 * z - (x3 * m >> 16 & BOTH) * q
+    x3 = x2 + bias - t
+    x2 += t
+    z = roots[10]
+    m = z >> 32
+    z = z & 4095
+    t = x5 * z - (x5 * m >> 16 & BOTH) * q
+    x5 = x4 + bias - t
+    x4 += t
+    z = roots[11]
+    m = z >> 32
+    z = z & 4095
+    t = x7 * z - (x7 * m >> 16 & BOTH) * q
+    x7 = x6 + bias - t
+    x6 += t
+    z = roots[12]
+    m = z >> 32
+    z = z & 4095
+    t = x9 * z - (x9 * m >> 16 & BOTH) * q
+    x9 = x8 + bias - t
+    x8 += t
+    z = roots[13]
+    m = z >> 32
+    z = z & 4095
+    t = x11 * z - (x11 * m >> 16 & BOTH) * q
+    x11 = x10 + bias - t
+    x10 += t
+    z = roots[14]
+    m = z >> 32
+    z = z & 4095
+    t = x13 * z - (x13 * m >> 16 & BOTH) * q
+    x13 = x12 + bias - t
+    x12 += t
+    z = roots[15]
+    m = z >> 32
+    z = z & 4095
+    t = x15 * z - (x15 * m >> 16 & BOTH) * q
+    x15 = x14 + bias - t
+    x14 += t
+    w[j] = x0
+    w[j + 8] = x1
+    w[j + 16] = x2
+    w[j + 24] = x3
+    w[j + 32] = x4
+    w[j + 40] = x5
+    w[j + 48] = x6
+    w[j + 56] = x7
+    w[j + 64] = x8
+    w[j + 72] = x9
+    w[j + 80] = x10
+    w[j + 88] = x11
+    w[j + 96] = x12
+    w[j + 104] = x13
+    w[j + 112] = x14
+    w[j + 120] = x15
+  }
+  let k = 16
+  for (let j = at; j < at + 128; j += 8) {
+    x0 = w[j]
+    x1 = w[j + 1]
+    x2 = w[j + 2]
+    x3 = w[j + 3]
+    x4 = w[j + 4]
+    x5 = w[j + 5]
+    x6 = w[j + 6]
+    x7 = w[j + 7]
+    z = roots[k]
+    m = z >> 32
+    z = z & 4095
+    t = x4 * z - (x4 * m >> 16 & BOTH) * q
+    x4 = x0 + bias - t
+    x0 += t
+    t = x5 * z - (x5 * m >> 16 & BOTH) * q
+    x5 = x1 + bias - t
+    x1 += t
+    t = x6 * z - (x6 * m >> 16 & BOTH) * q
+    x6 = x2 + bias - t
+    x2 += t
+    t = x7 * z - (x7 * m >> 16 & BOTH) * q
+    x7 = x3 + bias - t
+    x3 += t
+    z = roots[2 * k]
+    m = z >> 32
+    z = z & 4095
+    t = x2 * z - (x2 * m >> 16 & BOTH) * q
+    x2 = x0 + bias - t
+    x0 += t
+    t = x3 * z - (x3 * m >> 16 & BOTH) * q
+    x3 = x1 + bias - t
+    x1 += t
+    z = roots[2 * k + 1]
+    m = z >> 32
+    z = z & 4095
+    t = x6 * z - (x6 * m >> 16 & BOTH) * q
+    x6 = x4 + bias - t
+    x4 += t
+    t = x7 * z - (x7 * m >> 16 & BOTH) * q
+    x7 = x5 + bias - t
+    x5 += t
+    z = roots[4 * k]
+    m = z >> 32
+    z = z & 4095
+    t = x1 * z - (x1 * m >> 16 & BOTH) * q
+    x1 = x0 + bias - t
+    x0 += t
+    z = roots[4 * k + 1]
+    m = z >> 32
+    z = z & 4095
+    t = x3 * z - (x3 * m >> 16 & BOTH) * q
+    x3 = x2 + bias - t
+    x2 += t
+    z = roots[4 * k + 2]
+    m = z >> 32
+    z = z & 4095
+    t = x5 * z - (x5 * m >> 16 & BOTH) * q
+    x5 = x4 + bias - t
+    x4 += t
+    z = roots[4 * k + 3]
+    m = z >> 32
+    z = z & 4095
+    t = x7 * z - (x7 * m >> 16 & BOTH) * q
+    x7 = x6 + bias - t
+    x6 += t
+    w[j] = x0
+    w[j + 1] = x1
+    w[j + 2] = x2
+    w[j + 3] = x3
+    w[j + 4] = x4
+    w[j + 5] = x5
+    w[j + 6] = x6
+    w[j + 7] = x7
+    k += 1
+  }
+}
+
+function invert(mut w: int[], roots: int[]) {
+  const bias = BIAS
+  const q = Q
+  let t = 0
+  let z = 0
+  let m = 0
+  let x0 = 0
+  let x1 = 0
+  let x2 = 0
+  let x3 = 0
+  let x4 = 0
+  let x5 = 0
+  let x6 = 0
+  let x7 = 0
+  let x8 = 0
+  let x9 = 0
+  let x10 = 0
+  let x11 = 0
+  let x12 = 0
+  let x13 = 0
+  let x14 = 0
+  let x15 = 0
+  let k = 31
+  for (let j = ACC; j < ACC + 128; j += 8) {
+    x0 = w[j]
+    x1 = w[j + 1]
+    x2 = w[j + 2]
+    x3 = w[j + 3]
+    x4 = w[j + 4]
+    x5 = w[j + 5]
+    x6 = w[j + 6]
+    x7 = w[j + 7]
+    z = roots[4 * k + 3]
+    m = z >> 32
+    z = z & 4095
+    t = x1 + bias - x0
+    x0 += x1
+    x1 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[4 * k + 2]
+    m = z >> 32
+    z = z & 4095
+    t = x3 + bias - x2
+    x2 += x3
+    x3 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[4 * k + 1]
+    m = z >> 32
+    z = z & 4095
+    t = x5 + bias - x4
+    x4 += x5
+    x5 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[4 * k]
+    m = z >> 32
+    z = z & 4095
+    t = x7 + bias - x6
+    x6 += x7
+    x7 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[2 * k + 1]
+    m = z >> 32
+    z = z & 4095
+    t = x2 + 2 * bias - x0
+    x0 += x2
+    x2 = t * z - (t * m >> 16 & BOTH) * q
+    t = x3 + 2 * bias - x1
+    x1 += x3
+    x3 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[2 * k]
+    m = z >> 32
+    z = z & 4095
+    t = x6 + 2 * bias - x4
+    x4 += x6
+    x6 = t * z - (t * m >> 16 & BOTH) * q
+    t = x7 + 2 * bias - x5
+    x5 += x7
+    x7 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[k]
+    m = z >> 32
+    z = z & 4095
+    t = x4 + 4 * bias - x0
+    x0 += x4
+    x4 = t * z - (t * m >> 16 & BOTH) * q
+    x0 -= (x0 * 19 >> 16 & BOTH) * q
+    t = x5 + 4 * bias - x1
+    x1 += x5
+    x5 = t * z - (t * m >> 16 & BOTH) * q
+    x1 -= (x1 * 19 >> 16 & BOTH) * q
+    t = x6 + 4 * bias - x2
+    x2 += x6
+    x6 = t * z - (t * m >> 16 & BOTH) * q
+    x2 -= (x2 * 19 >> 16 & BOTH) * q
+    t = x7 + 4 * bias - x3
+    x3 += x7
+    x7 = t * z - (t * m >> 16 & BOTH) * q
+    x3 -= (x3 * 19 >> 16 & BOTH) * q
+    w[j] = x0
+    w[j + 1] = x1
+    w[j + 2] = x2
+    w[j + 3] = x3
+    w[j + 4] = x4
+    w[j + 5] = x5
+    w[j + 6] = x6
+    w[j + 7] = x7
+    k -= 1
+  }
+  for (let j = ACC; j < ACC + 8; j += 1) {
+    x0 = w[j]
+    x1 = w[j + 8]
+    x2 = w[j + 16]
+    x3 = w[j + 24]
+    x4 = w[j + 32]
+    x5 = w[j + 40]
+    x6 = w[j + 48]
+    x7 = w[j + 56]
+    x8 = w[j + 64]
+    x9 = w[j + 72]
+    x10 = w[j + 80]
+    x11 = w[j + 88]
+    x12 = w[j + 96]
+    x13 = w[j + 104]
+    x14 = w[j + 112]
+    x15 = w[j + 120]
+    z = roots[15]
+    m = z >> 32
+    z = z & 4095
+    t = x1 + bias - x0
+    x0 += x1
+    x1 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[14]
+    m = z >> 32
+    z = z & 4095
+    t = x3 + bias - x2
+    x2 += x3
+    x3 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[13]
+    m = z >> 32
+    z = z & 4095
+    t = x5 + bias - x4
+    x4 += x5
+    x5 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[12]
+    m = z >> 32
+    z = z & 4095
+    t = x7 + bias - x6
+    x6 += x7
+    x7 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[7]
+    m = z >> 32
+    z = z & 4095
+    t = x2 + 2 * bias - x0
+    x0 += x2
+    x2 = t * z - (t * m >> 16 & BOTH) * q
+    t = x3 + 2 * bias - x1
+    x1 += x3
+    x3 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[6]
+    m = z >> 32
+    z = z & 4095
+    t = x6 + 2 * bias - x4
+    x4 += x6
+    x6 = t * z - (t * m >> 16 & BOTH) * q
+    t = x7 + 2 * bias - x5
+    x5 += x7
+    x7 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[3]
+    m = z >> 32
+    z = z & 4095
+    t = x4 + 4 * bias - x0
+    x0 += x4
+    x4 = t * z - (t * m >> 16 & BOTH) * q
+    x0 -= (x0 * 19 >> 16 & BOTH) * q
+    t = x5 + 4 * bias - x1
+    x1 += x5
+    x5 = t * z - (t * m >> 16 & BOTH) * q
+    x1 -= (x1 * 19 >> 16 & BOTH) * q
+    t = x6 + 4 * bias - x2
+    x2 += x6
+    x6 = t * z - (t * m >> 16 & BOTH) * q
+    x2 -= (x2 * 19 >> 16 & BOTH) * q
+    t = x7 + 4 * bias - x3
+    x3 += x7
+    x7 = t * z - (t * m >> 16 & BOTH) * q
+    x3 -= (x3 * 19 >> 16 & BOTH) * q
+    z = roots[11]
+    m = z >> 32
+    z = z & 4095
+    t = x9 + bias - x8
+    x8 += x9
+    x9 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[10]
+    m = z >> 32
+    z = z & 4095
+    t = x11 + bias - x10
+    x10 += x11
+    x11 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[9]
+    m = z >> 32
+    z = z & 4095
+    t = x13 + bias - x12
+    x12 += x13
+    x13 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[8]
+    m = z >> 32
+    z = z & 4095
+    t = x15 + bias - x14
+    x14 += x15
+    x15 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[5]
+    m = z >> 32
+    z = z & 4095
+    t = x10 + 2 * bias - x8
+    x8 += x10
+    x10 = t * z - (t * m >> 16 & BOTH) * q
+    t = x11 + 2 * bias - x9
+    x9 += x11
+    x11 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[4]
+    m = z >> 32
+    z = z & 4095
+    t = x14 + 2 * bias - x12
+    x12 += x14
+    x14 = t * z - (t * m >> 16 & BOTH) * q
+    t = x15 + 2 * bias - x13
+    x13 += x15
+    x15 = t * z - (t * m >> 16 & BOTH) * q
+    z = roots[2]
+    m = z >> 32
+    z = z & 4095
+    t = x12 + 4 * bias - x8
+    x8 += x12
+    x12 = t * z - (t * m >> 16 & BOTH) * q
+    x8 -= (x8 * 19 >> 16 & BOTH) * q
+    t = x13 + 4 * bias - x9
+    x9 += x13
+    x13 = t * z - (t * m >> 16 & BOTH) * q
+    x9 -= (x9 * 19 >> 16 & BOTH) * q
+    t = x14 + 4 * bias - x10
+    x10 += x14
+    x14 = t * z - (t * m >> 16 & BOTH) * q
+    x10 -= (x10 * 19 >> 16 & BOTH) * q
+    t = x15 + 4 * bias - x11
+    x11 += x15
+    x15 = t * z - (t * m >> 16 & BOTH) * q
+    x11 -= (x11 * 19 >> 16 & BOTH) * q
+    t = x0 + x8
+    z = x8 + bias - x0
+    x0 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x8 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    t = x1 + x9
+    z = x9 + bias - x1
+    x1 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x9 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    t = x2 + x10
+    z = x10 + bias - x2
+    x2 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x10 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    t = x3 + x11
+    z = x11 + bias - x3
+    x3 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x11 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    t = x4 + x12
+    z = x12 + bias - x4
+    x4 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x12 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    t = x5 + x13
+    z = x13 + bias - x5
+    x5 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x13 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    t = x6 + x14
+    z = x14 + bias - x6
+    x6 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x14 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    t = x7 + x15
+    z = x15 + bias - x7
+    x7 = 3303 * t - (t * 65024 >> 16 & BOTH) * q
+    x15 = 1652 * z - (z * 32521 >> 16 & BOTH) * q
+    w[j] = x0
+    w[j + 8] = x1
+    w[j + 16] = x2
+    w[j + 24] = x3
+    w[j + 32] = x4
+    w[j + 40] = x5
+    w[j + 48] = x6
+    w[j + 56] = x7
+    w[j + 64] = x8
+    w[j + 72] = x9
+    w[j + 80] = x10
+    w[j + 88] = x11
+    w[j + 96] = x12
+    w[j + 104] = x13
+    w[j + 112] = x14
+    w[j + 120] = x15
+  }
+}
+
+function multiply(mut w: int[], roots: int[], add: bool) {
+  const q = Q
+  const barrett = 1290167
+  for (let i = 0; i < 128; i += 1) {
+    const a = w[TEMP + i]
+    const b = w[TEMP + 128 + i]
+    const c = w[TEMP + 256 + i]
+    const x = w[i]
+    const y = w[128 + i]
+    const z = w[256 + i]
+    const prior = add ? w[ACC + i] : 0
+    const pair = prior + a * x + b * y + c * z
+    const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
+    const even = (pair & 0xffffffff) + (high - (high * barrett >> 32) * q) * roots[128 + i]
+    const odd = pair >> 32
+    w[ACC + i] = even - (even * barrett >> 32) * q | (odd - (odd * barrett >> 32) * q) << 32
+  }
+}
+
+function transpose(mut w: int[], roots: int[], matrix: int[][], at: int) {
+  const q = Q
+  const barrett = 1290167
+  const left = matrix[0]
+  const middle = matrix[1]
+  const right = matrix[2]
+  for (let i = 0; i < 128; i += 1) {
+    const a = left[at + i]
+    const b = middle[at + i]
+    const c = right[at + i]
+    const x = w[i]
+    const y = w[128 + i]
+    const z = w[256 + i]
+    const pair = a * x + b * y + c * z
+    const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
+    const even = (pair & 0xffffffff) + (high - (high * barrett >> 32) * q) * roots[128 + i]
+    const odd = pair >> 32
+    w[ACC + i] = even - (even * barrett >> 32) * q | (odd - (odd * barrett >> 32) * q) << 32
+  }
+}
+
+function pack12(mut out: int[], mut w: int[], at: int) {
+  for (let j = at; j < at + 128; j += 1) {
+    const v = w[j]
+    const partial = v - (v * 19 >> 16 & BOTH) * Q
+    const pair = partial - ((partial + 0x72ff000072ff) >> 15 & 0x100000001) * Q
+    w[j] = pair
+    const lo = pair & 4095
+    const hi = pair >> 32
+    out.push(lo & 255)
+    out.push(lo >> 8 | (hi & 15) << 4)
+    out.push(hi >> 4)
+  }
+}
+
+function unpack12(mut w: int[], at: int, src: int[], offset: int) {
+  let pos = offset
+  for (let j = at; j < at + 128; j += 1) {
+    const middle = src[pos + 1]
+    const lo = src[pos] | (middle & 15) << 8
+    const hi = (middle >> 4) | (src[pos + 2] << 4)
+    const pair = lo | hi << 32
+    w[j] = pair - ((pair + 0x72ff000072ff) >> 15 & 0x100000001) * Q
+    pos += 3
+  }
+}
+
+function unpack10(mut w: int[], at: int, src: int[], offset: int) {
+  let pos = offset
+  for (let j = at; j < at + 128; j += 2) {
+    const data = src[pos] | src[pos + 1] << 8 | src[pos + 2] << 16 | src[pos + 3] << 24 | src[pos + 4] << 32
+    const lo = (data & 1023) | (data >> 10 & 1023) << 32
+    const hi = (data >> 20 & 1023) | (data >> 30) << 32
+    w[j] = (Q * lo + 0x20000000200) >> 10 & BOTH
+    w[j + 1] = (Q * hi + 0x20000000200) >> 10 & BOTH
+    pos += 5
+  }
+}
+
+function pack10(mut out: int[], mut w: int[], check: int[], at: int): int {
+  const by = 20642678
+  const half = 1 << 25
+  const compare = check.length != 0
+  let diff = 0
+  let pos = at
+  for (let i = 0; i < 128; i += 2) {
+    const a = w[ACC + i] + w[TEMP + i]
+    const b = w[ACC + i + 1] + w[TEMP + i + 1]
+    const lo = (((a & 65535) * by + half) >> 26 & 1023) | (((a >> 32) * by + half) >> 26 & 1023) << 10
+    const hi = (((b & 65535) * by + half) >> 26 & 1023) | (((b >> 32) * by + half) >> 26 & 1023) << 10
+    const data = lo | hi << 20
+    if (compare) {
+      diff |= (check[pos] ^ data & 255) | (check[pos + 1] ^ data >> 8 & 255) | (check[pos + 2] ^ data >> 16 & 255) | (check[pos + 3] ^ data >> 24 & 255) | (check[pos + 4] ^ data >> 32)
+      pos += 5
+    } else {
+      out.push(data & 255)
+      out.push(data >> 8 & 255)
+      out.push(data >> 16 & 255)
+      out.push(data >> 24 & 255)
+      out.push(data >> 32)
+    }
+  }
+  return diff
+}
+
+function wipe(mut w: int[]) {
+  let i = 0
+  while (i + 8 <= w.length) {
+    w[i] = 0
+    w[i + 1] = 0
+    w[i + 2] = 0
+    w[i + 3] = 0
+    w[i + 4] = 0
+    w[i + 5] = 0
+    w[i + 6] = 0
+    w[i + 7] = 0
+    i += 8
+  }
+  while (i < w.length) {
+    w[i] = 0
+    i += 1
+  }
+}
+
+function octets(data: int[]): bool {
+  let bits = 0
+  for (const x of data) {
+    bits = bits | x
+  }
+  return (bits & -256) == 0
+}
+
+function differs(a: int[], b: int[]): int {
+  let bits = 0
+  for (let i = 0; i < a.length; i += 1) {
+    bits = bits | a[i] ^ b[i]
+  }
+  return bits
+}

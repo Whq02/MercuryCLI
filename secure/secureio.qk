@@ -1,0 +1,757 @@
+type Connection = {
+  fd: int,
+  host: string,
+  silence: int,
+  began: clock.Mark,
+  heard: clock.Mark,
+  deadline: clock.Mark | null,
+  read: tlsrecord.Keys,
+  write: tlsrecord.Keys,
+  inbox: int[],
+  at: int,
+  flow: string,
+  odd: bool,
+  partial: int[],
+  http: httpwire.Response,
+  stream: events.Stream,
+  group: int,
+  status: string,
+  sse: bool,
+  raw: bool,
+  origin: string,
+  lane: string,
+  retry: httpagent.Sent | null,
+  messages: events.Event[],
+  done: bool,
+  fault: string,
+  error: string,
+  code: string,
+  protocol: string
+}
+
+type Control = { update: bool, alert: int, error: string }
+
+const PORT = 443
+const CAP = 30000
+const IDLE = 300000
+const RECEIVE = 16645
+const RECORD = 16384
+const BULK = 24576
+
+function request(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  return requestAt(host, PORT, method, path, headers, body, limitMs)
+}
+
+function requestAt(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, direct: bool = false, addresses?: string[]): Connection uses network {
+  const name = certnames.host(host)
+  const closing = httpagent.closing(headers)
+  const message = name == null ? null : httpwire.compose(authority(name, port), method, path, headers, body, closing)
+  const lane = name == null || closing || message == null ? "" : httpagent.key(true, name, port, direct, addresses)
+  let c = connectAs(host, port, message ?? "", limitMs, tlshello.PROTOCOL, direct, addresses, lane)
+  c.http.bare = method == "HEAD"
+  c.http.wanted = httpwire.wanted(headers)
+  return c
+}
+
+function persistent(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  return persistentAt(host, PORT, method, path, headers, body, limitMs)
+}
+
+function persistentAt(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  const name = certnames.host(host)
+  let message = ""
+  if (name != null) {
+    const built = httpwire.kept(authority(name, port), method, path, headers, body)
+    if (built != null) {
+      message = built
+    }
+  }
+  let c = connectAs(host, port, message, limitMs, tlshello.PROTOCOL)
+  c.http.wanted = httpwire.wanted(headers)
+  if (name != null) {
+    c.origin = `${name}:${port}`
+  }
+  return c
+}
+
+function authority(name: string, port: int): string {
+  return port == PORT ? name : `${name}:${port}`
+}
+
+function reusable(c: Connection): bool {
+  return c.origin != "" && c.done && c.fault == "" && c.fd >= 0 && c.at == c.inbox.length && c.partial.length == 0 && httpwire.reusable(c.http)
+}
+
+function again(mut c: Connection, host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): bool uses network {
+  return againAt(c, host, PORT, method, path, headers, body, limitMs)
+}
+
+function againAt(mut c: Connection, host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): bool uses network {
+  const name = certnames.host(host)
+  if (name == null || `${name}:${port}` != c.origin || limitMs < 0 || !reusable(c)) {
+    return false
+  }
+  const message = httpwire.kept(authority(name, port), method, path, headers, body)
+  if (message == null) {
+    return false
+  }
+  c.http = httpwire.start()
+  c.http.wanted = httpwire.wanted(headers)
+  c.stream = events.start()
+  c.status = ""
+  c.sse = false
+  c.messages = []
+  c.done = false
+  c.silence = limitMs == 0 ? IDLE : limitMs
+  c.began = network.mark()
+  c.heard = c.began
+  c.deadline = null
+  emit(c, message, 0, c.began + allowance(c))
+  return true
+}
+
+door function draw(fd: int): int[] uses network {
+  return network.connectionBytes(192, fd)
+}
+
+function connect(host: string, port: int, message: int[], limitMs: int, addresses?: string[]): Connection uses network {
+  return connectAs(host, port, tlsrecord.octets(message) ? String.fromCharCode(...message) : "", limitMs, tlshello.PROTOCOL, false, addresses)
+}
+
+function connectBytes(host: string, port: int, message: int[], limitMs: int): Connection uses network {
+  return connectAs(host, port, String.fromCharCode(...message), limitMs, tlshello.PROTOCOL)
+}
+
+function connectAs(host: string, port: int, message: string, limitMs: int, protocol: string, direct: bool = false, addresses?: string[], lane: string = ""): Connection uses network {
+  const began = network.mark()
+  let c: Connection = {
+    fd: -1,
+    host: "",
+    silence: limitMs == 0 ? IDLE : limitMs,
+    began,
+    heard: began,
+    deadline: null,
+    read: tlsrecord.inactive(),
+    write: tlsrecord.inactive(),
+    inbox: [],
+    at: 0,
+    flow: "",
+    odd: false,
+    partial: [],
+    http: httpwire.start(),
+    stream: events.start(),
+    group: 0,
+    status: "",
+    sse: false,
+    raw: false,
+    origin: "",
+    lane: "",
+    retry: null,
+    messages: [],
+    done: false,
+    fault: "",
+    error: "",
+    code: "",
+    protocol: ""
+  }
+  const name = certnames.host(host)
+  if (limitMs < 0) {
+    stop(c, -1, "unreachable", "the idle limit must not be negative")
+    return c
+  }
+  if (name == null) {
+    stop(c, -1, "unreachable", "invalid host name")
+    return c
+  }
+  c.host = name
+  if (port < 1 || port > 65535) {
+    stop(c, -1, "unreachable", "invalid port")
+    return c
+  }
+  if (message.length == 0) {
+    stop(c, -1, "unreachable", "invalid HTTP request")
+    return c
+  }
+  if (lane != "") {
+    const turn = httpagent.take(lane, c.began + c.silence)
+    if (turn == null) {
+      stop(c, -1, "timeout", `connecting to ${name} timed out`)
+      return c
+    }
+    c.lane = lane
+    const socket = turn.socket
+    if (socket != null) {
+      c.fd = socket.handle
+      c.read = socket.read
+      c.write = socket.write
+      if (httpagent.safeReplay(message)) c.retry = { host: name, port, direct, addresses, message }
+      emit(c, message, 0, c.began + c.silence)
+      if (c.done && c.retry != null) { restart(c) }
+      return c
+    }
+  }
+  establish(c, name, port, message, protocol, direct, addresses)
+  return c
+}
+
+function establish(mut c: Connection, name: string, port: int, message: string, protocol: string, direct: bool, addresses: string[] | null) uses network {
+  const now = network.mark()
+  const budget = httpagent.budget(remaining(c, false, now))
+  if (budget <= 0) {
+    stop(c, -1, "timeout", `connecting to ${name} timed out`)
+    return
+  }
+  const deadline = now + budget
+  if (addresses == null && (direct || tunnel.way(name, port) == null)) {
+    network.beginDial(name, port, budget)
+  }
+  try {
+    c.fd = tunnel.open(name, port, budget, addresses, direct)
+  } catch (e: network.TimedOut) {
+    stop(c, -1, "timeout", `connecting to ${name} timed out`)
+  } catch (e: network.Unreachable) {
+    stop(c, -1, "unreachable", `${name} is unreachable`)
+    c.code = e.code
+  }
+  if (c.done) { return }
+  const fresh = draw(c.fd)
+  const started = tlshandshake.begin(name, fresh.slice(0, 32), fresh.slice(32, 192), protocol)
+  if (started == null) {
+    network.cancelDial()
+    stop(c, -1, "unreachable", `the TLS handshake with ${name} could not start`)
+    return
+  }
+  let s = started
+  handshake(c, s, message, deadline)
+}
+
+function stale(mut c: Connection) uses network {
+  network.close(c.fd)
+  c.fd = -1
+  c.done = true
+}
+
+function restart(mut c: Connection) uses network {
+  const sent = c.retry
+  if (sent == null) { return }
+  c.retry = null
+  c.done = false
+  c.inbox = []
+  c.at = 0
+  c.partial = []
+  c.read = tlsrecord.inactive()
+  c.write = tlsrecord.inactive()
+  establish(c, sent.host, sent.port, sent.message, tlshello.PROTOCOL, sent.direct, sent.addresses)
+}
+
+function handshake(mut c: Connection, mut s: tlshandshake.State, message: string, deadline: clock.Mark) uses network {
+  write(c, s.hello, deadline - network.mark())
+  const prepare = !c.done && network.system() != "macos"
+  if (prepare) {
+    sysroots.prepare()
+  }
+  while (!c.done && !s.ready) {
+    const wire = take(c)
+    if (wire.length == 0) {
+      pull(c, deadline, 0)
+    } else {
+      let flight = tlshandshake.receive(s, wire, network.now(), deadline)
+      const failed = s.error != "" || tlsrecord.size(wire) != wire.length
+      if (s.ready && !failed) {
+        c.protocol = s.agreed ? s.protocol : ""
+        c.read = s.read
+        c.write = s.write
+        c.group = s.group
+        seal(c, flight, message.slice(0, RECORD).bytes(), deadline)
+      }
+      write(c, flight, deadline - network.mark())
+      if (s.error == certchain.TIMEOUT) {
+        stop(c, -1, "timeout", `${c.host} timed out during the TLS handshake`)
+      } else if (failed) {
+        stop(c, -1, "untrusted", tlsrecord.size(wire) < 0 ? `EPROTO: ${c.host} answered without TLS` : `${certchain.code(s.error)}: the TLS handshake with ${c.host} failed: ${s.error}`)
+      } else if (s.ready && !c.done) {
+        emit(c, message, RECORD, deadline)
+      }
+    }
+  }
+  if (prepare) {
+    sysroots.release()
+  }
+}
+
+function next(mut c: Connection): int[] uses network {
+  return within(c, 0)
+}
+
+function within(mut c: Connection, cap: int): int[] uses network {
+  c.messages = []
+  let body: int[] = []
+  let r = c.http
+  let stream = c.stream
+  const shown = c.status
+  const flowing = shown != "" && httpwire.streaming(r)
+  const end = network.mark() + cap
+  c.odd = false
+  let waiting = true
+  while (waiting && !c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
+    const now = network.mark()
+    const left = remaining(c, flowing, now)
+    if (left <= 0) {
+      stop(c, -1, "timeout", `${c.host} timed out before the response completed`)
+    } else {
+      const wire = take(c)
+      if (wire.length > 0) {
+        body = deliver(c, r, stream, wire, now + left)
+      } else {
+        waiting = pull(c, now + left, cap < 1 ? 0 : end > now ? end - now : 1)
+      }
+      if (c.done && c.retry != null) { restart(c) }
+    }
+  }
+  c.http = r
+  c.stream = stream
+  return body
+}
+
+function text(mut c: Connection, cap: int): string uses network {
+  return flows(c) ? bulk(c, cap) : String.fromCharCode(...within(c, cap))
+}
+
+function flows(c: Connection): bool {
+  const r = c.http
+  return !c.done && !c.odd && c.read.swift && !tlsrecord.legacy(c.read) && c.partial.length == 0 && c.retry == null && r.error == "" && r.encodings.length == 0 && !r.sse && r.expected == null && (r.stage == httpwire.FIXED || r.stage == httpwire.CLOSE)
+}
+
+function bulk(mut c: Connection, cap: int): string uses network {
+  if (c.at < c.inbox.length) {
+    c.flow = String.fromCharCode(...c.inbox.slice(c.at))
+  }
+  c.inbox = []
+  c.at = 0
+  const now = network.mark()
+  const left = remaining(c, httpwire.streaming(c.http), now)
+  if (left <= 0) {
+    stop(c, -1, "timeout", `${c.host} timed out before the response completed`)
+    return ""
+  }
+  if (tlsrecord.span(c.flow, 0) == 0 && !gather(c, now + left, cap)) {
+    return ""
+  }
+  let r = c.http
+  let parts: string[] = []
+  let at = 0
+  while (!r.done && !c.odd) {
+    const size = tlsrecord.span(c.flow, at)
+    if (size == 0) {
+      break
+    }
+    const plain = size < 0 ? null : tlsrecord.text(c.read, c.flow, at, size)
+    if (plain == null || (r.stage == httpwire.FIXED && plain.length > r.left)) {
+      c.odd = true
+      break
+    }
+    c.read.seq += 1
+    at += size
+    parts.push(plain)
+    if (r.stage == httpwire.FIXED) {
+      r.left -= plain.length
+      r.done = r.left == 0
+    }
+  }
+  if (r.done) {
+    r.stage = httpwire.END
+  }
+  if (r.done || c.odd) {
+    c.inbox = c.flow.slice(at).bytes()
+    c.flow = ""
+  } else {
+    c.flow = c.flow.slice(at)
+  }
+  c.http = r
+  if (r.done) {
+    conclude(c, r, now + left)
+  }
+  return parts.join("")
+}
+
+function gather(mut c: Connection, until: clock.Mark, glance: int): bool uses network {
+  const wait = until - network.mark()
+  const patient = glance > 0 && glance < wait
+  try {
+    const got = network.receiveText(c.fd, BULK, patient ? glance : max(1, wait))
+    if (got == "") {
+      quit(c, 0, "closed", `${c.host} closed the connection before the response completed`, until - network.mark())
+      return false
+    }
+    c.flow = c.flow == "" ? got : [c.flow, got].join("")
+    c.heard = network.mark()
+    return true
+  } catch (e: network.TimedOut) {
+    if (!patient) {
+      stop(c, -1, "timeout", `${c.host} timed out before the response completed`)
+    }
+  } catch (e: network.Closed) {
+    stop(c, -1, "closed", `${c.host} reset the connection before the response completed`)
+  }
+  return false
+}
+
+function remaining(c: Connection, flowing: bool, now: clock.Mark): int {
+  const left = c.silence - (now - (flowing ? c.heard : c.began))
+  const deadline = c.deadline
+  return deadline != null && deadline - now < left ? deadline - now : left
+}
+
+function close(mut c: Connection) uses network {
+  if (!c.done || c.fd >= 0) {
+    stop(c, 0, "", "")
+  }
+}
+
+function send(mut c: Connection, data: int[]) uses network {
+  if (!tlsrecord.octets(data)) {
+    stop(c, -1, "closed", "the data could not be encrypted")
+    return
+  }
+  sendBytes(c, data)
+}
+
+function sendBytes(mut c: Connection, data: int[]) uses network {
+  const budget = network.mark() + allowance(c)
+  const deadline = c.deadline
+  emit(c, String.fromCharCode(...data), 0, deadline != null && deadline < budget ? deadline : budget)
+}
+
+function emit(mut c: Connection, data: string, from: int, until: clock.Mark) uses network {
+  for (let at = from; at < data.length && !c.done; at += RECORD) {
+    if (network.mark() >= until) {
+      stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
+      return
+    }
+    let sending = c.write
+    const sealed = tlsrecord.sealBytes(sending, 23, data.slice(at, at + RECORD).bytes())
+    c.write = sending
+    if (sealed == null) {
+      stop(c, -1, "closed", "the data could not be encrypted")
+      return
+    }
+    write(c, sealed, until - network.mark())
+  }
+}
+
+function seal(mut c: Connection, mut wire: int[], data: int[], until: clock.Mark) uses network {
+  let write = c.write
+  for (let at = 0; at < data.length; at += RECORD) {
+    if (network.mark() >= until) {
+      stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
+      return
+    }
+    const sealed = tlsrecord.sealBytes(write, 23, data.slice(at, at + RECORD))
+    if (sealed == null) {
+      stop(c, -1, "closed", "the data could not be encrypted")
+      return
+    }
+    for (const b of sealed) {
+      wire.push(b)
+    }
+  }
+  c.write = write
+}
+
+function take(mut c: Connection): int[] {
+  if (c.inbox.length - c.at < 5) {
+    return []
+  }
+  const header = c.inbox.slice(c.at, c.at + 5)
+  const n = tlsrecord.size(header)
+  if (n < 0) {
+    return header
+  }
+  if (c.inbox.length - c.at < n) {
+    return []
+  }
+  c.at += n
+  return n == c.inbox.length ? c.inbox : c.inbox.slice(c.at - n, c.at)
+}
+
+function fill(mut c: Connection, wait: int) uses network {
+  pull(c, network.mark() + wait, 0)
+}
+
+function pull(mut c: Connection, until: clock.Mark, glance: int): bool uses network {
+  const open = c.read.suite != 0
+  const stage = open ? "before the response completed" : "during the TLS handshake"
+  const cut = open ? "closed" : "unreachable"
+  const silent = !open && c.at == 0 && c.inbox.length == 0
+  const unanswered = `EPROTO: ${c.host} ended the connection without answering the TLS handshake`
+  const wait = until - network.mark()
+  if (wait <= 0) {
+    stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
+    return true
+  }
+  const patient = glance > 0 && glance < wait
+  try {
+    const got = network.receive(c.fd, RECEIVE, patient ? glance : wait)
+    if (got.length == 0 && c.retry != null && c.at == c.inbox.length) {
+      stale(c)
+    } else if (got.length == 0) {
+      quit(c, 0, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} closed the connection ${stage}`, until - network.mark())
+      c.code = silent || open ? "" : "ECONNRESET"
+    } else if (c.at == c.inbox.length) {
+      c.inbox = got
+      c.at = 0
+    } else {
+      c.inbox = [...c.inbox.slice(c.at, c.inbox.length), ...got]
+      c.at = 0
+    }
+    c.heard = network.mark()
+  } catch (e: network.TimedOut) {
+    if (patient) {
+      return false
+    }
+    stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
+  } catch (e: network.Closed) {
+    if (c.retry != null && c.at == c.inbox.length) {
+      stale(c)
+    } else {
+      stop(c, -1, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} reset the connection ${stage}`)
+    }
+  }
+  return true
+}
+
+function write(mut c: Connection, wire: int[], limit: int) uses network {
+  if (c.fd < 0 || wire.length == 0) {
+    return
+  }
+  if (limit <= 0) {
+    stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
+    return
+  }
+  try {
+    network.send(c.fd, wire, limit)
+  } catch (e: network.TimedOut) {
+    stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
+  } catch (e: network.Closed) {
+    if (c.retry != null) {
+      stale(c)
+      return
+    }
+    stop(c, -1, c.read.suite == 0 ? "unreachable" : "closed", `${c.host} closed the connection while data was being sent`)
+    c.code = c.read.suite == 0 ? "ECONNRESET" : ""
+  }
+}
+
+function allowance(c: Connection): int {
+  return c.silence < CAP ? c.silence : CAP
+}
+
+function stop(mut c: Connection, code: int, fault: string, error: string) uses network {
+  quit(c, code, fault, error, allowance(c))
+}
+
+function quit(mut c: Connection, code: int, fault: string, error: string, limit: int) uses network {
+  c.retry = null
+  if (c.lane != "") {
+    httpagent.failed(c.lane)
+    c.lane = ""
+  }
+  if (c.fd >= 0 && code >= 0 && limit > 0) {
+    let sending = c.write
+    const wire = tlsrecord.seal(sending, 21, tlsalerts.encode(code))
+    c.write = sending
+    if (wire != null) {
+      write(c, wire, limit)
+    }
+  }
+  if (c.fd >= 0) {
+    network.close(c.fd)
+  }
+  c.fd = -1
+  c.done = true
+  c.fault = fault
+  c.error = error
+}
+
+function unwrap(mut c: Connection, wire: int[]): tlsrecord.Content | null uses network {
+  return reveal(c, wire, network.mark() + allowance(c))
+}
+
+function reveal(mut c: Connection, wire: int[], until: clock.Mark): tlsrecord.Content | null uses network {
+  let read = c.read
+  const content = tlsrecord.open(read, wire)
+  c.read = read
+  if (content == null) {
+    const code = tlsrecord.alert(c.read, wire)
+    quit(c, code, "untrusted", "EPROTO: " + refusal(code), until - network.mark())
+    return null
+  }
+  if (content.kind == 22 && tlsrecord.legacy(read)) {
+    quit(c, 10, "untrusted", "EPROTO: the server requested TLS renegotiation", until - network.mark())
+    return null
+  }
+  if (content.kind == 22) {
+    const result = control(c, content.data)
+    if (result.error != "") {
+      quit(c, result.alert, "untrusted", "EPROTO: " + result.error, until - network.mark())
+    } else if (result.update) {
+      const updated = tlsrecord.update(c.read)
+      if (updated == null) {
+        quit(c, 80, "untrusted", "EPROTO: the TLS key update failed", until - network.mark())
+      } else {
+        c.read = updated
+      }
+    }
+    return null
+  }
+  if (c.partial.length > 0) {
+    quit(c, 10, "untrusted", "EPROTO: the server interleaved a TLS handshake message with other records", until - network.mark())
+    return null
+  }
+  if (content.kind == 21) {
+    const reason = tlsalerts.reason(content.data)
+    if (reason != "close_notify") {
+      const code = tlsalerts.refused(content.data)
+      quit(c, content.data[1] == 90 ? 0 : -1, code == "" ? "closed" : "untrusted", code == "" ? reason : `${code}: ${reason}`, until - network.mark())
+      return null
+    }
+  }
+  return content
+}
+
+function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events.Stream, wire: int[], until: clock.Mark): int[] uses network {
+  const content = reveal(c, wire, until)
+  if (content == null) {
+    return []
+  }
+  if (content.kind == 21 && c.retry != null) {
+    stale(c)
+    return []
+  }
+  if (content.data.length > 0) { c.retry = null }
+  let data = content.kind == 21 ? httpwire.finish(r) : httpwire.feed(r, content.data)
+  c.status = r.status
+  c.sse = r.sse
+  if (r.error != "") {
+    quit(c, 0, "closed", `invalid HTTP response: ${r.error}`, until - network.mark())
+    return []
+  }
+  if (r.sse && !c.raw) {
+    const found = events.feed(stream, data)
+    if (found == null) {
+      quit(c, 0, "closed", "the event stream was too long or invalid", until - network.mark())
+      return []
+    }
+    c.messages = found
+    data = []
+  }
+  conclude(c, r, until)
+  return data
+}
+
+function conclude(mut c: Connection, r: httpwire.Response, until: clock.Mark) uses network {
+  const idle = r.done && c.lane != "" && c.at == c.inbox.length && c.partial.length == 0 ? httpagent.idleMs(r) : 0
+  if (idle > 0) {
+    httpagent.release(c.lane, c.fd, c.read, c.write, idle)
+    c.lane = ""
+    c.fd = -1
+    c.done = true
+  } else if (r.done && c.origin != "" && httpwire.reusable(r) && c.at == c.inbox.length && c.partial.length == 0) {
+    c.done = true
+  } else if (r.done) {
+    quit(c, 0, "", "", until - network.mark())
+  }
+}
+
+function refusal(code: int): string {
+  switch (code) {
+    case 20:
+      return "a TLS record from the server failed authentication"
+    case 22:
+      return "a TLS record from the server was too large"
+    case 50:
+      return "a TLS record from the server was malformed"
+    case 80:
+      return "the TLS record keys are exhausted"
+  }
+  return "the server sent an unexpected TLS record"
+}
+
+function control(mut c: Connection, fragment: int[]): Control {
+  let at = 0
+  while (at < fragment.length) {
+    while (c.partial.length < 4 && at < fragment.length) {
+      c.partial.push(fragment[at])
+      at += 1
+    }
+    const kind = c.partial[0]
+    if (kind != 4 && kind != 24) {
+      return { update: false, alert: 10, error: `the server sent handshake message ${kind} after the handshake` }
+    }
+    if (c.partial.length < 4) {
+      break
+    }
+    const length = (c.partial[1] << 16) | (c.partial[2] << 8) | c.partial[3]
+    if (kind == 24 && length != 1 || kind == 4 && (length < 14 || length > 131337)) {
+      return { update: false, alert: 50, error: "the server sent a malformed post-handshake message" }
+    }
+    while (c.partial.length < 4 + length && at < fragment.length) {
+      c.partial.push(fragment[at])
+      at += 1
+    }
+    if (c.partial.length < 4 + length) {
+      break
+    }
+    if (kind == 24) {
+      const request = c.partial[4]
+      c.partial = []
+      if (at < fragment.length) {
+        return { update: false, alert: 10, error: "the server KeyUpdate did not end its record" }
+      }
+      if (request > 1) {
+        return { update: false, alert: 47, error: "the server sent an invalid KeyUpdate request" }
+      }
+      return { update: true, alert: 0, error: "" }
+    }
+    const alert = ticket(c.partial)
+    c.partial = []
+    if (alert != 0) {
+      return { update: false, alert, error: "the server sent a malformed NewSessionTicket" }
+    }
+  }
+  return { update: false, alert: 0, error: "" }
+}
+
+function ticket(m: int[]): int {
+  let at = 13 + m[12]
+  if (at + 2 > m.length) {
+    return 50
+  }
+  const size = (m[at] << 8) | m[at + 1]
+  at += 2 + size
+  if (size == 0 || at + 2 > m.length) {
+    return 50
+  }
+  const length = (m[at] << 8) | m[at + 1]
+  at += 2
+  if (length > 65534 || at + length != m.length) {
+    return 50
+  }
+  let seen: Map<int, bool> = new Map()
+  while (at < m.length) {
+    if (at + 4 > m.length) {
+      return 50
+    }
+    const ext = (m[at] << 8) | m[at + 1]
+    const n = (m[at + 2] << 8) | m[at + 3]
+    at += 4 + n
+    if (at > m.length || ext == 42 && n != 4) {
+      return 50
+    }
+    if (seen.has(ext) || ext == 0 || ext == 10 || ext == 13 || ext == 16 || ext == 43 || ext == 50 || ext == 51) {
+      return 47
+    }
+    seen.set(ext, true)
+  }
+  return ((m[4] << 24) | (m[5] << 16) | (m[6] << 8) | m[7]) > 604800 ? 47 : 0
+}

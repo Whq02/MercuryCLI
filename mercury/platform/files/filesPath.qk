@@ -1,0 +1,114 @@
+function style(): paths.Style uses files {
+  return files.system() == "windows" ? "windows" : "posix"
+}
+
+function styleOf(path: string): paths.Style {
+  return paths.isAbsolute("windows", path) ? "windows" : "posix"
+}
+
+function nameOf(path: string): string {
+  const name = paths.basename(styleOf(path), path)
+  return name != "" ? name : path
+}
+
+function homedir(): string uses files, shell {
+  const named = shell.env(files.system() == "windows" ? "USERPROFILE" : "HOME") ?? ""
+  return named != "" ? named : userinfo.read().home
+}
+
+function hasNulByte(path: string): bool {
+  return path.includes("\0")
+}
+
+function hasControlCharacter(path: string): bool {
+  for (let i = 0; i < path.length; i += 1) {
+    const c = path.charCodeAt(i)
+    if (c < 32 || c == 127) {
+      return true
+    }
+  }
+  return false
+}
+
+function controlCharacterPathRefusal(path: string | null): string | null {
+  if (path == null) {
+    return null
+  }
+  if (hasNulByte(path)) {
+    return prompts.NUL_PATH_MESSAGE
+  }
+  return hasControlCharacter(path) ? prompts.CONTROL_PATH_MESSAGE : null
+}
+
+function expandPath(path: string, baseDir: string): string uses files, shell {
+  const text = path.trim()
+  if (text == "") {
+    return paths.normalize(style(), baseDir)
+  }
+  if (text == "~") {
+    return homedir()
+  }
+  if (text.startsWith("~/")) {
+    return paths.join(style(), homedir(), text.slice(2))
+  }
+  return paths.join(style(), baseDir, hostPaths.msysDrivePathToNative(text, false))
+}
+
+function toRelativePath(absolutePath: string, baseDir: string): string uses files {
+  const rel = paths.relative(style(), baseDir, absolutePath)
+  if (rel == null || rel.startsWith("..")) {
+    return absolutePath
+  }
+  return rel
+}
+
+function toTildePath(absolutePath: string): string uses files, shell {
+  const system = style()
+  const rel = paths.relative(system, homedir(), absolutePath)
+  if (rel == null || rel == "" || rel == "." || rel.startsWith("..") || paths.isAbsolute(system, rel)) {
+    return absolutePath
+  }
+  return `~${system == "windows" ? "\\" : "/"}${rel}`
+}
+
+function tmpdir(): string uses files, shell {
+  if (files.system() == "windows") {
+    const named = shell.env("TEMP") ?? shell.env("TMP") ?? ""
+    if (named != "") {
+      return named.length > 1 && named.endsWith("\\") && !named.endsWith(":\\") ? named.slice(0, named.length - 1) : named
+    }
+    return `${shell.env("SystemRoot") ?? shell.env("windir") ?? "C:\\Windows"}\\temp`
+  }
+  const named = shell.env("TMPDIR") ?? shell.env("TMP") ?? shell.env("TEMP") ?? ""
+  if (named == "") {
+    return "/tmp"
+  }
+  return named.length > 1 && named.endsWith("/") ? named.slice(0, named.length - 1) : named
+}
+
+function getDirectoryForPath(path: string, baseDir: string): string uses files, shell {
+  const expanded = expandPath(path, baseDir)
+  const style = style()
+  if (uncPath.uncPathRisk(path, { command: false, powershell: false, quotedScripts: [] }).risky || expanded.startsWith("\\\\") || expanded.startsWith("//")) {
+    return paths.dirname(style, expanded)
+  }
+  try {
+    if (files.stat(expanded).kind == "folder") {
+      return expanded
+    }
+  } catch {
+  }
+  return paths.dirname(style, expanded)
+}
+
+function containsPathTraversal(path: string): bool {
+  return path.split("\\").join("/").split("/").includes("..")
+}
+
+function normalizePathForConfigKey(path: string): string uses files {
+  const normalized = paths.normalize(style(), path).split("\\").join("/")
+  if (normalized.length >= 3 && normalized[1] == ":" && normalized[2] == "/" && normalized[0] >= "a" && normalized[0] <= "z") {
+    return normalized[0].toUpperCase() + normalized.slice(1)
+  }
+  return normalized
+}

@@ -1,0 +1,44 @@
+type SendState = "pending" | "unconfirmed" | "delivered" | "queued" | "taken"
+
+type SendSource = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> }
+
+type SeatSend = {
+  clientMessageId: string,
+  text: string,
+  draftKey?: string,
+  sentAtMs: int,
+  state: SendState,
+  heldFor?: string,
+  crossedRunner?: bool,
+  runnerAtEnlist?: int,
+  mode: string,
+  source?: SendSource,
+  withdrawing?: bool,
+  command?: bool
+}
+
+function wordsOf(send: SeatSend): string {
+  const source = send.source
+  return source == null ? send.text : source.input.text
+}
+
+type DisplayRowV1 = { kind: "seat_receipt" | "model_transition" | "away_summary" | "command" | "cut_answer", content: string, level: string, previous: string, applied: string, atMs: int, said?: string, asWritten?: bool, recap?: ResumeRecapCard.AwayRecapMetadata, crewRunning?: bool, turn?: dialog.Turn }
+
+type EchoRow = { turn: dialog.Turn, queued: bool, heldFor: string }
+
+const ECHO_RETIRE_MS = 600000
+
+const REFUSED_EMPTY: connectorTypes.SendReceiptV1 = { state: "refused", detail: "nothing to send" }
+
+function echoTurn(id: string, input: operatorInput.Input, atMs: int, meta: bool): dialog.Turn {
+  const text = input.mode == "bash" ? `<bash-input>${input.text}</bash-input>` : input.text
+  let part: dialog.Part = { kind: "text", id: "", text }
+  if (meta) {
+    part = { kind: "text", id: "", text, meta: true }
+  }
+  return { role: "user", parts: [part], id, at: atMs }
+}
+
+function textTurn(messageId: string, text: string, atMs: int): dialog.Turn {
+  return { role: "assistant", parts: [{ kind: "text", id: "", text }], id: messageId, at: atMs }
+}

@@ -1,0 +1,71 @@
+type Meter = { on: bool, last: int, at: int, phases: string[], ns: int[], bytes: int[], detail: bool, units: Map<string, int>, spent: int[] }
+
+function start(on: bool): Meter uses clock {
+  let meter: Meter = { on: on, last: 0, at: 0, phases: [], ns: [], bytes: [], detail: false, units: new Map(), spent: [] }
+  if (on) {
+    meter.last = clock.ticks()
+    meter.at = clock.allocated()
+  }
+  return meter
+}
+
+function mark(mut meter: Meter, phase: string) uses clock {
+  if (meter.on) {
+    const at = clock.allocated()
+    const now = clock.ticks()
+    let k = 0
+    while (k < meter.phases.length && meter.phases[k] != phase) {
+      k += 1
+    }
+    if (k == meter.phases.length) {
+      meter.phases.push(phase)
+      meter.ns.push(0)
+      meter.bytes.push(0)
+    }
+    meter.ns[k] += now - meter.last
+    meter.bytes[k] += at - meter.at
+    meter.last = clock.ticks()
+    meter.at = clock.allocated()
+  }
+}
+
+function source(mut meter: Meter, path: string, step: int, elapsed: int) {
+  const index = meter.units.get(path)
+  let at = meter.spent.length
+  if (index == null) {
+    meter.units.set(path, at)
+    meter.spent.push(0)
+    meter.spent.push(0)
+    meter.spent.push(0)
+  } else {
+    at = index
+  }
+  meter.spent[at + step] += elapsed
+}
+
+function report(meter: Meter) uses screen {
+  let ns = 0
+  let bytes = 0
+  for (let k = 0; k < meter.phases.length; k += 1) {
+    screen.error(line(meter.phases[k], meter.ns[k], meter.bytes[k]))
+    ns += meter.ns[k]
+    bytes += meter.bytes[k]
+  }
+  if (meter.on) {
+    screen.error(line("total", ns, bytes))
+  }
+  if (meter.detail) {
+    let rows: string[] = ["files read_ns check_ns lower_ns path"]
+    for (const path of meter.units.keys()) {
+      const at = meter.units[path]
+      rows.push(`file ${meter.spent[at]} ${meter.spent[at + 1]} ${meter.spent[at + 2]} ${path}`)
+    }
+    screen.error(rows.join("\n"))
+  }
+}
+
+function line(phase: string, ns: int, bytes: int): string {
+  const micros = ns / 1000
+  const part = `${1000 + micros % 1000}`
+  return `times ${phase} ${micros / 1000}.${part.slice(1, 4)} ${bytes}`
+}

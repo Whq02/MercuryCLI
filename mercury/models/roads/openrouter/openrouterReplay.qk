@@ -1,0 +1,25 @@
+function mixedUpstreamRetry(payload: string, fault: dialog.Fault): driver.Replay | null {
+  if (fault.status != 400 || !fault.message.toLowerCase().includes("encrypted reasoning or compaction content from multiple providers")) {
+    return null
+  }
+  const body = wirecore.parse(payload)
+  const input = wirecore.at(body, "input")
+  if (body == null || body.kind != "map" || input == null || input.kind != "list") {
+    return null
+  }
+  let kept: json.Value[] = []
+  for (const item of input.list) {
+    const encrypted = wirecore.at(item, "encrypted_content")
+    if (wirecore.text(item, "type") != "reasoning" || encrypted == null || encrypted.kind != "string") {
+      kept.push(item)
+    }
+  }
+  const dropped = input.list.length - kept.length
+  if (dropped == 0) {
+    return null
+  }
+  let next = body.map
+  next.set("input", { kind: "list", list: kept })
+  const words = `OpenRouter refused the history: it held encrypted reasoning from more than one upstream \u{2014} replaying it without the ${dropped} reasoning item${dropped == 1 ? "" : "s"}`
+  return { payload: json.stringify(next), words }
+}

@@ -1,0 +1,340 @@
+function opening(history: dialog.Turn[]): bool {
+  return !history.some(turn => turn.role == "assistant" || systemMessages.isFoldBoundaryMessage(turn))
+}
+
+function told(history: dialog.Turn[], kind: string): string[] {
+  let names: string[] = []
+  let present: Set<string> = new Set()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind != "text" || part.attachment != kind || part.fields == null) {
+        continue
+      }
+      for (const name of jsonvalue.strings(wirecore.at(part.fields, "addedNames"))) {
+        if (!present.has(name)) {
+          names.push(name)
+          present.add(name)
+        }
+      }
+      const removed = jsonvalue.strings(wirecore.at(part.fields, "removedNames"))
+      if (removed.length > 0) {
+        for (const name of removed) present.delete(name)
+        names = names.filter(name => present.has(name))
+      }
+    }
+  }
+  return names
+}
+
+function deferredToolsBody(addedLines: string[], removedNames: string[], form: string): string {
+  let parts: string[] = []
+  if (addedLines.length > 0) {
+    parts.push(`${deferralWire.deferralSearchIsServerSide(form) ? discoveryWords.SERVER_SEARCH_ANNOUNCEMENT_HEAD.text : discoveryWords.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD.text}\n${addedLines.join("\n")}`)
+  }
+  if (removedNames.length > 0) {
+    parts.push(`${discoveryWords.DEFERRED_TOOLS_GONE_HEAD.text}\n${removedNames.join("\n")}`)
+  }
+  return parts.join("\n\n")
+}
+
+function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses files, shell, clock, random, screen {
+  const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
+  const form = plan.form == "" ? deferralWire.deferralWireFormFor(request.model).form : plan.form
+  if (form == "openai-native" || form == "meta-native" || !deferralWire.supportsToolDeferral(request.model, form) || form == "block" && !toolSearch.modelSupportsToolReference(request.model)) {
+    return []
+  }
+  let names: string[] = []
+  for (const tool of request.tools) {
+    names.push(tool.name)
+  }
+  if (!toolSearch.isToolSearchToolAvailable(names)) {
+    return []
+  }
+  const offered = plan.form == "" ? plan.tools : refusedTools.offered(request.model, request.tools)
+  const delta = toolSearch.getDeferredToolsDelta(offered, request.history, request.model, told(request.history, "deferred_tools_delta"), runtimePosture.isUnattendedRun(), request.seat ?? "")
+  if (delta == null) {
+    return []
+  }
+  const body = deferredToolsBody(delta.addedLines, delta.removedNames, form)
+  const fields = wirecore.parse(json.stringify({ addedNames: delta.addedNames, addedLines: delta.addedLines, removedNames: delta.removedNames, body }))
+  return [{ type: "deferred_tools_delta", text: attachmentText.reminder(body), fields }]
+}
+
+function mcpInstructionsDelta(history: dialog.Turn[]): contextCapsule.Raw[] {
+  const delta = mcpInstructionsDelta.getMcpInstructionsDelta(told(history, "mcp_instructions_delta"), [])
+  if (delta == null) {
+    return []
+  }
+  const rendered = attachmentText.mcpInstructionsDelta(delta.addedBlocks, delta.removedNames)
+  if (rendered == null) {
+    return []
+  }
+  return [{ type: "mcp_instructions_delta", text: rendered, fields: wirecore.parse(json.stringify({ addedNames: delta.addedNames, addedBlocks: delta.addedBlocks, removedNames: delta.removedNames })) }]
+}
+
+function skillListingAttachment(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell {
+  const generation = capsuleState.capsuleGeneration(request.history)
+  const cwd = filesCwd.getOriginalCwd()
+  const skills = loadSkillsDir.getSkillToolCommands(cwd)
+  const print = loadSkillsDir.directoryPrint(cwd)
+  const state = capsuleState.capsuleStateFor(seat, generation)
+  const refresh = state.skillPrint != null && state.skillPrint != print
+  const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && systemMessages.getMessagesAfterFoldBoundary(request.history).some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "skill_listing"))
+  const listing = skillListing.getSkillListingAttachments(skills, state.sentSkillNames, seat, request.model, suppress && !refresh, refresh)
+  if (listing == null) {
+    return []
+  }
+  capsuleState.skillsListed(seat, generation, listing.sentNames, print)
+  if (listing.text == "") {
+    return []
+  }
+  const truncation = listing.truncated ? json.stringify({ budgetChars: listing.budgetChars, nameOnly: listing.nameOnly, withheld: listing.withheld }) : "null"
+  const fields = wirecore.parse(`{"content":${json.stringify(listing.content)},"skillCount":${listing.skillCount},"isInitial":${listing.isInitial},"removedNames":${json.stringify(listing.removedNames)},"truncation":${truncation}}`)
+  return [{ type: "skill_listing", text: attachmentText.reminder(`## ${capsuleKinds.SKILLS}\n\n${listing.text}`), fields }]
+}
+
+function firstUserPrompt(history: dialog.Turn[]): string {
+  for (const turn of history) {
+    if (turn.role == "user") {
+      let texts: string[] = []
+      for (const part of turn.parts) {
+        if (part.kind == "text" && part.meta != true && (part.attachment ?? "") == "") {
+          texts.push(part.text)
+        }
+      }
+      const joined = texts.join("\n")
+      if (joined != "") {
+        return joined
+      }
+    }
+  }
+  return ""
+}
+
+function openedAt(history: dialog.Turn[]): int uses clock {
+  return history.length == 0 ? clock.now() : history[0].at ?? clock.now()
+}
+
+function firstTurnUserContext(request: dialog.Request, input: string | null, at: int): string[][] uses files, shell, clock, screen, random {
+  const seat = request.seat ?? ""
+  const kept = seat == "" ? requestContext.getUserContext() : requestContext.getUserContext().map(pair => pair[0] == "environment" ? ["environment", prompts.isGitRepositoryLine(gitRoot.findGitRoot(filesCwd.getCwd(seat)) != null)] : pair)
+  const base = [...kept, ["currentDate", prompts.currentDateLine(requestContext.localIsoDate(at))]]
+  if (!localPromptProfile.localPromptProfileApplies(request.model)) {
+    return base
+  }
+  const first = firstUserPrompt(request.history)
+  let out = [...base, ...defaultSystemPrompt.localFirstTurnFacts(null, first != "" ? first : input ?? "")]
+  for (const pair of requestContext.getSystemContext()) {
+    if (pair[0] == "gitStatus") {
+      out.push(pair)
+    }
+  }
+  return out
+}
+
+function firstTurnContext(request: dialog.Request): dialog.Part[] uses files, shell, clock, screen, random {
+  return request.history.length > 0 ? [] : userContext.getUserContextAttachment([], firstTurnUserContext(request, null, clock.now()), true)
+}
+
+function withFirstTurnContext(request: dialog.Request): dialog.Request uses files, shell, clock, screen, random {
+  if (request.history.length == 0 || userContext.latestUserContextBody(request.history) != null) {
+    return request
+  }
+  const body = userContextReminder.userContextReminderBody(firstTurnUserContext(request, null, openedAt(request.history)))
+  return body == null ? request : { ...request, history: [{ role: "user", parts: [{ kind: "text", id: "", text: body, meta: true }] }, ...request.history] }
+}
+
+function workingSet(request: dialog.Request, seat: string, input: string | null): contextCapsule.Raw[] uses files, shell, clock, random, screen {
+  if (!opening(request.history)) {
+    return []
+  }
+  verificationState.markTreeSuspectAfterTurn()
+  return contextCapsule.getContextCapsuleAttachment(input, request.history, seat)
+}
+
+function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell, clock {
+  if (!opening(request.history)) {
+    return []
+  }
+  const today = requestContext.localIsoDate(clock.now())
+  const last = capsuleState.dateSeen(seat, capsuleState.capsuleGeneration(request.history), today)
+  if (last == "" || last == today) {
+    return []
+  }
+  return [{ type: "date_change", text: attachmentText.reminder(prompts.dateChange(today)), fields: wirecore.parse(json.stringify({ newDate: today })) }]
+}
+
+function modePack(history: dialog.Turn[]): contextCapsule.Raw[] {
+  let active = false
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "mode_pack") {
+        active = true
+      } else if (part.kind == "text" && part.attachment == "mode_pack_exit") {
+        active = false
+      }
+    }
+  }
+  if (!active) {
+    return []
+  }
+  return [{ type: "mode_pack_exit", text: attachmentText.reminder(prompts.exitedApollo(null)), fields: wirecore.parse(json.stringify({ mode: "apollo" })) }]
+}
+
+function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {
+  let told: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind != "text" || part.attachment != "mcp_servers_failed" || part.fields == null) {
+        continue
+      }
+      for (const server of wirecore.list(part.fields, "servers")) {
+        told.push(wirecore.text(server, "name"))
+      }
+    }
+  }
+  let names: string[] = []
+  let servers: string[] = []
+  let lines: string[] = []
+  for (const conn of mcpClient.connections()) {
+    if (conn.type == "failed" && !names.includes(conn.name)) {
+      names.push(conn.name)
+      if (!told.includes(conn.name)) {
+        const reason = (conn.error ?? "").trim()
+        servers.push(`{"name":${json.stringify(conn.name)},"reason":${json.stringify(reason)}}`)
+        lines.push(mcpUtils.mcpServerFailedWords(conn.name, reason))
+      }
+    }
+  }
+  if (lines.length == 0) {
+    return []
+  }
+  const body = lines.join("\n")
+  return [{ type: "mcp_servers_failed", text: attachmentText.reminder(body), fields: wirecore.parse(`{"servers":[${servers.join(",")}],"body":${json.stringify(body)}}`) }]
+}
+
+function harnessMapDelta(history: dialog.Turn[]): contextCapsule.Raw[] uses shell, files {
+  const delta = harnessMap.getHarnessMapDelta(history)
+  if (delta == null) {
+    return []
+  }
+  const rendered = attachmentText.harnessMapDelta(delta[0], delta[1])
+  return rendered == null ? [] : [{ type: "harness_map_delta", text: rendered, fields: wirecore.parse(json.stringify({ added: delta[0], removed: delta[1] })) }]
+}
+
+function mentionsSamples(input: string): bool {
+  const lower = input.toLowerCase()
+  for (const word of ["sample", "samples"]) {
+    let at = lower.indexOf(word)
+    while (at >= 0) {
+      const before = at == 0 ? " " : lower[at - 1]
+      const after = at + word.length >= lower.length ? " " : lower[at + word.length]
+      if (!mentions.isWord(before) && !mentions.isWord(after)) {
+        return true
+      }
+      at = lower.indexOf(word, at + 1)
+    }
+  }
+  return false
+}
+
+function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCapsule.Raw[] uses shell {
+  if (!mentionsSamples(input)) {
+    return []
+  }
+  for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
+    for (const part of turn.parts) {
+      if (part.kind != "text" || part.attachment != "samples_road" || part.fields == null) {
+        continue
+      }
+      const was = wirecore.at(part.fields, "on")
+      if (was == null || was.kind != "bool" || !was.bool) {
+        continue
+      }
+      return []
+    }
+  }
+  return [{ type: "samples_road", text: attachmentText.reminder(prompts.SAMPLES_ROAD_ON), fields: wirecore.parse(json.stringify({ on: true })) }]
+}
+
+function statusAlreadyThisTurn(history: dialog.Turn[], words: string): bool {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    for (const part of history[at].parts) {
+      if (part.kind != "text" || part.attachment != "mission_status" || part.fields == null || wirecore.text(part.fields, "text") != words) {
+        continue
+      }
+      return true
+    }
+    if (history[at].role == "user" && history[at].parts.some(part => part.kind == "text" && part.meta != true && (part.attachment ?? "") == "")) {
+      return false
+    }
+  }
+  return false
+}
+
+function missionStatus(history: dialog.Turn[], opening: bool): contextCapsule.Raw[] uses shell, random {
+  const active = mission.getActiveMission(processState.getSessionId())
+  if (active == null || active.met) {
+    return []
+  }
+  const verdict = active.verdict
+  const paused = active.paused
+  const words = served.missionStatusLine({ iterations: active.iterations, verdict: verdict == null ? "" : verdict.kind, verdictReason: verdict == null ? "" : verdict.reason, paused: paused == null ? "" : paused.why })
+  if (!opening && statusAlreadyThisTurn(history, words)) {
+    return []
+  }
+  const fields = `{"text":${json.stringify(words)},"checks":${active.iterations},"state":${paused == null ? "\"armed\"" : "\"paused\""}${verdict == null ? "" : `,"verdict":${json.stringify(verdict.kind)}`}}`
+  return [{ type: "mission_status", text: attachmentText.reminder(words), fields: wirecore.parse(fields) }]
+}
+
+function temporaryNotice(each: contextCapsule.Raw): bool {
+  if (each.type == "task_reminder") return wirecore.list(each.fields, "content").length == 0
+  if (each.type == "mission_status") return wirecore.text(each.fields, "state") == "armed" && wirecore.text(each.fields, "verdict") == ""
+  return each.type == "budget_usd" || each.type == "usage_limit_notice"
+}
+
+const AFTER_BOARD = ["user_context", "critical_system_reminder", "budget_usd", "usage_limit_notice", "mission_status"]
+
+function getAttachmentParts(request: dialog.Request, seat: string, input: string | null, board: dialog.Part[] = []): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+  const opens = opening(request.history)
+  let context: contextCapsule.Raw[] = []
+  if (seat == "") {
+    for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input, openedAt(request.history)), opens)) {
+      if (part.kind == "text") {
+        context.push({ type: "user_context", text: part.text, fields: part.fields })
+      }
+    }
+  }
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat, route.pick(request.model)), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
+  collected = collected.concat(toolManuals.getToolManualAttachments(request))
+  if (seat == "") {
+    collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getBudgetSpendUSD()))
+    collected = collected.concat(sessionNotices.getUsageLimitNoticeAttachment(request.model, request.history))
+    collected = collected.concat(missionStatus(request.history, input != null))
+    if (input != null) {
+      collected = collected.concat(structuredOutputCall.formReminder(request.model))
+    }
+  }
+  let temporary: contextCapsule.Raw[] = []
+  if (collected.some(temporaryNotice) && factsCapabilities.modelSupportsMidConversationSystem(request.model)) {
+    temporary = collected.filter(temporaryNotice)
+    collected = collected.filter(each => !temporaryNotice(each))
+  }
+  let parts: dialog.Part[] = seat == "" ? sessionStart.takeSessionStartParts() : []
+  for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
+    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
+  }
+  for (const each of temporary) {
+    let fields = entryCodec.object(each.fields) ?? new Map()
+    fields.set("lifetime", "step")
+    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: entryCodec.value(fields) })
+  }
+  if (seat == "") {
+    const budgetAt = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? "") && part.attachment != "user_context" && part.attachment != "critical_system_reminder")
+    const hooks = background.getBackgroundHookAttachments()
+    parts = budgetAt < 0 ? parts.concat(hooks) : [...parts.slice(0, budgetAt), ...hooks, ...parts.slice(budgetAt)]
+  }
+  const slot = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? ""))
+  const placed = slot < 0 ? parts.concat(board) : [...parts.slice(0, slot), ...board, ...parts.slice(slot)]
+  return placed.concat(advisorRoads.advisorNoteParts(request)).map(part => storedKeys.textWithoutKeys(part))
+}

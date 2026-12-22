@@ -1,0 +1,28 @@
+const WORKER = carried("mercury/tools/read/sqliteQueryProcess.mjs")
+
+type SqliteQueryJob = { file: string, immutable: bool, sql?: string, table?: string, where: string, order: string, offset: int, limit: int, room: int, artifactDirectory: string }
+
+type SqliteQueryPage = { columns: string[], rows: string[], more: bool, sql: string }
+
+function runSqliteQuery(job: SqliteQueryJob, seat: string): SqliteQueryPage uses files, shell, network, clock fails readJson.QueryFailed {
+  let completed = false
+  try {
+    const output = documentHost.run(WORKER, json.stringify(job), 10m, seat)
+    const page = json.parse<SqliteQueryPage>(output)
+    completed = true
+    return page
+  } catch (e: documentHost.Failed) {
+    if (e.cancelled == true) {
+      fail readJson.QueryFailed { message: turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), namesRead.READ_TOOL_NAME) }
+    }
+    if (e.timedOut == true) {
+      fail readJson.QueryFailed { message: readResultWords.SQLITE_QUERY_TIMEOUT.today, modelMessage: readResultWords.SQLITE_QUERY_TIMEOUT.text }
+    }
+    if (e.message != "") fail readJson.QueryFailed { message: e.message }
+    fail readJson.QueryFailed { message: readResultWords.SQLITE_QUERY_NO_RESULT.today, modelMessage: readResultWords.SQLITE_QUERY_NO_RESULT.text }
+  } catch (e: JsonError) {
+    fail readJson.QueryFailed { message: readResultWords.SQLITE_QUERY_NO_RESULT.today, modelMessage: readResultWords.SQLITE_QUERY_NO_RESULT.text }
+  } finally {
+    if (!completed) { folders.remove(job.artifactDirectory) catch {} }
+  }
+}

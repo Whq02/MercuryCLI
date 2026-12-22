@@ -1,0 +1,20 @@
+const CREWMATE_NAME_MAX_COLUMNS = 24
+
+function useComposerPlaceholder(input: string, submitCount: int, viewingCrewmateName: string, redirected: bool, onboardingHint: string, shell: bool): string {
+  if (input != "") {
+    return ""
+  }
+  if (shell) {
+    return "Type a shell command"
+  }
+  if (viewingCrewmateName != "" && redirected) {
+    return crewmateWords.crewmatePlaceholder(glyphs.truncateToWidth(viewingCrewmateName, CREWMATE_NAME_MAX_COLUMNS))
+  }
+  if (submitCount == 0 && viewingCrewmateName == "" && onboardingHint != "") {
+    return onboardingHint
+  }
+  if (submitCount < 2) {
+    return commands.areOff() ? "Type a prompt" : "Type a prompt, or / for commands"
+  }
+  return ""
+}

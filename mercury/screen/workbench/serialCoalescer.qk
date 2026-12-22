@@ -1,0 +1,33 @@
+type SerialCoalescer = { name: string, token: int, dirty: bool, accepted: int, released: bool }
+
+function serialCoalescer(name: string): SerialCoalescer {
+  return { name, token: -1, dirty: false, accepted: 0, released: false }
+}
+
+function poke(c: SerialCoalescer): SerialCoalescer {
+  return c.released ? c : { ...c, dirty: true, accepted: c.accepted + 1 }
+}
+
+function due(c: SerialCoalescer): bool {
+  return !c.released && c.dirty && c.token < 0
+}
+
+function started(c: SerialCoalescer, token: int): SerialCoalescer {
+  return { ...c, token, dirty: false }
+}
+
+function finished(c: SerialCoalescer): SerialCoalescer {
+  return { ...c, token: -1 }
+}
+
+function settled(c: SerialCoalescer): bool {
+  return c.token < 0 && (c.released || !c.dirty)
+}
+
+function release(c: SerialCoalescer): SerialCoalescer {
+  return { ...c, released: true, dirty: false }
+}
+
+function generation(c: SerialCoalescer): int {
+  return c.accepted
+}

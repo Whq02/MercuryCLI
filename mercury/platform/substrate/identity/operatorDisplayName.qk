@@ -1,0 +1,8 @@
+function getOperatorName(): string uses shell, files {
+  const named = (flagRegistry.flagEnv("MERCURY_OPERATOR") ?? "").trim()
+  if (named != "") {
+    return named
+  }
+  const account = userinfo.read().name
+  return account != "" ? account : "operator"
+}

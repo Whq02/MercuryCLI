@@ -1,0 +1,261 @@
+type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string, plain?: bool, endpoint?: string, account?: string, failover?: string[], guarded?: bool, thinkingBudgets?: Map<string, int> }
+
+type Choice = { known: bool, target: Target | null }
+
+type Endpoint = { plain: bool, host: string, port: int, path: string }
+
+type Origin = { plain: bool, host: string, port: int, path: string }
+
+type Family = { name: string, choose: (model: string) => Target | null, alias?: string, login?: (name: string) => string | null, account?: (target: Target) => string | null, logins?: () => string[][] }
+
+function resolve(family: string, model: string): Target | null {
+  return dispatch(family, bare(family, model)).target
+}
+
+function called(word: string): Family | null {
+  for (const each of routetable.FAMILIES) {
+    if (each.name == word || each.alias == word) {
+      return each
+    }
+  }
+  return null
+}
+
+function login(name: string): string | null {
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 47)) {
+      return null
+    }
+  }
+  const lowered = name.toLowerCase()
+  const slash = lowered.indexOf("/")
+  const rest = lowered.slice(slash + 1, lowered.length)
+  if (slash < 0) {
+    const id = called(rest)?.name ?? rest
+    return stored(id, id, "")
+  }
+  const found = called(lowered.slice(0, slash))
+  if (found == null) {
+    return null
+  }
+  const own = found.login
+  if (own != null) {
+    return rest == "" ? null : own(rest)
+  }
+  return stored(`${found.name}-${rest}`, found.name, "")
+}
+
+function account(target: Target): string | null {
+  if (target.port != 443 || target.auth == "none" || target.host == "") {
+    return null
+  }
+  const own = called(target.family)?.account
+  return own == null ? stored("", target.family, target.host) : own(target)
+}
+
+function stored(id: string, family: string, host: string): string | null {
+  for (const row of accounts()) {
+    if ((id == "" || row[0] == id) && row[1] == family && (host == "" || row[2] == host)) {
+      return row[0]
+    }
+  }
+  return null
+}
+
+function variable(id: string): string | null {
+  for (const row of accounts()) {
+    if (row[0] == id) {
+      return row[3] == "" ? null : row[3]
+    }
+  }
+  return null
+}
+
+function logins(): string[][] {
+  let rows: string[][] = []
+  for (const row of accounts()) {
+    rows.push([row[0], row[2]])
+  }
+  for (const each of routetable.FAMILIES) {
+    const own = each.logins
+    if (own == null) {
+      continue
+    }
+    for (const row of own()) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function dispatch(family: string, name: string): Choice {
+  for (const each of routetable.FAMILIES) {
+    if (each.name == family) {
+      return { known: true, target: each.choose(name) }
+    }
+  }
+  const line = lane(family)
+  if (line != null && line.envKeys != null) {
+    return { known: true, target: laneTarget(line, name) }
+  }
+  return { known: false, target: null }
+}
+
+function lane(name: string): lane.Lane | null {
+  return laneList.LANES.find(each => each.lane == name)
+}
+
+function laneTarget(line: lane.Lane, model: string): Target | null {
+  const home = origin(line.baseUrl)
+  const id = model.trim()
+  if (home == null || id == "") {
+    return null
+  }
+  return { family: line.lane, wire: "completions", host: home.host, port: 443, path: `${home.path}/chat/completions`, model: id, auth: "bearer", variant: "" }
+}
+
+function families(): string[] {
+  let names = routetable.FAMILIES.map(each => each.name)
+  for (const each of laneList.LANES) {
+    if (each.envKeys == null || names.includes(each.lane)) {
+      continue
+    }
+    names.push(each.lane)
+  }
+  return names
+}
+
+function accounts(): string[][] {
+  let rows: string[][] = []
+  for (const row of routetable.ACCOUNTS) {
+    rows.push(row)
+  }
+  for (const each of laneList.LANES) {
+    const keys = each.envKeys
+    const home = origin(each.baseUrl)
+    if (keys == null || home == null) {
+      continue
+    }
+    rows.push([each.lane, each.lane, home.host, keys.length > 0 ? keys[0] : ""])
+  }
+  return rows
+}
+
+function pick(model: string): Target | null {
+  const lowered = model.toLowerCase()
+  const slash = lowered.indexOf("/")
+  if (slash >= 0) {
+    const head = lowered.slice(0, slash)
+    return resolve(called(head)?.name ?? head, model)
+  }
+  if (lane(lowered)?.named ?? false) {
+    return resolve(lowered, model)
+  }
+  const worded = laneList.LANES.find(each => each.word == lowered)
+  if (worded != null) {
+    return resolve(worded.lane, model)
+  }
+  if (lowered == modelIds.DEEPSEEK_V4_1_FLASH_1017.value) {
+    return resolve("mistral", model)
+  }
+  for (const space of routetable.SPACES) {
+    if (lowered.startsWith(space[0])) {
+      return resolve(space[1], model)
+    }
+  }
+  return lowered.includes("claude-") ? resolve("anthropic", model) : null
+}
+
+function bare(family: string, model: string): string {
+  const lowered = model.toLowerCase()
+  for (const prefix of [family, called(family)?.alias ?? family]) {
+    if (lowered.startsWith(`${prefix}/`)) {
+      return model.slice(prefix.length + 1, model.length)
+    }
+  }
+  return model
+}
+
+function local(wire: string, model: string, port: int): Target | null {
+  const path = wire == "anthropic" ? "/v1/messages" : wire == "completions" ? "/v1/chat/completions" : wire == "responses" ? "/v1/responses" :
+    wire == "ollamachat" ? "/api/chat" : wire == "generatecontent" ? `/v1beta/models/${percent.encode(model)}:streamGenerateContent?alt=sse` :
+    wire == "interactions" ? "/v1beta/interactions" : wire == "connectwire" ? "/exa.api_server_pb.ApiServerService/GetChatMessage" :
+    wire == "kirowire" || (wire == "duowire" && workflow(model)) ? "/" : ""
+  if (path == "" || model == "" || port < 1 || port > 65535) {
+    return null
+  }
+  return { family: "local", wire: wire, host: "127.0.0.1", port: port, path: path, model: model, auth: "none", variant: "local", thinkingBudgets: wire == "generatecontent" ? familyPins.thinkingBudgets(model) : null }
+}
+
+function workflow(model: string): bool {
+  const id = parseInt(model)
+  if (id == null) {
+    return false
+  }
+  return id > 0 && String(id) == model
+}
+
+function bases(): Map<string, string> uses shell {
+  let set: Map<string, string> = new Map()
+  for (const row of baseRows()) {
+    const value = (shell.env(row[0]) ?? "").trim()
+    if (value != "") {
+      set.set(row[0], value)
+    }
+  }
+  return set
+}
+
+function baseRows(): string[][] {
+  let rows: string[][] = []
+  for (const each of laneList.LANES) {
+    rows.push([each.baseFlag, each.baseUrl])
+    for (const more of each.moreBases ?? []) {
+      rows.push(more)
+    }
+  }
+  return rows
+}
+
+function endpoint(host: string, path: string, set: Map<string, string>): Endpoint {
+  let best: Origin | null = null
+  let named: Origin | null = null
+  for (const row of baseRows()) {
+    const home = origin(row[1])
+    if (home == null || home.host != host || !(path == home.path || path.startsWith(`${home.path}/`) || path.startsWith(`${home.path}?`) || path.startsWith(`${home.path}:`)) || !(best == null || home.path.length > best.path.length)) {
+      continue
+    }
+    best = home
+    named = origin(set.get(row[0]) ?? "")
+  }
+  if (best == null || named == null) {
+    return { plain: false, host: host, port: 443, path: path }
+  }
+  return { plain: named.plain, host: named.host, port: named.port, path: named.path + path.slice(best.path.length) }
+}
+
+function origin(url: string): Origin | null {
+  let whole = url
+  while (whole.endsWith("/")) {
+    whole = whole.slice(0, whole.length - 1)
+  }
+  return address(whole)
+}
+
+function address(url: string): Origin | null {
+  const plain = url.startsWith("http://")
+  if (!plain && !url.startsWith("https://")) {
+    return null
+  }
+  const rest = url.slice(plain ? 7 : 8)
+  const slash = rest.indexOf("/")
+  const authority = slash < 0 ? rest : rest.slice(0, slash)
+  const colon = authority.lastIndexOf(":")
+  const port = colon < 0 ? (plain ? 80 : 443) : parseInt(authority.slice(colon + 1))
+  const name = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
+  if (port == null || port < 1 || port > 65535 || name == "") {
+    return null
+  }
+  return { plain: plain, host: plain && name == "localhost" ? "127.0.0.1" : name, port: port, path: slash < 0 ? "" : rest.slice(slash) }
+}

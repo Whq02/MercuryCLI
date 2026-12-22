@@ -1,0 +1,15 @@
+function UserToolErrorMessage(tok: mercuryTokens.Tokens, name: string, text: string, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  if (text.includes(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)) {
+    return MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(""), width, 1)
+  }
+  if (rejectionText.endedFromOutside(text)) {
+    return MessageResponse.MessageResponse(ThemedText.dimColor(rejectionText.endedFromOutsideLine(text)), width, 0)
+  }
+  if (text.startsWith(prompts.REJECT_MESSAGE_WITH_REASON_PREFIX)) {
+    return RejectedToolUseMessage.RejectedToolUseMessage(width)
+  }
+  if (!verbose && !isTranscriptMode && toolErrors.isSchemaValidationRefusal(name, text)) {
+    return []
+  }
+  return toolViewsRegistry.renderToolUseErrorMessage(tok, name, text, verbose, width)
+}

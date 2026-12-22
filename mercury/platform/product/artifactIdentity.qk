@@ -1,0 +1,94 @@
+const KEPT_TREES = 32
+const TREE = regex.compile("^[0-9a-f]{12}$", "")
+
+let runningTree: string | null = null
+let treeRead = false
+cache(8) let treesByStamp: Map<string, string> = new Map()
+
+door function heldTree(): string | null {
+  return runningTree
+}
+
+door function treeWasRead(): bool {
+  return treeRead
+}
+
+door function keepTree(tree: string | null) {
+  runningTree = tree
+  treeRead = true
+}
+
+door function treeAt(stamp: string): string | null {
+  return treesByStamp.get(stamp)
+}
+
+door function keepTreeAt(stamp: string, tree: string) {
+  treesByStamp.set(stamp, tree)
+}
+
+function stampOf(found: files.Stat): string {
+  return `${found.device}:${found.inode}:${found.size}:${found.modified}`
+}
+
+function keptTreesFile(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), home, "cache/build-trees")
+}
+
+function keepTrees(path: string, rows: string[]) uses files, shell {
+  const fresh = `${path}.new.${shell.self()}`
+  try {
+    files.mkdir(paths.dirname(filesPath.style(), path)) catch {}
+    files.write(fresh, `${rows.join("\n")}\n`)
+    files.rename(fresh, path)
+  } catch (e: files.NotFound | files.Denied) {
+    files.remove(fresh) catch {}
+  }
+}
+
+function buildTreeOf(binary: string): string | null uses files, shell {
+  if (binary == "") {
+    return null
+  }
+  const found = files.stat(binary) catch {
+    return null
+  }
+  if (found.kind != "file") {
+    return null
+  }
+  const stamp = stampOf(found)
+  const held = treeAt(stamp)
+  if (held != null) {
+    return held
+  }
+  const path = keptTreesFile()
+  const mine = `${stamp} `
+  const kept = path == null ? [] : (filesFile.readFileSafe(path) ?? "").split("\n").filter(row => row != "")
+  let tree = (kept.find(row => row.startsWith(mine)) ?? "").slice(mine.length)
+  if (!regex.test(TREE, tree)) {
+    const digest = files.digest(binary) catch {
+      return numerals.hex(shaone.digest(stamp.bytes())).slice(0, 12)
+    }
+    const after = files.stat(binary) catch {
+      return null
+    }
+    tree = digest.slice(0, 12)
+    if (stampOf(after) != stamp) {
+      return tree
+    }
+    if (path != null) {
+      keepTrees(path, [mine + tree].concat(kept.filter(row => !row.startsWith(mine))).slice(0, KEPT_TREES))
+    }
+  }
+  keepTreeAt(stamp, tree)
+  return tree
+}
+
+function runningBuildTree(): string | null uses files, shell {
+  if (treeWasRead()) {
+    return heldTree()
+  }
+  const tree = buildTreeOf(daemonBuild.selfScriptPath())
+  keepTree(tree)
+  return tree
+}

@@ -1,0 +1,432 @@
+src/integrations/browser/browserEmulation.ts -> mercury/integrations/browser/browserEmulation.qk
+src/integrations/browser/browserInstall.ts -> mercury/integrations/browser/browserInstall.qk
+src/integrations/browser/browserLibraries.ts -> mercury/integrations/browser/browserLibraries.qk
+src/integrations/browser/browserResolver.ts -> mercury/integrations/browser/browserResolver.qk
+src/integrations/browser/browserSecrets.ts -> mercury/integrations/browser/browserSecrets.qk
+src/integrations/browser/browserSession.ts -> mercury/integrations/browser/browserSession.qk
+src/integrations/browser/browserTransfers.ts -> mercury/integrations/browser/browserTransfers.qk
+src/integrations/browser/browserUploads.ts -> mercury/integrations/browser/browserUploads.qk
+src/integrations/browser/browserWords.ts -> mercury/integrations/browser/browserWords.qk
+src/integrations/browser/emulationWords.ts -> mercury/integrations/browser/emulationWords.qk
+src/integrations/browser/metadataProxy.ts -> mercury/integrations/browser/metadataProxy.qk
+src/integrations/browser/session/births.ts -> mercury/integrations/browser/session/births.qk
+src/integrations/browser/session/owners.ts -> mercury/integrations/browser/session/owners.qk
+src/integrations/browser/session/sessionCap.ts -> mercury/integrations/browser/session/sessionCap.qk
+src/integrations/browser/session/stealth.ts -> mercury/integrations/browser/session/stealth.qk
+src/integrations/browser/session/wiring.ts -> mercury/integrations/browser/session/wiring.qk
+src/integrations/browser/session/attach.ts -> mercury/integrations/browser/session/sessionAttach.qk (attach with no endpoint joins the Chrome the user has open, found by the DevToolsActivePort file Chrome 144 and later writes when remote debugging is turned on at chrome://inspect; today's needs an endpoint)
+src/integrations/browser/session/launch.ts -> mercury/integrations/browser/session/sessionLaunch.qk
+src/integrations/browser/session/navigation.ts -> mercury/integrations/browser/session/sessionNavigation.qk
+src/integrations/browser/session/shapes.ts -> mercury/integrations/browser/session/sessionShapes.qk
+src/integrations/skills/loadSkillsDir.ts -> mercury/integrations/skills/loadSkillsDir.qk
+src/integrations/mcp-shapes/normalization.ts -> mercury/integrations/mcp-shapes/normalization.qk
+src/integrations/mcp-shapes/mcpToolNames.ts -> mercury/integrations/mcp-shapes/mcpToolNames.qk
+src/integrations/event-hooks/contract.ts -> mercury/integrations/event-hooks/contract.qk
+src/integrations/event-hooks/matcherGrammar.ts -> mercury/integrations/event-hooks/matcherGrammar.qk
+src/integrations/event-hooks/matching.ts -> mercury/integrations/event-hooks/hookMatching.qk
+src/integrations/event-hooks/hooksConfigSnapshot.ts -> mercury/integrations/event-hooks/hooksConfigSnapshot.qk
+src/integrations/event-hooks/answer.ts -> mercury/integrations/event-hooks/hookAnswer.qk
+src/integrations/event-hooks/commandRunner.ts -> mercury/integrations/event-hooks/commandRunner.qk
+src/integrations/event-hooks/fire.ts -> mercury/integrations/event-hooks/hookFire.qk
+src/integrations/event-hooks/sessionHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk
+src/integrations/event-hooks/registerFrontmatterHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk (folded)
+src/integrations/event-hook-schemas/hooks.ts -> mercury/integrations/event-hook-schemas/hookSchema.qk
+src/integrations/skills/baseDirLine.ts -> mercury/prompts.qk (folded)
+src/integrations/extensions/load/argumentSubstitution.ts -> mercury/integrations/extensions/load/argumentSubstitution.qk
+src/integrations/debugger/dapClient.ts -> mercury/integrations/debugger/dapClient.qk
+src/integrations/debugger/dapCancellation.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/wire.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/messages.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/output.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/stops.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/tree.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/frame.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/publicLayer.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/shared.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/life.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/start.ts -> mercury/integrations/debugger/dapLaunch.qk
+src/integrations/debugger/client/launch.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/breakpoints.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/reverse.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/listener.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/terminal.ts -> mercury/integrations/debugger/dapTerminal.qk (folded)
+src/integrations/debugger/dapTerminal.ts -> mercury/integrations/debugger/dapTerminal.qk
+src/integrations/debugger/client/adapters.ts -> mercury/integrations/debugger/dapAdapters.qk
+src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the php and bash adapters run under the node on PATH)
+src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
+src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the adapter runs on the carried Python and the program on a viable project interpreter or that same Python)
+src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk (the vendored js-debug is today's pinned release, fetched with an install card at the first Debug launch that needs it)
+src/integrations/skill-watch/skillChangeDetector.ts -> mercury/integrations/skill-watch/skillChangeDetector.qk
+src/integrations/skill-watch/useSkillsChange.ts -> mercury/integrations/skill-watch/useSkillsChange.qk
+src/integrations/skill-search/skillDiscovery.ts -> not needed: an untyped alias nothing reads
+src/integrations/event-hooks/toolPermission.ts -> not needed: a seam that breaks a JavaScript import cycle
+src/integrations/mcp-shapes/mcpServerRecords.ts -> mercury/integrations/mcp-shapes/mcpServerRecords.qk
+src/integrations/mcp-shapes/toolCard.ts -> mercury/integrations/mcp-shapes/toolCard.qk
+src/integrations/mcp-shapes/toolPolicy.ts -> mercury/integrations/mcp-shapes/toolPolicy.qk
+src/integrations/mcp-shapes/sdk.ts -> not needed: the MCP SDK's names it re-exports are written out where they are used
+src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/mcpHttp.qk (NotYet inside)
+src/integrations/mcp/client/callErrors.ts -> mercury/integrations/mcp/client/callErrors.qk
+src/integrations/mcp/client/errors.ts -> mercury/integrations/mcp/client/mcpErrors.qk
+src/integrations/mcp/client/limits.ts -> mercury/integrations/mcp/client/mcpLimits.qk
+src/integrations/mcp/client/mediaLeases.ts -> mercury/integrations/mcp/client/mediaLeases.qk (the workflow import and export paths are comfyui and not in this port)
+src/integrations/mcp/client/nullOptionals.ts -> mercury/integrations/mcp/client/nullOptionals.qk
+src/integrations/mcp/client/protocolClient.ts -> mercury/integrations/mcp/client/protocolClient.qk
+src/integrations/mcp/client/results.ts -> mercury/integrations/mcp/client/mcpResults.qk
+src/integrations/mcp/client/toolList.ts -> mercury/integrations/mcp/client/mcpToolList.qk
+src/integrations/mcp/configPaths.ts -> mercury/integrations/mcp/configPaths.qk
+src/integrations/mcp/disabledRecord.ts -> mercury/integrations/mcp/disabledRecord.qk
+src/integrations/mcp/envExpansion.ts -> mercury/integrations/mcp/envExpansion.qk
+src/integrations/mcp/eraVerdictCache.ts -> mercury/integrations/mcp/eraVerdictCache.qk
+src/integrations/mcp/mcpContentSize.ts -> mercury/integrations/mcp/mcpContentSize.qk
+src/integrations/mcp/mcpInstructionsDelta.ts -> mercury/integrations/mcp/mcpInstructionsDelta.qk
+src/integrations/mcp/mcpOutputStorage.ts -> mercury/integrations/mcp/mcpOutputStorage.qk
+src/integrations/mcp/mcpOutputTruncation.ts -> mercury/integrations/mcp/mcpOutputTruncation.qk
+src/integrations/mcp/stdioCommandSafety.ts -> mercury/integrations/mcp/stdioCommandSafety.qk
+src/integrations/event-hooks/background.ts -> mercury/integrations/event-hooks/background.qk
+src/integrations/event-hooks/contextBound.ts -> mercury/integrations/event-hooks/contextBound.qk
+src/integrations/event-hooks/fileChangedWatcher.ts -> mercury/integrations/event-hooks/fileChangedWatcher.qk (armed where a session's start hooks run, daemon/runner/sessionStart; one watch a folder, a watched file's own folder filtered to its name)
+src/integrations/event-hooks/hookEvents.ts -> mercury/integrations/event-hooks/hookEvents.qk (today's run context is never entered, so ours keeps none)
+src/integrations/event-hooks/hookProgress.ts -> mercury/integrations/event-hooks/hookProgress.qk
+src/integrations/event-hooks/wait.ts -> mercury/integrations/event-hooks/hookWait.qk (the progress frames are the hook_progress data)
+src/integrations/event-hooks/rows.ts -> mercury/integrations/event-hooks/hookRows.qk (a hook row carries no call id: ours hangs it on its tool result; hookProgressMessage gives the hook_progress data)
+src/integrations/event-hooks/hooksSettings.ts -> mercury/integrations/event-hooks/hooksSettings.qk
+src/integrations/event-hooks/hooksConfigManager.ts -> mercury/integrations/event-hooks/hooksConfigManager.qk
+src/integrations/skills/bundledSkills.ts -> mercury/integrations/skills/bundledSkills.qk
+src/integrations/skills/bundled/index.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/code-review.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/code-reviewContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/deep-research.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/deep-researchContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/extension-maker.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/extension-makerContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/image-generation.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/image-generationContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/mcp-smithy.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/mcp-smithyContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/provider-apisContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/research.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/researchContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/skill-forge.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
+src/integrations/skills/bundled/skill-forgeContent.ts -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/code-review/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/deep-research/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/extension-maker/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/image-generation/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/mcp-smithy/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/research/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/skill-forge/SKILL.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/extension-maker/references/CONTRACT.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/extension-maker/references/README-template.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/image-generation/references/families.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/image-generation/references/pipelines.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/image-generation/references/pixel-art.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/image-generation/references/sources.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/image-generation/references/tools.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/anthropic-messages.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/chat-completions.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/chat-hosted.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/chat-local.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/chat-native.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/compute-hosts.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/live-sources.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/models.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/provider-apis/references/openai-responses.md -> mercury/prompts.qk (folded)
+src/integrations/skills/bundled/updateConfig.ts -> mercury/integrations/skills/bundled/updateConfig.qk
+src/integrations/skills/bundled/keybindings.ts -> mercury/integrations/skills/bundled/keybindings.qk
+src/integrations/skills/bundled/debug.ts -> mercury/integrations/skills/bundled/debugSkill.qk
+src/integrations/skills/bundled/skillify.ts -> mercury/integrations/skills/bundled/skillify.qk (the session notes from sessions/session-memory/extractionState.qk)
+src/integrations/skills/bundled/mercuryDocs.ts -> mercury/integrations/skills/bundled/mercuryDocs.qk
+src/integrations/skills/bundled/mercuryDocsPages.ts -> mercury/integrations/skills/bundled/mercuryDocsPages.qk (today's README and docs pages packed in; NIX.md, INSTALL-WINDOWS-FROM-SOURCE.md, the Homebrew tap, the repository badges and the Author section are left out: they name today's repository and its author)
+src/integrations/skills/bundled/packedDocPage.ts -> mercury/integrations/skills/bundled/mercuryDocsPages.qk (folded)
+src/integrations/skills/bundled/loop.ts -> mercury/integrations/skills/bundled/loop.qk
+src/integrations/skills/bundled/schedule.ts -> mercury/integrations/skills/bundled/scheduleSkill.qk (the daemon line waits on daemon/control/status)
+src/integrations/lsp-family/toolFamily.ts -> mercury/integrations/lsp-family/toolFamily.qk
+src/integrations/lsp/LSPClient.ts -> mercury/integrations/lsp/lspClient.qk
+src/integrations/lsp/LSPServerInstance.ts -> mercury/integrations/lsp/lspServerInstance.qk
+src/integrations/lsp/server-instance/requests.ts -> mercury/integrations/lsp/lspServerInstance.qk (folded)
+src/integrations/lsp/server-instance/record.ts -> mercury/integrations/lsp/lspServerManager.qk (folded)
+src/integrations/lsp/server-instance/initializeParams.ts -> mercury/integrations/lsp/initializeParams.qk
+src/integrations/lsp/lspAbort.ts -> mercury/integrations/lsp/lspServerInstance.qk (folded)
+src/integrations/lsp/LSPServerManager.ts -> mercury/integrations/lsp/lspServerManager.qk
+src/integrations/lsp/serverManagerLifecycle.ts -> mercury/integrations/lsp/lspActor.qk (folded: the manager is requested when a session is seated (runner launch, claim, a direct chat) and initialized by the actor; a restart shuts every server down and reads the roster again)
+src/integrations/lsp/types.ts -> mercury/integrations/lsp/lspTypes.qk
+src/integrations/lsp/lspServerConfigSchema.ts -> mercury/integrations/lsp/lspTypes.qk (folded)
+src/integrations/lsp/config.ts -> mercury/integrations/lsp/lspConfig.qk
+src/integrations/lsp/builtinServers.ts -> mercury/integrations/lsp/builtinServers.qk (native TypeScript, project TypeScript 5/6 and web sidecars, Pyright, Ruff and clangd)
+src/integrations/lsp/serverCatalogue.ts -> mercury/integrations/lsp/serverCatalogue.qk
+src/integrations/lsp/clangdLane.ts -> mercury/integrations/lsp/clangdLane.qk
+src/integrations/lsp/pyrightLane.ts -> mercury/integrations/lsp/pyrightLane.qk
+src/integrations/lsp/ruffLane.ts -> mercury/integrations/lsp/ruffLane.qk (ruff is the user's, as today's; not seen running, none is on this mac)
+src/integrations/lsp/mercuryLsp.ts -> mercury/integrations/lsp/mercuryLsp.qk
+src/integrations/lsp/lspFacts.ts -> mercury/integrations/lsp/lspFacts.qk
+src/integrations/lsp/failureWords.ts -> mercury/integrations/lsp/failureWords.qk
+src/integrations/lsp/firstCallServer.ts -> mercury/integrations/lsp/firstCallServer.qk
+src/integrations/lsp/publishedDiagnostics.ts -> mercury/integrations/lsp/publishedDiagnostics.qk
+src/integrations/lsp/LSPDiagnosticRegistry.ts -> mercury/integrations/lsp/lspDiagnosticRegistry.qk
+src/integrations/lsp/diagnosticTracking.ts -> mercury/integrations/lsp/diagnosticTracking.qk
+src/integrations/lsp/workspaceEditApply.ts -> mercury/integrations/lsp/workspaceEditApply.qk
+src/integrations/extensions/paths.ts -> mercury/integrations/extensions/extensionPaths.qk
+src/integrations/extensions/types.ts -> mercury/integrations/extensions/extensionRoster.qk (folded)
+src/integrations/extensions/manifest.ts -> mercury/integrations/extensions/extensionManifest.qk
+src/integrations/extensions/records.ts -> mercury/integrations/extensions/extensionRecords.qk
+src/integrations/extensions/tree.ts -> mercury/integrations/extensions/extensionTree.qk
+src/integrations/extensions/blocklist.ts -> mercury/integrations/extensions/extensionBlocklist.qk
+src/integrations/extensions/options.ts -> mercury/integrations/extensions/extensionOptions.qk (sensitive options kept in the secrets door's extensionsecrets)
+src/integrations/extensions/health.ts -> mercury/integrations/extensions/extensionHealth.qk (runtime server and language facts not ported yet)
+src/integrations/extensions/roster.ts -> mercury/integrations/extensions/extensionRoster.qk (catalogue updates wait on sources.ts)
+src/integrations/extensions/active.ts -> mercury/integrations/extensions/activeExtensions.qk
+src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk
+src/integrations/extensions/load/contributions.ts -> mercury/integrations/extensions/load/extensionContributions.qk
+src/integrations/extensions/load/commands.ts -> mercury/integrations/extensions/load/extensionCommands.qk
+src/integrations/extensions/load/hooks.ts -> mercury/integrations/extensions/load/extensionHooks.qk
+src/integrations/extensions/load/servers.ts -> mercury/integrations/extensions/load/extensionServers.qk (mercury-media's engine is served in-process; a media host waits for the media engine's remote server)
+src/integrations/extensions/bundled/index.ts -> mercury/integrations/extensions/bundled/bundledExtensions.qk
+src/integrations/extensions/bundled/payload.ts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded: payloads packed at the port)
+src/integrations/extensions/bundled/content.generated.ts -> mercury/integrations/extensions/bundled/bundledContent.qk
+src/integrations/extensions/bundled/computerpilot/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/install.d.mts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/launch.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/powershell.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/control.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/shared/bootstrap.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/paraphrase/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/bundled/paraphrase/skills/paraphrase/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/cli.ts -> mercury/integrations/extensions/extensionsCli.qk
+src/integrations/acp/acpServer.ts -> mercury/integrations/acp/acpServer.qk
+src/integrations/acp/childSession.ts -> mercury/integrations/acp/childSession.qk
+src/integrations/acp/questionForm.ts -> mercury/integrations/acp/questionForm.qk
+src/integrations/acp/acpSignIn.ts -> mercury/integrations/acp/acpSignIn.qk (NotYet inside)
+src/integrations/acp/server/asks.ts -> mercury/integrations/acp/server/asks.qk
+src/integrations/acp/server/editorContext.ts -> mercury/integrations/acp/server/editorContext.qk
+src/integrations/acp/server/modes.ts -> mercury/integrations/acp/server/modes.qk
+src/integrations/acp/server/prompt.ts -> mercury/integrations/acp/server/prompt.qk
+src/integrations/acp/server/state.ts -> mercury/integrations/acp/server/state.qk
+src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/server/sessionRequests.qk (a second session/load of a session still loading is not joined to the first)
+src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (_mercury/crew waits for crew/crewmates projection and graph)
+src/integrations/extensions/catalogue.ts -> mercury/integrations/extensions/extensionCatalogue.qk
+src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk
+src/integrations/extensions/card.ts -> mercury/integrations/extensions/extensionCard.qk
+src/integrations/resources/contracts.ts -> mercury/integrations/resources/resourceContracts.qk
+src/integrations/resources/jsonPointer.ts -> mercury/integrations/resources/jsonPointer.qk
+src/integrations/resources/referencePaths.ts -> mercury/integrations/resources/referencePaths.qk (repositoryDenied is not ported: nothing of ours reads it yet)
+src/integrations/resources/kinds.ts -> mercury/integrations/resources/resourceKinds.qk
+src/integrations/resources/registry.ts -> mercury/integrations/resources/resourceRegistry.qk
+src/integrations/resources/adapters/agentStatusWord.ts -> mercury/integrations/resources/adapters/agentStatusWord.qk
+src/integrations/resources/adapters/task.ts -> mercury/integrations/resources/adapters/taskAdapter.qk
+src/integrations/resources/adapters/health.ts -> mercury/integrations/resources/adapters/healthAdapter.qk
+src/integrations/resources/adapters/file.ts -> mercury/integrations/resources/adapters/fileAdapter.qk
+src/integrations/resources/adapters/agent.ts -> mercury/integrations/resources/adapters/agentAdapter.qk
+src/integrations/resources/adapters/artifact.ts -> mercury/integrations/resources/adapters/artifactAdapter.qk
+src/integrations/resources/adapters/evidence.ts -> mercury/integrations/resources/adapters/evidenceAdapter.qk
+src/integrations/resources/adapters/execution.ts -> mercury/integrations/resources/adapters/executionAdapter.qk (a debug adapter's child sessions are not listed: they live in the debug actor)
+src/integrations/resources/adapters/git.ts -> mercury/integrations/resources/adapters/gitAdapter.qk (paths a permission rule denies reading are left out of tree and conflict lists by the session's permission rules)
+src/integrations/resources/adapters/ide.ts -> mercury/integrations/resources/adapters/ideAdapter.qk (project, launch and transaction resources)
+src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources/adapters/journeyAdapter.qk
+src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk
+src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (mercury://models live and /known; each route's list facts are its catalogue reader's)
+src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/adapters/ownerAdapter.qk
+src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (the current project and its modules, changes, knowledge, checks, context, impact and task split)
+src/integrations/resources/adapters/receipt.ts -> mercury/integrations/resources/adapters/receiptAdapter.qk
+src/integrations/resources/adapters/repo.ts -> mercury/integrations/resources/adapters/repoAdapter.qk (local branch and review records, pull request and diff pages, checks, issues and workflow runs)
+src/integrations/resources/adapters/run.ts -> mercury/integrations/resources/adapters/runAdapter.qk
+src/integrations/resources/adapters/seat.ts -> mercury/integrations/resources/adapters/seatAdapter.qk (the model for the current turn, effort, permission posture and local times of engine changes)
+src/integrations/resources/adapters/structure.ts -> mercury/integrations/resources/adapters/structureAdapter.qk
+src/integrations/resources/adapters/test.ts -> mercury/integrations/resources/adapters/testAdapter.qk
+src/integrations/resources/adapters/transaction.ts -> mercury/integrations/resources/adapters/transactionAdapter.qk
+src/integrations/resources/adapters/transcript.ts -> mercury/integrations/resources/adapters/transcriptAdapter.qk (paged session and crewmate views from recorded input and output, with effort and reply address)
+src/integrations/resources/adapters/workbench.ts -> mercury/integrations/resources/adapters/workbenchAdapter.qk (current, work, thread/<id> and lane/<id>)
+src/integrations/resources/adapters/service.ts -> mercury/integrations/resources/adapters/serviceAdapter.qk
+src/integrations/lsp/confinedCodeAction.ts -> mercury/integrations/lsp/confinedCodeAction.qk
+src/integrations/lsp/readOnlyLspLaunch.ts -> mercury/integrations/lsp/readOnlyLspLaunch.qk
+src/integrations/skills/skillUsage.ts -> mercury/integrations/skills/skillUsage.qk
+src/integrations/mcp/kitStore.ts -> mercury/integrations/mcp/kitStore.qk
+src/integrations/extensions/validate.ts -> mercury/integrations/extensions/extensionValidate.qk
+docs/templates/extension-source-README.md -> mercury/integrations/extensions/extensionsCli.qk (README_TEMPLATE)
+src/integrations/mcp/auth.ts -> mercury/integrations/mcp/mcpOAuth.qk (the sign-in job belongs to its server; readClientSecret waits for the mcp add command)
+src/integrations/mcp/oauthPort.ts -> mercury/integrations/mcp/oauthPort.qk
+src/integrations/extensions/load/keybindings.ts -> mercury/integrations/extensions/load/extensionKeybindings.qk
+src/integrations/extensions/load/language.ts -> mercury/integrations/extensions/load/extensionLanguage.qk
+src/integrations/ide/ideTransaction.ts -> mercury/integrations/ide/ideTransaction.qk
+src/integrations/ide/txAutoCapture.ts -> mercury/integrations/ide/txAutoCapture.qk (captures run in the call that caused them, so there is no lane to queue in)
+src/integrations/ide/pythonProject.ts -> mercury/integrations/ide/pythonProject.qk (the debugger provenance is read from the folded debugpy resolver in dapAdapters; no Python ships inside quicksilver, so no bundled candidate)
+src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
+src/integrations/mcp/toolsAnswer.ts -> mercury/integrations/mcp/toolsAnswer.qk
+src/integrations/mcp/mercuryServerConfig.ts -> mercury/integrations/mcp/mercuryServerConfig.qk
+src/integrations/mcp/mercuryServer.ts -> mercury/integrations/mcp/mercuryServer.qk (served in the process by a direct call from mcpClient, with the acting agent taken from the call's seat; its tool list and words are in prompts.qk)
+src/integrations/mcp/renderTuiTool.ts -> mercury/integrations/mcp/renderTui.qk (the capture of scripts/ui/render-tui.ts and vshot.py is in it and in renderTuiGrid.qk: ours runs itself on a pseudo-terminal and draws the cells with the system's monospaced face, on all three systems)
+src/integrations/media-video/registry.ts -> mercury/integrations/media-video/videoRegistry.qk (a videoProvider setting that does not read is named by its path and problem, where today's prints zod's list of issues)
+src/integrations/media-video/minimax.ts -> mercury/integrations/media-video/minimaxVideo.qk
+src/integrations/media-video/generate.ts -> mercury/integrations/media-video/videoGenerate.qk (built against MiniMax's live docs of 2026-12-18: each of the seven H3 models is held to its own resolutions, MiniMax-H3 takes 480P, MiniMax-H3-Max and -Max-Turbo take 1080P and extra.prompt_expansion_mode)
+src/integrations/media-video/ffmpeg.ts -> mercury/integrations/media-video/ffmpeg.qk (ffmpegInstallCommand comes with its one reader, voice's file transcripts)
+src/integrations/video-shapes/types.ts -> mercury/integrations/video-shapes/videoShapes.qk
+src/integrations/ide/childSettle.ts -> mercury/integrations/ide/childSettle.qk (the run is a shell door child read to its end, its limit or the seat's interrupt, which ends its process tree as today's abort does)
+src/integrations/ide/pythonTests.ts -> mercury/integrations/ide/pythonTests.qk (the run's provenance callbacks are plain functions; an interrupted run is stopped with its call and leaves no record)
+src/integrations/ide/runnerReporters.ts -> mercury/integrations/ide/runnerReporters.qk
+src/integrations/ide/projectRunners.ts -> mercury/integrations/ide/projectRunners.qk (Windows batch shims run through cmd as the shell door starts them, so no node entry swap; the pending LSP diagnostic count is asked of the LSP actor)
+src/integrations/ide/runComparison.ts -> mercury/integrations/ide/runComparison.qk
+src/integrations/ide/reproducers.ts -> mercury/integrations/ide/reproducers.qk
+src/integrations/ide/nativeReproducers.ts -> mercury/integrations/ide/nativeReproducers.qk
+src/integrations/ide/testDebugPlans.ts -> mercury/integrations/ide/testDebugPlans.qk (a JS test's line is found with the carried tree-sitter grammar where today's loads the project's own typescript)
+src/integrations/debugger/client/launch.ts -> mercury/integrations/debugger/dapLaunch.qk (folded; runtimeArgs, launchExtras, env and module go in the launch body as today's)
+src/integrations/ide/vscodeText.ts -> mercury/integrations/ide/vscodeText.qk
+src/integrations/ide/launchTasks.ts -> mercury/integrations/ide/launchTasks.qk (a task is one record with optional fields where today's has two arms; an interrupted task is stopped with its call)
+src/integrations/ide/cppProjectProfile.ts -> mercury/integrations/ide/cppProjectProfile.qk
+src/integrations/ide/cppBuild.ts -> mercury/integrations/ide/cppBuild.qk (configurePreset and configureConventional take the folder the call runs from, which today's reads from the session)
+src/integrations/ide/cppProject.ts -> mercury/integrations/ide/cppBuild.qk (folded: it only named cppProjectProfile's and cppBuild's functions)
+src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/client/mcpSse.qk (sseTransportFor and the SDK's SSE client: a kept reader job per stream, replies routed by id; the standalone GET stream streamable HTTP opens after initialized lives here too; buildStdioTransport is mcpClient.stdioLine, httpTransportFor mcpHttp; wsTransportFor and proxyTransportFor wait in mcpHttp.connect)
+src/integrations/mcp/mcpServer.ts -> mercury/integrations/mcp/mcpServer.qk (mcp serve: initialize and the 2026 server/discover, tools/list and tools/call over stdio, each call through validateInput, the guards and the permission decision with no asks; a result's toolUseResult is the JSON today's writes from result.data)
+src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
+src/integrations/mcp/client/needsAuth.ts -> mercury/integrations/mcp/mcpAuth.qk (the needs-auth cache under the quicksilver home)
+src/integrations/mcp/serverConfigs.ts -> mercury/integrations/mcp/serverConfigs.qk (a server added is stored as written, less its scope)
+src/integrations/mcp/elicitationHandler.ts -> mercury/integrations/mcp/elicitationHandler.qk (the queue a chat screen or the runner answers: attachAnswerer, pending, respond, completed; with none attached a server's elicitation/create is answered cancel, as today's default handler and a host without elicitation answer it; elicitationPausedClock waits for the MCP call idle watchdog)
+src/integrations/mcp/elicitationValidation.ts -> mercury/integrations/mcp/elicitationValidation.qk (the natural-language date retry runs on the model target its caller gives)
+src/integrations/mcp/dateTimeParser.ts -> mercury/integrations/mcp/dateTimeParser.qk (asks the caller's model target through oneShotCompletion; today's asks the utility model, which waits for models/catalogue/utilityModel)
+src/integrations/mcp/client/urlElicitation.ts -> mercury/integrations/mcp/elicitationHandler.qk (folded: urlElicitations and askUrl, the URL elicitation a tool call's -32042 error asks for, retried up to three times)
+src/integrations/debugger/optionalAdapters.ts -> mercury/integrations/debugger/optionalAdapters.qk (pinned release archives and source-build acquisition for the carried packs)
+src/integrations/debugger/adapterInstallConsent.ts -> not needed: standalone adapters ship with the install
+src/integrations/extensions/installConsent.ts -> mercury/integrations/extensions/installConsent.qk (installPermission, which the debugger's adapter install asks with)
+src/integrations/mcp/normalizeToolSchema.ts -> mercury/integrations/mcp/normalizeToolSchema.qk (wireSchema gives an MCP tool's schema in its road's lane, its local $refs inlined, where the offered tools are made; today's does it where the request's tool schemas are written)
+src/integrations/mcp/client/progress.ts -> mercury/integrations/mcp/client/mcpProgress.qk (a call's progress notices keep its idle watch alive; an open elicitation from its server pauses it)
+src/integrations/mcp/client.ts -> mercury/integrations/mcp/mcpClient.qk (connect, discover, the tool cards, callToolOnce with today's errors, the URL-elicitation retry and the call idle watchdog; the media host attach waits for integrations/media; reconnectMcpServerImpl, supplementaryToolsForMcpClient and pruneStaleMcpResourceTools wait for the /mcp panel)
+src/integrations/mcp/serverHeaders.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: serverHeaders with the headersHelper)
+src/integrations/mcp/InProcessTransport.ts -> mercury/integrations/mcp/mercuryServer.qk (folded: the in-process server is answered in the process, with no transport between)
+src/integrations/mcp/client/forTools.ts -> mercury/integrations/mcp/mcpClient.qk (folded: the tools call mcpClient directly)
+src/integrations/mcp/sessionKitPin.ts -> mercury/integrations/mcp/sessionKitPin.qk (the pin is consumed where the command line's MCP configs are resolved)
+src/integrations/mcp/client/bulkParts.ts -> mercury/integrations/mcp/client/bulkParts.qk
+src/integrations/mcp/utils.ts -> mercury/integrations/mcp/mcpUtils.qk (filterToolsByServer and the exclude helpers are folded: tools, prompts and resources are kept per server; describeMcpConfigIssues is serverConfigs' configProblem)
+src/integrations/mcp/protocolRevision.ts -> mercury/integrations/mcp/protocolRevision.qk
+src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (folded: clientsGeneration counts each change of a connection, read where today's subscribes)
+src/integrations/extensions/load/agents.ts -> not needed: one crewmate kind, so no agent definitions
+src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (the pinned wheels on the project interpreter or the carried Python)
+src/integrations/lsp/ropeRequest.py -> mercury/integrations/lsp/ropeLane.qk (folded: the script is carried as text and written beside the copied sources for each run)
+src/integrations/acp/server/attach.ts -> mercury/integrations/acp/server/attach.qk (editorDoors is folded into the one dispatcher that forwards fs/* and terminal/* to the editor)
+src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolWire.qk
+src/integrations/skills/argumentHint.ts -> mercury/integrations/skills/argumentHint.qk (a command's menu description is its description here)
+src/integrations/lsp/goSnapshot.ts -> mercury/integrations/lsp/goSnapshot.qk (not seen running: gopls is the user's, as today's, and none is on this mac)
+src/integrations/mcp/client/wsTransport.ts -> mercury/integrations/mcp/client/wsTransport.qk (the socket is transport/websocket dial with the mcp subprotocol, read and written by one kept job per server; a refused opening reads "Unexpected server response: N" as ws words it, other failures in the socket library's words)
+src/integrations/desktop/driver.ts -> mercury/integrations/desktop/desktopDriver.qk (the driver checks the same interrupt while it waits for a child or holds a key)
+src/integrations/desktop/resolveDriver.ts -> mercury/integrations/desktop/resolveDriver.qk
+src/integrations/desktop/computerAccess.ts -> mercury/integrations/desktop/computerAccess.qk
+src/integrations/desktop/computerGrant.ts -> mercury/integrations/desktop/computerGrant.qk
+src/integrations/mcp/automationGateway.ts -> mercury/integrations/mcp/automationGateway.qk
+src/integrations/mcp/automationAccess.ts -> mercury/integrations/mcp/automationAccess.qk (the launching session is looked up only when a client sends to lead)
+src/integrations/mcp/automationBridge.ts -> mercury/integrations/mcp/automationBridge.qk (the SDK runner session it stands on is written here on runner-wire/peer; a cancelled MCP request does not interrupt the client's turn yet)
+src/integrations/mcp/automationServer.ts -> mercury/integrations/mcp/automationServer.qk (the SDK's tool list, input checks, resource template and both protocol eras written out)
+src/integrations/lsp/ts-sidecar/entry.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/convert.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/diagnostics.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/lsp.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/needs.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/notifications.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/renameSafety.ts -> mercury/integrations/lsp/ts-sidecar/sidecar/renameSafety.qk (native TypeScript)
+src/integrations/lsp/ts-sidecar/sidecar/requests/callHierarchy.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/requests/codeActions.ts -> mercury/integrations/lsp/tsRefactors.qk, tsExtract.qk, tsInline.qk, tsRewrite.qk, tsEdits.qk (native compiler and LSP)
+src/integrations/lsp/ts-sidecar/sidecar/requests/diagnostic.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/requests/formatting.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/requests/moveToFile.ts -> mercury/integrations/lsp/tsMove.qk (native compiler and LSP)
+src/integrations/lsp/ts-sidecar/sidecar/requests/navigation.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/requests/rename.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/state.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/ts-sidecar/sidecar/workspaceCompiler.ts -> mercury/integrations/lsp/tsNative.qk (TypeScript's native server answers every project; a project's own TypeScript 5 or 6 is not run)
+src/integrations/lsp/web-sidecar/entry.ts -> mercury/integrations/lsp/web-sidecar/sidecar.mjs (carried Node and language services)
+src/integrations/lsp/web-sidecar/sidecar.ts -> mercury/integrations/lsp/web-sidecar/sidecar.mjs (carried Node and language services)
+src/integrations/lsp/sidecarFraming.ts -> mercury/integrations/lsp/{ts,web}-sidecar/sidecar.mjs
+src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/respawnEntry.qk
+src/integrations/desktop/desktopSession.ts -> mercury/integrations/desktop/desktopSession.qk (an owner's state stays when its run ends, as today's, whose ownerLifecycle disposes only live stores at a crewmate's end; the turn key reads the conversation, ours has no tool call chain)
+src/integrations/media/settings.ts -> mercury/integrations/media/mediaSettings.qk (media.serverPath named today's node server file and the folder its catalog.json sat in; ours has no node server, so it is read and kept but leads nowhere; the media folder defaults to media under ~/.quicksilver; mediaConfigModule is readMediaConfigFor/writeMediaConfigFor; mediaEnvironment is folded into the in-process engine)
+src/integrations/media/catalogue.ts -> mercury/integrations/media/mediaCatalogue.qk (a catalogue that does not read is named by its paths and problems, where today's prints zod's list of issues)
+src/integrations/media/generation.ts -> mercury/integrations/media/mediaGeneration.qk, commands/imagesetup/ImageSetupDialog.qk · The test image uses the image_generate tool and its permission check.
+src/integrations/media/pipeline.ts -> mercury/integrations/media/mediaPipeline.qk (pipeline_import_workflow and pipeline_export_workflow are comfyui and not in this port)
+src/integrations/media/setup.ts -> mercury/integrations/media/mediaSetup.qk · Run the packaged setup program with the pinned Node runtime. Show local or remote download progress.
+src/integrations/antigravity/agyBinary.ts -> mercury/integrations/antigravity/agyBinary.qk
+src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
+src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (NotYet inside: noteAgyFailure waits for platform/substrate/pidLock; liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
+src/integrations/desktop/desktopClaim.ts -> mercury/integrations/desktop/desktopClaim.qk (the claim ends with the turn, at exit, or after 30 s without an act)
+src/integrations/extensions/boot.ts -> mercury/integrations/extensions/extensionBoot.qk (no retired plugins folder to remove: ours never kept one; the pending flag compares the extension switches in settings when it is read, where today's listens for their change; the keybinding layer is read where bindings are assembled)
+src/integrations/extensions/reload.ts -> mercury/integrations/extensions/extensionReload.qk (commands, skills, hooks and language servers are read from the published set, so no cache is cleared for them; a reload asked while another runs is not queued behind it)
+src/integrations/extensions/load/optionSchema.ts -> mercury/integrations/extensions/extensionOptions.qk (folded)
+src/integrations/desktop/screenshotRetention.ts -> mercury/integrations/desktop/screenshotRetention.qk
+src/integrations/skills/kitGovernance.ts -> mercury/integrations/skills/kitGovernance.qk
+src/integrations/mcp/kitDial.ts -> mercury/integrations/mcp/kitDial.qk (dropMcpServerFromAppState is mcpClient's: a server dialled off is kept as disabled and its tools, prompts and resources go with it)
+src/integrations/mcp/kitCompletion.ts -> mercury/integrations/mcp/kitCompletion.qk
+src/integrations/desktop/webEngine.ts -> mercury/integrations/desktop/webEngine.qk
+src/integrations/mcp/liveConfig.ts -> mercury/integrations/mcp/liveConfig.qk (watches the settings and the global config by their stamps each second; ask the session about new project servers and remember each answer; a hosted worker's kit edit is applied to the process's own kit, not sent to the daemon)
+src/integrations/mcp/dynamicMcpSeed.ts -> mercury/boot/main/mcpConfigs.qk (folded: the --mcp servers and --only-mcp are kept there)
+src/integrations/mcp/anthropicConnectors.ts -> mercury/integrations/mcp/anthropicConnectors.qk (the claude.ai sign-in's scopes are kept from this build on: one saved before reads as lacking user:mcp_servers until signed in again; its debug lines are not written)
+src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: the claude.ai proxy's bearer, refreshed before and once after a 401; a tools/call is bounded by the tool timeout, every other POST by 60 s or its caller's shorter limit, a GET not at all; headers are not logged)
+src/integrations/acp/server/replay.ts -> mercury/integrations/acp/server/replay.qk (the transcript is read and its line elected here, as loadTranscriptFile and sessionLineOf)
+src/integrations/acp/ideToolBridge.ts -> mercury/integrations/acp/ideToolBridge.qk (the door is the runner's peer and the capabilities its host offered; Read's text lane and the seen-lines generations read the editor's buffer; Write, Edit and Bash join at their call sites; the terminal answers its command whole, with no progress rows or background step)
+src/integrations/acp/acpLoginScreen.tsx -> mercury/integrations/acp/acpLoginScreen.qk (the sign-in is the logins screen the first run shows, closed at the first sign-in)
+src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk, desktopTransport.qk, nativeHost.qk, desktopObserver.qk, desktopHandoff.qk (one desktop-host per turn, with interruptible input and raw PNG frames; AX, UI Automation and AT-SPI report changes to the control tree; X11 carries Linux input)
+src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
+src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
+src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
+src/integrations/desktop/companionHost.ts -> mercury/integrations/desktop/companionHost.qk (desktop-host pilot)
+src/integrations/voice/wav.ts -> mercury/integrations/voice/wav.qk (a take's PCM is a byte string)
+src/integrations/voice/whisperModels.ts -> mercury/integrations/voice/whisperModels.qk (vendor/whisper-models.lock.json's rows folded in as a typed list; models go under ~/.quicksilver/models/whisper)
+src/integrations/voice/transcriberEngine.ts -> mercury/integrations/voice/transcriberEngine.qk (Whisper and Parakeet on the carried Node-API driver, transcriberEngine.cjs)
+src/integrations/voice/transcribe.ts -> mercury/integrations/voice/transcribe.qk (pinned models, CPU probe, live phrase stream and timed file segments)
+src/integrations/voice/clip.ts -> mercury/integrations/voice/clip.qk (bounded worker response, in-memory PCM and cancellation)
+src/integrations/extension-services/bank.ts -> mercury/integrations/extension-services/bank.qk (bank.register checks every member with verifyBank, then records the folder; a refused request is told in plain words, not zod's issue list)
+src/integrations/extension-services/complete.ts -> mercury/integrations/extension-services/complete.qk
+src/integrations/extension-services/compute.ts -> mercury/integrations/extension-services/compute.qk (vast's client is the hosting vendors' NotYet)
+src/integrations/voice/capture.ts -> mercury/integrations/voice/capture.qk (capture.cjs streams the microphone; sox, arecord and ffmpeg remain selectable)
+src/integrations/voice/voiceSession.ts -> mercury/integrations/voice/voiceSession.qk (the snapshot is read by the screen as it paints, where today's publishes to listeners; a transcript lands through takeLanded/landedWords for the composer to append, today's pendingInput.append)
+src/integrations/voice/holdToTalk.ts -> mercury/integrations/voice/holdToTalk.qk (the timers are deadlines read by tick(now) from the window's loop; the editor's splices are edits the composer takes with takeEdits)
+src/integrations/voice/fileTranscript.ts -> mercury/integrations/voice/fileTranscript.qk (ffmpeg started as a list, its PCM read in 30 s windows as it comes; ffmpeg.ts's spawnFfmpeg and ffmpegInstallCommand folded here)
+src/integrations/event-hooks/runnerRegistry.ts -> mercury/integrations/event-hooks/runnerRegistry.qk (the run and end shapes; the register seam is not needed: hookFire calls the runners)
+src/integrations/event-hook-runners/registerRunners.ts -> not needed: a seam that breaks a JavaScript import cycle
+src/integrations/event-hook-runners/crewmateRunner.ts -> mercury/integrations/event-hook-runners/crewmateRunner.qk (the turn runs through runCrewmate.bare as a kept job; the deadline and the caller's stop cut it with crew.halt; the answer shape is ours' own and always binds, so the bind refusal has no branch)
+src/integrations/event-hook-runners/questionRunner.ts -> mercury/integrations/event-hook-runners/questionRunner.qk (a reply that is not JSON is told in ours' words, not V8's parse message; the call runs as a kept job its deadline leaves behind)
+src/integrations/sample-contracts/contracts.ts -> mercury/integrations/sample-contracts/sampleContracts.qk (contracts is the concourse's name)
+src/integrations/samples/store.ts -> mercury/integrations/samples/sampleStore.qk (store is taken; the change listeners are the revision the list reads)
+src/integrations/samples/marks.ts -> mercury/integrations/samples/sampleMarks.qk
+src/integrations/samples/look.ts -> mercury/integrations/samples/sampleLook.qk
+src/integrations/samples/open.ts -> mercury/integrations/samples/sampleOpen.qk
+src/integrations/samples/renderDoc.ts -> mercury/integrations/samples/renderDoc.qk
+src/integrations/samples/docTheme.ts -> mercury/integrations/samples/docTheme.qk (the style, the script and the brand mark are today's text exactly)
+src/integrations/samples/shell.ts -> mercury/integrations/samples/sampleShell.qk (shell is the door's name; the style and the script are today's text exactly)
+src/integrations/samples/listener.ts -> mercury/integrations/samples/sampleListener.qk (listener is the phone door's; its HTTP reading and writing are used here; the process's end closes it)
+src/integrations/samples/bridge.ts -> mercury/integrations/samples/sampleBridge.qk
+src/integrations/samples/facts.ts -> mercury/integrations/samples/sampleFacts.qk
+src/integrations/antigravity/agyClient.ts -> mercury/integrations/antigravity/agyClient.qk (the client is a record of facts and an id the session functions take; a permission handler gets a stopped() in place of the AbortSignal)
+src/integrations/antigravity/agyPermission.ts -> mercury/integrations/antigravity/agyPermission.qk (choose is agyChoose(ask, optionId))
+src/integrations/extensions/bundled/paraphrase/runtime/split.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseSplit.qk
+src/integrations/extensions/bundled/paraphrase/runtime/errors.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseErrors.qk (no Node gate: ours drives the browser itself)
+src/integrations/extensions/bundled/paraphrase/runtime/check.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseCheck.qk
+src/integrations/acp/server/attention.ts -> mercury/integrations/acp/server/attention.qk (the workbench publishes its own attention, so nothing registers a gatherer here)
+src/integrations/extensions/bundled/paraphrase/runtime/widget.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseWidget.qk (runs inside the browser actor on its World: page.evaluate is cdpPage.evaluate in the main world, the keyboard is cdpInput, a request that carried the part is read from the page's requests)
+src/integrations/extensions/bundled/paraphrase/runtime/engine.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseEngine.qk (the run is a letter to the browser actor, served beside the Browser tool's, under an owner per seat that is disposed after each run, so every run starts a fresh browser as today's)
+src/integrations/extensions/bundled/paraphrase/tools.ts -> mercury/integrations/extensions/bundled/paraphrase/paraphraseTools.qk (in toolList, enabled while the bundled paraphrase@mercury is active)
+src/integrations/mcp/agyBridge.ts -> mercury/integrations/mcp/agyBridge.qk (the SDK's stateless streamable HTTP answer is written here: each request's reply one SSE event, a notification 202; lend gives a serial that unlend takes back; a lent call runs through toolExecution.invoke in a job of its own)
+src/integrations/skills/cloudCiSkill.ts -> mercury/integrations/skills/cloudCiSkill.qk (every refusal is CloudCiFailed { message }; the profile is .quicksilver/cloud-ci.json, projectLocalPath's folder here; a GitHub expression is found by a scanner where today's builds a regex from the matrix key)
+src/integrations/skills/inheritSkills.ts -> mercury/integrations/skills/inheritSkills.qk (links are copied as they are; BootProfilesScreen calls it when createProfile lands)
+src/integrations/mcp/lazyStdio.ts -> mercury/integrations/mcp/lazyStdio.qk (a stdio server whose bundled extension carries a bootstrap manifest is connected from it and spawned on its first other request, in mcpClient.connectStdio and exchange; no bundled extension of this port carries a manifest yet)
+src/integrations/extensions/bundled/mercury-media/server, src/integrations/media/setup.ts -> mercury/integrations/extensions/bundled/mercury-media/server, mercury/integrations/media/mediaSetup.qk · the packaged Node server and setup program run directly, including remote client and server payloads.
+src/integrations/media/host.ts -> mercury/integrations/media/mediaHost.qk, mediaRemote.cjs · SSH host setup with pinned Node, manifest check, live catalogue, fit and progress, remote defaults, client tunnel and activity.
+native/companion/src/lib.rs -> mercury/native/companion/pilotBar.qk
+native/companion/src/paint.rs -> mercury/native/companion/pilotPaint.qk
+native/companion/src/mark.rs -> mercury/native/companion/pilotMark.qk
+native/companion/src/ui.rs -> mercury/native/companion/pilotUi.qk
+native/companion/src/mac.rs -> library/windowMac.qk
+native/companion/src/mac/input.rs -> mercury/native/companion/pilotMac.qk
+native/companion/src/mac/monitor.rs -> mercury/native/companion/pilotMonitor.qk
+native/companion/src/mac/letters.rs -> library/windowTextMac.qk
+native/companion/src/win.rs -> library/windowWin.qk
+native/companion/src/win/input.rs -> mercury/native/companion/pilotWin.qk
+native/companion/src/win/letters.rs -> library/windowTextWin.qk
+src/integrations/blender/addonHome.ts -> mercury/integrations/blender/blenderAddon.qk (folded)
+src/integrations/blender/bridgeClient.ts -> mercury/integrations/blender/blenderBridge.qk
+src/integrations/blender/bridgeFiles.generated.ts -> mercury/integrations/extensions/bundled/blender/ (the add-on and the headless driver ship as the payload of blender@mercury and are read from the extension root)
+src/integrations/blender/bridgeInstaller.ts -> mercury/integrations/blender/blenderAddon.qk
+src/integrations/blender/bridgeToken.ts -> mercury/integrations/blender/blenderAddon.qk (folded)
+src/integrations/blender/headlessRunner.ts -> mercury/integrations/blender/blenderHeadless.qk
+src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender/blenderProject.qk
+src/integrations/blender-protocol/bridgeGates.ts -> mercury/integrations/blender/blenderProject.qk (folded: the extension switch is the gate)
+src/integrations/blender-protocol/bridgeProtocol.ts -> mercury/integrations/blender/blenderProtocol.qk
+src/integrations/ide/blenderBridgeSession.ts -> mercury/integrations/ide/blenderBridgeSession.qk (listed and read only while blender@mercury is on; no lane-arming field, the extension switch is the arming)
+src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk

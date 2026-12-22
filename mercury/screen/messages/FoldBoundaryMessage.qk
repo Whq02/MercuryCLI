@@ -1,0 +1,53 @@
+const ROUND_REASONS = [["available-rounds", "all there were"], ["request-budget", "the request budget"], ["no-room", "no room left for a turn"], ["no-complete-tail", "no complete round"], ["disabled", "tail disabled"]]
+
+function roundWords(fold: foldResult.Fold): string {
+  let why = fold.reason
+  if (fold.reason == "tail-budget") {
+    why = `${textFormat.formatTokens(fold.tail)} of ${textFormat.formatTokens(fold.budget)} tokens`
+  } else if (fold.reason == "over-budget") {
+    why = `${textFormat.formatTokens(fold.tail)} tokens, over the ${textFormat.formatTokens(fold.budget)} tail`
+  } else {
+    for (const known of ROUND_REASONS) {
+      if (known[0] == fold.reason) {
+        why = known[1]
+      }
+    }
+  }
+  if (fold.rounds == 0) {
+    return fold.turnAsk ? `the turn's opening message kept whole, no recent rounds (${why})` : `no recent rounds kept whole (${why})`
+  }
+  const whole = fold.folded > 0 ? `kept, ${fold.folded} large result${fold.folded == 1 ? "" : "s"} folded into the summary` : "kept whole"
+  return `last ${fold.rounds} round${fold.rounds == 1 ? "" : "s"}${fold.turnAsk ? " and the turn's opening message" : ""} ${whole} (${why})`
+}
+
+function foldReceiptWords(fold: foldResult.Fold): string[] {
+  if (fold.reason == "") {
+    return []
+  }
+  let words = fold.proseSkipped == true ? [roundWords(fold), "no summary taken"] : [roundWords(fold)]
+  words.push("nothing pruned")
+  if (fold.before > 0) {
+    if (fold.after >= 0) {
+      words.push(`${textFormat.formatTokens(fold.before)} \u{2192} ${textFormat.formatTokens(fold.after)} tokens (estimate)`)
+    } else {
+      words.push(`folded ${textFormat.formatTokens(fold.before)} tokens of history`)
+    }
+  }
+  return words
+}
+
+function FoldBoundaryMessage(fold: foldResult.Fold | null, width: int): string[] {
+  const dim = ThemedText.dim()
+  let words: string[] = []
+  if (fold != null) {
+    words = foldReceiptWords(fold)
+  }
+  const facts = words.length > 0 ? ` \u{2014} ${words.join(itemGap.GAP)}` : ""
+  let head = "Conversation compacted"
+  if (fold != null && fold.trigger == "overflow") {
+    head = `Context overflowed${fold.who == "" ? "" : ` (${fold.who})`} \u{2014} folded and retried`
+  } else if (fold != null && fold.trigger == "auto") {
+    head = "Context compacted automatically"
+  }
+  return wrap.flowed(`${glyphs.GLYPH.compacted} ${head}${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
+}

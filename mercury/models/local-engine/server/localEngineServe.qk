@@ -1,0 +1,1327 @@
+type ServeArgs = { repo: string, name?: string, window: int, port: int, host: string, promptCacheGib: float, promptCacheExplicit?: bool, apiKeyFile?: string, drainSeconds: float, backend: "auto" | "cpu", kv?: localEngineModels.EngineKv, drafter?: string }
+
+failure ServeRefusal { message: string, code: int }
+
+type Admitted = { placed: localEngineModels.EnginePlacement, line: string | null }
+
+type LlamaDraftArg = { type: "draft-mtp" | "draft-dflash2", depth: int, file: string }
+
+type LlamaServe = { model: string, name: string, window: int, port: int, promptCacheGib: float, backend: localEngineModels.EngineBackend, placement?: localFitEvaluate.LocalPlacement, fitTargetMib?: int, kv: localEngineModels.EngineKv, draft?: LlamaDraftArg }
+
+type EngineLine = { name: string, window: int, promptCacheGib: float }
+
+type VerdictLlama = { binary: string, build?: string, commit?: string }
+
+type EngineVerdicts = { file: string, llama: VerdictLlama, deviceBytes: int, kept: Map<string, localEngineProjection.LlamaProjection>, files: Map<string, string>, stats: Map<string, json.Value> }
+
+type ChildRecord = { pid: int, token: string }
+
+type FrontState = "loading" | "ready" | "draining"
+
+type Front = {
+  state: FrontState,
+  inFlight: int,
+  name: string,
+  keys: string[],
+  keyed: bool,
+  host: string,
+  port: int,
+  innerPort: int,
+  served: int,
+  separateToolTemplate: bool,
+  backend: string,
+  placement: string,
+  offloaded: int,
+  layers: int,
+  device: string | null,
+  llama: localEngineLlama.LlamaServerVersion,
+  llamaBinary: string,
+  childPid: int,
+  rssAt: int,
+  rss: int | null,
+  begun: int,
+  closed: bool
+}
+
+type Asked = { ok: bool, method: string, path: string, headers: Map<string, string>, body: string, tooLarge: bool, close: bool, rest: string }
+
+type Upstream = { status: int, headers: Map<string, string> }
+
+const ENGINE_EFFORTS = checkpointPins.ENGINE_EFFORTS.value
+const DEFAULT_DRAIN_SECONDS = 20
+const REQUEST_BODY_MAX_BYTES = 67108864
+const HEAD_MAX_BYTES = 65536
+const KEEP_ALIVE_MS = 5000
+const SLICE = 65536
+const SEND_LIMIT_MS = 600000
+const UPSTREAM_IDLE_MS = 86400000
+const USAGE_KEY = "\"usage\""
+const OFFLOADED = regex.compile("offloaded (\\d+)/(\\d+) layers to GPU", "i")
+const LLAMA_SERVER_NAME = regex.compile("llama-server", "i")
+const TASKLIST_CELL = regex.compile("\"([^\"]*)\"\\s*$", "")
+
+let front: Front = freshFront()
+
+function freshFront(): Front {
+  return { state: "loading", inFlight: 0, name: "", keys: [], keyed: false, host: "127.0.0.1", port: 0, innerPort: 0, served: 0, separateToolTemplate: false, backend: "", placement: "", offloaded: -1, layers: -1, device: null, llama: {}, llamaBinary: "", childPid: 0, rssAt: 0, rss: null, begun: 0, closed: false }
+}
+
+door function frontNow(): Front {
+  return front
+}
+
+door function frontOpened(name: string, keys: string[], keyed: bool, host: string, port: int, window: int) {
+  front = freshFront()
+  front.name = name
+  front.keys = keys
+  front.keyed = keyed
+  front.host = host
+  front.port = port
+  front.served = window
+}
+
+door function frontLaunched(innerPort: int, backend: string, placement: string, device: string | null, llama: localEngineLlama.LlamaServerVersion, llamaBinary: string, childPid: int, begun: int) {
+  front.innerPort = innerPort
+  front.backend = backend
+  front.placement = placement
+  front.device = device
+  front.llama = llama
+  front.llamaBinary = llamaBinary
+  front.childPid = childPid
+  front.begun = begun
+}
+
+door function frontLayers(offloaded: int, total: int) {
+  front.offloaded = offloaded
+  front.layers = total
+}
+
+door function frontReady(served: int, separateToolTemplate: bool) {
+  front.served = served
+  front.separateToolTemplate = separateToolTemplate
+  front.state = "ready"
+}
+
+door function frontDraining() {
+  front.state = "draining"
+}
+
+door function frontClosed() {
+  front.closed = true
+}
+
+door function frontRss(at: int, bytes: int | null) {
+  front.rssAt = at
+  front.rss = bytes
+}
+
+door function requestTaken() {
+  front.inFlight += 1
+}
+
+door function requestSettled() {
+  front.inFlight -= 1
+}
+
+door function keepFront(listener: int) uses files, shell, network, clock, screen {
+  jobs.kept(spawn serveFront(listener))
+}
+
+door function keepConnection(fd: int) uses files, shell, network, clock, screen {
+  jobs.kept(spawn handleConnection(fd))
+}
+
+function refusal(line: string): ServeRefusal {
+  return { message: `${localEngineIdentity.ENGINE_SPEAKER}: ${line}`, code: 1 }
+}
+
+function numberOf(value: string): float | null {
+  const n = parseNumber(value)
+  return n == null || !Number.isFinite(n) ? null : n
+}
+
+function wholeOf(value: string): int | null {
+  const n = numberOf(value)
+  return n == null || n != Math.floor(n) ? null : Math.floor(n)
+}
+
+function parseServeArgs(argv: string[]): ServeArgs fails ServeRefusal {
+  const repo = argv.at(0)
+  if (repo == null || repo.startsWith("--")) {
+    fail ServeRefusal { message: "serve needs a model", code: 2 }
+  }
+  let out: ServeArgs = { repo, window: 32768, port: 8080, host: "127.0.0.1", promptCacheGib: localEngineIdentity.ENGINE_PROMPT_CACHE_GIB, drainSeconds: DEFAULT_DRAIN_SECONDS, backend: "auto" }
+  let window: int | null = 32768
+  let port: int | null = 8080
+  let cacheGib: float | null = out.promptCacheGib
+  let drain: float | null = out.drainSeconds
+  for (let at = 1; at < argv.length; at += 2) {
+    const flag = argv[at]
+    const value = argv.at(at + 1)
+    if (value == null) {
+      fail ServeRefusal { message: `${flag} needs a value`, code: 2 }
+    }
+    switch (flag) {
+      case "--name":
+        out.name = value
+      case "--context":
+        window = wholeOf(value)
+      case "--port":
+        port = wholeOf(value)
+      case "--host":
+        if (value != "127.0.0.1") {
+          fail ServeRefusal { message: `--host ${value}: Mercury's engine serves this machine only`, code: 2 }
+        }
+        out.host = value
+      case "--prompt-cache-gib":
+        cacheGib = numberOf(value)
+        out.promptCacheExplicit = true
+      case "--api-key-file":
+        out.apiKeyFile = value
+      case "--drain-seconds":
+        drain = numberOf(value)
+      case "--backend":
+        if (value != "auto" && value != "cpu") {
+          fail ServeRefusal { message: "--backend is auto or cpu", code: 2 }
+        }
+        out.backend = value == "cpu" ? "cpu" : "auto"
+      case "--kv-cache":
+        if (value != "f16" && value != "q8_0") {
+          fail ServeRefusal { message: "--kv-cache is f16 or q8_0", code: 2 }
+        }
+        out.kv = value == "q8_0" ? "q8_0" : "f16"
+      case "--drafter":
+        out.drafter = value
+      default:
+        fail ServeRefusal { message: `unknown flag ${flag}`, code: 2 }
+    }
+  }
+  if (window == null || (window ?? 0) <= 0) {
+    fail ServeRefusal { message: "--context needs a whole number of tokens", code: 2 }
+  }
+  if (port == null || (port ?? 0) <= 0 || (port ?? 0) > 65535) {
+    fail ServeRefusal { message: "--port needs a port from 1 to 65535", code: 2 }
+  }
+  if (cacheGib == null || (cacheGib ?? 0.0) < 0) {
+    fail ServeRefusal { message: "--prompt-cache-gib needs a number of GiB", code: 2 }
+  }
+  if (drain == null || (drain ?? 0.0) < 0) {
+    fail ServeRefusal { message: "--drain-seconds needs a number of seconds", code: 2 }
+  }
+  out.window = window ?? 0
+  out.port = port ?? 0
+  out.promptCacheGib = cacheGib ?? 0.0
+  out.drainSeconds = drain ?? 0.0
+  return out
+}
+
+function gib2(bytes: int): string {
+  const gib: float = localEngineModels.GIB
+  return (bytes / gib).toFixed(2)
+}
+
+function projectedWords(window: int, needBytes: int, limitBytes: int): string {
+  return `llama.cpp projects that one stream at a ${window}-token window needs ${gib2(needBytes)} GiB of the ${gib2(limitBytes)} GiB the GPU has`
+}
+
+function limitsGpuOf(gpu: localEngineModels.EngineGpu): localEngineModels.EngineLimitsGpu {
+  let out: localEngineModels.EngineLimitsGpu = { backend: gpu.backend, usableBytes: gpu.usableBytes, name: gpu.name, totalBytes: gpu.totalBytes, freeBytes: gpu.freeBytes }
+  if (gpu.estimated == true) {
+    out.estimated = true
+    out.contextAllowanceBytes = gpu.contextAllowanceBytes
+  }
+  return out
+}
+
+function admission(family: string, load: localEngineModels.EngineLoad, window: int, ramBytes: int, gpu: localEngineModels.EngineGpu | null, llamaBuild: int | null, projected: ((seat: localEngineModels.EngineSeat) => localEngineProjection.LlamaProjection | null) | null, availableRamBytes: int | null, promptCacheExplicit: bool): Admitted {
+  const share: float = ramBytes
+  let limits: localEngineModels.EngineLimits = { cpuBytes: Math.round(share * localEngineModels.ENGINE_ADMISSION_SHARE) }
+  if (availableRamBytes != null) {
+    limits.availableRamBytes = availableRamBytes
+  }
+  if (promptCacheExplicit) {
+    limits.promptCacheExplicit = true
+  }
+  if (gpu != null) {
+    limits.gpu = limitsGpuOf(gpu)
+  }
+  if (llamaBuild != null) {
+    limits.llamaBuild = llamaBuild
+  }
+  if (projected != null) {
+    limits.projected = projected
+  }
+  const placed = localEngineModels.placeEngine(load, window, limits)
+  if (placed.fits) {
+    return { placed, line: null }
+  }
+  if (placed.refused == true) {
+    return { placed, line: `${family}: ${projectedWords(window, placed.needBytes, placed.limitBytes)}; lower --context` }
+  }
+  const left = Math.max(0, placed.limitBytes - (placed.needBytes - placed.parts.cache))
+  return { placed, line: `${family}: one stream at a ${window}-token window takes ${gib2(placed.parts.cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
+}
+
+function readKeyFile(path: string): string[] uses files fails ServeRefusal {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: files.NotFound) {
+    fail ServeRefusal { message: `ENOENT: no such file or directory, open '${path}'`, code: 1 }
+  } catch (e: files.Denied) {
+    fail ServeRefusal { message: `EACCES: permission denied, open '${path}'`, code: 1 }
+  }
+  const keys = text.split("\n")
+    .map(line => line.trim())
+    .filter(line => line != "" && !line.startsWith("#"))
+    .map(line => line.includes(":") ? line.slice(line.indexOf(":") + 1).trim() : line)
+    .filter(key => key != "")
+  if (keys.length == 0) {
+    fail ServeRefusal { message: `${path} holds no key`, code: 2 }
+  }
+  return keys
+}
+
+function llamaServerArgs(serve: LlamaServe): string[] {
+  const placement = serve.placement ?? (serve.backend == "cpu" ? "cpu" : "gpu")
+  let draft: string[] = []
+  const wanted = serve.draft
+  if (wanted != null && placement == "gpu") {
+    draft = wanted.type == "draft-mtp"
+      ? ["--spec-type", wanted.type, "--spec-draft-n-max", `${wanted.depth}`, "--spec-draft-type-k", serve.kv, "--spec-draft-type-v", serve.kv]
+      : ["-md", wanted.file, "--spec-type", wanted.type, "--spec-draft-n-max", `${wanted.depth}`]
+  }
+  const offload = placement == "cpu"
+    ? ["--device", "none"]
+    : placement == "gpu-cpu"
+      ? ["--fit", "on", "--fit-target", `${serve.fitTargetMib ?? 1024}`, "--fit-ctx", `${serve.window}`]
+      : ["--n-gpu-layers", "all"]
+  return [
+    "--model", serve.model,
+    "--alias", serve.name,
+    "--host", "127.0.0.1",
+    "--port", `${serve.port}`,
+    "--ctx-size", `${serve.window}`,
+    "--parallel", "1",
+    "--jinja",
+    "--flash-attn", "on",
+    "--cache-type-k", serve.kv,
+    "--cache-type-v", serve.kv,
+    ...draft,
+    ...offload,
+    "--cache-ram", `${Math.round(serve.promptCacheGib * 1024)}`,
+    "--no-webui"
+  ]
+}
+
+function engineLineNeeds(): localEngineLlama.LlamaNeed[] {
+  const words: Map<string, string> = { "--flash-attn": "on", "--n-gpu-layers": "all", "--device": "none" }
+  let flags: string[] = []
+  const backends: localEngineModels.EngineBackend[] = ["cpu", "metal"]
+  for (const backend of backends) {
+    for (const arg of llamaServerArgs({ model: "", name: "", window: 0, port: 0, promptCacheGib: 0.0, backend, kv: "f16" })) {
+      if (arg.startsWith("--") && !flags.includes(arg)) {
+        flags.push(arg)
+      }
+    }
+  }
+  return flags.map(flag => {
+    const word = words.get(flag)
+    const need: localEngineLlama.LlamaNeed = word != null ? { flag, word } : { flag }
+    return need
+  })
+}
+
+function engineVerdicts(root: string, configHome: string, llama: VerdictLlama, deviceBytes: int): EngineVerdicts uses files, shell {
+  const file = localEngineProjection.llamaProjectionsFile(configHome)
+  let modelFiles: Map<string, string> = new Map()
+  let stats: Map<string, json.Value> = new Map()
+  for (const point of localEngineModels.ENGINE_CHECKPOINTS) {
+    let sources = [point.gguf]
+    for (const drafter of point.drafters ?? []) {
+      sources.push(drafter.gguf)
+    }
+    for (const source of sources) {
+      const path = hfCache.ggufPaths(root, source).snapshotFile
+      modelFiles.set(source.repo.toLowerCase(), path)
+      stats.set(path, localEngineProjection.projectionStat(path))
+    }
+  }
+  return { file, llama, deviceBytes, kept: localEngineProjection.readLlamaProjections(file), files: modelFiles, stats }
+}
+
+function verdictFile(v: EngineVerdicts, gguf: hfCache.GgufSource): string {
+  return v.files.get(gguf.repo.toLowerCase()) ?? gguf.file
+}
+
+function verdictArgs(v: EngineVerdicts, point: localEngineModels.EngineCheckpoint, line: EngineLine, seat: localEngineModels.EngineSeat, port: int): string[] {
+  let serve: LlamaServe = { model: verdictFile(v, point.gguf), name: line.name, window: line.window, promptCacheGib: line.promptCacheGib, port, backend: seat.backend, kv: seat.kv }
+  if (seat.placement != null) {
+    serve.placement = seat.placement
+  }
+  if (seat.fitTargetMib != null) {
+    serve.fitTargetMib = seat.fitTargetMib
+  }
+  const draft = seat.draft
+  if (draft != null) {
+    serve.draft = draft.type == "draft-mtp" ? { type: "draft-mtp", depth: draft.depth, file: "" } : { type: "draft-dflash2", depth: draft.depth, file: verdictFile(v, draft.gguf) }
+  }
+  return llamaServerArgs(serve)
+}
+
+function verdictKey(v: EngineVerdicts, point: localEngineModels.EngineCheckpoint, line: EngineLine, seat: localEngineModels.EngineSeat): string | null {
+  let rows = [v.stats.get(verdictFile(v, point.gguf))]
+  const draft = seat.draft
+  if (draft != null && draft.type == "draft-dflash2") {
+    rows.push(v.stats.get(verdictFile(v, draft.gguf)))
+  }
+  let server: localEngineProjection.ProjectionServer = { path: v.llama.binary }
+  if (v.llama.build != null) {
+    server.build = v.llama.build
+  }
+  if (v.llama.commit != null) {
+    server.commit = v.llama.commit
+  }
+  return localEngineProjection.llamaProjectionKeyOf(server, v.deviceBytes, rows, verdictArgs(v, point, line, seat, 0))
+}
+
+function verdictSaid(v: EngineVerdicts, point: localEngineModels.EngineCheckpoint, line: EngineLine, seat: localEngineModels.EngineSeat): localEngineProjection.LlamaProjection | null {
+  const key = verdictKey(v, point, line, seat)
+  return key == null ? null : v.kept.get(key)
+}
+
+function verdictKeep(mut v: EngineVerdicts, point: localEngineModels.EngineCheckpoint, line: EngineLine, seat: localEngineModels.EngineSeat, projection: localEngineProjection.LlamaProjection) uses files, shell, clock, random {
+  const key = verdictKey(v, point, line, seat)
+  if (key == null) {
+    return
+  }
+  v.kept.set(key, projection)
+  localEngineProjection.keepLlamaProjection(v.file, key, projection)
+}
+
+function numberIn(v: json.Value): float | null {
+  if (v != null && v.kind == "int") {
+    const n: float = v.int
+    return n
+  }
+  if (v != null && v.kind == "decimal") {
+    const n = parseFloat(v.literal)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
+function mapIn(v: json.Value): Map<string, json.Value> | null {
+  return v != null && v.kind == "map" ? v.map : null
+}
+
+function translateRequest(body: Map<string, json.Value>): Map<string, json.Value> {
+  const asked = body.get("reasoning_effort")
+  const effort = asked != null && asked.kind == "string" ? asked.string : null
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of body) {
+    if (key != "thinking_budget") {
+      out.set(key, value)
+    }
+  }
+  if (effort == null) {
+    return out
+  }
+  const thinking = effort != "none"
+  let kwargs: Map<string, json.Value> = new Map()
+  for (const [key, value] of mapIn(body.get("chat_template_kwargs")) ?? new Map()) {
+    kwargs.set(key, value)
+  }
+  kwargs.set("enable_thinking", thinking)
+  out.set("chat_template_kwargs", kwargs)
+  if (!thinking) {
+    out.delete("reasoning_effort")
+  }
+  const budget = numberIn(body.get("thinking_budget"))
+  if (thinking && budget != null) {
+    out.set("thinking_budget_tokens", Math.max(1, Math.round(budget ?? 1.0)))
+  }
+  return out
+}
+
+function translateReply(chunk: Map<string, json.Value>): Map<string, json.Value> {
+  const usage = mapIn(chunk.get("usage"))
+  if (usage == null) {
+    return chunk
+  }
+  const details = mapIn(usage.get("prompt_tokens_details"))
+  const timings = mapIn(chunk.get("timings"))
+  const cached = numberIn(details == null ? null : details.get("cached_tokens")) ?? numberIn(timings == null ? null : timings.get("cache_n"))
+  let nextDetails: Map<string, json.Value> = new Map()
+  for (const [key, value] of details ?? new Map()) {
+    nextDetails.set(key, value)
+  }
+  nextDetails.set("cached_tokens", cached == null ? 0 : Math.round(cached ?? 0.0))
+  let nextUsage: Map<string, json.Value> = new Map()
+  for (const [key, value] of usage) {
+    nextUsage.set(key, value)
+  }
+  nextUsage.set("prompt_tokens_details", nextDetails)
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of chunk) {
+    out.set(key, value)
+  }
+  out.set("usage", nextUsage)
+  return out
+}
+
+function translateSseLine(line: string): string {
+  if (!line.startsWith("data: ") || !line.includes(USAGE_KEY)) {
+    return `${line}\n`
+  }
+  let parsed: json.Value = null
+  try {
+    parsed = json.parse(line.slice(6))
+  } catch (e: json.BadJson) {
+    return `${line}\n`
+  }
+  const chunk = mapIn(parsed)
+  if (chunk == null) {
+    return `${line}\n`
+  }
+  return `data: ${json.stringify(translateReply(chunk))}\n`
+}
+
+function ssePush(mut rest: string[], text: string): string {
+  const whole = rest[0] + text
+  const end = whole.lastIndexOf("\n") + 1
+  rest[0] = whole.slice(end)
+  const lines = whole.slice(0, end)
+  return lines.includes(USAGE_KEY) ? lines.slice(0, lines.length - 1).split("\n").map(translateSseLine).join("") : lines
+}
+
+function sseFlush(mut rest: string[]): string {
+  const tail = rest[0]
+  rest[0] = ""
+  return tail == "" ? "" : translateSseLine(tail)
+}
+
+function phrase(status: int): string {
+  return match (status) {
+    200 => "OK",
+    400 => "Bad Request",
+    401 => "Unauthorized",
+    403 => "Forbidden",
+    404 => "Not Found",
+    413 => "Payload Too Large",
+    422 => "Unprocessable Entity",
+    500 => "Internal Server Error",
+    501 => "Not Implemented",
+    502 => "Bad Gateway",
+    503 => "Service Unavailable",
+    _ => ""
+  }
+}
+
+function headOf(status: int, headers: string[][]): string {
+  let lines = [`HTTP/1.1 ${status} ${phrase(status)}`, `server: Mercury-engine/${localEngineIdentity.ENGINE_VERSION}`]
+  for (const header of headers) {
+    lines.push(`${header[0]}: ${header[1]}`)
+  }
+  return `${lines.join("\r\n")}\r\n\r\n`
+}
+
+function sent(fd: int, text: string): bool uses network {
+  try {
+    network.send(fd, text.bytes(), SEND_LIMIT_MS)
+    return true
+  } catch (e: network.TimedOut | network.Closed) {
+    return false
+  }
+}
+
+function answerJson(fd: int, status: int, body: string, close: bool): bool uses network {
+  return sent(fd, `${headOf(status, [["content-type", "application/json"], ["content-length", `${body.length}`], ["connection", close ? "close" : "keep-alive"]])}${body}`)
+}
+
+function apiError(message: string, type: string, code: string): string {
+  return json.stringify({ error: { message, type, param: null, code } })
+}
+
+function headerOf(text: string, name: string): string | null {
+  for (const line of text.split("\r\n").slice(1)) {
+    const colon = line.indexOf(":")
+    if (colon > 0 && line.slice(0, colon).trim().toLowerCase() == name) {
+      return line.slice(colon + 1).trim()
+    }
+  }
+  return null
+}
+
+function received(fd: int, limitMs: int): string | null uses network {
+  try {
+    const got = network.receive(fd, SLICE, limitMs)
+    return got.length == 0 ? null : String.fromCharCode(...got)
+  } catch (e: network.TimedOut | network.Closed) {
+    return null
+  }
+}
+
+function failedAsk(): Asked {
+  return { ok: false, method: "", path: "", headers: new Map(), body: "", tooLarge: false, close: true, rest: "" }
+}
+
+function readAsk(fd: int, carried: string, firstMs: int): Asked uses network {
+  let text = carried
+  while (text.indexOf("\r\n\r\n") < 0) {
+    if (text.length > HEAD_MAX_BYTES) {
+      return failedAsk()
+    }
+    const got = received(fd, text == "" ? firstMs : 30000)
+    if (got == null) {
+      return failedAsk()
+    }
+    text += got
+  }
+  const end = text.indexOf("\r\n\r\n")
+  const head = text.slice(0, end)
+  const first = head.split("\r\n")[0].split(" ")
+  if (first.length < 3) {
+    return failedAsk()
+  }
+  let headers: Map<string, string> = new Map()
+  for (const line of head.split("\r\n").slice(1)) {
+    const colon = line.indexOf(":")
+    if (colon > 0) {
+      headers.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim())
+    }
+  }
+  const target = first[1]
+  const query = target.indexOf("?")
+  const pathOnly = query < 0 ? target : target.slice(0, query)
+  const scheme = pathOnly.indexOf("://")
+  const path = scheme < 0 ? pathOnly : (pathOnly.indexOf("/", scheme + 3) < 0 ? "/" : pathOnly.slice(pathOnly.indexOf("/", scheme + 3)))
+  const close = (headers.get("connection") ?? "").toLowerCase() == "close" || first[2] == "HTTP/1.0"
+  let rest = text.slice(end + 4)
+  const length = headers.get("content-length")
+  let body = ""
+  if ((headers.get("transfer-encoding") ?? "").toLowerCase().includes("chunked")) {
+    let decoded = ""
+    while (true) {
+      while (rest.indexOf("\r\n") < 0) {
+        const got = received(fd, 30000)
+        if (got == null) {
+          return failedAsk()
+        }
+        rest += got
+      }
+      const line = rest.slice(0, rest.indexOf("\r\n"))
+      const size = int(line.split(";")[0].trim(), 16) ?? -1
+      if (size < 0) {
+        return failedAsk()
+      }
+      rest = rest.slice(line.length + 2)
+      if (decoded.length + size > REQUEST_BODY_MAX_BYTES) {
+        return { ok: true, method: first[0], path, headers, body: "", tooLarge: true, close: true, rest: "" }
+      }
+      while (rest.length < size + 2) {
+        const got = received(fd, 30000)
+        if (got == null) {
+          return failedAsk()
+        }
+        rest += got
+      }
+      decoded += rest.slice(0, size)
+      rest = rest.slice(size + 2)
+      if (size == 0) {
+        break
+      }
+    }
+    body = decoded
+  } else if (length != null) {
+    const wanted = int(length) ?? -1
+    if (wanted > REQUEST_BODY_MAX_BYTES) {
+      return { ok: true, method: first[0], path, headers, body: "", tooLarge: true, close: true, rest: "" }
+    }
+    while (rest.length < wanted) {
+      const got = received(fd, 30000)
+      if (got == null) {
+        return failedAsk()
+      }
+      rest += got
+    }
+    body = rest.slice(0, max(0, wanted))
+    rest = rest.slice(max(0, wanted))
+  }
+  return { ok: true, method: first[0], path, headers, body, tooLarge: false, close, rest }
+}
+
+function tasklistMemoryBytes(stdout: string): int | null {
+  const lines = stdout.split("\n").map(row => row.trim()).filter(row => row != "")
+  const line = lines.at(-1) ?? ""
+  const m = regex.find(TASKLIST_CELL, line, 0)
+  const cell = m != null ? regex.group(m, line, 1) ?? "" : line.split(",").at(-1) ?? ""
+  let digits = ""
+  for (const c of cell.split("")) {
+    if (c >= "0" && c <= "9") {
+      digits += c
+    }
+  }
+  return digits == "" ? null : (int(digits) ?? 0) * 1024
+}
+
+function rssBytes(pid: int): int | null uses files, shell {
+  try {
+    if (processes.processQueryTool() == "tasklist") {
+      const ran = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000, env: shell.environ() })
+      return ran.code == 0 ? tasklistMemoryBytes(ran.stdout) : null
+    }
+    const ran = shell.run(["ps", "-o", "rss=", "-p", `${pid}`], { timeout: 3000, env: shell.environ() })
+    const kib = int(ran.stdout.trim())
+    return ran.code == 0 && kib != null && (kib ?? 0) > 0 ? (kib ?? 0) * 1024 : null
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return null
+  }
+}
+
+function isLlamaServer(pid: int): bool uses files, shell {
+  try {
+    if (processes.processQueryTool() == "tasklist") {
+      const ran = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000, env: shell.environ() })
+      return ran.code == 0 && regex.test(LLAMA_SERVER_NAME, ran.stdout)
+    }
+    const ran = shell.run(["ps", "-o", "command=", "-p", `${pid}`], { timeout: 3000, env: shell.environ() })
+    return ran.code == 0 && ran.stdout.includes("llama-server")
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return false
+  }
+}
+
+function healthJson(f: Front): string uses shell {
+  const keyed = f.keyed
+  if (f.state == "loading") {
+    return keyed ? json.stringify({ status: "loading", served_by: localEngineIdentity.ENGINE_SERVED_BY }) : json.stringify({ status: "loading", model: f.name, served_by: localEngineIdentity.ENGINE_SERVED_BY })
+  }
+  if (f.state == "draining") {
+    return json.stringify({ status: "draining", requests_in_progress: f.inFlight, served_by: localEngineIdentity.ENGINE_SERVED_BY })
+  }
+  if (keyed) {
+    return json.stringify({ status: "ok", served_by: localEngineIdentity.ENGINE_SERVED_BY })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("status", "ok")
+  out.set("model", f.name)
+  let memory: Map<string, json.Value> = new Map()
+  memory.set("active", f.rss ?? 0)
+  out.set("memory", memory)
+  out.set("version", localEngineIdentity.ENGINE_VERSION)
+  out.set("backend", f.backend)
+  out.set("placement", f.placement)
+  if (f.layers >= 0) {
+    let layers: Map<string, json.Value> = new Map()
+    layers.set("offloaded", f.offloaded)
+    layers.set("total", f.layers)
+    out.set("gpu_layers", layers)
+  }
+  const device = f.device
+  if (device != null) {
+    out.set("device", device)
+  }
+  out.set("served_by", localEngineIdentity.ENGINE_SERVED_BY)
+  out.set("pid", shell.self())
+  let engine: Map<string, json.Value> = new Map()
+  engine.set("name", "llama.cpp")
+  engine.set("words", localEngineIdentity.llamaCppWords(f.llama.build, f.llama.commit))
+  const version = f.llama.version
+  if (version != null) {
+    engine.set("version", version)
+  }
+  const build = f.llama.build
+  if (build != null) {
+    engine.set("build", build)
+  }
+  const commit = f.llama.commit
+  if (commit != null) {
+    engine.set("commit", commit)
+  }
+  engine.set("binary", f.llamaBinary)
+  out.set("engine", engine)
+  return json.stringify(out)
+}
+
+function modelsJson(f: Front): string {
+  let row: Map<string, json.Value> = new Map()
+  row.set("id", f.name)
+  row.set("object", "model")
+  const seconds: float = 1000
+  row.set("created", Math.round(f.begun / seconds))
+  row.set("owned_by", localEngineIdentity.ENGINE_OWNER)
+  row.set("served_by", localEngineIdentity.ENGINE_SERVED_BY)
+  row.set("context_length", f.served)
+  if (f.separateToolTemplate) {
+    row.set("separate_tool_template", true)
+  }
+  let reasoning: Map<string, json.Value> = new Map()
+  reasoning.set("default_enabled", true)
+  let efforts: json.Value[] = []
+  for (const effort of ENGINE_EFFORTS) {
+    efforts.push(effort)
+  }
+  reasoning.set("supported_efforts", efforts)
+  row.set("reasoning", reasoning)
+  return json.stringify({ object: "list", data: [row] })
+}
+
+function serveFront(listener: int): int uses files, shell, network, clock, screen {
+  while (!frontNow().closed) {
+    try {
+      const fd = network.accept(listener, 250)
+      keepConnection(fd)
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      break
+    }
+  }
+  network.close(listener)
+  return 0
+}
+
+function handleConnection(fd: int): int uses files, shell, network, clock, screen {
+  let carried = ""
+  let firstMs = 30000
+  while (true) {
+    const asked = readAsk(fd, carried, firstMs)
+    if (!asked.ok) {
+      break
+    }
+    const keep = answer(fd, asked)
+    if (!keep || asked.close) {
+      break
+    }
+    carried = asked.rest
+    firstMs = KEEP_ALIVE_MS
+  }
+  network.close(fd)
+  return 0
+}
+
+function answer(fd: int, asked: Asked): bool uses files, shell, network, clock, screen {
+  let f = frontNow()
+  if (asked.method == "GET" && (asked.path == "/health" || asked.path == "/")) {
+    if (f.state == "ready" && !f.keyed && f.childPid > 0 && clock.now() - f.rssAt > 2000) {
+      frontRss(clock.now(), rssBytes(f.childPid))
+      f = frontNow()
+    }
+    return answerJson(fd, f.state == "ready" ? 200 : 503, healthJson(f), false)
+  }
+  if (f.keyed && !f.keys.some(key => asked.headers.get("authorization") == `Bearer ${key}`)) {
+    return answerJson(fd, 401, apiError("unauthorized: this server asks for a key", "invalid_request_error", "unauthorized"), false)
+  }
+  if (f.state == "loading") {
+    return answerJson(fd, 503, apiError(`${f.name} is still loading`, "server_error", "loading"), false)
+  }
+  if (asked.method == "GET" && asked.path.endsWith("/models")) {
+    return answerJson(fd, 200, modelsJson(f), false)
+  }
+  if (asked.method == "POST" && asked.path.endsWith("/chat/completions")) {
+    if (f.state == "draining") {
+      return answerJson(fd, 503, apiError("the server is shutting down", "server_error", "draining"), false)
+    }
+    if (asked.tooLarge) {
+      answerJson(fd, 413, apiError(`the request body is larger than ${REQUEST_BODY_MAX_BYTES / 1048576} MiB`, "invalid_request_error", "request_too_large"), true)
+      return false
+    }
+    let body: Map<string, json.Value> | null = null
+    try {
+      body = mapIn(json.parse(asked.body))
+    } catch (e: json.BadJson) {
+      body = null
+    }
+    const given = body
+    if (given == null) {
+      return answerJson(fd, 400, apiError("the request body is not a JSON object", "invalid_request_error", "invalid_json"), false)
+    }
+    requestTaken()
+    const keep = relay(fd, f.innerPort, json.stringify(translateRequest(given)), asked.headers.get("accept") ?? "*/*")
+    requestSettled()
+    return keep
+  }
+  return answerJson(fd, 404, apiError(`unknown path ${asked.path}`, "invalid_request_error", "not_found"), false)
+}
+
+function relay(fd: int, innerPort: int, payload: string, accept: string): bool uses network, screen {
+  const url = `http://127.0.0.1:${innerPort}/v1/chat/completions`
+  let headers: Map<string, string> = new Map()
+  headers.set("content-type", "application/json")
+  headers.set("accept", accept)
+  let up: network.Held | null = null
+  let first: int[] = []
+  let failure = ""
+  try {
+    const target = network.target(url)
+    let opened = network.dial(target, { method: "POST", url, headers, body: payload, timeoutMs: UPSTREAM_IDLE_MS }, false)
+    while (!opened.ended && network.code(opened) == 0) {
+      first = network.head(opened, "127.0.0.1")
+      if (first.length > 0) {
+        break
+      }
+    }
+    up = opened
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+    failure = `${e}`
+  }
+  const held = up
+  if (held == null) {
+    return answerJson(fd, 502, apiError(`llama.cpp did not answer: ${failure}`, "server_error", "upstream"), false)
+  }
+  let inner: network.Held = held
+  const status = network.code(inner) == 0 ? 502 : network.code(inner)
+  const type = network.heads(inner).get("content-type") ?? ""
+  if (type.includes("text/event-stream")) {
+    if (!sent(fd, headOf(status, [["content-type", "text/event-stream"], ["cache-control", "no-cache"], ["connection", "close"]]))) {
+      network.release(inner)
+      return false
+    }
+    let rest = [""]
+    let pending = first
+    let cut = false
+    while (true) {
+      if (pending.length > 0) {
+        const out = ssePush(rest, String.fromCharCode(...pending))
+        if (out != "" && !sent(fd, out)) {
+          cut = true
+          break
+        }
+      }
+      if (inner.ended) {
+        break
+      }
+      try {
+        pending = network.head(inner, "127.0.0.1")
+      } catch (e: network.TimedOut | network.Untrusted | network.Closed) {
+        break
+      }
+    }
+    network.release(inner)
+    if (cut) {
+      screen.error(`[${localEngineIdentity.ENGINE_SPEAKER}] the client dropped the reply; the request to llama.cpp was cut`)
+      return false
+    }
+    sent(fd, sseFlush(rest))
+    return false
+  }
+  let parts = [String.fromCharCode(...first)]
+  while (!inner.ended) {
+    try {
+      const got = network.head(inner, "127.0.0.1")
+      if (got.length > 0) {
+        parts.push(String.fromCharCode(...got))
+      }
+    } catch (e: network.TimedOut | network.Untrusted | network.Closed) {
+      break
+    }
+  }
+  network.release(inner)
+  const text = parts.join("")
+  let parsed: Map<string, json.Value> | null = null
+  try {
+    parsed = mapIn(json.parse(text))
+  } catch (e: json.BadJson) {
+    parsed = null
+  }
+  const reply = parsed
+  if (reply == null) {
+    return sent(fd, `${headOf(status, [["content-type", type != "" ? type : "application/json"], ["content-length", `${text.length}`], ["connection", "keep-alive"]])}${text}`)
+  }
+  return answerJson(fd, status, json.stringify(translateReply(reply)), false)
+}
+
+function freePort(): int uses network fails ServeRefusal {
+  try {
+    const probe = network.listen("127.0.0.1", 0)
+    const port = network.port(probe)
+    network.close(probe)
+    if (port > 0) {
+      return port
+    }
+  } catch (e: network.Taken | network.Untrusted | network.Closed) {
+  }
+  fail ServeRefusal { message: "no free port", code: 1 }
+}
+
+function innerHealthy(port: int): bool uses network {
+  try {
+    return network.request({ method: "GET", url: `http://127.0.0.1:${port}/health`, timeoutMs: 1500 }).status == 200
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+    return false
+  }
+}
+
+function innerProps(port: int): json.Value uses network {
+  try {
+    const answered = network.request({ method: "GET", url: `http://127.0.0.1:${port}/props`, timeoutMs: 3000 })
+    const parsed = json.parse(answered.body)
+    return parsed != null && parsed.kind == "map" ? parsed : null
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed | json.BadJson) {
+    return null
+  }
+}
+
+function childEnv(): Map<string, string> uses files, shell {
+  let out: Map<string, string> = new Map()
+  for (const [key, value] of subprocessEnv.subprocessEnv("own", false)) {
+    if (!key.startsWith("LLAMA_ARG_") && key != "LLAMA_API_KEY") {
+      out.set(key, value)
+    }
+  }
+  out.set("LLAMA_LOG_COLORS", "0")
+  return out
+}
+
+function readChildRecords(port: int): ChildRecord[] uses files, shell {
+  let lines: string[] = []
+  try {
+    lines = files.read(localEngineIdentity.engineChildPidFile(port)).split("\n")
+  } catch (e: files.NotFound | files.Denied) {
+    return []
+  }
+  let records: ChildRecord[] = []
+  for (let at = 0; at < lines.length; at += 2) {
+    const pid = int(lines[at].trim())
+    if (pid == null || !((pid ?? 0) > 0)) {
+      continue
+    }
+    records.push({ pid: pid ?? 0, token: (lines.at(at + 1) ?? "").trim() })
+  }
+  return records
+}
+
+function writeChildRecords(port: int, records: ChildRecord[]) uses files, shell {
+  const file = localEngineIdentity.engineChildPidFile(port)
+  try {
+    if (records.length == 0) {
+      files.remove(file)
+      return
+    }
+    folders.make(paths.dirname(filesPath.style(), file))
+    files.chmod(paths.dirname(filesPath.style(), file), 0o700)
+    files.write(file, records.map(record => `${record.pid}\n${record.token}\n`).join(""))
+    files.chmod(file, 0o600)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function forgetChild(port: int, pid: int, token: string | null) uses files, shell {
+  writeChildRecords(port, readChildRecords(port).filter(record => !(record.pid == pid && (token == null || record.token == token))))
+}
+
+function settleStaleChild(stale: ChildRecord): string uses files, shell {
+  if (stale.pid == shell.self() || stale.token == "") {
+    return "gone"
+  }
+  const live = ownerWatch.getProcessStartToken(stale.pid)
+  if (live == null) {
+    return "unread"
+  }
+  if (processSweep.tokenBinding(stale.token, live) != "bound") {
+    return "gone"
+  }
+  if (!isLlamaServer(stale.pid)) {
+    return "unread"
+  }
+  if (!shell.signal(stale.pid, "TERM")) {
+    return shell.alive(stale.pid) ? "unread" : "gone"
+  }
+  return "stopped"
+}
+
+function reapStaleChild(port: int, say: (line: string) => void uses screen): bool uses files, shell, screen {
+  const left = readChildRecords(port)
+  if (left.length == 0) {
+    try {
+      files.remove(localEngineIdentity.engineChildPidFile(port))
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  let stopped = false
+  for (const stale of left) {
+    const settled = settleStaleChild(stale)
+    if (settled == "unread") {
+      continue
+    }
+    forgetChild(port, stale.pid, stale.token)
+    if (settled != "stopped") {
+      continue
+    }
+    say(`[${localEngineIdentity.ENGINE_SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${port} (pid ${stale.pid})`)
+    stopped = true
+  }
+  return stopped
+}
+
+function rememberChild(port: int, pid: int) uses files, shell {
+  const token = ownerWatch.getProcessStartToken(pid) ?? ""
+  writeChildRecords(port, [{ pid, token }, ...readChildRecords(port).filter(record => record.pid != pid)])
+}
+
+function noLlamaHint(platform: string): string uses files, shell {
+  return localEngineLlama.pickLlamaRelease() != null ? "/model installs it" : localEngineLlama.llamaNoFetchWords(platform, localEngineIdentity.nodeArch())
+}
+
+function say(line: string) uses screen {
+  screen.error(line)
+}
+
+function signalName(asked: string): string {
+  return asked.startsWith("SIG") ? asked : `SIG${asked}`
+}
+
+function placedRepo(root: string, repo: string, gguf: hfCache.GgufSource) uses files, shell fails ServeRefusal {
+  let file: string | null = null
+  try {
+    file = localEnginePull.ggufLaunchFile(root, gguf)
+  } catch (e: files.NotFound | files.Denied) {
+    fail refusal(`${repo} is whole in the Hugging Face cache, but the path llama.cpp opens could not be made (${hfCache.ggufPaths(root, gguf).snapshotFile}): ${e}`)
+  }
+  if (file == null) {
+    fail refusal(`${repo} is not in the Hugging Face cache; the engine does not download: run ${product.binaryName()} ${localEngineIdentity.ENGINE_FLAG} pull ${repo} first`)
+  }
+}
+
+function drained(args: ServeArgs, child: int, asked: string, exitCode: int) : int uses files, shell, clock, screen {
+  frontDraining()
+  say(`shutting down (${signalName(asked)}): draining: new requests get 503; ${frontNow().inFlight} request(s) in progress may finish within ${args.drainSeconds} s`)
+  const deadline = clock.now() + Math.round(args.drainSeconds * 1000)
+  while (frontNow().inFlight > 0 && clock.now() < deadline) {
+    clock.sleep(100)
+  }
+  if (child >= 0) {
+    const pid = shell.pid(child)
+    shell.stop(child)
+    if (pid > 0) {
+      forgetChild(args.port, pid, null)
+    }
+  }
+  frontClosed()
+  say("shutting down: drained")
+  return exitCode
+}
+
+function runServe(args: ServeArgs): int uses files, shell, network, clock, random, screen fails ServeRefusal {
+  const platform = localEngineIdentity.nodePlatform()
+  const point = localEngineModels.engineCheckpointOf(args.repo)
+  if (point == null) {
+    fail refusal(`no backend for ${args.repo} on Mercury's engine; it serves ${localEngineModels.ENGINE_CHECKPOINTS.map(row => row.repo).join(", ")}`)
+  }
+  const root = hfCache.hfCacheRoot()
+  placedRepo(root, point.repo, point.gguf)
+  const wantedDrafter = args.drafter
+  const drafter = wantedDrafter == null ? null : localEngineModels.engineDrafterOf(point, wantedDrafter)
+  if (wantedDrafter != null && drafter == null) {
+    const drafters = point.drafters
+    fail refusal(`${wantedDrafter} is no drafter of ${point.repo} on Mercury's engine${drafters != null ? `; it drafts with ${drafters.map(row => row.repo).join(", ")}` : ""}`)
+  }
+  if (drafter != null) {
+    placedRepo(root, drafter.repo, drafter.gguf)
+  }
+  const kv = args.kv
+  if (kv != null && !point.kvCache.includes(kv)) {
+    fail refusal(`--kv-cache ${kv}: ${point.repo} is served with ${point.kvCache.join(" or ")}`)
+  }
+  const name = args.name ?? point.shortName
+  const keyFile = args.apiKeyFile
+  const keys = keyFile != null ? readKeyFile(keyFile) : []
+  let listener = -1
+  try {
+    listener = network.listen("127.0.0.1", args.port)
+  } catch (e: network.Taken) {
+    fail ServeRefusal { message: `${localEngineIdentity.ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (AddressInUse)`, code: 1 }
+  } catch (e: network.Untrusted | network.Closed) {
+    fail ServeRefusal { message: `${localEngineIdentity.ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (BindFailed)`, code: 1 }
+  }
+  frontOpened(name, keys, keyFile != null, args.host, args.port, args.window)
+  keepFront(listener)
+  try {
+    return served(args, point, drafter, name, root, platform)
+  } catch (e: ServeRefusal) {
+    frontClosed()
+    fail e
+  }
+}
+
+let refusedOnGpu: localEngineProjection.LlamaProjection | null = null
+
+door function noteRefusedOnGpu(projection: localEngineProjection.LlamaProjection | null) {
+  refusedOnGpu = projection
+}
+
+door function refusedOnGpuNow(): localEngineProjection.LlamaProjection | null {
+  return refusedOnGpu
+}
+
+function seatOf(placed: localEngineModels.EnginePlacement): localEngineModels.EngineSeat {
+  return { backend: placed.backend, placement: placed.placement, fitTargetMib: placed.fitTargetMib, kv: placed.kv, draft: placed.draft }
+}
+
+function projectedWith(v: EngineVerdicts, point: localEngineModels.EngineCheckpoint, line: EngineLine): (seat: localEngineModels.EngineSeat) => localEngineProjection.LlamaProjection | null {
+  return (seat: localEngineModels.EngineSeat) => {
+    const said = verdictSaid(v, point, line, seat)
+    if (said != null && localEngineProjection.llamaProjectionRefuses(said)) {
+      noteRefusedOnGpu(said)
+    }
+    return said
+  }
+}
+
+function asked(): string | null uses shell {
+  return shell.asked()
+}
+
+function served(args: ServeArgs, point: localEngineModels.EngineCheckpoint, drafter: localEngineModels.Drafter | null, name: string, root: string, platform: string): int uses files, shell, network, clock, random, screen fails ServeRefusal {
+  const early = asked()
+  if (early != null) {
+    return drained(args, -1, early, 0)
+  }
+  reapStaleChild(args.port, say)
+  const resolved = localEngineLlama.resolveLlamaServer(engineLineNeeds(), args.backend, null)
+  if (!resolved.found) {
+    fail refusal(resolved.refused ?? `llama.cpp is not installed on this machine; ${noLlamaHint(platform)}`)
+  }
+  const llamaBinary = resolved.binary
+  const gpu = resolved.gpu
+  const build = int(resolved.build ?? "")
+  const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
+  let llama: VerdictLlama = { binary: llamaBinary }
+  if (resolved.build != null) {
+    llama.build = resolved.build
+  }
+  if (resolved.commit != null) {
+    llama.commit = resolved.commit
+  }
+  let verdicts = engineVerdicts(root, localEngineIdentity.engineHome(), llama, gpu == null ? 0 : gpu.usableBytes)
+  let load = localEngineModels.loadOf(point)
+  load.promptCacheGib = args.promptCacheGib
+  if (drafter != null) {
+    load.draft = { type: "draft-dflash2", depth: drafter.depth, sinceBuild: drafter.sinceBuild, repo: drafter.repo, weightsBytes: drafter.weightsBytes, kvBytes: drafter.kvBytes, gguf: drafter.gguf }
+  }
+  if (args.kv != null) {
+    load.kvCache = [args.kv ?? "f16"]
+  }
+  const availableRamBytes = availableMemory.readAvailableRamBytes()
+  const ramBytes = availableMemory.totalmem()
+  noteRefusedOnGpu(null)
+  let seat = admission(point.family, load, args.window, ramBytes, gpu, build, projectedWith(verdicts, point, line), availableRamBytes, args.promptCacheExplicit == true)
+  while (seat.line == null && seat.placed.backend != "cpu" && projectedWith(verdicts, point, line)(seatOf(seat.placed)) == null) {
+    const projection = localEngineProjection.askLlamaProjection(llamaBinary, verdictArgs(verdicts, point, line, seatOf(seat.placed), 0), childEnv())
+    const stop = asked()
+    if (stop != null) {
+      return drained(args, -1, stop, 0)
+    }
+    if (projection == null) {
+      break
+    }
+    verdictKeep(verdicts, point, line, seatOf(seat.placed), projection)
+    if (projectedWith(verdicts, point, line)(seatOf(seat.placed)) == null) {
+      break
+    }
+    seat = admission(point.family, load, args.window, ramBytes, gpu, build, projectedWith(verdicts, point, line), availableRamBytes, args.promptCacheExplicit == true)
+  }
+  const refusedLine = seat.line
+  if (refusedLine != null) {
+    fail refusal(refusedLine)
+  }
+  const fit = seat.placed
+  const onGpu = refusedOnGpuNow()
+  if (onGpu != null && fit.backend == "cpu") {
+    const needs = localEngineProjection.llamaProjectionNeeds(onGpu)
+    say(`[${localEngineIdentity.ENGINE_SPEAKER}] ${projectedWords(args.window, needs.needBytes, needs.limitBytes)}: serving on the CPU`)
+  }
+  if (drafter != null && fit.draft == null) {
+    fail refusal(`--drafter drafts on a GPU with llama.cpp b${drafter.sinceBuild} or newer; this start is ${localEngineIdentity.llamaCppWords(resolved.build, resolved.commit)} on ${fit.backend == "cpu" ? "the CPU" : localEngineModels.ENGINE_BACKEND_WORDS.get(fit.backend) ?? fit.backend}`)
+  }
+  const startNeed = localEngineModels.engineStartNeed(true, fit.backend, fit.placement, fit.baseMemoryBytes)
+  if (localFitEvaluate.localStartShort(startNeed, availableRamBytes)) {
+    fail refusal(localFitEvaluate.localStartRefusal(startNeed, availableRamBytes))
+  }
+  const launchLine: EngineLine = { name, window: args.window, promptCacheGib: fit.promptCacheGib }
+  let version: localEngineLlama.LlamaServerVersion = {}
+  if (resolved.version != null) {
+    version.version = resolved.version
+  }
+  if (resolved.build != null) {
+    version.build = resolved.build
+  }
+  if (resolved.commit != null) {
+    version.commit = resolved.commit
+  }
+  const device = fit.backend == "cpu" ? localEngineIdentity.cpuModelWords() : gpu == null ? null : gpu.name
+  const innerPort = freePort()
+  const begun = clock.now()
+  const fitSeat = seatOf(fit)
+  let child = -1
+  try {
+    child = shell.start([llamaBinary, ...verdictArgs(verdicts, point, launchLine, fitSeat, innerPort)], { env: childEnv() })
+  } catch (e: shell.NotStarted) {
+    say(`${localEngineIdentity.ENGINE_SPEAKER}: llama.cpp could not start: ${e}`)
+    frontClosed()
+    return 1
+  }
+  const childPid = shell.pid(child)
+  rememberChild(args.port, childPid)
+  frontLaunched(innerPort, fit.backend, fit.placement, device, version, llamaBinary, childPid, begun)
+  let lastChildLine = ""
+  let carry = ""
+  let ready = false
+  let nextHealth = clock.now()
+  while (true) {
+    const stop = asked()
+    if (stop != null) {
+      return drained(args, child, stop, 0)
+    }
+    let exited = -1
+    try {
+      const piece = shell.read(child, { timeout: 250 })
+      carry += piece.stdout + piece.stderr
+      exited = piece.code
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      exited = 1
+    }
+    const cut = carry.lastIndexOf("\n")
+    if (cut >= 0 || exited >= 0) {
+      const whole = exited >= 0 ? carry : carry.slice(0, cut)
+      carry = exited >= 0 ? "" : carry.slice(cut + 1)
+      for (const raw of whole.split("\n")) {
+        const trimmed = raw.trim()
+        if (trimmed == "") {
+          continue
+        }
+        lastChildLine = trimmed
+        const layers = regex.find(OFFLOADED, trimmed, 0)
+        if (layers != null) {
+          frontLayers(int(regex.group(layers, trimmed, 1) ?? "") ?? 0, int(regex.group(layers, trimmed, 2) ?? "") ?? 0)
+        }
+        say(`${localEngineIdentity.ENGINE_CHILD_PREFIX}${trimmed}`)
+      }
+    }
+    if (exited >= 0) {
+      const signal = shell.signal(child)
+      const code = exited == 0 && signal == null ? 0 : exited > 0 ? exited : 1
+      say(`${localEngineIdentity.ENGINE_SPEAKER}: llama.cpp exited${signal != null ? ` on ${signalName(signal ?? "")}` : ` ${exited}`}${lastChildLine != "" ? `${itemGap.GAP}${lastChildLine}` : ""}`)
+      forgetChild(args.port, childPid, null)
+      frontClosed()
+      return code
+    }
+    if (!ready && clock.now() >= nextHealth) {
+      nextHealth = clock.now() + 250
+      if (innerHealthy(innerPort)) {
+        ready = true
+        const props = innerProps(innerPort)
+        const settings = props == null ? null : wirecore.at(props, "default_generation_settings")
+        const nCtx = settings == null ? null : numberIn(wirecore.at(settings, "n_ctx"))
+        const served = nCtx == null ? args.window : Math.round(nCtx ?? 0.0)
+        frontReady(served, localEngineIdentity.llamaSeparatesToolTemplate(props))
+        const f = frontNow()
+        const backendWords = localEngineModels.ENGINE_BACKEND_WORDS.get(fit.backend) ?? fit.backend
+        const placedWords = fit.placement == "cpu" ? "the CPU" : fit.placement == "gpu-cpu" ? `${backendWords} + CPU${f.layers >= 0 ? ` (${f.offloaded}/${f.layers} layers on GPU)` : ""}` : backendWords
+        say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${localEngineIdentity.llamaCppWords(version.build, version.commit)} on ${placedWords}; context: ${served}; prompt cache: ${launchLine.promptCacheGib} GiB; loaded in ${textFormat.formatSecondsShort(clock.now() - begun, false, false)})`)
+      }
+    }
+  }
+  return 0
+}

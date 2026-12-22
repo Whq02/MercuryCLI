@@ -1,0 +1,25 @@
+const PREVIOUS_ROW_INLINE_CHARS = 4000
+
+function previousRowArtifact(text: string): string uses files, shell {
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.join(style, mercuryTempDir.getMercuryTempDir(), "query-results"), `sqlite-row-${hash.sha256Hex(text).slice(0, 16)}`)
+  return paths.join(style, folder, "row.json")
+}
+
+function sqliteRowRewindNote(row: structuredTargets.Row): resultText.Pair uses files, shell {
+  const previous = row.text
+  if (!row.found) {
+    return editResultWords.ROW_NEW
+  }
+  const file = previousRowArtifact(previous)
+  let kept = false
+  try {
+    files.stat(file)
+    kept = true
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  if (row.characters > PREVIOUS_ROW_INLINE_CHARS || kept) {
+    return resultText.append(editResultWords.ROW_OLD, resultText.format(editResultWords.ROW_FILE, [["count", numerals.grouped(row.characters)], ["file", file]]))
+  }
+  return resultText.compose([editResultWords.ROW_OLD, editResultWords.ROW_DATA, previous.trimEnd()])
+}

@@ -1,0 +1,11 @@
+const DESCRIPTION = { today: "Changes one memory record by id; supersede moves a consolidated fact to history with a superseded-by pointer (consolidated facts are never deleted). A pending row (pending:<ts>) is a draft: retract strikes it and no history is kept; supersede or amend replaces it with a new pending row, and the new row keeps the old words as its history until consolidation files the fact. A rule the user asked for changes only on their answer to a card the call puts to them with the rule's words as stored and what will happen: Yes runs the op, No returns \"the user kept the rule\" and nothing changes; under the sovereign permission mode the op runs without the card and its record says so.", text: "Update one memory record by ID. Supersede moves a consolidated fact to history with a replacement link. It never deletes the fact.\n\nA `pending:<ts>` row is a draft. Retract removes it without history. Supersede or amend creates a replacement draft with the old text as history until consolidation.\n\nFor a rule the user requested, a card shows the stored words and proposed action. Yes runs the operation. No returns \"the user kept the rule\" without changes. In sovereign mode the operation runs without a card and its record says so." }
+
+const FIELD_OP = { today: "supersede = new truth; amend = fix wording (needs full record read this session); retract = mark wrong.", text: "supersede: new fact. amend: correct words after a full read this session. retract: mark incorrect." }
+
+const FIELD_ID = { today: "Record id: seq:<n> (consolidated) or pending:<ts> (draft).", text: "Record ID: `seq:<n>` (consolidated) or `pending:<ts>` (draft)." }
+
+const FIELD_CONTENT = { today: "New/corrected text (supersede, amend).", text: "New or corrected text for supersede or amend." }
+
+const FIELD_REPLACEMENT_ID = { today: "supersede: existing seq:<n> instead of content.", text: "supersede: prior `seq:<n>` instead of content." }
+
+const FIELD_REASON = { today: "Reason for correction.", text: "Why the record needs correction." }

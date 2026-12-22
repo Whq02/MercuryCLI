@@ -1,0 +1,65 @@
+type ScrollKeyArgs = {
+  pageStep: int,
+  viewport: int,
+  modalUp: bool,
+  topOverlayOwnsPageKeys: bool,
+  crewViewOpen: bool,
+  wheelYieldsToTopOverlay: bool,
+  scrollable: bool
+}
+
+type Outcome = "scrolled" | "passed" | "copy"
+
+function runScroll(mut scroll: int, delta: int, scrollable: bool): bool {
+  if (!scrollable) {
+    return false
+  }
+  scroll = max(0, min(Messages.TOP, scroll - delta))
+  return true
+}
+
+function scrollKeyHandlersOf(action: string, a: ScrollKeyArgs, mut messages: Messages.State): Outcome {
+  switch (action) {
+    case "scroll:pageUp":
+      if (a.topOverlayOwnsPageKeys || a.crewViewOpen || !runScroll(messages.scroll, 0 - a.pageStep, a.scrollable)) {
+        return "passed"
+      }
+    case "scroll:pageDown":
+      if (a.topOverlayOwnsPageKeys || a.crewViewOpen || !runScroll(messages.scroll, a.pageStep, a.scrollable)) {
+        return "passed"
+      }
+    case "scroll:lineUp":
+      if (a.topOverlayOwnsPageKeys || a.wheelYieldsToTopOverlay) {
+        return "passed"
+      }
+      runScroll(messages.scroll, a.modalUp ? -3 : -1, a.scrollable)
+    case "scroll:lineDown":
+      if (a.topOverlayOwnsPageKeys || a.wheelYieldsToTopOverlay) {
+        return "passed"
+      }
+      runScroll(messages.scroll, a.modalUp ? 3 : 1, a.scrollable)
+    case "scroll:top":
+      if (a.topOverlayOwnsPageKeys) {
+        return "passed"
+      }
+      messages.scroll = Messages.TOP
+    case "scroll:bottom":
+      if (a.topOverlayOwnsPageKeys) {
+        return "passed"
+      }
+      messages.scroll = 0
+    case "scroll:halfPageUp":
+      runScroll(messages.scroll, 0 - max(1, a.viewport / 2), a.scrollable)
+    case "scroll:halfPageDown":
+      runScroll(messages.scroll, max(1, a.viewport / 2), a.scrollable)
+    case "scroll:fullPageUp":
+      runScroll(messages.scroll, 0 - max(1, a.viewport), a.scrollable)
+    case "scroll:fullPageDown":
+      runScroll(messages.scroll, max(1, a.viewport), a.scrollable)
+    case "selection:copy":
+      return "copy"
+    default:
+      return "passed"
+  }
+  return "scrolled"
+}

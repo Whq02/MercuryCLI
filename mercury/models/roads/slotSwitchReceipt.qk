@@ -1,0 +1,3 @@
+function paintSlotSwitchReceipt(outcome: slotSwitch.SlotSwitchOutcome) uses screen, clock {
+  seatReceipts.mintImmediateReceipt(outcome.receipt, outcome.switched ? "info" : "warning", null)
+}

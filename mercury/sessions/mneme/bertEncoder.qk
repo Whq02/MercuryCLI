@@ -1,0 +1,178 @@
+const ACCELERATED = files.system() == "macos"
+
+door function linear(x: int, out: int, matrix: ggufBert.Pair, rows: int, inputs: int, outputs: int, scratch: int) uses files, shell {
+  if (ACCELERATED || matrix.quant != 8 || !system.gemmQ8(x, matrix.weight, out, rows, outputs, inputs, scratch)) {
+    f32.matmul(x, ggufBert.matrix(matrix, inputs * outputs, scratch), out, rows, outputs, inputs)
+  }
+  if (matrix.bias != 0) {
+    f32.bias(out, matrix.bias, rows, outputs)
+  }
+}
+
+door function normalize(x: int, matrix: ggufBert.Pair, rows: int, m: ggufBert.Metadata) uses files, shell {
+  f32.norm(x, x, matrix.weight, matrix.bias, rows, m.dim, m.epsilon)
+}
+
+door function embed(model: ggufBert.Model, ids: int[], dst: int) uses files, shell {
+  const d = model.meta.dim
+  const pos = model.positions
+  const place = system.memory(4 * d)
+  for (let i = 0; i < ids.length; i += 1) {
+    const row = dst + 4 * d * i
+    ggufBert.row(model.tokens, ids[i], d, row)
+    if (pos == null || (i + 1) * d > pos.count) {
+      continue
+    }
+    ggufBert.row(pos, i, d, place)
+    f32.add(row, place, row, d)
+  }
+  system.release(place)
+  if (model.types == 0) {
+    return
+  }
+  f32.bias(dst, model.types, ids.length, d)
+}
+
+door function rotate(row: int, half: int, sin: float, cos: float) uses shell {
+  const a = system.real(row, 4)
+  const b = system.real(row + half, 4)
+  system.setReal(row, 4, a * cos - b * sin)
+  system.setReal(row + half, 4, a * sin + b * cos)
+}
+
+door function rotary(qkv: int, count: int, m: ggufBert.Metadata) uses shell {
+  const head = m.dim / m.heads
+  for (let i = 0; i < head / 2; i += 1) {
+    const frequency = Math.pow(m.rope, -2.0 * i / head)
+    for (let t = 1; t < count; t += 1) {
+      const sin = Math.sin(t * frequency)
+      const cos = Math.cos(t * frequency)
+      for (let h = 0; h < m.heads; h += 1) {
+        const at = qkv + 4 * (t * 3 * m.dim + h * head + i)
+        rotate(at, 4 * (head / 2), sin, cos)
+        rotate(at + 4 * m.dim, 4 * (head / 2), sin, cos)
+      }
+    }
+  }
+}
+
+door function attention(m: ggufBert.Metadata, q: int, k: int, v: int, dst: int, scores: int, count: int, keep: int, stride: int) uses files, shell {
+  const head = m.dim / m.heads
+  const scale = 1.0 / Math.sqrt(head)
+  for (let h = 0; h < m.heads; h += 1) {
+    const offset = 4 * head * h
+    f32.gemm(q + offset, k + offset, scores, keep, count, head, stride, stride, count, true, scale)
+    f32.softmax(scores, count, keep)
+    f32.gemm(scores, v + offset, dst + offset, keep, head, count, count, stride, m.dim, false, 1.0)
+  }
+}
+
+door function residual(x: int, projected: int, norm: ggufBert.Pair, rows: int, m: ggufBert.Metadata) uses files, shell {
+  f32.add(x, projected, x, rows * m.dim)
+  normalize(x, norm, rows, m)
+}
+
+door function gated(up: int, gate: int, count: int) uses shell {
+  for (let i = 0; i < count; i += 1) {
+    const g = system.real(gate + 4 * i, 4)
+    const silu = g / (1.0 + Math.exp(-g))
+    system.setReal(up + 4 * i, 4, system.real(up + i * 4, 4) * silu)
+  }
+}
+
+door function pooled(x: int, rows: int, d: int): float[] uses files, shell {
+  for (let i = 1; i < rows; i += 1) {
+    f32.add(x, x + i * d * 4, x, d)
+  }
+  const mag = Math.sqrt(f32.dot(x, x, d))
+  let values: float[] = []
+  for (let j = 0; j < d; j += 1) {
+    const value = system.real(x + 4 * j, 4)
+    values.push(mag > 0.0 ? value / mag : value)
+  }
+  return values
+}
+
+door function encode(model: ggufBert.Model, texts: string[], query: bool): float[][] uses files, shell {
+  const m = model.meta
+  const d = m.dim
+  const wide = m.hidden
+  const combined = m.arch == "nomic-bert"
+  let inputs: int[][] = []
+  let total = 0
+  let longest = 0
+  for (const text of texts) {
+    const ids = bertPieces.tokenize(m, text, query)
+    inputs.push(ids)
+    total += ids.length
+    longest = max(longest, ids.length)
+  }
+  if (total == 0) {
+    return []
+  }
+  const size = 4 * total * d
+  const work = max(size * 4, 4 * total * (wide + (combined ? max(d, wide) : d)))
+  const x = system.memory(size + work + 4 * longest * longest)
+  const q = x + size
+  const k = q + (combined ? 4 * d : size)
+  const v = k + (combined ? 4 * d : size)
+  const heads = q + 3 * size
+  const scores = q + work
+  const stride = combined ? 3 * d : d
+  let row = 0
+  for (const ids of inputs) {
+    embed(model, ids, x + row * d * 4)
+    row += ids.length
+  }
+  normalize(x, model.embedding, total, m)
+  const gpu = bertCompute.encode(model, x, inputs, total)
+  const scratch = gpu ? 0 : system.memory(max(4 * d * max(3 * d, wide), 2 * total * max(d, wide)))
+  for (let depth = 0; !gpu && depth < model.layers.length; depth += 1) {
+    const layer = model.layers[depth]
+    const firstOnly = depth + 1 == model.layers.length && m.pool == 2
+    linear(x, q, layer.query, total, d, stride, scratch)
+    if (!combined) {
+      linear(x, k, layer.key, total, d, d, scratch)
+      linear(x, v, layer.value, total, d, d, scratch)
+    }
+    let start = 0
+    let keep = 0
+    for (const ids of inputs) {
+      const offset = 4 * stride * start
+      const rows = firstOnly ? 1 : ids.length
+      if (combined) {
+        rotary(q + offset, ids.length, m)
+      }
+      attention(m, q + offset, k + offset, v + offset, heads + 4 * keep * d, scores, ids.length, rows, stride)
+      if (start != keep) {
+        system.write(x + 4 * keep * d, system.read(x + 4 * start * d, d * 4))
+      }
+      keep += rows
+      start += ids.length
+    }
+    linear(heads, q, layer.projection, keep, d, d, scratch)
+    residual(x, q, layer.attention, keep, m)
+    linear(x, q, layer.up, keep, d, wide, scratch)
+    const next = q + 4 * keep * wide
+    if (combined) {
+      f32.matmul(x, ggufBert.matrix(layer.gate, d * wide, scratch), next, keep, wide, d)
+      gated(q, next, keep * wide)
+    } else {
+      f32.gelu(q, keep * wide)
+    }
+    linear(q, next, layer.down, keep, wide, d, scratch)
+    residual(x, next, layer.output, keep, m)
+  }
+  let vectors: float[][] = []
+  let start = 0
+  for (const ids of inputs) {
+    const count = m.pool == 2 ? 1 : ids.length
+    vectors.push(pooled(x + start * 4 * d, count, d))
+    start += gpu ? ids.length : count
+  }
+  if (scratch != 0) {
+    system.release(scratch)
+  }
+  system.release(x)
+  return vectors
+}

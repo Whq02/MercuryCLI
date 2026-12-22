@@ -1,0 +1,125 @@
+const HANDSHAKE_MS = 15000
+const END_MARK_GRACE_MS = 1500
+const INTERRUPT_ESCALATION_MS = 2000
+
+type Kernel = { child: int, conn: int, token: string, count: int }
+type Started = { kernel: Kernel | null, error: resultText.Pair }
+type Stream = { sink: outputSink.Sink, held: string, marked: bool }
+
+function stream(): Stream {
+  return { sink: outputSink.sink(), held: "", marked: false }
+}
+
+function deliver(mut dest: Stream, data: string, mark: string): string {
+  if (data == "") {
+    return ""
+  }
+  let text = dest.held + data
+  dest.held = ""
+  const at = text.indexOf(mark)
+  if (at >= 0) {
+    dest.marked = true
+    text = text.slice(0, at) + text.slice(at + mark.length)
+  } else {
+    const last = text.lastIndexOf("\u{1f}")
+    if (last >= 0 && mark.startsWith(text.slice(last))) {
+      dest.held = text.slice(last)
+      text = text.slice(0, last)
+    }
+  }
+  outputSink.push(dest.sink, text)
+  return text
+}
+
+function admit(listener: int, child: int, token: string): int uses network, shell, clock {
+  const until = (clock.ticks() / 1000000) + HANDSHAKE_MS
+  while ((clock.ticks() / 1000000) < until && shell.pid(child) != 0) {
+    let fd = -1
+    try {
+      fd = network.accept(listener, 100)
+      let head = ""
+      while (head.length < evalProtocol.UNPROVEN_SOCKET_CAP && (clock.ticks() / 1000000) < until) {
+        const data = network.receive(fd, evalProtocol.UNPROVEN_SOCKET_CAP - head.length, 500)
+        if (data.length == 0) {
+          break
+        }
+        head += String.fromCharCode(...data)
+        const nl = head.indexOf("\n")
+        if (nl >= 0) {
+          if (evalProtocol.parsed(head.slice(0, nl), token)?.t == "ready") {
+            return fd
+          }
+          break
+        }
+      }
+    } catch (e: network.TimedOut | network.Closed) {}
+    if (fd >= 0) {
+      network.close(fd)
+    }
+  }
+  return -1
+}
+
+function launch(language: string, interpreter: string, cwd: string, confined: bool): Started uses files, shell, clock, network, random {
+  let listener = -1
+  let child = -1
+  try {
+    const runner = runnerCache.ensureCached(language)
+    const token = hash.sha256Hex(String.fromCharCode(...random.bytes(16))).slice(0, 32)
+    listener = network.listen("127.0.0.1", 0)
+    const argv = [interpreter, runner, "--protocol-port", String(network.port(listener))]
+    child = shell.start(argv, { cwd, env: kernelEnv.buildKernelEnv(language), confine: confined })
+    shell.write(child, json.stringify({ t: "hello", token, cwd, homes: envUtils.homesGuarded() }) + "\n")
+    const conn = admit(listener, child, token)
+    network.close(listener)
+    if (conn >= 0) {
+      return { kernel: { child, conn, token, count: 0 }, error: { today: "", text: "" } }
+    }
+    shell.stop(child)
+    return { kernel: null, error: resultText.format(evalResultWords.HANDSHAKE, [["interpreter", interpreter]]) }
+  } catch {
+    if (listener >= 0) {
+      network.close(listener)
+    }
+    if (child >= 0) {
+      shell.stop(child)
+    }
+    return { kernel: null, error: resultText.format(evalResultWords.START, [["interpreter", interpreter]]) }
+  }
+}
+
+door function starting(language: string, interpreter: string, cwd: string, confined: bool): int uses files, shell, clock, network, random {
+  return jobs.kept(spawn launch(language, interpreter, cwd, confined))
+}
+
+door function started(ticket: int, interpreter: string): Started uses files, shell, clock, network, random {
+  const job: Job<Started> | null = jobs.taken(ticket)
+  if (job != null) {
+    return await job
+  }
+  return { kernel: null, error: resultText.format(evalResultWords.START, [["interpreter", interpreter]]) }
+}
+
+function dispose(kernel: Kernel) uses shell, network {
+  try {
+    shell.write(kernel.child, "{\"t\":\"bye\"}\n")
+    shell.wait(kernel.child, 1500)
+  } catch {}
+  network.close(kernel.conn)
+  shell.stop(kernel.child)
+}
+
+function alive(kernel: Kernel): bool uses shell {
+  while (shell.pid(kernel.child) != 0) {
+    try {
+      if (shell.read(kernel.child, 0).code != -1) {
+        return false
+      }
+    } catch (e: shell.TimedOut) {
+      return true
+    } catch (e: shell.Closed) {
+      return false
+    }
+  }
+  return false
+}

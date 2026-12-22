@@ -1,0 +1,28 @@
+const MODEL_PICKER_POPUP_MIN_ROWS = 10
+const MODEL_PICKER_POPUP_SPARE_ROWS = 7
+
+type Tall = { rows: int, top: int }
+
+function tallOf(host: PopupGutter.PopupBounds, terminalRows: int): Tall {
+  const budget = max(MODEL_PICKER_POPUP_MIN_ROWS, terminalRows - MODEL_PICKER_POPUP_SPARE_ROWS)
+  const top = max(host.top + 1, (terminalRows - budget) / 2)
+  return { rows: max(0, min(budget, host.top + host.rows - 1 - top)), top }
+}
+
+function modelPickerPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, centred: bool): PopupGutter.PopupGeometry {
+  const width = geometry.panelWidth(host.columns, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
+  const tall = tallOf(host, terminalRows)
+  return PopupGutter.popupGeometry(host, width, tall.rows, tall.top, centred)
+}
+
+type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
+
+function ModelPickerPopupSlot(under: string[], host: PopupGutter.PopupBounds, terminalRows: int, tokens: mercuryTokens.Tokens): Raised | null uses files, shell {
+  const sized = modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
+  const drawn = mercuryModel.drawn({ rows: sized.rows, columns: host.columns, width: sized.width }, tokens)
+  if (drawn == null) {
+    return null
+  }
+  const popup = PopupGutter.shown(drawn.rows, modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred()))
+  return { rows: PopupGutter.PopupGutter(under, drawn.rows, popup), popup }
+}

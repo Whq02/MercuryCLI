@@ -1,0 +1,36 @@
+function known(coding: string): bool {
+  return coding == "identity" || coding == "gzip" || coding == "x-gzip" || coding == "deflate" || coding == "br" || coding == "zstd"
+}
+
+function one(coding: string, bytes: string): string | null {
+  try {
+    if (coding == "gzip" || coding == "x-gzip") {
+      return zlib.gunzip(bytes)
+    }
+    if (coding == "deflate") {
+      const body = zlib.inflate(bytes) catch { return zlib.inflateRaw(bytes) }
+      return body
+    }
+    if (coding == "br") {
+      return brotli.decompress(bytes)
+    }
+    if (coding == "zstd") {
+      return zstd.decompress(bytes)
+    }
+    return coding == "identity" ? bytes : null
+  } catch {
+    return null
+  }
+}
+
+function decoded(codings: string[], parts: string[]): int[] | null {
+  let bytes = parts.join("")
+  for (let i = codings.length - 1; i >= 0; i -= 1) {
+    const got = one(codings[i], bytes)
+    if (got == null) {
+      return null
+    }
+    bytes = got
+  }
+  return bytes.bytes()
+}

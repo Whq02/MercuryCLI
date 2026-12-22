@@ -1,0 +1,41 @@
+function labelForCount(count: int, pluralLabel: string): string {
+  if (count != 1) {
+    return pluralLabel
+  }
+  if (pluralLabel.endsWith("ches") || pluralLabel.endsWith("shes") || pluralLabel.endsWith("sses") || pluralLabel.endsWith("xes") || pluralLabel.endsWith("zes")) {
+    return pluralLabel.slice(0, pluralLabel.length - 2)
+  }
+  return pluralLabel.endsWith("s") ? pluralLabel.slice(0, pluralLabel.length - 1) : pluralLabel
+}
+
+function SearchResultSummary(theme: themeTheme.Theme, count: int, label: string, secondaryCount: int, secondaryLabel: string, body: string, verbose: bool, trailer: string, saved: string, width: int): string[] {
+  let summary = `Found ${color.bold(`${count}`, theme.text)} ${labelForCount(count, label)}`
+  if (secondaryLabel != "") {
+    summary += ` across ${color.bold(`${secondaryCount}`, theme.text)} ${labelForCount(secondaryCount, secondaryLabel)}`
+  }
+  summary += ToolCardMeta(theme, trailer)
+  if (count > 0 && body != "" && !verbose) {
+    summary += ` ${CtrlOToExpand.CtrlOToExpand(true)}`
+  }
+  let rows = MessageResponse.MessageResponse(summary, width, 0)
+  if (verbose && body != "") {
+    const lines = wrap.plain(body).split("\n")
+    for (const line of lines) {
+      for (const piece of wrap.flowed(line == "" ? " " : line, max(1, width - 6))) {
+        rows.push(`      ${piece}`)
+      }
+    }
+    if (saved != "") {
+      const more = (secondaryLabel == "" ? count : secondaryCount) - lines.length
+      const left = more > 0 ? `\u{2026} +${more} more line${more == 1 ? "" : "s"}${itemGap.GAP}` : "\u{2026} "
+      for (const piece of wrap.flowed(`${left}${FilePathLink.getDisplayPath(saved)}`, max(1, width - 6))) {
+        rows.push(`      ${ThemedText.dimColor(piece)}`)
+      }
+    }
+  }
+  return rows
+}
+
+function ToolCardMeta(theme: themeTheme.Theme, text: string): string {
+  return text == "" ? "" : color.paint(`${itemGap.GAP}${text}`, theme.inactive)
+}

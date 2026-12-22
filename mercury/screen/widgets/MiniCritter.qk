@@ -1,0 +1,36 @@
+function miniDef(critter: sessionAccentState.Critter): critterData.CritterDef {
+  return { ...critterData.critterDefForKey(critter.key), hue: critter.accent, hueDeep: critter.accentDeep }
+}
+
+function BareMiniArt(def: critterData.CritterDef, motion: motionGovernor.Motion, now: int): string[] {
+  let artWidth = 0
+  for (const row of def.squareDock) {
+    artWidth = max(artWidth, row.length)
+  }
+  const art = AnimatedCritterArt.AnimatedCritterArt(def, { ...AnimatedCritterArt.plain(), square: true }, motion, now)
+  const left = (critterData.CR_COLS - artWidth) / 2
+  const right = critterData.CR_COLS - artWidth - left
+  let lines: string[] = []
+  for (let i = 0; i < critterData.SQUARE_DOCK_ART_LINES; i += 1) {
+    const row = i < art.length ? wrap.clip(art[i], artWidth, "") : ""
+    lines.push(repeat(" ", left).join("") + glyphs.padTo(row, artWidth) + repeat(" ", right).join(""))
+  }
+  return lines
+}
+
+function MiniCritter(bare: bool, motion: motionGovernor.Motion, now: int): string[] {
+  const def = miniDef(sessionAccentState.getSessionAccent())
+  const art = BareMiniArt(def, motion, now)
+  if (bare) {
+    return art
+  }
+  const tok = useMercuryTokens.tokens()
+  const before = color.paint(glyphs.GLYPH.sparkFaint, tok.accentSoft) + color.paint(" \u{2500}\u{2500} ", mercuryPalette.FAINT)
+  const after = color.paint(" \u{2500}\u{2500} ", mercuryPalette.FAINT) + color.paint(glyphs.GLYPH.sparkFaint, tok.accentSoft)
+  const middle = art.length / 2
+  let lines: string[] = []
+  for (let i = 0; i < art.length; i += 1) {
+    lines.push(i == middle ? before + art[i] + after : "     " + art[i] + "     ")
+  }
+  return lines
+}

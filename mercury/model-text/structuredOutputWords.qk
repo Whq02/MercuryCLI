@@ -1,0 +1,3 @@
+const DESCRIPTION = { today: "Use this tool to provide your final structured output. Call it exactly once, at the end of your response, with the output in the requested format.", text: "Finish the response with exactly one call to this tool. Supply the final structured output in the requested format." }
+
+const ANSWER_FORM = { today: "End your response with one JSON value and no other text. The value must agree with the JSON Schema below. If you have no value for an optional field, omit that field.", text: "End your response with one JSON value and no other text. The value must agree with the JSON Schema below. If you have no value for an optional field, omit that field." }

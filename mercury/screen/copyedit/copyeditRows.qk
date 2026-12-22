@@ -1,0 +1,151 @@
+type CopyeditTone = "faint" | "warn" | "info"
+
+type CopyeditCell = { text: string, tone: CopyeditTone }
+
+type KeyedCell = { key: string, text: string, tone: CopyeditTone, width: int }
+
+function paraphraseOption(): string {
+  return `For this machine there is /paraphrase, which sends your text to Scribbr's site to rewrite it: run ${product.binaryName()} extensions enable paraphrase@mercury in a terminal, then use /paraphrase.`
+}
+
+const COPYEDIT_WORDS = {
+  local: "Copyedit rewrites your text on this machine.",
+  slow: "No GPU on this machine can hold an engine: a rewrite will be slow here.",
+  nothingFits: "No engine fits the memory of this machine.",
+  unreadGpu: "Mercury cannot read this machine's GPU, and a rewrite on the processor alone is slow.",
+  off: "Off",
+  offWords: "turn Copyedit off",
+  footer: `\u{2191}\u{2193} select${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc closes`,
+  askFooter: `\u{21b5} downloads${itemGap.GAP}esc goes back`,
+  busyFooter: "esc stops"
+}
+
+const STATE_WORDS = ["downloaded", "in the Bank", "not downloaded"]
+const GAP = 2
+const DROP_ORDER = ["needs", "size", "best"]
+const MIB = 1048576
+const TRAILING = regex.compile("[.\\s]+$", "")
+
+function stateWords(state: copyeditFiles.CopyeditFileState): string {
+  return state == "ready" ? STATE_WORDS[0] : state == "unchecked" ? STATE_WORDS[1] : STATE_WORDS[2]
+}
+
+function copyeditReadFailure(error: string): string {
+  return `Copyedit could not read its engines here (${regex.replace(TRAILING, error, "")}): Escape closes this, and /copyedit tries again.`
+}
+
+function copyeditMachineWords(facts: copyeditFacts.CopyeditFacts): string {
+  const machine = facts.machine
+  const est = machine.gpuEstimated == true ? ` est. (allows ${((machine.gpuContextAllowanceBytes ?? 350 * MIB) + MIB / 2) / MIB} MiB context)` : ""
+  const gpuUsable = machine.gpuUsableBytes
+  const gpu = gpuUsable != null && gpuUsable != machine.usableBytes ? `${itemGap.GAP}${localServerMemory.gibWords(gpuUsable)} GPU${est}` : ""
+  return `${localServerMemory.gibWords(machine.ramBytes)} memory${gpu}${itemGap.GAP}${localServerMemory.gibWords(machine.usableBytes)} for a model`
+}
+
+function copyeditStateWords(facts: copyeditFacts.CopyeditFacts): string {
+  const on = facts.on
+  if (on == null) {
+    return "Copyedit is off"
+  }
+  return `Copyedit is on${itemGap.GAP}${facts.rows.find(candidate => candidate.row.id == on)?.row.label ?? on}`
+}
+
+function copyeditAdvice(facts: copyeditFacts.CopyeditFacts): string[] {
+  if (facts.rows.some(candidate => candidate.best)) {
+    return []
+  }
+  if (!facts.rows.some(candidate => candidate.fit.fits)) {
+    return [COPYEDIT_WORDS.nothingFits, paraphraseOption()]
+  }
+  if (facts.machine.gpuState == "unreadable" || (facts.machine.gpuState == null && facts.machine.gpuBytes == null)) {
+    return [COPYEDIT_WORDS.unreadGpu, paraphraseOption()]
+  }
+  if (facts.slow) {
+    return [COPYEDIT_WORDS.slow, paraphraseOption()]
+  }
+  return [paraphraseOption()]
+}
+
+function copyeditLabelWidth(facts: copyeditFacts.CopyeditFacts): int {
+  return Math.max(glyphs.displayWidth(COPYEDIT_WORDS.off), ...facts.rows.map(candidate => glyphs.displayWidth(candidate.row.label))) + GAP
+}
+
+function widest(words: string[]): int {
+  return Math.max(...words.map(word => glyphs.displayWidth(word))) + GAP
+}
+
+function fitText(facts: copyeditFacts.CopyeditFacts, candidate: copyeditFacts.CopyeditRowFacts): string {
+  if (!candidate.fit.fits) {
+    return "does not fit"
+  }
+  const short = copyeditShortBytes(facts, candidate)
+  return short != null ? `free ${localServerMemory.gibWords(short)}` : candidate.fit.placement == "gpu-cpu" ? "GPU + CPU" : candidate.fit.onCpu ? `CPU${itemGap.GAP}slow` : "fits"
+}
+
+function copyeditCells(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.CopyeditRowFacts, width: int): CopyeditCell[] {
+  const sizes = facts.rows.map(candidate => hostBank.bytesWords(candidate.row.bytes))
+  const needs = facts.rows.map(candidate => `needs ${localServerMemory.gibWords(candidate.fit.neededBytes)}`)
+  const fit = fitText(facts, row)
+  let cells: KeyedCell[] = [
+    { key: "size", text: hostBank.bytesWords(row.row.bytes), tone: "faint", width: widest(sizes) },
+    { key: "needs", text: `needs ${localServerMemory.gibWords(row.fit.neededBytes)}`, tone: "faint", width: widest(needs) },
+    { key: "fit", text: fit, tone: fit == "fits" ? "faint" : "warn", width: widest(["does not fit", `CPU${itemGap.GAP}slow`, "GPU + CPU", ...facts.rows.map(candidate => fitText(facts, candidate))]) },
+    { key: "state", text: stateWords(row.place.state), tone: "faint", width: widest(STATE_WORDS) },
+    { key: "best", text: row.best ? "best fit" : "", tone: "info", width: glyphs.displayWidth("best fit") }
+  ]
+  for (const drop of DROP_ORDER) {
+    if (cells.reduce((sum, cell) => sum + cell.width, 0) <= width) {
+      break
+    }
+    cells = cells.filter(cell => cell.key != drop)
+  }
+  return cells.map(cell => ({ text: glyphs.padTo(cell.text, cell.width), tone: cell.tone }))
+}
+
+function copyeditFolder(row: copyeditFacts.CopyeditRowFacts): string uses files, shell {
+  return paths.dirname(gitRoot.style(), copyeditFiles.copyeditFilePath(row.row, row.place.folder))
+}
+
+function copyeditCard(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.CopyeditRowFacts): string uses files, shell {
+  if (!row.fit.fits) {
+    return `needs ${localServerMemory.gibWords(row.fit.neededBytes)}, and this machine can give a model ${localServerMemory.gibWords(facts.machine.usableBytes)}`
+  }
+  const cpuNote = row.fit.placement == "gpu-cpu" ? `runs partly on the GPU and partly on the CPU${itemGap.GAP}` : row.fit.onCpu ? `runs on the CPU (slow)${itemGap.GAP}` : ""
+  if (row.place.state == "absent") {
+    return `${cpuNote}\u{21b5} downloads ${hostBank.bytesWords(row.row.bytes)} to ${hostBank.shortFolder(copyeditFolder(row))}, then turns Copyedit on`
+  }
+  if (row.place.state == "unchecked") {
+    return `${cpuNote}\u{21b5} checks the file, with no download, and turns Copyedit on if it is the engine's`
+  }
+  return facts.on == row.row.id ? `${cpuNote}this session's engine` : `${cpuNote}\u{21b5} turns Copyedit on with this engine`
+}
+
+function copyeditShortBytes(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.CopyeditRowFacts): int | null {
+  const available = facts.available
+  if (!row.fit.fits || facts.on == row.row.id || available == null || available >= row.fit.neededBytes) {
+    return null
+  }
+  return row.fit.neededBytes - available
+}
+
+function copyeditMemoryHint(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.CopyeditRowFacts): string | null {
+  const available = facts.available
+  return copyeditShortBytes(facts, row) == null || available == null ? null : `${copyeditFit.copyeditShortWords(row.fit.neededBytes, available)} \u{2014} close other apps before a rewrite`
+}
+
+function copyeditAskWords(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.CopyeditRowFacts): string uses files, shell {
+  const what = `${row.row.label}, ${hostBank.bytesWords(row.row.bytes)}, to ${copyeditFolder(row)}`
+  return facts.disconnected == null ? `Download ${what}?` : `The Bank at ${facts.disconnected} is not connected: download ${what} instead?`
+}
+
+function copyeditLanding(facts: copyeditFacts.CopyeditFacts): int {
+  const at = (id: string | null): int => id == null ? -1 : facts.rows.findIndex(candidate => candidate.row.id == id)
+  let lastFit = -1
+  for (let i = facts.rows.length - 1; i >= 0; i -= 1) {
+    if (facts.rows[i].fit.fits) {
+      lastFit = i
+      break
+    }
+  }
+  return [at(facts.on), at(facts.remembered), facts.rows.findIndex(candidate => candidate.best), lastFit].find(index => index >= 0) ?? 0
+}

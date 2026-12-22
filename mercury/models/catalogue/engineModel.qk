@@ -1,0 +1,205 @@
+const CONTEXT_SUFFIX = "[1m]"
+
+const DISPLAY_NAMES: Map<string, string> = cataloguePins.DISPLAY_NAMES.value
+
+const GPT_PINS: Map<string, string> = cataloguePins.GPT_PINS.value
+
+function hasContext1mSuffix(model: string): bool {
+  return model.toLowerCase().endsWith(CONTEXT_SUFFIX)
+}
+
+function normalizeModelStringForAPI(model: string): string {
+  return hasContext1mSuffix(model) ? model.slice(0, model.length - CONTEXT_SUFFIX.length) : model
+}
+
+function digits(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] < "0" || text[i] > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function gptDisplayName(id: string): string | null {
+  const trimmed = id.trim().toLowerCase()
+  const pinned = GPT_PINS.get(trimmed)
+  if (pinned != null) {
+    return pinned
+  }
+  if (!trimmed.startsWith("gpt-")) {
+    return null
+  }
+  const rest = trimmed.slice(4)
+  const dash = rest.indexOf("-")
+  const number = dash < 0 ? rest : rest.slice(0, dash)
+  const variant = dash < 0 ? "" : rest.slice(dash + 1)
+  const dot = number.indexOf(".")
+  const major = dot < 0 ? number : number.slice(0, dot)
+  const minor = dot < 0 ? "" : number.slice(dot + 1)
+  if (!digits(major) || (dot >= 0 && !digits(minor)) || (dash >= 0 && variant == "")) {
+    return null
+  }
+  const shownMinor = minor == "" || Number(minor) == 0 ? "" : `.${Number(minor)}`
+  const shownVariant = variant == "" ? "" : ` ${variant.charAt(0).toUpperCase()}${variant.slice(1)}`
+  return `GPT-${Number(major)}${shownMinor}${shownVariant}`
+}
+
+function getPublicModelDisplayName(model: string): string | null {
+  const bare = normalizeModelStringForAPI(model)
+  if (chooseAModel.isChooseAModel(bare)) {
+    return chooseAModel.CHOOSE_A_MODEL_WORDS
+  }
+  const base = DISPLAY_NAMES.get(bare)
+  if (base != null) {
+    return hasContext1mSuffix(model) ? `${base} (1M context)` : base
+  }
+  const id = bare.toLowerCase()
+  if (id.startsWith("grok-")) return xaiPins.xaiDisplayPin(bare)?.displayName
+  if (id.startsWith("muse-")) return metaPins.metaDisplayPin(bare)?.displayName
+  if (mistralPins.isMistralModelId(bare)) return mistralPins.mistralDisplayPin(bare)?.displayName
+  if (id.startsWith("minimax-")) return minimaxPins.minimaxDisplayPin(bare)?.displayName
+  if (coherePins.isCohereModelId(bare)) return coherePins.cohereDisplayPin(bare)?.displayName
+  if (qwenPins.isQwenModelId(bare)) return qwenPins.qwenDisplayPin(bare)?.displayName
+  if (id.startsWith("together/")) return togetherPins.togetherDisplayPin(bare)?.displayName
+  if (id.startsWith("orcarouter/")) return orcarouterCatalogue.orcarouterListedModel(bare)?.displayName
+  if (id.startsWith("gemini-")) return geminiCatalogue.held()?.models.find(row => row.id.toLowerCase() == id)?.displayName ?? geminiAiPlanModels.geminiAiPlanModel(id)?.name
+  if (id.startsWith("groq/")) return groqPins.groqDisplayPin(bare)?.displayName
+  if (id.startsWith("cerebras/")) return cerebrasPins.cerebrasDisplayPin(bare)?.displayName
+  if (id.startsWith("devin/")) return devinCatalogue.devinListedModel(devinCatalogue.getCachedDevinCatalogue(), bare)?.label
+  if (id.startsWith("bedrock/")) return bedrockPins.bedrockDisplayPin(bare)?.displayName
+  if (id.startsWith("fireworks/")) return fireworksPins.fireworksDisplayPin(bare)?.displayName
+  return gptDisplayName(bare)
+}
+
+function getMarketingNameForModel(id: string): string | null {
+  const bare = normalizeModelStringForAPI(id)
+  const base = DISPLAY_NAMES.get(bare)
+  if (base != null) {
+    return hasContext1mSuffix(id) ? `${base} (with 1M context)` : base
+  }
+  return gptDisplayName(bare)
+}
+
+function renderModelName(model: string): string {
+  return getPublicModelDisplayName(model) ?? model
+}
+
+function renderModelChip(model: string): string {
+  let id = model
+  if (model.startsWith("local/")) {
+    const rest = model.slice(6)
+    const slash = rest.indexOf("/")
+    if (slash > 0 && rest.slice(0, slash).includes("@")) {
+      id = rest.slice(slash + 1)
+    }
+  }
+  const base = getPublicModelDisplayName(normalizeModelStringForAPI(id))
+  if (base == null) {
+    return model
+  }
+  return hasContext1mSuffix(model) ? `${base} [1m]` : base
+}
+
+const ALIASES: Map<string, string> = cataloguePins.ALIASES.value
+
+function aliasTarget(word: string): string | null {
+  const family = cataloguePins.RETIRED_OPUS_IDS.value.includes(word) ? "opus" : word
+  return builtInModelTable.isFamily(family) ? builtInModelTable.firstPartyOf(builtInModelTable.headGenerationKey(family)) : ALIASES.get(word)
+}
+
+function declaredIds(): string[] {
+  return [...DISPLAY_NAMES.keys()]
+}
+
+function getDefaultHaikuModel(): string uses files, shell {
+  return modelNames.getDefaultHaikuModel()
+}
+
+function getDefaultSonnetModel(): string uses files, shell {
+  return modelNames.getDefaultSonnetModel()
+}
+
+function getDefaultOpusModel(): string uses files, shell {
+  return modelNames.getDefaultOpusModel()
+}
+
+function getDefaultFableModel(): string uses files, shell {
+  return modelNames.getDefaultFableModel()
+}
+
+function getDefaultEngineModelSetting(): string uses files, shell, secrets {
+  return computedDefault.computedDefault().setting
+}
+
+function getDefaultEngineModel(): string uses files, shell, secrets {
+  return parseUserSpecifiedModel(getDefaultEngineModelSetting())
+}
+
+function pinnedModelSetting(): string | null uses shell {
+  const override = processState.getEngineModelOverride()
+  if (override != null) {
+    return override
+  }
+  const envModel = flagRegistry.flagEnv("MERCURY_MODEL")
+  return envModel != null && envModel != "" ? envModel : null
+}
+
+function getUserSpecifiedModelSetting(): string | null uses files, shell {
+  const pinned = pinnedModelSetting()
+  if (pinned != null) {
+    return pinned
+  }
+  const saved = settings.text("engine", "model")
+  return saved == "" ? null : saved
+}
+
+function getEngineModel(): string uses files, shell, secrets {
+  const pinned = pinnedModelSetting()
+  if (pinned != null) {
+    return parseUserSpecifiedModel(pinned)
+  }
+  const saved = settings.text("engine", "model")
+  return saved == "" ? getDefaultEngineModel() : parseStandingModel(saved)
+}
+
+function parseStandingModel(saved: string): string {
+  const parsed = parseUserSpecifiedModel(saved)
+  const bare = normalizeModelStringForAPI(parsed).trim()
+  const known = parsed == saved.trim() && modelSpellingFold.isSpelling(bare) ? modelSpellingFold.knownSpelling(bare) : null
+  return known == null ? parsed : `${known}${hasContext1mSuffix(parsed) ? CONTEXT_SUFFIX : ""}`
+}
+
+function parseUserSpecifiedModel(input: string): string {
+  return parseUserSpecifiedModelCore(input, true)
+}
+
+function parseUserSpecifiedModelRaw(input: string): string {
+  return parseUserSpecifiedModelCore(input, false)
+}
+
+function parseUserSpecifiedModelCore(input: string, catalogueFold: bool): string {
+  const bare = normalizeModelStringForAPI(input.trim()).trim()
+  const reattach = hasContext1mSuffix(input.trim()) ? CONTEXT_SUFFIX : ""
+  const alias = aliasTarget(bare.toLowerCase())
+  if (alias != null) {
+    return `${alias}${reattach}`
+  }
+  if (chooseAModel.isChooseAModel(bare)) {
+    return chooseAModel.CHOOSE_A_MODEL_ID
+  }
+  const familyRow = bareFamilyWords.heldHeadId(bare)
+  if (familyRow != null) {
+    return `${familyRow}${reattach}`
+  }
+  if (catalogueFold && modelSpellingFold.isSpelling(bare)) {
+    const resolved = modelSpellingFold.resolveCatalogueSpelling(bare)
+    if (resolved != null) {
+      return `${resolved}${reattach}`
+    }
+  }
+  return input.trim()
+}

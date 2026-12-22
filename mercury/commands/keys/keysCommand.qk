@@ -1,0 +1,28 @@
+const ORDER = "keys "
+const OPEN = "open"
+
+function opened(): bool uses files, shell, screen {
+  return chat.modal({ kind: "atlas", atlas: MercuryInputAtlas.open(files.system(), capabilities.extendedKeysSupportedNow()), system: files.system() })
+}
+
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen {
+  if (!opened()) {
+    processSlashCommand.refuseUnavailable(command)
+  }
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock {
+  if (order == OPEN) {
+    opened()
+    return "done"
+  }
+  const edit: writeBindings.BindingEdit = json.parse(order) catch {
+    return "done"
+  }
+  const written = writeBindings.writeUserBinding(edit)
+  const notice = written.ok ? `${edit.chord} \u{2192} ${edit.action ?? "null"} written to ${filesPath.toTildePath(written.path)}` : written.error
+  KeybindingProviderSetup.load()
+  chat.atlasNoticed(notice)
+  return "done"
+}

@@ -1,0 +1,3 @@
+function isFileReadDenied(filePath: string, context: permissions.ToolPermissionContext): bool uses files, shell {
+  return filesystem.matchingRuleForInput(filePath, context, "read", "deny") != null
+}

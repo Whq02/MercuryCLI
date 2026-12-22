@@ -1,0 +1,236 @@
+type Pending = { op: "add", text: string } | { op: "edit", id: string, n: int, text: string } | { op: "move", id: string, n: int, delta: int } | { op: "delete", id: string, n: int } | { op: "clear" }
+
+type State = { facts: panelParts.Facts, section: panelParts.SectionId, panes: NavigablePanes.State, editor: panelParts.Editor | null, confirmDelete: string, note: panelParts.Note | null, pending: Pending | null, board: boardImplementation.State }
+
+type Pressed = { state: State | null, act: "none" | "stage" | "order", text: string }
+
+type Placed = { width: int, rows: int }
+
+const ORDER = "workbench:apply"
+
+let placed: Placed = { width: 80, rows: 24 }
+
+door function place(width: int, rows: int) {
+  placed = { width, rows }
+}
+
+door function placedNow(): Placed {
+  return placed
+}
+
+function propsOf(s: State, width: int): navigablePanesViews.NavigablePanesProps<panelParts.Row> {
+  return panelParts.panelViewOf(s.facts, s.section, s.note, s.editor, width, useMercuryTokens.tokens())
+}
+
+function lastPromptKey(f: panelParts.Facts): string | null {
+  return f.prompts.length > 0 ? f.prompts[f.prompts.length - 1].key : null
+}
+
+function synced(s: State, width: int): State {
+  const active = NavigablePanes.activeSectionId(propsOf(s, width), s.panes)
+  const next: panelParts.SectionId = active == "crew" ? "crew" : active == "saved" ? "saved" : active == "prompts" ? "prompts" : s.section
+  if (next == s.section) {
+    return s
+  }
+  return s.confirmDelete != "" ? { ...s, section: next, confirmDelete: "", note: null } : { ...s, section: next }
+}
+
+function seated(s: State, section: panelParts.SectionId): State {
+  const width = placedNow().width
+  const at = { ...s, section }
+  return synced({ ...at, panes: NavigablePanes.seeded(propsOf(at, width), section, section == "prompts" ? lastPromptKey(s.facts) : null) }, width)
+}
+
+function opened(facts: panelParts.Facts, section: panelParts.SectionId): State {
+  const fresh: State = { facts, section, panes: { nav: useNavigablePanes.useNavigablePanes(0, 0), selKey: null, top: 0, landedAt: 0 }, editor: null, confirmDelete: "", note: null, pending: null, board: boardImplementation.start() }
+  return section == "crew" ? fresh : seated(fresh, section)
+}
+
+function refreshed(s: State, facts: panelParts.Facts): State {
+  return { ...s, facts }
+}
+
+function noted(s: State, ok: bool, okText: string, reason: string): State {
+  return { ...s, pending: null, note: ok ? { text: okText, tone: "ok" } : { text: reason != "" ? reason : "refused", tone: "warn" } }
+}
+
+function kept(s: State): Pressed {
+  return { state: s, act: "none", text: "" }
+}
+
+function ordered(s: State, pending: Pending): Pressed {
+  return { state: { ...s, pending }, act: "order", text: ORDER }
+}
+
+function fresh(text: string): input.Input {
+  return input.insert(input.create(history.create(0)), text)
+}
+
+function flattened(text: string): string {
+  let out = ""
+  let broke = false
+  for (const c of text) {
+    if (c == "\r" || c == "\n") {
+      if (!broke) {
+        out += " "
+      }
+      broke = true
+    } else {
+      out += c
+      broke = false
+    }
+  }
+  return out.slice(0, savedPromptsStore.MAX_SAVED_PROMPT_CHARS)
+}
+
+function committed(s: State, value: string): Pressed {
+  const editor = s.editor
+  if (editor == null) {
+    return kept(s)
+  }
+  const closed = { ...s, editor: null }
+  switch (editor.kind) {
+    case "add":
+      return ordered(closed, { op: "add", text: value })
+    case "edit":
+      return ordered(closed, { op: "edit", id: editor.id, n: editor.n, text: value })
+    case "confirm-clear":
+      return kept(s)
+  }
+}
+
+function typed(s: State, key: keys.Key, width: int): Pressed {
+  const editor = s.editor
+  if (editor == null) {
+    return kept(s)
+  }
+  let buffer = input.create(history.create(0))
+  switch (editor.kind) {
+    case "confirm-clear":
+      return key.name == "enter" ? ordered({ ...s, editor: null }, { op: "clear" }) : kept(s)
+    case "add":
+      buffer = editor.buffer
+    case "edit":
+      buffer = editor.buffer
+  }
+  const look = BaseTextInput.look("", "", composerLayout.promptsComposerRows(buffer.text.length) - 1, BaseTextInput.OWN_INK)
+  const step = input.apply(buffer, key, max(1, min(composerLayout.COMPOSER_COLUMNS, width - 6)), look)
+  if (step.act == "submit") {
+    return committed(s, step.text)
+  }
+  const text = flattened(step.input.text)
+  const next = { ...step.input, text, at: min(step.input.at, text.length) }
+  switch (editor.kind) {
+    case "add":
+      return kept({ ...s, editor: { kind: "add", buffer: next } })
+    case "edit":
+      return kept({ ...s, editor: { ...editor, buffer: next } })
+    case "confirm-clear":
+      return kept(s)
+  }
+}
+
+function acted(s: State, row: panelParts.Row | null, action: string): Pressed {
+  if (row == null) {
+    return kept(s)
+  }
+  switch (row.kind) {
+    case "saved":
+      const id = row.draft.id
+      if (action == "s") {
+        return { state: null, act: "stage", text: row.draft.text }
+      }
+      if (action == "e") {
+        return kept({ ...s, confirmDelete: "", editor: { kind: "edit", id, n: row.n, buffer: fresh(row.draft.text) } })
+      }
+      if (action == "[" || action == "]") {
+        return ordered(s, { op: "move", id, n: row.n, delta: action == "[" ? -1 : 1 })
+      }
+      if (action == "d") {
+        if (s.confirmDelete == id) {
+          return ordered({ ...s, confirmDelete: "" }, { op: "delete", id, n: row.n })
+        }
+        return kept({ ...s, confirmDelete: id, note: { text: `delete saved prompt #${row.n}? d again confirms`, tone: "warn" } })
+      }
+      if (action == "c") {
+        return kept({ ...s, confirmDelete: "", editor: { kind: "confirm-clear", count: s.facts.saved.length } })
+      }
+      return kept(s)
+    default:
+      return kept(s)
+  }
+}
+
+function landed(s: State, r: NavigablePanes.Pressed<panelParts.Row>, key: keys.Key | null, width: int): Pressed {
+  switch (r.act) {
+    case "close":
+      return { state: null, act: "none", text: "" }
+    case "slotEscape":
+      return kept({ ...s, panes: r.state, editor: null })
+    case "slotInput":
+      return key == null ? kept(s) : typed(s, key, width)
+    case "action":
+      return acted({ ...s, panes: r.state }, r.row, r.action)
+    case "activate":
+      return kept({ ...s, panes: r.state })
+    case "none":
+      return kept(synced({ ...s, panes: r.state }, width))
+  }
+}
+
+function crewPressed(s: State, key: keys.Key, size: Placed): Pressed {
+  const to = CrewChatPanel.section(key)
+  if (to != null) {
+    return kept(seated(s, to))
+  }
+  let board = s.board
+  if (boardImplementation.press(board, s.facts.board, key, max(1, size.width - 6), max(3, size.rows - 8), useMercuryTokens.tokens())) {
+    return { state: null, act: "none", text: "" }
+  }
+  return kept({ ...s, board })
+}
+
+function press(s: State, key: keys.Key, now: int): Pressed {
+  const size = placedNow()
+  if (s.section == "crew") {
+    return crewPressed(s, key, size)
+  }
+  if (s.editor == null && s.section == "saved" && key.name == "text" && key.text == "a" && !key.ctrl && !key.alt) {
+    return kept({ ...s, confirmDelete: "", editor: { kind: "add", buffer: fresh("") } })
+  }
+  return landed(s, NavigablePanes.press(propsOf(s, size.width), s.panes, key, size.width, size.rows, now), key, size.width)
+}
+
+function clicked(s: State, verb: string, index: int, now: int): Pressed {
+  const size = placedNow()
+  if (s.section == "crew") {
+    return kept(s)
+  }
+  return landed(s, NavigablePanes.clicked(propsOf(s, size.width), s.panes, verb, index, size.width, size.rows, now), null, size.width)
+}
+
+function PromptsPanel(s: State, columns: int, termRows: int, compact: bool, g: LiveGlyphs.Glyphs): string[] {
+  place(columns, termRows)
+  if (s.section == "crew") {
+    return CrewChatPanel.CrewChatPanel(s.facts.board, s.board, columns, termRows, compact, useMercuryTokens.tokens())
+  }
+  return NavigablePanes.NavigablePanes(propsOf(s, columns), s.panes, columns, termRows, compact, g)
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts): panes.Pressed {
+  if (modal.kind != "workbench") {
+    return { modal, act: "none", text: "" }
+  }
+  const worked = press(modal.workbench, key, facts.now)
+  const workbench = worked.state
+  return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
+}
+
+function paneTapped(modal: panes.Modal, verb: string, index: int, now: int): panes.Pressed {
+  if (modal.kind != "workbench") {
+    return { modal, act: "none", text: "" }
+  }
+  const worked = clicked(modal.workbench, verb, index, now)
+  const workbench = worked.state
+  return { modal: workbench == null ? null : { kind: "workbench", workbench }, act: worked.act, text: worked.text }
+}

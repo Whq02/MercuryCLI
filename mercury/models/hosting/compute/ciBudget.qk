@@ -1,0 +1,312 @@
+type CiProvider = "modal" | "vast"
+
+type CiQuote = { vendor: CiProvider, pricePerHour: float, seconds: int, networkUsd: float }
+
+type Refused = { message: string }
+
+type Stop = () => void uses files, shell, network, clock, random, secrets
+
+type Released = () => bool uses files
+
+type ReadBill = () => float | null uses files, shell, network, clock, random, secrets
+
+type Pending = { id: int, quote: CiQuote, reserved: int, estimated: int, network: int, ended: bool, stop: Stop[], released: Released[], bill: ReadBill[] }
+
+type Ledger = { vendor: CiProvider, limit: int, billed: int, estimated: int, pending: Pending[], withdrawn: bool }
+
+type Balance = { spent: int, estimated: int, reserved: int, left: int }
+
+type Held = { budget: int, row: Pending }
+
+const SCALE = 100000000
+
+const SCALE_USD: float = 100000000.0
+
+const EPSILON: float = 2.220446049250313e-16
+
+const WITHDRAWN = "The operator took the CI budget back."
+
+growing with allocatedBudgets let ledgers: Map<int, Ledger> = new Map()
+
+let handles = 0
+
+let reservations = 0
+
+function ciProviderName(provider: CiProvider): string {
+  return provider == "modal" ? "Modal" : "Vast.ai"
+}
+
+function units(usd: float): int fails Refused {
+  const scaled = usd * SCALE_USD
+  const v = scaled - scaled * EPSILON
+  if (!Number.isFinite(v) || v > 9007199254740991.0 || v <= -1.0) {
+    fail Refused { message: "The CI cost is not a valid dollar amount." }
+  }
+  return Math.ceil(v)
+}
+
+function usdOf(amount: int): float {
+  return (0.0 + amount) / SCALE_USD
+}
+
+function dollars(amount: int): string {
+  let text = usdOf(amount).toFixed(8)
+  const point = text.indexOf(".")
+  while (text.length > point + 3 && text.endsWith("0")) {
+    text = text.slice(0, text.length - 1)
+  }
+  return `$${text}`
+}
+
+function total(usd: float): int fails Refused {
+  const amount = units(usd)
+  if (amount <= 0 || usdOf(amount) != usd) {
+    fail Refused { message: "Give a positive USD amount with at most eight decimal places." }
+  }
+  return amount
+}
+
+function balanceOf(ledger: Ledger): Balance {
+  let reserved = 0
+  let estimated = ledger.estimated
+  for (const row of ledger.pending) {
+    reserved += row.reserved
+    estimated += row.estimated
+  }
+  const spent = ledger.billed + estimated
+  return { spent, estimated, reserved, left: max(0, ledger.limit - spent - reserved) }
+}
+
+function statusOf(ledger: Ledger): string {
+  const b = balanceOf(ledger)
+  const basis = b.spent == 0 ? "" : b.estimated == 0 ? " (billed)" : ledger.billed == 0 ? " (estimated)" : ` (${dollars(ledger.billed)} billed, ${dollars(b.estimated)} estimated)`
+  return `${ciProviderName(ledger.vendor)}${itemGap.GAP}${dollars(ledger.limit)} total${itemGap.GAP}${dollars(b.spent)} spent${basis}${itemGap.GAP}${dollars(b.reserved)} reserved${itemGap.GAP}${dollars(b.left)} left`
+}
+
+door function open(vendor: CiProvider, usd: float): int fails Refused {
+  const limit = total(usd)
+  handles += 1
+  ledgers.set(handles, { vendor, limit, billed: 0, estimated: 0, pending: [], withdrawn: false })
+  return handles
+}
+
+door function vendorOf(budget: int): CiProvider {
+  const ledger = ledgers.get(budget)
+  return ledger == null ? "modal" : ledger.vendor
+}
+
+function nameOf(budget: int): string {
+  return ciProviderName(vendorOf(budget))
+}
+
+door function amount(budget: int): float {
+  const ledger = ledgers.get(budget)
+  return ledger == null ? 0.0 : usdOf(ledger.limit)
+}
+
+door function amountText(budget: int): string {
+  const ledger = ledgers.get(budget)
+  return dollars(ledger == null ? 0 : ledger.limit)
+}
+
+door function change(budget: int, usd: float) fails Refused {
+  const limit = total(usd)
+  let ledger = ledgers.get(budget)
+  if (ledger == null) {
+    return
+  }
+  ledger.limit = limit
+  ledgers.set(budget, ledger)
+}
+
+door function left(budget: int): string {
+  const ledger = ledgers.get(budget)
+  return dollars(ledger == null ? 0 : balanceOf(ledger).left)
+}
+
+door function status(budget: int): string {
+  const ledger = ledgers.get(budget)
+  return ledger == null ? "" : statusOf(ledger)
+}
+
+door function withdrawn(budget: int): bool {
+  const ledger = ledgers.get(budget)
+  return ledger == null || ledger.withdrawn
+}
+
+door function reserve(budget: int, quote: CiQuote): int fails Refused {
+  let ledger = ledgers.get(budget)
+  if (ledger == null || ledger.withdrawn) {
+    fail Refused { message: WITHDRAWN }
+  }
+  if (quote.vendor != ledger.vendor) {
+    fail Refused { message: `This budget is only for ${ciProviderName(ledger.vendor)}. Nothing was rented.` }
+  }
+  const network = units(quote.networkUsd)
+  const cost = units(quote.pricePerHour * quote.seconds / 3600.0) + network
+  if (cost > balanceOf(ledger).left) {
+    fail Refused { message: `${statusOf(ledger)}. This start needs ${dollars(cost)}${network != 0 ? ` including ${dollars(network)} for network` : ""}. Nothing was rented.` }
+  }
+  reservations += 1
+  ledger.pending.push({ id: reservations, quote, reserved: cost, estimated: 0, network, ended: false, stop: [], released: [], bill: [] })
+  ledgers.set(budget, ledger)
+  return reservations
+}
+
+door function heldRow(reservation: int): Held | null {
+  for (const budget of ledgers.keys()) {
+    const ledger = ledgers.get(budget)
+    if (ledger == null) {
+      continue
+    }
+    for (const row of ledger.pending) {
+      if (row.id == reservation) {
+        return { budget, row }
+      }
+    }
+  }
+  return null
+}
+
+door function putRow(held: Held) {
+  let ledger = ledgers.get(held.budget)
+  if (ledger == null) {
+    return
+  }
+  ledger.pending = ledger.pending.map(row => row.id == held.row.id ? held.row : row)
+  ledgers.set(held.budget, ledger)
+}
+
+door function dropRow(held: Held) {
+  let ledger = ledgers.get(held.budget)
+  if (ledger == null) {
+    return
+  }
+  ledger.pending = ledger.pending.filter(row => row.id != held.row.id)
+  ledgers.set(held.budget, ledger)
+}
+
+door function addEstimate(budget: int, amount: int) {
+  let ledger = ledgers.get(budget)
+  if (ledger == null) {
+    return
+  }
+  ledger.estimated += amount
+  ledgers.set(budget, ledger)
+}
+
+door function addBilled(budget: int, amount: int) {
+  let ledger = ledgers.get(budget)
+  if (ledger == null) {
+    return
+  }
+  ledger.billed += amount
+  ledgers.set(budget, ledger)
+}
+
+function notStarted(reservation: int) {
+  const held = heldRow(reservation)
+  if (held == null || held.row.ended) {
+    return
+  }
+  dropRow(held)
+}
+
+function outstanding(reservation: int, stop: Stop, released: Released) uses files, shell, network, clock, random, secrets {
+  const held = heldRow(reservation)
+  if (held == null || held.row.ended) {
+    return
+  }
+  let row = held.row
+  row.stop = [stop]
+  row.released = [released]
+  putRow({ budget: held.budget, row })
+  if (withdrawn(held.budget)) {
+    stop()
+  }
+}
+
+function readBill(reservation: int, bill: ReadBill) uses files, shell, network, clock, random, secrets {
+  const amount = bill()
+  const held = heldRow(reservation)
+  if (amount == null || held == null) {
+    return
+  }
+  const billed = units(amount) catch {
+    return
+  }
+  addBilled(held.budget, billed)
+  dropRow(held)
+}
+
+function stopped(reservation: int, elapsedMs: int, bill: ReadBill | null, hourly: float | null) uses files, shell, network, clock, random, secrets {
+  const first = heldRow(reservation)
+  if (first == null || first.row.ended) {
+    return
+  }
+  let row = first.row
+  row.ended = true
+  row.stop = []
+  row.released = []
+  putRow({ budget: first.budget, row })
+  if (bill != null) {
+    readBill(reservation, bill)
+    const still = heldRow(reservation)
+    if (still == null) {
+      return
+    }
+    row = still.row
+    row.bill = [bill]
+    putRow({ budget: first.budget, row })
+  }
+  const seconds = (elapsedMs + 999) / 1000
+  if (seconds < 1) {
+    return
+  }
+  const lifetime = vendorOf(first.budget) == "modal" ? min(row.quote.seconds, seconds) : seconds
+  row.estimated = units((hourly ?? row.quote.pricePerHour) * lifetime / 3600.0) catch {
+    return
+  }
+  row.reserved = row.network
+  if (bill == null && row.network == 0) {
+    addEstimate(first.budget, row.estimated)
+    dropRow({ budget: first.budget, row })
+    return
+  }
+  putRow({ budget: first.budget, row })
+}
+
+door function rowsOf(budget: int): Pending[] {
+  const ledger = ledgers.get(budget)
+  return ledger == null ? [] : ledger.pending
+}
+
+door function withdrawLedger(budget: int): Pending[] {
+  let ledger = ledgers.get(budget)
+  if (ledger == null) {
+    return []
+  }
+  ledger.withdrawn = true
+  ledgers.set(budget, ledger)
+  return ledger.pending
+}
+
+function refresh(budget: int) uses files, shell, network, clock, random, secrets {
+  for (const row of rowsOf(budget)) {
+    if (row.stop.length > 0 && row.released.length > 0) {
+      if (row.released[0]()) {
+        row.stop[0]()
+      }
+    } else if (row.bill.length > 0) {
+      readBill(row.id, row.bill[0])
+    }
+  }
+}
+
+function withdraw(budget: int) uses files, shell, network, clock, random, secrets {
+  for (const row of withdrawLedger(budget)) {
+    for (const stop of row.stop) {
+      stop()
+    }
+  }
+}

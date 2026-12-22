@@ -1,0 +1,5 @@
+function refreshProviderDiscovery(id: string, force: bool) uses shell, network, clock, files, random, screen, secrets {
+  if (id == "local") {
+    localDiscovery.refreshLocalDiscovery(force, clock.now())
+  }
+}

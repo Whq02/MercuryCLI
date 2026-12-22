@@ -1,0 +1,33 @@
+function withReadViewSource(request: readJson.Request, source: string, additional: bool): string uses files, shell, random, network, screen, secrets, clock fails readJson.QueryFailed {
+  if (target.isRemotePath(source)) {
+    return remoteCopy(source, request.use).file
+  }
+  const local = filesPath.expandPath(source, request.cwd)
+  let input: Map<string, json.Value> = new Map()
+  input.set("file_path", source)
+  const decision = filesystem.checkReadPermissionForTool({ name: "Read", path: local }, input, permissionDoor.toolPermissionContext())
+  if (decision.behavior == "deny" || (additional && decision.behavior == "ask")) {
+    fail readJson.QueryFailed { message: decision.message }
+  }
+  const stats = readJson.statOf(local)
+  if (stats.kind != "file") {
+    fail readJson.QueryFailed { message: regularFile.notAFileRefusal(source, regularFile.notAFileKind(stats)) }
+  }
+  return local
+}
+
+type RemoteCopy = { file: string, far: string, before: string | null }
+
+function remoteCopy(source: string, use: tool.Use | null): RemoteCopy uses files, shell, clock, random, network, screen, secrets fails readJson.QueryFailed {
+  try {
+    const far = remoteRead.resolve(source, remoteRead.remoteAsk({ file_path: source }, use))
+    if (far.kind != "file") fail readJson.QueryFailed { message: resultText.render(readResultWords.NOT_FILE, [["source", source]]), modelMessage: resultText.render(readResultWords.NOT_FILE, [["source", source]], true) }
+    bridge.readRangeViaRemote(far.path, 0, 0, 0)
+    const before = target.remoteGeneration(far.path)
+    return { file: bridge.remoteCopyFile(far.path), far: far.path, before }
+  } catch (e: ops.FileTooLarge) {
+    fail readJson.QueryFailed { message: readFileInRange.formatFileTooLargeMessage(e) }
+  } catch (e: textLane.Failed | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
+    fail readJson.QueryFailed { message: e.message }
+  }
+}

@@ -1,70 +1,68 @@
-{ lib, stdenvNoCC, fetchurl, runCommand, writeShellScript, writeShellScriptBin, buildFHSEnv, nodejs_24, git, release, system }:
+{ lib, stdenvNoCC, fetchurl, writeShellScript, writeShellScriptBin, buildFHSEnv, git, release, system }:
 let
-  pin = release.systems.${system};
-  target = pin.target;
   inherit (release) version;
-  payload = stdenvNoCC.mkDerivation {
-    pname = "mercury-payload";
-    inherit version;
-    src = fetchurl { inherit (pin) url; sha256 = pin.sha256; };
-    dontConfigure = true;
-    dontBuild = true;
-    dontFixup = true;
-    unpackPhase = ''
-      tar -tzf "$src" > members
-      if grep -Ev '^mercury(/|$)' members; then exit 1; fi
-      tar -xzf "$src"
-    '';
-    installPhase = ''
-      mkdir -p "$out/libexec" "$out/nix-support"
-      cp -a mercury "$out/libexec/mercury"
-      printf 'libexec/mercury\n' > "$out/nix-support/mercury"
-      ${nodejs_24}/bin/node ${./verify-release.mjs} "$out/libexec/mercury" ${lib.escapeShellArg version} ${lib.escapeShellArg target}
-    '';
-  };
-  fhs = if stdenvNoCC.hostPlatform.isLinux then buildFHSEnv {
-    name = "mercury-fhs";
+  pin = release.systems.${system};
+  archive = fetchurl { inherit (pin) url sha256; };
+  checks = builtins.toFile "mercury-pack-sha256"
+    (lib.concatMapStrings (asset: "${asset.sha256}  ${asset.archive}\n") pin.packs);
+  linux = stdenvNoCC.hostPlatform.isLinux;
+  node = lib.findFirst (a: a.key == "node" && lib.hasSuffix ".tar.gz" a.archive)
+    (throw "No Linux Node archive for ${system}") pin.packs;
+  fhs = buildFHSEnv {
+    name = "quicksilver-fhs";
     targetPkgs = pkgs: with pkgs; [
-      git glibc stdenv.cc.cc.lib zlib openssl libxcrypt-legacy libffi
-      bzip2 xz zstd ncurses readline sqlite util-linux
-      alsa-lib libpulseaudio libGL glib nss nspr expat libxkbcommon
-      libx11 libxtst libxrandr libxcursor libxi
+      git glibc stdenv.cc.cc.lib zlib openssl libxcrypt-legacy libffi bzip2 xz zstd
+      ncurses readline sqlite util-linux alsa-lib libpulseaudio libGL glib nss nspr
+      expat libxkbcommon libx11 libxtst libxrandr libxcursor libxi
     ];
-    multiPkgs = pkgs: [];
-    runScript = writeShellScript "mercury-in-fhs" ''exec "$@"'';
-    unsharePid = false;
-    dieWithParent = false;
-  } else null;
+    runScript = writeShellScript "quicksilver-in-fhs" ''exec "$@"'';
+  };
   launcher = writeShellScriptBin "mercury" ''
     case "$0" in
       /*) invoked="$0" ;;
       */*) invoked="$PWD/$0" ;;
       *) invoked="$(command -v -- "$0")" ;;
     esac
-    prefix="''${invoked%/bin/mercury}"
-    entry="$prefix/libexec/mercury/mercury"
-    if [ ! -f "$entry" ]; then entry=@out@/libexec/mercury/mercury; fi
+    bindir="''${invoked%/*}"
+    prefix="''${bindir%/bin}"
+    entry="$prefix/libexec/quicksilver/quicksilver"
+    if [ ! -x "$entry" ] || [ ! "$entry" -ef "@out@/libexec/quicksilver/quicksilver" ]; then
+      entry="@out@/libexec/quicksilver/quicksilver"
+    fi
+    export QUICKSILVER_NIX_ENTRY="$entry"
     export PATH="''${PATH:+$PATH:}${lib.makeBinPath [ git ]}"
-    ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
-      if ! "''${entry%/mercury}/vendor/node/bin/node" -e 'process.exit(0)' >/dev/null 2>&1; then
-        exec ${fhs}/bin/mercury-fhs "$entry" "$@"
+    ${lib.optionalString linux ''
+      if ! "@out@/nix-support/node" --version >/dev/null 2>&1; then
+        exec ${fhs}/bin/quicksilver-fhs "$entry" "$@"
       fi
     ''}
     exec "$entry" "$@"
   '';
-in runCommand "mercury-${version}" {
+in stdenvNoCC.mkDerivation {
+  pname = "mercury";
   inherit version;
-  passthru = { inherit payload fhs; };
+  dontUnpack = true;
+  dontBuild = true;
+  dontFixup = true;
+  installPhase = ''
+    dest="$out/libexec/quicksilver"
+    mkdir -p "$out/bin" "$out/nix-support" "$dest"
+    tar -xzf ${archive} -C "$dest" --strip-components=1
+    mv "$dest/mercury" "$dest/quicksilver"
+    chmod 0555 "$dest/quicksilver"
+    (cd "$dest/packs" && sha256sum -c ${checks})
+    printf 'libexec/quicksilver\n' > "$out/nix-support/mercury"
+    ${lib.optionalString linux ''
+      tar -xOzf "$dest/packs/"${lib.escapeShellArg node.archive} --wildcards '*/bin/node' > "$out/nix-support/node"
+      chmod 0555 "$out/nix-support/node"
+    ''}
+    substitute ${launcher}/bin/mercury "$out/bin/mercury" --subst-var out
+    chmod 0555 "$out/bin/mercury"
+    ln -s mercury "$out/bin/quicksilver"
+  '';
   meta = {
-    description = "Mercury terminal development harness, from the signed release";
-    homepage = "https://mercury-cli.ai";
-    license = lib.licenses.asl20;
+    description = "Mercury terminal development harness";
     mainProgram = "mercury";
     platforms = builtins.attrNames release.systems;
   };
-} ''
-  mkdir -p "$out/bin" "$out/libexec"
-  substitute ${launcher}/bin/mercury "$out/bin/mercury" --subst-var out
-  chmod +x "$out/bin/mercury"
-  ln -s ${payload}/libexec/mercury "$out/libexec/mercury"
-''
+}

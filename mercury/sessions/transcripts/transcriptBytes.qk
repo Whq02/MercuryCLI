@@ -1,0 +1,67 @@
+const REVERSE_CHUNK = 65536
+
+function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: int, visit: (line: string) => bool uses clock): bool uses files, clock fails files.NotFound | files.Denied {
+  if (end <= start) {
+    return false
+  }
+  const floor = maxBytes >= 0 ? max(start, end - maxBytes) : start
+  let pending: string[] = []
+  let to = end
+  while (to > floor) {
+    const from = max(floor, to - REVERSE_CHUNK)
+    const chunk = files.part(path, from, to - from)
+    if (chunk.length != to - from) {
+      fail files.Denied { path, code: "EIO" }
+    }
+    let right = chunk.length
+    let nl = chunk.lastIndexOf("\n")
+    while (nl >= 0) {
+      let line = chunk.slice(nl + 1, right)
+      if (pending.length > 0) {
+        pending.push(line)
+        line = pending.reverse().join("")
+        pending = []
+      }
+      if (line.length > 0 && visit(line)) {
+        return true
+      }
+      right = nl + 1
+      nl = nl == 0 ? -1 : chunk.lastIndexOf("\n", nl - 1)
+    }
+    if (right > 0) {
+      pending.push(chunk.slice(0, right))
+    }
+    to = from
+  }
+  return pending.length > 0 && floor == start && visit(pending.reverse().join(""))
+}
+
+const PIECE_BYTES = 262144
+
+function transcriptLineBytes(path: string, start: int, end: int, visit: (line: string) => bool): bool uses files, clock fails files.NotFound | files.Denied {
+  let pending = ""
+  let from = start
+  while (from < end) {
+    if (from > start) clock.sleep(0)
+    const to = min(from + PIECE_BYTES, end)
+    const chunk = files.part(path, from, to - from)
+    if (chunk.length != to - from) {
+      fail files.Denied { path, code: "EIO" }
+    }
+    from = to
+    let at = 0
+    let nl = chunk.indexOf("\n")
+    while (nl >= 0) {
+      if (visit(pending + chunk.slice(at, nl + 1))) {
+        return true
+      }
+      pending = ""
+      at = nl + 1
+      nl = chunk.indexOf("\n", at)
+    }
+    if (at < chunk.length) {
+      pending += chunk.slice(at)
+    }
+  }
+  return pending.length > 0 && visit(pending)
+}

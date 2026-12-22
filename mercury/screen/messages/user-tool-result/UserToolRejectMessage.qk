@@ -1,0 +1,3 @@
+function UserToolRejectMessage(name: string, input: json.Value, verbose: bool, width: int): string[] {
+  return toolViewsRegistry.renderToolUseRejectedMessage(name, input, verbose, width) ?? FallbackToolUseRejectedMessage.FallbackToolUseRejectedMessage(width)
+}

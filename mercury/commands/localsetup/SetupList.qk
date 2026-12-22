@@ -1,0 +1,348 @@
+type SetupListPick = { act: setupList.SetupAct, row?: setupList.SetupRow }
+
+type Opened = { search: string, turn: int }
+
+type ListState = {
+  epoch: int,
+  open: bool,
+  reads: Map<string, setupList.SetupGroupRead>,
+  machine: setupList.SetupMachine | null,
+  search: string,
+  searchDue: int,
+  opened: Opened,
+  picker: MercuryModelPicker.State | null,
+  props: MercuryModelPicker.Props | null,
+  pickerTurn: int,
+  legend: string,
+  line: string,
+  picked: SetupListPick | null,
+  closing: bool,
+  current: string | null,
+  moveWords: string
+}
+
+type Taken = { picked: SetupListPick | null, closing: bool }
+
+const SETUP_LIST_WORDS: modelPickerChoice.PickerWords = { search: "type to search a model or a Hugging Face repository id", searching: "a model name or a Hugging Face repository id", open: "serve", exit: "esc keeps your model" }
+const SETUP_MACHINE_READING = "reading this machine\u{2026}"
+const SEARCH_PAUSE_MS = 400
+const SEARCH_NAP_MS = 50
+
+let list: ListState = fresh(0)
+
+function fresh(epoch: int): ListState {
+  return { epoch, open: false, reads: new Map(), machine: null, search: "", searchDue: 0, opened: { search: "", turn: 0 }, picker: null, props: null, pickerTurn: -1, legend: "", line: "", picked: null, closing: false, current: null, moveWords: "" }
+}
+
+const STATE_LEAST = 26
+
+function setupColumns(rowWidth: int, longest: int): modelPickerGroups.PickerColumns {
+  const wide = rowWidth >= 100
+  const id = 10
+  const ctx = wide ? 11 : 0
+  const tail = wide ? 12 : 0
+  const alias = max(20, min(longest + 2, rowWidth - id - ctx - tail - STATE_LEAST))
+  return { alias, id, state: max(0, rowWidth - alias - id - ctx - tail), ctx, tail }
+}
+
+function setupChoiceOf(row: setupList.SetupRow): modelPickerChoice.ModelChoice {
+  let choice: modelPickerChoice.ModelChoice = { id: row.id, group: row.group, name: row.name, ctx: "", tag: row.tag }
+  if (row.action == true) {
+    choice = { ...choice, action: true, searchableAction: true }
+  } else {
+    let state: modelPickerChoice.PickerCell = { text: row.state }
+    if (row.dim) {
+      state.tone = "faint"
+    }
+    choice = { ...choice, ctx: row.ctx, cells: { id: { text: row.size }, state, tail: { text: row.enter != "" && !row.dim ? `\u{21b5} ${row.enter}` : "" }, dim: row.dim } }
+  }
+  if (row.enter != "") {
+    choice.enter = row.enter
+  }
+  const foundBy = row.foundBy
+  if (foundBy != null) {
+    choice.foundBy = foundBy
+  }
+  return choice
+}
+
+function setupHeadingOf(group: setupList.SetupGroup, read: setupList.SetupGroupRead | null): modelPickerGroups.ProviderHeading {
+  let heading: modelPickerGroups.ProviderHeading = { name: setupList.setupGroupName(group), doors: [], status: read?.heading?.status ?? setupList.SETUP_READING_WORDS }
+  const act = read?.heading?.act
+  if (act != null) {
+    heading.act = { value: act.value, words: act.words }
+  }
+  return heading
+}
+
+function setupFoldedOnOpen(reads: Map<string, setupList.SetupGroupRead>): string[] {
+  let folded: string[] = []
+  for (const group of setupList.SETUP_GROUPS) {
+    const read = reads.get(group)
+    if (group == "address" || (group != "hub" && read != null && read.rows.filter(row => row.action != true).length == 0)) {
+      folded.push(group)
+    }
+  }
+  return folded
+}
+
+function rowsOf(reads: Map<string, setupList.SetupGroupRead>): setupList.SetupRow[] {
+  let rows: setupList.SetupRow[] = []
+  for (const group of setupList.SETUP_GROUPS) {
+    rows = rows.concat(reads.get(group)?.rows ?? [])
+  }
+  return rows
+}
+
+door function opened(query: string): int uses files, shell, network, clock, random, screen, secrets {
+  const epoch = list.epoch + 1
+  list = { ...fresh(epoch), open: true, opened: { search: "", turn: 0 } }
+  return jobs.kept(spawn loading(epoch, query))
+}
+
+door function closed() {
+  list = { ...list, open: false, picked: null, closing: false, current: null, moveWords: "" }
+}
+
+door function live(epoch: int): bool {
+  return list.open && list.epoch == epoch
+}
+
+door function currentRead(epoch: int, current: string | null, moveWords: string) {
+  if (list.epoch == epoch) {
+    list.current = current
+    list.moveWords = moveWords
+  }
+}
+
+door function bankMoveWords(): string {
+  return list.moveWords
+}
+
+door function put(epoch: int, group: setupList.SetupGroup, read: setupList.SetupGroupRead) {
+  if (list.epoch == epoch) {
+    list.reads.set(group, read)
+  }
+}
+
+door function putHub(epoch: int, search: string, read: setupList.SetupGroupRead) {
+  if (list.epoch == epoch && list.search == search) {
+    list.reads.set("hub", read)
+  }
+}
+
+door function machineRead(epoch: int, machine: setupList.SetupMachine) {
+  if (list.epoch == epoch) {
+    list.machine = machine
+  }
+}
+
+door function dueSearch(epoch: int, now: int): string | null {
+  if (list.epoch != epoch || list.searchDue == 0 || now < list.searchDue) {
+    return null
+  }
+  list.searchDue = 0
+  return list.search
+}
+
+function loading(epoch: int, query: string) uses files, shell, network, clock, random, screen, secrets {
+  currentRead(epoch, setupIo.currentSessionModel(), setupList.bankMoveWords(hostBank.bankFolder()))
+  const running = spawn readRunning(epoch)
+  const addresses = spawn readAddresses(epoch)
+  const machine = setupList.readSetupMachine()
+  machineRead(epoch, machine)
+  chat.repaint(clock.now())
+  const bank = spawn readBank(epoch, machine)
+  const hub = spawn readHub(epoch, machine, query)
+  const ollama = spawn readOllama(epoch, machine)
+  await running
+  await addresses
+  await bank
+  await hub
+  await ollama
+  while (live(epoch) && chat.popupOpen("localsetup")) {
+    const asked = dueSearch(epoch, clock.now())
+    if (asked != null) {
+      put(epoch, "hub", setupList.setupHubReading(asked))
+      chat.repaint(clock.now())
+      putHub(epoch, asked, asked.length < 3 ? setupList.readSetupHub(machine) : setupList.searchSetupHub(asked, machine))
+      chat.repaint(clock.now())
+    }
+    pace.beat(SEARCH_NAP_MS, "the hub search follows the words being typed")
+  }
+}
+
+function readRunning(epoch: int) uses files, shell, network, clock, random, screen, secrets {
+  put(epoch, "running", setupList.readSetupRunning())
+  chat.repaint(clock.now())
+}
+
+function readAddresses(epoch: int) uses files, shell, network, clock, random, screen, secrets {
+  put(epoch, "address", setupList.readSetupAddresses())
+  chat.repaint(clock.now())
+}
+
+function readBank(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, random, screen {
+  put(epoch, "bank", setupList.readSetupBank(machine))
+  chat.repaint(clock.now())
+}
+
+function readHub(epoch: int, machine: setupList.SetupMachine, query: string) uses files, shell, network, clock, screen, secrets {
+  putHub(epoch, "", query != "" ? setupList.searchSetupHub(query, machine) : setupList.readSetupHub(machine))
+  chat.repaint(clock.now())
+}
+
+function readOllama(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, screen, random, secrets {
+  put(epoch, "ollama", setupList.readSetupOllama(machine))
+  chat.repaint(clock.now())
+}
+
+function filtered(mut l: ListState, text: string, immediate: bool, now: int) {
+  const asked = text.trim()
+  if (l.machine == null || (asked == l.search && (!immediate || l.searchDue == 0))) {
+    return
+  }
+  l.search = asked
+  l.searchDue = immediate ? now : now + SEARCH_PAUSE_MS
+}
+
+function longestName(rows: setupList.SetupRow[]): int {
+  let longest = 0
+  for (const row of rows) {
+    if (row.action != true) {
+      longest = max(longest, cells.width(row.name))
+    }
+  }
+  return longest
+}
+
+function propsOf(state: ListState, geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Props {
+  const width = max(1, geometry.inner)
+  const rows = rowsOf(state.reads)
+  let headings: Map<string, modelPickerGroups.ProviderHeading> = new Map()
+  for (const group of setupList.SETUP_GROUPS) {
+    headings.set(group, setupHeadingOf(group, state.reads.get(group)))
+  }
+  const current = state.current
+  const landing = rows.find(row => current != null && (row.selects ?? []).includes(current))?.id ?? `heading:${setupList.SETUP_GROUPS[0]}`
+  const frame: modelPickerChoice.PickerFrame = { width, rows: max(1, geometry.rowBudget), words: SETUP_LIST_WORDS, columns: setupColumns(width - 4, longestName(rows)), groups: setupList.SETUP_GROUPS, folded: setupFoldedOnOpen(state.reads), landing, note: state.machine?.line ?? SETUP_MACHINE_READING }
+  return { models: rows.map(row => setupChoiceOf(row)), current: "", ctxPct: null, efforts: [], effort: "", selects: true, notice: null, pendingNext: null, headings, topGroup: null, expand: null, initialFilter: state.opened.search, engine: null, recentAt: null, hint: null, frame, gpt: new Map(), no1m: false }
+}
+
+function slotOf(geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Slot {
+  return { rows: max(1, geometry.rowBudget), columns: max(1, geometry.inner), width: max(1, geometry.inner) }
+}
+
+function told(mut l: ListState, props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot) uses files, shell {
+  const frame = props.frame
+  if (frame == null) {
+    return
+  }
+  try {
+    const v = MercuryModelPicker.derive(props, state, slot)
+    const said = modelPickerFrame.useFramePublish(frame, MercuryModelPicker.lineAt(v.lines, v.i), v.headings, state.filterFocus, v.filtering, state.filter)
+    l.legend = said.legend
+    l.line = said.line
+  } catch {
+  }
+}
+
+door function held(geometry: settingsPopup.SettingsPopupGeometry): bool uses files, shell {
+  const props = propsOf(list, geometry)
+  const slot = slotOf(geometry)
+  const picker = list.picker
+  const before = list.props
+  try {
+    list.picker = picker != null && before != null && list.pickerTurn == list.opened.turn ? MercuryModelPicker.refreshed(picker, before, props, slot) : MercuryModelPicker.open(props, slot)
+  } catch {
+    return false
+  }
+  list.props = props
+  list.pickerTurn = list.opened.turn
+  const shown = list.picker
+  if (shown != null) {
+    told(list, props, shown, slot)
+  }
+  return true
+}
+
+door function drawn(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] uses files, shell {
+  const props = list.props
+  const state = list.picker
+  if (props == null || state == null) {
+    return []
+  }
+  try {
+    return MercuryModelPicker.draw(props, state, slotOf(geometry), tokens).rows
+  } catch {
+    return []
+  }
+}
+
+function selected(mut l: ListState, value: string, now: int) {
+  const rows = rowsOf(l.reads)
+  const row = rows.find(known => known.id == value)
+  if (row != null) {
+    const act = row.act
+    if (act.kind == "repo") {
+      filtered(l, act.repo, true, now)
+      l.opened = { search: act.repo, turn: l.opened.turn + 1 }
+      return
+    }
+    if (act.kind == "search") {
+      const picker = l.picker
+      if (picker != null) {
+        l.picker = { ...picker, filterFocus: true }
+      }
+      return
+    }
+    l.picked = { act, row }
+    return
+  }
+  if (value == "ollama") {
+    l.picked = { act: { kind: "ollama" } }
+  } else if (value == "address") {
+    l.picked = { act: { kind: "address" } }
+  }
+}
+
+door function pressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens, now: int) uses files, shell {
+  const props = list.props
+  const state = list.picker
+  if (props == null || state == null) {
+    return
+  }
+  const slot = slotOf(geometry)
+  try {
+    const out = MercuryModelPicker.press(props, state, key, outside, slot, tokens)
+    const was = state.filter
+    list.picker = out.state
+    if (out.state.filter != was) {
+      filtered(list, out.state.filter, false, now)
+    }
+    for (const event of out.events) {
+      if (event.kind == "select") {
+        selected(list, event.id, now)
+      } else if (event.kind == "close") {
+        list.closing = true
+      }
+    }
+    told(list, props, out.state, slot)
+  } catch {
+  }
+}
+
+door function taken(): Taken {
+  const out: Taken = { picked: list.picked, closing: list.closing }
+  list.picked = null
+  list.closing = false
+  return out
+}
+
+door function legend(): string {
+  return list.legend
+}
+
+door function line(): string {
+  return list.line
+}

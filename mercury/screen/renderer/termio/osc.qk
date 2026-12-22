@@ -1,0 +1,180 @@
+const SUBPROCESS_TIMEOUT_MS = 2000
+const POWERSHELL_TIMEOUT_MS = 5000
+const SET_CLIPBOARD_SCRIPT = "$stdin = [Console]::OpenStandardInput(); $bytes = New-Object System.IO.MemoryStream; $stdin.CopyTo($bytes); Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString($bytes.ToArray()))"
+
+const CLEAR_TERMINAL_TITLE = "\x1b]0;\x07"
+const TITLE_FRAMES = ["\u{2802}", "\u{2810}"]
+const TITLE_INTERVAL_MS = 960
+
+const COPY_RECEIPT = "Copied to clipboard"
+const ESCAPE_TRANSFER_DETAIL = "check the terminal's clipboard settings if pasting fails"
+const NOTHING_COPIED = "Nothing copied: this terminal takes no copy from a program"
+const OWN_ROADS = "install wl-clipboard or xclip, or hold shift to select"
+const COPY_BEAT_MS = 5
+const LINUX_COPY = "for tool in wl-copy 'xclip -selection clipboard' 'xsel --clipboard --input'; do if $tool < \"$1\" > /dev/null 2>&1; then printf %s \"$tool\" > \"$1.by\"; break; fi; done; rm -f \"$1\""
+
+type ClipboardPath = "native" | "tmux-buffer" | "osc52" | "unsettled"
+
+type CopyReceipt = { text: string, detail: string }
+
+function named(name: string): bool uses shell {
+  return (shell.env(name) ?? "") != ""
+}
+
+function linuxCopier(): bool uses files, shell {
+  return named("WAYLAND_DISPLAY") && which.whichSync("wl-copy", "window") != null || named("DISPLAY") && (which.whichSync("xclip", "window") != null || which.whichSync("xsel", "window") != null)
+}
+
+function dropsCopies(): bool uses shell {
+  return shell.env("TERM_PROGRAM") == "Apple_Terminal" || named("VTE_VERSION") && !named("TMUX")
+}
+
+function getClipboardPath(system: string): ClipboardPath uses files, shell {
+  if (shell.env("SSH_CONNECTION") == null && (system != "linux" || linuxCopier())) {
+    return "native"
+  }
+  return shell.env("TMUX") != null ? "tmux-buffer" : "osc52"
+}
+
+function copyReceipt(path: ClipboardPath): CopyReceipt uses shell {
+  switch (path) {
+    case "native":
+      return { text: COPY_RECEIPT, detail: "" }
+    case "tmux-buffer":
+      return { text: `${COPY_RECEIPT} via tmux`, detail: "paste with the prefix chord then ]" }
+    case "osc52":
+      return dropsCopies() ? { text: NOTHING_COPIED, detail: OWN_ROADS } : { text: `${COPY_RECEIPT} via terminal escape`, detail: ESCAPE_TRANSFER_DETAIL }
+    case "unsettled":
+      return dropsCopies() ? { text: NOTHING_COPIED, detail: OWN_ROADS } : { text: "Copy did not settle \u{2014} offered via terminal escape instead", detail: ESCAPE_TRANSFER_DETAIL }
+  }
+}
+
+type ClipboardReceipt = { sequence: string, settled: string[], noRoad: bool, confirmation: string }
+
+function runNative(command: string, input: string, limit: int): bool uses shell {
+  try {
+    const child = shell.start(command, { env: shell.environ() })
+    shell.write(child, input)
+    const done = shell.wait(child, limit)
+    return done.code == 0
+  } catch (e: shell.NotStarted | shell.Closed | shell.TimedOut) {
+    return false
+  }
+}
+
+let copies = 0
+
+door function nextCopy(): int {
+  copies += 1
+  return copies
+}
+
+function copyLinux(text: string): string uses files, shell, clock {
+  const held = `${mercuryTempDir.getMercuryTempDir()}copy-${shell.self()}-${nextCopy()}`
+  try {
+    files.writeNew(held, text, 0o600)
+    shell.detach(["/bin/sh", "-c", LINUX_COPY, "copy", held], { env: shell.environ() })
+  } catch {
+    files.remove(held) catch {}
+    return ""
+  }
+  const until = clock.awake() + SUBPROCESS_TIMEOUT_MS
+  while (folders.exists(held) && clock.awake() < until) {
+    clock.sleep(COPY_BEAT_MS)
+  }
+  const by = files.read(`${held}.by`) catch {
+    return ""
+  }
+  files.remove(`${held}.by`) catch {}
+  return by.split(" ")[0]
+}
+
+function copyNative(text: string, system: string): string uses files, shell, clock {
+  if (system == "macos") {
+    const effective = shell.env("LC_ALL") ?? shell.env("LC_CTYPE") ?? shell.env("LANG") ?? ""
+    const lower = effective.toLowerCase()
+    const utf = lower.includes("utf-8") || lower.includes("utf8")
+    return runNative(utf ? "pbcopy" : "LC_ALL=en_US.UTF-8 pbcopy", text, SUBPROCESS_TIMEOUT_MS) ? "pbcopy" : ""
+  }
+  if (system == "linux") {
+    return linuxCopier() ? copyLinux(text) : ""
+  }
+  const set = windowWin.clipboardSetText(text) catch { false }
+  if (set) {
+    return "clipboard"
+  }
+  if (runNative(`powershell -NoProfile -NonInteractive -Command "${SET_CLIPBOARD_SCRIPT}"`, text, POWERSHELL_TIMEOUT_MS)) {
+    return "powershell"
+  }
+  return ""
+}
+
+function setClipboardWithReceipt(text: string, system: string): ClipboardReceipt uses files, shell, clock {
+  let settled: string[] = []
+  const native = shell.env("SSH_CONNECTION") != null ? "" : copyNative(text, system)
+  if (native != "") {
+    settled.push(native)
+  }
+  let tmux = false
+  if (shell.env("TMUX") != null) {
+    tmux = runNative(shell.env("LC_TERMINAL") == "iTerm2" ? "tmux load-buffer -" : "tmux load-buffer -w -", text, SUBPROCESS_TIMEOUT_MS)
+    if (tmux) {
+      settled.push("tmux-buffer")
+    }
+  }
+  const encoded = wirebase64.encodeText(text)
+  const plain = `\x1b]52;c;${encoded}\x07`
+  const sequence = tmux ? `\x1bPtmux;\x1b${plain}\x1b\\` : plain
+  return {
+    sequence,
+    settled,
+    noRoad: settled.length == 0 && dropsCopies(),
+    confirmation: settled.length > 0 ? `copied (${settled.join(" + ")})` : "offered to the terminal via OSC 52 \u{2014} delivery depends on your terminal"
+  }
+}
+
+function setTitle(mark: string, title: string): string {
+  let safe: string[] = []
+  for (const ch of title == "" ? "Mercury" : title) {
+    const c = ch.charCodeAt(0)
+    if (c >= 32 && c != 127) {
+      safe.push(ch)
+    }
+  }
+  return `\x1b]0;${mark} ${safe.join("")}\x07`
+}
+
+function scaledComponent(field: string): int {
+  const value = int(field, 16) ?? 0
+  return Math.round(value * 255.0 / ((1 << (4 * field.length)) - 1))
+}
+
+function hexField(text: string, least: int, most: int): bool {
+  if (text.length < least || text.length > most) {
+    return false
+  }
+  for (const ch of text) {
+    if (!"0123456789abcdefABCDEF".includes(ch)) {
+      return false
+    }
+  }
+  return true
+}
+
+function parseOscColor(spec: string): int | null {
+  let fields: string[] = []
+  if (spec.length == 7 && spec.startsWith("#")) {
+    fields = [spec.slice(1, 3), spec.slice(3, 5), spec.slice(5, 7)]
+    if (!fields.every(f => hexField(f, 2, 2))) {
+      return null
+    }
+  } else if (spec.startsWith("rgb:")) {
+    fields = spec.slice(4).split("/")
+    if (fields.length != 3 || !fields.every(f => hexField(f, 1, 4))) {
+      return null
+    }
+  } else {
+    return null
+  }
+  return (scaledComponent(fields[0]) << 16) | (scaledComponent(fields[1]) << 8) | scaledComponent(fields[2])
+}

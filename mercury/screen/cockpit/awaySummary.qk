@@ -1,0 +1,144 @@
+type GitDelta = { files: int, added: int, removed: int }
+
+type AwayRecap = { line: string, endedOnError: bool, turns: int, filesTouched: int, topTools: string, toolFailures: int, failedTools: string, toolCuts: int, cutTools: string, lastActiveGapMs: int | null, gitDelta: GitDelta | null }
+
+function isAwaySummaryEnabled(): bool uses shell {
+  const flag = flagRegistry.flagEnv("MERCURY_AWAY_SUMMARY")
+  if (flag == "0" || flag?.toLowerCase() == "false") {
+    return false
+  }
+  if (envUtils.isEnvTruthy(flag)) {
+    return true
+  }
+  return derived.isMercurySubstrateProfileOn()
+}
+
+function humanGap(ms: int): string {
+  if (ms < 0) {
+    return ""
+  }
+  const minutes = ms / 60000
+  if (minutes < 1) {
+    return "just now"
+  }
+  if (minutes < 60) {
+    return `${minutes}m ago`
+  }
+  const hours = minutes / 60
+  if (hours < 24) {
+    return `${hours}h ago`
+  }
+  return `${hours / 24}d ago`
+}
+
+function isSyntheticResumeAssistant(turn: dialog.Turn): bool {
+  return turn.role == "assistant" && turn.parts.length == 1 && turn.parts[0].kind == "text" && dialog.textOf(turn.parts[0]) == prompts.NO_RESPONSE_REQUESTED
+}
+
+function isSyntheticOrMeta(turn: dialog.Turn): bool {
+  return isSyntheticResumeAssistant(turn) || turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true)
+}
+
+function toolNames(history: dialog.Turn[], cut: bool): foldEntries.ToolCount[] {
+  let names: Map<string, string> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && part.id != "") {
+        names.set(part.id, part.name)
+      }
+    }
+  }
+  let failed: foldEntries.ToolCount[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (turn.role != "user" || part.kind != "result" || part.failed != true || picked(part.text, cut) == false) {
+        continue
+      }
+      const name = names.get(part.id) ?? ""
+      if (name == "") {
+        continue
+      }
+      const at = failed.findIndex(tool => tool.name == name)
+      if (at < 0) {
+        failed.push({ name, count: 1 })
+      } else {
+        failed[at] = { name, count: failed[at].count + 1 }
+      }
+    }
+  }
+  failed.sort((a, b) => b.count != a.count ? b.count - a.count : a.name.localeCompare(b.name))
+  return failed
+}
+
+function picked(text: string, cut: bool): bool {
+  return cut ? rejectionText.isCutOffResultText(text) && !rejectionText.endedFromOutside(text) : !rejectionText.isDenialResultText(text)
+}
+
+function namesOf(tools: foldEntries.ToolCount[]): string {
+  return tools.map(tool => tool.count == 1 ? tool.name : `${tool.name}\u{d7}${tool.count}`).join(", ")
+}
+
+function buildAwayRecap(history: dialog.Turn[], prior: foldEntries.FoldWork | null, nowMs: int, gitDelta: GitDelta | null): AwayRecap | null {
+  if (history.length == 0) {
+    return null
+  }
+  const work = foldEntries.foldedWorkOf(history, 0, history.length, prior)
+  let lastTs = 0
+  let lastAssistant: dialog.Turn | null = null
+  for (const turn of history) {
+    if (isSyntheticOrMeta(turn)) {
+      continue
+    }
+    const at = turn.at ?? 0
+    if (at > lastTs) {
+      lastTs = at
+    }
+    if (turn.role == "assistant") {
+      lastAssistant = turn
+    }
+  }
+  let totalToolUse = 0
+  for (const tool of work.tools) {
+    totalToolUse += tool.count
+  }
+  if (work.turns == 0 && totalToolUse == 0) {
+    return null
+  }
+  let parts = [numerals.plural(work.turns, "turn")]
+  if (work.files.length > 0) {
+    parts.push(`${numerals.plural(work.files.length, "file")} touched`)
+  }
+  const failedTools = work.toolFailures > 0 ? namesOf(toolNames(history, false)) : ""
+  if (work.toolFailures > 0) {
+    parts.push(`${numerals.plural(work.toolFailures, "tool call")} failed${failedTools != "" ? ` (${failedTools})` : ""}`)
+  }
+  const cut = toolNames(history, true)
+  let toolCuts = 0
+  for (const tool of cut) {
+    toolCuts += tool.count
+  }
+  const cutTools = namesOf(cut)
+  if (toolCuts > 0) {
+    parts.push(`${numerals.plural(toolCuts, "tool call")} cut off (${cutTools})`)
+  }
+  const gap = lastTs > 0 ? humanGap(nowMs - lastTs) : ""
+  if (gap != "") {
+    parts.push(`last active ${gap}`)
+  }
+  if (gitDelta != null && gitDelta.files > 0) {
+    const d = gitDelta.added > 0 || gitDelta.removed > 0 ? ` (+${gitDelta.added}/-${gitDelta.removed})` : ""
+    parts.push(`${gitDelta.files} uncommitted${d}`)
+  }
+  const endedOnError = lastAssistant != null && lastAssistant.apiError == true
+  if (endedOnError) {
+    parts = ["prior run ended on an error", ...parts]
+  }
+  let tools = [...work.tools]
+  tools.sort((a, b) => b.count != a.count ? b.count - a.count : a.name.localeCompare(b.name))
+  const top = tools.slice(0, 3).map(tool => `${tool.name}\u{d7}${tool.count}`)
+  let line = `Resumed \u{2014} ${parts.join(", ")}`
+  if (top.length > 0) {
+    line += `${itemGap.GAP}${top.join(" ")}`
+  }
+  return { line, endedOnError, turns: work.turns, filesTouched: work.files.length, topTools: top.join(" "), toolFailures: work.toolFailures, failedTools, toolCuts, cutTools, lastActiveGapMs: lastTs > 0 ? nowMs - lastTs : null, gitDelta }
+}

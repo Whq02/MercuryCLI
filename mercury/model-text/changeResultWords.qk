@@ -1,0 +1,89 @@
+const STALE: resultText.Pair = { today: "Stale plan {id} — {count} file(s) changed since the plan was made. Nothing was written.", text: "Stale plan {id}. Files changed since the plan: {count}. Nothing written." }
+
+const TAKEN: resultText.Pair = { today: "  {path}: destination no longer free — if it already exists, read it and send an edit instead", text: "  {path}: destination no longer available. If the file exists, read it. Then send an edit instead." }
+
+const READ: resultText.Pair = { today: "  {path}: changed since the plan — read the lines its edits touch again", text: "  {path}: changed since the plan. Read the lines to change again." }
+
+const REFRESH: resultText.Pair = { today: "  {path}: changed since the plan — re-read {file} (full file) to refresh the anchor", text: "  {path}: changed since the plan. Read all of {file} again for a new anchor." }
+
+const AGAIN: resultText.Pair = { today: "Re-read the drifted files, then re-plan with op:\"preview\" (plans are immutable).", text: "Read the changed files again. Use `op:\"preview\"` for a new plan. Plans cannot change." }
+
+const PREVIEW: resultText.Pair = { today: "Prepared plan {id} (digest {digest}) — {count} file(s) to change, {hunks} hunk(s).", text: "Created plan {id} (digest {digest}). Files to change: {count}. Hunks: {hunks}." }
+
+const DONE: resultText.Pair = { today: "already satisfied (will not be written): {paths}", text: "No write necessary for these files: {paths}" }
+
+const APPLY: resultText.Pair = { today: "Nothing was written. Apply with { op: \"apply\", plan_id: \"{id}\" } within {minutes} minutes; the plan refuses if any file drifts.", text: "Nothing written. Within {minutes} minutes, apply with `{ op: \"apply\", plan_id: \"{id}\" }`. The plan fails if any file changes." }
+
+const EXPIRED: resultText.Pair = { today: "Plan {id} expired from the bounded plan ring ({max} retained) — re-plan with op:\"preview\". Nothing was written.", text: "Plan {id} expired. The plan ring keeps {max} plans. Use `op:\"preview\"` for a new plan. Nothing written." }
+
+const NO_PLAN: resultText.Pair = { today: "No plan '{id}' in this conversation — plan ids come from op:\"preview\". Nothing was written.", text: "No plan '{id}' in this conversation. Get the plan ID with `op:\"preview\"`. Nothing written." }
+
+const OWNER: resultText.Pair = { today: "Plan {id} belongs to a different owner — plans never cross conversations. Re-plan with op:\"preview\". Nothing was written.", text: "Plan {id} has a different owner. Plans never cross conversations. Use `op:\"preview\"` for a new plan. Nothing written." }
+
+const DISCARDED: resultText.Pair = { today: "Plan {id} was discarded — re-plan with op:\"preview\". Nothing was written.", text: "Plan {id} discarded. Use `op:\"preview\"` for a new plan. Nothing written." }
+
+const LIFETIME: resultText.Pair = { today: "Plan {id} expired ({minutes} minute lifetime) — re-read the files and re-plan with op:\"preview\". Nothing was written.", text: "Plan {id} expired (plan lifetime: {minutes} minutes). Read the files again. Use `op:\"preview\"` for a new plan. Nothing written." }
+
+const DRIFTED: resultText.Pair = { today: "Plan {id} was already applied, and {count} file(s) have since changed again ({paths}). Nothing was written. Re-read and re-plan with op:\"preview\".", text: "Plan {id} already applied. Files changed again: {count} ({paths}). Nothing written. Read again. Use `op:\"preview\"` for a new plan." }
+
+const REPLAY: resultText.Pair = { today: "Plan {id} was already committed — replayed the prior result without writing twice (files: {paths}; still verified on disk).", text: "Plan {id} already committed. Previous result again, without a second write (files: {paths}, still verified on disk)." }
+
+const CANCEL: resultText.Pair = { today: "Cancelled before commit — nothing was written.", text: "Cancelled before commit. Nothing written." }
+
+const BUSY: resultText.Pair = { today: "Another live Mercury process is applying this exact plan right now (operation {operation}). Nothing was written here — wait for it to settle, then op:\"status\".", text: "Another Mercury process has this exact plan in progress (operation {operation}, apply). Nothing written here. Wait for completion. Then use `op:\"status\"`." }
+
+const FAILED: resultText.Pair = { today: "Apply FAILED — {reason}. Every written path was restored to its original bytes and verified by reread; the working tree is unchanged.", text: "Apply FAILED. {reason}. Mercury restored the original bytes at each written path and read them again to verify them. No change to the working tree." }
+
+const ALREADY: resultText.Pair = { today: "Plan {id} was already committed — replayed the prior result without writing twice (files: {paths}).", text: "Plan {id} already committed. Previous result again, without a second write (files: {paths})." }
+
+const SATISFIED: resultText.Pair = { today: "No changes needed — every member of plan {id} is already satisfied ({paths}). Nothing was written.", text: "All members of plan {id} already have the necessary content ({paths}). No changes necessary. Nothing written." }
+
+const DENIED: resultText.Pair = { today: "Apply refused ({count} file(s) not writable):\n{paths}\nNothing was written (a denied path refuses the full set). Adjust permission rules, then re-apply.", text: "Apply refused. No write permission for {count} file(s):\n{paths}\nOne denied path prevents the complete set. Nothing written. Adjust the permission rules. Then apply again." }
+
+const SYNC: resultText.Pair = { today: "Applied plan {id} — {count} file(s) written and verified by reread, but editor/language-server sync did not complete:\n{rows}\nThe files ARE written; the servers' view is unconfirmed. Verify with a real check.{noChange}{parse}", text: "Applied plan {id}: {count} file(s) written and verified by read-back. Editor and language server sync incomplete:\n{rows}\n\nFiles written. Server view not confirmed. Run a check.{noChange}{parse}" }
+
+const COMMITTED: resultText.Pair = { today: "Applied plan {id} — {count} file(s), {hunks} hunk(s), verified by reread:\n{paths}{notes}{noChange}{parse}", text: "Applied plan {id}: {count} file(s), {hunks} hunk(s). Verified by read-back:\n{paths}{notes}{noChange}{parse}" }
+
+const OLD: resultText.Pair = { today: "Plan {id} expired from the bounded plan ring ({max} retained).", text: "Plan {id} expired. The plan ring keeps {max} plans." }
+
+const MISSING: resultText.Pair = { today: "No plan '{id}' in this conversation.", text: "No plan '{id}' in this conversation." }
+
+const ABSENT: resultText.Pair = { today: "No plan '{id}' in this conversation — nothing to discard.", text: "No plan '{id}' in this conversation. Nothing to discard." }
+
+const TOO_LATE: resultText.Pair = { today: "Plan {id} was already applied — discard changes nothing on disk. Use file history to rewind if needed.", text: "Plan {id} already applied. Discard does not change files on disk. If necessary, use file history to rewind." }
+
+const GONE: resultText.Pair = { today: "Plan {id} is already discarded.", text: "Plan {id} already discarded." }
+
+const DISCARD: resultText.Pair = { today: "Discarded plan {id} — it can no longer be applied. Nothing was written.", text: "Discarded plan {id}. You cannot apply it now. Nothing written." }
+
+const LOCAL: resultText.Pair = { today: "{path}: ChangeSet takes local text files only; use Write for remote or structured targets.", text: "{path}: ChangeSet takes only local text files. Use Write for remote or structured targets." }
+
+const PREVIEW_ONE: resultText.Pair = { today: "preview takes one of changes (one member per file) or patch (the dialect string).", text: "For `preview`, use `changes` (one member per file) or `patch` (the dialect string), not both." }
+
+const PREVIEW_INPUT: resultText.Pair = { today: "preview takes changes/patch, not plan_id — plans are minted BY preview.", text: "`preview` creates plans. Supply `changes` or `patch`, not `plan_id`." }
+
+const ID_ONLY: resultText.Pair = { today: "{op} takes plan_id only.", text: "{op} takes only `plan_id`." }
+
+const ID_REQUIRED: resultText.Pair = { today: "{op} requires plan_id.", text: "{op} requires `plan_id`." }
+
+const REJECTED: resultText.Pair = { today: "Plan {id} is '{state}'{note}. Re-read the files and re-plan with op:\"preview\". Nothing was written.", text: "Plan {id} is '{state}'{note}. Read the files again. Use `op:\"preview\"` for a new plan. Nothing written." }
+
+const INDETERMINATE: resultText.Pair = { today: "Apply INDETERMINATE — {reason}.\nFinal state differs from both plan and original at: {paths}.\n", text: "Apply INDETERMINATE. {reason}.\nThe final state is different from the plan and the original at: {paths}.\n" }
+
+const LANDED: resultText.Pair = { today: "Landed as planned: {paths}.\n", text: "Applied per plan: {paths}.\n" }
+
+const RECOVERY: resultText.Pair = { today: "Re-read the named files before relying on their content; the recovery bundle is retained.", text: "Read the specified files again before you use their content. Mercury kept the recovery bundle." }
+
+const STATUS: resultText.Pair = { today: "Plan {id} [{state}] — {count} to change, {unchanged} already satisfied, {hunks} hunk(s).", text: "Plan {id} [{state}]: {count} to change, {unchanged} already correct, {hunks} hunk(s)." }
+
+const FRESH: resultText.Pair = { today: "unchanged since plan", text: "unchanged since plan" }
+
+const STALE_PATH: resultText.Pair = { today: "DRIFTED since plan", text: "DRIFTED since plan" }
+
+const UNCHANGED: resultText.Pair = { today: " · already satisfied", text: " · already correct" }
+
+const ONE: resultText.Pair = { today: "apply takes one of changes (the fast path), patch (the dialect string), or plan_id (a previewed plan); got ", text: "For `apply`, supply one: `changes` (fast path), `patch` (dialect string) or `plan_id` (a plan from `preview`). " }
+
+const NONE: resultText.Pair = { today: "this call provided none of them (empty values count as absent).", text: "No value supplied. Empty values count as absent." }
+
+const SEVERAL: resultText.Pair = { today: "this call provided {values}.", text: "This call supplied {values}." }

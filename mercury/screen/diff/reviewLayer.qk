@@ -1,0 +1,231 @@
+type Ensured = { ok: bool, artifactId: string, reason: string }
+
+type Annotated = { ok: bool, commentId: string, reason: string }
+
+type Sent = { ok: bool, sent: int, reason: string }
+
+type FileReviewMarks = { byHunk: Map<int, reviewContracts.ReviewComment[]>, open: int, resolved: int, outdated: int, olderVersion: int }
+
+type ReviewCounts = { open: int, resolved: int, outdated: int }
+
+type SendScope = { kind: "all-open" } | { kind: "hunk", path: string, hunkIndex: int }
+
+const SEND_MAX_COMMENTS = 24
+const SEND_MAX_BODY = 400
+
+cache(256) let sourceArtifacts: Map<string, string> = new Map()
+
+function diffLine(path: string, side: "old" | "new", content: string, hunkIndex: int, line: int): reviewContracts.ReviewAnchor {
+  return { t: "diff-line", path, side, lineDigest: anchors.contentDigest(content), hunkIndex, line }
+}
+
+function buildAnchorForHunk(path: string, hunk: diff.StructuredPatchHunk, hunkIndex: int): reviewContracts.ReviewAnchor | null {
+  let oldLine = hunk.oldStart
+  let newLine = hunk.newStart
+  let firstContext: reviewContracts.ReviewAnchor | null = null
+  for (const raw of hunk.lines) {
+    const marker = raw == "" ? " " : raw.slice(0, 1)
+    const content = raw.slice(1)
+    if (marker == "+") {
+      return diffLine(path, "new", content, hunkIndex, newLine)
+    }
+    if (marker == "-") {
+      return diffLine(path, "old", content, hunkIndex, oldLine)
+    }
+    if (firstContext == null) {
+      firstContext = diffLine(path, "new", content, hunkIndex, newLine)
+    }
+    if (marker == " ") {
+      oldLine += 1
+      newLine += 1
+    }
+  }
+  return firstContext
+}
+
+function diffDataToBodyFiles(diffData: useDiffData.DiffData): reviewContracts.DiffBodyFile[] {
+  let found: reviewContracts.DiffBodyFile[] = []
+  for (const f of diffData.files) {
+    const hunks = diffData.hunks.get(f.path) ?? []
+    if (hunks.length == 0) {
+      continue
+    }
+    found.push({ path: f.path, hunks: hunks.map(h => ({ oldStart: h.oldStart, oldLines: h.oldLines, newStart: h.newStart, newLines: h.newLines, lines: h.lines.slice() })) })
+  }
+  return found
+}
+
+function boundKey(sourceKey: string): string uses files, shell {
+  return `${filesCwd.getCwd("")}::${sourceKey}`
+}
+
+door function boundSource(key: string): string | null {
+  return sourceArtifacts.get(key)
+}
+
+door function bindSource(key: string, id: string) {
+  sourceArtifacts.set(key, id)
+}
+
+function ensureDiffArtifact(sourceKey: string, label: string, diffData: useDiffData.DiffData, sessionId: string): Ensured uses files, shell, clock, random, screen {
+  const existing = boundSource(boundKey(sourceKey))
+  if (existing != null && reviewStore.readReviewArtifactState(existing) != null) {
+    return { ok: true, artifactId: existing, reason: "" }
+  }
+  const bodyFiles = diffDataToBodyFiles(diffData)
+  if (bodyFiles.length == 0) {
+    return { ok: false, artifactId: "", reason: "nothing to review \u{2014} this source has no hunks" }
+  }
+  const cwd = filesCwd.getCwd("")
+  const treeDigest = verificationState.computeWorkingTreeDigest(cwd, true)
+  const created = reviewStore.createReviewArtifact({
+    kind: "diff",
+    title: label,
+    producer: { sessionId },
+    workspace: treeDigest == null ? { roots: [cwd] } : { roots: [cwd], treeDigest },
+    body: { kind: "diff", files: bodyFiles },
+    initialStatus: "ready-for-review"
+  })
+  if (!created.ok) {
+    return { ok: false, artifactId: "", reason: created.reason }
+  }
+  bindSource(boundKey(sourceKey), created.id)
+  return { ok: true, artifactId: created.id, reason: "" }
+}
+
+function boundArtifactId(sourceKey: string): string | null uses files, shell {
+  const id = boundSource(boundKey(sourceKey))
+  return id != null && reviewStore.readReviewArtifactState(id) != null ? id : null
+}
+
+function reviewMarksForFile(artifactId: string | null, path: string): FileReviewMarks uses files, shell {
+  let marks: FileReviewMarks = { byHunk: new Map(), open: 0, resolved: 0, outdated: 0, olderVersion: 0 }
+  if (artifactId == null || artifactId == "") {
+    return marks
+  }
+  const state = reviewStore.readReviewArtifactState(artifactId)
+  if (state == null) {
+    return marks
+  }
+  for (const c of state.comments) {
+    const anchor = c.anchor
+    if (anchor.t != "diff-line" || anchor.path != path) {
+      continue
+    }
+    if (c.version != state.latestVersion) {
+      if (c.state == "open") {
+        marks.olderVersion += 1
+      }
+      continue
+    }
+    let list = marks.byHunk.get(anchor.hunkIndex) ?? []
+    list.push(c)
+    marks.byHunk.set(anchor.hunkIndex, list)
+    if (c.state == "open") {
+      marks.open += 1
+    } else if (c.state == "resolved") {
+      marks.resolved += 1
+    } else {
+      marks.outdated += 1
+    }
+  }
+  return marks
+}
+
+function artifactReviewCounts(artifactId: string | null): ReviewCounts uses files, shell {
+  let counts: ReviewCounts = { open: 0, resolved: 0, outdated: 0 }
+  if (artifactId == null || artifactId == "") {
+    return counts
+  }
+  const state = reviewStore.readReviewArtifactState(artifactId)
+  if (state == null) {
+    return counts
+  }
+  for (const c of state.comments) {
+    if (c.state == "open") {
+      counts.open += 1
+    } else if (c.state == "resolved") {
+      counts.resolved += 1
+    } else {
+      counts.outdated += 1
+    }
+  }
+  return counts
+}
+
+function annotateHunk(artifactId: string, path: string, hunk: diff.StructuredPatchHunk, hunkIndex: int, body: string, author: string, currentDiffData: useDiffData.DiffData | null, producerSessionId: string): Annotated uses files, shell, clock, random {
+  const state = reviewStore.readReviewArtifactState(artifactId)
+  if (state == null) {
+    return { ok: false, commentId: "", reason: `no review artifact '${artifactId}'` }
+  }
+  const anchor = buildAnchorForHunk(path, hunk, hunkIndex)
+  if (anchor == null) {
+    return { ok: false, commentId: "", reason: "this hunk has no addressable line" }
+  }
+  const added = reviewStore.addReviewComment({ artifactId, version: state.latestVersion, anchor, author, body })
+  if (added.ok) {
+    return { ok: true, commentId: added.commentId, reason: "" }
+  }
+  if (currentDiffData != null && added.reason.includes("anchor does not validate")) {
+    const bodyFiles = diffDataToBodyFiles(currentDiffData)
+    if (bodyFiles.length > 0) {
+      const revised = reviewStore.reviseReviewArtifact({ id: artifactId, body: { kind: "diff", files: bodyFiles }, producer: { sessionId: producerSessionId == "" ? "unknown-session" : producerSessionId }, workspace: { roots: [filesCwd.getCwd("")] } })
+      if (revised.ok) {
+        const retry = reviewStore.addReviewComment({ artifactId, version: revised.version, anchor, author, body })
+        return { ok: retry.ok, commentId: retry.commentId, reason: retry.reason }
+      }
+    }
+  }
+  return { ok: false, commentId: "", reason: added.reason }
+}
+
+function resolveHunkComments(artifactId: string, path: string, hunkIndex: int): int uses files, shell, clock {
+  const comments = reviewMarksForFile(artifactId, path).byHunk.get(hunkIndex) ?? []
+  let n = 0
+  for (const c of comments) {
+    if (c.state != "open") {
+      continue
+    }
+    if (reviewStore.setReviewCommentState({ artifactId, commentId: c.id, state: "resolved" }).ok) {
+      n += 1
+    }
+  }
+  return n
+}
+
+function where(anchor: reviewContracts.ReviewAnchor): string {
+  if (anchor.t == "diff-line") {
+    return `${anchor.path}:${anchor.line} (${anchor.side})`
+  }
+  return anchor.t
+}
+
+function buildReviewTurnMessage(state: reviewContracts.ReviewArtifactState, comments: reviewContracts.ReviewComment[]): string {
+  let lines = [`Review comments on '${state.title}' (mercury://artifact/${state.id}/comments):`]
+  for (const c of comments.slice(0, SEND_MAX_COMMENTS)) {
+    lines.push(`- [${c.id}] ${where(c.anchor)}: ${c.body.slice(0, SEND_MAX_BODY)}`)
+  }
+  if (comments.length > SEND_MAX_COMMENTS) {
+    lines.push(`\u{2026} ${comments.length - SEND_MAX_COMMENTS} more \u{2014} read the comments ref above.`)
+  }
+  lines.push("Address each comment. Inspect the full thread and the anchored diff via the ref; reply naming what changed per comment.")
+  return lines.join("\n")
+}
+
+function sendComments(artifactId: string, scope: SendScope, now: int): Sent uses files, shell, random {
+  const state = reviewStore.readReviewArtifactState(artifactId)
+  if (state == null) {
+    return { ok: false, sent: 0, reason: `no review artifact '${artifactId}'` }
+  }
+  let pool: reviewContracts.ReviewComment[] = []
+  if (scope.kind == "hunk") {
+    pool = (reviewMarksForFile(artifactId, scope.path).byHunk.get(scope.hunkIndex) ?? []).filter(c => c.state == "open")
+  } else {
+    pool = state.comments.filter(c => c.state == "open")
+  }
+  if (pool.length == 0) {
+    return { ok: false, sent: 0, reason: "no open comments to send" }
+  }
+  commandQueue.enqueue({ value: operatorInput.prompt(buildReviewTurnMessage(state, pool)), priority: "later", uuid: oauthLifecycle.uuid(random.bytes(16)) }, now)
+  return { ok: true, sent: pool.length, reason: "" }
+}

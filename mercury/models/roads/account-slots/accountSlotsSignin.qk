@@ -1,0 +1,125 @@
+type SlotIdentityRead = { state: "verified", email: string, uuid?: string } | { state: "expired", snapshotEmail?: string } | { state: "signed-out" } | { state: "unverified", email?: string, note: string } | { state: "checking" }
+
+type SlotIdentities = Map<string, SlotIdentityRead>
+
+type SlotSigninBasis = "verified-live" | "credential-present" | "checking" | "expired" | "signed-out" | "unverified" | "excluded" | "absent"
+
+type SlotSigninState = { signedIn: bool, basis: SlotSigninBasis }
+
+type FamilySigninSummary = { signedIn: int, held: int, checking: int, unverified: int }
+
+function readOf(identity: accountIdentity.ScopeIdentityState): SlotIdentityRead {
+  switch (identity.state) {
+    case "verified": return { state: "verified", email: identity.email, uuid: identity.uuid }
+    case "expired": return { state: "expired", snapshotEmail: identity.snapshotEmail }
+    case "signed-out": return { state: "signed-out" }
+    case "unverified": return { state: "unverified", email: identity.email, note: identity.note }
+  }
+}
+
+function familyDisplayName(id: string): string {
+  return routeLaw.providerDisplayName(id)
+}
+
+function familySigninCeiling(family: string): int | null {
+  return family == "anthropic" || family == "openai" ? 2 : null
+}
+
+function slotSigninState(slot: accountSlots.AccountSlot, identities: SlotIdentities): SlotSigninState {
+  const scope = slot.scope
+  if (scope == null) {
+    return slot.signedIn ? { signedIn: true, basis: "credential-present" } : { signedIn: false, basis: "absent" }
+  }
+  if (scope.foreignHarness) {
+    return { signedIn: false, basis: "excluded" }
+  }
+  if (!slot.signedIn) {
+    return { signedIn: false, basis: slot.expired ?? false ? "expired" : "signed-out" }
+  }
+  const identity = identities.get(slot.id)
+  if (identity == null) {
+    return { signedIn: false, basis: "checking" }
+  }
+  switch (identity.state) {
+    case "verified": return { signedIn: true, basis: "verified-live" }
+    case "expired": return { signedIn: false, basis: "expired" }
+    case "signed-out": return { signedIn: false, basis: "signed-out" }
+    case "unverified": return { signedIn: false, basis: "unverified" }
+    case "checking": return { signedIn: false, basis: "checking" }
+  }
+}
+
+function words(parts: (string | null)[]): string {
+  let out: string[] = []
+  for (const part of parts) {
+    if (part == null) {
+      continue
+    }
+    out.push(part)
+  }
+  return out.join(itemGap.GAP)
+}
+
+function memory(recorded: string | null, own: string | null): string | null {
+  return recorded != null && recorded != "" && recorded != own ? `snapshot ${recorded}` : null
+}
+
+function scopeSlotTail(state: SlotSigninState, read: SlotIdentityRead | null, slot: accountSlots.AccountSlot): string {
+  const snapshot = slot.scope?.email
+  const own = slot.signInEmail
+  switch (state.basis) {
+    case "excluded":
+      return "another tool's credential scope \u{2014} never billable from Mercury"
+    case "checking":
+      return words([own, memory(snapshot, own), "verifying identity\u{2026}"])
+    case "verified-live":
+      return `${read != null && read.state == "verified" ? read.email : "signed in"}${itemGap.GAP}verified live${itemGap.GAP}\u{21b5} opens Logins to re-login${itemGap.GAP}\u{232b} signs out`
+    case "expired":
+      const recorded = memory(read != null && read.state == "expired" ? read.snapshotEmail : null, own)
+      return words([`expired${own != null ? ` \u{2014} ${own}` : ""}${recorded != null ? ` (${recorded})` : ""}`, "not signed in", "\u{21b5} opens Logins to reauth"])
+    case "signed-out":
+      return snapshot != null ? `snapshot ${snapshot} \u{2014} signed out${itemGap.GAP}\u{21b5} opens Logins to re-login${itemGap.GAP}\u{232b} clears the snapshot` : familyAbsentWords(slot.family)
+    case "absent":
+      return familyAbsentWords(slot.family)
+    case "unverified":
+      return read != null && read.state == "unverified" ? words([`unverified \u{2014} ${read.note}`, own, memory(read.email, own), "not counted as signed in"]) : `unverified${itemGap.GAP}not counted as signed in`
+    case "credential-present":
+      return "credential present"
+  }
+}
+
+function familyRouteWords(family: string): string {
+  if (family == "local") {
+    return `Ollama${itemGap.GAP}LM Studio${itemGap.GAP}vLLM${itemGap.GAP}llama.cpp, or MERCURY_LOCAL_BASE_URL`
+  }
+  const home = subModelSlots.subModelConnectHome(family)
+  const command = home.command
+  if (command == null) {
+    return home.note
+  }
+  const envKey = credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS.get(family)?.at(0)
+  return envKey != null ? `${command} or ${envKey}` : command
+}
+
+function familyAbsentWords(family: string): string {
+  const state = family == "local" ? "no server discovered" : "not signed in"
+  return `${state}${itemGap.GAP}\u{21b5} names the route \u{2014} ${familyRouteWords(family)}`
+}
+
+function familySigninSummary(slots: accountSlots.AccountSlot[], identities: SlotIdentities): FamilySigninSummary {
+  let summary: FamilySigninSummary = { signedIn: 0, held: 0, checking: 0, unverified: 0 }
+  for (const slot of slots) {
+    const state = slotSigninState(slot, identities)
+    if (state.signedIn) {
+      summary.signedIn += 1
+      if (!slot.envPinned) {
+        summary.held += 1
+      }
+    } else if (state.basis == "checking") {
+      summary.checking += 1
+    } else if (state.basis == "unverified") {
+      summary.unverified += 1
+    }
+  }
+  return summary
+}

@@ -1,0 +1,310 @@
+type Opened = { target: route.Target, selector: string, effort: string, label: string, adjustedFrom: string }
+
+type Refused = { kind: "model" | "effort" | "signin" | "keychain", model: string, effort: string, login: string }
+
+function declaredRouteOf(model: string): route.Target | null {
+  return route.pick(engineModel.parseUserSpecifiedModel(model))
+}
+
+function named(model: string): string uses shell {
+  const matched = modelNameRoad.matchReachableModelName(model, "pass")
+  return matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : model
+}
+
+const CHOOSE_A_MODEL_TARGET: route.Target = { family: "", wire: "", host: "", port: 0, path: "", model: chooseAModel.CHOOSE_A_MODEL_ID, auth: "none", variant: "" }
+
+function homeLaneOf(selector: string): route.Target | null uses shell {
+  const recognition = idSpaces.recognizeModelId(selector)
+  const admitted = recognition.kind == "first-party" || (recognition.kind == "unrecognised" && !providers.isFirstPartyAnthropicBaseUrl())
+  return admitted ? anthropicfamily.homeLane(selector.trim()) : null
+}
+
+function resolve(model: string, effort: string): Opened uses shell fails Refused {
+  if (chooseAModel.isChooseAModel(model)) {
+    return { target: CHOOSE_A_MODEL_TARGET, selector: chooseAModel.CHOOSE_A_MODEL_ID, effort: "", label: "", adjustedFrom: "" }
+  }
+  const selector = engineModel.parseUserSpecifiedModel(named(model))
+  const declared = route.pick(selector)
+  const gateway = declared?.family == "bedrock" && !bedrockPins.isBedrockModelId(selector) && deferralWire.gatewayHost() != null
+  const target = gateway ? anthropicfamily.homeLane(selector) : declared ?? homeLaneOf(selector)
+  if (target == null) {
+    fail Refused { kind: "model", model: model.trim(), effort, login: "" }
+  }
+  let level = ""
+  if (effort.trim() != "") {
+    level = effortLadder.requestedLevel(effort) ?? fail Refused { kind: "effort", model: selector, effort, login: "" }
+  }
+  providers.servedOnAnthropicWire(target)
+  const truth = modelEffort.resolveEffortTruthIn(target, level, level == "" ? {} : { agent: true })
+  return { target, selector: target.family == "local" && target.port != 0 ? target.model : selector, effort: modelEffort.forRequest(target, truth), label: truth.supportsEffort ? truth.label : "", adjustedFrom: truth.adjustedFrom }
+}
+
+door function signedIn(target: route.Target): string uses secrets, files, shell {
+  if (target.family == "local" || target.family == "openai-compat" || target.family == "qwen") {
+    return ""
+  }
+  const id = route.account(target)
+  if (id == null) {
+    return target.family
+  }
+  try {
+    for (const name of modelaccess.variables(id)) {
+      if (secrets.env(name) == null) {
+        continue
+      }
+      return ""
+    }
+    if (secureStorage.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed()) || (id == "moonshot" && moonshotAccounts.connected()) || (id == "nous" && nousOauth.connected()) || (id == "huggingface" && huggingfaceAccounts.connected()) || (id == "meta" && metaAccounts.connected()) || (id == "devin" && devinAccounts.preferredDevinCredential() != null) || (id == "openrouter" && openrouterAccounts.mintedSecret() != null) || (id == "gemini" && geminiAccounts.resolveGeminiAccount() != null)) {
+      return ""
+    }
+  } catch {
+    return modelaccess.loginName(id)
+  }
+  return modelaccess.loginName(id)
+}
+
+function unreadSignIn(target: route.Target): string uses secrets, files, shell {
+  if (!macOsKeychainStorage.keychainRefused() || secureStorage.keychainPlace(route.account(target) ?? "") == null || signedIn(target) == "") {
+    return ""
+  }
+  return `${routeLaw.providerDisplayName(target.family)} sign-in cannot be read: the macOS keychain ${macOsKeychainStorage.isMacOsKeychainLocked() ? "is locked" : "refused the read"} \u{2014} run \`security unlock-keychain\` in another terminal, then retry.`
+}
+
+door function open(model: string, effort: string): Opened uses shell, secrets, files fails Refused {
+  const opened = resolve(model, effort)
+  if (relayArm.armedRelay() != null) {
+    return opened
+  }
+  const unread = unreadSignIn(opened.target)
+  if (unread != "") {
+    fail Refused { kind: "keychain", model: opened.selector, effort: opened.effort, login: unread }
+  }
+  const login = signedIn(opened.target)
+  if (login != "") {
+    fail Refused { kind: "signin", model: opened.selector, effort: opened.effort, login }
+  }
+  return opened
+}
+
+function words(refused: Refused): string uses shell {
+  switch (refused.kind) {
+    case "model":
+      return homeLaneAdmission.homeLaneAdmissionRefusal(refused.model) ?? `Model ${refused.model} not found.`
+    case "effort":
+      return effortLadder.parseCliEffortRefusal(refused.effort, effortLadder.EFFORT_LEVELS)
+    case "signin":
+      return `${engineModel.renderModelName(refused.model)} cannot run: no ${refused.login} sign-in is saved. Run ${product.binaryName()} auth login ${refused.login}, or /logins.`
+    case "keychain":
+      return refused.login
+  }
+  return ""
+}
+
+function streamWindows(target: route.Target, request: dialog.Request): driver.Windows uses files, shell, clock, random, screen, secrets {
+  const idleMs = streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null)
+  const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
+  const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+  if (target.family == "local") {
+    const law = localLiveness.localStreamLawFor(target.model, cold, promptTokens, null)
+    if (law != null) {
+      localLiveness.armLaw(law)
+      return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, null), quietMs: 0, idleMs, liveness: localLiveness.localLiveness(law, target.model, idleMs) }
+    }
+  }
+  const turn = target.family == "openai-compat" ? compatCallModel.turnFacts(target) : null
+  const prefill = turn?.prefill
+  let selfHosted: driver.SelfHosted | null = null
+  if (turn != null && streamIdleBudget.isSelfHostedCompatDialect(turn.dialect)) {
+    const road = compatCallModel.roadOf(target)
+    if (road != null) {
+      const fenceMs = streamIdleBudget.silentAfterHeadersWindowMs(target.family, null, cold, promptTokens, idleMs, null) ?? 0
+      selfHosted = compatProbe.selfHosted(road.endpoint, turn.dialect, road.wireId, turn.idSlot, fenceMs, promptTokens, cold)
+    }
+  }
+  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs, selfHosted, budgetMs: envValidation.apiBudgetMs() }
+}
+
+type PromptDomain = { contract: behaviourContract.BehaviourContract, profileId: string }
+
+function promptDomain(contract: behaviourContract.BehaviourContract, seat: string, model: string, apiKey: bool, native: bool, credential: string): PromptDomain uses files, shell, random {
+  if (seat == "") {
+    return { contract, profileId: "" }
+  }
+  const identity = gptPins.parseGptModelId(model)
+  const keyed = gptPins.gptDisplayPin(model)?.promptCache?.key == "accounting" || (identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6)))
+  if (native && (!apiKey || keyed)) {
+    const sessionId = processState.getSessionId()
+    const prefix = behaviourContract.withCrewmatePrefix(contract, sessionId)
+    if (prefix != null) {
+      if (!apiKey) {
+        return { contract: prefix, profileId: ownerKey.agentLane(seat) }
+      }
+      return { contract: prefix, profileId: json.stringify(["crew", sessionId, envUtils.getAuthConfigHomeDir(), credentialIdentity.credentialFingerprint(credential)]) }
+    }
+  }
+  return { contract, profileId: ownerKey.agentLane(seat) }
+}
+
+function cacheKey(request: dialog.Request, road: anthropicClient.Road, domain: PromptDomain): string uses files, shell {
+  let schemas: string[] = []
+  for (const tool of request.tools) {
+    schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
+  }
+  return cacheDomain.mintCacheDomainKey({
+    providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
+    servedModel: request.model,
+    behaviorContractDigest: behaviourContract.stableBehaviourDigest(domain.contract),
+    toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
+    profileId: domain.profileId
+  })
+}
+
+type Routed = { stream: driver.Stream, sentOn: string | null }
+
+door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): Routed uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
+  request = { ...request, systemPrompt: request.systemPrompt.map(text => storedKeys.withoutKeys(text)), history: storedKeys.historyWithoutKeys(request.history, modelEffort.isTurnOwningQuerySource(request.querySource ?? "main_thread")) }
+  if (request.history.some(turn => turn.parts.some(part => part.kind == "document"))) {
+    request = { ...request, pdfSupported: target.family != "local" && factsCapabilities.modelSupportsPDF(request.model) }
+  }
+  const relay = relayArm.armedRelay()
+  if (relay != null) {
+    return { stream: driver.relayed(request, target, relay, files.build(), streamWindows(target, request)), sentOn: null }
+  }
+  if (target.family == "local" && target.plain == null) {
+    const forced = forcedTool(request, target.wire == "anthropic" ? { ...target, family: "anthropic" } : target)
+    return { stream: driver.localWith({ ...request, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }, target, streamWindows(target, request)), sentOn: null }
+  }
+  let sentOn: string | null = null
+  let headers: Map<string, string> = new Map()
+  let sender = connectwire.empty()
+  let bound = target
+  let slot: driver.Shaping | null = null
+  let workflow: slotRoad.Shape | null = null
+  const way = roadList.way(road.kind)
+  if (target.wire == "anthropic") {
+    headers = anthropicClientFactory.defaultHeaders(road, request.betas ?? "")
+    bound = { ...target, model: engineModel.normalizeModelStringForAPI(target.model) }
+  }
+  if (way != null) {
+    sentOn = "sign-in"
+    for (const [name, value] of way.sign()) {
+      headers.set(name, value)
+    }
+    if (road.kind == "grok") {
+      headers.set("x-grok-model-override", target.model)
+    }
+  } else if (target.family == "openai-compat" || target.family == "local" || target.family == "qwen") {
+    const key = typed ?? (target.family == "local" ? localCallModel.credential(target) : target.family == "qwen" ? qwenCallModel.credential() : compatCallModel.credential(target))
+    if (key != null) {
+      sentOn = spendCredential.keyId(key)
+      headers.set("authorization", `Bearer ${key}`)
+    }
+    const shape = target.family == "openai-compat" ? compatCallModel.signInShape(target) : null
+    if (target.wire == "duowire") {
+      workflow = shape
+    } else if (shape != null) {
+      sentOn = spendCredential.familySpendCredential(target.family) ?? sentOn
+      slot = (method: string, url: string, body: string): driver.Shaped => slotRoad.shapedFor(shape, method, url, body)
+    }
+  } else if (target.family == "gemini" && typed == null) {
+    for (const [name, value] of geminiCallModel.headers()) {
+      headers.set(name, value)
+    }
+    const geminiKey = headers.get("x-goog-api-key")
+    sentOn = geminiKey != null ? spendCredential.keyId(geminiKey) : "sign-in"
+  } else {
+    const key = typed == null ? signin.credential(account) : typed
+    sentOn = spendCredential.keyId(key)
+    if (target.family == "openrouter") {
+      bound = { ...target, account: credentialIdentity.credentialFingerprint(key) }
+    }
+    if (target.auth == "bearer") {
+      headers.set("authorization", `Bearer ${key}`)
+    } else if (target.auth == "basic") {
+      const wired = devinAccounts.devinWireCredential(key)
+      sender = connectwire.client(files.target(), wired, random.bytes(16), slotClientRelease.presentedRelease("devin"))
+      headers.set("authorization", `Basic ${wired}-${wired}`)
+    } else if (target.family == "anthropic" && target.auth == "x-api-key") {
+      for (const [name, value] of credentialsAuth.anthropicApiKeyHeaders(key)) {
+        headers.set(name, value)
+      }
+    } else {
+      headers.set(target.auth, key)
+    }
+  }
+  const plan = target.wire == "anthropic" ? null : toolEconomy.planToolPayload(request, request.model)
+  const forced = forcedTool(request, target)
+  const planned = { ...request, tools: plan == null ? request.tools : plan.tools, toolSteps: plan == null ? request.toolSteps : plan.toolSteps, deferral: plan == null ? request.deferral ?? "" : plan.form, declarations: plan?.admissionDeclarations, foldReloadNames: plan?.foldReloadNames, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
+  const bases = route.bases()
+  if (workflow != null) {
+    return { stream: gitlabDuoAgentWorkflow.turn(workflow, target, planned, streamWindows(target, planned)), sentOn: "sign-in" }
+  }
+  const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
+  if (target.family == "openai") {
+    const apiKey = road.kind != "chatgpt"
+    const native = openaiHost.nativeOpenaiPromptHost(bases)
+    const domain = promptDomain(contract, planned.seat ?? "", target.model, apiKey, native, headers.get("authorization") ?? "")
+    const told = openaiSystemText.openaiSystemText(domain.contract, target.model, !apiKey, native, openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model), wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl"))
+    return { stream: driver.openWith({ ...seated(planned, told), cacheKey: cacheKey(planned, road, domain) }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+  }
+  if (target.family == "openrouter" && target.wire == "responses") {
+    let stream = driver.openWith(seated(planned, openrouterResponsesTransport.openrouterSystemText(contract, target.model)), target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    stream.retryHistory = openrouterReplay.mixedUpstreamRetry
+    return { stream, sentOn }
+  }
+  if (target.family == "openai-compat" && target.wire == "responses") {
+    return { stream: driver.openWith(seated(planned, compatResponsesTransport.compatSystemText(contract)), target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+  }
+  if (target.family == "zen" && target.wire == "responses") {
+    return { stream: driver.openWith(seated(planned, zenResponsesTransport.zenSystemText(contract, target.model)), target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+  }
+  if (target.wire != "completions" && target.wire != "generatecontent" && target.wire != "connectwire" && target.wire != "interactions") {
+    return { stream: driver.openWith(planned, bound, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+  }
+  const chat = prepare.chatSystemOf(contract, geminiPrefix.geminiPrefixDiscipline(target) || (target.family == "openrouter" && openrouterCache.openrouterCachesDeveloperInput(target.model)))
+  return { stream: driver.openWith({ ...planned, history: headFirst.withSession(planned.history, chat.session), chatSystem: chat.system }, bound, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+}
+
+function seated(planned: dialog.Request, told: headFirst.Told): dialog.Request {
+  return { ...planned, history: headFirst.withSession(planned.history, told.session), systemText: told.system }
+}
+
+function spelt(wire: string, forced: toolRules.SettledChoice): string | null {
+  if (forced.kind == "none") {
+    return match (wire) {
+      "anthropic" => '{"type":"none"}',
+      "completions" | "responses" | "interactions" => '"none"',
+      "generatecontent" => '{"mode":"NONE"}',
+      _ => null
+    }
+  }
+  const name = json.stringify(forced.name)
+  return match (wire) {
+    "anthropic" => `{"type":"tool","name":${name}}`,
+    "completions" => toolRules.chatNamedToolChoice(forced.name, forced.allowedTools),
+    "responses" => toolRules.responsesNamedToolChoice(forced.name, forced.allowedTools),
+    "generatecontent" => `{"mode":"ANY","allowedFunctionNames":[${name}]}`,
+    "interactions" => `{"allowed_tools":{"mode":"any","tools":[${name}]}}`,
+    _ => null
+  }
+}
+
+function forcedTool(request: dialog.Request, target: route.Target): toolRules.SettledChoice | null uses files, shell {
+  if (request.tools.length == 0) {
+    return null
+  }
+  const facts = { model: target.model, thinking: (request.thinking ?? "") != "" || request.effort != "" }
+  if (request.toolChoiceNone == true) {
+    const closed = toolRules.settleToolChoice(target.family, { type: "none" }, facts, null)
+    return closed.kind == "none" ? closed : null
+  }
+  const asked = request.toolChoice ?? ""
+  if (asked == "") {
+    return null
+  }
+  const settled = toolRules.settleToolChoice(target.family, { type: "tool", name: asked }, facts, null)
+  if (request.yieldAsk == true && asked == structuredResult.TOOL) {
+    structuredResult.settleFinalTurn(request.seat ?? "", settled.kind == "named" ? { forced: true } : { forced: false, why: settled.why ?? "" })
+  }
+  return settled.kind == "named" ? settled : null
+}

@@ -1,0 +1,300 @@
+function place(t: schema.Tree, b: schema.Table, id: int, expected: int): int {
+  const actual = t.nodes[id].ty
+  if (typekey.absent(t, actual) && (expected == typekey.INT || typekey.real(expected) || expected == typekey.STRING)) {
+    return parsed(t, id)
+  }
+  const back = slot(t.types[actual], t.types[expected])
+  if (back >= 0) {
+    const source = origin(t, id)
+    return source < 0 ? -1 : declared(t, source, t.types[actual], back)
+  }
+  const union = typekey.real(actual) ? b.symbols.get(t.types[typekey.base(t, expected)]) : null
+  if (union == null) {
+    return into(t, id, t.types[expected], t.types[actual])
+  }
+  if (t.nodes[union].tag == tag.TYPE_DECL) {
+    for (const arm of ast.typeDeclArms(t, union)) {
+      const field = records.wrapper(t, arm)
+      if (field >= 0 && t.nodes[field].ty == typekey.INT && t.nodes[t.nodes[field].kids[0]].text == syntax.INT) {
+        return word(t, t.nodes[t.nodes[field].kids[0]].tok, 0)
+      }
+    }
+  }
+  return -1
+}
+
+function keep(t: schema.Tree, mut b: schema.Table) {
+  if (b.error == "" || b.misfit < 0) {
+    return
+  }
+  const site = place(t, b, b.misfit, b.wanted)
+  if (site >= 0 && !t.floated.has(site)) {
+    if (!b.floating.has(site)) {
+      b.floating.set(site, t.nodes[b.misfit].tok)
+    }
+    b.error = ""
+    b.misfit = -1
+    b.wanted = 0
+  }
+}
+
+function spread(mut t: schema.Tree, id: int, site: int) {
+  const parent = owner(t, id)
+  if (parent < 0 || t.nodes[parent].tag != tag.ASSIGN || t.nodes[parent].kids[1] != id) {
+    return
+  }
+  const decl = origin(t, t.nodes[parent].kids[0])
+  if (decl >= 0 && t.nodes[decl].tag == tag.LET_DECL && t.nodes[decl].tok == site && t.nodes[decl].ty == typekey.INT) {
+    t.nodes[decl].ty = typekey.FLOAT
+  }
+}
+
+function into(t: schema.Tree, id: int, expected: string, actual: string): int {
+  const k = slot(expected, actual)
+  const parent = k < 0 ? -1 : owner(t, id)
+  if (parent < 0) {
+    return -1
+  }
+  const kind = t.nodes[parent].tag
+  const kids = t.nodes[parent].kids
+  if (kind == tag.LIST_LIT) {
+    return into(t, parent, syntax.list(expected), syntax.list(actual))
+  }
+  if (kind == tag.TERNARY) {
+    return into(t, parent, expected, actual)
+  }
+  let decl = -1
+  let want = expected
+  let at = k
+  if (kind == tag.ASSIGN && kids[1] == id) {
+    decl = origin(t, kids[0])
+  } else if ((kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.GLOBAL || kind == tag.MEMORY) && kids[1] == id) {
+    decl = parent
+  } else if (kind == tag.RETURN_STMT) {
+    decl = owner(t, parent)
+    while (decl >= 0 && t.nodes[decl].tag != tag.FN && t.nodes[decl].tag != tag.ARROW) {
+      decl = owner(t, decl)
+    }
+  } else if (kind == tag.CALL && t.nodes[parent].target == builtin.PUSH) {
+    decl = origin(t, t.nodes[kids[0]].kids[0])
+  } else if (kind == tag.CALL && t.nodes[parent].target == builtin.SET && kids[2] == id) {
+    want = t.types[t.nodes[t.nodes[kids[0]].kids[0]].ty]
+    at += ints(want.slice(0, want.length - expected.length - 1))
+    decl = origin(t, t.nodes[kids[0]].kids[0])
+  } else if (kind == tag.CALL && t.nodes[parent].ref >= 0 && t.nodes[t.nodes[parent].ref].tag == tag.FN) {
+    const params = t.nodes[t.nodes[t.nodes[parent].ref].kids[0]].kids
+    for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+      if (kids[i] == id) {
+        decl = params[i - 1]
+      }
+    }
+  } else {
+    const literal = owner(t, parent)
+    if (literal >= 0 && t.nodes[literal].tag == tag.RECORD_LIT && t.nodes[literal].ref < 0 && kids.length > 0 && kids[0] == id) {
+      return into(t, literal, syntax.map(syntax.STRING, expected), syntax.map(syntax.STRING, actual))
+    }
+    if (literal >= 0 && t.nodes[literal].tag == tag.RECORD_LIT && t.nodes[literal].ref >= 0 && kids.length > 0 && kids[0] == id) {
+      decl = records.find(t, t.nodes[t.nodes[literal].ref].kids, t.nodes[parent].text)
+    }
+  }
+  return decl < 0 ? -1 : declared(t, decl, want, at)
+}
+
+function declared(t: schema.Tree, decl: int, expected: string, k: int): int {
+  const kind = t.nodes[decl].tag
+  const kids = t.nodes[decl].kids
+  const ty = kids.length == 0 ? -1 : kids[kind == tag.FN ? 1 : 0]
+  const whole = t.types[t.nodes[decl].ty]
+  if (ty < 0 && kind == tag.LET_DECL && whole != syntax.INT && origin(t, kids[1]) >= 0) {
+    return declared(t, origin(t, kids[1]), expected, k)
+  }
+  if (ty < 0) {
+    return k == 0 && (kind == tag.LET_DECL || kind == tag.MEMORY) && (whole == syntax.INT || whole == syntax.list(syntax.INT) && t.nodes[kids[1]].tag == tag.LIST_LIT) ? t.nodes[decl].tok : -1
+  }
+  const count = ints(whole)
+  if (t.nodes[ty].tag != tag.TYPE_NAME || t.nodes[ty].text != whole || count == 0 || count > 1 && expected != whole) {
+    return -1
+  }
+  return word(t, t.nodes[ty].tok, count == 1 ? 0 : k)
+}
+
+function word(t: schema.Tree, site: int, k: int): int {
+  const file = syntax.unit(t, site)
+  const text = t.files[file].text
+  let at = (site >> 3) - t.starts[file]
+  let left = k
+  while (at < text.length) {
+    let end = at + 1
+    const c = text.charCodeAt(at)
+    if (c == 34) {
+      while (end < text.length && text.charCodeAt(end) != 34) {
+        end += text.charCodeAt(end) == 92 ? 2 : 1
+      }
+      end += 1
+    } else if (letter(c)) {
+      while (end < text.length && (letter(text.charCodeAt(end)) || text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57)) {
+        end += 1
+      }
+      const name = text.slice(at, end)
+      if (name == "number" || name == syntax.INT || name == "duration") {
+        if (left == 0) {
+          return name == "number" ? (t.starts[file] + at) << 3 : -1
+        }
+        left -= 1
+      }
+    }
+    at = end
+  }
+  return -1
+}
+
+function letter(c: int): bool {
+  return c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+}
+
+function slot(expected: string, actual: string): int {
+  let i = 0
+  while (i < expected.length && i < actual.length && expected.charCodeAt(i) == actual.charCodeAt(i)) {
+    i += 1
+  }
+  if (i + 3 > expected.length || expected.slice(i, i + 3) != syntax.INT || !bounded(expected, i)) {
+    return -1
+  }
+  const fixed = i + 3 <= actual.length && (actual.slice(i, i + 3) == syntax.HALF || actual.slice(i, i + 3) == syntax.SINGLE) && bounded(actual, i)
+  if (!fixed && (i + 5 > actual.length || actual.slice(i, i + 5) != syntax.FLOAT)) {
+    return -1
+  }
+  return ints(expected.slice(0, i))
+}
+
+function ints(text: string): int {
+  let count = 0
+  for (let i = 0; i + 3 <= text.length; i += 1) {
+    if (text.slice(i, i + 3) == syntax.INT && bounded(text, i)) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function bounded(text: string, i: int): bool {
+  return (i == 0 || "<,(|:>".indexOf(text[i - 1]) >= 0) && (i + 3 == text.length || ">,)|[=:".indexOf(text[i + 3]) >= 0)
+}
+
+function owner(t: schema.Tree, id: int): int {
+  const count = t.nodes.length
+  for (let step = 1; step <= count; step += 1) {
+    const i = (id + step) % count
+    for (const kid of t.nodes[i].kids) {
+      if (kid == id) {
+        return i
+      }
+    }
+  }
+  return -1
+}
+
+function origin(t: schema.Tree, id: int): int {
+  const kind = t.nodes[id].tag
+  return kind == tag.INDEX ? origin(t, t.nodes[id].kids[0]) : kind == tag.NAME || kind == tag.MEMBER || kind == tag.CALL ? t.nodes[id].ref : -1
+}
+
+function local(mut t: schema.Tree, id: int, given: int): int {
+  if (t.floated.size == 0 || !t.floated.has(t.nodes[id].tok)) {
+    return given
+  }
+  return t.nodes[t.nodes[id].kids[1]].tag == tag.LIST_LIT ? typekey.list(t, typekey.FLOAT) : typekey.FLOAT
+}
+
+function since(t: schema.Tree, id: int): string {
+  const kind = t.nodes[id].tag
+  const decl = t.floated.size > 0 && (kind == tag.NAME || kind == tag.MEMBER) ? t.nodes[id].ref : -1
+  if (decl < 0) {
+    return ""
+  }
+  const kids = t.nodes[decl].kids
+  let cause = t.floated.get(t.nodes[decl].tok)
+  if (cause == null && kids.length > 0 && kids[0] >= 0) {
+    cause = t.floated.get(t.nodes[kids[0]].tok)
+  }
+  if (cause == null) {
+    return ""
+  }
+  const at = diag.at(t, cause, "")
+  const file = syntax.unit(t, cause)
+  const skip = file == syntax.unit(t, t.nodes[id].tok) ? t.files[file].path.length + 1 : 0
+  return `: ${t.nodes[id].text} became a float at ${at.slice(skip, at.length - 2)}`
+}
+
+function parsed(t: schema.Tree, id: int): int {
+  const decl = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
+  let call = ast.initializer(t, decl, id)
+  if (call != id) {
+    if (t.nodes[decl].kids[0] >= 0) {
+      return -1
+    }
+    while (t.nodes[call].tag == tag.CATCH) {
+      call = t.nodes[call].kids[0]
+    }
+  }
+  const site = parseSite(t, call)
+  return site >= 0 && call != id && tested(t, decl) ? -1 : site
+}
+
+function parseSite(t: schema.Tree, call: int): int {
+  if (t.nodes[call].tag == tag.TERNARY) {
+    const yes = parseSite(t, t.nodes[call].kids[1])
+    return yes >= 0 ? yes : parseSite(t, t.nodes[call].kids[2])
+  }
+  const target = t.nodes[call].tag == tag.CALL ? t.nodes[call].target : ""
+  const named = (target == "#shell.env" || target == "#secrets.env") && t.nodes[t.nodes[call].kids[1]].tag == tag.STRING_LIT
+  return target == builtin.PARSE || target == builtin.MAYBE_REAL || named ? t.nodes[call].tok : -1
+}
+
+function fallen(t: schema.Tree, decl: int, fn: int): bool {
+  const chain = t.nodes[decl].kids[1]
+  const body = t.nodes[fn].tag == tag.ARROW ? t.nodes[fn].kids[1] : t.nodes[fn].tag == tag.FN ? t.nodes[fn].kids[3] : -1
+  if (t.nodes[chain].tag != tag.BINARY || t.nodes[chain].text != "??") {
+    return false
+  }
+  let last = t.nodes[chain].kids[1]
+  while (t.nodes[last].tag == tag.BINARY && t.nodes[last].text == "??") {
+    last = t.nodes[last].kids[1]
+  }
+  const said = t.nodes[last].tag == tag.CALL && t.nodes[last].kids.length == 2 && t.nodes[t.nodes[last].kids[1]].tag == tag.STRING_LIT ? t.nodes[last].kids[0] : -1
+  const on = said >= 0 && t.nodes[said].tag == tag.MEMBER && t.nodes[said].text == "env" ? t.nodes[said].kids[0] : -1
+  return on >= 0 && t.nodes[on].tag == tag.NAME && (t.nodes[on].text == "shell" || t.nodes[on].text == "secrets") && probed(t, body, t.nodes[decl].text)
+}
+
+function probed(t: schema.Tree, id: int, name: string): bool {
+  if (id < 0) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  const text = t.nodes[id].text
+  if (t.nodes[id].tag == tag.BINARY && kids.length == 2 && (text == "==" || text == "!=" || text == "??")) {
+    const first = t.nodes[kids[0]].tag == tag.NAME && t.nodes[kids[0]].text == name
+    const second = t.nodes[kids[1]].tag == tag.NAME && t.nodes[kids[1]].text == name
+    if (first && (text == "??" || t.nodes[kids[1]].tag == tag.NONE_LIT) || second && text != "??" && t.nodes[kids[0]].tag == tag.NONE_LIT) {
+      return true
+    }
+  }
+  for (const kid of kids) {
+    if (probed(t, kid, name)) {
+      return true
+    }
+  }
+  return false
+}
+
+function tested(t: schema.Tree, decl: int): bool {
+  for (let i = 0; i < t.nodes.length; i += 1) {
+    const kind = t.nodes[i].tag
+    const text = t.nodes[i].text
+    const kids = t.nodes[i].kids
+    if (kind == tag.BINARY && (text == "==" || text == "!=" || text == "??") && (t.nodes[kids[0]].ref == decl && (text == "??" || t.nodes[kids[1]].tag == tag.NONE_LIT) || t.nodes[kids[1]].ref == decl && t.nodes[kids[0]].tag == tag.NONE_LIT) || kind == tag.CALL && t.nodes[i].target == builtin.NAN && kids.length > 1 && t.nodes[kids[1]].ref == decl) {
+      return true
+    }
+  }
+  return false
+}

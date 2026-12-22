@@ -1,0 +1,53 @@
+let late: Map<string, bool> = new Map()
+let granted: Map<string, bool> = new Map()
+
+function keyOf(source: string, spelling: string): string {
+  return `${source}\u{0}${spelling}`
+}
+
+door function noteAllowRulesOfSettingsChange(before: permissions.ToolPermissionContext, after: permissions.ToolPermissionContext) {
+  for (const [source, spellings] of after.alwaysAllowRules) {
+    if (source == "policySettings") {
+      continue
+    }
+    const known = before.alwaysAllowRules.get(source) ?? []
+    for (const spelling of spellings) {
+      const key = keyOf(source, spelling)
+      if (!known.includes(spelling) && !granted.has(key)) {
+        late.set(key, true)
+      }
+    }
+  }
+}
+
+door function noteAllowRulesGranted(source: string, spellings: string[]) {
+  for (const spelling of spellings) {
+    const key = keyOf(source, spelling)
+    granted.set(key, true)
+    late.delete(key)
+  }
+}
+
+door function forgetLateAllowRules() {
+  late = new Map()
+  granted = new Map()
+}
+
+door function allowRulesThatPreAuthorise(context: permissions.ToolPermissionContext): permissions.ToolPermissionContext {
+  if (late.size == 0) {
+    return context
+  }
+  let kept: Map<string, string[]> = new Map()
+  let dropped = false
+  for (const [source, spellings] of context.alwaysAllowRules) {
+    let standing: string[] = []
+    for (const spelling of spellings) {
+      if (!late.has(keyOf(source, spelling))) {
+        standing.push(spelling)
+      }
+    }
+    dropped = dropped || standing.length != spellings.length
+    kept.set(source, standing)
+  }
+  return dropped ? { ...context, alwaysAllowRules: kept } : context
+}

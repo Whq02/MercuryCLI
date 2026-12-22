@@ -1,0 +1,48 @@
+const KEEPER_MARK = "copyedit-engine"
+const KEEPER_POLL_MS = 500
+const ENGINE_EXIT_MS = 5000
+
+function keeperMain(args: string[]): int uses shell, screen {
+  const owner = int(args.at(0) ?? "") ?? 0
+  const command = args.at(1)
+  if (command == null) {
+    return 127
+  }
+  let child = -1
+  try {
+    child = shell.start([command, ...args.slice(2)], { env: shell.environ() })
+  } catch (e: shell.NotStarted) {
+    return 127
+  }
+  while (true) {
+    if ((owner > 0 && !shell.alive(owner)) || shell.asked() != null) {
+      const pid = shell.pid(child)
+      if (pid > 0 && shell.signal(pid, "TERM")) {
+        const ended = shell.wait(child, ENGINE_EXIT_MS)
+        if (ended != null) {
+          if (ended.stdout != "") screen.write(ended.stdout)
+          if (ended.stderr != "") screen.write(ended.stderr)
+          return shell.signal(child) == null ? ended.code : 1
+        }
+      }
+      shell.stop(child)
+      return 1
+    }
+    try {
+      const piece = shell.read(child, { timeout: KEEPER_POLL_MS })
+      if (piece.stdout != "") {
+        screen.write(piece.stdout)
+      }
+      if (piece.stderr != "") {
+        screen.write(piece.stderr)
+      }
+      if (piece.code >= 0) {
+        return shell.signal(child) != null ? 1 : piece.code
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      return 1
+    }
+  }
+  return 1
+}

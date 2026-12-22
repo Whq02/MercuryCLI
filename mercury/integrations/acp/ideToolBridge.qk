@@ -1,0 +1,404 @@
+type Generation = { generation: string, mtimeMs: int, digest: string }
+
+type IdeWholeText = { content: string, rawContent: string, lineEndings: syncFileRead.LineEndingType, mtimeMs: int }
+
+type IdeWriteOutcome = { finalContent: string, diverged: bool, mtimeMs: int, generation: string }
+
+type EditorTerminalShell = { file: string, args: string[], argsFor: (line: string) => string[], env: Map<string, string> }
+
+type IdeExec = { stdout: string, stderr: string, code: int, interrupted: bool }
+
+type Asked = { refusal: string | null, said: bool }
+
+type Snapshot = { output: string, notes: string[] }
+
+failure IdeFailed { message: string }
+
+failure IdeTerminalUnavailable { message: string }
+
+const IDE_TERMINAL_OUTPUT_BYTES = 8388608
+
+const MAX_IDE_READ_BYTES = 10485760
+
+const EDITOR_SHELL_PROBE_MS = 10000
+
+const EDITOR_OUTPUT_POLL_MS = 100
+
+const EDITOR_OUTPUT_QUIET_MS = 1000
+
+const EDITOR_OUTPUT_BOUND_MS = 3000
+
+let virtualGenerations: Map<string, Generation> = new Map()
+let editorShellAsked: Asked | null = null
+let doorPeer = 0
+
+door function noteDoor(peer: int) {
+  if (peer != doorPeer) {
+    doorPeer = peer
+    editorShellAsked = null
+    virtualGenerations = new Map()
+  }
+}
+
+door function keepGeneration(path: string, entry: Generation) {
+  virtualGenerations.set(path, entry)
+}
+
+door function generationEntry(path: string): Generation | null {
+  return virtualGenerations.get(path) ?? null
+}
+
+door function askedShell(): Asked | null {
+  return editorShellAsked
+}
+
+door function settleShell(asked: Asked | null) {
+  editorShellAsked = asked
+}
+
+function peerHandle(): int uses files, shell {
+  const live = runnerPorts.state()
+  noteDoor(live.peer)
+  return live.peer
+}
+
+function ideReadTextAvailable(): bool uses files, shell {
+  return peerHandle() != 0 && (runnerPorts.state().capabilities.fs_read_text_file ?? false)
+}
+
+function ideWriteTextAvailable(): bool uses files, shell {
+  return peerHandle() != 0 && (runnerPorts.state().capabilities.fs_write_text_file ?? false)
+}
+
+function ideTerminalAvailable(): bool uses files, shell {
+  return peerHandle() != 0 && (runnerPorts.state().capabilities.terminal ?? false)
+}
+
+function ask(method: string, params: Map<string, json.Value>, deadlineMs: int | null): json.Value uses files, shell, clock fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError {
+  return peer.request(peerHandle(), method, { kind: "map", map: params }, deadlineMs ?? wireMethods.deadlineOf(method))
+}
+
+function digestOfText(text: string): string {
+  return hash.sha256Hex(text)
+}
+
+function generationForContent(content: string, digest: string, mtimeMs: int): string {
+  return `m${mtimeMs}:${content.length}:${digest.slice(0, 12)}`
+}
+
+function recordIdeBufferGeneration(resolvedPath: string, content: string): Generation uses files, clock {
+  const seen = files.stat(resolvedPath) catch {
+    const now = clock.now()
+    const digest = digestOfText(content)
+    const made: Generation = { generation: generationForContent(content, digest, now), mtimeMs: now, digest }
+    keepGeneration(resolvedPath, made)
+    return made
+  }
+  const mtimeMs = seen.modified / 1000000
+  const digest = digestOfText(content)
+  const made: Generation = { generation: generationForContent(content, digest, mtimeMs), mtimeMs, digest }
+  keepGeneration(resolvedPath, made)
+  return made
+}
+
+function ideFileGeneration(resolvedPath: string): string | null uses files {
+  const entry = generationEntry(resolvedPath)
+  if (entry == null) {
+    return null
+  }
+  if (folders.exists(resolvedPath)) {
+    const disk = files.read(resolvedPath) catch {
+      return entry.generation
+    }
+    const diskDigest = digestOfText(disk)
+    if (diskDigest == entry.digest) {
+      const seen = files.stat(resolvedPath) catch {
+        return entry.generation
+      }
+      return `m${seen.modified / 1000000}:${seen.size}:${diskDigest.slice(0, 12)}`
+    }
+  }
+  return entry.generation
+}
+
+function normalizeLine(line: string): string {
+  return line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+}
+
+function readEditorText(resolvedPath: string): string uses files, shell, clock fails IdeFailed | files.NotFound {
+  let params: Map<string, json.Value> = new Map()
+  params.set("path", jsonvalue.text(resolvedPath))
+  try {
+    return wirecore.text(ask("fs/read_text_file", params, null), "content")
+  } catch (e: peer.PeerClosed) {
+    if (!folders.exists(resolvedPath)) {
+      fail files.NotFound { path: resolvedPath }
+    }
+    fail IdeFailed { message: e.reason }
+  } catch (e: peer.PeerDeadline) {
+    if (!folders.exists(resolvedPath)) {
+      fail files.NotFound { path: resolvedPath }
+    }
+    fail IdeFailed { message: `${e.method} got no answer within ${e.deadlineMs / 1000} s` }
+  } catch (e: wireErrors.RpcError) {
+    if (!folders.exists(resolvedPath)) {
+      fail files.NotFound { path: resolvedPath }
+    }
+    fail IdeFailed { message: e.message }
+  }
+}
+
+function readWholeTextViaIde(resolvedPath: string): IdeWholeText | null uses files, shell, clock fails IdeFailed | files.NotFound {
+  if (!ideReadTextAvailable()) {
+    return null
+  }
+  const rawContent = readEditorText(resolvedPath)
+  if (rawContent.length > MAX_IDE_READ_BYTES) {
+    fail IdeFailed { message: `Editor buffer for ${resolvedPath} exceeds ${MAX_IDE_READ_BYTES} bytes.` }
+  }
+  const content = rawContent.replaceAll("\r\n", "\n")
+  const lineEndings = syncFileRead.detectLineEndingsForString(rawContent.slice(0, 4096))
+  const made = recordIdeBufferGeneration(resolvedPath, content)
+  return { content, rawContent, lineEndings, mtimeMs: made.mtimeMs }
+}
+
+function readRangeViaIde(resolvedPath: string, offset: int, maxLines: int, maxBytes: int): readFileInRange.ReadFileRangeResult | null uses files, shell, clock fails IdeFailed | files.NotFound | readFileInRange.FileTooLarge {
+  if (!ideReadTextAvailable()) {
+    return null
+  }
+  const raw = readEditorText(resolvedPath)
+  const totalBytes = raw.length
+  if (maxBytes >= 0 && totalBytes > maxBytes) {
+    fail readFileInRange.FileTooLarge { sizeInBytes: totalBytes, maxSizeBytes: maxBytes, lineCount: utf8.unmarked(raw).split("\n").length }
+  }
+  const normalized = utf8.unmarked(raw).replaceAll("\r\n", "\n")
+  const made = recordIdeBufferGeneration(resolvedPath, raw.replaceAll("\r\n", "\n"))
+  const lines = utf8.unmarked(raw).split("\n")
+  const totalLines = lines.length
+  const end = maxLines < 0 ? totalLines : math.min(offset + maxLines, totalLines)
+  const selected = lines.slice(offset, math.max(end, offset)).map(line => normalizeLine(line))
+  const content = selected.join("\n")
+  return { content, lineCount: selected.length, totalLines, totalBytes, readBytes: content.length, mtimeMs: made.mtimeMs, endsWithNewline: normalized.endsWith("\n") }
+}
+
+function writeTextViaIdeWithReadBack(resolvedPath: string, content: string, encoding: syncFileRead.Encoding, keepBom: bool): IdeWriteOutcome | null uses files, shell, clock fails IdeFailed {
+  if (!ideWriteTextAvailable()) {
+    return null
+  }
+  const payload = keepBom && !content.startsWith("\u{feff}") ? `\u{feff}${content}` : content
+  let params: Map<string, json.Value> = new Map()
+  params.set("path", jsonvalue.text(resolvedPath))
+  params.set("content", jsonvalue.text(payload))
+  try {
+    ask("fs/write_text_file", params, null)
+  } catch (e: peer.PeerClosed) {
+    fail IdeFailed { message: e.reason }
+  } catch (e: peer.PeerDeadline) {
+    fail IdeFailed { message: `${e.method} got no answer within ${e.deadlineMs / 1000} s` }
+  } catch (e: wireErrors.RpcError) {
+    fail IdeFailed { message: e.message }
+  }
+  const normalizedWritten = content.replaceAll("\r\n", "\n")
+  let finalContent = normalizedWritten
+  let readBackSucceeded = false
+  if (runnerPorts.state().capabilities.fs_read_text_file ?? false) {
+    try {
+      const back = readEditorText(resolvedPath)
+      if (back.length <= MAX_IDE_READ_BYTES) {
+        finalContent = utf8.unmarked(back).replaceAll("\r\n", "\n")
+        readBackSucceeded = true
+      }
+    } catch (e) {
+      readBackSucceeded = false
+    }
+  }
+  if (!readBackSucceeded && folders.exists(resolvedPath)) {
+    const disk = files.read(resolvedPath) catch {
+      ""
+    }
+    if (disk != "") {
+      finalContent = utf8.unmarked(disk).replaceAll("\r\n", "\n")
+    }
+  } else if (!folders.exists(resolvedPath)) {
+    try {
+      filesFile.writeTextContent(resolvedPath, finalContent, encoding, "LF", keepBom)
+    } catch (e) {
+      readBackSucceeded = false
+    }
+  }
+  const made = recordIdeBufferGeneration(resolvedPath, finalContent)
+  return { finalContent, diverged: finalContent != normalizedWritten, mtimeMs: made.mtimeMs, generation: made.generation }
+}
+
+function terminalParams(terminalId: string): Map<string, json.Value> {
+  let params: Map<string, json.Value> = new Map()
+  params.set("terminal_id", jsonvalue.text(terminalId))
+  return params
+}
+
+function outputOf(terminalId: string): json.Value uses files, shell, clock fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError {
+  return ask("terminal/output", terminalParams(terminalId), null)
+}
+
+function exited(snap: json.Value): bool {
+  const status = wirecore.at(snap, "exit_status")
+  return status != null && status.kind == "map"
+}
+
+function outputAfterExit(terminalId: string, wait: bool): Snapshot uses files, shell, clock fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError {
+  let snap = outputOf(terminalId)
+  let changed = clock.awake()
+  const started = clock.awake()
+  if (wait && !exited(snap)) {
+    while (clock.awake() - started < EDITOR_OUTPUT_BOUND_MS) {
+      clock.sleep(EDITOR_OUTPUT_POLL_MS)
+      const next = outputOf(terminalId)
+      if (wirecore.text(next, "output") != wirecore.text(snap, "output")) {
+        changed = clock.awake()
+      }
+      snap = next
+      if (exited(snap) || clock.awake() - changed >= EDITOR_OUTPUT_QUIET_MS) {
+        break
+      }
+    }
+  }
+  let notes: string[] = []
+  if (wait && !exited(snap) && clock.awake() - changed < EDITOR_OUTPUT_QUIET_MS) {
+    notes.push(`The editor's terminal was still printing ${EDITOR_OUTPUT_BOUND_MS / 1000} s after the command ended, so the end of its output may be missing here.`)
+  }
+  const truncated = wirecore.at(snap, "truncated")
+  if (truncated != null && truncated.kind == "bool" && truncated.bool) {
+    notes.push("The editor's terminal kept only the end of this output: it reports the output as truncated.")
+  }
+  return { output: wirecore.text(snap, "output"), notes }
+}
+
+function envList(env: Map<string, string>): json.Value {
+  let out: json.Value[] = []
+  for (const [name, value] of env) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", jsonvalue.text(name))
+    row.set("value", jsonvalue.text(value))
+    out.push({ kind: "map", map: row })
+  }
+  return { kind: "list", list: out }
+}
+
+function createParams(command: string, args: string[], cwd: string, env: Map<string, string>, limit: int): Map<string, json.Value> {
+  let params: Map<string, json.Value> = new Map()
+  params.set("command", jsonvalue.text(command))
+  params.set("args", { kind: "list", list: args.map(arg => jsonvalue.text(arg)) })
+  params.set("cwd", jsonvalue.text(cwd))
+  params.set("env", envList(env))
+  params.set("output_byte_limit", limit)
+  return params
+}
+
+function said(e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError): string {
+  switch (e.kind) {
+    case "PeerClosed": return e.PeerClosed.reason
+    case "PeerDeadline": return `${e.PeerDeadline.method} got no answer within ${e.PeerDeadline.deadlineMs / 1000} s`
+    case "RpcError": return e.RpcError.message
+  }
+}
+
+function editorShellRefusal(shell: EditorTerminalShell, cwd: string) : string | null uses files, shell, clock, random {
+  const word = `mercury-shell-${uuid.randomUUID().replaceAll("-", "").slice(0, 12)}`
+  let terminalId = ""
+  try {
+    const created = ask("terminal/create", createParams(shell.file, shell.argsFor(`printf '%s\\n' ${word}`), cwd, shell.env, 4096), EDITOR_SHELL_PROBE_MS)
+    terminalId = wirecore.text(created, "terminal_id")
+  } catch (e) {
+    return said(e)
+  }
+  let refusal: string | null = null
+  try {
+    ask("terminal/wait_for_exit", terminalParams(terminalId), EDITOR_SHELL_PROBE_MS)
+    let printed = wirecore.text(outputOf(terminalId), "output")
+    if (!printed.includes(word)) {
+      printed = outputAfterExit(terminalId, true).output
+    }
+    refusal = printed.includes(word) ? null : `asked to start ${shell.file} on one line, it did not print what that line prints`
+  } catch (e) {
+    refusal = `asked to start ${shell.file} on one line, it did not answer within ${EDITOR_SHELL_PROBE_MS / 1000} s: ${said(e)}`
+    try {
+      ask("terminal/kill", terminalParams(terminalId), null)
+    } catch (killError) {
+      refusal = `${refusal}; ending that terminal failed too: ${said(killError)}`
+    }
+  }
+  try {
+    ask("terminal/release", terminalParams(terminalId), null)
+  } catch (releaseError) {
+    if (refusal != null) {
+      refusal = `${refusal}; releasing that terminal failed too: ${said(releaseError)}`
+    }
+  }
+  return refusal
+}
+
+function release(terminalId: string) uses files, shell, clock {
+  try {
+    ask("terminal/release", terminalParams(terminalId), null)
+  } catch (e) {
+  }
+}
+
+function execViaIdeTerminal(cwd: string, timeoutMs: int, shell: EditorTerminalShell): IdeExec | null uses files, shell, clock, random fails IdeTerminalUnavailable {
+  if (!ideTerminalAvailable()) {
+    return null
+  }
+  let asked = askedShell()
+  if (asked == null) {
+    asked = { refusal: editorShellRefusal(shell, cwd), said: false }
+    settleShell(asked)
+  }
+  const refusal = asked.refusal
+  if (refusal != null) {
+    if (asked.said) {
+      return null
+    }
+    settleShell({ refusal, said: true })
+    fail IdeTerminalUnavailable { message: `The editor's terminal could not start Mercury's shell (${refusal}); this command ran in the local shell, and so will the rest of this session's.` }
+  }
+  let terminalId = ""
+  try {
+    const created = ask("terminal/create", createParams(shell.file, shell.args, cwd, shell.env, IDE_TERMINAL_OUTPUT_BYTES), null)
+    terminalId = wirecore.text(created, "terminal_id")
+  } catch (e: peer.PeerDeadline) {
+    return { stdout: "", stderr: `The editor did not answer the request for a terminal within ${e.deadlineMs / 1000} s, so this command may be running in the editor's terminal; it was not run again in the local shell. Look at the editor's terminal before you run it again.`, code: 1, interrupted: false }
+  } catch (e) {
+    fail IdeTerminalUnavailable { message: `The editor could not open a terminal (${said(e)}); this command ran in the local shell.` }
+  }
+  let killedByTimeout = false
+  let exitCode: int | null = null
+  try {
+    const exit = ask("terminal/wait_for_exit", terminalParams(terminalId), timeoutMs)
+    const code = wirecore.at(exit, "exit_code")
+    exitCode = code != null && code.kind == "int" ? code.int : null
+  } catch (e: peer.PeerDeadline) {
+    killedByTimeout = true
+    try {
+      ask("terminal/kill", terminalParams(terminalId), null)
+    } catch (killError) {
+    }
+  } catch (e) {
+    release(terminalId)
+    return { stdout: "", stderr: said(e), code: 1, interrupted: false }
+  }
+  let output = ""
+  let notes: string[] = []
+  try {
+    const snap = outputAfterExit(terminalId, !killedByTimeout)
+    output = snap.output
+    notes = snap.notes
+  } catch (e) {
+  }
+  release(terminalId)
+  const code = exitCode ?? (killedByTimeout ? 137 : 1)
+  let stderr: string[] = []
+  if (killedByTimeout) {
+    stderr.push(`Command timed out after ${textFormat.formatTimeLimit(timeoutMs)}`)
+  }
+  return { stdout: output, stderr: stderr.concat(notes).join("\n"), code, interrupted: false }
+}

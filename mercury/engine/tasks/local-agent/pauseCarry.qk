@@ -1,0 +1,32 @@
+type Record = { description: string, armedAt: int, toolUseId: string, pause: crewmatePause.Pause, model: string, episode?: crewmateOverload.Episode }
+
+function path(record: string, name: string): string {
+  return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.pause.json`
+}
+
+function write(name: string, saved: Record) uses files, shell, clock, random, screen {
+  const record = crew.attached()
+  if (record != "") {
+    files.write(path(record, name), json.stringify(saved)) catch (e) {
+      debugLog.logForDebugging(`agent lifecycle: the pause record of ${name} could not be saved: ${e}`, "warn")
+    }
+  }
+}
+
+function clear(name: string) uses files, clock {
+  const record = crew.attached()
+  if (record != "") {
+    try {
+      files.remove(path(record, name))
+    } catch (e: NotFound) {
+      return
+    } catch (e: Denied) {
+      crew.notify(systemNotice.reminder(`Crewmate "${name}": its pause record ${path(record, name)} could not be removed (${e})`), clock.now())
+    }
+  }
+}
+
+function read(record: string, name: string): Record | null uses files {
+  const bytes = files.read(path(record, name)) catch { return null }
+  return json.parse<Record>(bytes) catch { return null }
+}

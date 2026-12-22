@@ -1,0 +1,44 @@
+type SessionJobs = { names: string[], reason: string | null }
+
+type MakerOf<T> = { pid: int, madeAtMs: int, of: T }
+
+type SessionMakers<T> = { makers: MakerOf<T>[], reason: string | null }
+
+const MADE_CLOCK_SLACK_MS = 2000
+
+function sessionJobsHolding(pid: int, startedAtMs: int | null, homes: string[]): SessionJobs uses files, shell {
+  const own = pid == shell.self() ? sessionJobName.ownSessionJob() : null
+  let names: string[] = []
+  for (const home of homes) {
+    const found = windowsJobs.jobsHolding(pid, sessionJobName.sessionJobPrefix(home), startedAtMs)
+    if (found.reason != null) {
+      return { names: [], reason: found.reason }
+    }
+    names = names.concat(found.names.filter(name => name != own))
+  }
+  return { names, reason: null }
+}
+
+function ownHome(): string[] uses files, shell {
+  return [envUtils.getMercuryHome() ?? ""]
+}
+
+function sessionMakersAbove<T>(peer: { pid: int, startedAtMs: int }, homes: T[], homeOf: (of: T) => string): SessionMakers<T> uses files, shell {
+  let above: MakerOf<T>[] = []
+  for (const of of homes) {
+    const jobs = sessionJobsHolding(peer.pid, peer.startedAtMs, [homeOf(of)])
+    if (jobs.reason != null) {
+      return { makers: [], reason: jobs.reason }
+    }
+    for (const name of jobs.names) {
+      const maker = sessionJobName.sessionJobMaker(name)
+      if (maker == null) {
+        return { makers: [], reason: `the job ${name} holds it and does not name the command that made it` }
+      }
+      if (maker.pid != peer.pid || peer.startedAtMs > maker.madeAtMs + MADE_CLOCK_SLACK_MS) {
+        above.push({ pid: maker.pid, madeAtMs: maker.madeAtMs, of })
+      }
+    }
+  }
+  return { makers: above.sorted((a, b) => b.madeAtMs - a.madeAtMs), reason: null }
+}

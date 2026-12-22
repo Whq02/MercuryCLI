@@ -1,0 +1,10 @@
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets {
+  const line = chat.surveyed(usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, chatting.selector), usagePlan.liveSignInRecency()), clock.now())
+  if (line == null) {
+    processSlashCommand.refuseUnavailable(command)
+    return "done"
+  }
+  chat.popup(settingsPopup.request("usage", line, Usage.USAGE_HINT, 150, 29))
+  anthropicUsageState.want("pane")
+  return "done"
+}

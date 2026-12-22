@@ -1,0 +1,77 @@
+type Plan = { base: string, key: string, identity: string }
+type Credits = { remaining: int, total: int, used: int, end: int | null, observedAt: int }
+type Reading = { identity: string, when: int, credits: Credits | null }
+
+let current: Reading | null = null
+
+function plan(model: string): Plan | null uses files, shell, secrets {
+  const target = compatAccounts.compatModelEndpoint(model) catch {
+    return null
+  }
+  if (target == null) return null
+  const base = target.endpoint.baseUrl
+  if (!xiaomiSignIn.CLUSTERS.some(cluster => xiaomiSignIn.clusterBase(cluster) == base)) return null
+  const credential = compatAccounts.heldCompatApiKey(target.endpoint.name) catch {
+    return null
+  }
+  if (credential == null || !xiaomiSignIn.tokenPlanKey(credential.key)) return null
+  return { base, key: credential.key, identity: base + ":" + credentialIdentity.credentialFingerprint(credential.key) }
+}
+
+door function reading(identity: string): Reading | null {
+  return current?.identity == identity ? current : null
+}
+
+door function remember(value: Reading) {
+  current = value
+}
+
+function periodEnd(period: json.Value): int | null {
+  const text = wirecore.text(period, "end_at").trim()
+  if (text.length != 19 || text.slice(10, 11) != " ") return null
+  try {
+    return dates.parse(text.slice(0, 10) + "T" + text.slice(11) + "Z")
+  } catch (e: dates.BadDate) {
+    return null
+  }
+}
+
+function decode(body: string, now: int): Credits | null {
+  const root = wirecore.parse(body)
+  if (wirecore.text(root, "object") != "token_plan") return null
+  const quota = wirecore.at(root, "quota")
+  const total = wirecore.number(quota, "total_credits")
+  const used = wirecore.number(quota, "used_credits")
+  const remaining = wirecore.number(quota, "remaining_credits")
+  if (total < 0 || used < 0 || remaining < 0) return null
+  return { remaining, total, used, end: periodEnd(wirecore.at(root, "period")), observedAt: now }
+}
+
+function refresh(model: string, force: bool): bool uses files, shell, network, clock, secrets {
+  const selected = plan(model)
+  if (selected == null) return false
+  const now = clock.now()
+  const held = reading(selected.identity)
+  if (!force && held != null && now - held.when < usageFreshness.USAGE_POLL_TTL_MS) return held.credits != null
+  const response = fetchDeadline.fetchWithProviderDeadline("openai-compat", minimaxUsageState.PROBE_TIMEOUT_MS, "GET", selected.base + "/platform/token_plan", { accept: "application/json", authorization: "Bearer " + selected.key }, "")
+  const value = response.status == 200 ? decode(response.body, now) : null
+  const prior = held?.credits
+  const retained = response.status == 401 || response.status == 403 || (prior?.end ?? now + 1) <= now ? null : prior
+  remember({ identity: selected.identity, when: now, credits: value ?? retained })
+  return value != null
+}
+
+function view(model: string): providerUsage.ActiveSourceUsage | null uses files, shell, secrets {
+  const selected = plan(model)
+  if (selected == null) return null
+  const meter = reading(selected.identity)?.credits
+  if (meter == null) return null
+  const window: providerUsage.UsageWindowView = { key: "token-plan", label: "Token Plan", state: "live", usedPct: meter.total > 0 ? Math.min(100.0, 100.0 * meter.used / meter.total) : null, resetsAtMs: meter.end, observedAtMs: meter.observedAt, source: "endpoint" }
+  const remaining = textFormat.formatNumber(meter.remaining)
+  const display = remaining + " / " + textFormat.formatNumber(meter.total)
+  return {
+    provider: "openai-compat", sourceKind: "api-key", label: "API usage", identity: "Xiaomi MiMo", shape: "api-spend",
+    windows: [window], pools: [], spend: providerUsage.noSpend(),
+    credits: { state: "reported", display, compact: remaining, observedAtMs: meter.observedAt, source: "endpoint" }
+  }
+}

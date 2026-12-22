@@ -1,0 +1,99 @@
+const EDITOR_CLIS = ["code", "code-insiders", "cursor", "codium", "windsurf"]
+const DARWIN_BUNDLE_CLIS: Map<string, string> = {
+  code: "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+  "code-insiders": "/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code-insiders",
+  cursor: "/Applications/Cursor.app/Contents/Resources/app/bin/cursor",
+  codium: "/Applications/VSCodium.app/Contents/Resources/app/bin/codium",
+  windsurf: "/Applications/Windsurf.app/Contents/Resources/app/bin/windsurf"
+}
+const WIN32_EDITOR_CANDIDATES = ["code.cmd", "code", "code.exe", "code-insiders.cmd", "cursor.cmd", "codium.cmd", "windsurf.cmd"]
+
+type EditorCandidates = { candidates: string[], execShell: bool }
+
+type BrowserFamily = { darwin: string[], win32: string[], linuxBinaries: string[] }
+
+type BrowserCandidates = { kind: "paths", candidates: string[] } | { kind: "binaries", binaries: string[] }
+
+type OllamaPlaces = { apps: string[], bins: string[] }
+
+function styleFor(platform: string): paths.Style {
+  return platform == "windows" ? "windows" : "posix"
+}
+
+function joinAll(platform: string, parts: string[]): string {
+  let out = parts[0] ?? ""
+  for (const part of parts.slice(1)) {
+    out = paths.join(styleFor(platform), out, part)
+  }
+  return out
+}
+
+function envOf(name: string): string uses shell {
+  return shell.env(name) ?? ""
+}
+
+function editorCliCandidates(): EditorCandidates uses files {
+  const platform = files.system()
+  if (platform == "windows") {
+    return { candidates: WIN32_EDITOR_CANDIDATES.slice(), execShell: true }
+  }
+  let candidates: string[] = []
+  for (const cli of EDITOR_CLIS) {
+    candidates.push(cli, `/usr/local/bin/${cli}`, `/opt/homebrew/bin/${cli}`)
+    if (platform == "macos") {
+      candidates.push(DARWIN_BUNDLE_CLIS[cli])
+    }
+  }
+  return { candidates, execShell: false }
+}
+
+function browserDiscoveryCandidates(family: BrowserFamily, platform: string): BrowserCandidates {
+  if (platform == "macos") {
+    return { kind: "paths", candidates: family.darwin }
+  }
+  if (platform == "windows") {
+    return { kind: "paths", candidates: family.win32 }
+  }
+  return { kind: "binaries", binaries: family.linuxBinaries }
+}
+
+function ollamaFixedPlaces(home: string, platform: string): OllamaPlaces {
+  return { apps: ["/Applications/Ollama.app", joinAll(platform, [home, "Applications", "Ollama.app"])], bins: ["/usr/local/bin/ollama", "/usr/bin/ollama"] }
+}
+
+function ollamaWindowsExeCandidate(windowsExePath: string, platform: string): string | null {
+  return platform == "windows" ? windowsExePath : null
+}
+
+function blenderUserConfigBase(version: string, home: string): string uses files, shell {
+  const platform = files.system()
+  if (platform == "macos") {
+    return joinAll(platform, [home, "Library", "Application Support", "Blender", version])
+  }
+  if (platform == "windows") {
+    return joinAll(platform, [envOf("APPDATA") != "" ? envOf("APPDATA") : joinAll(platform, [home, "AppData", "Roaming"]), "Blender Foundation", "Blender", version])
+  }
+  return joinAll(platform, [envOf("XDG_CONFIG_HOME") != "" ? envOf("XDG_CONFIG_HOME") : joinAll(platform, [home, ".config"]), "blender", version])
+}
+
+function blenderProgramFilesRoot(): string | null uses files, shell {
+  if (files.system() != "windows") {
+    return null
+  }
+  return joinAll("windows", [envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files", "Blender Foundation"])
+}
+
+function agyProgramName(platform: string): string {
+  return platform == "windows" ? "agy.exe" : "agy"
+}
+
+function agyDefaultPlace(home: string, localAppData: string, platform: string): string {
+  if (platform == "windows") {
+    return joinAll(platform, [localAppData != "" ? localAppData : joinAll(platform, [home, "AppData", "Local"]), "agy", "bin", "agy.exe"])
+  }
+  return joinAll(platform, [home, ".local", "bin", "agy"])
+}
+
+function agyInstallCommand(): string uses files {
+  return files.system() == "windows" ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+}

@@ -1,0 +1,7 @@
+function choose(model: string): route.Target | null {
+  const id = devinPins.devinWireId(model)
+  if (id == "") {
+    return null
+  }
+  return { family: "devin", wire: "connectwire", host: "server.codeium.com", port: 443, path: "/exa.api_server_pb.ApiServerService/GetChatMessage", model: id, auth: "basic", variant: "" }
+}

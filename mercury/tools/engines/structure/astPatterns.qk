@@ -1,0 +1,237 @@
+const OUT_REFERENCES = regex.compile("^out references ", "")
+
+type RewriteAsk = { pattern: string, rewrite: string, rules: astRewriteParts.AstRewriteRule[] | null }
+
+type Planned = { plan: astRewriteParts.AstRewritePlan | null, refused: ideResult.Note }
+
+let grammarEngine: grammarFacility.LoadedEngine | null = null
+
+door function planAstRewrite(scope: astScope.AstScope, ask: RewriteAsk): astRewriteParts.AstRewritePlan uses files, shell, network, clock fails astScope.AstRefused {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine() catch (e: grammarFacility.Unavailable) {
+      fail astScope.AstRefused { refused: ideResult.verbatim(e.note) }
+    }
+  }
+  const rules = ask.rules
+  const planned = rules != null ? astBatchRewrite.planAstBatchRewrite(grammarEngine, scope, rules) : planSingle(grammarEngine, scope, ask.pattern, ask.rewrite)
+  const plan = planned.plan
+  if (plan == null) {
+    fail astScope.AstRefused { refused: planned.refused }
+  }
+  return plan
+}
+
+function refused(words: ideResult.Note): Planned {
+  return { plan: null, refused: words }
+}
+
+function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, singlePattern: string, singleRewrite: string): Planned uses files, shell, network, clock {
+  if (regex.test(astRewriteParts.ANON_IN_REWRITE, singleRewrite)) {
+    return refused(ideAstWords.AST_REWRITE_ANONYMOUS)
+  }
+  let trees: Map<string, treesitter.Tree> = new Map()
+  const search = astPatternSearch.searchWith(engine, scope, { pattern: singlePattern, matchCap: astLanguages.AST_BOUNDS.editMaxMatches + 1, recover: true, retainSource: true, recoveredApart: true }, trees)
+  const bounds = astLanguages.AST_BOUNDS
+  let damaged: string[] = []
+  for (const file of search.recovered) {
+    damaged.push(file.rel)
+  }
+  let order: string[] = []
+  let byFile: Map<string, astPatternSearch.AstMatch[]> = new Map()
+  let parsedMatches = 0
+  for (const m of search.matches) {
+    if (!byFile.has(m.rel)) {
+      order.push(m.rel)
+    }
+    let list = byFile.get(m.rel) ?? []
+    list.push(m)
+    byFile.set(m.rel, list)
+    if (!damaged.includes(m.rel)) {
+      parsedMatches += 1
+    }
+  }
+  if (parsedMatches > bounds.editMaxMatches) {
+    return refused(ideAstText.astTooManyMatches(bounds.editMaxMatches, "pattern"))
+  }
+  let parsedFiles = 0
+  for (const rel of order) {
+    if (!damaged.includes(rel)) {
+      parsedFiles += 1
+    }
+  }
+  if (parsedFiles > bounds.editMaxFiles) {
+    return refused(ideAstText.astTooManyFiles(parsedFiles, bounds.editMaxFiles))
+  }
+  let pastNote = ideResult.verbatim("")
+  let pastRefusal = ideResult.verbatim("")
+  if (search.matches.length > bounds.editMaxMatches) {
+    pastNote = ideAstText.astPastMatches(bounds.editMaxMatches)
+    pastRefusal = ideAstText.astTooManyMatches(bounds.editMaxMatches, "pattern")
+  } else if (order.length > bounds.editMaxFiles) {
+    pastNote = ideAstText.astPastFiles(bounds.editMaxFiles)
+    pastRefusal = ideAstText.astTooManyFiles(order.length, bounds.editMaxFiles)
+  }
+  let rewritten: astRewriteParts.AstRewriteFile[] = []
+  let leftOut: astRender.LeftOut[] = []
+  let leftOutMatches = 0
+  let unchangedMatches = 0
+  for (const rel of order.sorted((a, b) => polyglotQuery.localeCompare(a, b))) {
+    let list = byFile.get(rel) ?? []
+    const first = list[0]
+    let lang: grammarRegistry.GrammarRegistryEntry | null = null
+    for (const f of scope.files) {
+      if (lang == null && f.rel == rel) {
+        lang = f.lang
+      }
+    }
+    if (lang == null) {
+      lang = grammarFacility.patternLanguageForFile(first.abs)
+    }
+    if (lang == null) {
+      return refused(ideAstText.astNoGrammarForFile(rel))
+    }
+    let recovery: astPatternSearch.Recovered | null = null
+    for (const r of search.recovered) {
+      if (recovery == null && r.rel == rel) {
+        recovery = r
+      }
+    }
+    if (recovery != null && pastNote.today != "") {
+      leftOut.push({ rel, note: pastNote, refusal: pastRefusal })
+      leftOutMatches += list.length
+      continue
+    }
+    let spans: grammarFacility.ParseErrorRegion[] = []
+    if (recovery != null) {
+      spans = recovery.errors
+    }
+    let before = ""
+    const retained = recovery == null ? null : recovery.source
+    if (retained != null) {
+      before = retained
+    } else {
+      try {
+        before = files.read(first.abs)
+      } catch (e: files.NotFound) {
+        return refused(ideAstText.astFileUnreadable(rel, polyglotQuery.nodeFailure(false, "open", first.abs)))
+      } catch (e: files.Denied) {
+        return refused(ideAstText.astFileUnreadable(rel, polyglotQuery.nodeFailure(true, "open", first.abs)))
+      }
+    }
+    list.sort((a, b) => a.startIndex != b.startIndex ? a.startIndex - b.startIndex : b.endIndex - a.endIndex)
+    if (recovery != null) {
+      let dirty: astPatternSearch.AstMatch | null = null
+      for (const match of list) {
+        if (dirty != null) {
+          continue
+        }
+        let touches = match.hasSyntaxError || spans.length == 0
+        for (const error of spans) {
+          if (astRewriteParts.touchesParseError(match.startIndex, match.endIndex, error)) {
+            touches = true
+          }
+        }
+        if (touches) {
+          dirty = match
+        }
+      }
+      if (dirty != null) {
+        leftOut.push({ rel, note: ideAstText.astTouchesNote(dirty.startLine, dirty.startCol), refusal: ideAstText.astTouchesError(rel, dirty.startLine, dirty.startCol, "") })
+        leftOutMatches += list.length
+        continue
+      }
+    }
+    const seen = trees.get(rel)
+    let tree: treesitter.Tree | null = seen != null && seen.text == before && !astLayout.LINE_BOUND.includes(lang.name) ? seen : null
+    if (tree == null) {
+      try {
+        tree = grammarFacility.parsePolyglot(engine, lang, before, false).tree
+      } catch (e: grammarFacility.Unavailable) {
+        return refused(ideAstText.astReparseUnavailable(rel, e.note))
+      }
+    }
+    const place = astLayout.placeOf(before, tree, lang.name)
+    let jobs: astLayout.Job[] = []
+    let drafts: astLayout.Draft[] = []
+    let unchangedInFile = 0
+    for (const m of list) {
+      const captures = m.captures.map(c => ({ key: c.key, startIndex: 0, endIndex: 0, text: c.text }))
+      const refuse = structurePattern.substituteRewrite(singleRewrite, captures, captures.length > 0 ? captures.map(c => c.key) : search.captureNamesByLang.get(lang.name) ?? []).refuse
+      if (refuse != null) {
+        return refused(ideAstText.astRewriteUncaptured(rel, m.startLine, regex.replace(OUT_REFERENCES, refuse, "references ")))
+      }
+      const job: astLayout.Job = { m, pattern: singlePattern, rewrite: singleRewrite, holds: astLayout.holding(list, m), wraps: [] }
+      const made = astLayout.draft(place, job, false)
+      if (made.edits.length == 0) {
+        unchangedMatches += 1
+        unchangedInFile += 1
+        continue
+      }
+      jobs.push(job)
+      drafts.push(made)
+    }
+    if (jobs.length == 0) continue
+    const edits = drafts.flatMap(made => made.edits)
+    let sharing: astRender.LeftOut | null = null
+    const [one, other] = astLayout.clash(drafts) ?? [-1, -1]
+    if (one >= 0) {
+      const outer = jobs[one].m
+      const inner = jobs[other].m
+      const nested = inner.startIndex < outer.endIndex
+      const refusal = nested ? ideAstText.astNestedMatch(rel, inner.startLine, outer.startLine, json.stringify(inner.text.split("\n")[0].slice(0, 60)), json.stringify(outer.text.split("\n")[0].slice(0, 60))) : ideAstText.astSharedLineSingle(rel)
+      if (recovery == null) return refused(refusal)
+      sharing = { rel, note: nested ? ideAstText.astNestedNote(inner.startLine, inner.startCol, outer.startLine) : ideAstText.astSharingNote(inner.startLine, inner.startCol), refusal }
+    }
+    if (sharing != null) {
+      leftOut.push(sharing)
+      leftOutMatches += list.length - unchangedInFile
+      continue
+    }
+    if (recovery != null) {
+      let touching: structureTransform.Edit | null = null
+      for (const edit of edits) {
+        for (const error of spans) {
+          if (touching == null && astRewriteParts.touchesParseError(edit.start, edit.end, error)) {
+            touching = edit
+          }
+        }
+      }
+      if (touching != null) {
+        let match = first
+        let found = false
+        for (const m of list) {
+          if (!found && touching.start <= m.endIndex && touching.end >= m.startIndex) {
+            match = m
+            found = true
+          }
+        }
+        leftOut.push({ rel, note: ideAstText.astTouchesNote(match.startLine, match.startCol), refusal: ideAstText.astTouchesError(rel, match.startLine, match.startCol, "") })
+        leftOutMatches += list.length - unchangedInFile
+          continue
+      }
+    }
+    const settled = astSingleRewrite.settle(engine, lang, place, jobs, recovery == null ? null : spans) catch (e: grammarFacility.Unavailable) {
+      return refused(ideAstText.astReparseUnavailable(rel, e.note))
+    }
+    const after = settled.after
+    const introduced = settled.introduced
+    if (introduced != null) {
+      leftOut.push({ rel, note: ideAstText.astIntroducedNote(introduced.line, introduced.column, introduced.missing, introduced.type), refusal: ideAstText.astIntroducedError(rel, introduced.line, introduced.column, introduced.missing, introduced.type) })
+      leftOutMatches += list.length - unchangedInFile
+      continue
+    }
+    if (settled.broken != "") return refused(ideAstText.astLeavesUnparsable(rel, lang.name, settled.broken))
+    const shown = astRewriteParts.unifiedDiff(rel, before, after, bounds.diffLinesPerFile)
+    const bounded = diffBudget.buildDiffHunks(rel, before, after, diffBudget.HUNK_LINE_BUDGET)
+    rewritten.push({ rel, abs: first.abs, lang: lang.name, matchCount: list.length - unchangedInFile, before, after, digestBefore: structureTransform.digestOf(before), digestAfter: structureTransform.digestOf(after), diff: shown.text, diffOmittedLines: shown.omittedLines, hunks: bounded.hunks, omittedHunks: bounded.omittedHunks, changedLines: astRewriteParts.countChangedLines(before, after, settled.edits), edits: settled.edits })
+  }
+  if (rewritten.length == 0 && leftOut.length > 0 && unchangedMatches == 0) {
+    return refused(leftOut[0].refusal)
+  }
+  let leftRels: string[] = []
+  for (const f of leftOut) {
+    leftRels.push(f.rel)
+  }
+  const token = astRewriteParts.rewritePlanToken(singlePattern, singleRewrite, rewritten, leftRels)
+  return { plan: { token, files: rewritten, matchCount: search.matches.length - unchangedMatches - leftOutMatches, unchangedMatches, search, batch: null, leftOut }, refused: ideResult.verbatim("") }
+}

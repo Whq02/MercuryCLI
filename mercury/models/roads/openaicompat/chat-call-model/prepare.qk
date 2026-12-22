@@ -1,0 +1,8 @@
+function chatSystemOf(contract: behaviourContract.BehaviourContract, latestTurn: bool): headFirst.ToldChat {
+  const split = behaviourContract.renderGenericInstructionsByLifetime(contract)
+  const turn = split.shared != "" && latestTurn ? split.turn : ""
+  return {
+    system: { system: split.shared != "" ? split.shared : behaviourContract.renderGenericInstructions(contract), turn: turn == "" ? "" : text.wrapInSystemReminder(turn) },
+    session: latestTurn && split.shared != "" ? split.session : behaviourContract.afterShared(split),
+  }
+}

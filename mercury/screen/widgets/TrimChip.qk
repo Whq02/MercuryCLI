@@ -1,0 +1,10 @@
+function trimChipText(guide: string): string {
+  return `trim ${guide.toLowerCase()} to optimise performance and reduce context bloat`
+}
+
+function TrimChip(snap: effectiveSize.TrimChipSnapshot, tokens: mercuryTokens.Tokens): string {
+  if (!snap.armed) {
+    return ""
+  }
+  return color.paint(itemGap.GAP, mercuryPalette.FAINT) + color.paint(trimChipText(snap.guide), tokens.warning)
+}

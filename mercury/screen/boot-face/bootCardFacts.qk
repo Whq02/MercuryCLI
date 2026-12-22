@@ -1,0 +1,593 @@
+const HUSK_WALK = 4
+const HUSK_MAX_BYTES = 65536
+const PROJECT_CARD_FILE = "project.json"
+const PARKED_CAP = 10
+const PARKED_WEEK_MS = 604800000
+const BOOT_SCAN_DIR_CAP = 128
+const CURRENT_PROJECT_TTL_MS = 2000
+const CATALOGED_GROUND_TTL_MS = 2000
+
+type BootProjectFact = {
+  dir: string,
+  base: string,
+  ageMs: int,
+  sessionId: string | null,
+  transcriptPath: string | null,
+  firstChatAt: int | null,
+  firstSessionId: string | null
+}
+
+type BootCardFacts = { cwdProject: BootProjectFact | null, recentLast: BootProjectFact | null, pickerProjects: BootProjectFact[] }
+
+type NewestChat = { sessionId: string, transcriptPath: string, ageMs: int }
+
+type GroundAnswer = { at: int, answer: bool }
+
+type ProjectIdentity = { dir: string, name: string, key: string, catalogued: bool, firstChatAt: int | null, newestChat: NewestChat | null }
+
+type ProjectCard = { schema: int, dir: string, firstChatAt: int, firstSessionId: string }
+
+type Newest = { file: string, mtime: int, lastUsedMs: int | null }
+
+type StoreDirFacts = { card: ProjectCard | null, newest: Newest | null }
+
+type Candidate = { file: string, mtime: int, size: int }
+
+type HuskCheck = { husk: bool, fullText: string | null, headerOnly?: bool }
+
+type ParkedSessionFact = { sessionId: string, transcriptPath: string, ageMs: int }
+
+type Ranked = { file: string, mtime: int, lastUsedMs: int | null, sessionId: string }
+
+type Current = { cwd: string, at: int, identity: ProjectIdentity }
+
+let currentCache: Current | null = null
+let groundCache: Map<string, GroundAnswer> = new Map()
+
+function isSessionFileName(name: string): bool {
+  return name.endsWith(".jsonl") && sessionStoragePortable.validateUuid(name.slice(0, name.length - 6)) != null
+}
+
+function readHead(file: string, n: int): string uses files fails files.NotFound | files.Denied {
+  return files.part(file, 0, n)
+}
+
+function normPath(p: string): string {
+  return p.split("\\").join("/")
+}
+
+function isTmpPath(p: string, tmp: string): bool {
+  const n = normPath(p)
+  let tmpN = tmp == "" ? "" : normPath(tmp)
+  while (tmpN.endsWith("/")) {
+    tmpN = tmpN.slice(0, tmpN.length - 1)
+  }
+  return n.startsWith("/tmp/") || n.startsWith("/private/tmp/") || n.startsWith("/private/var/folders/") || (tmpN != "" && (n == tmpN || n.startsWith(tmpN + "/")))
+}
+
+function projectDisplayName(dir: string): string {
+  const base = filesPath.nameOf(dir)
+  if (projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(base)) {
+    const system = filesPath.styleOf(dir)
+    const parent = paths.basename(system, paths.dirname(system, dir))
+    if (parent.length > 0 && parent != base) {
+      return parent
+    }
+  }
+  return base
+}
+
+function sessionIdOf(file: string): string {
+  const name = paths.basename("posix", file)
+  return name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
+}
+
+function headerChannel(text: string): string | null {
+  const line = text.trim()
+  if (line == "") return ""
+  if (line.includes("\n")) return null
+  const record = wirecore.parse(line)
+  const payload = wirecore.at(record, "payload")
+  if (wirecore.text(payload, "kind") != "session-meta" || wirecore.text(payload, "metaKind") != "mercury-transcript-header") return null
+  return wirecore.text(wirecore.at(record, "source"), "channel")
+}
+
+function readHuskCheck(file: string, size: int): HuskCheck uses files {
+  if (size > HUSK_MAX_BYTES || historyParts.historyHead(file).before > 0) {
+    return { husk: false, fullText: null }
+  }
+  if (size == 0) return { husk: true, fullText: "", headerOnly: true }
+  const text = readHead(file, HUSK_MAX_BYTES) catch {
+    return { husk: false, fullText: null }
+  }
+  const channel = headerChannel(text)
+  return { husk: channel == "" || channel == "sdk" || sessionIndex.isAuthFailureHuskText(text), fullText: text, headerOnly: channel != null }
+}
+
+function isAuthFailureHusk(file: string, size: int): bool uses files {
+  return readHuskCheck(file, size).husk
+}
+
+function readProjectCard(store: string): ProjectCard | null uses files {
+  const text = files.read(paths.join(filesPath.style(), store, PROJECT_CARD_FILE)) catch {
+    return null
+  }
+  const raw = wirecore.parse(text)
+  const firstChatAt = wirecore.at(raw, "firstChatAt")
+  const time = firstChatAt == null ? null : firstChatAt.kind == "int" ? firstChatAt.int : firstChatAt.kind == "decimal" ? Math.floor(float(firstChatAt.literal) ?? 0.0) : null
+  if (wirecore.number(raw, "schema") != 1 || wirecore.text(raw, "dir") == "" || time == null) {
+    return null
+  }
+  return { schema: 1, dir: wirecore.text(raw, "dir"), firstChatAt: time, firstSessionId: wirecore.text(raw, "firstSessionId") }
+}
+
+function recencyOf(r: Ranked): sessionIndex.Recency {
+  return { lastUsedMs: r.lastUsedMs, mtimeMs: r.mtime, createdMs: 0, sessionId: r.sessionId }
+}
+
+function newestOf(candidates: Candidate[], rankByUse: bool, nowMs: int): Newest | null uses files, clock {
+  if (!rankByUse) {
+    for (let i = 0; i < candidates.length && i < HUSK_WALK; i += 1) {
+      if (readHuskCheck(candidates[i].file, candidates[i].size).husk) {
+        continue
+      }
+      return { file: candidates[i].file, mtime: candidates[i].mtime, lastUsedMs: null }
+    }
+    return candidates.length > HUSK_WALK ? { file: candidates[HUSK_WALK].file, mtime: candidates[HUSK_WALK].mtime, lastUsedMs: null } : null
+  }
+  let live: Ranked[] = []
+  let bestLastUsedMs: int | null = null
+  for (let i = 0; i < candidates.length; i += 1) {
+    const c = candidates[i]
+    if (live.length > 0 && bestLastUsedMs != null && c.mtime + sessionIndex.RECENCY_CLOCK_SLACK_MS < bestLastUsedMs) {
+      break
+    }
+    if (live.length == 0 && i >= HUSK_WALK) {
+      break
+    }
+    const check = readHuskCheck(c.file, c.size)
+    if (check.husk) {
+      continue
+    }
+    const lastUsedMs = sessionIndex.readSessionLastUsedMsCachedSync(c.file, c.mtime, c.size, check.fullText, nowMs)
+    if (lastUsedMs != null && (bestLastUsedMs == null || lastUsedMs > bestLastUsedMs)) {
+      bestLastUsedMs = lastUsedMs
+    }
+    live.push({ file: c.file, mtime: c.mtime, lastUsedMs, sessionId: sessionIdOf(c.file) })
+  }
+  live.sort((a, b) => sessionIndex.compareSessionRecency(recencyOf(a), recencyOf(b)))
+  if (live.length > 0) {
+    return { file: live[0].file, mtime: live[0].mtime, lastUsedMs: live[0].lastUsedMs }
+  }
+  if (candidates.length <= HUSK_WALK) {
+    return null
+  }
+  const fallback = candidates[HUSK_WALK]
+  return { file: fallback.file, mtime: fallback.mtime, lastUsedMs: sessionIndex.readSessionLastUsedMsCachedSync(fallback.file, fallback.mtime, fallback.size, null, nowMs) }
+}
+
+function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLastUsedMs: int | null, skipTmpCard: bool, held: string[], nowMs: int): StoreDirFacts | null uses files, shell, clock {
+  const listed = files.list(store) catch {
+    return null
+  }
+  let names: string[] = []
+  for (const entry of listed) {
+    names.push(entry.name)
+  }
+  const card = names.includes(PROJECT_CARD_FILE) ? readProjectCard(store) : null
+  if (skipTmpCard && card != null && isTmpPath(card.dir, shell.env("TMPDIR") ?? "")) {
+    return null
+  }
+  let candidates: Candidate[] = []
+  for (const name of names) {
+    if (!isSessionFileName(name) || name == skip) {
+      continue
+    }
+    const st = files.stat(paths.join(filesPath.style(), store, name)) catch {
+      continue
+    }
+    candidates.push({ file: paths.join(filesPath.style(), store, name), mtime: st.modified / 1000000, size: st.size })
+  }
+  candidates.sort((a, b) => b.mtime - a.mtime)
+  if (minLastUsedMs != null && (candidates.length == 0 || candidates[0].mtime + sessionIndex.RECENCY_CLOCK_SLACK_MS < minLastUsedMs)) {
+    return null
+  }
+  const free = held.length == 0 ? candidates : candidates.filter(c => !held.includes(sessionIdOf(c.file)))
+  let newest = newestOf(free, rankByUse, nowMs)
+  if (newest == null && free.length < candidates.length) {
+    newest = newestOf(candidates, rankByUse, nowMs)
+  }
+  if (newest == null && card == null) {
+    return null
+  }
+  return { card, newest }
+}
+
+function lastHeld(cwd: string, store: string, newest: Newest, passed: string[], nowMs: int): Newest uses files, shell, clock {
+  const used = newest.lastUsedMs
+  if (used == null) {
+    return newest
+  }
+  for (const id of ledger.heldAfter(cwd, sessionIdOf(newest.file), used, nowMs)) {
+    const file = paths.join(filesPath.style(), store, `${id}.jsonl`)
+    const st = files.stat(file) catch {
+      continue
+    }
+    if (passed.includes(id) || readHuskCheck(file, st.size).husk) {
+      continue
+    }
+    const mtime = st.modified / 1000000
+    return { file, mtime, lastUsedMs: sessionIndex.readSessionLastUsedMsCachedSync(file, mtime, st.size, null, nowMs) }
+  }
+  return newest
+}
+
+function transcriptCwd(file: string): string | null uses files {
+  const head = readHead(file, 4096) catch {
+    return null
+  }
+  return sessionStoragePortable.extractJsonStringField(head, "cwd")
+}
+
+function isDirectory(path: string): bool uses files {
+  const st = files.stat(path) catch {
+    return false
+  }
+  return st.kind == "folder"
+}
+
+function firstChatOf(card: ProjectCard | null): int | null {
+  if (card == null) {
+    return null
+  }
+  return card.firstChatAt
+}
+
+function factOf(dir: string, facts: StoreDirFacts, newest: Newest, nowMs: int): BootProjectFact {
+  const card = facts.card
+  const firstChatAt = card == null ? 0 : card.firstChatAt
+  const mtime = max(newest.mtime, firstChatAt)
+  const lastUsedMs: int | null = newest.lastUsedMs != null ? newest.lastUsedMs : firstChatOf(card)
+  return {
+    dir,
+    base: projectDisplayName(dir),
+    ageMs: max(0, nowMs - (lastUsedMs ?? mtime)),
+    sessionId: sessionIdOf(newest.file),
+    transcriptPath: newest.file,
+    firstChatAt: firstChatOf(card),
+    firstSessionId: card != null && card.firstSessionId.length > 0 ? card.firstSessionId : null
+  }
+}
+
+function capDirsByRecency(root: string, names: string[]): string[] uses files {
+  if (names.length <= BOOT_SCAN_DIR_CAP) {
+    return names
+  }
+  let dated: Candidate[] = []
+  for (const name of names) {
+    const st = files.stat(paths.join(filesPath.style(), root, name)) catch {
+      dated.push({ file: name, mtime: 0, size: 0 })
+      continue
+    }
+    dated.push({ file: name, mtime: st.modified / 1000000, size: 0 })
+  }
+  dated.sort((a, b) => b.mtime - a.mtime)
+  let out: string[] = []
+  for (let i = 0; i < BOOT_SCAN_DIR_CAP; i += 1) {
+    out.push(dated[i].file)
+  }
+  return out
+}
+
+function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): BootCardFacts uses files, shell, clock {
+  const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
+  const skip = excludeSessionId == "" ? "" : `${excludeSessionId}.jsonl`
+  const held = queries.sessionsHeldByWindows()
+  const ownStore = sessionStoragePortable.getProjectDir(cwd)
+  let own: StoreDirFacts | null = null
+  if (ownStore != null) {
+    own = readStoreDirFacts(ownStore, skip, true, null, false, held, nowMs)
+  }
+  if (ownStore != null && own != null && own.newest != null) {
+    const cwdProject = factOf(cwd, own, lastHeld(cwd, ownStore, own.newest, [...held, excludeSessionId], nowMs), nowMs)
+    return { cwdProject, recentLast: cwdProject, pickerProjects: [] }
+  }
+  const root = transcriptsPaths.getProjectsDir()
+  if (root == null) {
+    return empty
+  }
+  const tmp = shell.env("TMPDIR") ?? ""
+  const homeIsTmp = isTmpPath(root + "/", tmp)
+  const entries = files.list(root) catch {
+    return empty
+  }
+  let dirNames: string[] = []
+  for (const entry of entries) {
+    if (entry.kind == "folder" || entry.kind == "link") {
+      dirNames.push(entry.name)
+    }
+  }
+  let best: BootProjectFact | null = null
+  let bestMtime = 0
+  let bestLastUsedMs: int | null = null
+  for (const d of capDirsByRecency(root, dirNames)) {
+    const facts = readStoreDirFacts(paths.join(filesPath.style(), root, d), skip, true, best == null ? null : bestLastUsedMs, !homeIsTmp, held, nowMs)
+    if (facts == null) {
+      continue
+    }
+    const newest = facts.newest
+    if (newest == null) {
+      continue
+    }
+    const sessionCwd: string | null = facts.card != null ? facts.card.dir : transcriptCwd(newest.file)
+    if (sessionCwd == null || sessionCwd == "") {
+      continue
+    }
+    if (!homeIsTmp && isTmpPath(sessionCwd, tmp)) {
+      continue
+    }
+    if (!isDirectory(sessionCwd)) {
+      continue
+    }
+    const fact = factOf(sessionCwd, facts, newest, nowMs)
+    const mtime = max(newest.mtime, facts.card == null ? 0 : facts.card.firstChatAt)
+    const lastUsedMs: int | null = newest.lastUsedMs != null ? newest.lastUsedMs : firstChatOf(facts.card)
+    if (best != null && sessionIndex.compareSessionRecency({ lastUsedMs, mtimeMs: mtime, createdMs: 0, sessionId: "" }, { lastUsedMs: bestLastUsedMs, mtimeMs: bestMtime, createdMs: 0, sessionId: "" }) >= 0) {
+      continue
+    }
+    best = fact
+    bestMtime = mtime
+    bestLastUsedMs = lastUsedMs
+  }
+  return { cwdProject: null, recentLast: best, pickerProjects: [] }
+}
+
+function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact[] uses files, shell, clock {
+  const root = transcriptsPaths.getProjectsDir()
+  if (root == null) {
+    return []
+  }
+  const skip = excludeSessionId == "" ? "" : `${excludeSessionId}.jsonl`
+  const entries = files.list(root) catch {
+    return []
+  }
+  let names: string[] = []
+  for (const entry of entries) {
+    names.push(entry.name)
+  }
+  const held = queries.sessionsHeldByWindows()
+  let perDir: StoreDirFacts[] = []
+  for (const d of capDirsByRecency(root, names)) {
+    const facts = readStoreDirFacts(paths.join(filesPath.style(), root, d), skip, true, null, false, held, nowMs)
+    if (facts == null) {
+      continue
+    }
+    perDir.push(facts)
+  }
+  perDir.sort((a, b) => sessionIndex.compareSessionRecency(dirRecency(a), dirRecency(b)))
+  const tmp = shell.env("TMPDIR") ?? ""
+  const homeIsTmp = isTmpPath(root + "/", tmp)
+  let seen: BootProjectFact[] = []
+  for (let i = 0; i < perDir.length && i < 32; i += 1) {
+    const e = perDir[i]
+    const newest = e.newest
+    const sessionCwd: string | null = e.card != null ? e.card.dir : newest != null ? transcriptCwd(newest.file) : null
+    if (sessionCwd == null || sessionCwd == "" || (!homeIsTmp && isTmpPath(sessionCwd, tmp)) || !isDirectory(sessionCwd) || seen.some(s => s.dir == sessionCwd)) {
+      continue
+    }
+    const recency = dirRecency(e)
+    seen.push({
+      dir: sessionCwd,
+      base: projectDisplayName(sessionCwd),
+      ageMs: max(0, nowMs - (recency.lastUsedMs ?? recency.mtimeMs)),
+      sessionId: newest != null ? sessionIdOf(newest.file) : null,
+      transcriptPath: newest != null ? newest.file : null,
+      firstChatAt: firstChatOf(e.card),
+      firstSessionId: e.card != null && e.card.firstSessionId.length > 0 ? e.card.firstSessionId : null
+    })
+    if (seen.length >= 10) {
+      break
+    }
+  }
+  return seen
+}
+
+function dirRecency(facts: StoreDirFacts): sessionIndex.Recency {
+  const newest = facts.newest
+  const firstChatAt = firstChatOf(facts.card)
+  return { lastUsedMs: newest != null && newest.lastUsedMs != null ? newest.lastUsedMs : firstChatAt, mtimeMs: max(newest == null ? 0 : newest.mtime, firstChatAt ?? 0), createdMs: 0, sessionId: "" }
+}
+
+function parkedSessionsOf(projectDir: string, excludeSessionId: string, cap: int, withinMs: int, nowMs: int): ParkedSessionFact[] uses files, shell, clock {
+  const home = sessionStoragePortable.getProjectDir(projectDir)
+  if (home == null) {
+    return []
+  }
+  const skip = excludeSessionId == "" ? "" : `${excludeSessionId}.jsonl`
+  const since = withinMs >= 0 ? nowMs - withinMs : 0 - 9007199254740991
+  const listed = files.list(home) catch {
+    files.NotFound => return []
+  }
+  let candidates: Candidate[] = []
+  for (const entry of listed) {
+    if (!isSessionFileName(entry.name) || entry.name == skip) {
+      continue
+    }
+    const path = paths.join(filesPath.style(), home, entry.name)
+    const st = files.stat(path) catch {
+      continue
+    }
+    const mtime = st.modified / 1000000
+    if (st.size > 0 && mtime + sessionIndex.RECENCY_CLOCK_SLACK_MS >= since) {
+      candidates.push({ file: path, mtime, size: st.size })
+    }
+  }
+  candidates.sort((a, b) => b.mtime - a.mtime)
+  let ranked: Ranked[] = []
+  let husks = 0
+  for (const c of candidates) {
+    if (ranked.length >= cap) {
+      ranked.sort((a, b) => sessionIndex.compareSessionRecency(recencyOf(a), recencyOf(b)))
+      const kth = ranked[cap - 1].lastUsedMs
+      if (kth != null && c.mtime + sessionIndex.RECENCY_CLOCK_SLACK_MS < kth) {
+        break
+      }
+    }
+    if (ranked.length == 0 && husks >= cap + HUSK_WALK) {
+      break
+    }
+    const check = readHuskCheck(c.file, c.size)
+    if (check.husk) {
+      husks += 1
+      continue
+    }
+    const lastUsedMs = sessionIndex.readSessionLastUsedMsCachedSync(c.file, c.mtime, c.size, check.fullText, nowMs)
+    if ((lastUsedMs ?? c.mtime) < since) {
+      continue
+    }
+    ranked.push({ file: c.file, mtime: c.mtime, lastUsedMs, sessionId: sessionIdOf(c.file) })
+  }
+  ranked.sort((a, b) => sessionIndex.compareSessionRecency(recencyOf(a), recencyOf(b)))
+  let out: ParkedSessionFact[] = []
+  for (let i = 0; i < ranked.length && i < cap; i += 1) {
+    out.push({ sessionId: ranked[i].sessionId, transcriptPath: ranked[i].file, ageMs: max(0, nowMs - (ranked[i].lastUsedMs ?? ranked[i].mtime)) })
+  }
+  return out
+}
+
+function projectIdentity(dir: string, nowMs: int): ProjectIdentity uses files, shell, clock {
+  const key = sessionStoragePortable.getProjectDir(dir) ?? ""
+  let facts: StoreDirFacts | null = null
+  if (key != "") {
+    facts = readStoreDirFacts(key, "", true, null, false, [], nowMs)
+  }
+  const newest: Newest | null = facts != null ? facts.newest : null
+  return {
+    dir,
+    name: projectDisplayName(dir),
+    key,
+    catalogued: facts != null,
+    firstChatAt: facts != null && facts.card != null ? facts.card.firstChatAt : null,
+    newestChat: newest != null ? { sessionId: sessionIdOf(newest.file), transcriptPath: newest.file, ageMs: max(0, nowMs - (newest.lastUsedMs ?? newest.mtime)) } : null
+  }
+}
+
+door function cachedProject(cwd: string, nowMs: int): ProjectIdentity | null {
+  const hit = currentCache
+  return hit != null && hit.cwd == cwd && nowMs - hit.at < CURRENT_PROJECT_TTL_MS ? hit.identity : null
+}
+
+door function keepProject(cwd: string, nowMs: int, identity: ProjectIdentity) {
+  currentCache = { cwd, at: nowMs, identity }
+}
+
+door function forgetProject() {
+  currentCache = null
+  groundCache = new Map()
+}
+
+door function cachedGround(dir: string, nowMs: int): bool | null {
+  const hit = groundCache.get(dir)
+  return hit != null && nowMs - hit.at < CATALOGED_GROUND_TTL_MS ? hit.answer : null
+}
+
+door function keepGround(dir: string, nowMs: int, answer: bool) {
+  groundCache.set(dir, { at: nowMs, answer })
+}
+
+function currentProject(nowMs: int): ProjectIdentity uses files, shell, clock {
+  const cwd = filesCwd.getCwd("")
+  const hit = cachedProject(cwd, nowMs)
+  if (hit != null) {
+    return hit
+  }
+  const identity = projectIdentity(cwd, nowMs)
+  keepProject(cwd, nowMs, identity)
+  return identity
+}
+
+function catalogFirstChat(dir: string, sessionId: string, nowMs: int) uses files, shell, clock, random, screen {
+  projectLocalPaths.initializeProjectLocalEstate(dir)
+  const store = sessionStoragePortable.getProjectDir(dir)
+  if (store != null && !folders.exists(paths.join(filesPath.style(), store, PROJECT_CARD_FILE))) {
+    ledger.ensured(store)
+    try {
+      files.write(paths.join(filesPath.style(), store, PROJECT_CARD_FILE), json.stringify({ schema: 1, dir, firstChatAt: nowMs, firstSessionId: sessionId }) + "\n")
+    } catch (e) {
+      errorLog.logError(`the project card of ${dir} could not be written, so a later chat records itself as the project's first: ${e.kind}`)
+    }
+  }
+  forgetProject()
+}
+
+function canonicalGroundSpelling(dir: string): string uses files {
+  let folded = dir.split("\\").join("/")
+  while (folded.endsWith("/")) {
+    folded = folded.slice(0, folded.length - 1)
+  }
+  const spelling = folded.length > 0 ? folded : "/"
+  const whole = catch files.realpath(spelling)
+  if (whole.ok) {
+    return whole.value.split("\\").join("/")
+  }
+  let head = spelling
+  let tail: string[] = []
+  while (true) {
+    const cut = head.lastIndexOf("/")
+    if (cut <= 0) {
+      break
+    }
+    tail = [head.slice(cut + 1), ...tail]
+    head = head.slice(0, cut)
+    const real = files.realpath(head) catch {
+      continue
+    }
+    return [real.split("\\").join("/"), ...tail].join("/")
+  }
+  return spelling
+}
+
+function isCatalogedGround(canonicalDir: string, nowMs: int): bool uses files, shell, clock {
+  const hit = cachedGround(canonicalDir, nowMs)
+  if (hit != null) {
+    return hit
+  }
+  const store = sessionStoragePortable.getProjectDir(canonicalDir)
+  const answer = store != null && readStoreDirFacts(store, "", false, null, false, [], nowMs) != null
+  keepGround(canonicalDir, nowMs, answer)
+  return answer
+}
+
+function workspaceRecognizedByGround(groundDir: string, workspaceDir: string, nowMs: int): bool uses files, shell, clock {
+  if (workspaceDir.length == 0 || groundDir.length == 0) {
+    return false
+  }
+  const wsStore = sessionStoragePortable.getProjectDir(workspaceDir)
+  if (wsStore != null && wsStore == sessionStoragePortable.getProjectDir(groundDir)) {
+    return true
+  }
+  const ws = canonicalGroundSpelling(workspaceDir)
+  const ground = canonicalGroundSpelling(groundDir)
+  if (ws == ground) {
+    return true
+  }
+  if (!ws.startsWith(`${ground}/`)) {
+    return false
+  }
+  let dir = ws
+  while (dir != ground) {
+    if (isCatalogedGround(dir, nowMs)) {
+      return false
+    }
+    const cut = dir.lastIndexOf("/")
+    if (cut <= 0) {
+      return false
+    }
+    dir = dir.slice(0, cut)
+  }
+  return true
+}
+
+function inProject(project: ProjectIdentity, workspaceDir: string, nowMs: int): bool uses files, shell, clock {
+  return workspaceDir.length > 0 && workspaceRecognizedByGround(project.dir, workspaceDir, nowMs)
+}

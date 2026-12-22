@@ -1,0 +1,68 @@
+const DEFAULT_CAPABILITIES: wireMethods.Capabilities = { holds_asks: false, elicitation: false, partial_rows: false }
+
+function initializeResultOf(sessionId: string | null, fileCheckpoints: wireMethods.FileCheckpointsFact, version: string, pid: int): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("protocol", { kind: "int", int: sessionVerbs.RUNNER_PROTOCOL })
+  out.set("runner", { kind: "map", map: { version: { kind: "string", string: version }, pid: { kind: "int", int: pid } } })
+  out.set("session_id", sessionId == null ? null : { kind: "string", string: sessionId })
+  out.set("file_checkpoints", { kind: "map", map: { capture: { kind: "bool", bool: fileCheckpoints.capture }, source: { kind: "string", string: fileCheckpoints.source } } })
+  return { kind: "map", map: out }
+}
+
+function checkProtocol(protocol: int) fails wireErrors.RpcError {
+  if (protocol != sessionVerbs.RUNNER_PROTOCOL) {
+    const refusal = wireErrors.refused(`this runner speaks protocol ${sessionVerbs.RUNNER_PROTOCOL}; the host asked for ${protocol}`, "protocol", { protocol: { kind: "int", int: sessionVerbs.RUNNER_PROTOCOL } })
+    fail refusal
+  }
+}
+
+let reloadDue = false
+
+door function noteReload() {
+  reloadDue = true
+}
+
+door function takeReload(): bool {
+  const due = reloadDue
+  reloadDue = false
+  return due
+}
+
+function credentialsChanged() uses files, shell {
+  idleRefresh.cancel()
+  globalConfig.readGlobalConfigAgain()
+  anthropicLimits.resetLimitsForCredentialSwitch()
+  signInLedger.noteCredentialChange()
+  anthropicCatalogue.forget()
+  openaiCatalogue.forget()
+  compatRoadCatalogue.forget()
+  crewAccountChange.noteCrewAccountChange()
+}
+
+function windowEnvironmentArrived(params: json.Value) uses files, shell, secrets {
+  const env = windowEnvironments.parsed(wirecore.at(params, "environment"))
+  if (env == null) {
+    return
+  }
+  hostEnv.windowTaken(env)
+  storedKeys.guardKeysOf(env)
+  shell.setenv("TZ", hostEnv.windowVar("TZ"))
+}
+
+function titleArrived(title: string) uses files, shell, screen, clock, random {
+  const record = runnerPorts.state().record
+  if (title != "" && record != "") {
+    sessionListings.saveCustomTitle(record, title, clock.now())
+  }
+}
+
+function bindRunnerMethods(p: int) {
+  peer.onNotification(p, sessionVerbs.runnerName("credentialsChanged"), _params => credentialsChanged())
+  peer.onNotification(p, sessionVerbs.runnerName("typing"), params => idleRefresh.typing(wirecore.text(params, "session_id")))
+  peer.onNotification(p, sessionVerbs.runnerName("setTitle"), params => titleArrived(wirecore.text(params, "title")))
+  peer.onNotification(p, sessionVerbs.runnerName("extensionsChanged"), _params => noteReload())
+  peer.onNotification(p, sessionVerbs.runnerName("windowEnvironment"), params => windowEnvironmentArrived(params))
+  for (const name of runnerArms.ARMED) {
+    peer.onRequest(p, name, asked => runnerArms.arm(name, asked))
+  }
+}

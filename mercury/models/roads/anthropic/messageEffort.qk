@@ -1,0 +1,46 @@
+const OUTPUT_CONFIG_WORD = regex.compile("\\boutput_config\\b", "")
+
+ring(256) let refusals: string[] = []
+
+door function refusedFor(model: string): bool {
+  return refusals.includes(model)
+}
+
+door function refuse(model: string) {
+  if (!refusals.includes(model)) {
+    refusals.push(model)
+  }
+}
+
+function messageEffortSteps(model: string, rows: dialog.Turn[], sessionEffort: string): dialog.MessageEffortStep[] {
+  if (refusedFor(model)) {
+    return []
+  }
+  let steps: dialog.MessageEffortStep[] = []
+  let standing = sessionEffort
+  for (let after = 0; after < rows.length; after += 1) {
+    const effort = rows[after].replyEffort
+    if (effort == null || effort == standing) {
+      continue
+    }
+    standing = effort
+    steps.push({ after, effort })
+  }
+  return steps
+}
+
+function messageEffortRow(effort: string): string {
+  return `{"role":"system","content":[],"output_config":{"effort":${json.stringify(effort)}}}`
+}
+
+function refusesTheField(fault: dialog.Fault): bool {
+  return fault.status == 400 && regex.test(OUTPUT_CONFIG_WORD, fault.said ?? fault.message)
+}
+
+function noteMessageEffortRefusal(model: string, steps: dialog.MessageEffortStep[], fault: dialog.Fault): bool {
+  if (refusedFor(model) || steps.length == 0 || !refusesTheField(fault)) {
+    return false
+  }
+  refuse(model)
+  return true
+}

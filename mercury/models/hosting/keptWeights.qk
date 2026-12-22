@@ -1,0 +1,311 @@
+const KEPT_MISMATCH = "Kept weights failed pinned SHA256/sizes verification"
+const WEIGHTS_MARK = "MERCURY_WEIGHTS "
+const SHA_HEX = regex.compile("^[a-f0-9]{64}$", "")
+
+failure HostPreparationCleanupFailed { message: string }
+
+type WeightScriptOptions = { fully?: bool, sampleManifestSha256?: string, progressPath?: string, fullWords?: string, deadlineSeconds?: int }
+
+type WeightReceipt = { sha256: string, sampleManifestSha256: string, files: int, bytes: int, skipped: bool, check: string }
+
+function keptWeightsPath(recipe: recipes.HostRecipe): string {
+  return `/workspace/mercury-weights/${hash.sha256Hex(`${recipe.model}\n${recipe.include ?? ""}`).slice(0, 24)}`
+}
+
+function pinnedWeightManifest(recipe: recipes.HostRecipe): recipes.HostWeightManifest | null uses files, shell {
+  return hostBank.resolvedWeightManifest(recipe)?.manifest
+}
+
+function weightManifestWords(recipe: recipes.HostRecipe): string uses files, shell {
+  if (recipe.weightManifest != null) {
+    return "the recipe\u{2019}s own file manifest names another model or size"
+  }
+  if (hostBank.shippedWeightManifest(recipe) != null) {
+    return "the shipped file manifest names another size than this recipe"
+  }
+  return hostBank.bankWeightManifest(recipe).reason ?? "no trusted file manifest"
+}
+
+function weightManifest(recipe: recipes.HostRecipe): recipes.HostWeightManifest uses files, shell fails hostStore.HostFailed {
+  const row = pinnedWeightManifest(recipe)
+  if (row == null) {
+    fail hostStore.HostFailed { message: `No pinned weight manifest matches this recipe; fast-load cannot trust its files${itemGap.GAP}${weightManifestWords(recipe)}` }
+  }
+  return row
+}
+
+function manifestBytes(manifest: recipes.HostWeightManifest): int {
+  let total = 0
+  for (const file of manifest.files) {
+    total += file.size
+  }
+  return total
+}
+
+function weightCheckScript(manifest: recipes.HostWeightManifest, directory: string, fetch: bool, options: WeightScriptOptions): string {
+  const totalBytes: float = manifestBytes(manifest)
+  const totalGb = totalBytes / 1000000000.0
+  return `import hashlib, json, pathlib, os, random, threading, time
+m = json.loads(${json.stringify(json.stringify(manifest))})
+root = pathlib.Path(${json.stringify(directory)})
+root.mkdir(parents=True, exist_ok=True)
+expected_sample = ${json.stringify(options.sampleManifestSha256 ?? "")}
+progress_path = ${json.stringify(options.progressPath ?? "")}
+full_words = ${json.stringify(options.fullWords ?? hostVolumes.fullCheckMinutes(totalGb))}
+head_tail = 64 * 1024 * 1024
+sample_block = 1024 * 1024
+sample_count = 8
+seed = 40
+identity = hashlib.sha256(json.dumps(m, sort_keys=True).encode()).hexdigest()
+def progress(text):
+    line = 'MERCURY_STEP ' + text + '\\n'
+    print(line, end='', flush=True)
+    if progress_path:
+        p = pathlib.Path(progress_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open('a') as log:
+            log.write(line)
+def valid_path(f):
+    p = root / f['path']
+    if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root.resolve()) or p.stat().st_size != f['size']:
+        return None
+    return p
+def regions_for(f):
+    size = f['size']
+    if size <= 2 * head_tail:
+        return [[0, size]]
+    rng = random.Random(str(seed) + ':' + f['path'])
+    return [[0, head_tail], [size - head_tail, head_tail]] + [[rng.randint(0, size - sample_block), sample_block] for _ in range(sample_count)]
+def regions_ok(f, regions):
+    size = f['size']
+    if not isinstance(regions, list) or any(not isinstance(r, list) or len(r) != 2 or not all(type(v) is int for v in r) or r[0] < 0 or r[1] < 0 or r[0] + r[1] > size for r in regions):
+        return False
+    if size <= 2 * head_tail:
+        return regions == [[0, size]]
+    return regions[:2] == [[0, head_tail], [size - head_tail, head_tail]] and len(regions) == 2 + sample_count and all(r[1] == sample_block for r in regions[2:])
+def sample(f, regions):
+    p = valid_path(f)
+    if p is None or not regions_ok(f, regions):
+        return None
+    before = p.stat()
+    digest = hashlib.sha256()
+    with p.open('rb') as stream:
+        for offset, count in regions:
+            stream.seek(offset)
+            digest.update(str(offset).encode() + b':' + str(count).encode() + b':')
+            digest.update(stream.read(count))
+    after = p.stat()
+    if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+        return None
+    return {'path': f['path'], 'size': f['size'], 'mtimeNs': str(after.st_mtime_ns), 'regions': regions, 'sampleSha256': digest.hexdigest()}
+def sampled_check():
+    if not expected_sample:
+        return None
+    try:
+        raw = (root / 'SAMPLES.json').read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_sample:
+            return None
+        saved = json.loads(raw)
+        if saved['identity'] != identity or saved['seed'] != seed or saved['headTailBytes'] != head_tail or saved['blockBytes'] != sample_block or saved['blocks'] != sample_count:
+            return None
+        if hashlib.sha256((root / 'SHA256SUMS').read_bytes()).hexdigest() != saved['sha256']:
+            return None
+        rows = saved['samples']
+        if len(rows) != len(m['files']) or any(row['path'] != f['path'] or row['size'] != f['size'] for row, f in zip(rows, m['files'])):
+            return None
+        if rows != [sample(f, row['regions']) for row, f in zip(rows, m['files'])]:
+            return None
+        return saved['sha256'], expected_sample
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+def full_check():
+    progress('full check running ' + full_words)
+    sums = []
+    sizes = []
+    samples = []
+    for index, f in enumerate(m['files']):
+        progress('full check running ' + full_words + '${itemGap.GAP}file ' + str(index + 1) + '/' + str(len(m['files'])))
+        p = valid_path(f)
+        if p is None:
+            return None
+        before = p.stat()
+        sha = hashlib.sha256()
+        git = hashlib.sha1(('blob ' + str(f['size']) + '\\0').encode())
+        with p.open('rb') as stream:
+            while block := stream.read(8 * 1024 * 1024):
+                sha.update(block)
+                if f.get('git'):
+                    git.update(block)
+        if f.get('sha256') and sha.hexdigest() != f['sha256'] or f.get('git') and git.hexdigest() != f['git']:
+            return None
+        sampled = sample(f, regions_for(f))
+        if sampled is None or sampled['mtimeNs'] != str(before.st_mtime_ns):
+            return None
+        sums.append(sha.hexdigest() + '  ' + f['path'] + '\\n')
+        sizes.append([f['path'], f['size']])
+        samples.append(sampled)
+    sums = ''.join(sums)
+    digest = hashlib.sha256(sums.encode()).hexdigest()
+    saved = json.dumps({'identity': identity, 'seed': seed, 'headTailBytes': head_tail, 'blockBytes': sample_block, 'blocks': sample_count, 'sha256': digest, 'samples': samples}, sort_keys=True)
+    for name, data in [('SHA256SUMS', sums), ('SIZES.json', json.dumps(sizes)), ('SAMPLES.json', saved)]:
+        temporary = root / (name + '.' + str(os.getpid()) + '.tmp')
+        temporary.write_text(data)
+        os.replace(temporary, root / name)
+    return digest, hashlib.sha256(saved.encode()).hexdigest()
+${download.downloadWatchScript(totalBytes, options.deadlineSeconds ?? 0)}
+verified = None if ${options.fully == true || fetch ? "True" : "False"} else sampled_check()
+check = 'sampled' if verified else 'full'
+if ${fetch ? "True" : "False"}:
+    progress('downloading weights to kept disk')
+    from huggingface_hub import snapshot_download
+    started = time.monotonic()
+    threading.Thread(target=watch_download, daemon=True).start()
+    try:
+        snapshot_download(repo_id=m['model'], revision=m['revision'], allow_patterns=[f['path'] for f in m['files']], local_dir=str(root), force_download=True)
+    except BaseException:
+        with gate:
+            done.set()
+        partial()
+        raise
+    with gate:
+        done.set()
+if verified is None:
+    verified = full_check()
+if verified is None:
+    if ${fetch ? "True" : "False"}:
+        partial()
+    raise RuntimeError(${json.stringify(KEPT_MISMATCH)})
+progress('weights kept${itemGap.GAP}' + ('sampled check passed' if check == 'sampled' else 'full check passed'))
+print('MERCURY_WEIGHTS ' + json.dumps({'sha256': verified[0], 'sampleManifestSha256': verified[1], 'files': len(m['files']), 'bytes': sum(f['size'] for f in m['files']), 'skipped': ${fetch ? "False" : "True"}, 'check': check}))
+`
+}
+
+function terminateVerified(api: hostVendors.HostVendor, id: string, readOnly: hostRetry.HostReadOnly, label: string) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  try {
+    hostVendors.terminate(api, id, readOnly)
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status != 404) {
+      fail e
+    }
+  } catch (e: runpod.RunpodHttpError) {
+    if (e.status != 404) {
+      fail e
+    }
+  }
+  const listed = catch hostRetry.hostJobReadOnly(readOnly, "pod listing", () => hostVendors.pods(api))
+  if (!listed.ok) {
+    fail hostRetry.terminationUnconfirmed(label, hostVendors.failureWords(() => {
+      fail listed.failure
+    }), hostVendors.failureStatus(() => {
+      fail listed.failure
+    }))
+  }
+  if (listed.value.some(row => row.id == id && row.status != "TERMINATED")) {
+    fail hostStore.HostFailed { message: `${label} still lists the pod and it may still bill.` }
+  }
+}
+
+function checkFailed(record: hostStore.HostRecord, recipe: recipes.HostRecipe, volume: hostVolumes.KeptVolume, downloading: bool, message: string): hostStore.HostFailed uses files, shell, clock, random {
+  const read = catch hostVolumes.readKeptVolume(volume.id)
+  const current = read.ok && read.value != null ? read.value : volume
+  if (!downloading && current.state == "kept") {
+    return { message }
+  }
+  const stop: download.DownloadFailure = downloading ? download.downloadFailure(message, recipe) : { words: `Weights check did not finish: ${message.split("\n")[0].slice(0, 240)}`, bytes: null }
+  const partial = stop.bytes
+  const failed: hostVolumes.KeptVolume = { ...current, state: "failed", verifiedSums: null, preparingPod: record.id, partialBytes: partial == null ? null : Math.round(partial), error: stop.words }
+  hostVolumes.writeKeptVolume(failed) catch {
+  }
+  return { message: stop.words }
+}
+
+function checkWeights(record: hostStore.HostRecord, recipe: recipes.HostRecipe, volume: hostVolumes.KeptVolume, target: hostSsh.SshTarget, mark: (step: string) => void uses files, shell, clock, random, screen, stopped: () => bool): string uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const manifest = weightManifest(recipe)
+  const directory = keptWeightsPath(recipe)
+  const progressPath = `/workspace/mercury-host/${recipe.id}/weights-check.log`
+  hostStore.patchHostRecord(record.id, row => ({ ...row, weightsCheck: null }))
+  mark(record.verifyWeightsFully == true ? `full check running ${hostVolumes.fullCheckMinutes(recipe.weightsGb)}` : "checking kept weight samples")
+  const setup = "if ! command -v python3 >/dev/null; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv; fi; "
+  let downloading = false
+  let output = ""
+  const checked = catch hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `${setup}python3 -c ${boxExecution.shQuote(weightCheckScript(manifest, directory, false, { fully: record.verifyWeightsFully, sampleManifestSha256: volume.verifiedSums?.sampleManifestSha256, progressPath }))}`], download.keptRunMs(recipe), null)
+  if (checked.ok) {
+    output = checked.value
+  } else {
+    if (stopped() || !checked.failure.message.includes(KEPT_MISMATCH)) {
+      fail checkFailed(record, recipe, volume, false, checked.failure.message)
+    }
+    downloading = true
+    mark("downloading weights to kept disk")
+    hostVolumes.writeKeptVolume({ ...volume, state: "preparing", verifiedSums: null, error: null, partialBytes: null, preparingPod: record.id })
+    const install = `set -e; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv; python3 -m venv /workspace/mercury-weights-hf; /workspace/mercury-weights-hf/bin/pip install ${hfCli.HF_HUB_PIP_SPECS.map(boxExecution.shQuote).join(" ")}; `
+    const fetched = catch hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `${install}/workspace/mercury-weights-hf/bin/python -c ${boxExecution.shQuote(weightCheckScript(manifest, directory, true, { progressPath, deadlineSeconds: download.keptDownloadMinutes(recipe) * 60 }))}`], download.keptRunMs(recipe), null)
+    if (!fetched.ok) {
+      fail checkFailed(record, recipe, volume, true, fetched.failure.message)
+    }
+    output = fetched.value
+  }
+  const line = output.split("\n").findLast(row => row.startsWith(WEIGHTS_MARK))
+  if (line == null) {
+    fail checkFailed(record, recipe, volume, downloading, "No verified weight receipt returned from the pod.")
+  }
+  const verified: WeightReceipt | null = json.parse<WeightReceipt>(line.slice(WEIGHTS_MARK.length)) catch {
+    null
+  }
+  if (verified == null || !regex.test(SHA_HEX, verified.sha256) || !regex.test(SHA_HEX, verified.sampleManifestSha256) || !(verified.check == "sampled" || verified.check == "full") || verified.files != manifest.files.length || verified.bytes != manifestBytes(manifest)) {
+    fail checkFailed(record, recipe, volume, downloading, "The weight receipt does not match the pinned manifest.")
+  }
+  const check: "sampled" | "full" = verified.check == "sampled" ? "sampled" : "full"
+  hostVolumes.writeKeptVolume({ ...volume, state: "kept", filledBy: verified.skipped ? volume.filledBy : record.id, checkedBy: record.id, preparingPod: null, partialBytes: null, verifiedSums: { sha256: verified.sha256, sampleManifestSha256: verified.sampleManifestSha256, check, files: verified.files, bytes: verified.bytes, at: dates.iso(clock.now()) }, error: null })
+  const status = `weights kept${itemGap.GAP}${check == "sampled" ? "sampled check passed" : "full check passed"}`
+  hostStore.patchHostRecord(record.id, row => ({ ...row, weightsCheck: status, verifyWeightsFully: false }))
+  mark(status)
+  return directory
+}
+
+function prepareKeptWeights(record: hostStore.HostRecord, recipe: recipes.HostRecipe, api: hostVendors.HostVendor, target: hostSsh.SshTarget, mark: (step: string) => void uses files, shell, clock, random, screen, stopped: () => bool): string uses files, shell, clock, network, random, screen, secrets fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | HostPreparationCleanupFailed {
+  const volumeId = record.volumeId
+  const volume = volumeId == null ? null : hostVolumes.readKeptVolume(volumeId)
+  if (volume == null || volume.state == "gone" || volume.state == "creating") {
+    fail hostStore.HostFailed { message: "The kept weights disk is not available; open /llmhost \u{2192} Bank before resuming." }
+  }
+  const directory = checkWeights(record, recipe, volume, target, mark, stopped)
+  if (record.prepareWeightsOnly == true) {
+    cleanUpPreparation(record, recipe, api, volume, mark, stopped)
+  }
+  return directory
+}
+
+function cleanUpPreparation(record: hostStore.HostRecord, recipe: recipes.HostRecipe, api: hostVendors.HostVendor, volume: hostVolumes.KeptVolume, mark: (step: string) => void uses files, shell, clock, random, screen, stopped: () => bool) uses files, shell, clock, network, random, screen, secrets fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | HostPreparationCleanupFailed {
+  const label = api.label
+  const vast = volume.kind == "vast"
+  const unit = vast ? "instance" : "pod"
+  const diskWord = vast ? "Vast.ai volume" : "weights disk"
+  const cleanupRead: hostRetry.HostReadOnly = { label, pauseMs: 5000, timeoutMs: 240000, mark, stopped }
+  try {
+    terminateVerified(api, record.id, cleanupRead, label)
+    hostStore.removeHostRecord(record.id)
+  } catch (e: hostRetry.HostTerminationUnconfirmed) {
+    fail e
+  } catch (e: hostVendors.VendorFailure) {
+    const read = catch hostVolumes.readKeptVolume(volume.id)
+    const disk = read.ok && read.value != null ? read.value : volume
+    const plain = hostVendors.failureWords(() => {
+      fail e
+    }).split("\n").map(part => part.trim()).filter(part => part != "").join(" ")
+    const words = `Weights preparation finished${itemGap.GAP}Mercury could not verify ${unit} termination: ${plain}${itemGap.GAP}check your account; ${unit} ${record.id} may still bill${itemGap.GAP}${diskWord} ${disk.id} is kept and bills ${hostVolumes.keptDiskPrice(disk)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`
+    hostStore.patchHostRecord(record.id, row => ({ ...row, jobState: "failed", error: words, prepareWeightsOnly: true }))
+    hostNotices.hostNotice(record, "failed", `${recipe.label}${itemGap.GAP}${words}`)
+    fail HostPreparationCleanupFailed { message: words }
+  }
+  const disk = hostVolumes.readKeptVolume(volume.id)
+  if (disk == null) {
+    return
+  }
+  if (disk.preparingPod == record.id) {
+    hostVolumes.writeKeptVolume({ ...disk, preparingPod: null })
+  }
+  const place = disk.kind == "vast" ? `Vast.ai machine ${disk.machineId ?? 0} (volume ${disk.id})` : disk.id
+  const bills = disk.kind == "vast" ? `volume bills ${hostVolumes.keptDiskPrice(disk)}` : `disk bills ${hostVolumes.volumePrice(disk.kind, disk.price)} without a pod`
+  hostNotices.hostNotice(record, "prepared", `${recipe.label}${itemGap.GAP}weights kept on ${place} (${disk.verifiedSums?.check ?? "full"} check passed)${itemGap.GAP}temporary ${unit} ${record.id} terminated (${label} no longer lists it)${itemGap.GAP}the ${bills}`)
+}

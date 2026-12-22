@@ -1,0 +1,107 @@
+function getModelBetas(model: string, subscriber: bool): string[] uses shell, files {
+  let betas: string[] = []
+  if (subscriber && !modelNames.getCanonicalName(model).includes("haiku")) {
+    betas.push(betaHeaders.CODING_20250219_BETA_HEADER)
+  }
+  if (subscriber) {
+    betas.push(oauth.OAUTH_BETA_HEADER)
+  }
+  const disabled = factsCapabilities.is1mContextDisabled()
+  if (factsCapabilities.has1mContext(model, disabled) && factsCapabilities.modelSupports1M(model, disabled) && !factsCapabilities.modelIsNatively1M(model) && !factsCapabilities.context1mNeedsUnsentHeader(model) && !subscriber) {
+    betas.push(betaHeaders.CONTEXT_1M_BETA_HEADER)
+  }
+  for (const part of (flagRegistry.flagEnv("MERCURY_PROVIDER_BETAS") ?? "").split(",")) {
+    const trimmed = part.trim()
+    if (trimmed != "") {
+      betas.push(trimmed)
+    }
+  }
+  return betas
+}
+
+function getMergedBetas(model: string, subscriber: bool, isAgenticQuery: bool): string[] uses shell, files {
+  let merged = getModelBetas(model, subscriber)
+  if (isAgenticQuery && subscriber && !merged.includes(betaHeaders.CODING_20250219_BETA_HEADER)) {
+    merged.push(betaHeaders.CODING_20250219_BETA_HEADER)
+  }
+  for (const header of processState.getSdkBetas() ?? []) {
+    added(merged, header)
+  }
+  return merged
+}
+
+type VettedBetas = { kept: string[], warnings: string[] }
+
+const ALLOWED_SDK_BETAS = [betaHeaders.CONTEXT_1M_BETA_HEADER]
+
+function vetSdkBetas(betas: string[], subscriber: bool): VettedBetas {
+  if (subscriber) {
+    return { kept: [], warnings: ["--provider-preview headers ride only on an API key; a subscription sign-in sends none of them."] }
+  }
+  return { kept: betas.filter(beta => ALLOWED_SDK_BETAS.includes(beta)), warnings: betas.filter(beta => !ALLOWED_SDK_BETAS.includes(beta)).map(beta => `--provider-preview ${beta} is not a header Mercury sends; the ones it does: ${ALLOWED_SDK_BETAS.join(", ")}`) }
+}
+
+function filterAllowedSdkBetas(betas: string[]): string[] | null uses screen, secrets, files, shell {
+  if (betas.length == 0) {
+    return null
+  }
+  const vetted = vetSdkBetas(betas, oauthLifecycle.subscribed())
+  for (const warning of vetted.warnings) {
+    screen.error(warning)
+  }
+  return vetted.kept.length > 0 ? vetted.kept : null
+}
+
+function isAgenticQuery(querySource: string): bool {
+  return querySource.startsWith("main_thread") || querySource.startsWith("agent:") || querySource == "sdk" || querySource == "hook_agent" || querySource == "verification_agent"
+}
+
+function added(mut betas: string[], header: string) {
+  if (!betas.includes(header)) {
+    betas.push(header)
+  }
+}
+
+function modelSupportsTemperature(model: string): bool {
+  const target = route.pick(model)
+  if (target != null && (target.family == "devin" || target.family == "bedrock")) {
+    return false
+  }
+  const at = model.indexOf("claude-")
+  if (at < 0) {
+    return true
+  }
+  let i = at + 7
+  const familyStart = i
+  while (i < model.length && model[i] >= "a" && model[i] <= "z") {
+    i += 1
+  }
+  if (i == familyStart || i >= model.length || model[i] != "-") {
+    return true
+  }
+  const family = model.slice(familyStart, i)
+  i += 1
+  const majorStart = i
+  while (i < model.length && model[i] >= "0" && model[i] <= "9") {
+    i += 1
+  }
+  if (i == majorStart) {
+    return true
+  }
+  const major = parseInt(model.slice(majorStart, i)) ?? 0
+  let minor = 0
+  if (i < model.length && (model[i] == "." || model[i] == "-")) {
+    const minorStart = i + 1
+    let j = minorStart
+    while (j < model.length && model[j] >= "0" && model[j] <= "9") {
+      j += 1
+    }
+    if (j > minorStart && j - minorStart <= 2) {
+      minor = parseInt(model.slice(minorStart, j)) ?? 0
+    }
+  }
+  if (major >= 5) {
+    return false
+  }
+  return !(family == "opus" && major == 4 && minor >= 7)
+}

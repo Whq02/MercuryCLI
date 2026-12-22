@@ -1,0 +1,359 @@
+const SPACE = regex.compile("\\s", "")
+
+type Edit = { start: int, end: int, newText: string }
+
+type Range = { start: int, end: int }
+
+function digestOf(text: string): string {
+  return hash.sha1Hex(text).slice(0, 16)
+}
+
+function spaceAt(text: string, at: int): bool {
+  return regex.test(SPACE, text.slice(at, at + 1))
+}
+
+function lineExtendedRange(text: string, start: int, end: int): Range {
+  let s = start
+  while (s > 0 && text.slice(s - 1, s) != "\n" && spaceAt(text, s - 1)) {
+    s -= 1
+  }
+  if (s > 0 && text.slice(s - 1, s) == "\n") {
+    s -= 1
+  }
+  if (text.slice(s, s + 1) == "\n") {
+    s += 1
+  }
+  let e = end
+  while (e < text.length && text.slice(e, e + 1) != "\n" && spaceAt(text, e)) {
+    e += 1
+  }
+  if (e < text.length && text.slice(e, e + 1) == "\n") {
+    e += 1
+  }
+  return { start: s, end: e }
+}
+
+function applyEdits(text: string, edits: Edit[]): string {
+  let out = text
+  for (const e of edits.sorted((a, b) => b.start != a.start ? b.start - a.start : b.end - a.end)) {
+    out = out.slice(0, e.start) + e.newText + out.slice(e.end)
+  }
+  return out
+}
+
+const STATEMENT_KINDS = ["FunctionDeclaration", "ClassDeclaration", "InterfaceDeclaration", "TypeAliasDeclaration", "EnumDeclaration", "ModuleDeclaration", "ImportDeclaration", "ImportEqualsDeclaration", "ExportDeclaration", "ExportAssignment", "FirstStatement"]
+const PREVIEW_BYTES = 4000000
+
+failure PreviewRefused { reason: ideResult.Note }
+
+failure ApplyRefused { code: "absent" | "stale" | "already-applied" | "cancelled" | "parse-guard" | "io", reason: ideResult.Note }
+
+type Diagnostic = { file: string, ok: bool, message: string }
+
+type ApplyOutcome = { preview: structureContracts.StructurePreview, changedPaths: string[], diagnostics: Diagnostic[], evidenceRefs: string[] }
+
+function nameNodeOf(tree: tsNative.Source, s: structureQuery.Seen): int[] {
+  if (s.kind == "JsxElement") {
+    return [tsNative.child(tree, tsNative.child(tree, s.at, "openingElement"), "tagName"), tsNative.child(tree, tsNative.child(tree, s.at, "closingElement"), "tagName")]
+  }
+  const name = tsNative.child(tree, s.at, s.kind == "JsxSelfClosingElement" ? "tagName" : "name")
+  return name == 0 ? [] : [name]
+}
+
+function insertionEdit(text: string, nodeStart: int, nodeEnd: int, before: bool, insert: string): Edit {
+  const block = insert.endsWith("\n") ? insert : `${insert}\n`
+  if (before) {
+    let s = nodeStart
+    while (s > 0 && text.slice(s - 1, s) != "\n") {
+      s -= 1
+    }
+    return { start: s, end: s, newText: block }
+  }
+  let e = nodeEnd
+  while (e < text.length && text.slice(e, e + 1) != "\n") {
+    e += 1
+  }
+  if (e < text.length) {
+    e += 1
+  }
+  const lead = e >= text.length && text.length > 0 && !text.endsWith("\n") ? "\n" : ""
+  return { start: e, end: e, newText: `${lead}${block}` }
+}
+
+function editsForMatch(tree: tsNative.Source, text: string, s: structureQuery.Seen, match: structureContracts.StructureMatch, transform: structureContracts.StructureTransform): structureQuery.Located {
+  const start = s.start
+  const end = s.end
+  const action = transform.action
+  if (action == "replace") {
+    return { id: match.id, edits: [{ start, end, newText: (transform.replacement ?? "").split("$TEXT").join(text.slice(start, end)) }], refuse: null }
+  }
+  if (action == "rename") {
+    const names = nameNodeOf(tree, s)
+    if (names.length == 0) {
+      return { id: match.id, edits: [], refuse: ideResult.fill(ideStructureWords.NAME, { id: match.id, kind: match.kind }) }
+    }
+    let edits: Edit[] = []
+    for (const n of names) {
+      edits.push({ start: tree.nodes[n].start, end: tree.nodes[n].end, newText: transform.to ?? "" })
+    }
+    return { id: match.id, edits, refuse: null }
+  }
+  if (action == "remove") {
+    const outer = tree.nodes[s.at].parent
+    const above = tree.nodes[outer].kind
+    if (s.kind == "ImportDeclaration" || s.kind == "ExportDeclaration" || above == "SourceFile" || (above == "Block" && STATEMENT_KINDS.includes(s.kind))) {
+      const r = lineExtendedRange(text, start, end)
+      return { id: match.id, edits: [{ start: r.start, end: r.end, newText: "" }], refuse: null }
+    }
+    if (s.kind == "PropertyAssignment" || s.kind == "ShorthandPropertyAssignment") {
+      let e = end
+      while (e < text.length && spaceAt(text, e)) {
+        e += 1
+      }
+      if (text.slice(e, e + 1) == ",") {
+        e += 1
+      }
+      return { id: match.id, edits: [{ start, end: e, newText: "" }], refuse: null }
+    }
+    return { id: match.id, edits: [{ start, end, newText: "" }], refuse: null }
+  }
+  if (action == "replace-import") {
+    const source = s.kind == "ImportDeclaration" ? tsNative.child(tree, s.at, "moduleSpecifier") : 0
+    if (source == 0 || tree.nodes[source].kind != "StringLiteral") {
+      return { id: match.id, edits: [], refuse: ideResult.fill(ideStructureWords.IMPORT, { id: match.id }) }
+    }
+    return { id: match.id, edits: [{ start: tree.nodes[source].start + 1, end: tree.nodes[source].end - 1, newText: transform.module ?? "" }], refuse: null }
+  }
+  if (action == "replace-callee") {
+    const callee = s.kind == "CallExpression" ? tsNative.child(tree, s.at, "expression") : 0
+    if (callee == 0) {
+      return { id: match.id, edits: [], refuse: ideResult.fill(ideStructureWords.CALLEE, { id: match.id }) }
+    }
+    return { id: match.id, edits: [{ start: tree.nodes[callee].start, end: tree.nodes[callee].end, newText: transform.to ?? "" }], refuse: null }
+  }
+  if (action == "set-value") {
+    const value = s.kind == "PropertyAssignment" ? tsNative.child(tree, s.at, "initializer") : 0
+    if (value == 0) {
+      return { id: match.id, edits: [], refuse: ideResult.fill(ideStructureWords.VALUE, { id: match.id }) }
+    }
+    return { id: match.id, edits: [{ start: tree.nodes[value].start, end: tree.nodes[value].end, newText: transform.value ?? "" }], refuse: null }
+  }
+  return { id: match.id, edits: [insertionEdit(text, start, end, action == "insert-before", transform.text ?? "")], refuse: null }
+}
+
+function transformJson(t: structureContracts.StructureTransform): string {
+  let fields = [`"action":${json.stringify(t.action)}`]
+  const replacement = t.replacement
+  if (replacement != null) {
+    fields.push(`"replacement":${json.stringify(replacement)}`)
+  }
+  const to = t.to
+  if (to != null) {
+    fields.push(`"to":${json.stringify(to)}`)
+  }
+  const module = t.module
+  if (module != null) {
+    fields.push(`"module":${json.stringify(module)}`)
+  }
+  const value = t.value
+  if (value != null) {
+    fields.push(`"value":${json.stringify(value)}`)
+  }
+  const text = t.text
+  if (text != null) {
+    fields.push(`"text":${json.stringify(text)}`)
+  }
+  return `{${fields.join(",")}}`
+}
+
+function firstLine(text: string): string {
+  return structureQuery.prefix(text.split("\n")[0], 140)
+}
+
+function buildPreview(owner: string, queryResult: structureContracts.StructureQueryResult, matchIds: string[] | null, transform: structureContracts.StructureTransform): structureContracts.StructurePreview uses files, shell, clock, network fails PreviewRefused {
+  let wanted: string[] = []
+  for (const id of matchIds ?? queryResult.matches.map(m => m.id)) {
+    if (!wanted.includes(id)) {
+      wanted.push(id)
+    }
+  }
+  const known = queryResult.matches.map(m => m.id)
+  const unknown = wanted.filter(id => !known.includes(id))
+  if (unknown.length > 0) {
+    fail PreviewRefused { reason: ideResult.fill(ideStructureWords.UNKNOWN, { ids: unknown.join(", ") }) }
+  }
+  if (wanted.length == 0) {
+    fail PreviewRefused { reason: ideStructureWords.EMPTY }
+  }
+  let order: string[] = []
+  for (const m of queryResult.matches) {
+    if (wanted.includes(m.id) && !order.includes(m.file)) {
+      order.push(m.file)
+    }
+  }
+  let made: structureContracts.StructureFileEdit[] = []
+  let totalBytes = 0
+  for (const rel of order.sorted((a, b) => polyglotQuery.localeCompare(a, b))) {
+    const fileMatches = queryResult.matches.filter(m => m.file == rel && wanted.includes(m.id))
+    const full = paths.join(filesPath.style(), queryResult.root, rel)
+    let text = ""
+    try {
+      text = files.read(full)
+    } catch (e: files.NotFound) {
+      fail PreviewRefused { reason: ideResult.fill(ideStructureWords.UNREADABLE, { file: rel, error: structureQuery.nodeFailure(false, "open", full) }) }
+    } catch (e: files.Denied) {
+      fail PreviewRefused { reason: ideResult.fill(ideStructureWords.UNREADABLE, { file: rel, error: structureQuery.nodeFailure(true, "open", full) }) }
+    }
+    totalBytes += text.length
+    if (totalBytes > PREVIEW_BYTES) {
+      fail PreviewRefused { reason: ideStructureWords.LARGE }
+    }
+    const planned = structureQuery.plan(queryResult.root, rel, text, queryResult.query, fileMatches.map(m => m.id), transform) catch (e: grammarFacility.Unavailable) {
+      fail PreviewRefused { reason: ideResult.verbatim(e.note) }
+    }
+    if (planned.parseError != "") {
+      fail PreviewRefused { reason: ideResult.fill(ideResultWords.STRUCT_PARSE_FAILED, { file: rel, error: planned.parseError }) }
+    }
+    const reproduced = planned.located.map(l => l.id)
+    const missing = fileMatches.filter(m => !reproduced.includes(m.id)).map(m => m.id)
+    if (missing.length > 0) {
+      fail PreviewRefused { reason: ideResult.fill(ideStructureWords.MISSING, { file: rel, ids: missing.join(", ") }) }
+    }
+    let edits: Edit[] = []
+    for (const m of fileMatches) {
+      for (const l of planned.located) {
+        if (l.id == m.id) {
+          const refused = l.refuse
+          if (refused != null) {
+            fail PreviewRefused { reason: refused }
+          }
+          edits = edits.concat(l.edits)
+        }
+      }
+    }
+    edits.sort((a, b) => a.start - b.start)
+    for (let i = 1; i < edits.length; i += 1) {
+      if (edits[i].start < edits[i - 1].end) {
+        fail PreviewRefused { reason: ideResult.fill(ideStructureWords.OVERLAP, { file: rel }) }
+      }
+    }
+    let before: string[] = []
+    let after: string[] = []
+    let changedLines = 0
+    for (const e of edits.slice(0, 8)) {
+      before.push(firstLine(text.slice(e.start, e.end)))
+      after.push(firstLine(e.newText))
+    }
+    for (const e of edits) {
+      changedLines += math.max(text.slice(e.start, e.end).split("\n").length, e.newText.split("\n").length)
+    }
+    const bounded = diffBudget.buildDiffHunks(rel, text, applyEdits(text, edits), diffBudget.HUNK_LINE_BUDGET)
+    made.push({ file: rel, edits, before, after, digest: digestOf(text), anchor: snapshotAnchor.mintFileAnchor(text), changedLines, hunks: bounded.hunks, omittedHunks: bounded.omittedHunks })
+  }
+  const ids = wanted.sorted()
+  let total = 0
+  for (const f of made) {
+    total += f.changedLines
+  }
+  const id = `sp-${hash.sha1Hex(`{"q":${json.stringify(queryResult.id)},"ids":${json.stringify(ids)},"transform":${transformJson(transform)},"digests":${json.stringify(made.map(f => f.digest))}}`).slice(0, 12)}`
+  const preview: structureContracts.StructurePreview = { id, lane: "select", createdAt: clock.now(), state: "proposed", root: queryResult.root, queryId: queryResult.id, matchIds: ids, transform, files: made, matchCount: wanted.length, totalChangedLines: total, diagnosticsPlanned: made.map(f => f.file) }
+  structureStore.rememberPreview(owner, preview)
+  return preview
+}
+
+function relative(root: string, path: string): string {
+  return structureScanPaths.posixRelative(root, path)
+}
+
+function applyPreview(owner: string, previewId: string, use: tool.Use): ApplyOutcome uses files, shell, network, clock, random, screen, secrets fails ApplyRefused | tools.Refused {
+  const preview = structureStore.getPreview(owner, previewId)
+  if (preview == null) {
+    fail ApplyRefused { code: "absent", reason: ideResult.fill(ideStructureWords.ABSENT, { id: previewId }) }
+  }
+  if (preview.state == "applied") {
+    fail ApplyRefused { code: "already-applied", reason: ideResult.fill(ideStructureWords.APPLIED_TWICE, { id: previewId }) }
+  }
+  if (preview.state != "proposed") {
+    const note = preview.note
+    fail ApplyRefused { code: "stale", reason: ideResult.verbatim(`${previewId} is '${preview.state}'${note != null ? ` \u{2014} ${note}` : ""}`) }
+  }
+  let current: Map<string, string> = new Map()
+  let staleFiles: string[] = []
+  for (const f of preview.files) {
+    const full = paths.join(filesPath.style(), preview.root, f.file)
+    let text = ""
+    try {
+      text = files.read(full)
+    } catch (e: files.NotFound) {
+      fail ApplyRefused { code: "io", reason: ideResult.fill(ideStructureWords.UNREADABLE, { file: f.file, error: structureQuery.nodeFailure(false, "open", full) }) }
+    } catch (e: files.Denied) {
+      fail ApplyRefused { code: "io", reason: ideResult.fill(ideStructureWords.UNREADABLE, { file: f.file, error: structureQuery.nodeFailure(true, "open", full) }) }
+    }
+    if (digestOf(text) != f.digest) {
+      staleFiles.push(f.file)
+    }
+    current.set(f.file, text)
+  }
+  if (staleFiles.length > 0) {
+    structureStore.setPreviewState(owner, previewId, "stale", `changed since preview: ${staleFiles.join(", ")}`)
+    fail ApplyRefused { code: "stale", reason: ideResult.fill(ideStructureWords.STALE, { files: staleFiles.join(", ") }) }
+  }
+  let transformed: Map<string, string> = new Map()
+  let commits: changeSetCommit.VerbatimCommitFile[] = []
+  for (const f of preview.files) {
+    const full = paths.join(filesPath.style(), preview.root, f.file)
+    const original = current.get(f.file) ?? ""
+    const next = applyEdits(original, f.edits)
+    const errors = structureQuery.nativeFile(preview.root, full, next).parseErrors catch (e: grammarFacility.Unavailable) {
+      fail ApplyRefused { code: "io", reason: ideResult.verbatim(e.note) }
+    }
+    if (errors.length > 0) {
+      fail ApplyRefused { code: "parse-guard", reason: ideResult.fill(ideStructureWords.PARSE_GUARD, { file: f.file, error: errors[0] }) }
+    }
+    transformed.set(f.file, next)
+    commits.push({ canonicalPath: full, originalText: original, plannedText: next })
+  }
+  const cleared = toolHooks.clearance(use, commits.map(file => writtenFiles.file(file.canonicalPath)))
+  const outcome = changeSetCommit.runVerbatimTextCommit(owner, "structure", commits, cleared)
+  if (outcome.kind == "stale") {
+    const rels = outcome.stalePaths.map(p => relative(preview.root, p))
+    structureStore.setPreviewState(owner, previewId, "stale", `changed since preview: ${rels.join(", ")}`)
+    fail ApplyRefused { code: "stale", reason: ideResult.fill(ideStructureWords.STALE, { files: rels.join(", ") }) }
+  }
+  if (outcome.kind == "cancelled") {
+    structureStore.setPreviewState(owner, previewId, "cancelled", "cancelled before applying")
+    fail ApplyRefused { code: "cancelled", reason: ideStructureWords.CANCELLED }
+  }
+  if (outcome.kind == "in-flight") {
+    fail ApplyRefused { code: "io", reason: ideResult.fill(ideStructureWords.IN_FLIGHT, { operation: outcome.operationId }) }
+  }
+  if (outcome.kind == "failed-restored") {
+    structureStore.setPreviewState(owner, previewId, "failed", `apply failed (${outcome.reason}); original content restored and verified`)
+    fail ApplyRefused { code: "io", reason: ideResult.fill(ideStructureWords.FAILED, { reason: outcome.reason }) }
+  }
+  if (outcome.kind == "indeterminate") {
+    const rels = outcome.divergedPaths.map(p => relative(preview.root, p))
+    structureStore.setPreviewState(owner, previewId, "failed", `apply indeterminate: final state differs at ${rels.join(", ")}`)
+    fail ApplyRefused { code: "io", reason: ideResult.fill(ideStructureWords.INDETERMINATE, { reason: outcome.reason, files: rels.join(", ") }) }
+  }
+  let diagnostics: Diagnostic[] = []
+  for (const f of preview.files) {
+    const errors = structureQuery.nativeFile(preview.root, paths.join(filesPath.style(), preview.root, f.file), transformed.get(f.file) ?? "").parseErrors catch (e: grammarFacility.Unavailable) {
+      diagnostics.push({ file: f.file, ok: false, message: e.note })
+      continue
+    }
+    diagnostics.push({ file: f.file, ok: errors.length == 0, message: errors.length == 0 ? "" : errors[0] })
+  }
+  let changed: Map<string, json.Value> = new Map()
+  changed.set("changedPaths", wirecore.parse(json.stringify(preview.files.map(f => f.file))))
+  const applied = evidencePlane.recordCanonicalEvidence({ owner, kind: "change", origin: "observed", claim: `structure.apply ${previewId}: ${preview.matchCount} match(es) across ${preview.files.length} file(s), re-read verified`, refs: [`mercury://structure/preview/${previewId}`], details: { kind: "map", map: changed } })
+  let checkedDetails: Map<string, json.Value> = new Map()
+  checkedDetails.set("diagnostics", wirecore.parse(json.stringify(diagnostics)))
+  const diagOk = diagnostics.filter(d => !d.ok).length == 0
+  const checked = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `structure.apply ${previewId}: post-apply parse diagnostics ${diagOk ? "clean" : "FAILED"} on ${diagnostics.length} file(s)`, refs: [`mercury://structure/preview/${previewId}`], details: { kind: "map", map: checkedDetails } })
+  const evidenceRefs = [`mercury://evidence/${applied.id}`, `mercury://evidence/${checked.id}`]
+  const now = structureStore.getPreview(owner, previewId) ?? preview
+  const updated: structureContracts.StructurePreview = { ...now, state: "applied", appliedAt: clock.now(), changedPaths: outcome.changedPaths, evidenceRefs }
+  structureStore.replacePreview(owner, updated)
+  return { preview: updated, changedPaths: outcome.changedPaths, diagnostics, evidenceRefs }
+}

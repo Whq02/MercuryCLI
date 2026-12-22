@@ -1,0 +1,43 @@
+function read(model: string): statusNoticeDefinitions.NoticeLine[] uses files, shell, secrets, clock {
+  const context: statusNoticeDefinitions.StatusNoticeContext = {
+    memoryFiles: instructionFiles.getInstructionFiles(),
+    model
+  }
+  try {
+    return statusNoticeDefinitions.getActiveNotices(context).flatMap(notice => notice.render(context))
+  } catch (e: files.Denied) {
+    return []
+  }
+}
+
+function painted(piece: statusNoticeDefinitions.NoticePiece, tok: mercuryTokens.Tokens): string {
+  switch (piece.tone) {
+    case "warning":
+      return color.paint(piece.text, tok.warning)
+    case "bold":
+      return color.bold(piece.text, tok.warning)
+    case "dim":
+      return ThemedText.dimColor(piece.text)
+  }
+  return piece.text
+}
+
+function StatusNotices(notices: statusNoticeDefinitions.NoticeLine[], width: int, tok: mercuryTokens.Tokens): string[] {
+  let rows: string[] = []
+  for (const notice of notices) {
+    const lead = repeat(" ", 1 + notice.indent).join("")
+    const room = max(1, width - lead.length)
+    const whole = notice.pieces.map(piece => painted(piece, tok)).join("")
+    if (notice.pieces.length == 0) {
+      rows.push("")
+    } else if (notice.middle) {
+      const plain = notice.pieces.map(piece => piece.text).join("")
+      rows.push(lead + (wrap.width(plain) <= room ? whole : painted({ text: glyphs.truncateMiddleToWidth(plain, room), tone: notice.pieces[0].tone }, tok)))
+    } else {
+      for (const row of wrap.lines(whole, room)) {
+        rows.push(lead + row)
+      }
+    }
+  }
+  return rows
+}

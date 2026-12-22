@@ -1,0 +1,392 @@
+const OPENED = 1
+
+const DATA = 2
+
+const ENDED = 3
+
+const CLOSED = 4
+
+const HEAD = 9
+
+const MOST = 65536
+
+const READY = "mercury-relay-mux-1\n"
+
+const MUX_FLAG = "--mercury-relay-mux"
+
+const BEAT_MS = 200
+
+const SEND_WITHIN_MS = 30000
+
+const CONNECT_WITHIN_MS = 5000
+
+const SAID_BYTES = 2048
+
+type Frame = { type: int, id: int, data: string }
+
+type Wire = { held: string, lastOpened: int }
+
+type Mux = { child: int, streams: Map<int, int>, dead: string | null, said: string }
+
+type Ended = { child: int, fds: int[] }
+
+failure Unspoken
+
+let muxes: Map<int, Mux> = new Map()
+
+let lastMux = 0
+
+let working: Map<int, int> = new Map()
+
+let finished: int[] = []
+
+let lastWorker = 0
+
+function head(type: int, id: int, size: int): string {
+  return String.fromCharCode(...[type, (id >> 24) & 255, (id >> 16) & 255, (id >> 8) & 255, id & 255, (size >> 24) & 255, (size >> 16) & 255, (size >> 8) & 255, size & 255])
+}
+
+function word(text: string, at: int): int {
+  return (text.charCodeAt(at) << 24) | (text.charCodeAt(at + 1) << 16) | (text.charCodeAt(at + 2) << 8) | text.charCodeAt(at + 3)
+}
+
+function taken(mut wire: Wire, opens: bool): Frame | null fails Unspoken {
+  if (wire.held.length < HEAD) {
+    return null
+  }
+  const type = wire.held.charCodeAt(0)
+  const size = word(wire.held, 5)
+  if (type == DATA ? size > MOST : !((type == OPENED && opens) || type == ENDED || type == CLOSED) || size != 0) {
+    fail Unspoken
+  }
+  if (wire.held.length < HEAD + size) {
+    return null
+  }
+  const frame: Frame = { type, id: word(wire.held, 1), data: wire.held.slice(HEAD, HEAD + size) }
+  wire.held = wire.held.slice(HEAD + size)
+  return frame
+}
+
+door function keepMux(mux: Mux): int {
+  lastMux += 1
+  muxes.set(lastMux, mux)
+  return lastMux
+}
+
+door function alive(mux: int): bool {
+  const kept = muxes.get(mux)
+  return kept != null && kept.dead == null
+}
+
+door function ended(mux: int): string | null {
+  return muxes.get(mux)?.dead
+}
+
+door function fdOf(mux: int, id: int): int | null {
+  return muxes.get(mux)?.streams.get(id)
+}
+
+door function holdStream(mux: int, id: int, fd: int) {
+  let kept = muxes.get(mux)
+  if (kept == null) {
+    return
+  }
+  kept.streams.set(id, fd)
+  muxes.set(mux, kept)
+}
+
+door function dropStream(mux: int, id: int): int | null {
+  let kept = muxes.get(mux)
+  const fd = kept?.streams.get(id)
+  if (kept != null && fd != null) {
+    kept.streams.delete(id)
+    muxes.set(mux, kept)
+  }
+  return fd
+}
+
+door function heard(mux: int, text: string) {
+  let kept = muxes.get(mux)
+  if (kept == null) {
+    return
+  }
+  const said = kept.said + text
+  kept.said = said.length > SAID_BYTES ? said.slice(said.length - SAID_BYTES) : said
+  muxes.set(mux, kept)
+}
+
+door function lastWords(mux: int): string {
+  const last = (muxes.get(mux)?.said ?? "").trim().split("\n").at(-1)?.trim() ?? ""
+  return last == "" ? "" : `: ${last}`
+}
+
+door function endMux(mux: int, why: string): Ended | null {
+  let kept = muxes.get(mux)
+  if (kept == null || kept.dead != null) {
+    return null
+  }
+  const over: Ended = { child: kept.child, fds: kept.streams.values() }
+  kept.dead = why
+  kept.streams = new Map()
+  muxes.set(mux, kept)
+  return over
+}
+
+door function forgetMux(mux: int) {
+  muxes.delete(mux)
+}
+
+door function settle(worker: int) {
+  finished.push(worker)
+}
+
+door function settledTokens(): int[] {
+  let out: int[] = []
+  for (const worker of finished) {
+    const token = working.get(worker)
+    if (token == null) {
+      continue
+    }
+    out.push(token)
+    working.delete(worker)
+  }
+  finished = []
+  return out
+}
+
+door function reaped(token: int) uses files, shell, screen, network, clock, random {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job == null) {
+    return
+  }
+  try {
+    await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`relay mux: a stream failed \u{2014} ${e.what} at ${e.at}`, "warn")
+  }
+}
+
+door function spawnCarrying(mux: int, child: int, id: int, fd: int) uses shell, screen, network {
+  lastWorker += 1
+  working.set(lastWorker, jobs.kept(spawn carrying(mux, child, id, fd, lastWorker)))
+}
+
+door function spawnAccepting(mux: int, listening: int) uses shell, screen, network {
+  lastWorker += 1
+  working.set(lastWorker, jobs.kept(spawn accepting(mux, listening, lastWorker)))
+}
+
+door function spawnPumping(mux: int, child: int, relay: string) uses files, shell, screen, network, clock, random {
+  lastWorker += 1
+  working.set(lastWorker, jobs.kept(spawn pumping(mux, child, relay, lastWorker)))
+}
+
+function finish(mux: int, why: string) uses shell, network {
+  const over = endMux(mux, why)
+  if (over == null) {
+    return
+  }
+  for (const fd of over.fds) {
+    network.close(fd)
+  }
+  if (over.child >= 0) {
+    shell.stop(over.child)
+  }
+}
+
+function put(mux: int, child: int, text: string): bool uses shell, screen, network {
+  if (child < 0) {
+    screen.write(text)
+    return true
+  }
+  try {
+    shell.write(child, text)
+  } catch (e: shell.Closed) {
+    finish(mux, `the relay\u{2019}s ssh session stopped taking input${lastWords(mux)}`)
+    return false
+  }
+  return true
+}
+
+function carrying(mux: int, child: int, id: int, fd: int, worker: int): int uses shell, screen, network {
+  while (true) {
+    let got: int[] = []
+    try {
+      got = network.receive(fd, MOST, BEAT_MS)
+    } catch (e: network.TimedOut) {
+      if (fdOf(mux, id) == null) {
+        break
+      }
+      continue
+    } catch (e: network.Closed) {
+      break
+    }
+    if (got.length == 0 || !put(mux, child, head(DATA, id, got.length) + String.fromCharCode(...got))) {
+      break
+    }
+  }
+  if (dropStream(mux, id) != null) {
+    put(mux, child, head(ENDED, id, 0) + head(CLOSED, id, 0))
+    network.close(fd)
+  }
+  settle(worker)
+  return worker
+}
+
+function served(mux: int, child: int, relay: string | null, mut wire: Wire): bool uses shell, screen, network {
+  while (true) {
+    let frame: Frame | null = null
+    try {
+      frame = taken(wire, relay != null)
+    } catch (e: Unspoken) {
+      return false
+    }
+    if (frame == null) {
+      return true
+    }
+    if (frame.type == OPENED && relay != null) {
+      if (frame.id <= wire.lastOpened) {
+        return false
+      }
+      wire.lastOpened = frame.id
+      try {
+        const fd = network.connect(relay, CONNECT_WITHIN_MS)
+        holdStream(mux, frame.id, fd)
+        spawnCarrying(mux, child, frame.id, fd)
+      } catch (e: network.Unreachable | network.TimedOut) {
+        put(mux, child, head(CLOSED, frame.id, 0))
+      }
+    } else if (frame.type == DATA) {
+      const fd = fdOf(mux, frame.id)
+      if (fd != null) {
+        try {
+          network.send(fd, frame.data.bytes(), SEND_WITHIN_MS)
+        } catch (e: network.TimedOut) {
+          network.close(fd)
+        } catch (e: network.Closed) {
+        }
+      }
+    } else if (frame.type == CLOSED) {
+      const fd = dropStream(mux, frame.id)
+      if (fd != null) {
+        network.close(fd)
+      }
+    }
+  }
+  return true
+}
+
+function reap() uses files, shell, screen, network, clock, random {
+  for (const token of settledTokens()) {
+    reaped(token)
+  }
+}
+
+function accepting(mux: int, listening: int, worker: int): int uses shell, screen, network {
+  let next = 0
+  while (alive(mux)) {
+    try {
+      const fd = network.accept(listening, BEAT_MS)
+      next += 1
+      holdStream(mux, next, fd)
+      put(mux, -1, head(OPENED, next, 0))
+      spawnCarrying(mux, -1, next, fd)
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      break
+    }
+  }
+  settle(worker)
+  return worker
+}
+
+function runnerSide(args: string[]): int uses files, shell, screen, network, clock, random {
+  const socket = args.at(0) ?? ""
+  files.remove(socket) catch {
+  }
+  let listening = -1
+  try {
+    listening = network.listen(socket)
+  } catch (e: network.Taken | files.NotFound | files.Denied) {
+    screen.error(`the runner could not listen at ${socket}: ${e.kind}`)
+    return 2
+  }
+  const mux = keepMux({ child: -1, streams: new Map(), dead: null, said: "" })
+  screen.write(READY)
+  spawnAccepting(mux, listening)
+  let wire: Wire = { held: "", lastOpened: 0 }
+  let code = 0
+  while (true) {
+    const got = screen.keys(BEAT_MS)
+    if (got == null) {
+      break
+    }
+    wire.held += got
+    if (!served(mux, -1, null, wire)) {
+      screen.error("the relay mux on the runner read a frame it does not speak")
+      code = 2
+      break
+    }
+    reap()
+  }
+  finish(mux, "closed")
+  network.close(listening)
+  return code
+}
+
+function pumping(mux: int, child: int, relay: string, worker: int): int uses files, shell, screen, network, clock, random {
+  let wire: Wire = { held: "", lastOpened: 0 }
+  let ready = false
+  let before = ""
+  while (alive(mux)) {
+    try {
+      const seen = shell.read(child, BEAT_MS)
+      heard(mux, seen.stderr)
+      let text = seen.stdout
+      if (!ready && text != "") {
+        text = before + text
+        const at = text.indexOf(READY)
+        ready = at >= 0
+        before = ready || text.length < READY.length ? "" : text.slice(text.length - READY.length + 1)
+        text = ready ? text.slice(at + READY.length) : ""
+      }
+      wire.held += text
+      if (!served(mux, child, relay, wire)) {
+        finish(mux, "the relay mux on the runner sent a frame it does not speak")
+      } else if (seen.code != -1) {
+        finish(mux, `the relay\u{2019}s ssh session ended${ready ? "" : " before the runner\u{2019}s relay socket was up"} (exit ${seen.code})${lastWords(mux)}`)
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      finish(mux, `the relay\u{2019}s ssh session ended${ready ? "" : " before the runner\u{2019}s relay socket was up"} (exit by signal)${lastWords(mux)}`)
+    }
+    reap()
+  }
+  settle(worker)
+  return worker
+}
+
+function openRelayMux(target: hostSsh.SshTarget, socket: string, program: string, relay: string): int uses files, shell, screen, network, clock, random {
+  const q = boxExecution.shQuote
+  let child = -1
+  let dead: string | null = null
+  try {
+    child = shell.start([hostSsh.sshProgram("ssh"), ...computeTransport.runnerSshArgs(target), `exec ${q(program)} ${MUX_FLAG} ${q(socket)}`], { env: computeTransport.cloudChildEnv() })
+  } catch (e: shell.NotStarted) {
+    dead = `the relay\u{2019}s ssh session could not start: ${e.command} (code ${e.code})`
+  } catch (e: hostStore.HostFailed) {
+    dead = `the relay\u{2019}s ssh session could not start: ${e.message}`
+  } catch (e: computeTransport.ComputeFailed) {
+    dead = `the relay\u{2019}s ssh session could not start: ${e.message}`
+  }
+  const mux = keepMux({ child, streams: new Map(), dead, said: "" })
+  if (dead == null) {
+    spawnPumping(mux, child, relay)
+  }
+  return mux
+}
+
+function closeRelayMux(mux: int) uses shell, network {
+  finish(mux, "closed")
+  forgetMux(mux)
+}

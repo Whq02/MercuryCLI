@@ -1,0 +1,118 @@
+function encodeText(data: string): string {
+  const piece = 3 * 16384
+  let encoded = ""
+  for (let at = 0; at < data.length; at += piece) {
+    encoded += encode(data.slice(at, at + piece).bytes())
+  }
+  return encoded
+}
+
+function encode(data: int[]): string {
+  let parts: string[] = []
+  let out: int[] = []
+  let k = 0
+  let bad = 0
+  for (let i = 0; i < data.length; i += 3) {
+    const n = data.length - i
+    const a = data[i]
+    const b = n > 1 ? data[i + 1] : 0
+    const c = n > 2 ? data[i + 2] : 0
+    bad = bad | a | b | c
+    const w = letter(a >> 2 & 63)
+    const x = letter((a << 4 | b >> 4) & 63)
+    const y = n > 1 ? letter((b << 2 | c >> 6) & 63) : 61
+    const z = n > 2 ? letter(c & 63) : 61
+    if (k < out.length) {
+      out[k] = w
+      out[k + 1] = x
+      out[k + 2] = y
+      out[k + 3] = z
+    } else {
+      out.push(w)
+      out.push(x)
+      out.push(y)
+      out.push(z)
+    }
+    k += 4
+    if (k == 248) {
+      parts.push(String.fromCharCode(...out))
+      k = 0
+    }
+  }
+  if (bad >> 8 != 0) {
+    return ""
+  }
+  if (parts.length == 0) {
+    return String.fromCharCode(...out.slice(0, k))
+  }
+  parts.push(String.fromCharCode(...out.slice(0, k)))
+  return parts.join("")
+}
+
+function letter(v: int): int {
+  return v < 26 ? v + 65 : v < 52 ? v + 71 : v < 62 ? v - 4 : v == 62 ? 43 : 47
+}
+
+function valid(data: string): bool {
+  const n = data.length
+  const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
+  let v = 0
+  for (let i = 0; i < n - pad; i += 1) {
+    v = value(data.charCodeAt(i))
+    if (v < 0) {
+      return false
+    }
+  }
+  return n > 0 && n % 4 == 0 && (v & (1 << pad * 2) - 1) == 0
+}
+
+function value(c: int): int {
+  return c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 71 : c >= 48 && c <= 57 ? c + 4 : c == 43 ? 62 : c == 47 ? 63 : -1
+}
+
+function decode(data: string): int[] | null {
+  if (!valid(data)) {
+    return null
+  }
+  let out: int[] = []
+  let bits = 0
+  let held = 0
+  for (let i = 0; i < data.length && data.charCodeAt(i) != 61; i += 1) {
+    bits = (bits << 6 | value(data.charCodeAt(i))) & 0xffffff
+    held += 6
+    if (held >= 8) {
+      held -= 8
+      out.push(bits >> held & 255)
+    }
+  }
+  return out
+}
+
+function url(data: int[]): string {
+  const plain = encode(data)
+  let codes: int[] = []
+  for (let i = 0; i < plain.length; i += 1) {
+    const c = plain.charCodeAt(i)
+    if (c != 61) {
+      codes.push(c == 43 ? 45 : c == 47 ? 95 : c)
+    }
+  }
+  return String.fromCharCode(...codes)
+}
+
+function fromUrl(text: string): int[] | null {
+  let codes: int[] = []
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c != 61) {
+      codes.push(c == 45 ? 43 : c == 95 ? 47 : c)
+    }
+  }
+  if (codes.length % 4 == 1) {
+    return null
+  }
+  while (codes.length % 4 != 0) {
+    codes.push(61)
+  }
+  return decode(String.fromCharCode(...codes))
+}

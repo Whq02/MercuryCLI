@@ -1,0 +1,29 @@
+const PANEL_GRACE_MS = 30000
+
+type LiveWorkCounts = { total: int, shells: int, agents: int, other: int }
+
+function liveBackgroundCounts(): LiveWorkCounts {
+  const shells = shellTaskState.owned("").length
+  const agents = crew.working()
+  return { total: shells + agents, shells, agents, other: 0 }
+}
+
+function liveWorkWords(counts: LiveWorkCounts): string {
+  let parts: string[] = []
+  if (counts.shells > 0) {
+    parts.push(`${counts.shells} ${counts.shells == 1 ? "shell command" : "shell commands"}`)
+  }
+  if (counts.agents > 0) {
+    parts.push(`${counts.agents} ${counts.agents == 1 ? "crewmate" : "crewmates"}`)
+  }
+  if (counts.other > 0) {
+    parts.push(`${counts.other} ${counts.other == 1 ? "background task" : "background tasks"}`)
+  }
+  if (parts.length == 0) {
+    return "nothing"
+  }
+  if (parts.length == 1) {
+    return parts[0]
+  }
+  return `${parts.slice(0, parts.length - 1).join(", ")} and ${parts[parts.length - 1]}`
+}

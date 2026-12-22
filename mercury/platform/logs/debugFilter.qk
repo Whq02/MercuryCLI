@@ -1,0 +1,88 @@
+type DebugFilter = { include: string[], exclude: string[], isExclusive: bool }
+
+const MCP_SERVER_PATTERN = regex.compile("^MCP server [\"']([^\"']+)[\"']", "")
+
+const PREFIX_PATTERN = regex.compile("^([^:\\[]+):", "")
+
+const BRACKET_PATTERN = regex.compile("^\\[([^\\]]+)\\]", "")
+
+const FIRST_PARTY_MARKER = "1p event:"
+
+const SECONDARY_PATTERN = regex.compile(":\\s*(.+?)(?:\\s+(?:type|mode|status|event))?:", "")
+
+function parseDebugFilter(text: string | null): DebugFilter | null {
+  if (text == null || text == "") {
+    return null
+  }
+  const parts = text.split(",").map(part => part.trim()).filter(part => part != "")
+  if (parts.length == 0) {
+    return null
+  }
+  const isExclusive = parts[0].startsWith("!")
+  if (parts.some(part => part.startsWith("!") != isExclusive)) {
+    return null
+  }
+  const names = parts.map(part => (isExclusive ? part.slice(1) : part).toLowerCase())
+  if (isExclusive) {
+    return { include: [], exclude: names, isExclusive }
+  }
+  return { include: names, exclude: [], isExclusive }
+}
+
+function groupOf(re: regex.Regex, message: string): string | null {
+  const m = regex.find(re, message, 0)
+  if (m == null) {
+    return null
+  }
+  return regex.group(m, message, 1)
+}
+
+function extractDebugCategories(message: string): string[] {
+  let categories: string[] = []
+  const add = (name: string) => {
+    if (!categories.includes(name)) {
+      categories.push(name)
+    }
+  }
+  const server = groupOf(MCP_SERVER_PATTERN, message)
+  if (server != null) {
+    add("mcp")
+    add(server.toLowerCase())
+  } else {
+    let head = groupOf(PREFIX_PATTERN, message)
+    if (head == null) {
+      head = groupOf(BRACKET_PATTERN, message)
+    }
+    if (head != null) {
+      add(head.trim().toLowerCase())
+    }
+  }
+  if (message.toLowerCase().includes(FIRST_PARTY_MARKER)) {
+    add("1p")
+  }
+  const secondary = groupOf(SECONDARY_PATTERN, message)
+  if (secondary != null) {
+    const name = secondary.trim().toLowerCase()
+    if (name.length < 30 && !name.includes(" ")) {
+      add(name)
+    }
+  }
+  return categories
+}
+
+function shouldShowDebugCategories(categories: string[], filter: DebugFilter): bool {
+  if (categories.length == 0) {
+    return false
+  }
+  if (filter.isExclusive) {
+    return !categories.some(name => filter.exclude.includes(name))
+  }
+  return categories.some(name => filter.include.includes(name))
+}
+
+function shouldShowDebugMessage(message: string, filter: DebugFilter | null): bool {
+  if (filter == null) {
+    return true
+  }
+  return shouldShowDebugCategories(extractDebugCategories(message), filter)
+}

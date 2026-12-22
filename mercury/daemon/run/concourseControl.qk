@@ -1,0 +1,440 @@
+failure NotYet { asked: string }
+
+type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "draining", detail: string, more?: Map<string, json.Value> }
+
+const BASE_ADVERTISED = [
+  "pause", "resume", "interrupt", "attach", "detach", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
+  "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "setAgentModel", "setAgentEffort", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
+  "sendNow", "postBoard"
+]
+
+function sessionControlActions(): string[] {
+  let actions: string[] = []
+  for (const row of sessionVerbs.SESSION_VERBS) {
+    const face = row.daemon
+    const action = face?.action
+    if (face == null || face.op != "sessionControl" || action == null) {
+      continue
+    }
+    actions.push(action)
+  }
+  return actions
+}
+
+function isSessionControlAction(action: string): bool {
+  return sessionControlActions().includes(action)
+}
+
+function unknownControlActionError(): string {
+  const all = sessionControlActions()
+  let advertised: string[] = []
+  for (const key of BASE_ADVERTISED) {
+    const action = sessionVerbs.daemonAction(key)
+    if (all.includes(action) && !advertised.includes(action)) {
+      advertised.push(action)
+    }
+  }
+  for (const action of all) {
+    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("typing")) {
+      advertised.push(action)
+    }
+  }
+  return `sessionControl requires { action: ${advertised.join("|")}, sessionId, by }`
+}
+
+function dropSelfWakesAtFlip(sessionId: string, by: string, why: saturn.SaturnSelfWakeDropWhy) uses files, shell, screen, clock, random {
+  try {
+    const gone = saturn.dropSaturnSelfWakes(sessionId, by, why)
+    if (gone.dropped.length > 0) {
+      daemonLogStamp.say(`[daemon] ${sessionId}: ${gone.dropped.length} self-paced wake${gone.dropped.length == 1 ? "" : "s"} dropped (${why}) \u{2014} ${gone.dropped.join(", ")}${gone.droppedHolds > 0 ? `, ${gone.droppedHolds} held fire${gone.droppedHolds == 1 ? "" : "s"} with ${gone.dropped.length == 1 ? "it" : "them"}` : ""}`)
+    }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[daemon] ${sessionId}: self-paced wake drop (${why}) failed \u{2014} ${e.words}; the ticker converges it`, "debug")
+  }
+}
+
+function withoutHeldLines(result: ControlResult, sessionId: string): ControlResult uses files, shell, clock fails storeLock.LockBusy {
+  if (result.outcome == "refused") {
+    return result
+  }
+  const unsent = concourseDispatch.withdrawHeldLines(sessionId)
+  return unsent == 0 ? result : { ...result, more: { unsent } }
+}
+
+function parked(action: string, sessionId: string, by: string, reason: string, rec: concourseRecord.ConcourseWorkerRecordV1): ControlResult uses files, shell, screen, network, clock, random, secrets {
+  if (!park.parkingThisRunner(rec) && rec.pid != null && !concourseRecord.isNewbornRecord(rec) && !concourseRecord.turnInFlightOf(rec) && workerIdentity.workerPidAlive(rec) && rec.attachedAt == null) {
+    const retired = park.retireConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, false)
+    if (retired.outcome == "parked") {
+      return { outcome: "applied", detail: `parked ${retired.runnerId}` }
+    }
+    if (!retired.fenced) {
+      return { outcome: "refused", detail: `${retired.runnerId == "" ? rec.runnerId : retired.runnerId}: ${retired.reason}` }
+    }
+    if (park.retirementFenced(rec.runnerId) || concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null) {
+      return { outcome: "draining", detail: `${rec.runnerId} is still leaving the session` }
+    }
+    return concourseStore.readSessionWorkers().get(rec.runnerId)?.parkedAt != null ? { outcome: "applied", detail: `parked ${rec.runnerId}` } : { outcome: "refused", detail: `${rec.runnerId} did not park` }
+  }
+  const out = park.parkConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, true)
+  if (out.outcome == "refused") {
+    return { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail }
+  }
+  if (out.outcome == "noop" && out.reason == "already-parked") {
+    return { outcome: "noop", detail: out.reason }
+  }
+  if (out.outcome == "draining") {
+    return { outcome: "draining", detail: `${out.runnerId} finishes its turn, then parks` }
+  }
+  if (out.outcome == "applied" && out.released) {
+    return { outcome: "applied", detail: `released newborn ${out.runnerId}` }
+  }
+  const until = clock.awake() + park.RETIREMENT_EXIT_WAIT_MS
+  while (concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null && clock.awake() < until) {
+    clock.sleep(50)
+  }
+  const now = concourseStore.readSessionWorkers().get(rec.runnerId)
+  if (now?.parkIntent != null) {
+    return { outcome: "draining", detail: `${rec.runnerId} is still leaving the session` }
+  }
+  return now?.parkedAt != null ? { outcome: "applied", detail: `parked ${rec.runnerId}` } : { outcome: "refused", detail: `${rec.runnerId} did not ${action}` }
+}
+
+function replayed(folder: string, denied: bool): int uses files, shell, screen, network, clock, random, secrets {
+  const rows = denied ? concourseDispatch.replayDenyProceedDispatches(folder) : concourseDispatch.replayGitBlockedDispatches(folder)
+  for (const row of rows) {
+    const branch = row.branchName
+    const started = denied ? `started as ${row.sessionId ?? "?"} \u{2014} in the folder as it is, alone` : `started as ${row.sessionId ?? "?"}${branch == null ? "" : ` on ${branch}`}`
+    daemonLogStamp.say(`[daemon] ${denied ? "deny-proceed" : "git-ready"} replay ${row.clientMessageId} (${row.title ?? "untitled"}): ${row.ok ? started : row.error ?? "still held"}`)
+  }
+  return rows.length
+}
+
+door function replayLater(folder: string, denied: bool): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn replayed(folder, denied))
+}
+
+function waitingResumed(short: string): int uses files, shell, screen, network, clock, random, secrets {
+  concourseDispatch.resumeWaiting(short)
+  return 0
+}
+
+door function resumeWaitingLater(short: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn waitingResumed(short))
+}
+
+function keepTitle(rec: concourseRecord.ConcourseWorkerRecordV1, title: string) uses files, shell, screen, clock, random {
+  if (runnerConnection.connectionOf(rec.runnerId) != null && !runnerConnection.closed(rec.runnerId)) {
+    runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("setTitle"), { kind: "map", map: { session_id: jsonvalue.text(rec.sessionId), title: jsonvalue.text(title) } })
+    return
+  }
+  const record = revive.concourseTranscriptPath(rec)
+  if (record == null || !folders.exists(record)) {
+    return
+  }
+  sessionListings.saveCustomTitle(record, title, clock.now())
+}
+
+function resumed(action: string, sessionId: string, by: string, rec: concourseRecord.ConcourseWorkerRecordV1): ControlResult uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const out = settle.resumeConcourseWorker(rec.runnerId)
+  if (out.outcome == "refused") {
+    return { outcome: "refused", detail: out.reason }
+  }
+  const fresh = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (fresh != null && fresh.attachedAt == null && !workerIdentity.workerPidAlive(fresh)) {
+    let rev: revive.ConcourseReviveOutcome = { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: "" }
+    rev = revive.reviveConcourseWorker(sessionId, by, revive.plainRevive(true))
+    if (rev.outcome == "applied") {
+      seatRows.onSeatSpawned(rev.runnerId)
+      const pid = rev.pid
+      return { outcome: "applied", detail: `${action} ${rec.runnerId} \u{2014} revived${pid == null ? "" : ` (pid ${pid})`}` }
+    }
+    if (rev.outcome == "noop") {
+      return { outcome: "applied", detail: `${action} ${rec.runnerId}` }
+    }
+    return { outcome: "refused", detail: `the valve opened but the session could not be revived: ${rev.detail == "" ? rev.reason : rev.detail}` }
+  }
+  return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
+}
+
+function concourseControl(action: string, sessionId: string, by: string, raw: Map<string, json.Value>): ControlResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  if (action == sessionVerbs.daemonAction("windowLeaves")) {
+    owner.windowLeaves(by, protocol.text(raw, "showing"), protocol.flag(raw, "quit"))
+    return { outcome: "applied", detail: "" }
+  }
+  if (action == sessionVerbs.daemonAction("answerCloudSeatAsk")) {
+    const requestId = protocol.text(raw, "requestId")
+    if (requestId == "") {
+      return { outcome: "refused", detail: `${action} requires requestId` }
+    }
+    const out = permissionAsks.answerCloudSeatAsk(requestId, protocol.flag(raw, "allow"), by, sessionId == "" ? null : sessionId)
+    return { outcome: out.outcome, detail: out.detail ?? "" }
+  }
+  if (action == sessionVerbs.daemonAction("answerAsk")) {
+    const requestId = protocol.text(raw, "requestId")
+    if (requestId == "") {
+      return { outcome: "refused", detail: `${action} requires requestId` }
+    }
+    const answer = raw.get("answer")
+    const out = permissionAsks.answerPermissionAsk(requestId, sessionId, protocol.flag(raw, "allow"), by, answer, folder => {
+      const waiting = concourseDispatch.heldGitLaunchesFor(folder)
+      replayLater(folder, false)
+      return waiting
+    }, folder => {
+      const proceeding = concourseDispatch.denyProceedLaunchesFor(folder)
+      if (proceeding.length > 0) {
+        replayLater(folder, true)
+      }
+      return proceeding
+    })
+    const asker = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+    if (out.outcome == "applied" && asker != null && wirecore.list(answer, "permissionUpdates").length > 0) {
+      seatFacts.requestSessionFacts(asker.runnerId, true)
+    }
+    return { outcome: out.outcome, detail: out.detail ?? "" }
+  }
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  }
+  if (action == sessionVerbs.daemonAction("windowEnvironment")) {
+    const env = windowEnvironments.parsed(raw.get("environment"))
+    if (env == null) {
+      return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
+    }
+    windowEnvironments.keep(sessionId, by, env)
+    lastGoodSettings.heard(sessionId, raw)
+    sweep.windowTold(sessionId)
+    windowEnvironments.handOn(rec.runnerId, sessionId)
+    return { outcome: "applied", detail: "" }
+  }
+  windowEnvironments.heard(sessionId, raw)
+  sweep.windowTold(sessionId)
+  if (action == sessionVerbs.daemonAction("typing")) {
+    admitWarm.typed(rec.runnerId)
+    runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })
+    return { outcome: "applied", detail: "" }
+  }
+  if (action == sessionVerbs.daemonAction("park")) {
+    const reason = protocol.text(raw, "reason")
+    const result = parked(action, sessionId, by, reason, rec)
+    return reason == concourseRecord.ARCHIVE_REASON ? withoutHeldLines(result, sessionId) : result
+  }
+  if (action == sessionVerbs.daemonAction("setTitle")) {
+    const titled = concourseFocus.setConcourseSessionTitle(sessionId, protocol.text(raw, "title").slice(0, 200), protocol.text(raw, "titleSource") == "minted" ? "minted" : "operator")
+    if (titled.outcome == "applied") {
+      keepTitle(rec, titled.title)
+    }
+    return { outcome: titled.outcome, detail: titled.detail }
+  }
+  if (action == sessionVerbs.daemonAction("focus") || action == sessionVerbs.daemonAction("blur")) {
+    const focusing = action == sessionVerbs.daemonAction("focus")
+    const named = raw.get("terminalApplication")
+    let terminal: concourseRecord.TerminalApplication | null = null
+    if (named != null && named.kind == "map") {
+      terminal = { identity: protocol.text(named.map, "identity"), name: protocol.text(named.map, "name"), windowId: protocol.text(named.map, "windowId") == "" ? null : protocol.text(named.map, "windowId"), tty: protocol.text(named.map, "tty") == "" ? null : protocol.text(named.map, "tty") }
+    }
+    const out = focusing ? concourseFocus.focusConcourseSession(sessionId, by, raw.has("terminalApplication"), terminal) : concourseFocus.blurConcourseSession(sessionId, by)
+    if (out.outcome == "applied") {
+      const wanted = focusing && !windowEnvironments.isOf(sessionId, by)
+      return { outcome: "applied", detail: `${action} ${out.runnerId}${focusing && out.cleared.length > 0 ? ` \u{2014} seat left ${out.cleared.join(", ")}` : ""}`, more: { environmentWanted: wanted } }
+    }
+    return { outcome: out.outcome, detail: out.reason }
+  }
+  if (action == sessionVerbs.daemonAction("interrupt")) {
+    if (runnerConnection.connectionOf(rec.runnerId) == null) {
+      return { outcome: "refused", detail: "worker has no live runner door" }
+    }
+    if (runnerConnection.closed(rec.runnerId)) {
+      return { outcome: "refused", detail: "the interrupt did not reach the runner: its door is closed" }
+    }
+    const hard = protocol.flag(raw, "hard")
+    const turnId = protocol.text(raw, "turnId").slice(0, 128)
+    const clientOpId = protocol.text(raw, "clientOpId").slice(0, 128)
+    let params: Map<string, json.Value> = new Map()
+    if (clientOpId != "") {
+      params.set("op_id", { kind: "string", string: `concourse-interrupt-${clientOpId}` })
+    }
+    if (hard) {
+      params.set("hard", { kind: "bool", bool: true })
+    }
+    if (turnId != "") {
+      params.set("turn_id", { kind: "string", string: turnId })
+    }
+    let interrupted = false
+    try {
+      const cut = runnerConnection.request(rec.runnerId, sessionVerbs.runnerName("interrupt"), { kind: "map", map: params }, null)
+      interrupted = (cut != null && cut.kind == "map") && protocol.flag(cut.map, "interrupted")
+    } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+      interrupted = false
+    }
+    if (turnId != "" && !interrupted) {
+      return { outcome: "noop", detail: `turn ${turnId} is not running in ${rec.runnerId}, so nothing was interrupted` }
+    }
+    dropSelfWakesAtFlip(sessionId, by, "interrupted")
+    return { outcome: "applied", detail: `${hard ? "second interrupt" : action} ${rec.runnerId}` }
+  }
+  if (action == sessionVerbs.daemonAction("stop")) {
+    owner.cutTurn(rec.runnerId, "")
+    const out = stop.stopConcourseSession(sessionId, by, null)
+    if (out.outcome == "applied") {
+      dropSelfWakesAtFlip(sessionId, by, "stopped")
+      return withoutHeldLines({ outcome: "applied", detail: out.acknowledged ? `stopped ${out.runnerId}` : "stop sent \u{2014} the row reads stopped once its turn has ended" }, sessionId)
+    }
+    if (out.outcome == "noop") {
+      return withoutHeldLines({ outcome: "noop", detail: out.reason }, sessionId)
+    }
+    return { outcome: "refused", detail: out.reason }
+  }
+  if (action == sessionVerbs.daemonAction("pause")) {
+    const out = settle.pauseConcourseWorker(rec.runnerId, by)
+    return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
+  }
+  if (action == sessionVerbs.daemonAction("resume")) {
+    const reopened = resumed(action, sessionId, by, rec)
+    if (reopened.outcome != "refused") {
+      resumeWaitingLater(rec.runnerId)
+    }
+    return reopened
+  }
+  if (action == sessionVerbs.daemonAction("setSchedule")) {
+    const scheduleEdit = raw.get("scheduleEdit")
+    if (scheduleEdit == null) {
+      return { outcome: "refused", detail: `${action} requires { scheduleEdit: { op, schedule? | scheduleId? } }` }
+    }
+    const out = seatFacts.applySeatScheduleControl(sessionId, scheduleEdit, by, true)
+    return { outcome: out.outcome, detail: out.detail ?? "" }
+  }
+  if (action == sessionVerbs.daemonAction("mcpAction")) {
+    const asked = raw.get("mcpAction")
+    if (asked == null || asked.kind != "map") {
+      return { outcome: "refused", detail: "the MCP action or runner is unavailable" }
+    }
+    return seated(seatVerbs.actOnSessionMcp(sessionId, protocol.text(asked.map, "name"), protocol.text(asked.map, "action")))
+  }
+  if (action == sessionVerbs.daemonAction("mcpTools")) {
+    const server = protocol.text(raw, "mcpServer")
+    if (server == "") {
+      return { outcome: "refused", detail: "the MCP server or runner is unavailable" }
+    }
+    return seated(seatVerbs.listSessionMcpTools(sessionId, server))
+  }
+  if (action == sessionVerbs.daemonAction("setKit")) {
+    const kitEdit = raw.get("kitEdit")
+    const verdict = kitEdit == null ? null : sessionKit.validateSessionKitEdit(kitEdit)
+    if (kitEdit == null || verdict == null || !verdict.ok) {
+      return { outcome: "refused", detail: `${action} requires { kitEdit: { mcp?, skills?, extensions? } }` }
+    }
+    return doored(seatKit.setSessionKitDial(sessionId, verdict.edit, kitEdit, by))
+  }
+  if (action == sessionVerbs.daemonAction("setModel")) {
+    const model = protocol.text(raw, "model")
+    if (model == "") {
+      return { outcome: "refused", detail: `${action} requires model` }
+    }
+    const words = protocol.text(raw, "words")
+    const replacedDefault = protocol.text(raw, "replacedDefault")
+    try {
+      return doored(seatModel.setSessionModel(sessionId, model, words == "" ? null : words, replacedDefault == "" ? null : replacedDefault))
+    } catch (e: seatModel.NotYet) {
+      fail NotYet { asked: e.asked }
+    }
+  }
+  if (action == sessionVerbs.daemonAction("setEffort")) {
+    const effort = protocol.text(raw, "effort").slice(0, 32)
+    if (effort == "") {
+      return { outcome: "refused", detail: `${action} requires effort` }
+    }
+    return doored(seatEffort.setSessionEffort(sessionId, effort))
+  }
+  if (action == sessionVerbs.daemonAction("setPermissionMode")) {
+    const mode = protocol.text(raw, "mode").slice(0, 64)
+    if (mode == "") {
+      return { outcome: "refused", detail: `${action} requires mode` }
+    }
+    return seated(seatVerbs.setSessionPermissionMode(sessionId, mode))
+  }
+  if (action == sessionVerbs.daemonAction("sessionFacts")) {
+    return seated(seatVerbs.refreshSessionFacts(sessionId))
+  }
+  if (action == sessionVerbs.daemonAction("sessionRecord")) {
+    return seated(seatVerbs.readSessionRecord(sessionId, protocol.text(raw, "path").slice(0, 4096), protocol.number(raw, "from") ?? 0))
+  }
+  if (sessionVerbs.agentVerbKey(action) != "") {
+    const agentId = protocol.text(raw, "agentId").slice(0, 128)
+    if (agentId == "") {
+      return { outcome: "refused", detail: `${action} requires agentId` }
+    }
+    const note = protocol.text(raw, "note").slice(0, 4000)
+    return seated(seatVerbs.controlSessionCrewmate(sessionId, agentId, action, note == "" ? null : note))
+  }
+  if (action == sessionVerbs.daemonAction("withdrawSend")) {
+    const clientMessageId = protocol.text(raw, "clientMessageId").slice(0, 128)
+    if (clientMessageId == "") {
+      return { outcome: "refused", detail: `${action} requires clientMessageId` }
+    }
+    const waiting = concourseDispatch.readConcourseDispatches().get(clientMessageId)
+    if (waiting?.heldReason == concourseDispatch.WAITING_FOR_RUNNER && concourseDispatch.withdrawConcourseDispatch(clientMessageId, sessionId)) {
+      let more: Map<string, json.Value> = new Map()
+      more.set("withdrawn", { kind: "bool", bool: true })
+      return { outcome: "applied", detail: "", more }
+    }
+    return seated(seatVerbs.withdrawSessionSend(sessionId, clientMessageId))
+  }
+  if (seatVerbs.isGenericSeatVerb(action)) {
+    return seated(seatVerbs.forwardGenericSeatVerb(sessionId, action))
+  }
+  if (action == sessionVerbs.daemonAction("postBoard")) {
+    const post = raw.get("boardPost")
+    if (post == null || post.kind != "map") {
+      return { outcome: "refused", detail: `${action} requires { boardPost: { clientOpId, channel, target?, text } }` }
+    }
+    const target = protocol.text(post.map, "target").slice(0, 200)
+    return seated(seatVerbs.postSessionBoard(sessionId, protocol.text(post.map, "clientOpId"), protocol.text(post.map, "channel"), post.map.has("target") ? target : null, protocol.text(post.map, "text")))
+  }
+  if (action == sessionVerbs.daemonAction("screenCompanion")) {
+    const companion = raw.get("companion")
+    const took = companion != null && companion.kind == "map" ? companion.map.get("took") : null
+    if (took == null) {
+      return { outcome: "refused", detail: `${action} requires companion` }
+    }
+    return seated(seatVerbs.tellSessionCompanion(sessionId, took))
+  }
+  if (action == sessionVerbs.daemonAction("pauseGate")) {
+    const paused = raw.get("paused")
+    if (paused == null || paused.kind != "bool") {
+      return { outcome: "refused", detail: `${action} requires paused` }
+    }
+    return seated(seatVerbs.pauseSessionGate(sessionId, paused.bool))
+  }
+  if (action == sessionVerbs.daemonAction("archiveIdle")) {
+    const out = archive.archiveIdleSession(rec, by)
+    return withoutHeldLines({ outcome: out.outcome, detail: out.detail }, sessionId)
+  }
+  if (action == sessionVerbs.daemonAction("attach")) {
+    const out = revive.attachYieldConcourseSession(sessionId, by)
+    return out.outcome == "refused" ? { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail } : { outcome: out.outcome, detail: out.runnerId }
+  }
+  if (action == sessionVerbs.daemonAction("detach")) {
+    const minted = protocol.number(raw, "mintedAtMs")
+    const out = revive.detachRespawnConcourseSession(sessionId, minted == null ? null : Math.round(minted))
+    if (out.outcome == "applied") {
+      const pid = out.pid
+      return { outcome: "applied", detail: `${out.runnerId}${pid == null ? "" : ` pid ${pid}`}` }
+    }
+    return out.outcome == "noop" ? { outcome: "noop", detail: out.reason } : { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail }
+  }
+  fail NotYet { asked: `the session's ${action}` }
+}
+
+function seated(reply: seatVerbs.SeatVerbReply): ControlResult {
+  return { outcome: reply.outcome, detail: reply.detail, more: reply.more.size == 0 ? null : reply.more }
+}
+
+function doored(reply: seatDoor.SeatVerbOutcome): ControlResult {
+  if (!reply.respawned) {
+    return { outcome: reply.outcome, detail: reply.detail }
+  }
+  let more: Map<string, json.Value> = new Map()
+  more.set("respawned", { kind: "bool", bool: true })
+  return { outcome: reply.outcome, detail: reply.detail, more }
+}

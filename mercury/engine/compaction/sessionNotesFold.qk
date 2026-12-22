@@ -1,0 +1,91 @@
+const MIN_TOKENS_TO_PRESERVE = 10000
+const MIN_TEXT_BLOCK_MESSAGES = 5
+const MAX_TOKENS_TO_PRESERVE = 40000
+
+function shouldUseSessionNotesFold(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SM_COMPACT"))
+}
+
+function hasTextBlocks(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && (turn.role == "assistant" || part.text != ""))
+}
+
+function resultIdsOf(turn: dialog.Turn): string[] {
+  let ids: string[] = []
+  for (const part of turn.parts) {
+    if (turn.role == "user" && part.kind == "result") ids.push(part.id)
+  }
+  return ids
+}
+
+function callIdsOf(turn: dialog.Turn): string[] {
+  let ids: string[] = []
+  for (const part of turn.parts) {
+    if (turn.role == "assistant" && part.kind == "call") ids.push(part.id)
+  }
+  return ids
+}
+
+function keptWithCalls(history: dialog.Turn[], from: int): int {
+  if (from <= 0 || from >= history.length) {
+    return from
+  }
+  let index = from
+  let needed: Set<string> = new Set()
+  let present: Set<string> = new Set()
+  for (const turn of history.slice(index)) {
+    for (const id of resultIdsOf(turn)) needed.add(id)
+    for (const id of callIdsOf(turn)) present.add(id)
+  }
+  for (const id of present) needed.delete(id)
+  let cursor = index - 1
+  while (needed.size > 0 && cursor >= 0) {
+    const supplied = callIdsOf(history[cursor]).filter(id => needed.has(id))
+    if (supplied.length > 0) {
+      index = cursor
+      for (const id of supplied) needed.delete(id)
+    }
+    cursor -= 1
+  }
+  let keptIds: Set<string> = new Set()
+  for (const turn of history.slice(index)) {
+    if (turn.role == "assistant" && (turn.id ?? "") != "") keptIds.add(turn.id ?? "")
+  }
+  for (let at = index - 1; at >= 0; at -= 1) {
+    if (history[at].role == "assistant" && keptIds.has(history[at].id ?? "")) {
+      index = at
+    }
+  }
+  return index
+}
+
+function messagesToKeepIndex(history: dialog.Turn[]): int {
+  if (history.length == 0) {
+    return 0
+  }
+  let start = history.length
+  let tokens = 0
+  let textMessages = 0
+  const lowest = systemMessages.isFoldBoundaryMessage(history[0]) ? 1 : 0
+  while (start > lowest && tokens < MAX_TOKENS_TO_PRESERVE && !(tokens >= MIN_TOKENS_TO_PRESERVE && textMessages >= MIN_TEXT_BLOCK_MESSAGES)) {
+    start -= 1
+    tokens += pruneToolResults.estimateMessageTokens([history[start]])
+    if (hasTextBlocks(history[start])) {
+      textMessages += 1
+    }
+  }
+  return keptWithCalls(history, start)
+}
+
+function notesFold(history: dialog.Turn[]): foldConversation.Notes | null uses files, shell, random {
+  if (!shouldUseSessionNotesFold()) {
+    return null
+  }
+  const notes = extractionState.getSessionMemoryContent()
+  if (notes == null || template.isSessionMemoryEmpty(notes)) {
+    return null
+  }
+  const cut = template.truncateSessionMemoryForFold(notes)
+  const summary = cut.wasTruncated ? `${cut.truncatedContent}\n\nThe session memory was truncated for compaction; the full text is on disk at ${filesystem.getSessionMemoryPath()}.` : cut.truncatedContent
+  return { summary, keep: history.length - messagesToKeepIndex(history) }
+}

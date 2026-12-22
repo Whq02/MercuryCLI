@@ -1,0 +1,7 @@
+const CONSENT_SUFFIX = " [y/N] "
+
+function askYesNo(question: string): bool uses screen {
+  screen.error(`${question}${CONSENT_SUFFIX}`)
+  const answer = (screen.readLine() ?? "").trim().toLowerCase()
+  return answer == "y" || answer == "yes"
+}

@@ -1,0 +1,80 @@
+type VastNetworkCharges = { inUsd: float, outUsd: float, totalUsd: float }
+
+type NetworkLimitError = { kind: "limit" | "blind", message: string, charges: VastNetworkCharges | null }
+
+type ChargesUnread = { message: string }
+
+type VastNetworkWatchOptions = { targetLabel: string, maxNetworkUsd: float, blindMs: int, onRead: (charges: VastNetworkCharges) => void uses files, shell, clock, random, readCharges: (timeoutMs: int) => VastNetworkCharges uses network, clock, secrets fails ChargesUnread, stopped: () => bool, onWarning: (words: string) => void uses screen, files, shell, clock, onExceeded: (error: NetworkLimitError) => void uses network, screen, files, shell, clock, random, secrets }
+
+const VAST_DEFAULT_MAX_NETWORK_USD: float = 1.0
+
+const VAST_NETWORK_POLL_MS = 15000
+
+const VAST_NETWORK_BLIND_MS = 300000
+
+const VAST_NETWORK_WARN_MISSES = 3
+
+function chargeMoney(value: float): string {
+  const rounded = hostCosts.widened(Math.round(value * 1000.0)) / 1000.0
+  if (rounded > 0.0 && rounded < 0.01) {
+    return `$${rounded.toFixed(3)}`
+  }
+  return parseFloat(rounded.toFixed(2)) == rounded ? `$${rounded.toFixed(2)}` : `$${rounded.toFixed(3)}`
+}
+
+function vastNetworkLimitWords(target: string, charges: VastNetworkCharges, limitUsd: float): string {
+  return `${target}${itemGap.GAP}network charges reached ${chargeMoney(charges.totalUsd)} (limit ${chargeMoney(limitUsd)}: ${chargeMoney(charges.outUsd)} out, ${chargeMoney(charges.inUsd)} in)${itemGap.GAP}Mercury stopped the run and destroyed the machine`
+}
+
+function vastNetworkBlindWarningWords(target: string, misses: int, cause: string, blindMs: int): string {
+  return `${target}${itemGap.GAP}could not read Vast.ai network charges (${misses} tries in a row: ${cause})${itemGap.GAP}will keep trying and stop the run if it stays unread for ${blindMs / 60000} min`
+}
+
+function vastNetworkBlindStopWords(target: string, cause: string, blindMs: int): string {
+  return `${target}${itemGap.GAP}could not read Vast.ai network charges for ${blindMs / 60000} min (${cause})${itemGap.GAP}Mercury stopped the run and destroyed the machine`
+}
+
+function watchVastNetworkCharges(options: VastNetworkWatchOptions) uses network, screen, files, shell, clock, random, secrets {
+  let misses = 0
+  let firstMissAt: clock.Awake | null = null
+  let warned = false
+  while (!options.stopped()) {
+    clock.sleep(VAST_NETWORK_POLL_MS)
+    if (options.stopped()) {
+      return
+    }
+    try {
+      const charges = options.readCharges(max(10000, VAST_NETWORK_POLL_MS))
+      if (options.stopped()) {
+        return
+      }
+      misses = 0
+      firstMissAt = null
+      warned = false
+      options.onRead(charges)
+      if (charges.totalUsd >= options.maxNetworkUsd) {
+        options.onExceeded({ kind: "limit", message: vastNetworkLimitWords(options.targetLabel, charges, options.maxNetworkUsd), charges })
+        return
+      }
+    } catch (e: ChargesUnread) {
+      if (options.stopped()) {
+        return
+      }
+      misses += 1
+      const blindSince = firstMissAt ?? clock.awake()
+      firstMissAt = blindSince
+      let cause = computeTransport.stripTerminalControls(e.message).slice(0, 160)
+      if (cause == "") {
+        cause = "no answer"
+      }
+      if (clock.awake() - blindSince >= options.blindMs) {
+        options.onExceeded({ kind: "blind", message: vastNetworkBlindStopWords(options.targetLabel, cause, options.blindMs), charges: null })
+        return
+      }
+      if (!warned && misses >= VAST_NETWORK_WARN_MISSES) {
+        warned = true
+        options.onWarning(vastNetworkBlindWarningWords(options.targetLabel, misses, cause, options.blindMs))
+      }
+    }
+  }
+}

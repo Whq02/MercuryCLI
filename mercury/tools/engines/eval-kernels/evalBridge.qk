@@ -1,0 +1,384 @@
+const IMAGE_NOTE = "[image result — view it in the transcript; binary does not cross the bridge]"
+
+type Nested = { seq: int, name: string, target: string, ok: bool, error: string, cut?: bool, code: int | null }
+
+type BridgeScreenshot = { imagePath: string, inlinePath?: string, inlineMediaType?: string }
+
+type Bridge = { use: tool.Use, cwd: string, nested: string, made: evalContracts.EvalBridgeCall[], calls: Nested[], reads: int, readsFailed: int, samples: sampleContracts.SampleItem[], screenshot: BridgeScreenshot | null }
+
+type Answer = { ok: bool, value: json.Value, error: string, errorKind: string, code: int | null, target: string }
+
+type Reentry = { answer: Answer, call?: evalContracts.EvalBridgeCall, screenshot?: BridgeScreenshot }
+
+function opened(use: tool.Use, cwd: string, nested: string = ""): Bridge {
+  return { use, cwd, nested, made: [], calls: [], reads: 0, readsFailed: 0, samples: [], screenshot: null }
+}
+
+function answered(value: json.Value): Answer {
+  return { ok: true, value, error: "", errorKind: "", code: null, target: "" }
+}
+
+function refused(error: string, errorKind: string): Answer {
+  return { ok: false, value: null, error, errorKind, code: null, target: "" }
+}
+
+function replyLine(a: Answer): string {
+  let m: Map<string, json.Value> = new Map()
+  m.set("ok", a.ok)
+  if (a.ok) {
+    m.set("value", a.value)
+  } else {
+    m.set("error", a.error)
+    m.set("errorKind", a.errorKind == "" ? "error" : a.errorKind)
+  }
+  return json.stringify(m)
+}
+
+function field(m: Map<string, json.Value>, key: string): json.Value {
+  return m.get(key)
+}
+
+function textField(m: Map<string, json.Value>, key: string): string | null {
+  const v = m.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function unwrapToolUseError(text: string): string {
+  const open = prompts.TOOL_USE_ERROR_OPEN
+  const close = prompts.TOOL_USE_ERROR_CLOSE
+  const trimmed = text.trim()
+  if (trimmed.startsWith(open) && trimmed.endsWith(close)) {
+    return trimmed.slice(open.length, trimmed.length - close.length)
+  }
+  return text
+}
+
+function callTargetOf(name: string, input: json.Value, seat: string): string uses files, shell, clock, random, screen {
+  const t = tool.findToolByName(tools.all(), name)
+  let target: string | null = null
+  const getPath = t?.getPath
+  if (t != null && getPath != null && !tool.readsOnly(t, input, seat)) {
+    target = getPath(input)
+  }
+  if (target == null || target == "") {
+    target = toolMeta.getToolUseSummary(name, input)
+  }
+  if (target == null || target == "") {
+    target = json.stringify(input)
+  }
+  let out = ""
+  let blank = false
+  for (const c of target.trim()) {
+    const space = c == " " || c == "\t" || c == "\n" || c == "\r"
+    if (space) {
+      if (!blank) {
+        out += " "
+      }
+      blank = true
+    } else {
+      out += c
+      blank = false
+    }
+  }
+  return utf8.slice(out, 0, 160)
+}
+
+function callId(): string uses random {
+  return `evalb_${uuid.randomUUID()}`
+}
+
+function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool, nested: string = ""): Reentry uses files, shell, screen, network, clock, random, secrets {
+  if (name.toLowerCase() == "eval") {
+    return { answer: refused("Eval cannot re-enter itself — run the code in this cell instead", "error") }
+  }
+  const target = callTargetOf(name, input, use.seat)
+  const began = clock.now()
+  const from = clock.awake()
+  const id = nested == "" ? callId() : nested
+  const rawInput = json.stringify(input)
+  const part = dialog.call(id, name, rawInput)
+  runnerRows.nestedCall(use.id, part, began)
+  if (use.seat != "") {
+    chat.crewed(crew.nestedToolStarted(use.seat))
+    crew.rowed(use.seat, part, began)
+  }
+  bridgeProgress.called(use.id, id, name, target, began)
+  const t = tools.all(use.seat).find(candidate => tool.toolMatchesName(candidate, name) && use.offered.includes(candidate.name))
+  let result = dialog.result(id, prompts.UNKNOWN_TOOL, true)
+  if (t != null) {
+    const nested = dialog.call(id, t.name, rawInput)
+    result = tools.invokeNamed(t, nested, use.seat, use.allowed, use.target, use.model, use.offered, use.history, null, "", { parent: use.id, raw })
+    toolExecution.observeSettled(use.seat, t.name, nested, result, began)
+  }
+  const ms = clock.awake() - from
+  const now = clock.now()
+  runnerRows.nestedResult(use.id, result, now)
+  bridgeProgress.settled(use.id, id, dialog.failedOf(result), now)
+  const text = dialog.textOf(result)
+  const failed = dialog.failedOf(result)
+  const denied = bridgeProgress.wasDenied(id)
+  const refusedCall = failed && (text == prompts.REFUSED || text == prompts.NO_TERMINAL || denied)
+  const call: evalContracts.EvalBridgeCall = { tool: name, target, outcome: !failed ? "ok" : refusedCall ? "refused" : "error", ms }
+  if (result.kind != "result") {
+    return { answer: { ...refused(`the ${name} call produced no result`, "error"), target }, call }
+  }
+  const data = result.toolUseResult
+  if (result.shellRan == true && data != null && data.kind == "map") {
+    const exit = data.map.get("code")
+    const code = exit != null && exit.kind == "int" ? exit.int : null
+    const path = wirecore.text(data, "persistedOutputPath")
+    const moved = wirecore.text(data, "backgroundTaskId") != ""
+    const held = data.map.has("capture")
+    let stdout = held ? shellTask.clean(wirecore.text(data, "capture")) : failed ? wirecore.text(data, "stderr") : (result.images ?? []).length > 0 ? IMAGE_NOTE : moved ? text : shellTask.clean(wirecore.text(data, "stdout"))
+    if (path != "" && !held) {
+      stdout = files.read(path) catch {
+        return { answer: { ...refused(`${path} could not be read`, "error"), target }, call }
+      }
+    }
+    let value: Map<string, json.Value> = { code: exit, stdout, stderr: "" }
+    return { answer: { ...answered(value), code, target }, call: { ...call, outcome: "ok" } }
+  }
+  if (failed) {
+    const said = unwrapToolUseError(text)
+    return { answer: { ...refused(said == "" ? `the ${name} call failed` : said, crew.halted(use.seat) ? "cancelled" : refusedCall ? "permission" : "error"), target }, call }
+  }
+  if (raw != null && data != null && data.kind == "map" && text == wirecore.text(data, "marker")) {
+    return { answer: { ...answered(wirecore.text(data, "value")), target }, call }
+  }
+  const images = result.images ?? []
+  const computer = t != null && t.name == namesComputer.COMPUTER_TOOL_NAME
+  const imagePath = computer ? wirecore.text(data, "imagePath") : ""
+  let screenshot: BridgeScreenshot | null = null
+  if (imagePath != "") {
+    const owner = resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat)
+    if (use.id == "" || desktopSession.rekeyScreenshot(owner, id, use.id)) {
+      const inlinePath = wirecore.text(data, "inlinePath")
+      const media = wirecore.text(data, "inlineMediaType")
+      screenshot = { imagePath, inlinePath: inlinePath == "" ? null : inlinePath, inlineMediaType: media == "" ? null : media }
+    }
+  }
+  const note = computer ? "[screenshot attached to this cell's result]" : IMAGE_NOTE
+  const words = [text, ...images.map(_image => note)].filter(line => line != "").join("\n")
+  return { answer: { ...answered(words), target }, call, screenshot }
+}
+
+function reenterTool(mut b: Bridge, name: string, input: json.Value, raw?: bool): Answer uses files, shell, screen, network, clock, random, secrets {
+  const r = reentered(b.use, name, input, raw, b.nested)
+  if (r.call != null) {
+    b.made.push(r.call)
+  }
+  if (r.screenshot != null) {
+    b.screenshot = r.screenshot
+  }
+  return r.answer
+}
+
+function row(mut b: Bridge, name: string, a: Answer) {
+  b.calls.push({ seq: b.calls.length + 1, name, target: a.target, ok: a.ok, error: a.ok ? "" : utf8.slice(a.error == "" ? "failed" : a.error, 0, 160), code: a.code })
+}
+
+function readFile(mut b: Bridge, p: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const path = textField(p, "file_path")
+  if (path == null) {
+    return refused("bad read_file payload: file_path must be a string", "error")
+  }
+  let input: Map<string, json.Value> = { file_path: path }
+  return reenterTool(b, "Read", input, boolOption(p, "bytes", false))
+}
+
+function width(): int uses files, shell, clock {
+  const facts = capacityCheck.seatCeilingFacts()
+  return max(1, facts.source == "operator" ? facts.seats : capacityCheck.stampedSeats() ?? facts.seats)
+}
+
+function withSchema(prompt: string, options: Map<string, json.Value>, lead: string): string {
+  const schema = options.get("schema")
+  if (schema == null) {
+    return prompt
+  }
+  return `${prompt}\n\n${lead}\n${json.stringify(schema)}`
+}
+
+function applySchemaToReply(text: string, options: Map<string, json.Value>, strict: bool): Answer {
+  const schema = options.get("schema")
+  if (schema == null) {
+    return answered(text)
+  }
+  const parsed = jsonExtract.extractJsonValue(text)
+  if (!parsed.ok) {
+    return strict ? refused(`schema requested but ${parsed.error}`, "error") : answered(text)
+  }
+  const issues = toolErrors.check("reply", json.stringify(schema), parsed.value)
+  if (issues != "") {
+    return strict ? refused(`the reply failed schema validation — ${issues}`, "error") : answered(parsed.value)
+  }
+  return answered(parsed.value)
+}
+
+function boolOption(options: Map<string, json.Value>, key: string, otherwise: bool): bool {
+  const v = options.get(key)
+  return v != null && v.kind == "bool" ? v.bool : otherwise
+}
+
+function agent(mut b: Bridge, payload: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const prompt = textField(payload, "prompt") ?? ""
+  if (prompt == "") {
+    return refused("bad agent payload: prompt must be a non-empty string", "error")
+  }
+  const options = payload
+  const strict = boolOption(options, "strict", true)
+  const label = textField(options, "label") ?? utf8.slice(prompt, 0, 40)
+  let input: Map<string, json.Value> = new Map()
+  input.set("description", utf8.slice(label, 0, 60))
+  input.set("prompt", withSchema(prompt, options, "Your FINAL message must be exactly one JSON value matching this JSON Schema — no prose around it:"))
+  if (boolOption(options, "worktree", false)) {
+    input.set("isolation", "worktree")
+  }
+  const answer = reenterTool(b, crewmate.CREWMATE_TOOL_NAME, input)
+  if (!answer.ok) {
+    return answer
+  }
+  const value = answer.value
+  return { ...applySchemaToReply(value != null && value.kind == "string" ? value.string : json.stringify(value), options, strict), target: answer.target }
+}
+
+function completion(b: Bridge, payload: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const prompt = textField(payload, "prompt") ?? ""
+  if (prompt == "") {
+    return refused("bad completion payload: prompt must be a non-empty string", "error")
+  }
+  const options = payload
+  let target = b.use.target
+  const model = textField(options, "model") ?? (textField(options, "tier") == "fast" ? utilityModel.utilityCallFor(b.use.model, false).model : null)
+  if (model != null && model != "") {
+    const picked = route.pick(model)
+    if (picked == null) {
+      return refused(`unknown model ${model}`, "error")
+    }
+    target = picked
+  }
+  const asked = withSchema(prompt, options, "Answer with exactly one JSON value matching this JSON Schema — no prose around it:")
+  const text = oneShotCompletion.oneShotCompletion(target, asked, textField(options, "system") ?? "") catch (e: oneShotCompletion.CompletionFailed) {
+    return refused(e.message, "error")
+  }
+  return applySchemaToReply(text, options, true)
+}
+
+type Served = { reply: string, bridge: Bridge }
+
+function serveAlone(use: tool.Use, cwd: string, kind: string, payload: json.Value, nested: string): Served uses files, shell, screen, network, clock, random, secrets {
+  let own = opened(use, cwd, nested)
+  const reply = serve(own, kind, payload)
+  return { reply, bridge: own }
+}
+
+function merge(mut b: Bridge, from: Bridge) {
+  b.made.push(...from.made)
+  for (const call of from.calls) {
+    b.calls.push({ ...call, seq: b.calls.length + 1 })
+  }
+  b.reads += from.reads
+  b.readsFailed += from.readsFailed
+  b.samples.push(...from.samples)
+  if (from.screenshot == null) {
+    return
+  }
+  b.screenshot = from.screenshot
+}
+
+function serve(mut b: Bridge, kind: string, payload: json.Value): string uses files, shell, screen, network, clock, random, secrets {
+  if (payload == null || payload.kind != "map") {
+    return replyLine(refused(`bad ${kind} payload: expected an object`, "error"))
+  }
+  const p = payload.map
+  switch (kind) {
+    case "tool": {
+      const name = textField(p, "name")
+      if (name == null) {
+        return replyLine(refused("bad tool payload: name must be a string", "error"))
+      }
+      const input = field(p, "input")
+      const answer = reenterTool(b, name, input == null ? new Map() : input)
+      row(b, name == "" ? "tool" : name, answer)
+      return replyLine(answer)
+    }
+    case "agent": {
+      const answer = agent(b, p)
+      row(b, "agent", answer)
+      return replyLine(answer)
+    }
+    case "completion": {
+      const answer = completion(b, p)
+      row(b, "completion", answer)
+      return replyLine(answer)
+    }
+    case "read_file": {
+      const answer = readFile(b, p)
+      b.reads += 1
+      if (!answer.ok) {
+        b.readsFailed += 1
+      }
+      return replyLine(answer)
+    }
+    case "sample": {
+      let answer = answered(null)
+      try {
+        const item = sampleBridge.handleSampleCall(payload)
+        b.samples.push(item)
+        answer = answered(wirecore.parse(json.stringify(item)))
+      } catch (e: renderDoc.SampleRefused) {
+        answer = refused(e.message, "error")
+      } catch (e: sampleStore.SampleStoreFailed) {
+        answer = refused(e.message, "error")
+      }
+      row(b, "sample", answer)
+      return replyLine(answer)
+    }
+    case "width":
+      return replyLine(answered(width()))
+  }
+  return replyLine(refused(`unknown bridge request ${kind}`, "error"))
+}
+
+function attemptCallsWords(b: Bridge): string {
+  let finished: Nested[] = []
+  let other: Nested[] = []
+  for (const r of b.calls) {
+    if (r.ok) {
+      finished.push(r)
+    } else {
+      other.push(r)
+    }
+  }
+  const keptOk = finished.slice(0, 20).map(r => r.seq)
+  const keptOther = other.slice(0, 20).map(r => r.seq)
+  let said: string[] = []
+  for (const r of b.calls) {
+    if (!keptOk.includes(r.seq) && !keptOther.includes(r.seq)) {
+      continue
+    }
+    const code = r.code
+    const outcome = r.cut == true ? "cut while running" : !r.ok ? `failed (${r.error})` : code != null && code != 0 ? `exit ${code}` : "ok"
+    said.push(`${r.seq} ${r.name}${r.target != "" ? ` ${r.target}` : ""} ${outcome}`)
+  }
+  if (b.calls.length > said.length) {
+    said.push(`+${b.calls.length - said.length} more`)
+  }
+  if (b.reads > 0) {
+    said.push(`${said.length > 0 ? "and " : ""}${b.reads} read_file read${b.reads == 1 ? "" : "s"}${b.readsFailed > 0 ? `, ${b.readsFailed} failed` : ""}`)
+  }
+  return said.length > 0 ? said.join(" \u{b7} ") : "no call"
+}
+
+function nestedCallsLine(b: Bridge): string | null {
+  const made = b.calls.length + b.reads
+  if (made == 0) {
+    return null
+  }
+  const failed = b.calls.filter(r => !r.ok && r.cut != true).length + b.readsFailed
+  return `nested calls (${made}, ${failed} failed): ${attemptCallsWords(b)}`
+}
+
+function anyFailed(b: Bridge): bool {
+  return b.readsFailed > 0 || b.calls.filter(r => !r.ok).length > 0
+}

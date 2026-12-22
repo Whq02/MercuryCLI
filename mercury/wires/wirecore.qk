@@ -1,0 +1,162 @@
+const SAFE = 9007199254740991
+
+const ESCAPE = regex.compile("\\\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[dD][89a-fA-F][0-9a-fA-F]{2}|.)", "")
+
+function parse(data: string): json.Value | null {
+  try {
+    return json.parse(data)
+  } catch {
+    const whole = withoutHalves(data)
+    return whole == data ? null : parse(whole)
+  }
+}
+
+function withoutHalves(data: string): string {
+  let parts: string[] = []
+  let at = 0
+  for (const found of regex.all(ESCAPE, data)) {
+    if (found.end - found.start == 6) {
+      parts.push(data.slice(at, found.start))
+      parts.push("\\ufffd")
+      at = found.end
+    }
+  }
+  return at == 0 ? data : parts.join("") + data.slice(at)
+}
+
+function at(v: json.Value, key: string): json.Value {
+  if (v != null && v.kind == "map") {
+    const found = v.map.get(key)
+    if (found != null) {
+      return found
+    }
+  }
+  return null
+}
+
+function text(v: json.Value, key: string): string {
+  const found = at(v, key)
+  return found != null && found.kind == "string" ? found.string : ""
+}
+
+function number(v: json.Value, key: string): int {
+  const found = at(v, key)
+  return found != null && found.kind == "int" && found.int >= 0 && found.int <= SAFE ? found.int : -1
+}
+
+function list(v: json.Value, key: string): json.Value[] {
+  const found = at(v, key)
+  return found != null && found.kind == "list" ? found.list : []
+}
+
+function quote(text: string): string {
+  let parts: string[] = []
+  let run = 0
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    let j = i + 1
+    if (c > 0x7f) {
+      const end = c < 0xc2 || c > 0xf4 ? j : c < 0xe0 ? j + 1 : c < 0xf0 ? j + 2 : j + 3
+      let low = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80
+      let high = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf
+      while (j < end && j < text.length && text.charCodeAt(j) >= low && text.charCodeAt(j) <= high) {
+        low = 0x80
+        high = 0xbf
+        j += 1
+      }
+      if (j < end || end == i + 1) {
+        parts.push(text.slice(run, i))
+        parts.push("\xef\xbf\xbd")
+        run = j
+      }
+    }
+    i = j
+  }
+  parts.push(text.slice(run, text.length))
+  return json.stringify({ kind: "string", string: parts.join("") })
+}
+
+const OUTPUT_LIMIT = "max_tokens"
+const TURN_END = "end_turn"
+const TURN_END_WORDS = ["stop", "STOP", "completed"]
+
+function stopWord(own: string, limit: string): string {
+  return own == limit ? OUTPUT_LIMIT : TURN_END_WORDS.includes(own) ? TURN_END : own
+}
+
+function unknown(): dialog.Usage {
+  return { fresh: -1, output: -1, cached: -1, reasoning: -1, total: -1, written: -1 }
+}
+
+function statedCost(usage: json.Value): string | null {
+  for (const name of ["cost_usd", "cost", "cost_in_usd_ticks"]) {
+    const value = at(usage, name)
+    if (value == null || !(value.kind == "int" || value.kind == "decimal")) {
+      continue
+    }
+    return `{"${name == "cost_in_usd_ticks" ? "ticks" : "usd"}":${json.stringify(value)}}`
+  }
+  const micros = number(usage, "cost_microdollars")
+  if (micros >= 0) return '{"usd":' + json.stringify(micros / 1000000.0) + "}"
+  return null
+}
+
+type CallIds = { stem: string, made: int, taken: Set<string> }
+
+type CallId = { id: string, providerId: string | null }
+
+const PLAIN_ID = regex.compile("^[A-Za-z0-9_-]{8,}$", "")
+const COUNTED_ID = regex.compile("^[^0-9]*[0-9]{1,4}$", "")
+
+function callIds(history: dialog.Turn[], stem: string): CallIds {
+  let taken: Set<string> = new Set()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        taken.add(part.id)
+        taken.add(part.providerId ?? part.id)
+      }
+    }
+  }
+  return { stem, made: 0, taken }
+}
+
+function callId(mut ids: CallIds, native: string): CallId {
+  const free = native != "" && !ids.taken.has(native)
+  if (free) {
+    ids.taken.add(native)
+    if (regex.test(PLAIN_ID, native) && !regex.test(COUNTED_ID, native)) {
+      return { id: native, providerId: null }
+    }
+  }
+  const id = `call_${ids.stem}_${ids.made}`
+  ids.made += 1
+  ids.taken.add(id)
+  return { id, providerId: free ? native : null }
+}
+
+function sentCallIds(history: dialog.Turn[]): Map<string, string> {
+  let sent: Map<string, string> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind != "call" || part.providerId == null) {
+        continue
+      }
+      sent.set(part.id, part.providerId)
+    }
+  }
+  return sent
+}
+
+function event(kind: string, index: int, id: string, name: string, text: string): dialog.Event {
+  return { kind: kind, index: index, id: id, name: name, text: text, usage: null, fault: null }
+}
+
+function fault(kind: string, message: string): dialog.Fault {
+  return { kind: kind, message: message, retryMs: -1 }
+}
+
+function isKind(v: json.Value, kind: "bool" | "int" | "string" | "list" | "map" | "decimal"): bool {
+  return v != null && v.kind == kind
+}

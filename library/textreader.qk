@@ -1,0 +1,73 @@
+type Failed = { reason: string }
+
+const HELPER = carried("vendor/ocr/{target}/ocr", "macos-arm64 macos-x86-64 windows-arm64 windows-x86-64")
+
+function name(): string uses files {
+  return HELPER == null ? "" : files.system() == "windows" ? "Windows OCR" : "macOS Vision"
+}
+
+door function stageSuffix(): int {
+  return clock.ticks()
+}
+
+function helper(): string uses files, shell fails Failed {
+  const bytes = HELPER
+  if (bytes == null) {
+    fail Failed { reason: "this system has no text reader of its own" }
+  }
+  const windows = files.system() == "windows"
+  const root = windows ? shell.env("LOCALAPPDATA") ?? shell.env("USERPROFILE") : shell.env("HOME")
+  if (root == null || root == "") {
+    fail Failed { reason: "the text reader has no cache directory" }
+  }
+  const folder = windows ? `${root}\\Quicksilver\\ocr` : `${root}/Library/Caches/Quicksilver/ocr`
+  const path = `${folder}${windows ? "\\" : "/"}${zlib.crc32(bytes)}${windows ? ".exe" : ""}`
+  const stage = `${path}.${shell.self()}.${stageSuffix()}`
+  try {
+    if (files.read(path) == bytes) return path
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  try {
+    folders.make(folder)
+    files.writeNew(stage, bytes, 0o700)
+    files.rename(stage, path)
+  } catch (e: files.NotFound | files.Denied) {
+    files.remove(stage) catch {}
+    try {
+      if (files.read(path) == bytes) return path
+    } catch (missing: files.NotFound | files.Denied) {
+    }
+    fail Failed { reason: `the text reader could not be written to ${path}` }
+  }
+  return path
+}
+
+function languages(timeoutMs: int = 5000): string[] uses files, shell fails Failed {
+  const out = shell.run([helper(), "languages"], { timeout: timeoutMs, env: shell.environ() }) catch {
+    fail Failed { reason: "recognition languages are unavailable" }
+  }
+  if (out.code != 0 || out.stdout.trim() == "") {
+    fail Failed { reason: "recognition languages are unavailable" }
+  }
+  return out.stdout.trim().split("\n")
+}
+
+function recognise(bytes: string, page: int, timeoutMs: int): string uses files, shell fails Failed {
+  const args = page > 0 ? [helper(), "page", `${page}`] : [helper()]
+  const failure = files.system() == "windows" ? "Windows text recognition failed" : "Vision text recognition failed"
+  const child = shell.start(args, { env: shell.environ() }) catch {
+    fail Failed { reason: failure }
+  }
+  try {
+    shell.write(child, bytes)
+    const done = shell.wait(child, timeoutMs)
+    if (done.code != 0) {
+      fail Failed { reason: done.stderr.trim() != "" ? done.stderr.trim() : failure }
+    }
+    return done.stdout
+  } catch (e: shell.Closed | shell.TimedOut) {
+    fail Failed { reason: failure }
+  } finally {
+    shell.stop(child)
+  }
+}

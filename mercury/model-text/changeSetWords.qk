@@ -1,0 +1,32 @@
+const DESCRIPTION = { today: "Creates, edits, moves and deletes text files atomically. Use {op:\"create\",file_path,content} for a new file. In an existing file, exact-string edits need current read coverage of the lines they touch (a Read, a Grep match line or an edit result) and no anchor; hunks need its read anchor, moves and deletions its full-file anchor (fa:…). One approval covers the set; a drifted or invalid member refuses the whole set and nothing is written. preview builds a plan (cs-…) without writing; apply writes a plan or changes, verified by reread, naming any unsettled path; status and discard manage a plan. Up to 32 files; plans live 30 minutes.", text: "Use one approval for an atomic change to 32 text files maximum: create, edit, move or delete. Use {op:\"create\",file_path,content} for a new file. If a file changes or an entry is invalid, ChangeSet writes nothing.\n\nExact edits need no Read first while no other session is active in this project. Hunks need the read anchor. For move and delete, use the complete file anchor (`fa:…`).\n\npreview makes a plan (`cs-…`) without writes. apply writes a plan or changes, then reads them again to verify. The result names each path that is not in its original state or in the state of the plan. Use status or discard to manage a plan. A plan stays for 30 minutes." }
+
+const FIELD_CHANGES = { today: "preview/apply: one entry per text file", text: "preview/apply: one entry per text file." }
+
+const FIELD_NEW_FILE_PATH = { today: "New text file; must not exist", text: "The new text file must not exist." }
+
+const FIELD_FILE_PATH = { today: "Absolute file path", text: "The file path: absolute, or relative to the working directory." }
+
+const FIELD_EXPECTED_ANCHOR = { today: "Bare fa:… or ra:… from this file's latest \"(anchor: …)\"; hunks need it, move and delete need fa:…, edits none", text: "The `fa:…` or `ra:…` value from the latest \"(anchor: …)\" for this file. Hunks need it. To move or delete a file, use `fa:…`. Edits need no anchor." }
+
+const FIELD_HUNKS = { today: "Disjoint hunks on the anchored snapshot; pass hunks or edits (optional on move, omitted on delete)", text: "Hunks on the anchor snapshot, without overlap. Use hunks or edits. They are optional on move. Do not send them on delete." }
+
+const FIELD_LINES = { today: "1-based line (\"12\") or inclusive range (\"12-18\")", text: "Line (\"12\") or inclusive range (\"12-18\"). Line 1 is the first line." }
+
+const FIELD_REPLACE = { today: "Replacement text; \"\" deletes; inserted text with insert", text: "Replacement text. \"\" deletes. With insert, this is the text to insert." }
+
+const FIELD_INSERT = { today: "Insert beside the single line instead of replacing", text: "Insert next to one line instead of replacement." }
+
+const FIELD_EDITS = { today: "Disjoint exact-string edits instead of hunks", text: "Exact edits without overlap instead of hunks." }
+
+const FIELD_OLD_STRING = { today: "Exact text to replace; unique unless replace_all", text: "Exact text to replace. Without replace_all, it must occur only once." }
+
+const FIELD_NEW_STRING = { today: "Replacement text; \"\" deletes old_string, including the following line break for nonblank whole lines", text: "Replacement text. \"\" removes old_string, and the next line break when old_string is a full nonblank line." }
+
+const FIELD_REPLACE_ALL = { today: "Replace all occurrences", text: "Replace all occurrences." }
+
+const FIELD_OP = { today: "Default \"edit\"; \"move\" renames to new_path after any hunks/edits", text: "Default: \"edit\". After hunks or edits, \"move\" changes the path to new_path." }
+
+const FIELD_NEW_PATH = { today: "move: absolute destination path (must not exist)", text: "move: destination path, absolute or relative to the working directory. It must not exist." }
+
+const FIELD_PLAN_ID = { today: "apply/status/discard: plan id (cs-…) from preview", text: "apply/status/discard: plan id (`cs-…`) from preview." }
+

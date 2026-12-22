@@ -1,0 +1,196 @@
+type Split = { lead: string, cells: bidi.BidiChar[], caret: int }
+
+type Laid = { lead: string, cells: bidi.BidiChar[], moved: bool }
+
+const BIDI_EXPLICIT = "\x1b[8l"
+
+const KEEP_CURSOR = "\x1b7"
+
+const BACK_TO_CURSOR = "\x1b8"
+
+const RESET = "\x1b[0m"
+
+const UNLINK = "\x1b]8;;\x1b\\"
+
+const BLANK_LINE = "\x1b[M\x1b[L"
+
+function holdsRtl(frame: compositor.Frame): bool {
+  for (const row of frame.rows) {
+    if (bidi.containsRtl(row)) {
+      return true
+    }
+  }
+  return false
+}
+
+function rowHoldsRtl(frame: compositor.Frame, y: int): bool {
+  return y < frame.rows.length && bidi.containsRtl(frame.rows[y])
+}
+
+function terminalBidiFrame(frame: compositor.Frame): compositor.Frame uses files, shell {
+  if (!holdsRtl(frame)) {
+    return frame
+  }
+  const profile = terminalTextCells.terminalTextCells()
+  if (!profile.shapeRtl && !bidi.needsSoftwareBidi()) {
+    return frame
+  }
+  let rows: string[] = []
+  let changed = false
+  for (let y = 0; y < frame.rows.length; y += 1) {
+    if (!rowHoldsRtl(frame, y)) {
+      rows.push(frame.rows[y])
+      continue
+    }
+    const laid = laidRow(frame, y, profile)
+    rows.push(laid.moved ? rowOf(laid.lead, laid.cells) : frame.rows[y])
+    changed = changed || laid.moved
+  }
+  return changed ? { ...frame, rows } : frame
+}
+
+function laidRow(frame: compositor.Frame, y: int, profile: terminalTextCells.TextCellProfile): Laid uses files, shell {
+  const split = cellsOf(frame.rows[y], frame.row == y ? frame.column : -1)
+  const reordered = bidi.reorderBidi(split.cells, split.caret)
+  const cells = reordered ?? split.cells
+  const shaped = profile.shapeRtl ? bidi.shapeBidiForTerminal(cells, profile.isolates, split.caret) : null
+  return { lead: split.lead, cells: shaped ?? cells, moved: reordered != null || shaped != null }
+}
+
+function ownColumn(frame: compositor.Frame, y: int, column: int): int uses files, shell {
+  if (!rowHoldsRtl(frame, y)) {
+    return column
+  }
+  let x = 0
+  for (const cell of laidRow(frame, y, terminalTextCells.terminalTextCells()).cells) {
+    if (column < x + cell.width) {
+      return cell.at + column - x
+    }
+    x += cell.width
+  }
+  return column
+}
+
+function unorderedByTerminal(out: string, before: compositor.Frame, after: compositor.Frame): string uses shell {
+  const explicit = terminalTextCells.terminalTextCells().explicitBidi
+  if (out == "" || explicit == "none" || !holdsRtl(after)) {
+    return out
+  }
+  if (explicit == "window") {
+    return BIDI_EXPLICIT + out
+  }
+  let marked: string[] = []
+  for (let y = 0; y < after.rows.length; y += 1) {
+    if (rowHoldsRtl(after, y) && !rowHoldsRtl(before, y)) {
+      marked.push(`\x1b[${y + 1};1H${BIDI_EXPLICIT}`)
+    }
+  }
+  return marked.length == 0 ? out : KEEP_CURSOR + marked.join("") + BACK_TO_CURSOR + out
+}
+
+function standing(last: compositor.Frame, width: int, height: int): compositor.Frame uses screen {
+  if (last.width == 0 || !screen.resized()) {
+    return last
+  }
+  return last.width == width && last.height == height ? compositor.start() : last
+}
+
+function drawn(last: compositor.Frame, after: compositor.Frame): string uses files, shell, screen {
+  const before = standing(last, after.width, after.height)
+  const old = terminalBidiFrame(before)
+  const next = terminalBidiFrame(after)
+  return unmarked(old, next, last) + unorderedByTerminal(compositor.draw(old, next), before, after)
+}
+
+function unmarked(old: compositor.Frame, next: compositor.Frame, last: compositor.Frame): string uses files, shell {
+  if (!terminalTextCells.terminalTextCells().isolates) {
+    return ""
+  }
+  if (old.width != next.width || old.height != next.height) {
+    const shown = old.width == 0 ? terminalBidiFrame(last) : old
+    return shown.width == 0 || shown.rows.some(row => opensWithMark(row)) ? `\x1b[H\x1b[${next.height}M` : ""
+  }
+  let out = ""
+  for (let y = 0; y < old.rows.length && y < next.rows.length; y += 1) {
+    if (old.rows[y] != next.rows[y] && opensWithMark(old.rows[y])) {
+      out += `\x1b[${y + 1};1H${BLANK_LINE}`
+    }
+  }
+  return out
+}
+
+function opensWithMark(row: string): bool {
+  if (!bidi.containsRtl(row)) {
+    return false
+  }
+  const cells = cellsOf(row, -1).cells
+  return cells.length > 0 && bidi.opensWithMark(cells[0].value)
+}
+
+function cellsOf(row: string, column: int): Split {
+  let cells: bidi.BidiChar[] = []
+  let lead: string[] = []
+  let held = style.plain()
+  let link = ""
+  let x = 0
+  let caret = -1
+  let at = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27) {
+      const end = wrap.sequence(row, at)
+      const kind = wrap.kept(row, at, end)
+      if (kind == 1) {
+        held = style.apply(held, row.slice(at + 2, end - 1))
+      } else if (kind == 2) {
+        link = row.slice(at, end)
+      } else if (kind == 3) {
+        link = ""
+      } else {
+        lead.push(row.slice(at, end))
+      }
+      at = end
+      continue
+    }
+    const end = wrap.step(row, at)
+    const width = wrap.measure(row, at, end)
+    if (width == 0 && cells.length > 0) {
+      cells[cells.length - 1].value += row.slice(at, end)
+    } else {
+      if (x == column) {
+        caret = cells.length
+      }
+      cells.push({ value: row.slice(at, end), width, held, link, at: x })
+      x += width
+    }
+    at = end
+  }
+  return { lead: lead.join(""), cells, caret }
+}
+
+function rowOf(lead: string, cells: bidi.BidiChar[]): string {
+  let parts = [lead]
+  let held = style.plain()
+  let link = ""
+  for (const cell of cells) {
+    if (cell.link != link) {
+      if (link != "") {
+        parts.push(UNLINK)
+      }
+      parts.push(cell.link)
+      link = cell.link
+    }
+    if (cell.held != held) {
+      parts.push(RESET)
+      parts.push(style.open(cell.held))
+      held = cell.held
+    }
+    parts.push(cell.value)
+  }
+  if (link != "") {
+    parts.push(UNLINK)
+  }
+  if (held != style.plain()) {
+    parts.push(RESET)
+  }
+  return parts.join("")
+}

@@ -1,0 +1,73 @@
+const CHUNK_SIZE = 8192
+const MAX_SCAN_BYTES = 10485760
+const MAX_READ_BYTES = 10485760
+
+type Context = { content: string, lineOffset: int }
+
+function excerpt(path: string, matchByte: int, matched: string, newlines: int, contextLines: int): Context uses files {
+  const beforeStart = max(0, matchByte - CHUNK_SIZE)
+  const before = files.part(path, beforeStart, matchByte - beforeStart)
+  let head = 0
+  let feeds = 0
+  for (let i = before.length - 1; i >= 0; i -= 1) {
+    if (before.charCodeAt(i) == 10) {
+      if (feeds == contextLines) {
+        head = i + 1
+        break
+      }
+      feeds += 1
+    }
+  }
+  const after = files.part(path, matchByte + matched.length, CHUNK_SIZE)
+  let end = after.length
+  let tail = 0
+  for (let i = 0; i < after.length; i += 1) {
+    if (after.charCodeAt(i) == 10) {
+      if (tail == contextLines) {
+        end = i + 1
+        break
+      }
+      tail += 1
+    }
+  }
+  const raw = before.slice(head) + matched + after.slice(0, end)
+  return { content: utf8.repair(raw).split("\r\n").join("\n"), lineOffset: newlines - feeds + 1 }
+}
+
+function scanForContext(path: string, needle: string, contextLines: int): Context | null uses files {
+  const crlf = needle.split("\r\n").join("\n").split("\n").join("\r\n")
+  const keep = max(needle.length, crlf.length) - 1
+  let carry = ""
+  let position = 0
+  let newlines = 0
+  while (position < MAX_SCAN_BYTES) {
+    const part = files.part(path, position, min(CHUNK_SIZE, MAX_SCAN_BYTES - position))
+    if (part.length == 0) {
+      break
+    }
+    const block = carry + part
+    const lfHit = block.indexOf(needle)
+    const crlfHit = crlf == needle ? -1 : block.indexOf(crlf)
+    const wide = crlfHit >= 0 && (lfHit < 0 || crlfHit < lfHit)
+    const hit = wide ? crlfHit : lfHit
+    if (hit >= 0) {
+      return excerpt(path, position - carry.length + hit, wide ? crlf : needle, newlines + cutOutput.countNewlines(block.slice(0, hit)), contextLines)
+    }
+    const advance = max(0, block.length - keep)
+    newlines += cutOutput.countNewlines(block.slice(0, advance))
+    carry = block.slice(advance)
+    position += part.length
+  }
+  return null
+}
+
+function forEdits(path: string, edits: editMatching.FileEdit[]): Context | null uses files {
+  if (edits.length == 1 && edits[0].old_string != "") {
+    return scanForContext(path, edits[0].old_string, 3)
+  }
+  if (files.stat(path).size > MAX_READ_BYTES) {
+    return null
+  }
+  const content = files.part(path, 0, MAX_READ_BYTES + 1)
+  return content.length > MAX_READ_BYTES ? null : { content: utf8.repair(content).split("\r\n").join("\n"), lineOffset: 1 }
+}

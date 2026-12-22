@@ -1,0 +1,124 @@
+type Destination = { folder: string, path: string, key: string }
+
+const MODEL_NAME = regex.compile("^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*$", "")
+
+const DRIVE_PREFIX = regex.compile("^[A-Za-z]:", "")
+
+function relative(path: string): bool {
+  return recipesFile.weightPath(path) && !regex.test(DRIVE_PREFIX, path)
+}
+
+function recipeOf(raw: json.Value): recipes.HostRecipe fails externalFailed.ExternalFailed {
+  const checked = recipesFile.validateRecipe(raw)
+  const recipe = checked.recipe
+  if (recipe == null) {
+    fail externalFailed.ExternalFailed { message: checked.issues.join("; ") }
+  }
+  if (!regex.test(MODEL_NAME, recipe.model)) {
+    fail externalFailed.ExternalFailed { message: "Invalid model name" }
+  }
+  const manifest = recipe.weightManifest
+  if (manifest == null || manifest.model != recipe.model || manifest.include != (recipe.include ?? "") || !bankManifest.bytesMatchRecipe(bankManifest.manifestBytes(manifest), recipe.weightsGb) || !manifest.files.every(file => (file.sha256 ?? "") != "" && relative(file.path))) {
+    fail externalFailed.ExternalFailed { message: "A SHA256 manifest is required" }
+  }
+  for (const path of [recipe.weightFile, recipe.mmproj, recipe.chatTemplateFile]) {
+    if (path == null || (relative(path) && manifest.files.some(file => file.path == path))) {
+      continue
+    }
+    fail externalFailed.ExternalFailed { message: "Model files must be relative manifest members" }
+  }
+  return recipe
+}
+
+function destination(recipe: recipes.HostRecipe, requested: string | null): Destination uses files, shell fails externalFailed.ExternalFailed {
+  const named = requested ?? hostBank.bankFolder()
+  if (named == null || named == "") {
+    fail externalFailed.ExternalFailed { message: "Choose a Bank folder with --bank <folder>." }
+  }
+  const style = filesPath.style()
+  const folder = paths.isAbsolute(style, named) ? paths.normalize(style, named) : paths.normalize(style, paths.join(style, filesCwd.getOriginalCwd(), named))
+  const path = hostBank.bankModelFolder(folder, recipe)
+  if (paths.dirname(style, path) != folder) {
+    fail externalFailed.ExternalFailed { message: "Invalid Bank model destination" }
+  }
+  return { folder, path, key: hostVolumes.volumeModel(recipe) }
+}
+
+function lstatKind(path: string): string uses files {
+  const seen = files.lstat(path) catch {
+    return ""
+  }
+  return seen.kind
+}
+
+function planBank(raw: json.Value, folder: string | null): json.Value uses files, shell fails externalFailed.ExternalFailed {
+  const recipe = recipeOf(raw)
+  const target = destination(recipe, folder)
+  let out: Map<string, json.Value> = new Map()
+  out.set("folder", jsonvalue.text(target.folder))
+  out.set("path", jsonvalue.text(target.path))
+  out.set("key", jsonvalue.text(target.key))
+  out.set("exists", folders.exists(target.path) || hostBank.readBankRegistry().models.has(target.key))
+  const free = hostBank.bankFree(target.folder)
+  out.set("free", free == null ? null : free)
+  return { kind: "map", map: out }
+}
+
+function registerBank(raw: json.Value, folder: string): json.Value uses files, shell, clock, random, screen fails externalFailed.ExternalFailed {
+  const recipe = recipeOf(raw)
+  const target = destination(recipe, folder)
+  const lock = paths.join(filesPath.style(), hostStore.hostDirectory(), "external-bank.lock")
+  const owner = uuid.randomUUID()
+  pidLock.acquirePidLockWithRetry(lock, owner, "assume-alive", 0) catch (e: pidLock.PidLockBusyError) {
+    fail externalFailed.ExternalFailed { message: "Lock file is already being held" }
+  }
+  const result = catch registered(recipe, target)
+  pidLock.releasePidLock(lock, owner)
+  if (!result.ok) {
+    fail result.failure
+  }
+  return result.value
+}
+
+function registered(recipe: recipes.HostRecipe, target: Destination): json.Value uses files, shell, clock, random fails externalFailed.ExternalFailed {
+  if (hostBank.readBankRegistry().models.has(target.key)) {
+    fail externalFailed.ExternalFailed { message: `Bank model already exists: ${recipe.model}` }
+  }
+  const real = files.realpath(target.path) catch {
+    fail externalFailed.ExternalFailed { message: "Bank destination must be a regular directory" }
+  }
+  const realFolder = files.realpath(target.folder) catch {
+    fail externalFailed.ExternalFailed { message: "Bank destination must be a regular directory" }
+  }
+  const style = filesPath.style()
+  if (lstatKind(target.path) != "folder" || paths.dirname(style, real) != realFolder) {
+    fail externalFailed.ExternalFailed { message: "Bank destination must be a regular directory" }
+  }
+  let names = ["SHA256SUMS"]
+  for (const file of recipe.weightManifest?.files ?? []) {
+    names.push(file.path)
+  }
+  for (const name of names) {
+    let path = target.path
+    for (const part of name.split("/")) {
+      path = paths.join(style, path, part)
+      if (lstatKind(path) == "link") {
+        fail externalFailed.ExternalFailed { message: "Bank files must not be symlinks" }
+      }
+    }
+    if (lstatKind(path) != "file") {
+      fail externalFailed.ExternalFailed { message: "Bank member is not a regular file" }
+    }
+  }
+  try {
+    hostBank.verifyBank(recipe, target.folder, (_text: string) => {}, () => false)
+    hostBank.writeBankRegistry({ ...hostBank.readBankRegistry(), folder: target.folder })
+  } catch (e: hostStore.HostFailed) {
+    fail externalFailed.ExternalFailed { message: e.message }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", jsonvalue.text(target.path))
+  out.set("key", jsonvalue.text(target.key))
+  out.set("registered", { kind: "bool", bool: true })
+  return { kind: "map", map: out }
+}

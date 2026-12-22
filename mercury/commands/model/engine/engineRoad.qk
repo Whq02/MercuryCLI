@@ -1,0 +1,310 @@
+const ORDER = "engine:switch:"
+const PULL_PACE_WINDOW_MS = 15000
+const SWITCH_STEP_MS = 50
+
+type Road = { acts: Map<string, engineFacts.EngineRoadAct>, notice: string | null, version: int, stopping: string[], switched: setupTypes.SessionSwitch | null }
+
+type SwitchOutcome = { ok: bool, switched: bool, words: string }
+
+type Reader = (again: bool) => engineFacts.EngineFacts uses files, shell, clock, random, screen fails files.Denied
+
+let road: Road = { acts: new Map(), notice: null, version: 0, stopping: [], switched: null }
+
+door function engineRoadVersion(): int {
+  return road.version
+}
+
+door function engineRoadActs(): Map<string, engineFacts.EngineRoadAct> {
+  return road.acts
+}
+
+door function engineRoadNotice(): string | null {
+  return road.notice
+}
+
+door function setAct(key: string, act: engineFacts.EngineRoadAct | null) {
+  if (act == null) {
+    road.acts.delete(key)
+  } else {
+    road.acts.set(key, act)
+  }
+  road.version += 1
+}
+
+door function setNotice(notice: string | null) {
+  road.notice = notice
+  road.version += 1
+}
+
+door function stopAsked(key: string) {
+  if (!road.stopping.includes(key)) {
+    road.stopping.push(key)
+  }
+}
+
+door function stopRequested(key: string): bool {
+  return road.stopping.includes(key)
+}
+
+door function released(key: string) {
+  road.stopping = road.stopping.filter(each => each != key)
+}
+
+door function switchAsked(model: string) {
+  road.switched = null
+  chat.orderDue(`${ORDER}${model}`)
+}
+
+door function switchedTo(outcome: setupTypes.SessionSwitch) {
+  road.switched = outcome
+}
+
+door function switchTaken(): setupTypes.SessionSwitch | null {
+  const outcome = road.switched
+  road.switched = null
+  return outcome
+}
+
+function alsoFor(root: string): localDiscovery.ProbeTarget[] uses files, shell, clock, random, screen {
+  if (localDiscovery.cachedLocalModels().some(record => record.baseUrl == `${root}/v1`)) {
+    return []
+  }
+  const pinned = (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim()
+  let gguf: localDiscovery.ProbeTarget[] = []
+  if (pinned == "") {
+    for (const at of ggufServers.ggufServerRoots()) {
+      gguf.push({ kind: "llamacpp", root: at })
+    }
+  }
+  const defaults = pinned == "" ? [...localDiscovery.DEFAULT_LOCAL_PROBE_TARGETS.map(target => `${target.kind}=${target.root}`), ...gguf.map(target => `llamacpp=${target.root}`)] : pinned.toLowerCase() == "none" ? [] : pinned.split(",")
+  if (defaults.some(entry => entry.trim().endsWith(`=${root}`))) {
+    return []
+  }
+  return [...gguf, { kind: "mercury", root }]
+}
+
+function warn(text: string) uses screen, clock {
+  seatReceipts.mintImmediateReceipt(text, "warning", null)
+}
+
+function switchSession(model: string): setupTypes.SessionSwitch uses files, shell, clock, screen {
+  switchAsked(model)
+  chat.repaint(clock.now())
+  while (true) {
+    const outcome = switchTaken()
+    if (outcome != null) {
+      return outcome
+    }
+    pace.beat(SWITCH_STEP_MS, "the engine switch the user asked for has no wake of its own")
+  }
+  return { settled: "unavailable", settledBy: "none", saved: "" }
+}
+
+function saveDefault(model: string): setupTypes.SessionSwitch uses files, shell, clock, screen {
+  let saved = ""
+  try {
+    saved = persistModelChoice.persistModelChoice(model).sentence
+  } catch (e: files.Denied) {
+    saved = ""
+  }
+  return { settled: "unavailable", settledBy: "none", settledDetail: "the in-process engine has no state setter here", saved }
+}
+
+function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
+  if (applied.refused) {
+    switchedTo({ settled: "refused", settledBy: applied.by, settledDetail: applied.words, saved: "" })
+    return "done"
+  }
+  switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: applied.by, saved: persistModelChoice.persistModelChoice(model).sentence })
+  return "done"
+}
+
+function switchToEngine(served: localEngineContracts.EngineServed): SwitchOutcome uses files, shell, network, clock, random, screen, secrets {
+  const root = `http://${engineFacts.servedAddress(served.port)}`
+  const noSession = !focusedConnector.hasFocusedSession()
+  const result = setupChoose.pickLocalModel(served.name, root, "mercury", noSession ? saveDefault : switchSession, clock.now(), alsoFor(root))
+  if (noSession && result.ok) {
+    return { ok: true, switched: false, words: `${result.model} is your default model${result.saved}${itemGap.GAP}New Session starts on it` }
+  }
+  return { ok: result.ok, switched: result.settled == "applied" || result.settled == "queued" || result.settled == "no-op", words: result.words }
+}
+
+function pulled(row: localEngineContracts.EngineModelRow): bool uses files, shell, clock, random, screen {
+  const key = row.repo
+  setAct(key, engineFacts.pullActOf(row.bytesOnDisk, row.downloadBytes ?? null, {}))
+  let readings: enginePull.PullSample[] = []
+  try {
+    enginePull.pullCheckpoint(row.repo, progress => {
+      readings.push({ at: clock.now(), bytes: progress.bytes })
+      while (readings.length > 2 && readings[readings.length - 1].at - readings[0].at > PULL_PACE_WINDOW_MS) {
+        readings = readings.slice(1)
+      }
+      setAct(key, engineFacts.pullActOf(progress.bytes, progress.totalBytes, enginePull.pullPace(readings, progress.totalBytes)))
+    }, () => stopRequested(key))
+  } catch (e: enginePull.EnginePullError) {
+    setAct(key, null)
+    if (e.stopped) {
+      setNotice(`the download stopped${itemGap.GAP}it resumes next time`)
+      return false
+    }
+    warn(engineFacts.feedPullFailed(row.label, e.message))
+    return false
+  }
+  seatReceipts.mintImmediateReceipt(engineFacts.feedPulled(row.label, row.downloadBytes ?? row.bytesOnDisk), "info", null)
+  return true
+}
+
+function started(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen, secrets {
+  const key = row.repo
+  const name = row.shortName
+  setAct(key, { kind: "starting", name, port: 0, seconds: 0 })
+  let served: engineServe.EngineStarted | null = null
+  try {
+    served = engineServe.startEngine({ repo: row.repo, window, name, port: row.port, promptCacheGib: row.promptCacheGib }, {
+      ...engineServe.plainIo(),
+      stopped: () => stopRequested(key),
+      onPort: pick => setAct(key, { kind: "starting", name, port: pick.port, seconds: 0 }),
+      onLoading: seconds => {
+        const act = engineRoadActs().get(key)
+        setAct(key, { kind: "starting", name, port: act != null && act.kind == "starting" ? act.port : 0, seconds })
+      }
+    })
+  } catch (e: engineServe.EngineStartError) {
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+    const refusal = e.refusal
+    if (refusal != null) {
+      const before = engineRoadActs().get(key)
+      const port = before != null && before.kind == "starting" ? before.port : 0
+      setAct(key, { kind: "refused", window, refusal })
+      const busy = refusal.port
+      if (refusal.kind == "port" && busy != null) {
+        warn(engineFacts.feedPortBusy(busy))
+      } else if (refusal.kind == "exited") {
+        warn(engineFacts.feedExited(name, port))
+      } else {
+        warn(engineFacts.feedRefused(name, window, refusal))
+      }
+      return
+    }
+    const tight = e.tight
+    if (tight != null) {
+      setAct(key, { kind: "tight", window, needBytes: tight.needBytes, freeBytes: tight.freeBytes, offers: tight.offers, holds: tight.window })
+      warn(engineFacts.feedTight(tight.needBytes, tight.freeBytes, tight.offers, tight.window ?? null))
+      return
+    }
+    setAct(key, null)
+    setNotice(e.message)
+    return
+  }
+  const started = served
+  if (started == null) {
+    return
+  }
+  setAct(key, null)
+  const switched = switchToEngine(started.served)
+  const busy = engineServe.readServedRecord("session")?.busy
+  const s = started.served
+  seatReceipts.mintImmediateReceipt(busy != null ? engineFacts.feedServesElsewhere(s.name, s.port, busy.port, s.window, switched.switched) : engineFacts.feedServes(s.name, s.window, s.port, switched.switched), "info", null)
+  const said: string[] = switched.ok && switched.switched ? [] : [switched.words]
+  const parts = [...said, ...started.warnings]
+  setNotice(parts.length > 0 ? parts.join(itemGap.GAP) : null)
+}
+
+function serveEngineRow(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen, secrets {
+  const key = row.repo
+  const running = engineRoadActs().get(key)
+  if (running != null && (running.kind == "pulling" || running.kind == "starting")) {
+    return
+  }
+  released(key)
+  if (row.state != "not-pulled" || pulled(row)) {
+    started(row, window)
+  }
+  released(key)
+}
+
+function stopEngineRow(repo: string, served: localEngineContracts.EngineServed[]): string uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed {
+  const act = engineRoadActs().get(repo)
+  if (act != null && act.kind == "pulling") {
+    stopAsked(repo)
+    enginePull.stopEnginePull(repo)
+    return `stopping the download${itemGap.GAP}it resumes next time`
+  }
+  if (act != null && act.kind == "starting") {
+    stopAsked(repo)
+    return "stopping the start"
+  }
+  const mine = served.find(candidate => candidate.repo == repo)
+  if (mine == null) {
+    return `nothing to stop${itemGap.GAP}Mercury did not start it`
+  }
+  setAct(repo, null)
+  const stopped = engineServe.stopEngine(mine.name, "session", true)
+  const unread = stopped.readError
+  if (unread != null) {
+    return `the record of what is already serving could not be read (${unread})${itemGap.GAP}nothing was stopped`
+  }
+  localDiscovery.refreshLocalDiscovery(true, clock.now())
+  seatReceipts.mintImmediateReceipt(engineFacts.feedStopped(mine.name), "info", null)
+  return stopped.warnings.length > 0 ? `stopped ${mine.name}${itemGap.GAP}${stopped.warnings.join(itemGap.GAP)}` : `stopped ${mine.name}`
+}
+
+function installLlamaCppThen(plan: engineInstall.LlamaCppInstallPlan): bool uses files, shell, clock, screen {
+  setAct("install", { kind: "installing" })
+  const outcome = engineInstall.installLlamaCpp(plan, line => setAct("install", { kind: "installing", line }), null)
+  setAct("install", null)
+  if (!outcome.ok) {
+    warn(`\u{25b2} llama.cpp did not install${itemGap.GAP}${outcome.line}${itemGap.GAP}/model tries again`)
+    return false
+  }
+  const engine = localEngine.findLocalEngine(null)
+  if (!engine.llamacpp.found) {
+    warn(`\u{25b2} llama.cpp is not installed${itemGap.GAP}/model installs it`)
+    return false
+  }
+  seatReceipts.mintImmediateReceipt(`${engine.words} installed${itemGap.GAP}${localEngineIdentity.ENGINE_WORDS}`, "info", null)
+  return true
+}
+
+function onEngineAct(act: engineRows.EngineAct, read: Reader) uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed {
+  const facts = read(false)
+  const plan = facts.install
+  switch (act.kind) {
+    case "install":
+      if (plan != null && installLlamaCppThen(plan)) {
+        read(true)
+      }
+    case "serve": {
+      const wanted = act.row.repo
+      const row = facts.rows.find(candidate => candidate.repo == wanted)
+      if (row == null) {
+        return
+      }
+      if (plan != null) {
+        const installed = installLlamaCppThen(plan)
+        read(true)
+        if (!installed) {
+          return
+        }
+      }
+      let stopTail: string | null = null
+      const served = facts.served.find(candidate => candidate.repo == row.repo)
+      if (row.state == "serving" && served != null) {
+        const lead = `stopped ${served.name}${itemGap.GAP}`
+        const stopResult = stopEngineRow(row.repo, facts.served)
+        if (stopResult.startsWith(lead)) {
+          stopTail = stopResult.slice(lead.length)
+        }
+      }
+      serveEngineRow({ ...row, state: row.state == "serving" ? "on-disk" : row.state }, act.window)
+      if (stopTail != null) {
+        const standing = engineRoadNotice()
+        setNotice(standing != null ? `${standing}${itemGap.GAP}${stopTail}` : stopTail)
+      }
+    }
+    case "stop":
+      setNotice(stopEngineRow(act.row.repo, facts.served))
+    case "switch":
+  }
+}

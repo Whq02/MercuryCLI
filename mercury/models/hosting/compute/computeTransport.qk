@@ -1,0 +1,199 @@
+type Ran = { code: int, stdout: string, stderr: string }
+
+type RunInput = { cwd: string | null, inputFile: string | null, outputFile: string | null }
+
+type Running = { bin: string, child: int, code: int, stdout: string, stderr: string, outputFile: string | null, gathered: string[] }
+
+type Piece = { stream: string, text: string }
+
+failure ComputeFailed { message: string }
+
+failure ComputeStopped { reason: string }
+
+const KEPT_CHARS = 8192
+
+const GLANCE_MS = 200
+
+const CONTROLS = regex.compile("\\x1b(?:\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)|\\[[0-?]*[ -/]*[@-~]|[@-Z\\\\-_])", "g")
+
+const CC_CF = regex.compile("[\\p{Cc}\\p{Cf}]+", "gu")
+
+const HELD_BY_A_PIPE = "exec 4<&0; in=$1; out=$2; shift 2; if [ -n \"$out\" ]; then (umask 077; set -C; : >\"$out\") || exit 1; \"$@\" <\"$in\" >\"$out\" 4<&- & child=$!; else \"$@\" <\"$in\" 4<&- & child=$!; fi; (cat <&4; kill -9 \"$child\") >/dev/null 2>&1 & watch=$!; exec 4<&-; wait \"$child\"; code=$?; kill \"$watch\" 2>/dev/null; exit \"$code\""
+
+const NEVER_CONNECTED = regex.compile("^(?:ssh: connect to host \\S+ port \\d+: |kex_exchange_identification: |Connection (?:closed|reset) by \\S+ port \\d+|Connection timed out during banner exchange)", "m")
+
+const CONNECT_AGAIN_FOR_MS = 20000
+
+const CONNECT_AGAIN_EVERY_MS = 2000
+
+const WINDOWS_PROCESS_ENV = ["SystemRoot", "SystemDrive", "windir", "ProgramData", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "ComSpec", "PATHEXT"]
+
+function stripTerminalControls(text: string): string {
+  return regex.replace(CC_CF, regex.replace(CONTROLS, text, ""), " ").trim()
+}
+
+function runnerSshArgs(target: hostSsh.SshTarget): string[] uses files, shell fails ComputeFailed {
+  const key = target.key ?? ""
+  const base = hostSsh.sshArguments(target) catch (e: hostStore.HostFailed) {
+    fail ComputeFailed { message: e.message }
+  }
+  return ["-T", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", ...(key != "" ? ["-o", "IdentitiesOnly=yes"] : []), "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "GSSAPIDelegateCredentials=no", "-o", "ClearAllForwardings=yes", "-o", "ControlPath=none", "-o", "PermitLocalCommand=no", ...base]
+}
+
+function cloudChildEnv(): Map<string, string> uses files, shell {
+  const env = hostEnv.hostEnv("own")
+  let child: Map<string, string> = new Map()
+  for (const name of ["PATH", "HOME", "USERPROFILE", "SSH_AUTH_SOCK"]) {
+    const value = env.get(name)
+    if (value == null || !(name != "SSH_AUTH_SOCK" || value != "")) {
+      continue
+    }
+    child.set(name, value)
+  }
+  if (files.system() == "windows") {
+    for (const name of WINDOWS_PROCESS_ENV) {
+      const value = env.get(name)
+      if (value == null) {
+        continue
+      }
+      child.set(name, value)
+    }
+  }
+  return child
+}
+
+function cloudGitEnv(): Map<string, string> uses files, shell {
+  const absent = paths.join(filesPath.style(), mercuryTempDir.getMercuryTempDir(), "git-no-settings")
+  files.remove(absent) catch { }
+  let env = cloudChildEnv()
+  env.set("GIT_CONFIG_NOSYSTEM", "1")
+  env.set("GIT_CONFIG_GLOBAL", absent)
+  env.set("GIT_TERMINAL_PROMPT", "0")
+  env.set("LC_ALL", "C")
+  return env
+}
+
+function kept(text: string): string {
+  return text.length > KEPT_CHARS ? text.slice(text.length - KEPT_CHARS) : text
+}
+
+function begin(bin: string, args: string[], input: RunInput): Running uses files, shell fails ComputeFailed {
+  const env = cloudGitEnv()
+  const windows = files.system() == "windows"
+  const program = hostSsh.sshProgram(bin) catch (e: hostStore.HostFailed) {
+    fail ComputeFailed { message: e.message }
+  }
+  const argv = windows ? [program, ...args] : ["sh", "-c", HELD_BY_A_PIPE, "sh", input.inputFile ?? "/dev/null", input.outputFile ?? "", bin, ...args]
+  const cwd = input.cwd
+  const child = (cwd == null ? shell.start(argv, { env }) : shell.start(argv, { env, cwd })) catch {
+    fail ComputeFailed { message: `${bin} could not start.` }
+  }
+  let running: Running = { bin, child, code: -1, stdout: "", stderr: "", outputFile: windows ? input.outputFile : null, gathered: [] }
+  const inputFile = input.inputFile
+  if (windows && inputFile != null) {
+    const text = files.read(inputFile) catch {
+      shell.stop(child)
+      fail ComputeFailed { message: `${bin} could not read its input ${inputFile}.` }
+    }
+    shell.write(child, text) catch {
+    }
+  }
+  return running
+}
+
+function step(mut r: Running, limitMs: int): Piece[] uses shell {
+  if (r.code != -1) {
+    return []
+  }
+  let pieces: Piece[] = []
+  try {
+    const seen = shell.read(r.child, limitMs)
+    if (seen.stdout != "") {
+      if (r.outputFile != null) {
+        r.gathered.push(seen.stdout)
+      } else {
+        r.stdout = kept(r.stdout + seen.stdout)
+        pieces.push({ stream: "stdout", text: seen.stdout })
+      }
+    }
+    if (seen.stderr != "") {
+      r.stderr = kept(r.stderr + seen.stderr)
+      pieces.push({ stream: "stderr", text: seen.stderr })
+    }
+    r.code = seen.code
+  } catch (e: shell.TimedOut) {
+  } catch (e: shell.Closed) {
+    r.code = 1
+  }
+  return pieces
+}
+
+function stop(mut r: Running) uses shell {
+  if (r.code == -1) {
+    shell.stop(r.child)
+    r.code = 137
+  }
+}
+
+function settle(r: Running): Ran uses files fails ComputeFailed {
+  const out = r.outputFile
+  if (out != null) {
+    files.write(out, r.gathered.join("")) catch {
+      fail ComputeFailed { message: `${r.bin} could not write its output ${out}.` }
+    }
+  }
+  return { code: r.code, stdout: r.stdout, stderr: r.stderr }
+}
+
+function execute(bin: string, args: string[], input: RunInput, stopped: () => bool): Ran uses files, shell fails ComputeFailed | ComputeStopped {
+  if (stopped()) {
+    fail ComputeStopped { reason: "stopped" }
+  }
+  let r = begin(bin, args, input)
+  while (r.code == -1) {
+    step(r, GLANCE_MS)
+    if (r.code == -1 && stopped()) {
+      stop(r)
+      fail ComputeStopped { reason: "stopped" }
+    }
+  }
+  return settle(r)
+}
+
+function answerOf(bin: string, ran: Ran): string fails ComputeFailed {
+  if (ran.code != 0) {
+    const said = hostSsh.sshSaidNothing(bin, ran.code, ran.stderr + ran.stdout) ? hostSsh.SSH_SAID_NOTHING : stripTerminalControls(ran.stderr != "" ? ran.stderr : ran.stdout)
+    fail ComputeFailed { message: `${bin} exited ${ran.code}: ${said}` }
+  }
+  return ran.stdout.trim()
+}
+
+function checked(bin: string, args: string[], input: RunInput, stopped: () => bool): string uses files, shell fails ComputeFailed | ComputeStopped {
+  return answerOf(bin, execute(bin, args, input, stopped))
+}
+
+function remote(target: hostSsh.SshTarget, script: string, input: RunInput, stopped: () => bool): string uses files, shell fails ComputeFailed | ComputeStopped {
+  return checked("ssh", [...runnerSshArgs(target), script], input, stopped)
+}
+
+function reach(target: hostSsh.SshTarget, script: string, stopped: () => bool): Ran uses files, shell, clock fails ComputeFailed | ComputeStopped {
+  const giveUpAt = clock.now() + CONNECT_AGAIN_FOR_MS
+  while (true) {
+    const ran = execute("ssh", [...runnerSshArgs(target), script], { cwd: null, inputFile: null, outputFile: null }, stopped)
+    if (ran.code != 255 || ran.stdout != "" || !(ran.stderr.trim() == "" || regex.test(NEVER_CONNECTED, ran.stderr)) || clock.now() >= giveUpAt) {
+      return ran
+    }
+    const until = clock.now() + CONNECT_AGAIN_EVERY_MS
+    while (clock.now() < until) {
+      if (stopped()) {
+        fail ComputeStopped { reason: "stopped" }
+      }
+      clock.sleep(Math.min(GLANCE_MS, until - clock.now()))
+    }
+  }
+  fail ComputeStopped { reason: "stopped" }
+}
+
+function remoteOnceReached(target: hostSsh.SshTarget, script: string, stopped: () => bool): string uses files, shell, clock fails ComputeFailed | ComputeStopped {
+  return answerOf("ssh", reach(target, script, stopped))
+}

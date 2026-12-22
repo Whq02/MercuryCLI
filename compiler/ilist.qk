@@ -1,0 +1,167 @@
+function label(mut p: schema.Piece): int {
+  const id = p.labels
+  p.labels += 1
+  return id
+}
+
+function temp(mut p: schema.Piece): int {
+  const slot = p.slots
+  p.slots += 1
+  return slot
+}
+
+function open(p: schema.Piece): bool {
+  const last = p.ops.length == 0 ? opcode.LABEL : p.ops[p.ops.length - 1] & 127
+  return last != opcode.JUMP && last != opcode.RETURN && last != opcode.RAISE
+}
+
+function pack(mut p: schema.Piece, code: int, n: int, name: string): int {
+  let at = 0
+  if (name != "") {
+    at = p.texts.length
+    p.texts.push(name)
+  }
+  if (n << 32 >> 32 == n) {
+    return code | at << 8 | n << 32
+  }
+  p.wide.push(n)
+  return code | 128 | at << 8 | (p.wide.length - 1) << 32
+}
+
+function op(mut p: schema.Piece, code: int, n: int, name: string) {
+  const word = pack(p, code, n, name)
+  p.ops.push(word)
+}
+
+function copy(mut q: schema.Piece, p: schema.Piece, word: int) {
+  q.ops.push((word & 0xffffff80) == 0 ? word : pack(q, word & 127, value(p, word), text(p, word)))
+}
+
+function text(p: schema.Piece, word: int): string {
+  return p.texts[word >> 8 & 0xffffff]
+}
+
+function value(p: schema.Piece, word: int): int {
+  return (word & 128) != 0 ? p.wide[word >> 32] : word >> 32
+}
+
+function number(mut p: schema.Piece, n: int) {
+  if (n << 32 >> 32 == n) {
+    p.ops.push(opcode.CONST | n << 32)
+  } else {
+    p.ops.push(opcode.CONST | 128 | p.wide.length << 32)
+    p.wide.push(n)
+  }
+}
+
+function field(mut p: schema.Piece, key: int, name: string) {
+  p.ops.push(opcode.CONST | p.texts.length << 8 | key << 32)
+  p.texts.push(name)
+}
+
+function heap(mut p: schema.Piece) {
+  p.ops.push(opcode.HEAP)
+}
+
+function data(mut p: schema.Piece, literal: string) {
+  dataAt(p, literal, 0)
+}
+
+function dataAt(mut p: schema.Piece, literal: string, site: int) {
+  const source = site > 0 && site < 0x80000000 ? site : 0
+  p.ops.push(opcode.DATA | p.texts.length << 8 | source << 32)
+  p.texts.push(literal)
+}
+
+function shape(mut p: schema.Piece, arm: int) {
+  p.ops.push(opcode.SHAPE | arm << 32)
+}
+
+function load(mut p: schema.Piece, slot: int) {
+  p.ops.push(opcode.LOAD | slot << 32)
+}
+
+function save(mut p: schema.Piece, slot: int) {
+  p.ops.push(opcode.SAVE | slot << 32)
+}
+
+function address(mut p: schema.Piece, slot: int) {
+  p.ops.push(opcode.ADDR | slot << 32)
+}
+
+function read(mut p: schema.Piece) {
+  p.ops.push(opcode.READ)
+}
+
+function fetch(mut p: schema.Piece, offset: int) {
+  p.ops.push(opcode.READ | offset << 32)
+}
+
+function put(mut p: schema.Piece) {
+  p.ops.push(opcode.PUT)
+}
+
+function dup(mut p: schema.Piece) {
+  p.ops.push(opcode.DUP)
+}
+
+function drop(mut p: schema.Piece) {
+  p.ops.push(opcode.DROP)
+}
+
+function swap(mut p: schema.Piece) {
+  p.ops.push(opcode.SWAP)
+}
+
+function unary(mut p: schema.Piece, operator: string) {
+  p.ops.push(opcode.UNARY | p.texts.length << 8)
+  p.texts.push(operator)
+}
+
+function binary(mut p: schema.Piece, operator: string) {
+  p.ops.push(opcode.BINARY | p.texts.length << 8)
+  p.texts.push(operator)
+}
+
+function here(mut p: schema.Piece, labelId: int) {
+  p.ops.push(opcode.LABEL | labelId << 32)
+}
+
+function jump(mut p: schema.Piece, labelId: int) {
+  p.ops.push(opcode.JUMP | labelId << 32)
+}
+
+function zero(mut p: schema.Piece, labelId: int) {
+  p.ops.push(opcode.ZERO | labelId << 32)
+}
+
+function call(mut p: schema.Piece, name: string, argc: int) {
+  p.ops.push(opcode.CALL | p.texts.length << 8 | argc << 32)
+  p.texts.push(name)
+}
+
+function intr(mut p: schema.Piece, name: string, argc: int) {
+  p.ops.push(opcode.INTR | p.texts.length << 8 | argc << 32)
+  p.texts.push(name)
+}
+
+function finish(mut p: schema.Piece) {
+  p.ops.push(opcode.RETURN)
+}
+
+function raise(mut p: schema.Piece) {
+  p.ops.push(opcode.RAISE)
+}
+
+function flag(mut p: schema.Piece) {
+  p.ops.push(opcode.FLAG)
+}
+
+function check(mut p: schema.Piece, handler: int) {
+  p.ops.push(opcode.CHECK | handler << 32)
+}
+
+function func(mut p: schema.Piece, name: string) {
+  p.ops.push(opcode.FUNC | p.texts.length << 8)
+  p.texts.push(name)
+}

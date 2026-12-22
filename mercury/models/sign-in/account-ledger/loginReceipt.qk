@@ -1,0 +1,3 @@
+function loginSuccessReceipt(email: string | null): string {
+  return email != null && email.trim() != "" ? `Login successful \u{2014} signed in as ${email.trim()}` : "Login successful"
+}

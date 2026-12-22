@@ -1,0 +1,256 @@
+const SIZED_IMAGE_CACHE_BYTES = 64 * 1024 * 1024
+const LEFT_OUT_MEMO_CAP = 2048
+const HEADER_PREFIX_CHARS = 96 * 1024
+const MANY = regex.compile("many[- ]images?", "i")
+const SIDE = regex.compile(">\\s*(\\d{3,5})(?:\\s*x\\s*(\\d{3,5}))?\\s*(?:px|pixels)\\b", "i")
+const STATED = regex.compile(":\\s*(\\d{3,5})\\s*(?:px|pixels)\\b", "i")
+
+type Fit = { history: dialog.Turn[], images: int, sized: int, leftOut: int, sidePx: int }
+type Context = { model: string, owner: string, images: int, limits: mediaLimits.ImageLimits, sidePx: int | null }
+type Edit = { block: dialog.Block, side: int }
+
+let sized: Map<string, dialog.Picture> = new Map()
+let omitted: Map<string, bool> = new Map()
+let sizedBytes = 0
+cache(1024) let rememberedSides: Map<string, int> = new Map()
+cache(1024) let lengths: Map<int, bool> = new Map()
+
+door function knownLength(size: int): bool {
+  return lengths.has(size)
+}
+
+door function remembered(owner: string, digest: string): int | null {
+  return rememberedSides.get(`${owner}\u{0}${digest}`)
+}
+
+door function remember(owner: string, digest: string, length: int, side: int) {
+  const key = `${owner}\u{0}${digest}`
+  rememberedSides.set(key, min(side, rememberedSides.get(key) ?? side))
+  lengths.set(length, true)
+}
+
+door function cached(key: string): dialog.Picture | null {
+  return sized.get(key)
+}
+
+door function failed(key: string): bool {
+  return omitted.has(key)
+}
+
+door function rememberSized(key: string, image: dialog.Picture) {
+  if (image.data.length > SIZED_IMAGE_CACHE_BYTES || sized.has(key)) return
+  while (sizedBytes + image.data.length > SIZED_IMAGE_CACHE_BYTES && sized.size > 0) {
+    const first = sized.keys()[0]
+    sizedBytes -= sized[first].data.length
+    sized.delete(first)
+  }
+  sized.set(key, image)
+  sizedBytes += image.data.length
+}
+
+door function rememberLeftOut(key: string) {
+  if (omitted.size >= LEFT_OUT_MEMO_CAP) omitted = new Map()
+  omitted.set(key, true)
+}
+
+function statedManyImageLimit(sentence: string): int | null {
+  const many = regex.find(MANY, sentence, 0)
+  if (many == null) return null
+  const match = regex.find(SIDE, sentence, many.end) ?? regex.find(STATED, sentence, many.end)
+  if (match == null) return null
+  const first = int(regex.group(match, sentence, 1) ?? "")
+  if (first == null || first < 1) return null
+  const second = match.groups.length > 5 ? int(regex.group(match, sentence, 2) ?? "") : null
+  return second == null || second < 1 ? first : min(first, second)
+}
+
+function statedIn(turns: dialog.Turn[]): int | null {
+  let smallest: int | null = null
+  for (const turn of turns) {
+    if (turn.role != "assistant" || turn.apiError != true) continue
+    const stated = turn.imageSidePx
+    if (stated == null || !(smallest == null || stated < smallest)) {
+      continue
+    }
+    smallest = stated
+  }
+  return smallest
+}
+
+function resultCount(part: dialog.Part): int {
+  if (part.kind != "result") return 0
+  if (part.blocks == null) return (part.images ?? []).length
+  let count = 0
+  for (const block of part.blocks) {
+    if (block.kind == "image") count += 1
+  }
+  return count
+}
+
+function countImages(turns: dialog.Turn[]): int {
+  let count = 0
+  for (const turn of turns) {
+    if (turn.role != "user") continue
+    for (const part of turn.parts) {
+      count += part.kind == "image" ? 1 : resultCount(part)
+    }
+  }
+  return count
+}
+
+function dimensions(data: string): imageResizer.Size | null {
+  const head = wirebase64.decode(data.slice(0, HEADER_PREFIX_CHARS))
+  return head == null ? null : imageResizer.readDimensions(fromCharCode(...head))
+}
+
+function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null uses shell {
+  const data = image.data
+  let side = ctx.sidePx
+  let digest = ""
+  if (knownLength(data.length)) {
+    digest = hash.sha256Hex(data)
+    const held = remembered(ctx.owner, digest)
+    if (held != null && (side == null || held < side)) side = held
+  }
+  const options: imageResizer.ResizeOptions = { model: ctx.model, imagesInRequest: ctx.images, role: tool ? "tool-result" : "input", sidePx: side }
+  const caps = imageResizer.resolveCaps(options)
+  const dims = dimensions(data)
+  if (dims == null) {
+    if (side == null || ctx.limits.manyImages == null || ctx.images <= ctx.limits.manyImages.threshold) return null
+    return { block: { kind: "text", text: attachmentNotes.unreadableRequestImage(image.media, side, ctx.images) }, side }
+  }
+  if (imageResizer.fitDimensions(dims.width, dims.height, caps) == null && data.length <= (caps.rawBytes / 3) * 4) return null
+  if (digest == "") digest = hash.sha256Hex(data)
+  const edge = side ?? max(dims.width, dims.height)
+  const patches = caps.patches == null ? "none" : `${caps.patches.patchPx}x${caps.patches.count}`
+  const key = `${ctx.limits.family}:${edge}:${caps.longEdgePx}:${caps.rawBytes}:${patches}:${data.length}:${digest}`
+  const cachedImage = cached(key)
+  if (cachedImage != null) {
+    remember(ctx.owner, digest, data.length, edge)
+    return { block: { kind: "image", media: cachedImage.media, data: cachedImage.data }, side: edge }
+  }
+  if (!failed(key)) {
+    const bytes = wirebase64.decode(data)
+    if (bytes != null) {
+      const raw = fromCharCode(...bytes)
+      try {
+        const output = nativeImage.fitted(raw, image.media.split("/").at(1) ?? "png", options)
+        const picture: dialog.Picture = { media: `image/${output.mediaType}`, data: wirebase64.encodeText(output.buffer) }
+        rememberSized(key, picture)
+        remember(ctx.owner, digest, data.length, edge)
+        return { block: { kind: "image", media: picture.media, data: picture.data }, side: edge }
+      } catch (e: imageResizer.ImageResizeError) {
+      }
+    }
+    rememberLeftOut(key)
+  }
+  if (side == null || max(dims.width, dims.height) <= side) return null
+  remember(ctx.owner, digest, data.length, side)
+  return { block: { kind: "text", text: attachmentNotes.unsizedRequestImage(dims.width, dims.height, image.media, side) }, side }
+}
+
+function recordEdit(mut fit: Fit, edit: Edit) {
+  if (edit.block.kind == "image") {
+    fit.sized += 1
+  } else {
+    fit.leftOut += 1
+    fit.sidePx = edit.side
+  }
+}
+
+function toolImages(ctx: Context, part: dialog.Part, mut fit: Fit): dialog.Part uses shell {
+  if (part.kind != "result") return part
+  const count = resultCount(part)
+  if (count == 0) return part
+  let blocks: dialog.Block[] = []
+  let notes: string[] = []
+  let images: dialog.Picture[] = []
+  let changed = false
+  let ordinal = 0
+  let input: dialog.Block[] = part.blocks ?? []
+  if (part.blocks == null) {
+    if (part.text != "") input.push({ kind: "text", text: part.text })
+    for (const image of part.images ?? []) input.push({ kind: "image", media: image.media, data: image.data })
+  }
+  for (const block of input) {
+    if (block.kind != "image") {
+      blocks.push(block)
+      continue
+    }
+    ordinal += 1
+    const edit = sizeImage(ctx, { media: block.media, data: block.data }, true)
+    if (edit == null) {
+      blocks.push(block)
+      images.push({ media: block.media, data: block.data })
+      continue
+    }
+    changed = true
+    recordEdit(fit, edit)
+    const sizedBlock = edit.block
+    blocks.push(sizedBlock)
+    if (sizedBlock.kind == "image") {
+      images.push({ media: sizedBlock.media, data: sizedBlock.data })
+      const original = dimensions(block.data)
+      const displayed = dimensions(sizedBlock.data)
+      if (original != null && displayed != null) {
+        const note = imageResizer.createImageMetadataText({ originalWidth: original.width, originalHeight: original.height, displayWidth: displayed.width, displayHeight: displayed.height }, "", { index: ordinal, count })
+        if (note != "") notes.push(note)
+      }
+    }
+  }
+  if (!changed) return part
+  for (const note of notes) blocks.push({ kind: "text", text: note })
+  let words: string[] = []
+  for (const item of blocks) {
+    if (item.kind == "text") words.push(item.text)
+  }
+  return { ...part, blocks, text: words.join("\n"), images }
+}
+
+function fitImagesToRequestCap(history: dialog.Turn[], model: string, owner: string, stated: int | null): Fit uses shell {
+  const images = countImages(history)
+  let fit: Fit = { history, images, sized: 0, leftOut: 0, sidePx: 0 }
+  if (images == 0) return fit
+  const limits = imageResizer.imageLimitsForModel(model)
+  const side = imageResizer.requestImageSidePx(limits, images, stated)
+  const ctx: Context = { owner, model, images, limits, sidePx: side }
+  for (let i = 0; i < history.length; i += 1) {
+    const turn = history[i]
+    if (turn.role != "user") continue
+    const before = fit.leftOut + fit.sized
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "image") {
+        const edit = sizeImage(ctx, { media: part.media, data: part.data }, false)
+        if (edit != null) {
+          recordEdit(fit, edit)
+          const block = edit.block
+          parts.push(block.kind == "text" ? dialog.text(block.text) : { ...part, data: block.data, media: block.media, uri: null })
+          continue
+        }
+      }
+      parts.push(part.kind == "result" ? toolImages(ctx, part, fit) : part)
+    }
+    if (before != fit.leftOut + fit.sized) fit.history[i] = { ...turn, parts }
+  }
+  return fit
+}
+
+function leftOutReceipt(fit: Fit): dialog.Part {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("count", fit.leftOut)
+  fields.set("images", fit.images)
+  fields.set("sidePx", fit.sidePx)
+  return { kind: "text", id: "", text: "", meta: true, attachment: "images_left_out", fields: entryCodec.value(fields) }
+}
+
+function leftOutMarked(history: dialog.Turn[]): bool {
+  return history.some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "images_left_out"))
+}
+
+function imagesLeftOutNoticeLine(count: int, images: int, sidePx: int): string {
+  const one = count == 1
+  const what = one ? "one image" : `${count} images`
+  const of = images > count ? ` of the ${images} in this request` : ""
+  return `${what}${of} could not be sized to the API's ${sidePx} px limit and ${one ? "was" : "were"} left out of what the model sees — the transcript keeps the original${one ? "" : "s"}; /health's Image processor row names the road this Mercury is on`
+}

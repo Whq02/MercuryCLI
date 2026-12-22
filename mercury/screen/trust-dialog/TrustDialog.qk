@@ -1,0 +1,76 @@
+const OPTIONS = ["Yes, I trust this folder", "No, exit"]
+
+const STOPPED = "Setup stopped. Run mercury again to finish."
+
+function stoppedLine(): string {
+  return STOPPED.split("mercury").join(product.binaryName())
+}
+
+function TrustDialog(inner: int, room: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
+  for (let tight = 0; tight < 4; tight += 1) {
+    const card = trustCard(inner, tight, selected, tone, folder, grantRoot, exitNotice)
+    if (card.length <= room) {
+      return card
+    }
+  }
+  return trustCard(inner, 4, selected, tone, folder, grantRoot, exitNotice)
+}
+
+function trustCard(inner: int, tight: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
+  const t = useMercuryTokens.tokens()
+  const width = inner
+  const body = width - 6
+  const gap: string[] = tight < 2 ? [""] : []
+  let content: string[] = [color.bold("Trust this folder?", tone), ...gap]
+  for (const line of tight < 3 ? wrap.lines(folder, body) : [truncate.truncatePathMiddle(folder, body)]) {
+    content.push(style.paint(line, { ...style.plain(), bold: true }))
+  }
+  content = [...content, ...gap]
+  if (tight == 0) {
+    for (const line of wrap.lines("The settings of a folder can run commands, and its files can contain instructions for the model. Do not trust a folder from an unknown source.", body)) {
+      content.push(line)
+    }
+    content.push("")
+  }
+  if (tight < 3) {
+    content.push("With yes, Mercury can read, edit and run files here.")
+  }
+  if (tight == 0 && grantRoot != configProjectConfig.normalizePathForConfigKey(folder)) {
+    content.push("")
+    for (const line of wrap.lines(`This folder is in a repository. Your answer applies to the full repository at ${grantRoot}, with all its folders and worktrees.`, body)) {
+      content.push(line)
+    }
+  }
+  content = [...content, ...gap]
+  for (let i = 0; i < OPTIONS.length; i += 1) {
+    const label = `${i + 1}. ${OPTIONS[i]}`
+    const chosen = color.paint("\u{276f}", t.accent) + " " + color.paint(label, t.accent)
+    content.push(i == selected ? SelectInputOption.banded(chosen, body) : `  ${label}`)
+  }
+  if (exitNotice != "") {
+    content = [...content, ...gap]
+    content.push(ThemedText.dimColor(exitNotice))
+  }
+  if (tight == 4) {
+    return content
+  }
+  let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, tone)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > body ? wrap.clip(line, body, "\u{2026}") : line
+    boxed.push(`${color.paint("\u{2502}", tone)}  ${fitted}${" ".repeat(max(0, body - wrap.width(fitted)))}  ${color.paint("\u{2502}", tone)}`)
+  }
+  boxed.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, tone))
+  return boxed
+}
+
+function trustHere(cwd: string) uses files, shell, clock {
+  if (trust.isHomeDirectory(cwd)) {
+    trust.setPathTrusted(cwd)
+    return
+  }
+  configProjectConfig.saveCurrentProjectConfig(current => {
+    let next = current
+    next.set("hasTrustDialogAccepted", true)
+    return next
+  })
+}

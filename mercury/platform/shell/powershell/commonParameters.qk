@@ -1,0 +1,1 @@
+const COMMON_PARAMETERS = ["-verbose", "-debug", "-erroraction", "-warningaction", "-informationaction", "-progressaction", "-errorvariable", "-warningvariable", "-informationvariable", "-outvariable", "-outbuffer", "-pipelinevariable"]

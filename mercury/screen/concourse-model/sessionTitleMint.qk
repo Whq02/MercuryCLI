@@ -1,0 +1,155 @@
+const HEAD_BYTES = 1048576
+
+const TRIES = 2
+
+type HeadFacts = { assistantTurns: int, description: string }
+
+function collapsed(text: string): string {
+  let out = ""
+  let gap = false
+  for (const c of text) {
+    if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\v") {
+      gap = true
+      continue
+    }
+    if (gap && out != "") {
+      out += " "
+    }
+    gap = false
+    out += c
+  }
+  return out
+}
+
+function textOf(content: json.Value): string {
+  if (content == null) {
+    return ""
+  }
+  if (content.kind == "string") {
+    return content.string
+  }
+  if (content.kind != "list") {
+    return ""
+  }
+  let texts: string[] = []
+  for (const block of content.list) {
+    const text = wirecore.at(block, "text")
+    if (wirecore.text(block, "type") != "text" || text == null || text.kind != "string") {
+      continue
+    }
+    texts.push(text.string)
+  }
+  return texts.join(" ")
+}
+
+function transcriptHeadFacts(record: string): HeadFacts uses files, clock {
+  let assistantTurns = 0
+  let parts: string[] = []
+  historyParts.historyLines(record, 0, HEAD_BYTES, line => {
+    if (line.length < 8) {
+      return false
+    }
+    const parsed = json.parse(line) catch {
+      return false
+    }
+    if ((parsed == null || parsed.kind != "map")) {
+      return false
+    }
+    const version = parsed.map.get("schemaVersion")
+    const payload = parsed.map.get("payload")
+    if (version == null || (version.kind != "int" && version.kind != "decimal") || payload == null || payload.kind != "map") {
+      return false
+    }
+    const entry = entryCodec.recordToEntry(parsed.map)
+    const kind = entryCodec.str(entry.get("type") ?? null)
+    if ((kind != "user" && kind != "assistant") || entryCodec.yes(entry.get("isVirtual") ?? null)) {
+      return false
+    }
+    const content = wirecore.at(entry.get("message") ?? null, "content")
+    const blocks: json.Value[] = kind == "assistant" && content != null && content.kind == "list" && content.list.length > 0 ? content.list.map(block => ({ kind: "list", list: [block] })) : [content]
+    for (const block of blocks) {
+      const text = textOf(block)
+      if (kind == "assistant") {
+        assistantTurns += 1
+      }
+      if (text.trim().length > 0 && parts.length < 4) {
+        parts.push(collapsed(text).trim().slice(0, 300))
+      }
+      if (assistantTurns >= 2 && parts.length >= 3) {
+        return true
+      }
+    }
+    return false
+  }) catch {}
+  return { assistantTurns, description: parts.join("\n").slice(0, 1000) }
+}
+
+type Minting = { sessionId: string, tries: int, titled: bool, flight: int }
+
+let minting: Minting = { sessionId: "", tries: 0, titled: false, flight: -1 }
+
+door function noteAsked(sessionId: string) {
+  if (minting.sessionId == sessionId) {
+    minting.tries += 1
+  }
+}
+
+door function noteTitled(sessionId: string) {
+  if (minting.sessionId == sessionId) {
+    minting.titled = true
+  }
+}
+
+function keep(sessionId: string, title: string): bool uses files, shell, network, clock {
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", { kind: "string", string: "sessionControl" })
+  asked.set("action", { kind: "string", string: "set-title" })
+  asked.set("sessionId", { kind: "string", string: sessionId })
+  asked.set("by", { kind: "string", string: "title-mint" })
+  asked.set("title", { kind: "string", string: title })
+  asked.set("titleSource", { kind: "string", string: "minted" })
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 10000 })
+  return reply.ok && protocol.text(reply.fields, "outcome") == "applied"
+}
+
+function mint(live: runnerPorts.Live, own: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+  const rec = concourseStore.readSessionWorkers().values().find(each => each.sessionId == live.sessionId && each.endedAt == null)
+  if (rec == null) {
+    return 0
+  }
+  const facts = transcriptHeadFacts(live.record)
+  if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, facts.assistantTurns)) {
+    if ((rec.title ?? "").trim() != "") {
+      noteTitled(live.sessionId)
+    }
+    return 0
+  }
+  noteAsked(live.sessionId)
+  const title = sessionTitle.generateSessionTitle(facts.description, own, live.selector)
+  if (title != null && keep(live.sessionId, title)) {
+    noteTitled(live.sessionId)
+  }
+  return 0
+}
+
+door function turnEnded(completed: bool) uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  const own = live.target
+  if (!completed || own == null || flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
+    return
+  }
+  if (minting.sessionId != live.sessionId) {
+    minting = { sessionId: live.sessionId, tries: 0, titled: false, flight: -1 }
+  }
+  if (minting.titled || minting.tries >= TRIES || minting.flight >= 0 && !jobs.ended(minting.flight)) {
+    return
+  }
+  minting.flight = jobs.kept(spawn mint(live, own))
+}
+
+door function turnBegins() {
+  if (runnerPorts.state().target?.family == "local" && minting.flight >= 0 && !jobs.ended(minting.flight)) {
+    jobs.cancel(minting.flight)
+    minting.tries = max(0, minting.tries - 1)
+  }
+}

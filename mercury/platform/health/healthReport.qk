@@ -1,0 +1,384 @@
+failure Waits { file: string }
+
+type CheckResult = {
+  status: healthCertCore.HealthStatus,
+  evidence: string,
+  detail?: string,
+  fix?: string,
+  link?: string,
+  remedy?: healthCertCore.HealthRemedy,
+  probe?: string,
+}
+
+type CheckSpec = {
+  id: string,
+  label: string,
+  depth?: string,
+  probe?: string,
+  timeoutMs?: int,
+  run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError | Error | JsonError
+}
+
+type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
+
+type HealthSectionRows = { id: string, title: string, checks: () => CheckSpec[] uses files, shell, clock, random, screen, secrets, network }
+
+const EARLY_FAST_CHECKS = ["instruction-profile", "provider-slots", "iface-voice", "extensions", "build-fresh", "ide-plane-fast", "mercury-processes", "session-scratch", "local-engine", "iface-computer-use", "shell"]
+
+const QUIT_FIRST_WORDS = "quit every Mercury window and its background process (sign out and back in on Windows if unsure)"
+
+function browserReadinessCheck(): CheckSpec {
+  return { id: "iface-browser", label: "Browser", depth: "fast", probe: "configuration", run: () => browserReadiness() }
+}
+
+function browserReadiness(): CheckResult uses files, shell {
+  const facts = browserResolver.describeBrowserReadiness()
+  const fix = facts.fix
+  if (fix != null) {
+    return { status: facts.ready ? "ok" : "info", evidence: facts.line, detail: facts.detail, fix }
+  }
+  return { status: facts.ready ? "ok" : "info", evidence: facts.line, detail: facts.detail }
+}
+
+function healthCertEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")
+}
+
+function healthStateRoot(): string uses files, shell {
+  return filesCwd.getCwd("")
+}
+
+function lastCertPath(): string uses files, shell {
+  const root = healthStateRoot()
+  const style = filesPath.style()
+  const store = sessionStoragePortable.getProjectDir(root) ?? paths.join(style, root, projectConfig.MERCURY_PROJECT_DIR)
+  return paths.join(style, paths.join(style, store, "health"), "last-cert.json")
+}
+
+function flagAsSet(env: flagNames.Flag): string uses shell {
+  const value = (flagRegistry.flagEnv(env) ?? "").trim()
+  return `${env}=${value == "" ? "0" : value}`
+}
+
+function gitOut(dir: string, args: string[]): string[] | null uses files, shell {
+  const run = git.execGit(dir, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv("own", false), git.PROBE_TIMEOUT_MS)
+  return run.fault != null || run.status != 0 ? null : run.stdout.split("\n").filter(line => line != "")
+}
+
+function healthContext(): HealthContext uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd("")
+  const repo = git.getGitState(cwd, { fresh: true })
+  if (repo == null) {
+    return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: null, branch: null, dirty: null } }
+  }
+  return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: repo.commitHash, branch: repo.branchName, dirty: !repo.isClean } }
+}
+
+function probe(spec: CheckSpec): CheckResult uses files, clock, shell, screen, random, secrets, network {
+  let result: CheckResult = { status: "unknown", evidence: "" }
+  try {
+    result = spec.run()
+  } catch (e: Waits) {
+    result = { status: "unknown", evidence: e.file }
+  } catch (e: Error) {
+    result = { status: "unknown", evidence: `probe threw: ${e.message != "" ? e.message.slice(0, 140) : "error"} \u{2014} no evidence either way` }
+  } catch {
+    result = { status: "unknown", evidence: "probe threw: error \u{2014} no evidence either way" }
+  }
+  return result
+}
+
+door function beginProbe(spec: CheckSpec): int uses files, clock, shell, screen, random, secrets, network {
+  return jobs.kept(spawn probe(spec))
+}
+
+door function probeReady(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function expireProbe(token: int) {
+  jobs.cancel(token)
+}
+
+door function finishedProbe(token: int): CheckResult uses files, clock, shell, screen, random, secrets, network {
+  const job: Job<CheckResult> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      return await job
+    } catch (fault: Fault) {
+      return { status: "unknown", evidence: `probe threw: ${fault.at}: ${fault.what} \u{2014} no evidence either way` }
+    }
+  }
+  return { status: "unknown", evidence: "probe threw: health run cancelled \u{2014} no evidence either way" }
+}
+
+type Watch = { id: string, title: string, spec: CheckSpec }
+type Probe = { item: Watch, started: int, deadline: int, timeoutMs: int, token: int }
+
+function startedProbe(item: Watch): Probe uses files, clock, shell, screen, random, secrets, network {
+  const timeoutMs = item.spec.timeoutMs ?? (item.spec.depth == "deep" ? 60000 : 10000)
+  const started = clock.now()
+  const deadline = clock.ticks() + timeoutMs * 1000000
+  return { item, started, deadline, timeoutMs, token: beginProbe(item.spec) }
+}
+
+function timedOutProbe(work: Probe): CheckResult {
+  expireProbe(work.token)
+  return { status: "unknown", evidence: `probe threw: check timed out after ${work.timeoutMs}ms \u{2014} no evidence either way` }
+}
+
+function ran(spec: CheckSpec, started: int, result: CheckResult): healthCertCore.HealthCheck uses clock {
+  const now = clock.now()
+  return {
+    id: spec.id,
+    label: spec.label,
+    status: result.status,
+    evidence: result.evidence,
+    detail: result.detail,
+    fix: result.fix,
+    link: result.link,
+    remedy: result.remedy,
+    probe: result.probe ?? spec.probe ?? "configuration",
+    depth: spec.depth ?? "fast",
+    durationMs: now - started,
+    evidenceAt: now,
+  }
+}
+
+type Progress = { turn: int, sections: healthCertCore.HealthSection[], done: int, total: int, current: string }
+
+let pending: Progress = { turn: 0, sections: [], done: 0, total: 0, current: "" }
+
+door function beginProgress(turn: int) {
+  pending = { turn, sections: [], done: 0, total: 0, current: "" }
+}
+
+door function liveProgress(): Progress {
+  return pending
+}
+
+door function noteProgress(turn: int, id: string, title: string, check: healthCertCore.HealthCheck, done: int, total: int) {
+  if (pending.turn != turn) {
+    return
+  }
+  const i = pending.sections.findIndex(s => s.id == id)
+  if (i < 0) {
+    pending.sections.push({ id, title, checks: [check] })
+  } else {
+    pending.sections[i].checks.push(check)
+  }
+  pending.done = done
+  pending.total = total
+  pending.current = check.label
+}
+
+const HEALTH_CONCURRENCY = 12
+
+function runHealthReport(depth: string, report: bool, turn: int = 0): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
+  const t0 = clock.awake()
+  const contextJob = spawn healthContext()
+  let specs: HealthSectionRows[] = []
+  let lists: CheckSpec[][] = []
+  let total = 0
+  for (const section of healthSections.HEALTH_SECTIONS) {
+    specs.push(section)
+    const checks = section.checks()
+    lists.push(checks)
+    for (const check of checks) {
+      if (depth == "deep" || (check.depth ?? "fast") == "fast") {
+        total += 1
+      }
+    }
+  }
+  let results: Map<string, healthCertCore.HealthCheck> = new Map()
+  for (const rowsDepth of ["fast", "deep"]) {
+    let early: Watch[] = []
+    let later: Watch[] = []
+    for (let i = 0; i < lists.length; i += 1) {
+      for (const spec of lists[i]) {
+        const own = spec.depth ?? "fast"
+        if (own != rowsDepth || (own == "deep" && depth != "deep")) {
+          continue
+        }
+        const item: Watch = { id: specs[i].id, title: specs[i].title, spec }
+        if (own == "fast" && EARLY_FAST_CHECKS.includes(spec.id)) {
+          early.push(item)
+        } else {
+          later.push(item)
+        }
+      }
+    }
+    const queue = early.concat(later)
+    if (queue.length == 0) {
+      continue
+    }
+    let active: Probe[] = []
+    let next = 0
+    let pause = 1
+    while (next < queue.length || active.length > 0) {
+      while (active.length < HEALTH_CONCURRENCY && next < queue.length) {
+        active.push(startedProbe(queue[next]))
+        next += 1
+      }
+      let waitMs = pause
+      let i = 0
+      while (i < active.length) {
+        const work = active[i]
+        const ready = probeReady(work.token)
+        if (!ready) {
+          const left = work.deadline - clock.ticks()
+          if (left > 0) {
+            waitMs = min(waitMs, (left + 999999) / 1000000)
+            i += 1
+            continue
+          }
+        }
+        const result = ready ? finishedProbe(work.token) : timedOutProbe(work)
+        const item = work.item
+        const check = ran(item.spec, work.started, result)
+        results.set(check.id, check)
+        if (turn != 0) {
+          noteProgress(turn, item.id, item.title, check, results.size, total)
+        }
+        if (report) {
+          screen.error(`[health] ${results.size}/${total} ${check.id}: ${check.status}`)
+        }
+        active[i] = active[active.length - 1]
+        active.pop()
+        waitMs = 0
+      }
+      if (waitMs > 0) {
+        clock.sleep(waitMs)
+        pause = min(5, pause + 1)
+      } else {
+        pause = 1
+      }
+    }
+  }
+  const context = await contextJob
+  let sections: healthCertCore.HealthSection[] = []
+  for (let i = 0; i < specs.length; i += 1) {
+    let checks: healthCertCore.HealthCheck[] = []
+    for (const spec of lists[i]) {
+      const found = results.get(spec.id)
+      if (found == null) {
+        continue
+      }
+      checks.push(found)
+    }
+    if (checks.length > 0) {
+      sections.push({ id: specs[i].id, title: specs[i].title, checks })
+    }
+  }
+  return {
+    verdict: healthCertCore.verdictFromStatuses(healthCertCore.flattenChecks(sections).map(c => c.status)),
+    sections,
+    ranAt: dates.format(clock.now()) ?? "",
+    head: context.head,
+    version: context.version,
+    durationMs: clock.awake() - t0,
+    depth,
+    nodeRuntime: nodePolicy.carriedNodeRuntime(),
+  }
+}
+
+function runAndRecordHealthReport(depth: string, report: bool, turn: int = 0): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
+  const cert = runHealthReport(depth, report, turn)
+  if (!healthCertEnabled()) {
+    return cert
+  }
+  const path = lastCertPath()
+  let previous: healthCertCore.LastCertSummary | null = null
+  try {
+    previous = healthCertCore.decodeLastCertSummary(files.read(path))
+  } catch {
+    previous = null
+  }
+  const ids = healthCertCore.flattenChecks(cert.sections).map(c => c.id)
+  const summary = healthCertCore.carryDeepReadings(healthCertCore.summarizeCert(cert), previous, ids)
+  const text = json.stringify(summary)
+  const stored = json.parse(text) catch {
+    return cert
+  }
+  let body: Map<string, json.Value> = new Map()
+  if (stored != null && stored.kind == "map") {
+    for (const [key, value] of stored.map) {
+      if (value == null) {
+        continue
+      }
+      body.set(key, value)
+    }
+  }
+  body.set("_v", 1)
+  folders.make(paths.dirname(filesPath.style(), path)) catch {}
+  try {
+    files.write(path, slowOperations.jsonStringify({ kind: "map", map: body }, 2))
+  } catch {
+  }
+  healthCertSnapshot.refreshHealthCertSnapshot()
+  return cert
+}
+
+function homeDirectory(): string uses files, shell {
+  return filesPath.homedir()
+}
+
+function isDirectory(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "folder"
+  } catch {
+    return false
+  }
+}
+
+function homeRepositoryCheck(): CheckResult uses files, shell {
+  const home = homeDirectory()
+  const root = gitRoot.findGitRoot(healthStateRoot())
+  const kind = root == null ? null : projectBoundary.nonProjectRootKindOf(root)
+  let repositories: string[] = []
+  if (kind == "home" || isDirectory(paths.join(filesPath.style(), home, ".git"))) {
+    repositories.push(home)
+  }
+  if (root != null && kind != null && kind != "home") {
+    repositories.push(root)
+  }
+  if (repositories.length == 0) {
+    return { status: "ok", evidence: `no git repository at ${home} or at a user folder above this project`, probe: "functional" }
+  }
+  let evidence: string[] = []
+  for (const dir of repositories) {
+    const subjects = gitOut(dir, ["log", "--max-count=20", "--format=%s"])
+    const who = subjects == null ? "history unreadable" : `not Mercury's (${subjects.length}${subjects.length >= 20 ? "+" : ""} commits, none is Mercury's base commit)`
+    evidence.push(`${dir} is a git repository (${who})`)
+  }
+  return {
+    status: "fail",
+    evidence: evidence.join(itemGap.GAP),
+    detail: "every folder beneath it without its own .git resolves to this repository, so repository-wide probes walk the whole profile; Mercury bounds its own probes to the launch folder and removes nothing here \u{2014} remove it only with Mercury quit, or the deletion races the objects a live writer is still writing",
+    fix: `Mercury keys every project beneath it as one: memory and project settings mix, and a forked worktree is a worktree of the home \u{2014} keep it if it is yours; to remove it: ${QUIT_FIRST_WORDS}`,
+    probe: "functional",
+  }
+}
+
+function projectEstateCheck(): CheckResult uses files, shell {
+  const root = healthStateRoot()
+  const style = filesPath.style()
+  const folder = paths.join(style, root, projectConfig.MERCURY_PROJECT_DIR)
+  let leftovers: string[] = []
+  for (const store of [["workflows", "runs"], ["test-runs"], ["agent-memory-local"], ["ide-transactions"], ["reviews"], ["health"]]) {
+    const relative = `${projectConfig.MERCURY_PROJECT_DIR}/${store.join("/")}`
+    if (isDirectory(paths.join(style, folder, store.join("/")))) {
+      leftovers.push(relative)
+    }
+  }
+  if (leftovers.length == 0) {
+    return { status: "ok", evidence: `${projectConfig.MERCURY_PROJECT_DIR} holds shared configuration only \u{2014} every machine-local store lives under the config home`, probe: "functional" }
+  }
+  return {
+    status: "warn",
+    evidence: `machine-local stores still standing in the project folder: ${leftovers.join(itemGap.GAP)}`,
+    detail: "each was read once and migrated to the config home on its first touch; the project folder keeps its copy (Mercury never deletes it, and never writes an ignore rule)",
+    fix: "delete the folder copies when you are done with them",
+    probe: "functional",
+  }
+}

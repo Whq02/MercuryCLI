@@ -1,0 +1,193 @@
+const DEFAULT_MODEL_LANES = 16
+
+type PermitLane = "foreground" | "background-session" | "service"
+
+type PermitRequest = { lane: PermitLane, callId: string, holder: string }
+
+type PermitGrant = { permitId: string, callId: string, lane: PermitLane, waitedMs: int, reacquired: bool, holder: string }
+
+type Waiter = { req: PermitRequest, enqueuedAt: int, ticket: int }
+
+type Attempt = { grant?: PermitGrant, ticket: int }
+
+type Turn = { id: int, seat: string, ticket: int }
+
+type Turns = { atWork: int[], inLine: Turn[] }
+
+let modelLanes = DEFAULT_MODEL_LANES
+let held: PermitGrant[] = []
+let waiters: Waiter[] = []
+let permitSeq = 0
+let callSeq = 0
+let turns: Turns = { atWork: [], inLine: [] }
+let turnSeq = 0
+let places = 1
+
+function admitted(had: Turns, most: int): Turns {
+  let atWork = had.atWork
+  let inLine = had.inLine
+  while (inLine.length > 0 && atWork.length < most) {
+    const next = inLine[0]
+    inLine = inLine.slice(1)
+    atWork = [...atWork, next.id]
+    if (next.ticket != 0) {
+      jobs.wake(next.ticket)
+    }
+  }
+  return { atWork, inLine }
+}
+
+door function enterTurn(seat: string, most: int): int {
+  places = max(1, most)
+  turnSeq += 1
+  turns = admitted({ atWork: turns.atWork, inLine: [...turns.inLine, { id: turnSeq, seat, ticket: 0 }] }, places)
+  return turnSeq
+}
+
+door function turnTicket(id: int): int {
+  const at = turns.inLine.findIndex(turn => turn.id == id)
+  if (at < 0) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  turns.inLine[at].ticket = ticket
+  return ticket
+}
+
+door function leaveTurn(id: int) {
+  turns = admitted({ atWork: turns.atWork.filter(held => held != id), inLine: turns.inLine.filter(turn => turn.id != id) }, places)
+}
+
+door function waitsTurn(seat: string): bool {
+  return turns.inLine.some(turn => turn.seat == seat)
+}
+
+door function turnFacts(): seatWords.TurnFacts {
+  return { atWork: turns.atWork.length, most: places, inLine: turns.inLine.length }
+}
+
+door function setGovernorCeilings(lanes: int) {
+  modelLanes = max(1, lanes)
+  offerNext(waiters, modelLanes - held.length)
+}
+
+door function governorCeilings(): int {
+  return modelLanes
+}
+
+door function seatWaitFacts(): seatWords.SeatWaitFacts {
+  return { width: modelLanes, holders: held.map(grant => grant.holder) }
+}
+
+door function callKey(seat: string): string {
+  callSeq += 1
+  return `${seat == "" ? "main" : seat}:c${callSeq}`
+}
+
+function holderLabel(req: PermitRequest): string {
+  if (req.holder != "") {
+    return req.holder
+  }
+  return req.lane == "foreground" ? seatWords.CHAT_HOLDER : req.lane == "background-session" ? "a crewmate" : req.lane
+}
+
+function offerNext(queue: Waiter[], room: int) {
+  if (queue.length > 0 && room > 0) {
+    jobs.wake(queue[0].ticket)
+  }
+}
+
+door function asked(req: PermitRequest, now: int): Attempt {
+  for (const grant of held) {
+    if (grant.callId == req.callId) {
+      return { grant: { ...grant, reacquired: true }, ticket: 0 }
+    }
+  }
+  const at = waiters.findIndex(waiter => waiter.req.callId == req.callId)
+  if (req.lane != "foreground" && (held.length >= modelLanes || waiters.length > 0 && at != 0)) {
+    const ticket = jobs.signal()
+    if (at < 0) {
+      waiters.push({ req, enqueuedAt: now, ticket })
+      offerNext(waiters, modelLanes - held.length)
+    } else {
+      waiters[at].ticket = ticket
+    }
+    return { ticket }
+  }
+  const waitedMs = at < 0 ? 0 : now - waiters[at].enqueuedAt
+  if (at >= 0) {
+    waiters = waiters.slice(0, at).concat(waiters.slice(at + 1))
+  }
+  permitSeq += 1
+  const grant: PermitGrant = { permitId: `perm-${permitSeq}`, callId: req.callId, lane: req.lane, waitedMs, reacquired: false, holder: holderLabel(req) }
+  held.push(grant)
+  offerNext(waiters, modelLanes - held.length)
+  return { grant, ticket: 0 }
+}
+
+door function left(callId: string) {
+  waiters = waiters.filter(waiter => waiter.req.callId != callId)
+  offerNext(waiters, modelLanes - held.length)
+}
+
+door function interrupt(seat: string) {
+  if (seat == "") {
+    foregroundExecution.interrupted()
+  } else {
+    messageStarts.release(seat)
+  }
+  const prefix = `${seat == "" ? "main" : seat}:c`
+  for (const waiter of waiters) {
+    if (waiter.req.callId.startsWith(prefix)) {
+      jobs.wake(waiter.ticket)
+    }
+  }
+  for (const turn of turns.inLine) {
+    if (turn.seat == seat && turn.ticket != 0) {
+      jobs.wake(turn.ticket)
+    }
+  }
+}
+
+door function releaseModelPermitByCall(callId: string) {
+  held = held.filter(grant => grant.callId != callId)
+  offerNext(waiters, modelLanes - held.length)
+}
+
+door function releaseSeat(seat: string) {
+  const prefix = `${seat == "" ? "main" : seat}:c`
+  held = held.filter(grant => !grant.callId.startsWith(prefix))
+  waiters = waiters.filter(waiter => !waiter.req.callId.startsWith(prefix))
+  offerNext(waiters, modelLanes - held.length)
+}
+
+door function releaseModelPermit(permitId: string) {
+  held = held.filter(grant => grant.permitId != permitId)
+  offerNext(waiters, modelLanes - held.length)
+}
+
+function acquireModelPermit(req: PermitRequest, seat: string, onWait: ((words: string | null) => void) | null): PermitGrant | null uses clock {
+  let spoken = ""
+  while (!crew.halted(seat)) {
+    const attempt = asked(req, clock.now())
+    if (attempt.grant != null) {
+      if (spoken != "" && onWait != null) {
+        onWait(null)
+      }
+      return attempt.grant
+    }
+    const words = seatWords.seatWaitWords(seatWaitFacts())
+    if (words != spoken && onWait != null) {
+      onWait(words)
+    }
+    spoken = words
+    if (!crew.halted(seat)) {
+      clock.wait(attempt.ticket, clock.NO_DEADLINE)
+    }
+  }
+  left(req.callId)
+  if (spoken != "" && onWait != null) {
+    onWait(null)
+  }
+  return null
+}

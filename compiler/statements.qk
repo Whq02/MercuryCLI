@@ -1,0 +1,1029 @@
+type Sight = { name: int, call: int, param: int, calls: int, bound: Map<int, bool> }
+
+function check(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Meter): int[] uses clock {
+  let retry: int[] = []
+  let found: string[] = []
+  let lacks = ""
+  for (let i = 0; i < b.functions.length && found.length < 12 && b.error == ""; i += 1) {
+    const kept = b.locals.length
+    if (freshcheck.retained(t, b.functions[i])) { continue }
+    const began = timing.detail ? clock.ticks() : 0
+    const deferred = b.empties.length
+    judge(t, b, b.functions[i])
+    if (deferred != b.empties.length || b.error != "" || b.more.length > 0) { retry.push(b.functions[i]) }
+    floats.keep(t, b)
+    if (timing.detail) {
+      const unit = syntax.unit(t, t.nodes[b.functions[i]].tok)
+      times.source(timing, t.files[unit].path, 1, clock.ticks() - began)
+    }
+    if (b.error != "" || b.more.length > 0) {
+      lacks = found.length == 0 ? b.lacks : lacks
+      for (const each of b.more) {
+        found.push(each)
+      }
+      b.more = []
+      if (b.error != "") {
+        found.push(b.error)
+      }
+      b.error = ""
+      b.misfit = -1
+      b.wanted = 0
+      b.open = -1
+      b.wide = -1
+      while (b.locals.length > kept) {
+        b.locals.pop()
+      }
+    }
+  }
+  if (found.length > 0) {
+    b.error = found.join("\n")
+    b.lacks = lacks
+  }
+  return retry
+}
+
+function revisit(tree: schema.Tree, mut table: schema.Table, retry: int[], floated: Map<int, int>) {
+  if (retry.length == 0 || table.inferred.size == 0) { return }
+  let t = tree
+  let b = table
+  t.floated = floated
+  b.closing = true
+  for (const fn of retry) {
+    if (t.nodes[fn].tag != tag.FN || t.nodes[fn].ref >= 0) { continue }
+    const body = t.nodes[fn].kids[3]
+    if (body < 0 || t.nodes[body].tag != tag.BLOCK) { continue }
+    const tok = t.nodes[body].tok
+    const unit = syntax.unit(t, tok)
+    if (unit >= t.kept.length) { continue }
+    const words = t.kept[unit]
+    let first = 0
+    let end = words.length
+    while (first < end) {
+      const k = (first + end) >> 1
+      if ((words[k] >> 24) < tok) { first = k + 1 } else { end = k }
+    }
+    if (first == words.length || (words[first] >> 24) != tok || (words[first] & 16777215) != lex.LC) { continue }
+    t.error = ""
+    lexer.body(t, unit, first)
+    const again = stmtparse.routine(t)
+    t.nodes[fn].kids[3] = again
+    if (t.error != "") { continue }
+    for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+      if (t.changing.has(t.nodes[param].tok)) { t.nodes[param].tag = tag.MUT_PARAM }
+    }
+    b.error = ""
+    b.more = []
+    b.locals = []
+    b.needed = []
+    b.pending = []
+    b.misfit = -1
+    b.wanted = 0
+    b.open = -1
+    b.wide = -1
+    judge(t, b, fn)
+  }
+  b.closing = false
+  needs.close(t, b)
+  table.inferred = b.inferred
+}
+
+function passed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, item: int, mark: int, held: int): bool {
+  const kind = t.nodes[item].tag
+  const named = (kind == tag.LET_DECL || kind == tag.CONST_DECL) && t.nodes[item].kids[0] != -1 && scopes.local(t, s, ast.key(t, item)) == item
+  const plain = kind == tag.CALL_STMT || kind == tag.ASSIGN || kind == tag.RETURN_STMT || kind == tag.FAIL_STMT
+  if (!named && !plain || b.pending.length > 0 || b.deferred >= 0 || b.more.length >= 8) {
+    return false
+  }
+  b.more.push(b.error)
+  b.error = ""
+  b.misfit = -1
+  b.wanted = 0
+  b.open = -1
+  b.wide = -1
+  while (b.needed.length > mark) {
+    b.needed.pop()
+  }
+  if (plain) {
+    s.top = held
+  }
+  return true
+}
+
+function aimless(t: schema.Tree, id: int): string {
+  const name = t.nodes[id].text
+  return `label a loop around this ${name}, as in ${name}: while (more) { }: no loop here is named ${name}`
+}
+
+function judge(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  const count = b.locals.length
+  const params = t.nodes[id].kids[0]
+  if (t.nodes[params].ref >= 0) { nested.types(t, params) }
+  let s = scopes.begin(t, b, id)
+  const body = t.nodes[id].kids[3]
+  t.heeding = t.vowing.size > 0 && vows.heeds(t, body)
+  const out = walk(t, b, s, body)
+  if (b.locals.length > count && b.error == "") {
+    b.locals = remaining(t, b)
+  }
+  if (b.error != "" && b.pending.length > 0) {
+    b.needed = b.pending
+    b.pending = []
+    b.error = ""
+  } else if (t.nodes[id].kids[1] != -1 && (out & 1) == 1 && b.more.length == 0) {
+    diag.reject(t, b, id, `end every path through ${t.nodes[id].text} with a return or a fail: one reaches its closing brace without giving ${t.types[t.nodes[id].ty]}`)
+  }
+  if (b.needed.length > 0) { needs.settle(t, b, id) }
+}
+
+function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  if (id == -1 || b.error != "") {
+    return 1
+  }
+  scopes.step(t, s)
+  switch (t.nodes[id].tag) {
+    case tag.BLOCK:
+      const top = s.top
+      if (t.nodes[id].text == "function") {
+        nested.lift(t, b, s, id)
+        if (b.error != "") { return 1 }
+      }
+      const items = t.nodes[id].kids
+      let out = 1
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i]
+        const clean = b.error == ""
+        const mark = b.needed.length
+        const held = s.top
+        if (b.error == "" && (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL)) {
+          t.nodes[item].ref = id
+          scopes.step(t, s)
+          const given = t.nodes[item].text.startsWith(`[${stmtparse.FINALLY} `) ? t.nodes[s.fn].ty : consumer(t, b, s, items, i)
+          declare(t, b, s, item, given)
+          if (clean && b.error != "") {
+            passed(t, b, s, item, mark, held)
+          }
+        } else {
+          const before = i == 0 ? -1 : t.nodes[items[i - 1]].tag
+          if (b.error == "" && t.nodes[item].tag != tag.FN && (before == tag.RETURN_STMT || before == tag.FAIL_STMT || before == tag.BREAK_STMT || before == tag.CONTINUE_STMT)) {
+            diag.reject(t, b, item, `move this above the ${before == tag.RETURN_STMT ? "return" : before == tag.FAIL_STMT ? "fail" : before == tag.BREAK_STMT ? "break" : "continue"} on the line before it, or remove it: nothing after that in its block runs`)
+          }
+          const next = walk(t, b, s, item)
+          if ((out & 1) == 1) {
+            out = (out & 2) | next
+          }
+          if (clean && b.error != "" && passed(t, b, s, item, mark, held) && (t.nodes[item].tag == tag.RETURN_STMT || t.nodes[item].tag == tag.FAIL_STMT)) {
+            out = out & 2
+          }
+        }
+      }
+      s.top = top
+      return out
+    case tag.LET_DECL:
+    case tag.CONST_DECL:
+      declare(t, b, s, id, 0)
+    case tag.ASSIGN:
+      assign(t, b, s, id)
+    case tag.IF_STMT:
+      return fork(t, b, s, id)
+    case tag.WHILE_STMT:
+      settle(t, b, s, id)
+      if (t.heeding) {
+        vows.roused(t, id)
+      }
+      const condition = t.nodes[id].kids[0]
+      s.rounds += 1
+      expressions.test(t, b, s, condition)
+      const loop = repeat(t, b, s, condition, t.nodes[id].kids[1])
+      s.rounds -= 1
+      if ((loop & 2) == 0) {
+        scopes.branch(t, b, s, condition, false)
+      }
+      if (t.heeding && (loop & 2) == 0) {
+        vows.learned(t, s, condition, false)
+      }
+      return t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true" ? loop >> 1 : 1
+    case tag.FOR_STMT:
+      settle(t, b, s, id)
+      if (t.heeding) {
+        vows.roused(t, id)
+      }
+      const top = s.top
+      const narrow = s.narrow
+      s.rounds += 1
+      walk(t, b, s, t.nodes[id].kids[0])
+      const condition = t.nodes[id].kids[1]
+      if (condition != -1) { expressions.test(t, b, s, condition) }
+      const start = b.needed.length
+      const loop = repeat(t, b, s, condition, t.nodes[id].kids[3])
+      const split = b.needed.length
+      walk(t, b, s, t.nodes[id].kids[2])
+      s.rounds -= 1
+      needs.order(b, start, split)
+      s.top = top
+      s.narrow = narrow
+      if (t.heeding && condition != -1 && (loop & 2) == 0) {
+        vows.learned(t, s, condition, false)
+      }
+      return t.nodes[id].kids[1] == -1 ? loop >> 1 : 1
+    case tag.FOR_OF:
+      const start = b.needed.length
+      const iterable = t.nodes[id].kids[0]
+      if (t.nodes[iterable].tag == tag.CALL && t.nodes[t.nodes[iterable].kids[0]].tag == tag.MEMBER && t.nodes[t.nodes[iterable].kids[0]].text == "entries") {
+        t.nodes[iterable].target = builtin.ENTRIES
+      }
+      const iterated = ast.forOfSecond(t, id) < 0 ? expressions.keys(t, b, s, iterable, id, 0) : expressions.infer(t, b, s, iterable, 0)
+      const ty = methods.stream(t, b, id, t.plains[iterated])
+      if (iterable != t.nodes[id].kids[0]) { needs.prepend(b, start, t.nodes[id].kids[0]) }
+      const second = ast.forOfSecond(t, id)
+      const items = second >= 0 ? halves(t, b, id, ty) : [element(t, b, id, ty)]
+      if (t.nodes[id].ref >= 0 || t.nodes[id].target != "") { needs.prepend(b, start, id) }
+      if (items[0] == 0) {
+        return 1
+      }
+      settle(t, b, s, id)
+      if (t.heeding) {
+        vows.roused(t, id)
+      }
+      const top = s.top
+      const narrow = s.narrow
+      s.loops += 1
+      s.rounds += 1
+      scopes.bind(t, b, s, id, items[0])
+      if (second >= 0) {
+        scopes.bind(t, b, s, second, items[1])
+      }
+      walk(t, b, s, t.nodes[id].kids[1])
+      copied.check(t, b, id, id)
+      if (second >= 0) {
+        copied.check(t, b, id, second)
+      }
+      s.loops -= 1
+      s.rounds -= 1
+      s.top = top
+      s.narrow = narrow
+    case tag.SWITCH_STMT:
+      return choose(t, b, s, id)
+    case tag.BREAK_STMT:
+      if (s.loops + s.switches == 0 || t.nodes[id].text != "") {
+        diag.reject(t, b, id, t.nodes[id].text != "" ? aimless(t, id) : "put break inside a loop or a switch")
+      }
+      return 2
+    case tag.CONTINUE_STMT:
+      if (s.loops == 0 || t.nodes[id].text != "") {
+        diag.reject(t, b, id, t.nodes[id].text != "" ? aimless(t, id) : "put continue inside a loop")
+      }
+      return 0
+    case tag.RETURN_STMT:
+      const value = t.nodes[id].kids[0]
+      if ((value == -1) != (t.nodes[s.fn].ty == typekey.VOID)) {
+        diag.reject(t, b, id, value == -1 ? `return a value: ${t.nodes[s.fn].text} gives ${t.types[t.nodes[s.fn].ty]}` : `return no value, or give ${t.nodes[s.fn].text} a result type: it gives nothing`)
+      } else if (value != -1) {
+        expressions.infer(t, b, s, value, t.nodes[s.fn].ty)
+        proves(t, b, s, value)
+      }
+      return 0
+    case tag.CALL_STMT:
+      if (t.nodes[id].text == stmtparse.GIVE) {
+        if (b.giver < 0) {
+          diag.reject(t, b, id, "make the statement a call, an assignment or a declaration")
+          return 1
+        }
+        t.nodes[id].ref = b.giver
+        const clean = b.error == ""
+        expressions.infer(t, b, s, t.nodes[id].kids[0], b.gives)
+        if (clean && b.error != "" && t.nodes[t.nodes[id].kids[0]].ty == typekey.VOID) {
+          b.error = ""
+          diag.reject(t, b, id, `end the catch with the value to use, ${t.types[b.gives]}, or with return, fail, continue or break: this call gives nothing`)
+        }
+        return 1
+      }
+      expressions.infer(t, b, s, t.nodes[id].kids[0], 0)
+      if (t.nodes[id].text == vows.MARK) {
+        return 0
+      }
+    case tag.FAIL_STMT:
+      b.needed.push(id)
+      const kids = t.nodes[id].kids
+      if (kids.length == 3) {
+        let root = kids[2]
+        while (t.nodes[root].tag == tag.MEMBER) {
+          root = t.nodes[root].kids[0]
+        }
+        const decl = bindings.found(b, syntax.named(s.module, t.nodes[root].text))
+        t.nodes[id].kids = scopes.local(t, s, ast.key(t, root)) >= 0 || root == kids[2] && decl >= 0 && t.nodes[decl].tag != tag.TYPE_DECL ? [-1, kids[2]] : [kids[0], kids[1]]
+      }
+      const named = t.nodes[id].kids[0]
+      const raised = t.nodes[id].kids[1]
+      if (t.nodes[raised].tag != tag.RECORD_LIT) {
+        const again = expressions.infer(t, b, s, raised, 0)
+        for (const key of syntax.members(t.types[again])) {
+          record(t, b, raised, typekey.id(t, b, key))
+        }
+        t.nodes[id].ty = again
+      } else {
+        const typeNode = named != -1 ? named : implied(t, b, s, raised)
+        const arm = typeNode < 0 ? -1 : record(t, b, typeNode, typekey.resolve(t, b, typeNode, s.module))
+        if (arm != -1) {
+          t.nodes[id].ty = t.nodes[arm].ty
+          t.nodes[id].ref = arm
+          expressions.infer(t, b, s, raised, t.nodes[arm].ty)
+        }
+      }
+      return 0
+    case tag.TRY_STMT:
+      return attempt(t, b, s, id)
+    case tag.MATCH:
+      matching.check(t, b, s, id, 0)
+      return t.nodes[id].tag == tag.BLOCK ? walk(t, b, s, id) : matching.flow(t, id)
+  }
+  return 1
+}
+
+function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, given: int) {
+  const annotation = t.nodes[id].kids[0]
+  const value = t.nodes[id].kids[1]
+  const declared = annotation != -1 ? typekey.resolve(t, b, annotation, s.module) : id != s.fn && floats.fallen(t, id, s.fn) ? t.nulls[typekey.STRING] : floats.local(t, id, given)
+  const bare = declared == 0 && id != s.fn && t.nodes[value].tag == tag.LIST_LIT && t.nodes[value].kids.length == 0
+  if (bare) {
+    t.nodes[value].ty = typekey.list(t, typekey.NONE)
+  }
+  const actual = bare ? t.nodes[value].ty : t.nodes[value].tag == tag.UNARY && t.nodes[value].text == "catch" ? outcomes.declare(t, b, s, value, annotation) : records.initial(t, b, s, value, declared)
+  const ty = declared == 0 ? actual : declared
+  if (id == s.fn) {
+    t.nodes[id].ty = ty
+    return
+  }
+  if (actual == typekey.VOID || (declared == 0 && actual == typekey.NONE)) {
+    diag.reject(t, b, value, actual == typekey.VOID ? "call it as a statement: it gives nothing to keep" : `give ${t.nodes[id].text} a type, as in let ${t.nodes[id].text}: string | null = null`)
+  }
+  scopes.bind(t, b, s, id, ty)
+  if (closures.kept(t, id) >= 0) {
+    t.called.set(value, true)
+  }
+  const cell = t.shared.size > 0 && t.shared.has(t.nodes[id].tok) && closures.shares(t, id)
+  ast.convert(t, id, !cell && t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0)
+  if ((t.nodes[id].m & 15) != 0) {
+    ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
+  }
+  if (cell) {
+    t.nodes[id].target = closures.CELL
+    t.sharing = true
+    ast.convert(t, id, typekey.heap(ty) ? builtin.SHARED : 0)
+  }
+  hold(t, s, id, declared, value)
+}
+
+function consumer(t: schema.Tree, mut b: schema.Table, s: schema.Scope, items: int[], at: int): int {
+  const id = items[at]
+  if (t.nodes[id].kids[0] != -1 || !records.mapped(t, t.nodes[id].kids[1])) {
+    return 0
+  }
+  let seen: Sight = { name: ast.key(t, id), call: -1, param: 0, calls: 0, bound: new Map() }
+  for (let i = at + 1; i < items.length; i += 1) {
+    sight(t, b, s, items[i], seen)
+  }
+  if (seen.calls != 1) {
+    return 0
+  }
+  const named = t.nodes[seen.call].kids[0]
+  const ty = t.nodes[seen.param].ty
+  if (seen.bound.has(ast.key(t, t.nodes[named].tag == tag.MEMBER ? t.nodes[named].kids[0] : named)) || t.nodes[seen.param].tag == tag.MUT_PARAM || t.types[ty].indexOf(" or ") >= 0 || t.forms[t.plains[ty]] != typekey.NAMED) {
+    return 0
+  }
+  return ty
+}
+
+function sight(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, mut seen: Sight) {
+  if (id == -1) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const binds = kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.FOR_OF || kind == tag.CATCH || kind == tag.PARAM || kind == tag.MUT_PARAM
+  if (binds) {
+    seen.bound.set(ast.key(t, id), true)
+  }
+  if (seen.calls == 0 && ast.key(t, id) == seen.name && (kind == tag.NAME || binds)) {
+    seen.calls = 2
+  }
+  const kids = t.nodes[id].kids
+  for (let i = 0; i < kids.length; i += 1) {
+    const decl = kind == tag.CALL && i > 0 && t.nodes[kids[i]].tag == tag.NAME && ast.key(t, kids[i]) == seen.name ? callee(t, b, s, id) : -1
+    if (decl >= 0 && i <= t.nodes[t.nodes[decl].kids[0]].kids.length) {
+      seen.calls += 1
+      if (seen.calls == 1) {
+        seen.call = id
+        seen.param = t.nodes[t.nodes[decl].kids[0]].kids[i - 1]
+      }
+    } else {
+      sight(t, b, s, kids[i], seen)
+    }
+  }
+}
+
+function callee(t: schema.Tree, mut b: schema.Table, s: schema.Scope, call: int): int {
+  const named = t.nodes[call].kids[0]
+  const owner = t.nodes[named].tag == tag.MEMBER ? t.nodes[named].kids[0] : named
+  if (t.nodes[owner].tag != tag.NAME || scopes.local(t, s, ast.key(t, owner)) >= 0) {
+    return -1
+  }
+  let module = s.module
+  let name = t.nodes[named].text
+  if (owner != named) {
+    const word = bindings.receiver(t, b, s.module, owner)
+    module = bindings.namespace(t, word)
+    if (module == "") {
+      if (b.error == "" && t.doors.spaces.has(word) && doortable.find(t.doors, `${word}.${name}`).name == "") {
+        b.lacks = word
+      }
+      return -1
+    }
+    name = calls.spelled(module, name)
+  }
+  const decl = bindings.found(b, syntax.named(module, name))
+  return decl >= 0 && t.nodes[decl].tag == tag.FN ? decl : -1
+}
+
+function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const destination = t.nodes[id].kids[0]
+  const op = t.nodes[id].text
+  if (op == "=" && t.nodes[destination].tag == tag.MEMBER && t.nodes[destination].text == "length" && t.forms[expressions.infer(t, b, s, t.nodes[destination].kids[0], 0)] == typekey.LIST) {
+    const tok = t.nodes[id].tok
+    const cut = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "cut", tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)]), t.nodes[destination].kids[0], t.nodes[id].kids[1]])
+    t.nodes[id].tag = tag.CALL_STMT
+    t.nodes[id].text = ""
+    t.nodes[id].kids = [cut]
+    bindings.note(t, b)
+    expressions.infer(t, b, s, cut, 0)
+    return
+  }
+  const ty = place.reach(t, b, s, destination, true, op)
+  if (b.error == "" && t.nodes[destination].tag == tag.INDEX && t.nodes[t.nodes[destination].kids[0]].ty == typekey.list(t, typekey.NONE)) {
+    diag.reject(t, b, destination, "give the empty list a type, as in let xs: int[] = []")
+  }
+  let operand = ty
+  if (t.forms[ty] == typekey.OPTIONAL) {
+    const key = nulls.key(t, s, destination)
+    if (key >= 0 && (t.nodes[key].m & 15) == builtin.FOUND) {
+      ast.convert(t, key, 0)
+    }
+    const narrowed = s.narrow.get(key)
+    if (op != "=" && narrowed != null && narrowed == typekey.base(t, ty)) {
+      operand = narrowed
+      ast.convert(t, destination, typekey.scalar(operand) ? builtin.UNBOX : 0)
+    }
+  }
+  const real = typekey.real(operand) && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
+  const moved = typekey.moment(operand) && (op == "+=" || op == "-=")
+  if (op != "=" && !real && !moved && operand != typekey.INT && (op != "+=" || operand != typekey.STRING)) {
+    const arithmetic = op == "+=" || op == "-=" || op == "*=" || op == "/="
+    const fix = t.forms[operand] == typekey.LIST && op == "+=" ? ": add to a list with xs.push(x), or xs.push(...ys) for a whole list" : ""
+    const takes = op == "+=" ? "an int, a float or a string" : arithmetic ? "an int or a float" : "an int"
+    diag.reject(t, b, id, `use ${op} on ${takes}, not ${t.types[operand]}${fix}`)
+  }
+  let value = t.nodes[id].kids[1]
+  const bare = op == "=" && operand == typekey.list(t, typekey.NONE)
+  const given = expressions.infer(t, b, s, value, bare || op == "+=" && operand == typekey.STRING ? 0 : moved ? typekey.INT : operand)
+  if (bare && b.error == "" && (t.forms[given] != typekey.LIST || !lists.settle(t, destination, given))) {
+    diag.reject(t, b, value, "give the empty list a type, as in let xs: int[] = []")
+  }
+  if (op == "+=" && operand == typekey.STRING && typekey.scalar(given)) {
+    value = expressions.text(t, value)
+    t.nodes[id].kids = [destination, value]
+  } else if (op == "+=" && operand == typekey.STRING) {
+    expressions.fit(t, b, value, given, operand)
+  }
+  if (op == "/=" && !real) {
+    expressions.dividing(t, b, value)
+  }
+  if (t.nodes[destination].tag == tag.NAME) {
+    const decl = t.nodes[destination].ref
+    if (op == "+=" && ty == typekey.STRING && b.error == "") {
+      const kind = t.nodes[decl].tag
+      if ((kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM) && !emitcall.writes(t, b, value, decl)) {
+        t.nodes[id].target = "rt_text.append"
+        expressions.consume(t, value)
+        ast.convert(t, decl, builtin.SHARED)
+      }
+    }
+    hold(t, s, decl, ty, value)
+  } else {
+    nulls.assigned(t, s, destination, ty, present(t, value))
+  }
+  if (t.heeding) {
+    vows.changed(t, destination)
+  }
+}
+
+function hold(t: schema.Tree, mut s: schema.Scope, local: int, ty: int, value: int) {
+  nulls.forget(s, local)
+  if (typekey.absent(t, ty) && present(t, value)) {
+    s.narrow.set(local, typekey.base(t, ty))
+  }
+}
+
+function present(t: schema.Tree, id: int): bool {
+  if (t.nodes[id].tag == tag.TERNARY) {
+    return present(t, t.nodes[id].kids[1]) && present(t, t.nodes[id].kids[2])
+  }
+  if (t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "??") {
+    return present(t, t.nodes[id].kids[1])
+  }
+  const ty = t.nodes[id].ty
+  return ty != typekey.NONE && !typekey.absent(t, ty)
+}
+
+function proves(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int) {
+  const guard = ast.fnGuard(t, s.fn)
+  if (guard < 0 || t.nodes[value].tag == tag.BOOL_LIT && t.nodes[value].text == "false") {
+    return
+  }
+  const name = syntax.guard(t, t.nodes[t.nodes[s.fn].kids[1]].tok)
+  let proof = s
+  scopes.branch(t, b, proof, value, true)
+  const narrowed = proof.narrow.get(records.find(t, t.nodes[t.nodes[s.fn].kids[0]].kids, name))
+  if (narrowed == null || !typekey.within(t, b, narrowed, t.nodes[guard].ty)) {
+    diag.reject(t, b, value, `return false or a test that proves ${name} is ${t.types[t.nodes[guard].ty]}`)
+  }
+}
+
+function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const condition = t.nodes[id].kids[0]
+  expressions.test(t, b, s, condition)
+  if (vows.marked(t, id)) {
+    vows.pure(t, b, condition)
+  } else if (b.error == "" && t.nodes[condition].tag == tag.BINARY) {
+    const op = t.nodes[condition].text
+    const pair = t.nodes[condition].kids
+    if ((op == "<" || op == "<=" || op == ">" || op == ">=") && t.nodes[pair[0]].ty == typekey.INT && t.nodes[pair[1]].ty == typekey.INT) {
+      const tok = t.nodes[condition].tok
+      const unit = syntax.unit(t, tok)
+      if (t.files[unit].supplied && t.files[unit].path.endsWith(".qk")) {
+        t.orderedTests.set(id, s.fn)
+      }
+    }
+  }
+  const top = s.top
+  const before = s.narrow
+  scopes.branch(t, b, s, condition, true)
+  const left = walk(t, b, s, t.nodes[id].kids[1])
+  const yes = s.narrow
+  s.top = top
+  s.narrow = before
+  scopes.branch(t, b, s, condition, false)
+  const right = walk(t, b, s, t.nodes[id].kids[2])
+  const no = s.narrow
+  s.top = top
+  s.narrow = before
+  const joined = meld(t, (left & 1) == 0 ? null : yes, right, no)
+  if (joined != null) {
+    s.narrow = joined
+  }
+  return left | right
+}
+
+function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int): int {
+  const top = s.top
+  const narrow = s.narrow
+  if (condition != -1) {
+    scopes.branch(t, b, s, condition, true)
+  }
+  s.loops += 1
+  const out = walk(t, b, s, body)
+  s.loops -= 1
+  s.top = top
+  s.narrow = narrow
+  return out
+}
+
+function failureCases(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, decl: int, tests: int[], every: int[]) {
+  const rest = tests.indexOf(-1) >= 0
+  let labels: string[] = []
+  for (const test of rest ? every : tests) {
+    if (rest && tests.indexOf(test) >= 0) { continue }
+    if (t.nodes[test].tag != tag.STRING_LIT) {
+      if (rest) { continue }
+      return
+    }
+    labels.push(t.nodes[test].text)
+  }
+  const known = s.narrow.get(decl)
+  let kept: string[] = []
+  for (const key of syntax.members(t.types[known == null ? t.nodes[decl].ty : known])) {
+    if ((labels.indexOf(expressions.short(key)) >= 0) != rest) { kept.push(key) }
+  }
+  if (kept.length > 0) { s.narrow.set(decl, typekey.id(t, b, kept.join(" or "))) }
+}
+
+function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const subject = t.nodes[id].kids[0]
+  const receiver = t.nodes[subject].tag == tag.MEMBER && t.nodes[subject].text == "kind" ? t.nodes[subject].kids[0] : -1
+  const ty = expressions.infer(t, b, s, subject, 0)
+  const caught = receiver >= 0 && t.nodes[receiver].tag == tag.NAME && t.nodes[subject].tag != tag.MEMBER ? scopes.local(t, s, ast.key(t, receiver)) : -1
+  const plain = t.plains[ty]
+  if (!typekey.scalar(plain) && plain != typekey.STRING) {
+    diag.reject(t, b, subject, "switch on an int, a bool or a string")
+    return 1
+  }
+  settle(t, b, s, id)
+  if (t.heeding) {
+    vows.roused(t, id)
+  }
+  const domain = matching.labels(t, b, ty)
+  let fallback = false
+  let shared = false
+  let out = 0
+  let tests: int[] = []
+  let covered: Map<string, bool> = new Map()
+  let every: int[] = []
+  for (const option of ast.tail(t, id, 1)) {
+    if (t.nodes[option].kids[0] != -1) {
+      every.push(t.nodes[option].kids[0])
+    }
+  }
+  for (const option of ast.tail(t, id, 1)) {
+    const match = t.nodes[option].kids[0]
+    if (match == -1) {
+      if (fallback) {
+        diag.reject(t, b, option, "keep one default in a switch")
+      }
+    } else if (!matching.literal(t, b, s, plain, domain, match, covered)) {
+      expressions.infer(t, b, s, match, plain)
+    }
+    fallback = fallback || match == -1
+    const top = s.top
+    const narrow = s.narrow
+    if (!shared) { tests = [] }
+    tests.push(match)
+    if (caught >= 0 && outcomes.captured(t, caught)) {
+      failureCases(t, b, s, caught, tests, every)
+    } else if (plain == typekey.STRING && t.nodes[subject].tag == tag.NAME) {
+      matching.selected(t, b, s, subject, tests)
+    } else if (tests.indexOf(-1) >= 0) {
+      let others: int[] = []
+      for (const each of every) {
+        if (tests.indexOf(each) < 0) { others.push(each) }
+      }
+      tagged.among(t, b, s, subject, t.emptyKids, others)
+    } else {
+      tagged.among(t, b, s, subject, tests, t.emptyKids)
+    }
+    s.switches += 1
+    const body = t.nodes[option].kids[1]
+    const path = walk(t, b, s, body)
+    s.switches -= 1
+    s.top = top
+    s.narrow = narrow
+    shared = t.nodes[body].kids.length == 0
+    if (!shared) {
+      out = out | path
+    }
+  }
+  if (covered.size > 0 && covered.size == domain.length) {
+    t.nodes[id].ty = ty
+  }
+  return shared || out != 0 || !fallback && t.nodes[id].ty == 0 ? 1 : 0
+}
+
+function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  const value = t.nodes[id].kids[0]
+  const top = s.top
+  const start = needs.begin(b, id)
+  const found = expressions.infer(t, b, s, value, expected)
+  const limit = needs.end(b, start)
+  const ty = expected != 0 ? expected : found
+  t.nodes[id].ty = ty
+  if (b.error != "") {
+    return ty
+  }
+  if (found == typekey.VOID) {
+    diag.reject(t, b, value, "call it as a statement: it gives nothing to keep")
+    return ty
+  }
+  const entry = s.narrow
+  let settled = entry
+  let caught: Map<int, bool> = new Map()
+  let last = false
+  for (const handler of ast.tail(t, id, 1)) {
+    const listed = ast.catchTypes(t, handler)
+    if (last) {
+      diag.reject(t, b, handler, "put the catch without types last")
+      return ty
+    }
+    let keys: string[] = []
+    for (const each of listed) {
+      const arm = record(t, b, each, typekey.resolve(t, b, each, s.module))
+      if (arm == -1 || caught.has(t.nodes[arm].ty)) {
+        diag.reject(t, b, each, "catch each failure type once in a try")
+        return ty
+      }
+      caught.set(t.nodes[arm].ty, true)
+      t.nodes[each].ty = t.nodes[arm].ty
+      t.nodes[each].ref = arm
+      keys.push(t.types[t.nodes[arm].ty])
+    }
+    if (listed.length == 0) {
+      for (const key of needs.gathered(t, b, start, limit).keys()) {
+        if (key.indexOf(".") > 0 && !caught.has(typekey.id(t, b, key))) {
+          keys.push(key)
+        }
+      }
+      last = true
+    }
+    s.top = top
+    s.narrow = entry
+    scopes.bind(t, b, s, handler, typekey.id(t, b, keys.join(" or ")))
+    t.nodes[handler].ref = value
+    const handled = ast.catchBody(t, handler)
+    const gives = b.gives
+    const giver = b.giver
+    b.gives = ty
+    b.giver = id
+    const out = walk(t, b, s, handled)
+    settled = scopes.kept(settled, entry, s.narrow)
+    b.gives = gives
+    b.giver = giver
+    if (b.error == "" && (out & 1) == 1 && !stmtparse.gave(t, handler)) {
+      diag.reject(t, b, handled, `end the catch with the value to use, ${t.types[ty]}, or with return, fail, continue or break`)
+      return ty
+    }
+  }
+  s.top = top
+  s.narrow = settled
+  return ty
+}
+
+function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const body = t.nodes[id].kids[0]
+  const top = s.top
+  const before = s.narrow
+  settle(t, b, s, body)
+  const entry = s.narrow
+  s.narrow = before
+  const start = needs.begin(b, id)
+  let paths = walk(t, b, s, body)
+  const limit = needs.end(b, start)
+  const kept = t.chain.slice(top * 2, s.top * 2)
+  let joined = meld(t, null, paths, s.narrow)
+  let caught: Map<int, bool> = new Map()
+  let last = false
+  for (const handler of ast.tail(t, id, 1)) {
+    const listed = ast.catchTypes(t, handler)
+    if (last) {
+      diag.reject(t, b, handler, "put the catch without types last")
+      return 1
+    }
+    let keys: string[] = []
+    for (const each of listed) {
+      const arm = record(t, b, each, typekey.resolve(t, b, each, s.module))
+      if (arm == -1 || caught.has(t.nodes[arm].ty)) {
+        diag.reject(t, b, each, "catch each failure type once in a try")
+        return 1
+      }
+      caught.set(t.nodes[arm].ty, true)
+      t.nodes[each].ty = t.nodes[arm].ty
+      t.nodes[each].ref = arm
+      keys.push(t.types[t.nodes[arm].ty])
+    }
+    if (listed.length == 0) {
+      for (const key of needs.gathered(t, b, start, limit).keys()) {
+        if (key.indexOf(".") > 0 && !caught.has(typekey.id(t, b, key))) {
+          keys.push(key)
+        }
+      }
+      last = true
+    }
+    if (keys.length == 0 && t.nodes[handler].text.startsWith(`[${stmtparse.FINALLY}`)) {
+      t.nodes[id].kids = [body]
+      break
+    }
+    s.top = top
+    s.narrow = entry
+    scopes.bind(t, b, s, handler, typekey.id(t, b, keys.join(" or ")))
+    t.nodes[handler].ref = body
+    const handled = ast.catchBody(t, handler)
+    const clean = b.error == ""
+    const out = walk(t, b, s, handled)
+    if (clean && b.error != "" && keys.length == 0 && b.pending.length == 0) {
+      b.deferred = b.deferred < 0 ? handler : b.deferred
+      b.empties.push(handler)
+      b.pending = b.needed.slice(start - 2, limit)
+      return 1
+    }
+    paths = paths | out
+    if ((out & 1) == 1 && t.nodes[body].tag != tag.BLOCK && t.nodes[body].tag != tag.CALL_STMT && t.nodes[body].tag != tag.RETURN_STMT) {
+      diag.reject(t, b, handled, "end the catch with the value to use, as in catch { \"\" }, or with return, fail, continue or break")
+      return 1
+    }
+    joined = meld(t, joined, out, s.narrow)
+  }
+  s.top = top
+  s.narrow = before
+  for (let i = 0; i < kept.length; i += 2) {
+    scopes.add(t, s, kept[i], kept[i + 1])
+  }
+  if (joined != null) {
+    s.narrow = joined
+  }
+  return paths
+}
+
+function implied(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int): int {
+  const listed = ast.tail(t, s.fn, 4)
+  let chosen = -1
+  let shaped = -1
+  for (const each of listed) {
+    const decl = b.symbols.get(t.types[t.nodes[each].ty])
+    if (decl == null) {
+      continue
+    }
+    const arms = ast.typeDeclArms(t, decl)
+    let fits = listed.length == 1
+    for (const arm of arms) {
+      const name = records.discriminant(t, arm)
+      const kind = records.find(t, t.nodes[value].kids, name)
+      const field = records.find(t, t.nodes[arm].kids, name)
+      const label = field < 0 ? -1 : t.nodes[field].kids[0]
+      fits = fits || kind >= 0 && label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && records.spells(t, label, t.nodes[kind].kids[0])
+    }
+    if (fits) {
+      chosen = chosen == -1 ? each : -2
+    }
+    let alike = arms.length == 1 && t.nodes[arms[0]].kids.length == t.nodes[value].kids.length
+    for (const entry of t.nodes[value].kids) {
+      alike = alike && records.find(t, t.nodes[arms[0]].kids, t.nodes[entry].text) >= 0
+    }
+    if (alike) {
+      shaped = shaped == -1 || shaped >= 0 && t.nodes[shaped].ty == t.nodes[each].ty ? each : -2
+    }
+  }
+  if (chosen == -1) {
+    chosen = shaped
+  }
+  if (chosen < 0) {
+    diag.reject(t, b, value, "write fail Name { fields }, naming one type from fails")
+  }
+  return chosen
+}
+
+function element(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int {
+  if (ty == typekey.STRING) {
+    return ty
+  }
+  if (t.forms[ty] == typekey.LIST) {
+    return typekey.element(t, ty)
+  }
+  if (t.forms[ty] == typekey.MAP) {
+    diag.reject(t, b, t.nodes[id].kids[0], "take each entry of a map apart, as in for (const [key, value] of m)")
+    return 0
+  }
+  const name = t.types[ty]
+  const module = t.forms[ty] == typekey.NAMED ? name.slice(0, name.indexOf(".")) : ""
+  const next = bindings.found(b, syntax.named(module, "next"))
+  const stop = bindings.found(b, syntax.named(module, "stop"))
+  if (next < 0 || !takes(t, next, ty) || !typekey.absent(t, t.nodes[next].ty)) {
+    const shape = module == "" ? "" : `: a value whose file declares next(mut it: ${name.slice(module.length + 1, name.length)}): X | null`
+    const count = ty == typekey.INT ? ": count with range(n), as in for (const i of range(10))" : shape
+    diag.reject(t, b, t.nodes[id].kids[0], "loop with for of over a list, a string or an iterator" + count)
+    return 0
+  }
+  t.nodes[id].ref = next
+  t.nodes[id].target = stop >= 0 && takes(t, stop, ty) && t.nodes[stop].kids[1] == -1 && ast.tail(t, stop, 4).length == 0 ? t.nodes[stop].target : ""
+  for (const each of [next, t.nodes[id].target == "" ? next : stop]) {
+    const it = t.nodes[t.nodes[each].kids[0]].kids[0]
+    if (closures.shared(t, it)) {
+      diag.reject(t, b, each, `copy ${t.nodes[it].text} into a let in ${t.nodes[each].text} and let the arrow read that: a for of loop steps a copy of its own, which no function kept for later can share`)
+    }
+  }
+  return typekey.base(t, t.nodes[next].ty)
+}
+
+function halves(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int[] {
+  if (t.forms[ty] == typekey.MAP) {
+    return [typekey.key(t, ty), typekey.value(t, ty)]
+  }
+  const found = t.forms[ty] == typekey.LIST ? pairs.halves(t, b, id, typekey.element(t, ty)) : []
+  if (found.length == 2) {
+    return found
+  }
+  diag.reject(t, b, t.nodes[id].kids[0], `take apart a map, a list of pairs or a list of lists here, not ${t.types[ty]}`)
+  return [0]
+}
+
+function takes(t: schema.Tree, fn: int, ty: int): bool {
+  if (t.nodes[fn].tag != tag.FN) {
+    return false
+  }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  return params.length == 1 && t.nodes[params[0]].tag == tag.MUT_PARAM && t.nodes[params[0]].ty == ty
+}
+
+function record(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int {
+  const decl = b.symbols.get(t.types[ty])
+  if (decl != null && failnames.failure(t, b, t.types[ty])) {
+    typekey.failed(t, b, ty)
+    return ast.typeDeclArms(t, decl)[0]
+  }
+  diag.reject(t, b, id, `fail and catch take a record type, or records told apart by a label; ${t.types[ty]} is neither`)
+  return -1
+}
+
+function settle(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  if (id == -1 || s.narrow.size == 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.ASSIGN) {
+    nulls.loosen(t, s, kids[0])
+  } else if (kind == tag.CALL) {
+    const found = callee(t, b, s, id)
+    if (found >= 0) {
+      const params = t.nodes[t.nodes[found].kids[0]].kids
+      for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+        if (t.nodes[params[i - 1]].tag == tag.MUT_PARAM) {
+          nulls.loosen(t, s, kids[i])
+        }
+      }
+    }
+  }
+  for (const kid of kids) {
+    settle(t, b, s, kid)
+  }
+}
+
+function meld(t: schema.Tree, joined: Map<int, int> | null, bits: int, path: Map<int, int>): Map<int, int> | null {
+  if ((bits & 1) == 0) {
+    return joined
+  }
+  if (joined == null || path.size == 0) {
+    return path
+  }
+  let both: Map<int, int> = new Map()
+  for (const key of joined.keys()) {
+    const mine = joined.get(key)
+    const theirs = path.get(key)
+    if (mine != null && theirs != null && tagged.masked(t, key)) {
+      both.set(key, mine | theirs)
+    } else if (mine != null && theirs != null && mine == theirs) {
+      both.set(key, mine)
+    } else if (mine != null && theirs != null && key >= 0 && !vows.fact(t, key) && firm(t, key, mine) && firm(t, key, theirs)) {
+      both.set(key, typekey.base(t, t.nodes[key].ty))
+    }
+  }
+  return both
+}
+
+function firm(t: schema.Tree, decl: int, narrowed: int): bool {
+  return t.forms[t.nodes[decl].ty] == typekey.OPTIONAL && narrowed != typekey.NONE && t.forms[narrowed] != typekey.OPTIONAL
+}
+
+function remaining(t: schema.Tree, b: schema.Table): int[] {
+  const root: string | null = b.mains.length > 0 ? folder(t.files[syntax.unit(t, t.nodes[b.mains[0]].tok)].path) : null
+  let best = -1
+  for (const id of b.locals) {
+    const n = t.nodes[id]
+    if ((n.m & 16) != 0 || n.text.startsWith("[") || best >= 0 && n.tok >= t.nodes[best].tok) {
+      continue
+    }
+    const file = t.files[syntax.unit(t, n.tok)]
+    if (file.supplied && file.path.endsWith(".qk")) {
+      const dir = folder(file.path)
+      if (root == null || (root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root))) {
+        best = id
+      }
+    }
+  }
+  return best < 0 ? [] : [best]
+}
+
+function finish(mut t: schema.Tree, mut b: schema.Table) {
+  const id = b.locals[0]
+  const n = t.nodes[id]
+  const fn = b.idle.get(id)
+  if (fn != null) {
+    const name = t.nodes[fn].text
+    diag.reject(t, b, fn, `call ${name} or remove it: ${name} is never called, so ${n.text} is never read`)
+    return
+  }
+  const kind = n.tag == tag.PARAM || n.tag == tag.MUT_PARAM ? "parameter" : "local"
+  diag.reject(t, b, id, `remove unused ${kind} ${n.text}`)
+}
+
+function folder(path: string): string {
+  let parts: string[] = []
+  let at = 0
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] == "/" || path[i] == "\\") {
+      const part = path.slice(at, i)
+      if (part == ".." && parts.length > 0 && parts[parts.length - 1] != "..") {
+        if (parts[parts.length - 1] != "") {
+          parts.pop()
+        }
+      } else if (i == 0 || part != "" && part != ".") {
+        parts.push(part)
+      }
+      at = i + 1
+    }
+  }
+  return parts.length == 0 ? "" : parts.join("/") + "/"
+}

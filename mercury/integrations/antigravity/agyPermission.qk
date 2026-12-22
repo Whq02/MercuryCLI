@@ -1,0 +1,58 @@
+type AgyPermissionAsk = {
+  toolCallId: string,
+  title: string,
+  toolKind?: string,
+  targets: string[],
+  detail?: string,
+  options: externalSeatAsk.ExternalPermissionOption[],
+  paths: string[],
+  cwd: string,
+  getPermissionContext: acpProfile.PermissionRead | null
+}
+
+type AgyPermissionVerdict = { answer: json.Value | null, ask: AgyPermissionAsk | null }
+
+function agyAskCancelled(): json.Value {
+  return acpProfile.cancelledResponse()
+}
+
+function deniedNow(paths: string[], toolKind: string | null, cwd: string, getPermissionContext: acpProfile.PermissionRead | null): bool uses files, shell, clock, random, screen {
+  const context = acpProfile.readLivePermissionContext(getPermissionContext)
+  return context == null || acpProfile.isDeniedByMercuryRules(paths, toolKind, cwd, context)
+}
+
+function agyPermissionVerdict(req: json.Value, cwd: string, getPermissionContext: acpProfile.PermissionRead | null): AgyPermissionVerdict uses files, shell, clock, random, screen {
+  const options = acpProfile.parsePermissionOptions(wirecore.at(req, "options"))
+  const toolCall = wirecore.at(req, "toolCall")
+  const kind = wirecore.at(toolCall, "kind")
+  const toolKind = kind != null && kind.kind == "string" ? externalSeatAsk.sanitizeExternalCardText(kind.string, 40) : null
+  const paths = acpProfile.extractConcretePaths(toolCall)
+  if (deniedNow(paths, toolKind, cwd, getPermissionContext)) {
+    return { answer: acpProfile.failClosedResponse(options), ask: null }
+  }
+  if (options.length == 0) {
+    return { answer: agyAskCancelled(), ask: null }
+  }
+  const titled = wirecore.at(toolCall, "title")
+  const sanitized = externalSeatAsk.sanitizeExternalCardText(titled != null && titled.kind == "string" ? titled.string : "", 160)
+  const detail = acpProfile.sanitizeRawInputDetail(wirecore.at(toolCall, "rawInput"))
+  let ask: AgyPermissionAsk = { toolCallId: wirecore.text(toolCall, "toolCallId"), title: sanitized != "" ? sanitized : "agy action", targets: paths.slice(0, 6).map(p => externalSeatAsk.sanitizeExternalCardText(p, 160)), options, paths, cwd, getPermissionContext }
+  if (toolKind != null) {
+    ask.toolKind = toolKind
+  }
+  if (detail != null) {
+    ask.detail = detail
+  }
+  return { answer: null, ask }
+}
+
+function agyChoose(ask: AgyPermissionAsk, optionId: string): json.Value uses files, shell, clock, random, screen {
+  const chosen = ask.options.find(opt => opt.optionId == optionId)
+  if (chosen == null) {
+    return agyAskCancelled()
+  }
+  if ((chosen.kind == "allow_once" || chosen.kind == "allow_always") && deniedNow(ask.paths, ask.toolKind, ask.cwd, ask.getPermissionContext)) {
+    return acpProfile.failClosedResponse(ask.options)
+  }
+  return acpProfile.selectedResponse(optionId)
+}

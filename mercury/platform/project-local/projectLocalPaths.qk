@@ -1,0 +1,46 @@
+type Estate = { dir: string, created: bool }
+
+function projectLocalDir(root: string): string uses files {
+  return projectConfig.projectConfigDirs(root)[0]
+}
+
+function projectLocalEstateExists(root: string): bool uses files {
+  for (const home of projectConfig.projectConfigDirs(root)) {
+    try {
+      files.stat(home)
+      return true
+    } catch {
+    }
+  }
+  return false
+}
+
+function initializeProjectLocalEstate(root: string): Estate | null uses files, shell {
+  const style = filesPath.style()
+  if (projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(paths.basename(style, root))) {
+    return null
+  }
+  const absolute = paths.join(style, filesCwd.getOriginalCwd(), root)
+  if (paths.dirname(style, absolute) == absolute) {
+    return null
+  }
+  const home = filesPath.homedir()
+  if (home != "" && absolute == paths.normalize(style, home)) {
+    return null
+  }
+  const dir = projectLocalDir(root)
+  if (projectLocalEstateExists(root)) {
+    return { dir, created: false }
+  }
+  try {
+    files.mkdir(dir)
+  } catch {
+    try {
+      files.stat(dir)
+      return { dir, created: false }
+    } catch {
+      return null
+    }
+  }
+  return { dir, created: true }
+}

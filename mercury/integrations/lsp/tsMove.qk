@@ -1,0 +1,641 @@
+const DECLS = ["FunctionDeclaration", "ClassDeclaration", "TypeAliasDeclaration", "InterfaceDeclaration", "EnumDeclaration", "ModuleDeclaration"]
+const TYPES = ["TypeAliasDeclaration", "InterfaceDeclaration"]
+const WORD = regex.compile("[A-Za-z0-9_$]+", "g")
+
+type Mode = "named" | "default" | "namespace"
+type Import = { from: string, text: string, mode: Mode, type: bool, firstUse?: int }
+type Reach = { inside: bool, outside: bool, firstUse: int }
+type Slot = { at: int, lead: string, tail: string }
+type Dependencies = { imports: Import[], gone: int[], exports: tsEdits.Edit[] }
+type Uses = { home: string[], others: Map<string, json.Value[]> }
+type Moved = { words: string[], type: bool, exported: bool, target: string }
+type Load = { literal: int, spec: string }
+type Spaced = { words: string[], name: string, edits: tsEdits.Edit[] }
+type Consumed = { edits: tsEdits.Edit[], loose: bool }
+
+function problem(message: string): lspServerManager.LspError {
+  return lspServerManager.failure(prompts.lspRequestFailed("mercury/moveToFile", builtinServers.MERCURY_TS_SERVER_NAME, message))
+}
+
+function checkTarget(path: string, target: string) uses files fails lspServerManager.LspError {
+  const style = filesPath.style()
+  const src = paths.extname(style, path).toLowerCase()
+  const ext = paths.extname(style, target).toLowerCase()
+  const family = src == ".ts" || src == ".tsx" ? [".ts", ".tsx"] : src == ".js" || src == ".jsx" ? [".js", ".jsx"] : [src]
+  if (!family.includes(ext)) fail problem(`the target must be a ${family.join(" or ")} file to match ${paths.basename(style, path)} (got '${ext != "" ? ext : "no extension"}')`)
+  try {
+    if (files.stat(target).kind == "folder") fail problem(`the target ${target} is a directory \u{2014} name a file`)
+  } catch (e: files.NotFound) {
+  } catch (e: files.Denied) {
+    fail problem(prompts.lspNoAccess("stat", target))
+  }
+}
+
+function names(t: tsNative.Source, i: int): int[] {
+  let result: int[] = []
+  const node = t.nodes[i]
+  if (node.kind == "VariableStatement") {
+    for (const d of t.nodes[tsNative.child(t, i, "declarationList")].children) result = result.concat(tsRequire.bound(t, tsNative.child(t, d, "name")))
+  } else if (DECLS.includes(node.kind)) {
+    const name = tsNative.child(t, i, "name")
+    if (name != 0) result.push(name)
+  }
+  return result
+}
+
+function statement(t: tsNative.Source, cwd: string, at: int): int uses files fails lspServerManager.LspError {
+  for (const i of t.nodes[1].children) {
+    const n = t.nodes[i]
+    if (n.field != "statements" || n.start > at || n.end <= at) continue
+    const decls = names(t, i)
+    if (decls.length == 0) fail problem(`the statement at the position (${tsNative.displayKind(n.kind)}) is not a declaration that can move \u{2014} point at the name of a function, class, interface, type, enum or variable declared at the top level`)
+    if (at > t.nodes[decls[decls.length - 1]].end) {
+      const start = tsNative.position(t, t.nodes[decls[0]].start)
+      fail problem(`the position is inside the body of '${tsNative.code(t, decls[0])}' \u{2014} point at its name (${opsShared.displayPathFor(cwd, t.path)}:${start.line + 1}:${start.character + 1}) to move the whole declaration`)
+    }
+    return i
+  }
+  fail problem("the position is not inside a top-level statement \u{2014} point at the name of the declaration to move")
+}
+
+function references(mut w: lspServerManager.World, t: tsNative.Source, i: int): Uses uses files, shell, network, clock fails lspServerManager.LspError {
+  let home: string[] = []
+  let others: Map<string, json.Value[]> = new Map()
+  for (const alias of names(t, i)) {
+    const name = tsNative.code(t, alias)
+    for (const link of tsEdits.locations(w, t, alias, "references")) {
+      const path = tsEdits.pathOf(link)
+      if (path == t.path) {
+        const node = tsEdits.linkedNode(t, link)
+        if (!tsExtract.encloses(t, i, node) && !home.includes(name)) home.push(name)
+      } else if (path != "" && tsFacility.isSupportedSourceFile(path)) {
+        let found: json.Value[] = others.get(path) ?? []
+        found.push(link)
+        others.set(path, found)
+      }
+    }
+  }
+  return { home, others }
+}
+
+function loaded(mut w: lspServerManager.World, near: string, path: string, target: string): Map<string, workspaceEditApply.TextEdit[]> uses files, shell, network, clock fails lspServerManager.LspError {
+  const params = `{"files":[{"oldUri":${json.stringify(hostPaths.documentUri(path))},"newUri":${json.stringify(hostPaths.documentUri(target))}}]}`
+  const answer = workspaceEditApply.normalizeWorkspaceEdit(lspServerManager.sendRequest(w, near, "workspace/willRenameFiles", params).value, false)
+  let found: Map<string, workspaceEditApply.TextEdit[]> = new Map()
+  for (const file of answer.files) found.set(opsShared.uriToFilePath(file.uri), file.edits)
+  return found
+}
+
+function loads(t: tsNative.Source, given: Map<string, workspaceEditApply.TextEdit[]>): Load[] {
+  return (given.get(t.path) ?? []).map(edit => {
+    const at = workspaceEditApply.offsetIn(t.text, t.lines, edit.range.start)
+    return { literal: tsNative.covering(t, at, at), spec: edit.newText }
+  })
+}
+
+function specifier(t: tsNative.Source, statement: int): string {
+  const from = tsNative.child(t, statement, "moduleSpecifier")
+  return from == 0 ? "" : tsFacility.cooked(tsNative.code(t, from))
+}
+
+function specifiers(t: tsNative.Source): string[] {
+  return t.nodes[1].children.map(d => specifier(t, d)).filter(spec => spec != "")
+}
+
+function directive(t: tsNative.Source, i: int): bool {
+  return t.nodes[i].kind == "ExpressionStatement" && t.nodes[tsNative.child(t, i, "expression")].kind == "StringLiteral"
+}
+
+function prologue(t: tsNative.Source): int[] {
+  let found: int[] = []
+  for (const i of t.nodes[1].children) {
+    if (!directive(t, i)) break
+    found.push(i)
+  }
+  return found
+}
+
+function slot(t: tsNative.Source, last: int): Slot {
+  if (last != 0) {
+    const at = tsEdits.lineEnd(t.text, t.nodes[last].end)
+    return { at, lead: t.text.endsWith("\n") || at < t.text.length ? "" : "\n", tail: "" }
+  }
+  const directives = prologue(t)
+  let at = 0
+  if (directives.length > 0) at = tsEdits.lineEnd(t.text, t.nodes[directives[directives.length - 1]].end)
+  else if (t.nodes[1].children.length > 0) {
+    const head = t.text.slice(0, t.nodes[t.nodes[1].children[0]].start)
+    const close = head.indexOf("*/")
+    const next = close < 0 ? 0 : tsEdits.lineEnd(t.text, close)
+    if (head.startsWith("/*") && tsEdits.blank(t.text, next) > 0) at = next
+    else if (t.text.startsWith("#!")) at = tsEdits.lineEnd(t.text, 0)
+  }
+  return { at, lead: at > 0 ? "\n" : "", tail: at < t.text.length && tsEdits.blank(t.text, at) == 0 ? "\n" : "" }
+}
+
+function quotes(t: tsNative.Source): string {
+  for (const i of t.nodes[1].children) {
+    if (t.nodes[i].kind == "ImportDeclaration") return t.text[t.nodes[tsNative.child(t, i, "moduleSpecifier")].start]
+  }
+  const first = t.nodes.findIndex(n => n.kind == "StringLiteral")
+  return first >= 0 ? t.text[t.nodes[first].start] : tsEdits.semi(t) == "" ? "'" : "\""
+}
+
+function commentStart(t: tsNative.Source, i: int): int {
+  const n = t.nodes[i]
+  let first = n.start
+  let at = n.pos == 0 ? 0 : math.min(tsEdits.lineEnd(t.text, n.pos), n.start)
+  while (at < n.start) {
+    if (t.text.startsWith("/", at) || t.text.startsWith("#", at)) {
+      first = math.min(first, at)
+      at = t.text.startsWith("/*", at) ? t.text.indexOf("*/", at) + 2 : tsEdits.lineEnd(t.text, at) - 1
+    }
+    const from = at
+    while (at < n.start && t.text[at] != "/" && t.text[at] != "#") at += 1
+    if (t.text.slice(from, at).split("\n").length > 2) first = n.start
+  }
+  return tsEdits.before(t, first)
+}
+
+function statementEnd(t: tsNative.Source, i: int): int {
+  const after = t.nodes[i].after
+  const end = tsEdits.lineEnd(t.text, t.nodes[i].end)
+  return after < t.nodes.length && t.nodes[after].field == "statements" ? math.min(end, t.nodes[after].start) : end
+}
+
+function removed(t: tsNative.Source, i: int): tsEdits.Edit {
+  let start = commentStart(t, i)
+  let end = statementEnd(t, i)
+  while (tsEdits.blank(t.text, end) > 0) end += tsEdits.blank(t.text, end)
+  if (end == t.text.length) while (tsEdits.blankBefore(t.text, start) > 0) start -= tsEdits.blankBefore(t.text, start)
+  return { start, end, text: "" }
+}
+
+function moving(t: tsNative.Source, i: int, prefix: string, target: string): string uses files {
+  const n = t.nodes[i]
+  return `${t.text.slice(commentStart(t, i), n.start)}${prefix}${tsEdits.applied(t, i, tsModules.relocations(t, i, target))}${t.text.slice(n.end, statementEnd(t, i)).trimEnd()}\n`
+}
+
+function imported(t: tsNative.Source, d: int): int[] {
+  let result: int[] = []
+  for (let j = d + 1; j < t.nodes[d].after; j += 1) {
+    const k = t.nodes[j].kind
+    if ((k == "ImportSpecifier" || k == "NamespaceImport" || k == "ImportClause" || k == "ExportSpecifier") && tsNative.child(t, j, "name") != 0) result.push(j)
+  }
+  return result
+}
+
+function typeOnly(t: tsNative.Source, d: int): bool {
+  return tsNative.code(t, tsNative.child(t, d, "importClause")).startsWith("type ") || t.nodes[d].kind == "ExportDeclaration" && tsNative.code(t, d).startsWith("export type ")
+}
+
+function original(t: tsNative.Source, item: int): string {
+  if (t.nodes[item].kind == "ImportClause") return "default"
+  const property = tsNative.child(t, item, "propertyName")
+  return property == 0 ? tsNative.name(t, item) : tsNative.code(t, property)
+}
+
+function without(t: tsNative.Source, d: int, items: int[], gone: int[]): tsEdits.Edit[] {
+  if (gone.length == 0) return []
+  if (items.length == gone.length) return [tsEdits.deletion(t, d)]
+  let edits: tsEdits.Edit[] = []
+  let lastKept = 0
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]
+    if (!gone.includes(item)) {
+      lastKept = item
+      continue
+    }
+    const n = t.nodes[item]
+    if (n.kind == "ImportClause") {
+      edits.push({ start: n.start, end: t.nodes[tsNative.child(t, item, "namedBindings")].start, text: "" })
+    } else if (lastKept != 0 && t.nodes[lastKept].kind == "ImportClause" && i == 1 && gone.length == items.length - 1) {
+      edits.push({ start: t.nodes[tsNative.child(t, lastKept, "name")].end, end: t.nodes[lastKept].end, text: "" })
+      break
+    } else if (i + 1 < items.length) {
+      edits.push({ start: n.start, end: t.nodes[items[i + 1]].start, text: "" })
+    } else {
+      let left = i
+      while (left > 0 && gone.includes(items[left - 1])) left -= 1
+      if (left > 0) edits.push({ start: t.nodes[items[left - 1]].end, end: t.nodes[items[left]].start, text: "" })
+      edits.push(tsEdits.replace(t, item, ""))
+    }
+  }
+  return edits
+}
+
+function reach(mut w: lspServerManager.World, t: tsNative.Source, i: int, d: int, nameAt: int): Reach uses files, shell, network, clock fails lspServerManager.LspError {
+  let firstUse = t.nodes.length
+  let outside = false
+  for (const ref of tsEdits.locations(w, t, nameAt, "documentHighlight")) {
+    const j = tsEdits.linkedNode(t, ref)
+    if (tsExtract.encloses(t, i, j)) firstUse = math.min(firstUse, j)
+    else if (!tsExtract.encloses(t, d, j)) outside = true
+  }
+  return { inside: firstUse < t.nodes.length, outside, firstUse }
+}
+
+function identifiers(t: tsNative.Source, i: int): Set<string> {
+  let used: Set<string> = new Set()
+  for (let j = i + 1; j < t.nodes[i].after; j += 1) {
+    if (t.nodes[j].kind == "Identifier") used.add(tsNative.code(t, j))
+  }
+  return used
+}
+
+function listedAs(t: tsNative.Source, name: string): string {
+  for (const d of t.nodes[1].children) {
+    if (t.nodes[d].kind != "ExportDeclaration" || specifier(t, d) != "") continue
+    for (const item of imported(t, d)) {
+      if (original(t, item) == name) return tsNative.name(t, item)
+    }
+  }
+  return ""
+}
+
+function dependencies(mut w: lspServerManager.World, t: tsNative.Source, i: int, dest: tsNative.Source, itself: int[], ending: string, rule: tsModules.Rule): Dependencies uses files, shell, network, clock fails lspServerManager.LspError {
+  let deps: Dependencies = { imports: [], gone: [], exports: [] }
+  const used = identifiers(t, i)
+  const there = tsRequire.declared(dest)
+  const from = tsModules.pathTo(dest.path, t.path, ending, rule.preserve)
+  for (const d of t.nodes[1].children) {
+    if (d == i || t.nodes[d].field != "statements") continue
+    const isImport = t.nodes[d].kind == "ImportDeclaration"
+    const type = !isImport && (rule.verbatim || ending == ".ts") && TYPES.includes(t.nodes[d].kind)
+    let exported = isImport || tsEdits.modified(t, d, "ExportKeyword")
+    for (const item of isImport ? imported(t, d) : names(t, d)) {
+      const nameAt = isImport ? tsNative.child(t, item, "name") : item
+      const name = tsNative.code(t, nameAt)
+      if (!used.has(name)) continue
+      const seen = reach(w, t, i, d, nameAt)
+      if (!seen.inside) continue
+      if (isImport) {
+        const mode: Mode = t.nodes[item].kind == "ImportSpecifier" ? "named" : t.nodes[item].kind == "ImportClause" ? "default" : "namespace"
+        if (!seen.outside) deps.gone.push(item)
+        if (itself.includes(tsNative.child(t, d, "moduleSpecifier")) && there.has(name)) continue
+        deps.imports.push({ from: tsModules.rebase(t.path, dest.path, specifier(t, d)), mode, text: mode == "default" ? name : tsNative.code(t, item), type: typeOnly(t, d) })
+        continue
+      }
+      const listed = exported ? name : listedAs(t, name)
+      deps.imports.push({ from, text: listed == "" || listed == name ? name : `${listed} as ${name}`, firstUse: seen.firstUse, mode: tsEdits.modified(t, d, "DefaultKeyword") ? "default" : "named", type })
+      if (listed != "") continue
+      deps.exports.push(tsEdits.insert(t.nodes[d].start, "export "))
+      exported = true
+    }
+  }
+  return deps
+}
+
+function moduleOrder(a: string, b: string): int {
+  const left = a.startsWith(".")
+  const right = b.startsWith(".")
+  if (left != right) return left ? 1 : -1
+  return polyglotQuery.localeCompare(a, b)
+}
+
+function plainName(text: string): string {
+  return text.startsWith("type ") ? text.slice(5) : text
+}
+
+function nameOrder(a: string, b: string): int {
+  return polyglotQuery.localeCompare(plainName(a), plainName(b))
+}
+
+function ordered(names: string[]): bool {
+  return names.every((name, k) => k == 0 || nameOrder(names[k - 1], name) <= 0)
+}
+
+function importClauses(items: Import[]): string[] {
+  const solid = items.some(item => !item.type || item.text.startsWith("type "))
+  let clauses: string[] = []
+  let first = ""
+  let star = ""
+  let names: string[] = []
+  for (const item of items.sorted((a, b) => (a.firstUse ?? 0) - (b.firstUse ?? 0))) {
+    const text = item.type && (solid || item.mode != "named") ? `type ${plainName(item.text)}` : item.text
+    if (item.mode == "named") {
+      if (!names.includes(text)) names.push(text)
+    } else if (item.type) {
+      if (!clauses.includes(text)) clauses.push(text)
+    } else if (item.mode == "default") {
+      first = text
+    } else {
+      star = text
+    }
+  }
+  if (items.every(item => item.firstUse == null)) names.sort(nameOrder)
+  const list = names.length == 0 ? "" : `${solid ? "" : "type "}{ ${names.join(", ")} }`
+  const head = [first, star].filter(part => part != "").join(", ")
+  if (star != "" || first == "" || list == "") return clauses.concat([head, list].filter(part => part != ""))
+  return clauses.concat([`${head}, ${list}`])
+}
+
+function importLines(imports: Import[], quote: string, semi: string): string {
+  let out = ""
+  for (const from of [...new Set(imports.map(item => item.from))].sorted(moduleOrder)) {
+    for (const clause of importClauses(imports.filter(item => item.from == from))) {
+      out += `import ${clause} from ${quote}${from}${quote}${semi}\n`
+    }
+  }
+  return out
+}
+
+function sameModule(path: string, a: string, b: string): bool uses files {
+  const stem = (spec: string): string => tsModules.endingOf(spec) == "" ? spec : spec.slice(0, spec.length - tsFacility.extname(spec).length)
+  const style = filesPath.style()
+  const whole = (spec: string): string => spec.startsWith(".") ? paths.join(style, paths.dirname(style, path), stem(spec)) : spec
+  return whole(a) == whole(b)
+}
+
+function relisted(t: tsNative.Source, d: int, bound: int[], gone: int[], added: string[]): tsEdits.Edit[] {
+  if (added.length == 0) return without(t, d, bound, gone)
+  const list = tsNative.child(t, tsNative.child(t, d, "importClause"), "namedBindings")
+  const named = bound.filter(item => t.nodes[item].kind == "ImportSpecifier")
+  const texts = named.filter(item => !gone.includes(item)).map(item => tsNative.code(t, item))
+  const sorted = ordered(texts)
+  let edits: tsEdits.Edit[] = []
+  if (texts.length < named.length || named.length == 0) {
+    const whole = texts.concat(added)
+    edits.push(tsEdits.replace(t, list, `{ ${(sorted ? whole.sorted(nameOrder) : whole).join(", ")} }`))
+  } else {
+    for (const text of added.sorted(nameOrder)) {
+      const next = sorted ? named.find(item => nameOrder(tsNative.code(t, item), text) > 0) : null
+      const last = named[named.length - 1]
+      edits.push(next == null ? tsEdits.insert(t.nodes[last].end, `${tsEdits.gap(t, last)}${text}`) : tsEdits.insert(t.nodes[next].start, `${text}${tsEdits.gap(t, next)}`))
+    }
+  }
+  if (bound[0] != named[0] && gone.includes(bound[0])) edits.push({ start: t.nodes[bound[0]].start, end: t.nodes[list].start, text: "" })
+  return edits
+}
+
+function rebuilt(t: tsNative.Source, gone: int[], imports: Import[], quote: string, near: int): tsEdits.Edit[] uses files {
+  const statements = t.nodes[1].children.filter(d => t.nodes[d].kind == "ImportDeclaration")
+  let edits: tsEdits.Edit[] = []
+  let left = imports
+  for (const d of statements) {
+    const typed = typeOnly(t, d)
+    const bound = imported(t, d)
+    const stay = bound.filter(item => !gone.includes(item)).map(item => t.nodes[item].kind == "ImportClause" ? tsNative.name(t, item) : plainName(tsNative.code(t, item)))
+    const listed = t.nodes[tsNative.child(t, tsNative.child(t, d, "importClause"), "namedBindings")].kind == "NamedImports"
+    let added: string[] = []
+    left = left.filter(item => {
+      const plain = plainName(item.text)
+      if (!sameModule(t.path, item.from, specifier(t, d))) return true
+      if (stay.includes(plain) && (!typed || item.type)) return false
+      if (item.mode != "named" || !listed || typed && !item.type) return true
+      added.push(typed ? plain : item.type ? `type ${plain}` : item.text)
+      return false
+    })
+    edits = edits.concat(relisted(t, d, bound, bound.filter(item => gone.includes(item)), added))
+  }
+  const semi = tsEdits.semi(t)
+  if (near != 0 || statements.length == 0) {
+    const place = slot(t, near)
+    if (left.length > 0) edits.push(tsEdits.insert(place.at, `${place.lead}${importLines(left, quote, semi)}${place.tail}`))
+    return edits
+  }
+  const known = statements.map(d => specifier(t, d))
+  const sorted = known.every((from, k) => k == 0 || moduleOrder(known[k - 1], from) <= 0)
+  for (const from of [...new Set(left.map(item => item.from))].sorted(moduleOrder)) {
+    const next = sorted ? known.findIndex(other => moduleOrder(other, from) > 0) : -1
+    const place = slot(t, statements[statements.length - 1])
+    edits.push(tsEdits.insert(next < 0 ? place.at : tsEdits.before(t, t.nodes[statements[next]].start), `${next < 0 ? place.lead : ""}${importLines(left.filter(item => item.from == from), quote, semi)}`))
+  }
+  return edits
+}
+
+function moduleName(path: string): string uses files {
+  const name = paths.basename(filesPath.style(), path)
+  const stem = name.slice(0, name.length - tsFacility.extname(name).length)
+  const words = regex.all(WORD, stem).map((m, k) => {
+    const word = stem.slice(m.start, m.end)
+    return k == 0 ? word : `${word[0].toUpperCase()}${word.slice(1)}`
+  }).join("")
+  return words == "" || words[0] >= "0" && words[0] <= "9" ? `_${words}` : words
+}
+
+function accessed(t: tsNative.Source, links: int[], space: string): int[] {
+  return links.map(j => t.nodes[j].parent).filter(up => {
+    const left = t.nodes[up].kind == "PropertyAccessExpression" ? tsNative.child(t, up, "expression") : t.nodes[up].kind == "QualifiedName" ? tsNative.child(t, up, "left") : 0
+    return left != 0 && !links.includes(left) && (space == "" || tsNative.code(t, left) == space)
+  })
+}
+
+function counted(t: tsNative.Source, name: string): int {
+  return t.nodes.filter((n, j) => n.kind == "Identifier" && tsNative.code(t, j) == name).length
+}
+
+function spaced(t: tsNative.Source, uses: int[], target: string): Spaced uses files {
+  const words = [...new Set(uses.map(up => tsNative.code(t, t.nodes[up].after - 1)))]
+  if (words.every(word => counted(t, word) == uses.filter(up => tsNative.code(t, t.nodes[up].after - 1) == word).length)) {
+    return { words, name: "", edits: uses.map(up => tsEdits.replace(t, up, tsNative.code(t, t.nodes[up].after - 1))) }
+  }
+  const name = tsEdits.unique(t, moduleName(target))
+  return { words, name, edits: uses.map(up => tsEdits.replace(t, t.nodes[up].children[0], name)) }
+}
+
+function fetched(t: tsNative.Source, literal: int): int {
+  const v = tsNative.ancestor(t, literal, "VariableDeclaration")
+  let e = tsNative.child(t, v, "initializer")
+  while (["AwaitExpression", "ParenthesizedExpression"].includes(t.nodes[e].kind)) e = tsNative.child(t, e, "expression")
+  const pattern = t.nodes[tsNative.child(t, v, "name")].kind == "ObjectBindingPattern"
+  return pattern && t.nodes[e].kind == "CallExpression" && t.nodes[literal].parent == e ? v : 0
+}
+
+function consumer(t: tsNative.Source, given: Load[], links: int[], move: Moved): Consumed uses files {
+  let out: Consumed = { edits: [], loose: false }
+  const semi = tsEdits.semi(t)
+  for (const { literal, spec } of given) {
+    const quote = t.text[t.nodes[literal].start]
+    const path = `${quote}${spec}${quote}`
+    const isImport = tsNative.ancestor(t, literal, "ImportDeclaration") != 0
+    const d = math.max(tsNative.ancestor(t, literal, "ImportDeclaration"), tsNative.ancestor(t, literal, "ExportDeclaration"))
+    const equals = tsNative.ancestor(t, literal, "ImportEqualsDeclaration")
+    const type = tsNative.ancestor(t, literal, "ImportType")
+    const v = fetched(t, literal)
+    if (d != 0) {
+      const bound = imported(t, d)
+      let gone: int[] = []
+      let items: Import[] = []
+      for (const item of bound) {
+        const k = t.nodes[item].kind
+        if (k == "NamespaceImport") {
+          const uses = accessed(t, links, tsNative.name(t, item))
+          if (uses.length == 0) continue
+          const space = spaced(t, uses, move.target)
+          out.edits = out.edits.concat(space.edits)
+          const bare: Import[] = space.words.map(word => ({ from: spec, text: word, mode: "named", type: typeOnly(t, d) }))
+          if (space.name == "") items = items.concat(bare)
+          else items.push({ from: spec, text: `* as ${space.name}`, mode: "namespace", type: typeOnly(t, d) })
+          if (counted(t, tsNative.name(t, item)) == uses.length + 1) gone.push(item)
+          continue
+        }
+        if (!move.words.includes(original(t, item))) continue
+        gone.push(item)
+        items.push({ from: spec, text: k == "ImportClause" ? tsNative.name(t, item) : tsNative.code(t, item), mode: k == "ImportClause" ? "default" : "named", type: typeOnly(t, d) || tsNative.code(t, item).startsWith("type ") })
+      }
+      if (isImport) {
+        out.edits = out.edits.concat(rebuilt(t, gone, items, quote, d))
+        continue
+      }
+      const clause = tsNative.child(t, d, "exportClause")
+      if (t.nodes[clause].kind == "NamespaceExport") out.loose = true
+      const texts = clause == 0 && move.exported ? move.words.filter(word => word != "default") : gone.map(item => tsNative.code(t, item))
+      const place = slot(t, d)
+      out.edits = out.edits.concat(without(t, d, bound, gone))
+      if (texts.length > 0) out.edits.push(tsEdits.insert(place.at, `${place.lead}export ${typeOnly(t, d) || clause == 0 && move.type ? "type " : ""}{ ${texts.join(", ")} } from ${path}${semi}\n`))
+    } else if (equals != 0) {
+      const uses = accessed(t, links, tsNative.name(t, equals))
+      if (uses.length == 0) continue
+      const name = tsEdits.unique(t, moduleName(move.target))
+      const place = slot(t, equals)
+      out.edits = out.edits.concat(uses.map(up => tsEdits.replace(t, t.nodes[up].children[0], name)))
+      if (counted(t, tsNative.name(t, equals)) == uses.length + 1) out.edits.push(tsEdits.deletion(t, equals))
+      out.edits.push(tsEdits.insert(place.at, `${place.lead}import ${name} = require(${path})${semi}\n`))
+    } else if (type != 0) {
+      if (move.words.includes(tsNative.code(t, tsNative.child(t, type, "qualifier")).split(".")[0])) out.edits.push(tsEdits.replace(t, literal, path))
+    } else if (v != 0) {
+      const list = t.nodes[v].parent
+      const statement = t.nodes[list].parent
+      const own = tsRequire.parts(t, v)
+      const gone = own.filter(part => move.words.includes(original(t, part)))
+      if (gone.length == 0) continue
+      if (gone.length == own.length) {
+        out.edits.push(tsEdits.replace(t, literal, path))
+        continue
+      }
+      if (t.nodes[list].children.length > 1 || t.nodes[statement].kind != "VariableStatement") {
+        out.loose = true
+        continue
+      }
+      const from = t.nodes[tsNative.child(t, v, "initializer")]
+      const call = `${t.text.slice(from.start, t.nodes[literal].start)}${path}${t.text.slice(t.nodes[literal].end, from.end)}`
+      const place = slot(t, statement)
+      out.edits = out.edits.concat(tsRequire.cut(t, own, gone))
+      out.edits.push(tsEdits.insert(place.at, `${place.lead}${tsEdits.indent(t, t.nodes[statement].start)}${tsNative.code(t, list).split(" ")[0]} { ${gone.map(part => tsNative.code(t, part)).join(", ")} } = ${call}${semi}\n`))
+    } else if (accessed(t, links, "").length > 0) {
+      out.loose = true
+    }
+  }
+  return out
+}
+
+function readOther(mut session: tsNative.Session, env: opsTypes.OpEnv, path: string): tsNative.Source uses files, shell, network, clock, random fails lspServerManager.LspError {
+  let input: Map<string, json.Value> = new Map()
+  input.set("filePath", path)
+  const decision = filesystem.checkReadPermissionForTool({ name: "LspMoveSymbol", path, seat: env.seat }, input, permissionDoor.toolPermissionContext())
+  if (decision.behavior != "allow") fail problem(prompts.rustMoveMustRead(opsShared.displayPathFor(env.cwd, path)))
+  const text = files.read(path) catch {
+    fail problem(prompts.lspNoAccess("open", path))
+  }
+  return tsNative.parse(session, path, text)
+}
+
+function taken(file: string, name: string): lspServerManager.LspError {
+  return problem(`${file} already declares '${name}' \u{2014} choose another target or rename one of the two`)
+}
+
+function clash(t: tsNative.Source, words: string[], loads: int[], cwd: string) uses files, shell fails lspServerManager.LspError {
+  for (const d of t.nodes[1].children) {
+    const isImport = t.nodes[d].kind == "ImportDeclaration"
+    if (isImport && loads.includes(tsNative.child(t, d, "moduleSpecifier"))) continue
+    for (const name of isImport ? imported(t, d).map(item => tsNative.child(t, item, "name")) : names(t, d)) {
+      if (words.includes(tsNative.code(t, name))) fail taken(opsShared.displayPathFor(cwd, t.path), tsNative.code(t, name))
+    }
+  }
+}
+
+function plan(mut w: lspServerManager.World, mut session: tsNative.Session, env: opsTypes.OpEnv, text: string, target: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const t = tsNative.parse(session, env.absolutePath, text)
+  const pos = opsCodeActions.inputRange(env.input).start
+  const i = statement(t, env.cwd, workspaceEditApply.offsetIn(t.text, t.lines, pos))
+  const usage = references(w, t, i)
+  const fresh = !folders.exists(target)
+  const dest = fresh ? tsNative.parse(session, target, "") : readOther(session, env, target)
+  let words = names(t, i).map(name => tsNative.code(t, name))
+  let snapshots: Map<string, string> = new Map()
+  snapshots.set(t.path, text)
+  snapshots.set(target, dest.text)
+  const common = tsRequire.commonjs(t)
+  const file = opsShared.displayPathFor(env.cwd, t.path)
+  if (common && (tsRequire.style(dest) == "esm" || tsModules.esm(target))) fail problem(`${file} is a CommonJS module and ${opsShared.displayPathFor(env.cwd, target)} is an ES module \u{2014} choose a CommonJS module as the target`)
+  if (!common && tsRequire.style(dest) == "commonjs" && tsRequire.commonjs(dest)) fail problem(`${file} is an ES module and ${opsShared.displayPathFor(env.cwd, target)} is a CommonJS module \u{2014} choose an ES module as the target`)
+  if (common) {
+    const split = tsRequire.split(w, t, i, dest, usage.home, env.cwd)
+    return { ok: true, files: [tsEdits.file(t, tsEdits.closed(t, split.source), false), tsEdits.file(dest, tsEdits.closed(dest, split.target), fresh)], snapshots, reason: "" }
+  }
+  const given = loaded(w, t.path, t.path, target)
+  const back: Map<string, workspaceEditApply.TextEdit[]> = fresh ? new Map() : loaded(w, t.path, target, t.path)
+  const there = loads(dest, given)
+  clash(dest, words, there.map(load => load.literal), env.cwd)
+  const rule = tsModules.rule(session, t.path)
+  const type = TYPES.includes(t.nodes[i].kind)
+  if (tsEdits.modified(t, i, "DefaultKeyword")) words.push("default")
+  const move: Moved = { words, type, exported: tsEdits.modified(t, i, "ExportKeyword"), target }
+  let filesOut: workspaceEditApply.FileEdits[] = []
+  let seen = tsModules.endingUsed(t.path, specifiers(t))
+  let loose = false
+  for (const path of given.keys().sorted()) {
+    if (path == t.path || path == target || !tsFacility.isSupportedSourceFile(path)) continue
+    const other = readOther(session, env, path)
+    const links = (usage.others.get(path) ?? []).map(link => tsEdits.linkedNode(other, link))
+    const found = loads(other, given)
+    for (const load of found) {
+      if (load.spec.startsWith(".")) seen = seen ?? tsModules.endingOf(load.spec)
+    }
+    const consumed = consumer(other, found, links, move)
+    loose = loose || consumed.loose
+    if (consumed.edits.length == 0) continue
+    snapshots.set(path, other.text)
+    filesOut.push(tsEdits.file(other, tsEdits.closed(other, consumed.edits), false))
+  }
+  const deps = dependencies(w, t, i, dest, loads(t, back).map(load => load.literal), tsModules.ending(target, rule, tsModules.endingUsed(target, specifiers(dest)) ?? seen), rule)
+  const quote = quotes(t)
+  const semi = tsEdits.semi(t)
+  const ending = tsModules.ending(t.path, rule, seen)
+  const from = tsModules.pathTo(t.path, target, ending, rule.preserve)
+  const mode: Mode = words.includes("default") ? "default" : "named"
+  const items: Import[] = usage.home.map(name => ({ from, mode, text: name, type: type && (rule.verbatim || ending == ".ts") }))
+  let edits = rebuilt(t, deps.gone, items, quote, 0).concat(deps.exports)
+  if (loose && move.exported) {
+    const imports = t.nodes[1].children.filter(d => t.nodes[d].kind == "ImportDeclaration")
+    const place = slot(t, imports[imports.length - 1] ?? 0)
+    edits.push(tsEdits.insert(place.at, `${place.lead}export ${type ? "type " : ""}{ ${mode == "default" ? "default" : words.join(", ")} } from ${quote}${from}${quote}${semi}\n${place.tail}`))
+  }
+  edits.push(removed(t, i))
+  filesOut = [tsEdits.file(t, tsEdits.closed(t, edits), false)].concat(filesOut)
+  const contents = moving(t, i, usage.home.length > 0 && !move.exported ? "export " : "", target)
+  if (dest.text.trim() == "") {
+    const head = [prologue(t).map(d => `${tsNative.code(t, d)}\n`).join(""), importLines(deps.imports, quote, semi), contents]
+    filesOut.push(tsEdits.file(dest, [{ start: 0, end: dest.text.length, text: head.filter(part => part != "").join("\n") }], fresh))
+    return { ok: true, files: filesOut, snapshots, reason: "" }
+  }
+  let gone: int[] = []
+  let kept: tsEdits.Edit[] = []
+  for (const load of there) {
+    const d = math.max(tsNative.ancestor(dest, load.literal, "ImportDeclaration"), tsNative.ancestor(dest, load.literal, "ExportDeclaration"))
+    const bound = imported(dest, d)
+    const drop = bound.filter(item => words.includes(original(dest, item)))
+    if (dest.nodes[d].kind == "ImportDeclaration") gone = gone.concat(drop)
+    else kept = kept.concat(without(dest, d, bound, drop))
+  }
+  const tail = `${dest.text.endsWith("\n") ? "" : "\n"}${dest.text.endsWith("\n\n") ? "" : "\n"}`
+  kept = kept.concat(rebuilt(dest, gone, deps.imports, quotes(dest), 0))
+  kept.push(tsEdits.insert(dest.text.length, `${tail}${contents}`))
+  filesOut.push(tsEdits.file(dest, tsEdits.closed(dest, kept), fresh))
+  return { ok: true, files: filesOut, snapshots, reason: "" }
+}
+
+function prepare(mut w: lspServerManager.World, env: opsTypes.OpEnv, text: string, target: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  checkTarget(env.absolutePath, target) catch (e: lspServerManager.LspError) {
+    return opsPrepare.refusedPrepare(e.message)
+  }
+  let session = tsNative.take(w)
+  const result = plan(w, session, env, text, target) catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    if (e.aborted) fail e
+    return opsPrepare.refusedPrepare(e.message)
+  }
+  w.compiler = session
+  return result
+}

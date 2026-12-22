@@ -1,0 +1,34 @@
+door function hasResolvableApiKey(): bool uses files, shell, clock, random, screen, secrets {
+  return credentialsAuth.getAnthropicApiKey(false).key != null
+}
+
+function accountText(key: string): string uses files, shell {
+  return wirecore.text(globalConfig.getGlobalConfig().oauthAccount, key)
+}
+
+door function hasConsoleBillingAccess(): bool uses files, shell, clock, random, screen, secrets {
+  if (!flagRegistry.flagEnabled("MERCURY_COST_WARNINGS") || oauthLifecycle.subscribed()) {
+    return false
+  }
+  if (credentialsAuth.getAuthTokenSource() == "none" && !hasResolvableApiKey()) {
+    return false
+  }
+  const organizationRole = accountText("organizationRole")
+  const workspaceRole = accountText("workspaceRole")
+  if (organizationRole == "" || workspaceRole == "") {
+    return false
+  }
+  return organizationRole == "admin" || organizationRole == "billing" || workspaceRole == "workspace_admin" || workspaceRole == "workspace_billing"
+}
+
+door function hasClaudeAiBillingAccess(): bool uses files, shell, secrets {
+  if (!oauthLifecycle.subscribed()) {
+    return false
+  }
+  const plan = oauthLifecycle.subscriptionType()
+  if (plan == "max" || plan == "pro") {
+    return true
+  }
+  const role = accountText("organizationRole")
+  return role == "admin" || role == "billing" || role == "owner" || role == "primary_owner"
+}

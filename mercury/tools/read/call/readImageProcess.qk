@@ -1,0 +1,51 @@
+const FLAG = "--read-image"
+const HALT_POLL_MS = 100
+
+type Job = { path: string, maxTokens: int, crop: int[], scale: float, model: string }
+
+type Answer = { read?: readImage.ImageRead, failed?: textLane.Failed }
+
+function readApart(job: Job, seat: string | null): readImage.ImageRead uses files, shell fails textLane.Failed {
+  const child = shell.start([shell.program(), FLAG, json.stringify(job)], { env: shell.environ() }) catch {
+    return readImage.readHere(job)
+  }
+  const done = ended(child, seat)
+  const answer: Answer = json.parse(done.stdout) catch {
+    fail textLane.Failed { message: done.stderr.trim() }
+  }
+  if (answer.failed != null) {
+    fail answer.failed
+  }
+  const read = answer.read
+  if (read == null || read.output.type != "image") {
+    fail textLane.Failed { message: done.stderr.trim() }
+  }
+  return { ...read, bytes: readImage.textOf(wirebase64.decode(read.output.base64) ?? []) }
+}
+
+function ended(child: int, seat: string | null): shell.Output uses shell fails textLane.Failed {
+  while (true) {
+    try {
+      return shell.wait(child, HALT_POLL_MS)
+    } catch (e: shell.TimedOut) {
+      if (seat != null && crew.halted(seat)) {
+        shell.stop(child)
+        fail textLane.Failed { message: turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), namesRead.READ_TOOL_NAME) }
+      }
+    }
+  }
+}
+
+function mainOfWorker(args: string[]): int uses files, shell, screen {
+  const job: Job = json.parse(args.at(0) ?? "") catch {
+    return 1
+  }
+  let answer: Answer = {}
+  try {
+    answer.read = { ...readImage.readHere(job), bytes: "" }
+  } catch (e: textLane.Failed) {
+    answer.failed = e
+  }
+  screen.write(json.stringify(answer))
+  return 0
+}

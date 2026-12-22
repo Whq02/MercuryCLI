@@ -1,0 +1,358 @@
+const MOST_CHOICES = 4096
+
+type Options = { dot: bool, noext: bool, strict: bool }
+
+type Glob = { pattern: string, re: regex.Regex | null, error: string }
+
+type Part = { star: bool, re: string }
+
+function compile(pattern: string, options: Options): Glob {
+  let glob: Glob = { pattern, re: null, error: "" }
+  if (options.strict) {
+    glob.error = unbalanced(pattern)
+    if (glob.error != "") {
+      return glob
+    }
+  }
+  let choices: string[] = []
+  for (const choice of expand(pattern)) {
+    choices.push(alternative(choice, options))
+  }
+  glob.re = regex.compile(`^(?:${choices.join("|")})$`, "") catch (e) {
+    glob.error = `${e}`
+    return glob
+  }
+  return glob
+}
+
+function matches(glob: Glob, path: string): bool {
+  if (path == "") {
+    return false
+  }
+  if (path == glob.pattern) {
+    return true
+  }
+  const re = glob.re
+  return re != null && regex.test(re, path)
+}
+
+function any(globs: Glob[], path: string): bool {
+  for (const glob of globs) {
+    if (matches(glob, path)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isMatch(path: string, pattern: string, options: Options): bool {
+  return matches(compile(pattern, options), path)
+}
+
+function unbalanced(text: string): string {
+  let square = false
+  let curly = 0
+  let round = 0
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c == "\\") {
+      i += 2
+      continue
+    }
+    if (square) {
+      if (c == "]") {
+        square = false
+      }
+    } else if (c == "[") {
+      square = true
+    } else if (c == "{") {
+      curly += 1
+    } else if (c == "}") {
+      curly -= 1
+    } else if (c == "(") {
+      round += 1
+    } else if (c == ")") {
+      round -= 1
+    }
+    if (curly < 0 || round < 0) {
+      return `missing opening: "${c == "}" ? "{" : "("}"`
+    }
+    i += 1
+  }
+  if (square) {
+    return "missing closing: \"]\""
+  }
+  if (curly > 0) {
+    return "missing closing: \"}\""
+  }
+  return round > 0 ? "missing closing: \")\"" : ""
+}
+
+function bracketEnd(text: string, open: int): int {
+  let j = open + 1
+  if (text.charAt(j) == "!" || text.charAt(j) == "^") {
+    j += 1
+  }
+  if (text.charAt(j) == "]") {
+    j += 1
+  }
+  while (j < text.length) {
+    const c = text[j]
+    if (c == "\\") {
+      j += 2
+      continue
+    }
+    if (c == "]") {
+      return j
+    }
+    j += 1
+  }
+  return -1
+}
+
+function closing(text: string, open: int, left: string, right: string): int {
+  let depth = 0
+  let j = open
+  while (j < text.length) {
+    const c = text[j]
+    if (c == "\\") {
+      j += 2
+      continue
+    }
+    if (c == "[") {
+      const end = bracketEnd(text, j)
+      if (end > 0) {
+        j = end + 1
+        continue
+      }
+    }
+    if (c == left) {
+      depth += 1
+    } else if (c == right) {
+      depth -= 1
+      if (depth == 0) {
+        return j
+      }
+    }
+    j += 1
+  }
+  return -1
+}
+
+function split(text: string, at: string): string[] {
+  let parts: string[] = []
+  let start = 0
+  let depth = 0
+  let j = 0
+  while (j < text.length) {
+    const c = text[j]
+    if (c == "\\") {
+      j += 2
+      continue
+    }
+    if (c == "[") {
+      const end = bracketEnd(text, j)
+      if (end > 0) {
+        j = end + 1
+        continue
+      }
+    }
+    if (c == "{" || c == "(") {
+      depth += 1
+    } else if ((c == "}" || c == ")") && depth > 0) {
+      depth -= 1
+    } else if (c == at && depth == 0) {
+      parts.push(text.slice(start, j))
+      start = j + 1
+    }
+    j += 1
+  }
+  parts.push(text.slice(start))
+  return parts
+}
+
+function range(body: string): string {
+  let ends: string[] = []
+  for (const end of body.split("..")) {
+    if (end != "") {
+      ends.push(end)
+    }
+  }
+  const made = `[${ends.sorted().join("-")}]`
+  try {
+    regex.compile(made, "")
+    return made
+  } catch {
+    return ends.map(end => regex.escape(end)).join("\\.\\.")
+  }
+}
+
+function expand(pattern: string): string[] {
+  let done: string[] = []
+  let pending = [pattern]
+  while (pending.length > 0) {
+    const text = pending[pending.length - 1]
+    pending.pop()
+    let open = -1
+    let shut = -1
+    let j = 0
+    while (j < text.length && open < 0) {
+      const c = text[j]
+      if (c == "\\") {
+        j += 2
+        continue
+      }
+      if (c == "[") {
+        const end = bracketEnd(text, j)
+        if (end > 0) {
+          j = end + 1
+          continue
+        }
+      }
+      if (c == "{") {
+        const end = closing(text, j, "{", "}")
+        const body = end > 0 ? text.slice(j + 1, end) : ""
+        if (end > 0 && (split(body, ",").length > 1 || body.includes(".."))) {
+          open = j
+          shut = end
+        }
+      }
+      j += 1
+    }
+    if (open < 0) {
+      done.push(text)
+      continue
+    }
+    const body = text.slice(open + 1, shut)
+    const parts = split(body, ",")
+    if (parts.length == 1) {
+      pending.push(`${text.slice(0, open)}${range(body)}${text.slice(shut + 1)}`)
+      continue
+    }
+    for (let k = parts.length - 1; k >= 0; k -= 1) {
+      if (done.length + pending.length < MOST_CHOICES) {
+        pending.push(`${text.slice(0, open)}${parts[k]}${text.slice(shut + 1)}`)
+      }
+    }
+  }
+  return done.reverse()
+}
+
+function firstRule(segment: string, options: Options): string {
+  if (segment.startsWith(".") || segment.startsWith("\\.")) {
+    return ""
+  }
+  return options.dot ? "(?!\\.{1,2}(?:/|$))" : "(?!\\.)"
+}
+
+function piece(text: string, options: Options): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c == "\\") {
+      out += i + 1 < text.length ? regex.escape(text[i + 1]) : "\\\\"
+      i += 2
+      continue
+    }
+    const marked = !options.noext && (c == "?" || c == "*" || c == "+" || c == "@" || c == "!") && text.charAt(i + 1) == "("
+    if (marked || c == "(") {
+      const open = marked ? i + 1 : i
+      const shut = closing(text, open, "(", ")")
+      if (shut > 0) {
+        const inner = split(text.slice(open + 1, shut), "|").map(choice => piece(choice, options)).join("|")
+        const kind = marked ? c : "@"
+        if (kind == "?") {
+          out += `(?:${inner})?`
+        } else if (kind == "*") {
+          out += `(?:${inner})*`
+        } else if (kind == "+") {
+          out += `(?:${inner})+`
+        } else if (kind == "@") {
+          out += `(?:${inner})`
+        } else {
+          out += shut == text.length - 1 ? `(?:(?!(?:${inner})(?:/|$))[^/]*?)` : `(?:(?!(?:${inner}))[^/]*?)`
+        }
+        i = shut + 1
+        continue
+      }
+    }
+    if (c == "*") {
+      while (i < text.length && text[i] == "*") {
+        i += 1
+      }
+      out += "[^/]*?"
+      continue
+    }
+    if (c == "?") {
+      out += "[^/]"
+      i += 1
+      continue
+    }
+    if (c == "[") {
+      const end = bracketEnd(text, i)
+      if (end > 0) {
+        let body = text.slice(i + 1, end)
+        if (body.startsWith("!")) {
+          body = `^${body.slice(1)}`
+        }
+        out += `[${body}]`
+        i = end + 1
+        continue
+      }
+    }
+    out += regex.escape(c)
+    i += 1
+  }
+  return out
+}
+
+function globstar(options: Options): string {
+  const name = options.dot ? "(?:(?!\\.{1,2}(?:/|$))[^/]*)" : "(?:(?!\\.)[^/]*)"
+  return `${name}(?:/${name})*`
+}
+
+function alternative(text: string, options: Options): string {
+  const own = text.startsWith("./") ? text.slice(2) : text
+  let parts: Part[] = []
+  for (const segment of split(own, "/")) {
+    let stars = segment.length >= 2
+    for (let k = 0; k < segment.length; k += 1) {
+      if (segment[k] != "*") {
+        stars = false
+      }
+    }
+    if (stars) {
+      if (parts.length == 0 || !parts[parts.length - 1].star) {
+        parts.push({ star: true, re: "" })
+      }
+    } else if (segment == "*") {
+      parts.push({ star: false, re: `${firstRule(segment, options)}[^/]+` })
+    } else {
+      parts.push({ star: false, re: `${segment != "" ? firstRule(segment, options) : ""}${piece(segment, options)}` })
+    }
+  }
+  const any = globstar(options)
+  let out = ""
+  for (let k = 0; k < parts.length; k += 1) {
+    const part = parts[k]
+    const first = k == 0
+    const last = k == parts.length - 1
+    if (!part.star) {
+      if (!first && !parts[k - 1].star) {
+        out += "/"
+      }
+      out += part.re
+    } else if (first && last) {
+      out += any
+    } else if (first) {
+      out += `(?:${any}/)?`
+    } else if (last) {
+      out += `(?:/${any})?`
+    } else {
+      out += `/(?:${any}/)?`
+    }
+  }
+  return out
+}

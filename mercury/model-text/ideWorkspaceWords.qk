@@ -1,0 +1,111 @@
+const CHECK_NO_PYRIGHT: resultText.Pair = { today: "Pyright not found; install with npm install --save-dev pyright", text: "Pyright not found. Install with `npm install --save-dev pyright`" }
+
+const CHECK_NO_TSC: resultText.Pair = { today: "tsc not found; install with npm install --save-dev typescript", text: "tsc not found. Install with `npm install --save-dev typescript`" }
+
+const CHECK_NO_CARGO: resultText.Pair = { today: "cargo not found; install the Rust toolchain from https://rustup.rs", text: "cargo not found. Install the Rust toolchain from https://rustup.rs" }
+
+const CHECK_NO_GO: resultText.Pair = { today: "Go not found; install the toolchain from https://go.dev/dl/", text: "Go not found. Install the toolchain from https://go.dev/dl/" }
+
+const CHECK_NO_CMAKE: resultText.Pair = { today: "CMake not found; install from https://cmake.org/download/", text: "CMake not found. Install from https://cmake.org/download/" }
+
+const CHECK_GO_WORK_INVALID: resultText.Pair = { today: "go.work contains an invalid module path", text: "Invalid module path in go.work" }
+
+const checkGoWorkMember: resultText.Pair = { today: "{name}: go.work member missing or outside the readable project; pass its directory explicitly", text: "{name}: go.work member missing or outside the readable project. Give its directory directly" }
+
+const checkGoWorkEmpty: resultText.Pair = { today: "{cwd}: no modules listed in go.work", text: "{cwd}: no modules in go.work" }
+
+const checkManyCmakeBuilds: resultText.Pair = { today: "multiple CMake builds; pass one of {dirs}", text: "Multiple CMake builds. Select one: {dirs}" }
+
+const checkNoCmakeBuild: resultText.Pair = { today: "{cwd}: no configured CMake build; configure with cmake -S . -B build or pass the configured directory", text: "{cwd}: no configured CMake build. Use `cmake -S . -B build` or give the configured directory" }
+
+const checkNoChecker: resultText.Pair = { today: "{path}: no project checker found; pass a configured project directory", text: "{path}: no project checker. Give a configured project directory" }
+
+const checkFailedSilently: resultText.Pair = { today: "  {label} failed without diagnostic output.", text: "  {label} failed without diagnostic output." }
+
+const checkNoCargoRoot: resultText.Pair = { today: "  {label} — could not establish the Cargo workspace root: {error}", text: "  {label}: Cannot determine the Cargo workspace root: {error}" }
+
+const CHECK_NO_EXIT_STATUS: resultText.Pair = { today: "no exit status", text: "no exit status" }
+
+const LSP_WORKSPACE_NO_PATHS: resultText.Pair = { today: "no paths were given", text: "no paths given" }
+
+const lspWorkspaceUnclaimed: resultText.Pair = { today: "no language server claims '{extension}' files in this session ({list}) — {remedy}", text: "no language server claims '{extension}' files in this session ({list}): {remedy}" }
+
+const lspWorkspaceUnreadable: resultText.Pair = { today: "{list}: not found or unreadable", text: "Missing or unreadable: {list}." }
+
+const lspWorkspaceCursorInvalid: resultText.Pair = { today: "Partial: 0 checked, {count} not checked. The file set changed or the cursor is invalid; repeat without cursor.", text: "Partial: 0 checked, {count} not checked. File set changed or invalid cursor. Repeat without cursor." }
+
+const lspWorkspaceLeft: resultText.Pair = { today: "{remaining} left; repeat these paths with cursor:\"{cursor}\"", text: "{remaining} left. Repeat these paths with cursor:\"{cursor}\"" }
+
+const lspWorkspaceNotClaimed: resultText.Pair = { today: "{count} not claimed by any language server ({list})", text: "{count} with no language server ({list})" }
+
+const lspWorkspaceNotReadable: resultText.Pair = { today: "{count} not found or unreadable ({list})", text: "{count} missing or unreadable ({list})" }
+
+const lspWorkspaceRowNoClaimant: resultText.Pair = { today: "indeterminate: {display} — no language server claims this extension (nothing to pull)", text: "unknown: {display}. No language server claims this extension. No diagnostics to request" }
+
+const lspWorkspaceRowIndeterminate: resultText.Pair = { today: "indeterminate: {display} — {detail}", text: "unknown: {display}: {detail}" }
+
+const lspWorkspaceRowNotChecked: resultText.Pair = { today: "not checked: {display} — {what}", text: "not checked: {display}: {what}" }
+
+const lspWorkspaceRowPartly: resultText.Pair = { today: "partly checked: {display} — {what}", text: "partial check for {display}: {what}" }
+
+const lspWorkspaceWhatHelps: resultText.Pair = { today: "What helps: {remedies}.", text: "Possible fixes: {remedies}." }
+
+const IMPACT_TX_DISABLED: resultText.Pair = { today: "Transaction recording is disabled.", text: "Transaction records are off." }
+
+const IMPACT_NO_OPEN_TX: resultText.Pair = { today: "No open transaction at this project root.", text: "No open transaction at this project root." }
+
+const IMPACT_NO_CHANGES_SINCE_CHECK: resultText.Pair = { today: "No changes recorded since the last check in the open transaction.", text: "No recorded changes in the open transaction since the last check." }
+
+const IMPACT_NO_CHANGES_RECORDED: resultText.Pair = { today: "No changes recorded in the open transaction.", text: "No recorded changes in the open transaction." }
+
+const IMPACT_REPOSITORY_OUTSIDE: resultText.Pair = { today: "the repository root is outside the readable workspace; only the current directory was searched", text: "Repository root outside the readable workspace. Only the current directory was searched" }
+
+const IMPACT_NOT_READABLE_FILE: resultText.Pair = { today: "not a readable workspace file", text: "not a readable workspace file" }
+
+const IMPACT_NO_DECLARATIONS: resultText.Pair = { today: "no declaration positions returned", text: "no declaration positions returned" }
+
+const IMPACT_PROGRAMS_UNREAD: resultText.Pair = { today: "not all dependent programs could be read", text: "Cannot read all dependent programs" }
+
+const IMPACT_REPEAT_CONTINUES: resultText.Pair = { today: "repeat this request in this session to continue", text: "Repeat this request in this session to continue" }
+
+const IMPACT_REPEAT_MAY_NOT_ADVANCE: resultText.Pair = { today: "a repeat may not advance; narrow the request to fewer files or one symbol", text: "This request can return the same results again. Narrow the file set or specify one symbol" }
+
+const IMPACT_SUGGESTED_COMMANDS: resultText.Pair = { today: "Suggested commands (not run; Cargo and Go select packages):", text: "Suggested commands, not run (Cargo and Go select packages):" }
+
+const impactTxStepsDropped: resultText.Pair = { today: "{count} earlier transaction step(s) were dropped", text: "{count} earlier transaction steps omitted" }
+
+const impactTxNoPaths: resultText.Pair = { today: "{count} change(s) have no recorded paths", text: "{count} changes without recorded paths" }
+
+const impactRecordedOutside: resultText.Pair = { today: "{count} recorded path(s) outside the readable workspace omitted", text: "{count} recorded paths outside the readable workspace omitted" }
+
+const impactDependenciesOnly: resultText.Pair = { today: "Dependencies only (not read): {list}", text: "Dependencies only, not read: {list}" }
+
+const impactStillIndexing: resultText.Pair = { today: "{name}: {server} was still indexing; uses were not read", text: "{name}: {server} index incomplete. No read of uses" }
+
+const impactNoReferenceReport: resultText.Pair = { today: "{name}: no reference report", text: "{name}: no reference report" }
+
+const impactReferencesFailed: resultText.Pair = { today: "{name}: references — {detail}", text: "{name}: references: {detail}" }
+
+const impactNoCallers: resultText.Pair = { today: "{name}: {server} does not advertise callers", text: "{name}: {server} does not list support for callers" }
+
+const impactCallersFailed: resultText.Pair = { today: "{name}: callers — {detail}", text: "{name}: callers: {detail}" }
+
+const impactEarlierChunks: resultText.Pair = { today: "{count} chunk(s) shown by an earlier call of this request were not read again, because they could not be kept for reuse", text: "Cannot keep {count} earlier chunks from this request for reuse. No second read" }
+
+const impactCappedChunks: resultText.Pair = { today: "{count} chunk(s) past the {cap}-chunk cap are never read, not even on a repeat; ask about fewer files or one symbol", text: "No read of {count} chunks beyond the chunk limit of {cap}, even on repeat. Narrow the file set or specify one symbol" }
+
+const impactOutsideLocations: resultText.Pair = { today: "{count} locations outside the readable workspace omitted", text: "{count} locations outside the readable workspace omitted" }
+
+const impactShownEarlier: resultText.Pair = { today: "{count} location(s) shown by an earlier call of this request are not repeated", text: "{count} locations from an earlier request with the same input not repeated" }
+
+const lspWorkspaceRowPushOnly: resultText.Pair = { today: "indeterminate: {display} — {names} {publish} diagnostics instead of answering requests, and no report arrived within 5 s", text: "unknown: {display}. {names} {publish} diagnostics without requests. No report in 5 s" }
+
+const lspWorkspaceNothingChecked: resultText.Pair = { today: "Partial: 0 checked, {count} not checked. Nothing was checked:", text: "Partial: 0 checked, {count} not checked:" }
+
+const impactNoChanges: resultText.Pair = { today: "Give filePath or paths to inspect specific files.", text: "For specific files, give filePath or paths." }
+
+const impactPartialNoneRead: resultText.Pair = { today: "Partial: 0 of {total} recorded path(s) read. {gaps}. Give explicit paths.", text: "Partial: 0 of {total} recorded paths read. {gaps}. Give explicit paths." }
+
+const impactChunksLeft: resultText.Pair = { today: "{count} chunk(s) not read yet: one call reads up to {symbols} symbols and {programs} dependent programs in 20 s; {next}", text: "{count} unread chunks. Each request reads up to {symbols} symbols and {programs} dependent programs in 20 s. {next}" }
+
+const impactMoreLocations: resultText.Pair = { today: "{count} more locations not shown; {next}", text: "{count} more locations not shown. {next}" }

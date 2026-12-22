@@ -1,0 +1,1643 @@
+const LEAD = "main"
+const MAX_RECENT_ACTIVITIES = 5
+const PAUSE = 200
+const THINKING = "thinking"
+const INTERRUPTED = "interrupted"
+const OPERATOR = "@operator"
+const SAY = "say"
+const VIA_LAUNCH = "launch"
+const VIA_REPLY = "reply"
+const VIA_MESSAGE = "message"
+
+type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string, thread?: string, reply?: bool, team?: string }
+type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
+type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, rested?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
+type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[], shelf?: string }
+type Review = { receipt: string, worktree: string }
+type SeatConfig = { effort?: string, permissionMode?: string, maxTurns?: int }
+type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
+type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, launchName?: string, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, stoppedByUser?: bool, compactOnResume?: bool, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[], boardBrief?: string, gitSnapshot?: string[][] }
+type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
+type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
+type Note = { notice: systemNotice.Notice, at: int }
+type From = "operator" | "main" | "mercury"
+
+type SeatTurn = { kind: "message", text: string, from: From } | { kind: "wake", notices: systemNotice.Notice[] }
+
+type Unbegun = { text: string, from: From, notices: string[], resumed: bool }
+
+let seats: Map<string, int> = new Map()
+let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
+let faults: Map<string, string> = new Map()
+let halts: Map<string, bool> = new Map()
+let left: Map<string, string> = new Map()
+let cuts: Map<string, bool> = new Map()
+let freeing: Map<string, int[]> = new Map()
+let launchGrants: Map<string, string> = new Map()
+let unbegun: Map<string, Unbegun> = new Map()
+let talks: Map<string, Kept> = new Map()
+cache(256) let inked: Map<string, int> = new Map()
+let recorded = ""
+let agents: Map<string, Agent> = new Map()
+let awaitingTranscripts: Map<string, string> = new Map()
+let ids: Map<string, string> = new Map()
+growing with agentOutcomes let outcomes: Map<string, Outcome> = new Map()
+let queued: Map<string, string> = new Map()
+let pulses: Map<string, systemNotice.Notice[]> = new Map()
+let notes: Note[] = []
+let ticks = 0
+let launches: Map<string, Launch> = new Map()
+let leading = ""
+let opening: Map<string, string[]> = new Map()
+let configs: Map<string, SeatConfig> = new Map()
+let reconciled = ""
+let posters: string[] = []
+let forks: Map<string, string> = new Map()
+let hushed: Map<string, bool> = new Map()
+
+door function configure(name: string, config: SeatConfig) {
+  configs.set(name, config)
+}
+
+door function configOf(name: string): SeatConfig | null {
+  return configs.get(name)
+}
+
+function kit(selector: string, name: string): dialog.Tool[] uses files, clock, shell, screen, random, secrets {
+  let pool = tools.catalogue(selector, name)
+  const bare = agentNamed(name)
+  if (bare != null && bare.bare == true) {
+    const names = bare.kitNames ?? []
+    let read = pool.filter(each => names.includes(each.name))
+    read.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
+    return read
+  }
+  if (configOf(name) != null) {
+    pool = pool.filter(each => !crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(each.name))
+  }
+  if (agentNamed(name)?.fork == true) {
+    return pool
+  }
+  let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(a.name, b.name)).concat(pool.filter(each => each.name.startsWith("mcp__")))
+  offered.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
+  const reviewed = reviewOf(name) == null ? offered : reviewerPolicy.restrictReviewerTools(offered)
+  return reviewed
+}
+
+door function contractOf(seat: string): structuredOutputContract.StructuredContract {
+  const agent = agents.get(seat)
+  return agent == null ? structuredOutputContract.resolveStructuredContract("", "", "", "") : structuredOutputContract.resolveStructuredContract(agent.outputSchema, agent.schemaMode, "", "")
+}
+
+door function openWith(name: string, notices: string[]) {
+  opening.set(name, notices)
+}
+
+door function openingNotices(name: string): string[] {
+  const had = opening.get(name) ?? []
+  opening.delete(name)
+  return had
+}
+
+door function reviewOf(seat: string): Review | null {
+  const agent = agents.get(seat)
+  const receipt = agent == null || agent.resumed == true ? null : agent.reviewReceipt
+  return agent == null || receipt == null ? null : { receipt, worktree: agent.worktreePath }
+}
+
+door function seatHolder(seat: string): string {
+  const agent = agents.get(seat)
+  return agent == null ? "" : agent.description != "" ? agent.description : agent.agentType
+}
+
+door function seated(): helmLanesModelTypes.CrewSeat[] {
+  return roster.values()
+}
+
+function lead(target: route.Target, selector: string, allowed: bool): Crew {
+  leads(selector)
+  return { name: LEAD, target, selector, allowed, seen: 0 }
+}
+
+door function leads(selector: string) {
+  leading = selector
+}
+
+door function leadSelector(): string {
+  return leading
+}
+
+function launching(parts: dialog.Part[], crew: Crew) uses files, shell, screen, network, clock, random, secrets {
+  if (crew.name != LEAD || parts.filter(part => part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME).length < 2) {
+    return
+  }
+  const batch = messageStarts.batch()
+  let changed = false
+  try {
+    for (const part of parts) {
+      if (part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME && !crewmateCall.away(part)) {
+        if (crewmateCall.prelaunch(part, crew.target, crew.allowed, batch)) {
+          changed = true
+        }
+      }
+    }
+    if (crewmateCall.awayLaunched(parts.filter(part => crewmateCall.away(part)), crew.target, crew.allowed)) {
+      changed = true
+    }
+  } finally {
+    messageStarts.enrolled(batch)
+    if (changed) {
+      boardSeam.saved()
+    }
+  }
+}
+
+door function launched(callId: string, done: Launch) {
+  launches.set(callId, done)
+}
+
+door function takeLaunch(callId: string): Launch | null {
+  const done = launches.get(callId)
+  launches.delete(callId)
+  return done
+}
+
+function running(crew: Crew, call: dialog.Part) uses files, clock, random {
+  if (crew.name == LEAD) {
+    chat.running(call)
+  } else {
+    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && (call.name != structuredResult.TOOL || contractOf(crew.name).source != "built-in"), clock.now(), call.kind == "call" ? renderToolActivity.activityOf(call.name, call.text) : null))
+  }
+}
+
+function finished(crew: Crew, result: dialog.Part) uses clock {
+  if (crew.name == LEAD) {
+    chat.finished(result)
+  } else {
+    change(crew.name, { doing: THINKING })
+    chat.crewed(requesting(crew.name, clock.now()))
+  }
+}
+
+door function requesting(name: string, now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  seat.phase = crewmateWait.requestSent(seat.phase, now)
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+door function asking(name: string, budgetMs: int, now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  seat.phase = crewmateWait.firstByte(crewmateWait.requestSent(seat.phase, now), budgetMs, now)
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  seat.phase = crewmateWait.headed(seat.phase, now)
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+function charged(name: string, reply: dialog.Reply, requested: string, gauged: bool) uses files, shell, screen, clock, random, secrets {
+  const usage = reply.usage
+  if (name != LEAD && name != "" && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
+    const source = crewBilling.reply(requested, reply)
+    const context: Measured | null = gauged ? { tokens: dialog.inputTokens(usage), window: factsCapabilities.getContextWindowForModel(requested) } : null
+    chat.crewed(spent(name, context, max(0, usage.fresh), max(0, usage.output), source))
+  }
+}
+
+type Measured = { tokens: int, window?: int }
+
+door function spent(name: string, context: Measured | null, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  let sources: crewBilling.Source[] = seat.billingSources ?? []
+  crewBilling.add(sources, source)
+  seat = { ...seat, tokens: context == null ? seat.tokens : context.tokens + output, window: context?.window ?? seat.window, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+function postOnly(parts: dialog.Part[]): bool {
+  return parts.length > 0 && parts.every(part => part.kind == "call" && part.name == crewBoard.CREW_BOARD_TOOL_NAME && wirecore.text(wirecore.parse(part.text), "op") == "post")
+}
+
+function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[] = []) uses files, clock {
+  if (crew.name != LEAD && record(crew.name, history)) {
+    chat.talked(crew.name, history)
+    if (postOnly(awaitingResult)) return
+    const record = attached()
+    if (record == "") {
+      return
+    }
+    const file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, crew.name)
+    const start = min(inkedThrough(crew.name), history.length)
+    if (start < history.length) {
+      let rows: string[] = []
+      for (let i = start; i < history.length; i += 1) {
+        rows.push(crewmateTranscriptReader.row(history[i]))
+      }
+      if (!crewmateTranscriptReader.noteSeat(file, rows)) {
+        return
+      }
+      penned(crew.name, history.length)
+    }
+  }
+}
+
+function blank(name: string) uses files {
+  penned(name, 0)
+  const path = current(name)?.shelf
+  if (path != null) {
+    seatShelf.drop(path)
+  }
+  const record = attached()
+  if (record == "") {
+    return
+  }
+  crewmateTranscriptReader.removeSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+}
+
+function retire(name: string, successor: string) uses files, shell, random {
+  begun(name)
+  const prior = agentNamed(name)
+  const record = attached()
+  if (prior == null || prior.id == successor || record == "") {
+    return
+  }
+  const kept = crewmateTranscriptReader.crewmateTranscriptFileIn(record, prior.id)
+  crewmateTranscriptReader.moveSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name), kept)
+  const path = diskOutput.getTaskOutputPath(prior.id)
+  const output = catch files.lstat(path)
+  if (output.ok && output.value.kind == "link") {
+    files.remove(path) catch { }
+    files.symlink(kept, path) catch { }
+  }
+}
+
+function shelve(name: string) uses files, shell, random {
+  const kept = current(name)
+  if (kept == null || kept.history.length == 0 || attached() == "" || processState.isSessionPersistenceDisabled()) {
+    return
+  }
+  const path = seatShelf.put(name, kept.history)
+  if (path == null) {
+    return
+  }
+  if (!shelved(name, path, kept.history.length)) {
+    seatShelf.drop(path)
+    return
+  }
+  const owner = resolveOwner.processOwnerForLane(name)
+  seatShelf.release(name)
+  toolEconomy.clearToolRosterLatches(owner)
+  boundPrefixRecord.forgetOwner(owner)
+  prefixLedger.forgetOwner(owner)
+}
+
+door function shelved(name: string, path: string, count: int): bool {
+  const kept = talks.get(name)
+  if (kept == null || kept.history.length != count || seats.has(name)) {
+    return false
+  }
+  talks.set(name, { ...kept, history: [], shelf: path })
+  return true
+}
+
+function unshelved(name: string): Kept | null uses files {
+  const kept = current(name)
+  if (kept == null) {
+    return null
+  }
+  const path = kept.shelf
+  if (path == null) {
+    return kept
+  }
+  const turns = seatShelf.take(name, path) ?? crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name))
+  return restored(name, path, turns)
+}
+
+door function restored(name: string, path: string, turns: dialog.Turn[]): Kept | null {
+  const kept = talks.get(name)
+  if (kept == null || kept.shelf != path) {
+    return kept
+  }
+  const back = { on: kept.on, wanted: kept.wanted, allowed: kept.allowed, history: turns }
+  talks.set(name, back)
+  return back
+}
+
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, restedMs?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int, boardBrief?: string, gitSnapshot?: string[][], folder?: string, leases?: string[], strictLeases?: bool, launchName?: string, mergeBack?: bool, reviewReceipt?: string, unbegun?: Unbegun, left?: string }
+
+function seatMetaFile(record: string, name: string): string {
+  return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
+}
+
+door function boardBriefOf(name: string): string | null {
+  return agents.get(name)?.boardBrief
+}
+
+door function briefKept(name: string, words: string, told: string | null): bool {
+  const agent = agents.get(name)
+  if (agent == null || agent.boardBrief != told) {
+    return false
+  }
+  agents.set(name, { ...agent, boardBrief: words })
+  return true
+}
+
+function keepBoardBrief(name: string, words: string, told: string | null) uses files {
+  const agent = agentNamed(name)
+  if (agent == null || !briefKept(name, words, told)) {
+    return
+  }
+  writeSeatMeta(name, held(name), agent.status)
+}
+
+door function gitSnapshotOf(name: string): string[][] | null {
+  return agents.get(name)?.gitSnapshot
+}
+
+door function snapshotKept(name: string, snapshot: string[][]): bool {
+  const agent = agents.get(name)
+  if (agent == null || agent.gitSnapshot != null) {
+    return false
+  }
+  agents.set(name, { ...agent, gitSnapshot: snapshot })
+  return true
+}
+
+function gitSnapshotAtLaunch(name: string): string[][] uses files, shell {
+  const kept = gitSnapshotOf(name)
+  if (kept != null) {
+    return kept
+  }
+  const snapshot = requestContext.getSystemContext(name)
+  const agent = agentNamed(name)
+  if (agent != null && snapshotKept(name, snapshot)) {
+    writeSeatMeta(name, held(name), agent.status)
+  }
+  return snapshot
+}
+
+door function setCompact(name: string, wanted: bool): bool {
+  const agent = agents.get(name)
+  if (agent == null || !wanted && agent.compactOnResume != true) {
+    return false
+  }
+  agents.set(name, { ...agent, compactOnResume: wanted })
+  runnerRows.factsMoved()
+  return true
+}
+
+function requestCompact(to: string): string uses files, clock {
+  const name = addressed(to)
+  const agent = agentNamed(name)
+  if (agent != null && setCompact(name, true)) {
+    writeSeatMeta(name, held(name), agent.status)
+    return ""
+  }
+  const record = attached()
+  if (record == "") {
+    return prompts.noCrewmate(to)
+  }
+  const saved = resumeCrewmateCall.recordedSeat(record, to)
+  if (saved == null) {
+    return prompts.noCrewmate(to)
+  }
+  const updated: SeatMeta = { ...saved, compactOnResume: true }
+  files.write(seatMetaFile(record, saved.name), json.stringify(updated)) catch {
+    return crewmateWords.crewmateCommandUnreachableWords(to, "compact")
+  }
+  return ""
+}
+
+function takeCompact(name: string): bool uses files {
+  if (!setCompact(name, false)) {
+    return false
+  }
+  writeSeatMeta(name, true, "running")
+  return true
+}
+
+function folded(seat: Crew, history: dialog.Turn[]) uses files, clock {
+  const base = attached()
+  if (base != "") {
+    const path = crewmateTranscriptReader.crewmateTranscriptFileIn(base, seat.name)
+    if (!crewmateTranscriptReader.noteSeat(path, history.map(turn => crewmateTranscriptReader.row(turn)))) {
+      return
+    }
+    penned(seat.name, history.length)
+  }
+  spoken(seat, history)
+}
+
+door function writeSeatMeta(name: string, running: bool, status: string) uses files {
+  const record = attached()
+  const agent = agentNamed(name)
+  const kept = current(name)
+  if (record == "" || agent == null || kept == null) {
+    return
+  }
+  let meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running, status, folder: filesCwd.seatFolder(name), leases: agent.leases, strictLeases: agent.strictLeases, launchName: agent.launchName, mergeBack: agent.mergeBack, reviewReceipt: agent.reviewReceipt, unbegun: unbegun.get(name) }
+  if (agent.stoppedByUser == true) {
+    meta.stoppedByUser = true
+    meta.running = false
+    meta.status = "stopped"
+  }
+  const holder = leftBy(name)
+  if (holder != null && (running || status == "stopped")) {
+    meta.left = holder
+    meta.running = true
+    meta.status = "running"
+  }
+  if (agent.compactOnResume == true) {
+    meta.compactOnResume = true
+  }
+  const told = agent.boardBrief
+  if (told != null) {
+    meta.boardBrief = told
+  }
+  const snapshot = agent.gitSnapshot
+  if (snapshot != null) {
+    meta.gitSnapshot = snapshot
+  }
+  if (agent.outputSchema != "") {
+    meta.outputSchema = agent.outputSchema
+    meta.schemaMode = agent.schemaMode
+  }
+  const seat = roster.get(name)
+  if (seat != null && !meta.running && seat.state != "running") {
+    if (seat.ended > 0) meta.endedAt = seat.ended
+    if (seat.tokens > 0) meta.contextTokens = seat.tokens
+  }
+  const rested = seat?.rested ?? 0
+  if (rested > 0) {
+    meta.restedMs = rested
+  }
+  if (seat != null && seat.spent > 0) {
+    meta.inputTokens = seat.input
+    meta.outputTokens = seat.output
+    meta.spentTokens = seat.spent
+  }
+  files.write(seatMetaFile(record, name), json.stringify(meta)) catch {
+    return
+  }
+}
+
+function seatMetas(record: string): SeatMeta[] uses files {
+  const folder = paths.dirname(gitRoot.style(), record)
+  const head = `${paths.basename(gitRoot.style(), record)}.`
+  const entries = files.list(folder) catch {
+    return []
+  }
+  let found: SeatMeta[] = []
+  for (const entry of entries) {
+    if (!entry.name.startsWith(head) || !entry.name.endsWith(".seat.json")) {
+      continue
+    }
+    const text = files.read(paths.join(gitRoot.style(), folder, entry.name)) catch {
+      continue
+    }
+    const meta: SeatMeta = json.parse(text) catch {
+      continue
+    }
+    found.push(meta)
+  }
+  return found.sort((a, b) => a.launchedAt - b.launchedAt)
+}
+
+door function firstTurnOf(record: string): bool {
+  if (reconciled == record) {
+    return false
+  }
+  reconciled = record
+  return true
+}
+
+door function outputFile(name: string): string {
+  const agent = agents.get(name)
+  return agent == null ? "" : agent.output ?? ""
+}
+
+door function outputAt(name: string, path: string) {
+  const agent = agents.get(name)
+  if (agent == null) {
+    return
+  }
+  agents.set(name, { ...agent, output: path })
+  runnerRows.factsMoved()
+}
+
+function linkOutput(name: string) uses files, shell, random {
+  const agent = agentNamed(name)
+  if (attached() == "" || agent == null) {
+    return
+  }
+  const path = diskOutput.getTaskOutputPath(agent.id)
+  const transcript = crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)
+  const linked = catch files.symlink(transcript, path)
+  if (!linked.ok) {
+    files.write(path, "") catch {
+      return
+    }
+    files.chmod(path, 0o600) catch {}
+    awaitTranscript(path, transcript)
+  }
+  outputAt(name, path)
+}
+
+function landOutput(taskId: string) uses files, shell, random {
+  const path = diskOutput.getTaskOutputPath(taskId)
+  const transcript = awaitedTranscript(path)
+  if (transcript == "") {
+    return
+  }
+  const written = catch files.stat(transcript)
+  if (!written.ok) {
+    return
+  }
+  files.remove(path) catch {}
+  files.copy(transcript, path) catch {
+    return
+  }
+  files.chmod(path, 0o600) catch {}
+  transcriptLanded(path)
+}
+
+door function attach(record: string) {
+  recorded = record
+}
+
+door function attached(): string {
+  return recorded
+}
+
+door function inkedThrough(name: string): int {
+  return inked.get(name) ?? 0
+}
+
+door function penned(name: string, count: int) {
+  inked.set(name, count)
+}
+
+door function record(name: string, history: dialog.Turn[]): bool {
+  const kept = talks.get(name)
+  if (kept == null) {
+    return false
+  }
+  talks.set(name, { on: kept.on, wanted: kept.wanted, allowed: kept.allowed, history })
+  return true
+}
+
+door function current(name: string): Kept | null {
+  return talks.get(name)
+}
+
+door function keep(name: string, on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[]) {
+  talks.set(name, { on, wanted, allowed, history })
+}
+
+door function aimed(name: string, on: callModelRouter.Opened, wanted: string): bool {
+  const kept = talks.get(name)
+  if (kept == null) {
+    return false
+  }
+  talks.set(name, { ...kept, on, wanted })
+  return true
+}
+
+function streaming(name: string, batch: dialog.Event[], now: int) {
+  if (name != "" && batch.length > 0) {
+    let declaredMs = 0
+    for (const event of batch) {
+      declaredMs = max(declaredMs, event.retry?.waitMs ?? 0)
+    }
+    crewmateWatch.touched(name, batch.length, declaredMs)
+  }
+  if (name == "" || !batch.some(event => event.kind == "thinking" || event.kind == "text" || event.kind == "arguments" || event.kind == "retry")) {
+    return
+  }
+  chat.crewed(flowed(name, batch, now))
+}
+
+door function flowed(name: string, batch: dialog.Event[], now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  let phase = seat.phase
+  for (const event of batch) {
+    phase = crewmateWait.foldCrewmateWaitEvent(phase, event, now)
+  }
+  seat.phase = phase
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+function parked(crew: Crew, tool: string) uses clock {
+  const key = crew.name == LEAD ? pauseGate.PAUSE_GATE_MAIN_SEAT : crew.name
+  if (!pauseGate.holds(key)) {
+    return
+  }
+  const seat = crew.name == LEAD ? "" : crew.name
+  const words = tool == "" ? pauseGate.pauseGateModelWords() : pauseGate.pauseGateToolWords(tool)
+  if (seat == "") {
+    chat.waited(words)
+  } else {
+    chat.crewed(change(seat, { wait: words }))
+  }
+  pauseGate.park(key)
+  while (pauseGate.holds(key) && !halted(seat)) {
+    clock.sleep(PAUSE)
+  }
+  pauseGate.leave(key)
+  if (seat == "") {
+    chat.waited("")
+  } else {
+    chat.crewed(change(seat, { wait: "" }))
+  }
+}
+
+function failed(crew: Crew, text: string) uses screen {
+  if (crew.name == LEAD) {
+    chat.failed(text)
+  } else {
+    chat.told(crew.name, `crewmate ${crew.name}: ${text}`)
+    blame(crew.name, text)
+  }
+}
+
+door function blame(name: string, why: string) {
+  faults.set(name, why)
+}
+
+door function blamed(name: string): string {
+  const why = faults.get(name) ?? ""
+  faults.delete(name)
+  return why
+}
+
+function rowed(name: string, call: dialog.Part, now: int) uses files, random {
+  const agent = agentNamed(name)
+  const facts = seatFacts(name)
+  if (agent == null || facts == null || call.kind != "call") {
+    return
+  }
+  const given = json.parse(call.text) catch {
+    return
+  }
+  const verb = given != null && given.kind == "map" ? toolMeta.getActivityDescription(call.name, given) ?? "" : ""
+  runnerRows.taskProgress(agent.id, parentCall(name), verb != "" ? verb : agent.description, facts.spent, facts.tools, now - agent.began, call.name, now)
+}
+
+function activity(call: dialog.Part): string uses files, random {
+  if (call.kind != "call") {
+    return THINKING
+  }
+  const given = json.parse(call.text) catch {
+    return call.name
+  }
+  if (given == null || given.kind != "map") {
+    return call.name
+  }
+  const verb = toolMeta.getActivityDescription(call.name, given) ?? ""
+  if (verb != "") {
+    return verb
+  }
+  const word = given.map.get(call.name == crewBoard.CREW_BOARD_TOOL_NAME ? "op" : "path")
+  return word == null || word.kind != "string" || word.string == "" ? call.name : brief(`${call.name} ${word.string}`)
+}
+
+function freeName(wanted: string): string uses files {
+  const record = attached()
+  let taken: string[] = [crewmateTranscriptReader.seatFileName(LEAD).toLowerCase()]
+  for (const agent of everyAgent()) {
+    taken.push(crewmateTranscriptReader.seatFileName(agent.name).toLowerCase())
+  }
+  if (record != "") {
+    for (const meta of seatMetas(record)) {
+      taken.push(crewmateTranscriptReader.seatFileName(meta.name).toLowerCase())
+    }
+  }
+  let name = wanted
+  for (let n = 2; taken.includes(crewmateTranscriptReader.seatFileName(name).toLowerCase()); n += 1) {
+    name = `${wanted} ${n}`
+  }
+  return name
+}
+
+function brief(text: string): string {
+  let words: string[] = []
+  for (const word of wrap.plain(text).split("\n").join(" ").split("\t").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  const line = words.join(" ")
+  return line.length > 200 ? line.slice(0, 200) : line
+}
+
+door function enrol(name: string, model: string, effort: string, selector: string, description: string, task: string, now: int): helmLanesModelTypes.CrewSeat {
+  roster.delete(name)
+  runnerRows.factsMoved()
+  const seat: helmLanesModelTypes.CrewSeat = { name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description }
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+door function nestedToolStarted(name: string): helmLanesModelTypes.CrewSeat | null {
+  const seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  const next: helmLanesModelTypes.CrewSeat = { ...seat, tools: seat.tools + 1 }
+  roster.set(name, next)
+  runnerRows.factsMoved()
+  return next
+}
+
+door function worked(name: string, doing: string, counted: bool, now: int, did: renderToolActivity.ToolActivity | null): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  const had = seat.recent ?? []
+  const recent = did == null ? had : had.concat([did]).slice(max(0, had.length + 1 - MAX_RECENT_ACTIVITIES))
+  seat = { ...seat, doing, tools: seat.tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(seat.phase, now), recent, lastDoing: doing == "" || doing == THINKING ? seat.lastDoing : doing }
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+door function seatFacts(name: string): helmLanesModelTypes.CrewSeat | null {
+  return roster.get(name)
+}
+
+door function wantedEffort(name: string): string {
+  return talks.get(name)?.wanted ?? ""
+}
+
+function obey(order: string) uses files, shell, screen, network, clock, random, secrets {
+  const rest = order.slice(order.indexOf(" ") + 1)
+  const cut = rest.indexOf("\n")
+  const name = cut < 0 ? rest : rest.slice(0, cut)
+  const text = cut < 0 ? "" : rest.slice(cut + 1)
+  if (order.startsWith("stop ")) {
+    if (held(name)) {
+      chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
+    }
+    operatorStop.stopFromView(name)
+  } else if (order == "kill all") {
+    operatorStop.killAll()
+  } else if (order.startsWith("cut ") && held(name)) {
+    interrupt(name)
+  } else if (order.startsWith("say ")) {
+    chat.delivered(name, text, tell(name, text))
+  } else if (order.startsWith("resume ")) {
+    chat.resumed(name, operatorResume(name))
+  } else if (order == "pause all") {
+    chat.paused(pauseGate.toggle(clock.now()), pauseGate.state())
+  }
+}
+
+function tell(name: string, text: string): Told uses files, shell, screen, network, clock, random, secrets {
+  if (held(name)) {
+    operatorLine(name, text)
+    unreadLedger.recordAgentMessage(agentNamed(name)?.id ?? name, text, clock.now())
+    runnerRows.factsMoved()
+    pauseGate.lift(name)
+    return { outcome: "queued", detail: "" }
+  }
+  const told = resume(name, text, "operator")
+  if (told == "") {
+    speaking(name)
+  }
+  return told == "" ? { outcome: "resumed", detail: "" } : { outcome: "refused", detail: told }
+}
+
+door function speaking(name: string) {
+  queued.set(`turn:${name}`, "operator")
+}
+
+door function operatorTurn(name: string): bool {
+  const had = queued.has(`turn:${name}`)
+  queued.delete(`turn:${name}`)
+  return had
+}
+
+door function queuedFor(name: string): bool {
+  return queued.has(name) || pulses.has(name)
+}
+
+door function operatorLine(name: string, text: string) {
+  const had = queued.get(`say:${name}`)
+  queued.set(`say:${name}`, had == null ? text : `${had}\n\n${text}`)
+}
+
+door function heardOperator(name: string): string {
+  const had = queued.get(`say:${name}`) ?? ""
+  queued.delete(`say:${name}`)
+  return had
+}
+
+function operatorResume(name: string): string uses files, shell, screen, network, clock, random, secrets {
+  const told = resume(name, prompts.CREWMATE_RESUME_NOTE, "operator")
+  const agent = agentNamed(name)
+  if (told == "" && agent != null) {
+    crewmateTask.enqueueCrewmateReceiptRow(agent.id, prompts.operatorResumeWords(agent.description != "" ? agent.description : name), "resumed")
+  }
+  return told
+}
+
+function resume(name: string, note: string, from: From): string uses files, shell, screen, network, clock, random, secrets {
+  if (held(name)) {
+    return crewFacts.CREW_RESUME_RUNNING_WORDS
+  }
+  if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
+    return crewResultWords.PAUSE_IN_FORCE.today
+  }
+  if (current(name) == null) {
+    return prompts.noCrewmate(name)
+  }
+  revive(name)
+  begin(name, note, from)
+  return ""
+}
+
+function switched(name: string, on: callModelRouter.Opened, wanted: string) {
+  if (!aimed(name, on, wanted)) {
+    return
+  }
+  const shown = brief(engineModel.renderModelName(on.selector))
+  if (busy(name)) {
+    chat.crewed(change(name, { next: on.label == "" ? shown : `${shown}${itemGap.GAP}${on.label}` }))
+  } else {
+    chat.crewed(change(name, { model: shown, effort: on.label, selector: on.selector }))
+  }
+}
+
+function interrupt(name: string) {
+  if (busy(name)) {
+    cut(name)
+  }
+}
+
+door function busy(name: string): bool {
+  return seats.has(name)
+}
+
+door function cut(name: string) {
+  cuts.set(name, true)
+  governor.interrupt(name)
+}
+
+door function uncut(name: string): bool {
+  const had = cuts.has(name)
+  cuts.delete(name)
+  return had
+}
+
+function restedOf(seat: helmLanesModelTypes.CrewSeat, to: Change): int {
+  const rested = to.rested ?? seat.rested ?? 0
+  return to.state == "running" && seat.ended > 0 ? rested + max(0, (to.since ?? seat.ended) - seat.ended) : rested
+}
+
+door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  seat = {
+    ...seat, pause: to.state == null ? seat.pause : to.pause, state: to.state ?? seat.state, doing: to.doing ?? seat.doing, tokens: to.tokens ?? seat.tokens, last: to.last ?? seat.last, since: to.since ?? seat.since, ended: to.ended ?? seat.ended, rested: restedOf(seat, to),
+    input: to.input ?? seat.input, output: to.output ?? seat.output, spent: to.spent ?? seat.spent, phase: to.state == "running" ? null : seat.phase, reason: to.reason ?? seat.reason,
+    wait: to.wait ?? seat.wait, model: to.model ?? seat.model, effort: to.effort ?? seat.effort, selector: to.selector ?? seat.selector, next: to.next ?? seat.next,
+    recent: to.state == "running" ? [] : seat.recent
+  }
+  roster.set(name, seat)
+  runnerRows.factsMoved()
+  return seat
+}
+
+door function admit(agent: Agent) {
+  const prior = agents.get(agent.name)
+  if (prior != null) {
+    ids.delete(prior.id)
+  }
+  agents.set(agent.name, agent)
+  runnerRows.factsMoved()
+  ids.set(agent.id, agent.name)
+}
+
+door function everyAgent(): Agent[] {
+  return agents.values()
+}
+
+door function revive(name: string) {
+  const agent = agents.get(name)
+  if (agent == null) {
+    return
+  }
+  agents.set(name, { ...agent, foreground: false, background: true, status: "running", stopReason: "", stoppedByUser: false })
+  runnerRows.factsMoved()
+}
+
+door function resumedBy(name: string, toolUseId: string) {
+  const agent = agents.get(name)
+  if (agent == null) {
+    return
+  }
+  agents.set(name, { ...agent, toolUseId, resumed: true, rowCallId: toolUseId != "" ? toolUseId : agent.rowCallId ?? agent.toolUseId })
+  runnerRows.factsMoved()
+}
+
+door function ended(name: string, status: string) {
+  messageStarts.release(name)
+  const agent = agents.get(name)
+  if (agent == null) {
+    return
+  }
+  agents.set(name, { ...agent, status })
+  runnerRows.factsMoved()
+}
+
+door function parentCall(seat: string): string {
+  const agent = agents.get(seat)
+  return agent == null ? "" : agent.rowCallId ?? agent.toolUseId
+}
+
+door function messagedBy(from: string[]) {
+  for (const each of from) {
+    if (!posters.includes(each)) {
+      posters.push(each)
+    }
+  }
+}
+
+door function messagers(): string[] {
+  const had = posters
+  posters = []
+  return had
+}
+
+door function seatOfCall(callId: string): string {
+  for (const name of agents.keys()) {
+    const agent = agents.get(name)
+    if (agent == null || agent.toolUseId != callId) {
+      continue
+    }
+    return name
+  }
+  return ""
+}
+
+door function awaitTranscript(output: string, transcript: string) {
+  awaitingTranscripts.set(output, transcript)
+}
+
+door function awaitedTranscript(output: string): string {
+  return awaitingTranscripts.get(output) ?? ""
+}
+
+door function transcriptLanded(output: string) {
+  awaitingTranscripts.delete(output)
+}
+
+door function agentNamed(name: string): Agent | null {
+  return agents.get(name)
+}
+
+door function agentOf(seat: string): string {
+  const agent = agents.get(seat)
+  return agent == null ? seat : agent.id
+}
+
+door function seatOf(agentId: string): string {
+  return ids.get(agentId) ?? ""
+}
+
+door function addressed(to: string): string {
+  const named = ids.get(to)
+  if (named != null) {
+    return named
+  }
+  if (agents.has(to)) {
+    return to
+  }
+  for (const name of agents.keys()) {
+    if (name.toLowerCase() == to.toLowerCase()) {
+      return name
+    }
+  }
+  return ""
+}
+
+door function liveAgents(): string[] {
+  let out: string[] = []
+  for (const name of seats.keys()) {
+    const agent = agents.get(name)
+    if (agent == null) {
+      continue
+    }
+    out.push(agent.id)
+  }
+  return out
+}
+
+door function stopping(name: string, reason: string) {
+  const agent = agents.get(name)
+  if (agent == null) {
+    return
+  }
+  agents.set(name, { ...agent, stopReason: reason })
+  runnerRows.factsMoved()
+}
+
+door function settled(agentId: string, outcome: Outcome) {
+  outcomes.set(agentId, outcome)
+  foregroundExecution.finished(agentId)
+}
+
+door function outcomeOf(agentId: string): Outcome | null {
+  return outcomes.get(agentId)
+}
+
+door function returnToCaller(agentId: string, outcome: Outcome, paused: Outcome | null): bool {
+  const agent = agents.get(ids.get(agentId) ?? "")
+  const foreground = agent != null && agent.id == agentId && agent.foreground
+  settled(agentId, foreground && paused != null ? paused : outcome)
+  return foreground
+}
+
+function handOver(mut active: Map<string, Agent>, agent: Agent, reason: string) {
+  active.set(agent.name, { ...agent, foreground: false, background: true, handoverReason: reason })
+  foregroundExecution.finished(agent.id)
+}
+
+door function foregroundState(agentId: string): foregroundExecution.State {
+  const agent = agents.get(ids.get(agentId) ?? "")
+  if (agent != null && !agent.foreground) {
+    return { kind: "handed", reason: agent.handoverReason ?? "backgrounded" }
+  }
+  const outcome = outcomes.get(agentId)
+  if (outcome != null) {
+    return { kind: "landed", outcome }
+  }
+  if (agent == null || agent.id != agentId) {
+    return { kind: "lost" }
+  }
+  if (chat.stopped()) {
+    handOver(agents, agent, "turn-interrupted")
+    return { kind: "handed", reason: "turn-interrupted" }
+  }
+  return { kind: "waiting", ticket: foregroundExecution.waiting(agentId) }
+}
+
+door function handOverForegroundCrewmatesToQueuedMessage(): int {
+  let moved = 0
+  for (const agent of agents.values()) {
+    if (!agent.foreground || agent.status != "running" || agent.fork == true || agent.bare == true) {
+      continue
+    }
+    handOver(agents, agent, "message-queued")
+    moved += 1
+  }
+  return moved
+}
+
+door function notify(notice: systemNotice.Notice, at: int) {
+  notes.push({ notice, at })
+}
+
+door function pendingNotes(): string[] {
+  return notes.map(note => note.notice.text)
+}
+
+door function noted(): Note[] {
+  const had = notes
+  notes = []
+  return had
+}
+
+door function boardChanged() {
+  ticks += 1
+}
+
+door function boardTicks(): int {
+  return ticks
+}
+
+function news(): systemNotice.Notice[] uses files {
+  return boardSeam.leadWakeFree().concat(noted().map(note => note.notice))
+}
+
+function awaited(): systemNotice.Notice[] uses files, clock {
+  while (true) {
+    const lines = news()
+    if (lines.length > 0) {
+      return lines
+    }
+    if (names().length == 0) {
+      return news()
+    }
+    clock.sleep(PAUSE)
+  }
+  return []
+}
+
+function working(): int {
+  let agents = 0
+  for (const seat of seated()) {
+    if (seat.state == "running") {
+      agents += 1
+    }
+  }
+  return agents
+}
+
+function leave() uses files, shell, screen, network, clock, random, secrets {
+  for (const name of names()) {
+    stopping(name, crewFacts.CREW_STOPPED_FROM_VIEW_WORDS)
+    stopRequested(name)
+  }
+  close()
+}
+
+function close() uses files, shell, screen, network, clock, random, secrets {
+  for (const name of names()) {
+    halt(name)
+    const token = drop(name)
+    if (token >= 0) {
+      finish(token)
+    }
+  }
+}
+
+door function held(name: string): bool {
+  return seats.has(name)
+}
+
+door function hold(name: string, token: int) {
+  seats.set(name, token)
+  halts.delete(name)
+  left.delete(name)
+}
+
+function halted(seat: string): bool {
+  return seat == "" ? chat.stopped() : halting(seat)
+}
+
+function haltReason(seat: string): string | null {
+  return seat == "" ? interruptArm.cutWords() : leftBy(seat) ?? leadCut(seat)
+}
+
+door function leadCut(seat: string): string | null {
+  const agent = agents.get(seat)
+  if (!cuts.has(seat) || agent == null) {
+    return null
+  }
+  return agent.stopReason == prompts.CREWMATE_CUT_BY_LEAD || agent.stopReason == prompts.CREWMATE_CUT_BY_LEAD_POST ? agent.stopReason : null
+}
+
+door function halting(seat: string): bool {
+  return halts.has(seat) || cuts.has(seat)
+}
+
+door function markStopped(name: string) {
+  const agent = agents.get(name)
+  if (agent != null) {
+    agents.set(name, { ...agent, stoppedByUser: true })
+    runnerRows.factsMoved()
+  }
+  queued.delete(name)
+  queued.delete(`say:${name}`)
+  pulses.delete(name)
+}
+
+function stopRequested(name: string) uses files, clock {
+  markStopped(name)
+  crewmateLifecycle.disarm(name)
+  writeSeatMeta(name, false, "stopped")
+  halt(name)
+}
+
+door function halt(seat: string) {
+  halts.set(seat, true)
+  governor.interrupt(seat)
+}
+
+door function holderLeft(words: string) {
+  for (const name of names()) {
+    if (!halting(name) && !pauseGate.holds(name)) left.set(name, words)
+    halt(name)
+  }
+}
+
+door function leftBy(name: string): string | null {
+  return agents.get(name)?.stoppedByUser == true ? null : left.get(name)
+}
+
+door function hush(name: string) {
+  hushed.set(name, true)
+}
+
+door function hushedFor(name: string): bool {
+  const had = hushed.has(name)
+  hushed.delete(name)
+  return had
+}
+
+door function halts_(seat: string): bool {
+  return halts.has(seat)
+}
+
+door function drop(name: string): int {
+  const token = seats.get(name)
+  if (token == null) {
+    return -1
+  }
+  seats.delete(name)
+  freed(freeing.get(name) ?? [])
+  freeing.delete(name)
+  return token
+}
+
+function freed(tickets: int[]) {
+  for (const ticket of tickets) {
+    jobs.wake(ticket)
+  }
+}
+
+door function freeTicket(name: string): int {
+  if (!seats.has(name)) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  freeing.set(name, (freeing.get(name) ?? []).concat([ticket]))
+  return ticket
+}
+
+door function names(): string[] {
+  let found: string[] = []
+  for (const name of seats.keys()) {
+    found.push(name)
+  }
+  return found
+}
+
+door function enqueue(name: string, prompt: string) {
+  const had = queued.get(name)
+  queued.set(name, had == null ? prompt : `${had}\n\n${prompt}`)
+}
+
+door function enqueueWake(name: string, notices: systemNotice.Notice[]) {
+  const earlier = pulses.get(name) ?? []
+  pulses.set(name, earlier.concat(notices))
+}
+
+door function nextOrEnd(name: string): SeatTurn | null uses clock {
+  const pulse = pulses.get(name)
+  const next = queued.get(name)
+  const agent = agents.get(name)
+  if (agent?.stoppedByUser == true) {
+    pulses.delete(name)
+    queued.delete(name)
+    queued.delete(`say:${name}`)
+    seats.delete(name)
+    freed(freeing.get(name) ?? [])
+    freeing.delete(name)
+    return null
+  }
+  if (pulse != null || next != null) {
+    halts.delete(name)
+    cuts.delete(name)
+    if (agent != null && (agent.status != "running" || agent.stopReason != "")) {
+      agents.set(name, { ...agent, status: "running", stopReason: "" })
+      runnerRows.factsMoved()
+    }
+    if (pulse != null) {
+      pulses.delete(name)
+      return { kind: "wake", notices: pulse }
+    }
+    if (next != null) {
+      queued.delete(name)
+      return { kind: "message", text: next, from: "main" }
+    }
+  }
+  const said = queued.get(`say:${name}`)
+  if (said != null && !halts.has(name)) {
+    queued.delete(`say:${name}`)
+    queued.set(`turn:${name}`, "operator")
+    unreadLedger.consumeAgentMessages(agent?.id ?? name, clock.now())
+    if (agent != null && (agent.status != "running" || agent.stopReason != "")) {
+      agents.set(name, { ...agent, status: "running", stopReason: "" })
+      runnerRows.factsMoved()
+    }
+    return { kind: "message", text: said, from: "operator" }
+  }
+  seats.delete(name)
+  freed(freeing.get(name) ?? [])
+  freeing.delete(name)
+  return null
+}
+
+door function forkStarted(name: string, prompt: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn runCrewmate.forked(name, prompt))
+}
+
+door function forkEnded(name: string, result: string) {
+  forks.set(name, result)
+}
+
+door function forkResult(name: string): string | null {
+  return forks.get(name)
+}
+
+door function forkDropped(name: string) {
+  const agent = agents.get(name)
+  if (agent != null) {
+    ids.delete(agent.id)
+  }
+  forks.delete(name)
+  agents.delete(name)
+  runnerRows.factsMoved()
+  talks.delete(name)
+  configs.delete(name)
+  halts.delete(name)
+  cuts.delete(name)
+}
+
+door function owes(name: string, words: Unbegun) {
+  unbegun.set(name, words)
+  opening.set(name, words.notices)
+}
+
+door function begun(name: string): bool {
+  return unbegun.delete(name)
+}
+
+door function start(name: string, prompt: SeatTurn, granted: string | null): int uses files, shell, screen, network, clock, random, secrets {
+  const agent = agentNamed(name)
+  if (agent != null) {
+    boardSeam.running(agent.id, name)
+    if (granted != null) {
+      launchGrants.set(name, granted)
+    }
+  }
+  const turn = governor.enterTurn(name, crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap()).cap)
+  return jobs.kept(spawn runCrewmate.seatTurn(name, prompt, turn))
+}
+
+function launchLeasesOf(name: string): string | null uses files, shell, clock, random, screen {
+  const agent = agentNamed(name)
+  return agent == null ? null : leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, agent.launchName ?? "", laneSettle.untilSettled(agent))
+}
+
+door function launchGrant(name: string): string | null {
+  const granted = launchGrants.get(name)
+  launchGrants.delete(name)
+  return granted
+}
+
+door function owedWords(name: string): string {
+  return unbegun.get(name)?.text ?? ""
+}
+
+function begin(name: string, prompt: string, from: From) uses files, shell, screen, network, clock, random, secrets {
+  if (held(name)) {
+    enqueue(name, prompt)
+    return
+  }
+  crewmateLifecycle.disarm(name)
+  const text = [owedWords(name), prompt].filter(words => words != "").join("\n\n")
+  const agent = agentNamed(name)
+  if (agent != null) {
+    owes(name, { text, from, notices: openingNotices(name), resumed: agent.resumed == true })
+    writeSeatMeta(name, true, "running")
+  }
+  hold(name, start(name, { kind: "message", text, from }, launchLeasesOf(name)))
+}
+
+function wake(name: string, packet: systemNotice.Notice) uses files, shell, screen, network, clock, random, secrets {
+  if (agentNamed(name)?.stoppedByUser == true) return
+  if (held(name)) {
+    enqueueWake(name, [packet])
+    return
+  }
+  resumedBy(name, "")
+  crewmateLifecycle.disarm(name)
+  hold(name, start(name, { kind: "wake", notices: [packet] }, null))
+}
+
+function urgent(name: string): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
+  if (!held(name)) {
+    return crewResultWords.URGENT_IDLE
+  }
+  if (pauseGate.holds(name)) {
+    return crewResultWords.URGENT_PAUSED
+  }
+  if (halts_(name)) {
+    return crewResultWords.URGENT_STOPPING
+  }
+  const packet = boardSeam.boundaryParts(name)
+  if (packet.length == 0) {
+    return crewResultWords.URGENT_UNSEEN
+  }
+  stopping(name, prompts.CREWMATE_CUT_BY_LEAD_POST)
+  enqueueWake(name, packet)
+  cut(name)
+  return null
+}
+
+door function finish(token: int): string uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<int fails shell.NotStarted> | null = jobs.taken(token)
+  if (job == null) {
+    return prompts.SEAT_GONE
+  }
+  try {
+    await job
+  } catch (e: shell.NotStarted) {
+    return prompts.SEAT_COMMAND
+  }
+  return ""
+}
+
+function asked(selector: string, name: string, effort: string): dialog.Request uses files, clock, shell, screen, random, secrets {
+  const agent = agentNamed(name)
+  const offered = kit(selector, name)
+  const own = agent?.prompt
+  if (own != null) {
+    return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
+  }
+  const context = gitSnapshotAtLaunch(name)
+  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
+}
+
+type Timeline = { wave: string, chat: boardStore.Chat, lines: Line[] }
+
+growing(timeline.lines) with boardEvents let timeline: Timeline | null = null
+
+function boardLines(): Line[] uses files, shell {
+  return projectedLines(boardStore.lineSource())
+}
+
+type SavedLines = { lines: Line[], launchedAt: int }
+
+function savedLines(text: string): SavedLines uses files, shell {
+  const saved = boardStore.savedBoard(text)
+  return saved == null ? { lines: [], launchedAt: 0 } : { lines: appendBoardLines([], saved.events, saved.chat), launchedAt: saved.launchedAt }
+}
+
+door function projectedLines(source: boardStore.LineSource): Line[] uses files, shell from crew {
+  const saved = timeline
+  let lines: Line[] = []
+  if (saved != null && saved.wave == source.wave && saved.chat == source.chat && saved.lines.length <= source.events.length) {
+    const last = saved.lines.length - 1
+    if (last < 0 || saved.lines[last].eventId == source.events[last].eventId) {
+      if (saved.lines.length == source.events.length) return saved.lines
+      lines = saved.lines
+    }
+  }
+  const next = appendBoardLines(lines, source.events, source.chat)
+  timeline = { wave: source.wave, chat: source.chat, lines: next }
+  return next
+}
+
+function appendBoardLines(previous: Line[], events: boardStore.Event[], chat: boardStore.Chat): Line[] uses files, shell from crew {
+  let out = previous
+  const windows = chat.windows ?? []
+  let window = 0
+  for (let i = out.length; i < events.length; i += 1) {
+    const event = events[i]
+    while (window < windows.length && windows[window].through < event.seq) {
+      window += 1
+    }
+    const view: boardStore.Selection = window < windows.length ? { filter: windows[window].filter, team: windows[window].team } : { filter: chat.filter, team: chat.team }
+    const parked = event.post.lifecycle.kind == "parked"
+    const filtered = !parked && event.authorRole != "owner" && !party.partyAdmits(event, view)
+    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: parked ? VIA_REPLY : event.post.lifecycle.kind == "joined" ? VIA_LAUNCH : "", agent: event.agent }
+    if (!filtered && !event.mirror && event.agent != LEAD && event.post.lifecycle.kind == "" && event.authorRole != "system") {
+      line.posting = true
+    }
+    if (event.threadId != "") {
+      line.thread = event.threadId
+    }
+    const team = event.channel?.kind == "team" ? event.channel?.target ?? "" : event.team
+    if (team != "") {
+      line.team = team
+    }
+    if (event.post.replyTo != "" || event.post.threadId != "" || event.post.corrects != "") {
+      line.reply = true
+    }
+    if (event.authorRole == "cloud") {
+      line.cloud = event.target ?? ""
+    }
+    if (event.authorRole == "owner") {
+      line.owner = true
+    }
+    const wait = event.post.lifecycle.wait
+    if (parked && wait != null && wait != "") {
+      line.waiting = wait
+    }
+    out.push(line)
+  }
+  return out
+}
+
+function posted(text: string): bool {
+  return text.startsWith("<task-notification>") || (text.startsWith("<system-reminder>\n") && (text.includes(prompts.BOARD_PACKET_RULE) || text.includes(prompts.BOARD_WAKE_ADVICE)))
+}
+
+function element(text: string, tag: string): string {
+  const open = text.indexOf(`<${tag}>`)
+  const close = text.indexOf(`</${tag}>`, open)
+  return open < 0 || close < 0 ? "" : text.slice(open + tag.length + 2, close)
+}
+
+function describedIn(summary: string): string | null {
+  const head = summary.startsWith("Crewmate \"") ? "Crewmate \"" : summary.startsWith("Agent \"") ? "Agent \"" : ""
+  if (head == "") {
+    return null
+  }
+  let end = summary.indexOf("\"", head.length)
+  while (end >= 0 && end + 1 < summary.length && summary.slice(end + 1, end + 2) != " ") {
+    end = summary.indexOf("\"", end + 1)
+  }
+  return end < 0 ? null : summary.slice(head.length, end)
+}
+
+function hearing(text: string): Line[] {
+  let found: Line[] = []
+  let at = text.indexOf("<task-notification>")
+  while (at >= 0) {
+    const end = text.indexOf("</task-notification>", at)
+    const block = end < 0 ? text.slice(at) : text.slice(at, end)
+    const summary = element(block, "summary")
+    const result = element(block, "result")
+    const said = result != "" ? result : element(block, "message")
+    const details = said != "" ? said : [summary, element(block, "command"), element(block, "output-file")].filter(part => part != "").join("\n")
+    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: element(block, "status"), text: details, at: 0, via: VIA_REPLY, described: describedIn(summary), kept: result != "", agent: element(block, "task-id") })
+    at = end < 0 ? -1 : text.indexOf("<task-notification>", end)
+  }
+  let head = text.indexOf("crew-board-event:")
+  while (head >= 0) {
+    const lineEnd = text.indexOf("\n", head)
+    const envelopeEnd = lineEnd < 0 ? -1 : text.indexOf("\n", lineEnd + 1)
+    const next = text.indexOf("\ncrew-board-event:", head + 1)
+    const close = text.indexOf("\n</system-reminder>", head)
+    const stop = next >= 0 && (close < 0 || next < close) ? next : close < 0 ? text.length : close
+    if (envelopeEnd > 0 && envelopeEnd < stop) {
+      const body = text.slice(envelopeEnd + 1, stop)
+      const colon = body.indexOf("]: ")
+      if (body.startsWith("[") && colon > 0) {
+        const name = body.slice(1, body.indexOf("]"))
+        const eventId = text.slice(head + "crew-board-event:".length, lineEnd).trim()
+        const kind = body.slice(body.lastIndexOf("[", colon) + 1, colon)
+        const envelope = wirecore.parse(text.slice(lineEnd + 1, envelopeEnd))
+        const role = wirecore.text(envelope, "authorRole")
+        const channel = wirecore.at(envelope, "channel")
+        const address = wirecore.text(channel, "kind") == "general" ? "all" : wirecore.text(channel, "target")
+        found.push({ eventId, from: name.startsWith("captain ") ? name.slice(8) : name, to: role == "owner" && address != "" ? [address] : [], kind, text: body.slice(colon + 3), at: 0, via: "", owner: role == "owner", cloud: role == "cloud" ? wirecore.text(envelope, "target") : null })
+      }
+    }
+    head = next < 0 ? -1 : next + 1
+  }
+  return found
+}
+
+function origin(board: Line[], heard: Line): Line {
+  for (let i = board.length - 1; i >= 0; i -= 1) {
+    const row = board[i]
+    const agent = heard.agent
+    const replied = heard.via == VIA_REPLY && row.via == VIA_REPLY && agent != null && agent != "" && row.agent == agent && row.text == heard.text
+    if (heard.eventId != null ? row.eventId == heard.eventId : replied || (row.from == heard.from && row.text == heard.text)) {
+      if (row.posting == true) return row
+      return { ...heard, from: heard.from == "" ? row.from : heard.from, at: row.at, to: row.to, filtered: row.filtered, cloud: row.cloud, owner: row.owner, waiting: row.waiting }
+    }
+  }
+  return heard
+}
+
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}

@@ -1,0 +1,75 @@
+const BASH_DESCRIPTION = { today: "Runs one shell command and returns its output, stdout and stderr together. Output over 30000 characters is saved to a file and the result names its path. A non-zero exit comes back as an error ending `Exited with code N`. The working directory persists between calls in the main conversation, not in a crewmate; shell variables never do.", text: "Run one shell command. Get stdout and stderr together. For output over 30000 characters, the result gives the path to the saved file. A nonzero exit gives an error that ends with `Exited with code N`. Each call starts in the session directory. No call keeps shell variables.\n\nTo check an edit, do not use git. The Edit result shows the changed lines." }
+
+const BASH_COMMAND = { today: "The command to run", text: "The command to run." }
+
+const BASH_CWD = { today: "Directory to run in, absolute or relative to the starting folder", text: "Absolute directory or path relative to the initial directory." }
+
+const BASH_TIMEOUT = { today: "Milliseconds to wait (default 120000, max 600000); past it the command moves to the background", text: "Wait time in ms (default 120000, maximum 600000). At timeout the command continues in the background." }
+
+const BASH_FIELD_DESCRIPTION = { today: "A few words saying what the command does", text: "A short description of the command." }
+
+const BASH_RUN_IN_BACKGROUND = { today: "Start it and return at once with a task id; a notice arrives when it ends", text: "Start the command. Get a task id immediately and a notice at completion." }
+
+const READ_DESCRIPTION = { today: "Reads a file and returns up to 2000 lines, each prefixed by its line number and a tab (the prefix is not file content); a partial read names the unread range. Also reads images, PDFs, notebooks, documents and directories.", text: "Read a file. Get up to 2000 lines with line numbers and tabs. The prefix is not file content. Partial results specify the unread range. Read also accepts images, PDF files, notebooks, documents and directories." }
+
+const READ_FILE_PATH = { today: "Absolute path of the file", text: "Absolute file path." }
+
+const READ_OFFSET = { today: "First line to read, 1-based; -N starts N lines from the end", text: "First line (from 1). -N starts with the last N lines." }
+
+const READ_LIMIT = { today: "Most lines to return (default 2000)", text: "Maximum lines (default 2000)." }
+
+const READ_PAGES = { today: "PDF pages such as \"2-6\" (at most 20)", text: "PDF pages, for example \"2-6\" (maximum 20)." }
+
+const READ_OUTLINE = { today: "Return the declarations only, bodies elided", text: "Get declarations without bodies." }
+
+const EDIT_DESCRIPTION = { today: "Edits one text file in place: old_string (exact text, unique in the file unless replace_all) becomes new_string, or append adds text at the end. Read the file first, except to append.", text: "Edit one text file in place. Replace exact old_string with new_string. Without replace_all, old_string must occur only once. Or use append to add text after the last line. Except for append, read the file first." }
+
+const EDIT_FORM = { today: "old_string + new_string, or append", text: "Use old_string with new_string, or append." }
+
+const EDIT_FILE_PATH = { today: "Absolute path of the file", text: "Absolute file path." }
+
+const EDIT_OLD_STRING = { today: "Exact text to replace, unique unless replace_all", text: "Exact text to replace. Without replace_all, the text must occur only once." }
+
+const EDIT_NEW_STRING = { today: "The new text; \"\" deletes old_string, including the following line break for nonblank whole lines", text: "Replacement text. \"\" removes old_string and the next line break for complete nonblank lines." }
+
+const EDIT_REPLACE_ALL = { today: "Replace every occurrence", text: "Replace all occurrences." }
+
+const EDIT_APPEND = { today: "Text added on its own line at the end of the file", text: "Append text on a separate line." }
+
+const WRITE_DESCRIPTION = { today: "Writes the whole content to a file, creating it or replacing it. Read an existing file before replacing it.", text: "Write a complete file. Read the file before replacement. Write creates a missing file." }
+
+const WRITE_FILE_PATH = { today: "Absolute path of the file", text: "Absolute file path." }
+
+const WRITE_CONTENT = { today: "The whole file content", text: "Complete file content." }
+
+const GLOB_DESCRIPTION = { today: "Finds files by glob pattern and returns their paths, newest first.", text: "Find files by glob pattern. Get paths in reverse time order." }
+
+const GLOB_PATTERN = { today: "The glob pattern, such as \"src/**/*.ts\"", text: "Glob pattern, for example \"src/**/*.ts\"." }
+
+const GLOB_PATH = { today: "Directory to search; the working directory when omitted", text: "Search directory (default: working directory)." }
+
+const GREP_DESCRIPTION = { today: "Searches file contents with ripgrep. Lists the matching files by default; output_mode \"content\" shows the matching lines.", text: "Search file contents with ripgrep. Get lines by default or files with output_mode \"files_with_matches\"." }
+
+const GREP_PATTERN = { today: "The regular expression to search for", text: "Regular expression to find." }
+
+const GREP_PATH = { today: "File or directory to search; the working directory when omitted", text: "File or directory to search (default: working directory)." }
+
+const GREP_GLOB = { today: "Only files matching this glob", text: "Only files that match this glob." }
+
+const GREP_OUTPUT_MODE = { today: "\"files_with_matches\" (default), \"content\" (matching lines) or \"count\"", text: "\"content\" (default, lines with matches), \"files_with_matches\" or \"count\"." }
+
+const GREP_BOTH = { today: "Lines around each match (content mode)", text: "Context lines before and after matches (content mode)." }
+
+const GREP_LINE_NUMBERS = { today: "Line numbers (content mode; on by default)", text: "Line numbers (content mode, default on)." }
+
+const GREP_IGNORE_CASE = { today: "Ignore case", text: "Ignore case." }
+
+const GREP_TYPE = { today: "File type such as js or py", text: "File type, for example js or py." }
+
+const GREP_HEAD_LIMIT = { today: "Most results (default 250; 0 for all)", text: "Maximum results (default 250, 0 for all)." }
+
+const TOOLSEARCH_DESCRIPTION = { today: "Loads deferred tools (listed under \"Deferred tools:\") so they become callable; call them once its result has arrived.", text: "Load tools from \"Deferred tools:\". After the result, you can call them." }
+
+const TOOLSEARCH_QUERY = { today: "\"select:<name>\" or \"select:<name>,<name>\" for exact names, or keywords to search", text: "Use \"select:<name>\" or \"select:<name>,<name>\" for exact names, or search by keyword." }
+
+const TOOLSEARCH_MAX_RESULTS = { today: "Most tools to load (default 5)", text: "Maximum tools to load (default 5)." }

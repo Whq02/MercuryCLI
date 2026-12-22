@@ -1,0 +1,72 @@
+const STRUCTURED_OUTPUT_GUARD_ID = "structured-output"
+
+function currentTurnOf(history: dialog.Turn[]): dialog.Turn[] {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const turn = history[index]
+    if (turn.role == "user" && turn.parts.some(part => part.kind == "text" && part.meta != true) && !turn.parts.some(part => part.kind == "result")) {
+      return history.slice(index)
+    }
+  }
+  return history
+}
+
+function hasSuccessfulToolCall(history: dialog.Turn[], toolName: string): bool {
+  let id = ""
+  for (const turn of history) {
+    const call = turn.parts.find(part => part.kind == "call" && part.name == toolName)
+    if (call == null || call.kind != "call") {
+      continue
+    }
+    id = call.id
+  }
+  if (id == "") {
+    return false
+  }
+  let answered = false
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "result" && part.id == id) {
+        answered = !part.failed
+      }
+    }
+  }
+  return answered
+}
+
+function lastWordsOf(history: dialog.Turn[]): string {
+  let said = ""
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      said = ""
+      for (const part of turn.parts) {
+        if (part.kind == "text" && part.roadNote != true) {
+          said = part.text
+        }
+      }
+    }
+  }
+  return said
+}
+
+function unmet(history: dialog.Turn[], inForm: bool): string {
+  if (inForm) {
+    return structuredOutputCall.answered(lastWordsOf(history))
+  }
+  const name = StructuredOutputTool.TOOL.name
+  return hasSuccessfulToolCall(history, name) ? "" : `The ${name} tool must be called to complete this request. Call it now.`
+}
+
+function registerStructuredOutputGuard(key: string, inForm: bool) {
+  guards.engageTurnGuard(key, {
+    id: STRUCTURED_OUTPUT_GUARD_ID,
+    silent: false,
+    judge: (history: dialog.Turn[]) => {
+      const words = unmet(currentTurnOf(history), inForm)
+      return { hold: words != "", words, note: null }
+    }
+  })
+}
+
+function releaseStructuredOutputGuard(key: string) {
+  guards.disengageTurnGuard(key, STRUCTURED_OUTPUT_GUARD_ID)
+}

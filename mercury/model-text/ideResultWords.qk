@@ -1,0 +1,127 @@
+const LSP_CHECK_NEEDS_PATH: resultText.Pair = { today: "check needs a non-empty project path. Use \".\" for the current directory. Nothing ran.", text: "check needs a non-empty project path. Use \".\" for this directory. Nothing ran." }
+
+const LSP_DIAGNOSTICS_CURSOR_NEEDS_PATHS: resultText.Pair = { today: "A diagnostics cursor needs the same paths as the earlier call.", text: "For a diagnostics cursor, use the previous paths." }
+
+const LSP_DIAGNOSTICS_NEEDS_PATHS: resultText.Pair = { today: "diagnostics requires paths (files or directories) or filePath for one file; neither was given. Example: {\"operation\":\"diagnostics\",\"paths\":[\"/absolute/path/a.ts\",\"/absolute/path/src\"]}. Nothing was sent to a language server.", text: "Missing paths for files or directories, or filePath for one file. Example: {\"operation\":\"diagnostics\",\"paths\":[\"/absolute/path/a.ts\",\"/absolute/path/src\"]}. No server request." }
+
+const LSP_DOCUMENT_SYMBOL_NEEDS_FILE: resultText.Pair = { today: "documentSymbol reads filePath, which is missing. Example: {\"operation\":\"documentSymbol\",\"filePath\":\"/absolute/path/file.ts\"}. Nothing was sent to a language server.", text: "documentSymbol needs filePath. Example: {\"operation\":\"documentSymbol\",\"filePath\":\"/absolute/path/file.ts\"}. No language server request." }
+
+const LSP_FORMAT_NEEDS_BOTH: resultText.Pair = { today: "LspFormat formats lines line through endLine: give both, or neither to format the whole file. Nothing was sent to a language server.", text: "LspFormat needs both line and endLine for a range. Omit both for the whole file. No server request." }
+
+const LSP_FORMAT_ORGANIZE_WHOLE_FILE: resultText.Pair = { today: "organizeImports works on the whole file; drop line and endLine. Nothing was sent to a language server.", text: "organizeImports applies to the whole file. Omit line and endLine. No server request." }
+
+const LSP_IMPACT_NEEDS_PATHS: resultText.Pair = { today: "impact needs non-empty file paths. Omit both filePath and paths to use transaction changes.", text: "impact needs non-empty file paths. Omit filePath and paths to use transaction changes." }
+
+const LSP_IMPACT_ONE_SYMBOL: resultText.Pair = { today: "For one symbol give filePath, line and character without paths.", text: "One symbol needs filePath, line and character, not paths." }
+
+const LSP_MOVE_FILE_SAME_PATH: resultText.Pair = { today: "newPath is the same path as filePath; give the new location. Nothing was moved.", text: "newPath and filePath are identical. Give the new location. Nothing moved." }
+
+const LSP_NO_CALL_HIERARCHY_ITEM: resultText.Pair = { today: "No call-hierarchy item found at this position.", text: "No call hierarchy item at this position." }
+
+const LSP_NO_DEFINITION: resultText.Pair = { today: "No definition found. The cursor may not be on a symbol, or the definition may be in an external library that is not indexed.", text: "No definition. Possible causes: no symbol at the cursor or an external library outside the index." }
+
+const LSP_NO_DOCUMENT_SYMBOLS: resultText.Pair = { today: "No symbols found. The file may be empty, the server may not support document symbols, or the file may not be indexed yet.", text: "No document symbols. Possible causes: empty file, no server support or an incomplete file index." }
+
+const LSP_NO_HOVER: resultText.Pair = { today: "No hover information available. The cursor may not be on a symbol, or the server may not provide hover for this position.", text: "No hover data. Possible causes: no symbol at the cursor or no server support at this position." }
+
+const LSP_NO_INCOMING_CALLS: resultText.Pair = { today: "No incoming calls: nothing in the indexed workspace calls this symbol.", text: "No calls to this symbol in the indexed workspace." }
+
+const LSP_NO_OUTGOING_CALLS: resultText.Pair = { today: "No outgoing calls: this symbol calls nothing the server can resolve.", text: "No calls from this symbol that the server can resolve." }
+
+const LSP_NO_REFERENCES: resultText.Pair = { today: "No references found. The symbol may have no usages, or the workspace may not be fully indexed yet.", text: "No references. Possible causes: no uses or an incomplete workspace index." }
+
+const LSP_NO_WORKSPACE_SYMBOLS: resultText.Pair = { today: "No symbols found in the workspace. The workspace may be empty or indexing may not have completed.", text: "No workspace symbols. Possible causes: empty workspace or incomplete index." }
+
+const LSP_WORKSPACE_SYMBOL_NEEDS_QUERY: resultText.Pair = { today: "workspaceSymbol requires a non-empty query (a symbol name or substring). Example: {\"operation\":\"workspaceSymbol\",\"query\":\"parseConfig\"}. Nothing was sent to a language server.", text: "workspaceSymbol needs a non-empty query: a symbol name or substring. Example: {\"operation\":\"workspaceSymbol\",\"query\":\"parseConfig\"}. No language server request." }
+
+const lspCannotAccess: resultText.Pair = { today: "Cannot access {filePath}: {why}. Nothing was sent to a language server.", text: "Cannot access {filePath}: {why}. No language server request." }
+
+const lspFormatEndBeforeStart: resultText.Pair = { today: "endLine ({endLine}) comes before line ({line}); the range is line through endLine. Nothing was sent to a language server.", text: "endLine ({endLine}) is before line ({line}). The range starts at line and ends at endLine. No server request." }
+
+const lspIsDirectory: resultText.Pair = { today: "{filePath} is a directory; {what} reads one file. Nothing was sent to a language server.", text: "{filePath} is a directory. {what} reads one file. No server request." }
+
+const lspMoveFileMissing: resultText.Pair = { today: "{filePath} does not exist; LspMoveFile moves an existing file or directory. Nothing was moved.", text: "{filePath} does not exist. LspMoveFile needs a file or directory that exists. Nothing moved." }
+
+const lspNotRegularFile: resultText.Pair = { today: "{filePath} is not a regular file. Nothing was sent to a language server.", text: "{filePath} is not a regular file. No server request." }
+
+const lspPositionArgumentsMissing: resultText.Pair = { today: "{op} requires filePath, line and character (1-based symbol position, as Read shows it); missing: {missing}. Example: {\"operation\":\"{op}\",\"filePath\":\"/absolute/path/file.ts\",\"line\":12,\"character\":8}. Nothing was sent to a language server.", text: "{op} needs filePath, line and character (1-based, as in Read). Missing {missing}. Example: {\"operation\":\"{op}\",\"filePath\":\"/absolute/path/file.ts\",\"line\":12,\"character\":8}. No server request." }
+
+const lspReadFileMissing: resultText.Pair = { today: "{filePath} does not exist. {operation} needs an existing file; Glob finds a file by name. Nothing was sent to a language server.", text: "{filePath} does not exist. {operation} needs a file that exists. Glob finds files by name. No server request." }
+
+const lspToolFileMissing: resultText.Pair = { today: "{filePath} does not exist. {tool} needs the file it works on; Glob finds a file by name. Nothing was sent to a language server.", text: "{filePath} does not exist. {tool} needs a file that exists. Glob finds files by name. No server request." }
+
+const lspNotReadOperation: resultText.Pair = { today: "{op} is not an LspRead operation. LspRead answers goToDefinition, findReferences, hover, goToImplementation, typeDefinition, incomingCalls, outgoingCalls, documentSymbol, workspaceSymbol, diagnostics, check, impact and serverStatus; renaming, moving, code actions, formatting and raw requests are LspRename, LspMoveSymbol, LspMoveFile, LspCodeAction, LspFormat and LspRequest.", text: "{op} is not an LspRead operation. Use LspRead for goToDefinition, findReferences, hover, goToImplementation, typeDefinition, incomingCalls, outgoingCalls, documentSymbol, workspaceSymbol, diagnostics, check, impact or serverStatus. For changes or raw requests use LspRename, LspMoveSymbol, LspMoveFile, LspCodeAction, LspFormat or LspRequest." }
+
+const AST_PATTERN_EMPTY: resultText.Pair = { today: "pattern is empty — give a structural pattern such as \"$FN($$$ARGS)\".", text: "Empty pattern. Give a structural pattern. Example: \"$FN($$$ARGS)\"." }
+
+const AST_OFFSET_NEGATIVE: resultText.Pair = { today: "offset must be a non-negative number.", text: "offset must be zero or more." }
+
+const AST_EDIT_EXCLUSIVE_FORMS: resultText.Pair = { today: "Pass either pattern and rewrite for one rule, or a non-empty rules array of { pattern, rewrite } pairs, never both.", text: "Give pattern and rewrite for one rule or a non-empty rules array of { pattern, rewrite } pairs. Do not give both." }
+
+const AST_EDIT_PATTERN_EMPTY: resultText.Pair = { today: "pattern is empty — give a structural pattern such as \"oldName($$$ARGS)\".", text: "Empty pattern. Give a structural pattern. Example: \"oldName($$$ARGS)\"." }
+
+const AST_EDIT_APPLY_NEEDS_PLAN: resultText.Pair = { today: "apply: true needs plan — run the dry run first (the same call without apply), read the diff, then use the plan token it returned as plan.", text: "apply: true needs plan. First repeat this call without apply. Read the diff. Use the returned token as plan." }
+
+const AST_EDIT_PLAN_WITHOUT_APPLY: resultText.Pair = { today: "plan accompanies apply: true — omit it for a dry run, or use apply: true to write that plan.", text: "Omit plan for a dry run. To write that plan, use apply: true." }
+
+const astRulePatternEmpty: resultText.Pair = { today: "Rule {i}: pattern is empty — give a structural pattern such as \"oldName($$$ARGS)\".", text: "Rule {i}: empty pattern. Give a structural pattern. Example: \"oldName($$$ARGS)\"." }
+
+const astUnknownLanguage: resultText.Pair = { today: "Unknown language \"{lang}\". Supported languages: {names}. Omit lang to detect the language per file from its extension.", text: "Unknown language \"{lang}\". Supported: {names}. Omit lang to select by file extension." }
+
+const astNothingSearched: resultText.Pair = { today: "Nothing searched: no files with a supported language {where}.", text: "No search: no files in a supported language {where}." }
+
+const astNoMatches: resultText.Pair = { today: "No matches for {shown}.", text: "No matches for {shown}." }
+
+const astNoMatchesToRewrite: resultText.Pair = { today: "No matches for {target} — nothing to rewrite.", text: "No matches for {target}. Nothing to rewrite." }
+
+const AST_CANCELLED: resultText.Pair = { today: "Cancelled before writing — nothing was written.", text: "Canceled before any write. Nothing changed." }
+
+const astStale: resultText.Pair = { today: "Stale — changed since the dry run: {rels}. Nothing was written. Run the dry run again and apply the new plan.", text: "Changed since the dry run: {rels}. Nothing written. Repeat the dry run. Apply the new plan." }
+
+const astInFlight: resultText.Pair = { today: "Another live Mercury process is committing this exact change (operation {operation}) — nothing was written here.", text: "Another Mercury process has a commit in progress for this exact change (operation {operation}). Nothing written here." }
+
+const STRUCT_DISABLED: resultText.Pair = { today: "the structural plane is disabled (MERCURY_STRUCTURE=0)", text: "Structure is off (MERCURY_STRUCTURE=0)." }
+
+const STRUCT_SELECT: resultText.Pair = { today: "query requires select: {choices}", text: "query needs select: {choices}." }
+
+const STRUCT_PREVIEW_ACTION: resultText.Pair = { today: "preview requires action: replace · rename · remove · insert-before · insert-after · replace-import · replace-callee · set-value", text: "preview needs action: replace · rename · remove · insert-before · insert-after · replace-import · replace-callee · set-value." }
+
+const STRUCT_APPLY_ID: resultText.Pair = { today: "apply requires previewId — the sp-… id a preview returned", text: "apply needs previewId, the sp-… id from a preview." }
+
+const STRUCT_EXPLAIN_ID: resultText.Pair = { today: "explain requires matchId — an sm-… id from a query result", text: "explain needs matchId, an sm-… id from a query." }
+
+const STRUCT_REPLACE: resultText.Pair = { today: "replace needs replacement", text: "Give replacement for replace." }
+
+const STRUCT_INSERT: resultText.Pair = { today: "{action} needs replacement (the inserted text — lands on its own line at the symbol boundary)", text: "{action} needs replacement. The text goes on a separate line at the symbol boundary." }
+
+const STRUCT_RENAME: resultText.Pair = { today: "rename needs to", text: "rename needs the to field." }
+
+const STRUCT_IMPORT: resultText.Pair = { today: "replace-import needs newModule", text: "Give newModule for replace-import." }
+
+const STRUCT_CALLEE: resultText.Pair = { today: "replace-callee needs to", text: "replace-callee needs the to field." }
+
+const STRUCT_VALUE: resultText.Pair = { today: "set-value needs newValue", text: "Give newValue for set-value." }
+
+const STRUCT_ACTION: resultText.Pair = { today: "preview needs action (replace · rename · remove · replace-import · replace-callee · set-value)", text: "preview needs action: replace · rename · remove · replace-import · replace-callee · set-value." }
+
+const STRUCT_NO_QUERY: resultText.Pair = { today: "no query recorded — op:\"query\" first", text: "No saved query. First use op:\"query\"." }
+
+const STRUCT_QUERY_GONE: resultText.Pair = { today: "no query '{queryId}' in this conversation — re-query", text: "No query '{queryId}' in this conversation. Repeat the query." }
+
+const STRUCT_PREVIEW_REFUSED: resultText.Pair = { today: "preview refused:", text: "Preview refused:" }
+
+const STRUCT_NEEDS_PREVIEW: resultText.Pair = { today: "apply needs previewId (sp-…)", text: "Give previewId (sp-…) for apply." }
+
+const STRUCT_APPLY_REFUSED: resultText.Pair = { today: "apply refused [{code}]:", text: "Apply refused [{code}]:" }
+
+const STRUCT_EXPLAIN_QUERY: resultText.Pair = { today: "explain needs a recorded query (op:\"query\" first)", text: "explain needs a saved query. First use op:\"query\"." }
+
+const STRUCT_MISSING_MATCH: resultText.Pair = { today: "no match '{wanted}' in {id}", text: "No match '{wanted}' in {id}." }
+
+const STRUCT_PARSE_FAILED: resultText.Pair = { today: "{file}: no longer parses ({error}) — re-query", text: "{file} no longer parses ({error}). Repeat the query." }
+
+const STRUCT_STALE: resultText.Pair = { today: "{id} no longer reproduces — the file changed since the query; re-query", text: "The file changed since the query. {id} no longer matches. Repeat the query." }
+
+const STRUCT_SAVED: resultText.Pair = { today: "NOTHING written — apply with op:\"apply\" previewId:\"{id}\" (stale-safe: refuses if files change first)", text: "Nothing written. Use op:\"apply\" previewId:\"{id}\". A file change before apply stops the operation." }
+
+const STRUCT_DIAGNOSTICS: resultText.Pair = { today: "diagnostics planned post-apply: {names}", text: "Diagnostics plan after apply: {names}" }

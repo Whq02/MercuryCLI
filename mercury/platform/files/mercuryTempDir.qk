@@ -1,0 +1,56 @@
+let tempDirCache = ""
+
+function mercuryTempDirName(): string uses files, shell {
+  return files.system() == "windows" ? "mercury" : `mercury-${shell.uid()}`
+}
+
+function defaultMercuryTempBase(): string uses files, shell {
+  if (files.system() == "windows") {
+    return shell.env("TEMP") ?? shell.env("TMP") ?? "C:\\Windows\\Temp"
+  }
+  return "/tmp"
+}
+
+door function remembered(): string {
+  return tempDirCache
+}
+
+door function remember(dir: string) {
+  tempDirCache = dir
+}
+
+function getMercuryTempDir(): string uses files, shell {
+  const known = remembered()
+  if (known != "" && folders.folder(known)) {
+    return known
+  }
+  const sep = files.system() == "windows" ? "\\" : "/"
+  const base = flagRegistry.flagEnv("MERCURY_TMPDIR") ?? defaultMercuryTempBase()
+  let resolvedBase = base
+  try {
+    resolvedBase = files.realpath(base)
+  } catch (e: NotFound | Denied) {
+  }
+  const named = `${resolvedBase.endsWith(sep) ? resolvedBase.slice(0, resolvedBase.length - 1) : resolvedBase}${sep}${mercuryTempDirName()}`
+  const held = files.system() == "windows" ? named : ownFolder(resolvedBase, named)
+  const dir = held.endsWith(sep) ? held : `${held}${sep}`
+  remember(dir)
+  return dir
+}
+
+function ownFolder(base: string, named: string): string uses files, shell {
+  try {
+    folders.make(base)
+    files.privateDir(named)
+    return named
+  } catch (e: NotFound | Denied) {
+    const own = `${settings.home() ?? ""}/tmp`
+    try {
+      folders.make(settings.home() ?? "")
+      files.privateDir(own)
+      return own
+    } catch (e: NotFound | Denied) {
+      return named
+    }
+  }
+}

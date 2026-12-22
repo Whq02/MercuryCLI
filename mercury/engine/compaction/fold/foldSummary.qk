@@ -1,0 +1,55 @@
+type Summarised = { splitRounds: int, response: dialog.Reply | null, rawSummary: string, input: dialog.Turn[], proseSkipped: string | null, proseSkippedReceipt: string | null }
+
+type SummaryNeeds = {
+  messages: dialog.Turn[],
+  seated: autoFoldWindow.Seated,
+  fixedTokens: int,
+  promptText: string,
+  overflow: bool,
+  preFoldTokenCount: int,
+  tail: foldTail.Needs,
+  instructed: bool
+}
+
+function standInFor(n: SummaryNeeds, fit: summariserFit.SummariserFit): int {
+  return min(fit.reserveTokens, max(foldLimits.SPLIT_STAND_IN_FLOOR_TOKENS, (n.tail.landing ?? fit.reserveTokens) / foldLimits.SPLIT_STAND_IN_LANDING_SHARE))
+}
+
+function splitFor(n: SummaryNeeds, fit: summariserFit.SummariserFit): summariserFit.Split | null {
+  if (!n.tail.keepTail) {
+    return null
+  }
+  const standIn: foldTail.Needs = { ...n.tail, base: n.tail.base + standInFor(n, fit) }
+  const choice = foldTail.chooseFoldTail(standIn) catch (e: foldLimits.Failed) {
+    return null
+  }
+  const tail = choice.tail
+  if (tail == null || tail.keep == 0 || tail.keep >= n.messages.length) {
+    return null
+  }
+  return { retiring: n.messages.slice(0, n.messages.length - tail.keep), rounds: tail.roundsKept }
+}
+
+function summariseForFold(s: summarise.Summariser, n: SummaryNeeds): Summarised uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  const fit = summariserFit.summariserFitFor(n.seated, n.fixedTokens, n.promptText, n.preFoldTokenCount, n.tail.density)
+  let steps = ladder.newFoldLadder(n.instructed, fit.budgetTokens)
+  let splitRounds = 0
+  let summaryInput = n.messages
+  try {
+    if (n.overflow || n.preFoldTokenCount + fit.promptTokens > fit.blockingLimit || summariserFit.measure(n.messages, fit.ratio) > fit.limitTokens) {
+      const split = splitFor(n, fit)
+      const prefitted = summariserFit.prefitSummariserInput(s, n.messages, fit, split, n.promptText, steps)
+      summaryInput = prefitted.input
+      if (prefitted.shaped && split != null) {
+        splitRounds = split.rounds
+      }
+    }
+    const response = ladder.summarizeWithPtlRetry(s, summaryInput, n.promptText, steps)
+    return { splitRounds, response, rawSummary: summaryCheck.validateSummary(response, steps.instructed), input: summaryInput, proseSkipped: null, proseSkippedReceipt: null }
+  } catch (e: foldLimits.Failed) {
+    if (!ladder.foldLadderExhausted(e.message) || crew.halted(s.seat)) {
+      fail e
+    }
+    return { splitRounds, response: null, rawSummary: "", input: summaryInput, proseSkipped: ladder.proseSkippedLine(e.message, steps.unsectioned), proseSkippedReceipt: ladder.proseSkippedNote(e.message) }
+  }
+}

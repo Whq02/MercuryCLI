@@ -1,0 +1,39 @@
+type ToolActivity = { toolName: string, input: string }
+
+const SHOWN_BYTES = 400
+
+function activityOf(toolName: string, input: string): ToolActivity {
+  return { toolName, input: input.length <= SHOWN_BYTES ? input : json.stringify(shown(toolViewsRegistry.parsed(input))) }
+}
+
+function shown(value: json.Value): json.Value {
+  if (value == null) {
+    return null
+  }
+  switch (value.kind) {
+    case "string":
+      return value.length <= SHOWN_BYTES ? value : value.slice(0, cutOutput.headEdge(value, SHOWN_BYTES))
+    case "list":
+      return { kind: "list", list: value.list.map(each => shown(each)) }
+    case "map":
+      let map: Map<string, json.Value> = new Map()
+      for (const [key, each] of value.map) {
+        map.set(key, shown(each))
+      }
+      return { kind: "map", map }
+  }
+  return value
+}
+
+function renderToolActivity(activity: ToolActivity): string {
+  const input = toolViewsRegistry.parsed(activity.input)
+  const displayName = toolViewsRegistry.userFacingName(activity.toolName, input)
+  if (displayName == "") {
+    return activity.toolName
+  }
+  const rendered = toolViewsRegistry.renderToolUseMessage(activity.toolName, input, false)
+  if (rendered == null || rendered == "") {
+    return displayName
+  }
+  return `${displayName}(${rendered})`
+}

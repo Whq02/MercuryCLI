@@ -1,0 +1,22 @@
+const SECRET_SUFFIX = regex.compile("(_API_KEY|_TOKEN|_SECRET|_PASSWORD|_CREDENTIALS?)$", "i")
+const DENIED = credentialEnvSpellings.childWithheldCredentialEnvVars().concat(["GH_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"])
+
+function buildKernelEnv(language: string): Map<string, string> uses shell, files {
+  let env = envStamps.scrubSessionEnvStamps(hostSpawn.utf8Python(hostEnv.hostEnv("window"), files.system())).env
+  for (const key of env.keys()) {
+    const upper = key.toUpperCase()
+    if (upper.startsWith("OTEL_") || DENIED.includes(upper) || regex.test(SECRET_SUFFIX, upper)) {
+      env.delete(key)
+    }
+  }
+  if (language == "js") {
+    const libraries = optionalAdapters.nodeLibraryPath()
+    if (libraries != null) {
+      env.set("LD_LIBRARY_PATH", libraries)
+    }
+  }
+  env.set("PYTHONUNBUFFERED", "1")
+  env.set("MPLBACKEND", "Agg")
+  env.set("MERCURY_EVAL_KERNEL", "1")
+  return env
+}

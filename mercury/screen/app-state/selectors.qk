@@ -1,0 +1,9 @@
+function composerTargetTaskId(state: AppStateStore.AppState): string | null {
+  const pinned = state.mainChatTaskId
+  return pinned != null ? pinned : state.viewingCrewmateTaskId
+}
+
+function pickerAddress(state: AppStateStore.AppState): string | null {
+  const viewing = state.viewingCrewmateTaskId
+  return viewing != null ? viewing : state.mainChatTaskId
+}

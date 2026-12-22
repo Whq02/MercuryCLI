@@ -1,0 +1,188 @@
+const GIT_INTERNAL_CREATORS = ["mkdir", "touch", "mv", "cp", "tee", "dd"]
+const OUTPUT_OPERATORS = [">", ">>", ">|", "&>", "&>>", ">&"]
+const PART_WIDTH = 120
+const DIGITS = regex.compile("^[0-9]+\$", "")
+const DOT_SLASH_HEAD = regex.compile("^\\.?\\/", "")
+const GIT_INTERNAL_FOLDER = regex.compile("^(?:objects|refs|hooks)(?:\\/|\$)", "")
+const LINE_BREAK = regex.compile("[\\r\\n]", "")
+const GIT_CONFIG_FLAG = regex.compile("^(?:-c|--exec-path|--config-env)(?:=|\$)", "")
+
+type NotReadOnly = { kind: "unparseable" | "simulated-edit" | "not-on-list" | "form" | "writes" | "screen" | "git-guard", part: string, word?: string, target?: string, detail?: string }
+
+type ReadOnlyVerdict = { behavior: "allow" | "ask" | "passthrough", message: string, notReadOnly: NotReadOnly | null }
+
+function cutPart(text: string): string {
+  const firstLine = text.split("\n")[0]
+  const line = firstLine.length > PART_WIDTH ? firstLine.slice(0, PART_WIDTH) : firstLine
+  return line.length < text.length ? `${line}\u{2026}` : line
+}
+
+function notReadOnlyClause(reason: NotReadOnly): string {
+  switch (reason.kind) {
+    case "not-on-list":
+      return `\`${reason.word ?? ""}\` is not a command Mercury can verify as read-only`
+    case "form":
+      return `it is not a read-only form of \`${reason.word ?? ""}\``
+    case "writes":
+      return `it writes to \`${reason.target ?? ""}\``
+    case "screen":
+      return `the command could not be verified as read-only \u{2014} ${reason.detail ?? ""}`
+    case "git-guard":
+      return reason.detail ?? ""
+    case "simulated-edit":
+      return "it carries a simulated sed edit"
+    case "unparseable":
+      return reason.detail ?? "the command could not be parsed, so it cannot be verified as read-only"
+  }
+}
+
+function refuse(reason: NotReadOnly): ReadOnlyVerdict {
+  return { behavior: "passthrough", message: notReadOnlyClause(reason), notReadOnly: reason }
+}
+
+function isOutput(redirect: reading.Redirect): bool {
+  return OUTPUT_OPERATORS.includes(redirect.op) && !(redirect.op == ">&" && regex.test(DIGITS, redirect.target))
+}
+
+function isGitInternalPath(path: string): bool {
+  const bare = regex.replace(DOT_SLASH_HEAD, path, "")
+  return bare == "HEAD" || regex.test(GIT_INTERNAL_FOLDER, bare)
+}
+
+function writesToGitInternalPath(commands: reading.SimpleCommand[], seat: string): bool uses files, shell {
+  for (const command of commands) {
+    let written = command.redirects.filter(isOutput).map(redirect => redirect.target)
+    const word = command.argv.length > 0 ? command.argv[0] : ""
+    if (GIT_INTERNAL_CREATORS.includes(word)) {
+      written = written.concat(bashPathValidation.extractOperands(word, command.argv.slice(1), seat))
+    }
+    if (written.some(isGitInternalPath)) {
+      return true
+    }
+  }
+  return false
+}
+
+function gitGuard(commands: reading.SimpleCommand[], compoundHasCd: bool, cwd: string, seat: string): string | null uses files, shell, clock, random, screen {
+  if (!commands.some(command => command.argv.length > 0 && command.argv[0] == "git")) {
+    return null
+  }
+  if (compoundHasCd) {
+    return "A cd combined with git is not auto-allowed."
+  }
+  if (git.isCurrentDirectoryBareGitRepo(cwd) != "") {
+    return "This directory has bare-repository structure, so git commands here go through the permission gate"
+  }
+  if (writesToGitInternalPath(commands, seat)) {
+    return "A git command combined with a git-internal write is not auto-allowed."
+  }
+  return null
+}
+
+function unixOnlyHere(found: readOnlyCommandValidation.ReadOnlyRule | null): bool uses files {
+  return found != null && found.unixOnly && files.system() == "windows"
+}
+
+function listedWord(word: string): bool uses files {
+  return readOnlyCommandValidation.LISTED_WORDS.includes(word) && !unixOnlyHere(readOnlyCommandValidation.walkedRuleFor([word]))
+}
+
+function readsOnly(command: reading.SimpleCommand): bool uses files, random {
+  if (command.envVars.length > 0 || command.argv.length == 0) {
+    return false
+  }
+  const argv = command.argv
+  const text = bashAst.shellCommandText(argv)
+  const walkedRule = readOnlyCommandValidation.walkedRuleFor(argv)
+  if (walkedRule != null && !unixOnlyHere(walkedRule)) {
+    const whole = walkedRule.whole
+    if (readOnlyCommandValidation.walkFlags(argv, walkedRule.words.length, walkedRule) && (whole == null || regex.test(whole, text)) && (!walkedRule.noNewline || !regex.test(LINE_BREAK, text)) && (walkedRule.readsOnly == "" || readOnlyCommandValidation.operandsRead(walkedRule.readsOnly, argv.slice(walkedRule.words.length), text))) {
+      return true
+    }
+  }
+  const form = readOnlyCommandValidation.formRuleFor(argv[0])
+  if (form == null) {
+    return false
+  }
+  const formText = argv[0] == "find" ? argv.map(word => word == "(" || word == ")" ? `\\${word}` : bashAst.shellCommandText([word])).join(" ") : text
+  if (!(readOnlyCommandValidation.fitsForm(form, formText) || (argv[0] == "echo" && readOnlyCommandValidation.fitsForm(form, command.text)))) {
+    return false
+  }
+  return argv[0] != "git" || !argv.some(word => regex.test(GIT_CONFIG_FLAG, word))
+}
+
+function readOnlyFromParse(command: string, cwd: string | null, seat: string, compoundHasCd: bool, parsed: reading.ParseForSecurityResult, depth: int): ReadOnlyVerdict uses files, shell, clock, random, screen {
+  const part = cutPart(command)
+  if (parsed.kind == "parse-unavailable") {
+    return refuse({ kind: "unparseable", part, detail: "the shell parser has not produced a tree; retry the command, or approve it in a session that can write" })
+  }
+  if (parsed.kind == "too-complex") {
+    return refuse({ kind: "screen", part, detail: parsed.reason })
+  }
+  if (parsed.commands.some(simple => simple.globOperand == true && !readsOnly(simple))) {
+    return refuse({ kind: "screen", part, detail: exactWords.WILDCARD_REASON })
+  }
+  const semantic = bashAst.checkSemantics(parsed.commands)
+  if (!semantic.ok) {
+    return refuse({ kind: "screen", part, detail: semantic.reason })
+  }
+  const remote = uncPath.uncPathRisk(command, { command: true, powershell: false, quotedScripts: quotedScripts.quotedScripts(command) })
+  if (remote.risky) {
+    const said = uncPath.uncPathMessage(command, remote)
+    return { behavior: "ask", message: said, notReadOnly: { kind: "screen", part, detail: said } }
+  }
+  if (windowsPath.containsWindowsDevicePath(command)) {
+    return { behavior: "ask", message: windowsPath.WINDOWS_DEVICE_PATH_MESSAGE, notReadOnly: { kind: "screen", part, detail: windowsPath.WINDOWS_DEVICE_PATH_MESSAGE } }
+  }
+  const commands = commandAnalysis.shellCCommands(parsed.commands, depth)
+  const hasCd = compoundHasCd || commands.some(simple => simple.argv.length > 0 && ["cd", "pushd", "popd"].includes(simple.argv[0]))
+  const guard = gitGuard(commands, hasCd, shellExec.resolveShellCwd(cwd, seat), seat)
+  if (guard != null) {
+    return { behavior: "passthrough", message: guard, notReadOnly: { kind: "git-guard", part, detail: guard } }
+  }
+  for (const simple of parsed.commands) {
+    const written = simple.redirects.filter(redirect => isOutput(redirect) && redirect.target != "/dev/null")
+    if (written.length > 0) {
+      return refuse({ kind: "writes", part: cutPart(simple.text), target: written[0].target })
+    }
+    const script = depth < commandAnalysis.SHELL_C_MAX_DEPTH ? commandAnalysis.extractShellCScript(simple) : null
+    if (script != null) {
+      const inner = readOnlyFromParse(script, cwd, seat, hasCd, bashAst.preparedSecurityParse(script), depth + 1)
+      if (inner.behavior != "allow") {
+        return inner
+      }
+      continue
+    }
+    if (readsOnly(simple)) {
+      continue
+    }
+    const word = simple.argv.length > 0 ? simple.argv[0] : ""
+    if (!listedWord(word)) {
+      return refuse({ kind: "not-on-list", part: cutPart(simple.text), word })
+    }
+    return refuse({ kind: "form", part: cutPart(simple.text), word })
+  }
+  return { behavior: "allow", message: "", notReadOnly: null }
+}
+
+function checkPreparedReadOnlyConstraints(command: string, cwd: string | null, seat: string, compoundHasCd: bool, simple: reading.SimpleCommand | null, depth: int): ReadOnlyVerdict uses files, shell, clock, random, screen {
+  const parsed: reading.ParseForSecurityResult = simple == null ? bashAst.preparedSecurityParse(command) : { kind: "simple", commands: [simple] }
+  return readOnlyFromParse(command, cwd, seat, compoundHasCd, parsed, depth)
+}
+
+function checkReadOnlyConstraints(command: string, cwd: string | null, seat: string, compoundHasCd: bool): ReadOnlyVerdict uses files, shell, clock, random, screen {
+  bashAst.openParseScope()
+  const parsed = bashAst.parseForSecurity(command)
+  commandAnalysis.prepareShellCScripts(parsed, 0)
+  const verdict = readOnlyFromParse(command, cwd, seat, compoundHasCd, parsed, 0)
+  bashAst.closeParseScope()
+  return verdict
+}
+
+function preparedBashReadsOnly(command: string, cwd: string | null, seat: string): bool uses files, shell, clock, random, screen {
+  return checkReadOnlyConstraints(command, cwd, seat, false).behavior == "allow"
+}
+
+function describeBashNotReadOnly(command: string, seat: string): NotReadOnly | null uses files, shell, clock, random, screen {
+  return checkReadOnlyConstraints(command, null, seat, false).notReadOnly
+}

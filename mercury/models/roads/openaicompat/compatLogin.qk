@@ -1,0 +1,22 @@
+type Stored = { ok: bool, stored: bool, receipt: string }
+
+function storeCompatApiKeyLogin(name: string, key: string, now: int): Stored uses files, shell, network, clock, random, screen, secrets {
+  if (key.trim() == "") {
+    return { ok: false, stored: false, receipt: "An empty key was not stored." }
+  }
+  try {
+    providerSecrets.writeStoredCompatApiKey(key, name)
+    compatCatalogue.refreshCompatCatalogues(true, name, now)
+    let label = name
+    for (const endpoint of compatAccounts.configuredCompatEndpoints()) {
+      if (endpoint.name == name) {
+        label = endpoint.label
+      }
+    }
+    return { ok: true, stored: true, receipt: `${label} API key stored (auth-scoped, mode 600); ${compatAccounts.compatKeyEnvName(name)} takes precedence when set.` }
+  } catch (e: providerSecrets.UnknownEndpoint) {
+    return { ok: false, stored: false, receipt: e.message }
+  } catch (e: compatEndpoints.CompatSettingsError) {
+    return { ok: false, stored: false, receipt: e.message }
+  }
+}

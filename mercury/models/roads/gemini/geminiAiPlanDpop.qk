@@ -1,0 +1,48 @@
+type GeminiAiPlanDpopKey = { kty: string, crv: string, x: string, y: string, d: string }
+
+type GeminiAiPlanDpopClaims = { url: string, jti: string, iat: int, nonce?: string }
+
+function geminiAiPlanDpopKeyOf(value: json.Value): GeminiAiPlanDpopKey | null {
+  const kty = wirecore.text(value, "kty")
+  const crv = wirecore.text(value, "crv")
+  const x = wirecore.at(value, "x")
+  const y = wirecore.at(value, "y")
+  const d = wirecore.at(value, "d")
+  if (kty != "EC" || crv != "P-256" || x == null || x.kind != "string" || y == null || y.kind != "string" || d == null || d.kind != "string") {
+    return null
+  }
+  return { kty, crv, x, y, d }
+}
+
+function makeGeminiAiPlanDpopKey(): GeminiAiPlanDpopKey uses random {
+  const pair = p256sign.pair()
+  return { kty: "EC", crv: "P-256", x: wirebase64.url(pair.point.slice(1, 33)), y: wirebase64.url(pair.point.slice(33, 65)), d: wirebase64.url(pair.secret) }
+}
+
+function geminiAiPlanCodeJti(code: string): string {
+  return wirebase64.url(shash256.digest(code.bytes()))
+}
+
+function geminiAiPlanRandomJti(): string uses random {
+  return wirebase64.url(random.bytes(24))
+}
+
+function segment(value: string): string {
+  return wirebase64.url(value.bytes())
+}
+
+function signGeminiAiPlanDpopProof(key: GeminiAiPlanDpopKey, claims: GeminiAiPlanDpopClaims): string | null uses random {
+  const target = route.origin(claims.url)
+  const secret = wirebase64.fromUrl(key.d)
+  if (target == null || secret == null) {
+    return null
+  }
+  const port = target.port == (target.plain ? 80 : 443) ? "" : `:${target.port}`
+  const query = target.path.indexOf("?")
+  const path = query < 0 ? target.path : target.path.slice(0, query)
+  const header = `{"typ":"dpop+jwt","alg":"ES256","jwk":{"kty":${json.stringify(key.kty)},"crv":${json.stringify(key.crv)},"x":${json.stringify(key.x)},"y":${json.stringify(key.y)}}}`
+  const nonce = claims.nonce ?? ""
+  const payload = `{"jti":${json.stringify(claims.jti)},"htm":"POST","htu":${json.stringify(`${target.plain ? "http" : "https"}://${target.host}${port}${path == "" ? "/" : path}`)},"iat":${claims.iat}${nonce == "" ? "" : `,"nonce":${json.stringify(nonce)}`}}`
+  const input = `${segment(header)}.${segment(payload)}`
+  return `${input}.${wirebase64.url(p256sign.sign(secret, shash256.digest(input.bytes())))}`
+}

@@ -1,0 +1,565 @@
+const FOLDER = "mercury/model-text/"
+
+function unit(path: string, text: string, host: schema.Target): schema.Tree {
+  let tree = schema.empty([{ name: inputs.stem(path), path, text, supplied: true }], host)
+  lexer.begin(tree, 0)
+  lexer.ensure(tree, text.length)
+  return tree
+}
+
+function kind(tree: schema.Tree, i: int): int {
+  return (tree.tokens[i] >> 24) & 7
+}
+
+function collect(tree: schema.Tree, mut names: string[]): string {
+  if (tree.error != "") return tree.error
+  for (let i = 0; i < tree.ready; i += 1) {
+    if (kind(tree, i) == tokenkind.STRING) names.push(syntax.at(tree, i))
+  }
+  return ""
+}
+
+function slotNames(text: string): string[] {
+  let names: string[] = []
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    if (start > 0 && text[start - 1] == "{") continue
+    let end = start + 1
+    if (end >= text.length || !(ste100.alpha(text[end]) || text[end] == "_")) continue
+    end += 1
+    while (end < text.length && (ste100.alpha(text[end]) || ste100.digit(text[end]) || text[end] == "_")) end += 1
+    if (end >= text.length || text[end] != "}" || end + 1 < text.length && text[end + 1] == "}") continue
+    const name = text.slice(start, end + 1)
+    if (!names.includes(name)) names.push(name)
+  }
+  return names
+}
+
+function entry(tree: schema.Tree, i: int, terms: ste100.Terms): string {
+  if (i < 4 || i + 3 >= tree.ready || syntax.at(tree, i + 3) != "}" || syntax.at(tree, i - 4) != "today" || syntax.at(tree, i - 3) != ":" || kind(tree, i - 2) != tokenkind.STRING || syntax.at(tree, i - 1) != "," || syntax.at(tree, i + 1) != ":" || kind(tree, i + 2) != tokenkind.STRING) {
+    return diag.at(tree, tree.tokens[i] >> 24, "write the original and model text together as { today: \"...\", text: \"...\" }")
+  }
+  const original = syntax.at(tree, i - 2)
+  const model = syntax.at(tree, i + 2)
+  const findings = ste100.checkWith(model, "auto", terms)
+  let messages: string[] = []
+  if (original != "" && original != model && (original.includes("{") || model.includes("{"))) {
+    const before = slotNames(original)
+    const after = slotNames(model)
+    for (const name of before) {
+      if (!after.includes(name)) messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `keep ${name} in the model text so the model receives the original value`))
+    }
+    for (const name of after) {
+      if (!before.includes(name)) messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `remove ${name} from the model text or use the name in today`))
+    }
+  }
+  for (const issue of findings) {
+    messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `model text ${issue.line}:${issue.column}, rule ${issue.rule}: ${issue.message}`))
+  }
+  return messages.join("\n")
+}
+
+function records(tree: schema.Tree, terms: ste100.Terms): string {
+  if (tree.error != "") return tree.error
+  let messages: string[] = []
+  for (let i = 0; i < tree.ready; i += 1) {
+    if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
+    const start = i
+    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
+    if (i + 8 >= tree.ready || syntax.at(tree, i + 1) != "{" || syntax.at(tree, i + 6) != "text") {
+      return diag.at(tree, tree.tokens[start] >> 24, "write a model catalogue entry as const NAME = { today: \"...\", text: \"...\" }")
+    }
+    const issue = entry(tree, i + 6, terms)
+    if (issue != "") messages.push(issue)
+    i += 8
+  }
+  return messages.join("\n")
+}
+
+function modelField(name: string): bool {
+  return name == "modelText" || name == "modelDescription" || name == "modelWhy" || name == "searchHint" || name == "prompt" || name == "promptFor" || name == "manual" || name == "description" || name == "inputSchema" || name == "schema"
+}
+
+function outside(tree: schema.Tree): string {
+  if (tree.error != "") return tree.error
+  const path = tree.files[0].path
+  const skill = path.startsWith("mercury/integrations/skills/bundled/")
+  const tool = tree.files[0].text.includes(": tool.Tool =")
+  let registration = false
+  for (let i = 2; i < tree.ready; i += 1) {
+    const word = syntax.at(tree, i)
+    if (kind(tree, i) == tokenkind.ID && (word == "function" || word == "const" || word == "type")) registration = false
+    if (tool && word == "Tool" && syntax.at(tree, i - 2) == "tool" && syntax.at(tree, i - 1) == "." && i + 1 < tree.ready && syntax.at(tree, i + 1) == "=") registration = true
+    if (kind(tree, i) != tokenkind.STRING && kind(tree, i) != tokenkind.HEAD) continue
+    if (word == "" || word.trim() == "") continue
+    const previous = syntax.at(tree, i - 1)
+    const name = syntax.at(tree, i - 2)
+    const field = previous == ":" && modelField(name) && (registration || name == "modelText" || name == "modelDescription" || name == "modelWhy" || name == "searchHint" || skill)
+    const schemaDescription = previous == "=" && name.endsWith("_SCHEMA") && word.includes("\"description\":\"")
+    const prompt = previous == "=" && (name.endsWith("_SEARCH_HINT") || name.endsWith("_SKILL_DESCRIPTION") || name.endsWith("_SKILL_PROMPT"))
+    if (schemaDescription || (field || prompt) && !word.startsWith("{\"") || field && word.includes("\"description\":\"")) {
+      return diag.at(tree, tree.tokens[i] >> 24, `move ${name} into ${FOLDER} as { today: \"...\", text: \"...\" } and use its text field`)
+    }
+  }
+  return ""
+}
+
+type HeadPart = { name: string, budget: int, words: string[], only: string, declared: string[] }
+
+const HEAD_PROMPTS = "mercury/prompts.qk"
+const HEAD: HeadPart[] = [
+  { name: "the tools sent in full", budget: 9800, words: ["bash", "powerShell", "glob", "grep", "read", "edit", "write", "eval", "toolSearch"], only: "", declared: [] },
+  { name: "the deferred tool list", budget: 3800, words: ["deferred"], only: "", declared: [] },
+  { name: "the skill list", budget: 2700, words: ["skill*"], only: "DESCRIPTION", declared: [] },
+  { name: "the system text", budget: 16200, words: [], only: "", declared: ["MERCURY_CONSTITUTION", "MERCURY_HEADLESS_CONSTITUTION", "MERCURY_SHORT_MAIN", "MODEL_CURRENCY_NOTE", "PROVIDER_SKILL_PRECEDENCE", "CHECK_AFTER_CHANGE", "ESTATE_INSTRUCTION_FILE", "estateRecord", "estatePin", "estateConvention", "ESTATE_HOOKS", "OCULUS_POSTURE_LINE", "RUNNER_POSTURE_LINE", "RUN_POSTURE_LINE", "gitRulesHead", "gitRulesCommit", "gitRulesGithub"] }
+]
+
+function headWords(part: HeadPart, path: string): bool {
+  if (!path.startsWith(FOLDER) || !path.endsWith("Words.qk")) return false
+  const stem = path.slice(FOLDER.length, path.length - 8)
+  for (const word of part.words) {
+    if (word.endsWith("*") ? stem.startsWith(word.slice(0, word.length - 1)) : stem == word) return true
+  }
+  return false
+}
+
+function wordsWeight(tree: schema.Tree, only: string): int {
+  let total = 0
+  for (let i = 0; i < tree.ready; i += 1) {
+    if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
+    const name = syntax.at(tree, i + 1)
+    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
+    if (i + 8 < tree.ready && syntax.at(tree, i + 6) == "text" && (only == "" || name == only)) total += syntax.at(tree, i + 8).length
+    i += 8
+  }
+  return total
+}
+
+function declaredWeight(source: string, name: string): int {
+  for (const lead of [`\nconst ${name} = `, `\nfunction ${name}(`]) {
+    const at = source.indexOf(lead)
+    if (at >= 0) {
+      const end = source.indexOf("\n", at + 1)
+      return (end < 0 ? source.length : end) - at - 1
+    }
+  }
+  return -1
+}
+
+function head(given: Map<string, string>, host: schema.Target): string {
+  for (const part of HEAD) {
+    let weight = 0
+    for (const word of part.words) {
+      if (!word.endsWith("*") && given.get(`${FOLDER}${word}Words.qk`) == null) {
+        return `${FOLDER}${word}Words.qk:1:1: this file holds words of ${part.name} and is not in the tree: name the file that holds them in HEAD in library/modelCatalogue.qk`
+      }
+    }
+    for (const [path, text] of given) {
+      if (!headWords(part, path)) continue
+      weight += arena wordsWeight(unit(path, text, host), part.only)
+    }
+    const prompts = given.get(HEAD_PROMPTS)
+    for (const name of part.declared) {
+      const size = prompts == null ? -1 : declaredWeight(prompts, name)
+      if (size < 0) {
+        return `${HEAD_PROMPTS}:1:1: ${name} holds a part of ${part.name} and is not declared here: name the declaration that holds it in HEAD in library/modelCatalogue.qk`
+      }
+      weight += size
+    }
+    if (weight > part.budget) {
+      const sources = part.words.length > 0 ? `${FOLDER} ${part.words.map(word => `${word}Words.qk`).join(", ")}` : `${part.declared.length} declarations in ${HEAD_PROMPTS}`
+      return `library/modelCatalogue.qk:1:1: ${part.name} (${sources}): ${weight} characters, ${weight - part.budget} over the budget of ${part.budget}. Each request carries this text: shorten what was added, or move it out of the head. To keep the weight, raise this part's budget in HEAD in this file in a commit that says why`
+    }
+  }
+  return ""
+}
+
+const REGISTRATION = ": tool.Tool = {"
+const FULL = [
+  "mercury/crew/board/CrewBoardTool.qk",
+  "mercury/integrations/extensions/bundled/paraphrase/paraphraseTools.qk",
+  "mercury/models/agent-host/remote/relayBoard.qk",
+  "mercury/tools/computer/ComputerTool.qk",
+  "mercury/tools/computer/call/computerCall.qk",
+  "mercury/tools/copyedit/CopyeditTool.qk",
+  "mercury/tools/crewmate/CrewmateTool.qk",
+  "mercury/tools/edit/EditTool.qk",
+  "mercury/tools/eval/EvalTool.qk",
+  "mercury/tools/glob/GlobTool.qk",
+  "mercury/tools/grep/GrepTool.qk",
+  "mercury/tools/journal/JournalTool.qk",
+  "mercury/tools/powershell/PowerShellTool.qk",
+  "mercury/tools/read/ReadTool.qk",
+  "mercury/tools/shell/BashTool.qk",
+  "mercury/tools/structure/StructureTool.qk",
+  "mercury/tools/structured-output/StructuredOutputTool.qk",
+  "mercury/tools/tool-search/ToolSearchTool.qk",
+  "mercury/tools/write/WriteTool.qk"
+]
+
+function loading(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || FULL.includes(path)) continue
+    for (let at = text.indexOf(REGISTRATION); at >= 0; at = text.indexOf(REGISTRATION, at + 1)) {
+      const line = text.indexOf("\n", at)
+      const open = line < 0 || text[line - 1] != "{" ? line : text.indexOf("\n}", line)
+      const registration = text.slice(at, open < 0 ? text.length : open)
+      if (registration.includes("deferred: true") && !registration.includes("loadInFullOnCloud: true")) continue
+      return `${path}:${text.slice(0, at).split("\n").length}:1: each request carries this tool in full, because its registration does not say deferred: true or says loadInFullOnCloud: true. Write deferred: true so that the tool waits behind ToolSearch, or add this file to FULL in library/modelCatalogue.qk in a commit that says why`
+    }
+  }
+  return ""
+}
+
+const RESULT_WORDS = ["editResult", "grepResult", "readResult", "shellResult"]
+const RESULTS: [string, int][] = [
+  ["editResult.APPEND", 84],
+  ["editResult.SECTION", 132],
+  ["editResult.BOTH", 83],
+  ["editResult.IDENTICAL", 62],
+  ["editResult.EXCLUSIVE", 96],
+  ["editResult.EXISTS", 72],
+  ["editResult.NOTEBOOK", 39],
+  ["editResult.LOSSY", 272],
+  ["editResult.STRUCTURED", 139],
+  ["editResult.CLOSE", 69],
+  ["editResult.WHOLE", 67],
+  ["editResult.ROW_NEW", 49],
+  ["editResult.ANCHOR", 122],
+  ["editResult.ANCHORED", 133],
+  ["editResult.REMOTE_NOTEBOOK", 130],
+  ["editResult.SIZE", 58],
+  ["editResult.NO_CHANGE", 88],
+  ["editResult.NO_ENTRY", 22],
+  ["editResult.NO_ROW", 20],
+  ["editResult.UNREAD", 255],
+  ["editResult.GAP", 53],
+  ["editResult.GAPS", 54],
+  ["editResult.SHOWN_ONE", 78],
+  ["editResult.SHOWN", 87],
+  ["editResult.CHANGED", 135],
+  ["editResult.LINES", 64],
+  ["editResult.NOT_SHOWN", 102],
+  ["editResult.UPDATED", 21],
+  ["editResult.EMPTY", 10],
+  ["editResult.ONE", 18],
+  ["editResult.MANY", 19],
+  ["editResult.NO_NEWLINE", 18],
+  ["editResult.ROW_OLD", 50],
+  ["editResult.ROW_FILE", 58],
+  ["editResult.ROW_DATA", 15],
+  ["grepResult.FIELDS", 57],
+  ["grepResult.NUL_PATH_MESSAGE", 29],
+  ["grepResult.CONTROL_PATH_MESSAGE", 37],
+  ["grepResult.NO_FILES_FOUND", 14],
+  ["grepResult.NO_MATCHES_FOUND", 16],
+  ["grepResult.SEARCH_DID_NOT_FINISH", 25],
+  ["grepResult.SEARCH_INTERRUPTED", 37],
+  ["grepResult.LOOKAROUND_REWRITE", 96],
+  ["grepResult.BACKREFERENCE_REWRITE", 144],
+  ["grepResult.DOCUMENT_DISCOVERY_UNFINISHED", 65],
+  ["grepResult.AS_BOOL", 30],
+  ["grepResult.AS_WHOLE", 31],
+  ["grepResult.CAPPED_MATCHES", 96],
+  ["grepResult.COUNT_SUMMARY", 47],
+  ["grepResult.FOUND_FILES", 20],
+  ["grepResult.PAGE_MORE", 39],
+  ["grepResult.PAGINATION_NOTE", 38],
+  ["grepResult.FIRST_RESULTS", 21],
+  ["grepResult.OFFSET", 15],
+  ["grepResult.DOCUMENTS_COVERED", 96],
+  ["grepResult.DOCUMENTS_SKIPPED", 57],
+  ["grepResult.ENV_WITHHELD", 114],
+  ["grepResult.FILES_NOT_READ", 38],
+  ["grepResult.INCOMPLETE_SEARCH", 32],
+  ["grepResult.MATCHED_WITH_PCRE2", 50],
+  ["grepResult.NO_PCRE2", 74],
+  ["grepResult.PATH_DOES_NOT_EXIST", 57],
+  ["grepResult.SUGGESTION", 36],
+  ["grepResult.READ_FROM_HOST", 40],
+  ["grepResult.NO_REMOTE_GREP", 64],
+  ["grepResult.RIPGREP_REJECTED", 42],
+  ["grepResult.SEARCH_ENGINE_FAILED", 65],
+  ["grepResult.SEARCH_TIMED_OUT", 129],
+  ["grepResult.SEARCH_TIMED_OUT_PARTIAL", 122],
+  ["grepResult.SEARCH_INTERRUPTED_PARTIAL", 73],
+  ["grepResult.SEARCH_OVERFLOWED", 125],
+  ["readResult.CYBER_RISK_MITIGATION_REMINDER", 497],
+  ["readResult.EMPTY_FILE_REMINDER", 73],
+  ["readResult.FILE_UNCHANGED_STUB", 99],
+  ["readResult.LOSSLESS_REQUIRES", 81],
+  ["readResult.SCALE_AT_LEAST_ONE", 44],
+  ["readResult.SCALE_REQUIRES_CROP", 28],
+  ["readResult.UTF16_BE_REFUSAL", 202],
+  ["readResult.BINARY_REFUSAL", 102],
+  ["readResult.CONFLICT_MARK", 143],
+  ["readResult.CROP_CAPTION", 144],
+  ["readResult.CROP_CLAMPED_NOTE", 86],
+  ["readResult.CROP_IGNORED", 112],
+  ["readResult.CROP_INVERTED", 84],
+  ["readResult.CROP_NOT_FOUR_INTEGERS", 99],
+  ["readResult.CROP_OUTSIDE", 68],
+  ["readResult.CROP_SCALE_NOTE", 19],
+  ["readResult.CROP_SIZE_UNKNOWN", 66],
+  ["readResult.CUT_MARK_CONTINUES", 82],
+  ["readResult.CUT_MARK_END", 36],
+  ["readResult.DEVICE_REFUSAL", 81],
+  ["readResult.DIRECTORY_HEAD", 71],
+  ["readResult.DIRECTORY_OMITTED", 97],
+  ["readResult.EMPTY_IMAGE_FILE", 34],
+  ["readResult.INVALID_LINE_RANGE", 86],
+  ["readResult.INVALID_PAGES", 100],
+  ["readResult.LOSSLESS_OVER_BUDGET", 92],
+  ["readResult.MAX_TOKENS_EXCEEDED", 67],
+  ["readResult.NO_LINES_RETURNED", 48],
+  ["readResult.SINGLE_LINE", 120],
+  ["readResult.NOT_REGULAR_FILE_AT", 26],
+  ["readResult.NOTEBOOK_CELL_NOT_FOUND", 34],
+  ["readResult.NOTEBOOK_OVER_CAP", 105],
+  ["readResult.NOTEBOOK_SLICE_REMEDY", 286],
+  ["readResult.NOTEBOOK_TOO_LARGE", 70],
+  ["readResult.NOTEBOOK_UNREADABLE", 36],
+  ["readResult.OVER_CAP_NEXT_WORDS", 115],
+  ["readResult.OVER_CAP_WORDS", 65],
+  ["readResult.ROOM_LEFT", 83],
+  ["readResult.CAP_LIMIT", 44],
+  ["readResult.OUTLINED_ONE", 20],
+  ["readResult.OUTLINED_MANY", 21],
+  ["readResult.LINE_READ", 27],
+  ["readResult.LINES_READ", 27],
+  ["readResult.PAGES_IGNORED", 103],
+  ["readResult.PAGES_TOO_WIDE", 88],
+  ["readResult.READ_NOT_FOUND", 55],
+  ["readResult.RESOLVED_NEAR_MISS", 41],
+  ["readResult.SHORTER_THAN_OFFSET", 152],
+  ["readResult.TOO_MANY_RANGES", 50],
+  ["readResult.URL_TARGET", 75],
+  ["readResult.URL_NEXT", 74],
+  ["readResult.RAW_MARKER", 40],
+  ["readResult.RAW_FAILED", 19],
+  ["readResult.REMOTE_CHANGED", 68],
+  ["readResult.NOT_FILE", 20],
+  ["readResult.NO_TEXT_RECOGNISED", 20],
+  ["readResult.OCR_INSTALL_DARWIN", 66],
+  ["readResult.OCR_INSTALL_LINUX", 116],
+  ["readResult.OCR_INSTALL_WIN32", 166],
+  ["readResult.OCR_NO_LANGUAGES", 107],
+  ["readResult.PDFTOPPM_FAILED", 15],
+  ["readResult.PDFTOPPM_MISSING", 172],
+  ["readResult.PDF_FIGURE_REGION", 25],
+  ["readResult.PDF_NO_HEADER", 31],
+  ["readResult.PDF_NO_PAGE_IMAGES", 62],
+  ["readResult.PDF_PASSWORD_PROTECTED", 70],
+  ["readResult.PDF_READING_CANCELLED", 19],
+  ["readResult.PDF_READING_FAILED", 27],
+  ["readResult.PDF_READING_LIMIT", 83],
+  ["readResult.PDF_RENDERER_NO_IMAGES", 41],
+  ["readResult.PDF_TRUNCATED", 27],
+  ["readResult.TESSERACT_FAILED", 16],
+  ["readResult.DOCUMENT_OVER_CONTAINER_LIMIT", 97],
+  ["readResult.OCR_FAILED", 32],
+  ["readResult.PDF_CORRUPTED", 31],
+  ["readResult.PDF_EMPTY", 22],
+  ["readResult.PDF_INLINE_ANSWER", 64],
+  ["readResult.PDF_MISSING_HEADER", 39],
+  ["readResult.PDF_OVER_EXTRACT_LIMIT", 57],
+  ["readResult.PDF_OVER_INLINE_LIMIT", 53],
+  ["readResult.PDF_OVER_TEXT_EXTRACTION", 55],
+  ["readResult.PDF_OVER_TEXT_LIMIT", 103],
+  ["readResult.PDF_PAGE_MISSING", 54],
+  ["readResult.PDF_PAGE_UNREADABLE", 35],
+  ["readResult.PDF_PAGES_ANSWER", 58],
+  ["readResult.PDF_TOO_MANY_PAGES", 105],
+  ["readResult.PDF_UNREADABLE", 23],
+  ["readResult.PDF_WHOLE_UNSUPPORTED", 82],
+  ["readResult.PDF_WHOLE_IMAGES", 54],
+  ["readResult.PDF_WHOLE_TEXT", 110],
+  ["readResult.PDF_WHOLE_TOOLS", 126],
+  ["readResult.ARCHIVE_BINARY_ENTRY", 103],
+  ["readResult.ARCHIVE_DIRECTORY_HEAD", 66],
+  ["readResult.ARCHIVE_ENTRY_INFLATED_PAST", 72],
+  ["readResult.ARCHIVE_ENTRY_NOT_FOUND", 81],
+  ["readResult.ARCHIVE_ENTRY_TOO_LARGE", 65],
+  ["readResult.ARCHIVE_ENTRY_TOO_LARGE_UNCOMPRESSED", 78],
+  ["readResult.ARCHIVE_LISTING_HEAD", 89],
+  ["readResult.ARCHIVE_SPECIAL_ENTRY", 110],
+  ["readResult.BINARY_FILE_WORDS", 20],
+  ["readResult.CONTAINER_TOO_LARGE", 58],
+  ["readResult.NESTED_ARCHIVE_WORDS", 23],
+  ["readResult.TAR_BAD_CHECKSUM", 69],
+  ["readResult.TAR_TRUNCATED_ENTRY", 40],
+  ["readResult.TAR_TRUNCATED_HEADER", 66],
+  ["readResult.ZIP_BAD_DEFLATE", 49],
+  ["readResult.ZIP_BAD_LOCAL_HEADER", 49],
+  ["readResult.ZIP_CORRUPT", 38],
+  ["readResult.ZIP_METHOD_UNSUPPORTED", 64],
+  ["readResult.ZIP_MISSING_DIRECTORY", 88],
+  ["readResult.ZIP_SIZE_MISMATCH", 61],
+  ["readResult.ZIP_TRUNCATED_ENTRY", 30],
+  ["readResult.JSON_QUERY_BAD_FRAME", 56],
+  ["readResult.JSON_QUERY_BAD_LENGTH", 51],
+  ["readResult.JSON_QUERY_GENERATED", 70],
+  ["readResult.JSON_QUERY_INCOMPLETE_FRAME", 59],
+  ["readResult.JSON_QUERY_INCOMPLETE_VALUE", 54],
+  ["readResult.JSON_QUERY_NOT_RENDERED", 34],
+  ["readResult.JSON_QUERY_NO_RESOURCE_TEXT", 25],
+  ["readResult.JSON_QUERY_OUT_OF_MEMORY", 204],
+  ["readResult.JSON_QUERY_PROVENANCE", 81],
+  ["readResult.JSON_QUERY_RANGE", 55],
+  ["readResult.PROFILE_BEFORE_UNRECOGNISED", 66],
+  ["readResult.PROFILE_CHANGED_SINCE_PAGE", 75],
+  ["readResult.PROFILE_CHANGED_WHILE_READ", 59],
+  ["readResult.PROFILE_DELTA_NOTE", 156],
+  ["readResult.PROFILE_NOT_COMPARABLE", 111],
+  ["readResult.READ_VIEW_WINDOW", 70],
+  ["readResult.SQLITE_LIVE_RESULT", 63],
+  ["readResult.SQLITE_QUERY_NO_RESULT", 32],
+  ["readResult.SQLITE_QUERY_TIMEOUT", 119],
+  ["readResult.SQLITE_REMOTE_COPY", 93],
+  ["readResult.JSON_QUERY_BAD_RANGE", 43],
+  ["readResult.JSON_QUERY_BOOL", 48],
+  ["readResult.JSON_QUERY_CHANGED_ON_REMOTE", 71],
+  ["readResult.JSON_QUERY_CHANGED_WHILE_RUNNING", 49],
+  ["readResult.JSON_QUERY_CONTINUE", 53],
+  ["readResult.JSON_QUERY_DISCOVERY", 46],
+  ["readResult.JSON_QUERY_GENERATED_LINES", 67],
+  ["readResult.JSON_QUERY_INPUT", 79],
+  ["readResult.JSON_MORE_INPUT", 22],
+  ["readResult.JSON_QUERY_ORIGINS", 75],
+  ["readResult.JSON_QUERY_PAGE_NUMBER", 58],
+  ["readResult.JSON_QUERY_PARTIAL", 102],
+  ["readResult.JSON_QUERY_SOURCE_CHANGED", 84],
+  ["readResult.JSON_QUERY_TOO_LONG", 118],
+  ["readResult.JSON_SUCCESS", 16],
+  ["readResult.JSON_FAILURE", 41],
+  ["readResult.PROFILE_HINT", 44],
+  ["readResult.PROFILE_RAW_TEXT", 33],
+  ["readResult.PROFILE_UNAVAILABLE", 133],
+  ["readResult.PROFILE_WEIGHTED", 128],
+  ["readResult.READ_VIEW_MORE", 60],
+  ["shellResult.EMPTY_COMMAND", 39],
+  ["shellResult.NO_OUTPUT", 33],
+  ["shellResult.OUTPUT_REMOVED", 85],
+  ["shellResult.FAILED", 21],
+  ["shellResult.EXIT", 40],
+  ["shellResult.NOT_STARTED", 24],
+  ["shellResult.TIMEOUT", 115],
+  ["shellResult.SLEEP", 145],
+  ["shellResult.USER_MOVED", 128],
+  ["shellResult.BACKGROUND", 38],
+  ["shellResult.PID", 19],
+  ["shellResult.TIME_RUN", 80],
+  ["shellResult.NOT_YET", 46],
+  ["shellResult.TAIL", 53],
+  ["shellResult.SO_FAR", 52],
+  ["shellResult.HARD_LIMIT", 70],
+  ["shellResult.STOP_NOW", 77],
+  ["shellResult.STOP", 49],
+  ["shellResult.TURN_END", 70],
+  ["shellResult.SEAT_END", 26],
+  ["shellResult.NOTICE", 95],
+  ["shellResult.NEXT", 91],
+  ["shellResult.WAIT", 146],
+  ["shellResult.WAIT_NO_SLEEP", 92],
+  ["shellResult.SERVICE", 123],
+  ["shellResult.TURN", 111],
+  ["shellResult.SEAT", 67],
+  ["shellResult.CONTINUE", 132],
+  ["shellResult.PS_UNAVAILABLE", 86],
+  ["shellResult.PS_START", 45],
+  ["shellResult.PS_SLEEP", 57],
+  ["shellResult.PS_CHAIN", 75],
+  ["shellResult.PS_HINT", 165],
+  ["shellResult.PS_CUT", 38],
+  ["shellResult.PS_MOVED", 63],
+  ["shellResult.COPY_FAILED", 123],
+  ["shellResult.ERROR_COPY_FAILED", 51],
+  ["shellResult.SAVED", 28],
+  ["shellResult.BUDGET", 61],
+  ["shellResult.ENV", 126],
+  ["shellResult.ENV_SHORT", 37],
+  ["shellResult.PERSISTED", 78],
+  ["shellResult.PREVIEW", 48],
+  ["shellResult.TOO_LONG", 42],
+  ["shellResult.OUTPUT_LOST", 100],
+  ["shellResult.TOO_LARGE", 74],
+  ["shellResult.DEADLINE", 150],
+  ["shellResult.MISSING_CWD", 26],
+  ["shellResult.LOST_CWD", 122],
+  ["shellResult.MOVED", 27],
+  ["shellResult.UNREAD", 137],
+  ["shellResult.MATCH_NONE", 30],
+  ["shellResult.FIND_SKIPPED", 61],
+  ["shellResult.DIFFER", 43],
+  ["shellResult.PROCESS_NONE", 39],
+  ["shellResult.FALSE", 42],
+  ["shellResult.NAME_NONE", 34],
+]
+
+function recorded(words: string, name: string): int {
+  for (const [text, weight] of RESULTS) {
+    if (text == `${words}.${name}`) return weight
+  }
+  return -1
+}
+
+function results(tree: schema.Tree, words: string): string {
+  if (tree.error != "") return tree.error
+  let messages: string[] = []
+  let names: string[] = []
+  for (let i = 0; i < tree.ready; i += 1) {
+    if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
+    const start = i
+    const name = syntax.at(tree, i + 1)
+    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
+    if (i + 8 >= tree.ready || syntax.at(tree, i + 6) != "text") continue
+    const weight = syntax.at(tree, i + 8).length
+    const before = recorded(words, name)
+    names.push(name)
+    if (before < 0) {
+      messages.push(diag.at(tree, tree.tokens[start] >> 24, `${name} is a new result text of ${weight} characters. A tool result carries it to the model, so keep it short, and record it in RESULTS in library/modelCatalogue.qk: ["${words}.${name}", ${weight}],`))
+    } else if (weight > before) {
+      messages.push(diag.at(tree, tree.tokens[start] >> 24, `${name} grew from ${before} to ${weight} characters. A tool result carries this text to the model, so shorten it. To keep it, set its record in RESULTS in library/modelCatalogue.qk to ${weight} in a commit that says why`))
+    }
+    i += 8
+  }
+  for (const [text, weight] of RESULTS) {
+    if (text.startsWith(`${words}.`) && !names.includes(text.slice(words.length + 1))) {
+      messages.push(`${tree.files[0].path}:1:1: ["${text}", ${weight}] is a record in RESULTS in library/modelCatalogue.qk and the text is not in this file: remove the record`)
+    }
+  }
+  return messages.join("\n")
+}
+
+function resultWeights(given: Map<string, string>, host: schema.Target): string {
+  for (const words of RESULT_WORDS) {
+    const path = `${FOLDER}${words}Words.qk`
+    const text = given.get(path)
+    if (text == null) continue
+    const issue = arena results(unit(path, text, host), words)
+    if (issue != "") return issue
+  }
+  return ""
+}
+
+function check(given: Map<string, string>, host: schema.Target): string {
+  let names: string[] = []
+  for (const [path, text] of given) {
+    if (!path.startsWith(FOLDER) || !path.endsWith("Terms.qk")) continue
+    const issue = collect(unit(path, text, host), names)
+    if (issue != "") return issue
+  }
+  const terms = ste100.vocabulary(names)
+  for (const [path, text] of given) {
+    if (path.startsWith(FOLDER)) {
+      if (path.endsWith("Terms.qk")) continue
+      if (!path.endsWith("Words.qk")) return `${path}:1:1: put code in the tool kit, paired wording in *Words.qk and technical names in *Terms.qk`
+      const issue = records(unit(path, text, host), terms)
+      if (issue != "") return issue
+    } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk" || path == "mercury/models/agent-host/remote/relayBoard.qk") {
+      if (!text.includes(": tool.Tool =") && !text.includes("_SCHEMA") && !text.includes("modelDescription:") && !text.includes("modelText:") && !text.includes("modelWhy:") && !text.includes("_SEARCH_HINT") && !text.includes("_SKILL_")) continue
+      const issue = arena outside(unit(path, text, host))
+      if (issue != "") return issue
+    }
+  }
+  return ""
+}
