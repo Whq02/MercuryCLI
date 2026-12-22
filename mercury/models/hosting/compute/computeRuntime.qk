@@ -5,7 +5,7 @@ function q(value: string): string {
 }
 
 function forcedRuntimeForVendor(vendor: string): string | null {
-  return vendor == "vast" ? "bare-ssh" : null
+  return vendor == "box" ? null : "bare-ssh"
 }
 
 function detectRuntime(path: string, image: string): string {

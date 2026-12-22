@@ -653,6 +653,10 @@ function ciProgress(mut v: CiView, event: Progress) uses screen, clock {
   }
 }
 
+function runsWithoutDocker(machine: string): string {
+  return `RUNS${itemGap.GAP}on the machine itself${itemGap.GAP}${machine} is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used`
+}
+
 function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet {
   v.target = plan.target
   v.vendor = plan.vendor
@@ -675,7 +679,7 @@ function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses scre
       head,
       sends,
       `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent and everything that runs there`,
-      ...(computeRuntime.forcedRuntimeForVendor(v.vendor) == "bare-ssh" ? [`RUNS${itemGap.GAP}on the machine itself${itemGap.GAP}a Vast.ai machine is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used`] : []),
+      runsWithoutDocker("a Vast.ai machine"),
       card.billsLine + VAST_START_WAIT,
       ...card.netLine,
       `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
@@ -699,6 +703,7 @@ function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses scre
     head,
     sends,
     modal ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent and everything that runs there` : `SEEN BY${itemGap.GAP}whoever runs ${v.target} can read what is sent and everything that runs there`,
+    ...(modal ? [runsWithoutDocker("a Modal sandbox")] : []),
     ...firstTime,
     modal ? `BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${cap.most} of compute: Modal stops it after ${durationLimit(v.life)}${itemGap.GAP}a volume and network are extra` : `BILLS${itemGap.GAP}nothing new${itemGap.GAP}${v.target} is a machine you already run`,
     modal ? `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or when Modal stops it, with this computer on or off` : `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}${itemGap.GAP}Mercury removes its folder and the machine stays on`

@@ -1224,7 +1224,7 @@ function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant): Compo
   if (vendor == "modal" && capUsd != null) args.push("--cap-usd", `${capUsd}`)
   if (vendor == "vast" && maxNetworkUsd != null) args.push("--max-network-usd", `${maxNetworkUsd}`)
   args.push("--shards", `${shards}`, "--parallel", `${parallel}`, "--max-seconds", `${maxSeconds}`)
-  const runtime = profile.runtime
+  const runtime: CloudCiRuntimeSpec | null = computeRuntime.forcedRuntimeForVendor(vendor) != null ? null : profile.runtime
   if (runtime != null && runtime.kind == "image") {
     if (!regex.test(IMAGE_NAME_RE, runtime.image)) fail CloudCiFailed { message: `Invalid container image "${runtime.image}" in ${CLOUD_CI_PROFILE_REL}.` }
     args.push("--image", runtime.image)

@@ -206,6 +206,7 @@ function parse(args: string[]): ParsedCi fails computeTransport.ComputeFailed {
   if (requested != null && image != null) fail failed("Choose an image or bare SSH, not both.")
   if (image != null && !regex.test(IMAGE_NAME, image)) fail failed("Give a container image name, not Docker arguments.")
   if (image != null && regex.test(VAST_TARGET, target)) fail failed("A Vast.ai machine is itself a container and runs no Docker, so --image cannot be used with --target vast: the command runs on the machine itself. Leave --image off. Nothing was rented.")
+  if (image != null && (target == "modal" || target.startsWith("modal:"))) fail failed("A Modal sandbox is itself a container and runs no Docker, so --image cannot be used with --target modal: the command runs in the sandbox itself. Leave --image off, or name an image of your Modal account: --target modal:im-ID. Nothing was rented.")
   const network = flags.get("--max-network-usd")
   const idle = flags.get("--idle-seconds")
   const most = flags.get("--max-seconds")
@@ -563,7 +564,7 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   emit(sink, leaseRow(lease))
   const synced = runnerSync.syncCommit(lease.target, lease.workdir, { repo: opened.cwd, commit: "HEAD", trackedPatch: true }, stopped)
   operatorStopped(id)
-  const said = parsed.requested == "bare-ssh" || lease.vendor == "vast" ? "bare-ssh" : computeTransport.remote(lease.target, computeRuntime.detectRuntime(synced.worktree, parsed.image ?? ""), { cwd: null, inputFile: null, outputFile: null }, stopped)
+  const said = parsed.requested ?? computeRuntime.forcedRuntimeForVendor(lease.vendor) ?? computeTransport.remote(lease.target, computeRuntime.detectRuntime(synced.worktree, parsed.image ?? ""), { cwd: null, inputFile: null, outputFile: null }, stopped)
   if (!(said is computeRuntime.Runtime)) fail failed(`Unknown runner runtime: ${said}`)
   const mode: computeRuntime.Runtime = said
   let selected = parsed.image ?? "debian:bookworm-slim"
