@@ -307,8 +307,7 @@ function plainTranscript(state: AppStateStore.AppState, width: int): string {
 }
 
 function exportTranscriptToEditor(text: string, now: int): string uses files, shell, screen, clock, random {
-  const dir = shell.env("TMPDIR") ?? "/tmp"
-  const filePath = `${dir.endsWith("/") ? dir.slice(0, dir.length - 1) : dir}/mercury-transcript-${now}.md`
+  const filePath = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-transcript-${now}.md`)
   files.write(filePath, text) catch (e) {
     return `render failed: ${e}`
   }
