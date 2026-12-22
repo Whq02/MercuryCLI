@@ -202,6 +202,11 @@ function idleTop(lines: int[], cursor: int, top: int, budget: int): int {
   return max(0, min(at, lines.length - budget))
 }
 
+function idleShown(lines: int[], top: int, budget: int): int {
+  const shown = lines.slice(top, top + budget).filter(at => at >= 0)
+  return shown.length == 0 ? 0 : shown[shown.length - 1] - shown[0] + 1
+}
+
 function stepped(cursor: int, total: int, key: keys.Key, page: int): int {
   const last = max(0, total - 1)
   if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
@@ -747,8 +752,9 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       flow = { ...flow, filter: erase ? flow.filter.slice(0, grapheme.previous(flow.filter, flow.filter.length)) : flow.filter + typed, searching: true, cursor: 0, offset: 0 }
       return { position: 0 }
     }
-    const cursor = stepped(flow.cursor, rows.length, key, rows.length)
-    flow = { ...flow, cursor, offset: idleTop(idleLines(rows, compact ? new Map() : chips, header), cursor, flow.offset, capacity + header) }
+    const lines = idleLines(rows, compact ? new Map() : chips, header)
+    const cursor = stepped(flow.cursor, rows.length, key, idleShown(lines, flow.offset, capacity + header))
+    flow = { ...flow, cursor, offset: idleTop(lines, cursor, flow.offset, capacity + header) }
     return { position: 0 }
   }
   if (flow.level == "account") {
