@@ -24,6 +24,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
       screen.error("Mercury left your chats and memory in 1.1 because its folder is a link.")
       return
     }
+    sweepLeftMoves(theirs)
     runningCarry.takeOver(theirs, ours)
     const refused = projectCarry.takeOver(theirs, ours, expected.pair)
     if (refused != null) screen.error(refused)
@@ -32,6 +33,46 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   } catch (e: files.NotFound | files.Denied) {
     screen.error(projectCarry.refusal(e.kind == "Denied" ? e.code : ""))
   }
+}
+
+const MOVE_FOLDER = regex.compile("^[.]port-over-([0-9]+)$", "")
+const MOVE_OUTLIVED_MS = 86400000
+
+function moveAlive(pid: int): bool uses shell {
+  return pid > 1 && pid <= 2147483647 && shell.alive(pid)
+}
+
+function removeLeftMoves(versions: string): int uses files, shell, clock {
+  const entries = files.list(versions) catch { return 0 }
+  for (const entry of entries) {
+    const match = entry.kind == "folder" ? regex.find(MOVE_FOLDER, entry.name, 0) : null
+    if (match == null) continue
+    const pid = parseInt(regex.group(match, entry.name, 1) ?? "", 10)
+    if (pid == null) continue
+    const folder = runningCarry.joined(versions, entry.name)
+    const found = files.lstat(folder) catch { continue }
+    if (found.kind != "folder" || found.owner != shell.uid()) continue
+    if (clock.now() - found.modified / 1000000 < MOVE_OUTLIVED_MS) {
+      if (moveAlive(pid)) continue
+      const marker = runningCarry.joined(folder, "installer.pid")
+      const info = projectCarry.inspect(marker) catch { continue }
+      if (info != null && info.kind == "file" && info.size <= 32) {
+        const mark = runningCarry.ownFile(marker)
+        if (mark != null && moveAlive(parseInt(mark.trim(), 10) ?? 0)) continue
+      }
+    }
+    if (!profileCarry.current() || !runningCarry.ownFolder(versions)) return 0
+    const same = files.lstat(folder) catch { continue }
+    if (projectCarry.unchanged(found, same)) {
+      folders.remove(folder) catch {}
+    }
+  }
+  return 0
+}
+
+door function sweepLeftMoves(theirs: string) uses files, shell, clock {
+  const versions = runningCarry.joined(theirs, "versions")
+  if (runningCarry.ownFolder(theirs) && runningCarry.ownFolder(versions)) jobs.kept(spawn removeLeftMoves(versions))
 }
 
 function confirmRoots() uses files fails projectCarry.Changed {
