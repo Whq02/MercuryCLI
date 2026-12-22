@@ -272,7 +272,7 @@ function deleteTracking(mut w: World, uri: string, serverName: string) {
 
 function isTrackedCurrent(w: World, uri: string, i: int): bool {
   const entry = tracking(w, uri, w.servers[i].name)
-  return entry != null && entry.openGeneration == w.servers[i].generation
+  return w.servers[i].state == "running" && entry != null && entry.openGeneration == w.servers[i].generation
 }
 
 function languageIdFor(s: Server, filePath: string): string uses files {
@@ -335,7 +335,7 @@ function act(mut w: World, i: int, filePath: string, action: string, text: strin
   if (action == "open") {
     openOnServer(w, i, filePath, text)
   } else if (action == "change") {
-    if (w.servers[i].state != "running" || !isTrackedCurrent(w, uri, i)) {
+    if (!isTrackedCurrent(w, uri, i)) {
       openOnServer(w, i, filePath, text)
       return
     }
@@ -348,7 +348,7 @@ function act(mut w: World, i: int, filePath: string, action: string, text: strin
     setTracking(w, uri, w.servers[i].name, entry)
     publishedDiagnostics.changed(w, i, uri)
   } else if (action == "save") {
-    if (w.servers[i].state != "running" || !isTrackedCurrent(w, uri, i)) {
+    if (!isTrackedCurrent(w, uri, i)) {
       return
     }
     lspServerInstance.sendNotification(w, i, "textDocument/didSave", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
@@ -356,7 +356,7 @@ function act(mut w: World, i: int, filePath: string, action: string, text: strin
     w.servers[i].publications.delete(uri)
     const name = w.servers[i].name
     try {
-      if (w.servers[i].state == "running" && isTrackedCurrent(w, uri, i)) {
+      if (isTrackedCurrent(w, uri, i)) {
         lspServerInstance.sendNotification(w, i, "textDocument/didClose", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
       }
     } catch (e: LspError) {
@@ -447,11 +447,8 @@ function getDocumentVersion(w: World, filePath: string): int uses files, shell {
   if (i < 0) {
     return -1
   }
-  const entry = tracking(w, hostPaths.documentUri(filePath), w.servers[i].name)
-  if (entry == null || entry.openGeneration != w.servers[i].generation) {
-    return -1
-  }
-  return entry.version
+  const uri = hostPaths.documentUri(filePath)
+  return isTrackedCurrent(w, uri, i) ? tracking(w, uri, w.servers[i].name)?.version ?? -1 : -1
 }
 
 function isFileOpen(w: World, filePath: string): bool uses files, shell {
@@ -459,8 +456,8 @@ function isFileOpen(w: World, filePath: string): bool uses files, shell {
   if (i < 0) {
     return false
   }
-  const entry = tracking(w, hostPaths.documentUri(filePath), w.servers[i].name)
-  return entry != null && entry.openGeneration == w.servers[i].generation && !entry.quiet
+  const uri = hostPaths.documentUri(filePath)
+  return isTrackedCurrent(w, uri, i) && tracking(w, uri, w.servers[i].name)?.quiet != true
 }
 
 function closeAllFiles(mut w: World): int uses files, shell, network, clock {
