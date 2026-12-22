@@ -77,8 +77,8 @@ function noteCounterAnsweredNothing(mut counter: Counter): int | null uses files
   return null
 }
 
-function textAsk(content: string): Ask {
-  return { messages: tokenEstimation.ofText(content), tools: [], system: [], fallback: true }
+function textAsk(content: string): Ask uses secrets {
+  return { messages: tokenEstimation.ofText(storedKeys.withoutKeys(content)), tools: [], system: [], fallback: true }
 }
 
 function toolsAsk(tools: dialog.Tool[]): Ask {
@@ -431,7 +431,7 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
   const served = local ? servedContextWindow(model, clock.now()) : null
   const contextWindow = served ?? factsCapabilities.getContextWindowForModel(model)
   const pruned = pruneToolResults.pruneMessages(history, true, pruneToolResults.timeBased(), clock.now())
-  const prunedMessages = pruned == null ? history : pruned.messages
+  const prunedMessages = storedKeys.historyWithoutKeys(pruned == null ? history : pruned.messages)
   const countedMessages = apiPlan.requestConversationPlan(prunedMessages)
   const requestSystem = requestSystemOf(history, model, request.systemPrompt)
   const sections = systemSections(effectiveSystemPrompt, systemContext)

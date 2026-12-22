@@ -80,7 +80,7 @@ function tokensOverCap(content: string, ext: string, limits: fileReadLimits.File
   }
   let effective = estimate
   if (!limits.room) {
-    effective = tokenEstimation.countTokensWithAPI(limits.own, content) ?? estimate catch { estimate }
+    effective = tokenEstimation.countTokensWithAPI(limits.own, storedKeys.withoutKeys(content)) ?? estimate catch { estimate }
   }
   return effective > maxTokens ? effective : -1
 }

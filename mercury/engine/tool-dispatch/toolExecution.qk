@@ -124,51 +124,6 @@ function showsSourceRows(name: string): bool {
 
 const WRITERS = ["Write", "Edit", "ChangeSet", "NotebookEdit", "AstEdit", "Bash", "PowerShell", "Eval"]
 
-function veiledValue(value: json.Value): json.Value uses secrets {
-  if (value == null) {
-    return value
-  }
-  if (value.kind == "string") {
-    const kept = storedKeys.withoutKeys(value.string)
-    return kept == value.string ? value : { kind: "string", string: kept }
-  }
-  if (value.kind == "list") {
-    return { kind: "list", list: value.list.map(item => veiledValue(item)) }
-  }
-  if (value.kind != "map") {
-    return value
-  }
-  let members: Map<string, json.Value> = new Map()
-  for (const [name, member] of value.map) {
-    members.set(name, veiledValue(member))
-  }
-  return { kind: "map", map: members }
-}
-
-function veiledBlock(block: dialog.Block): dialog.Block uses secrets {
-  if (block.kind != "text") {
-    return block
-  }
-  const model = block.modelText
-  return { ...block, text: storedKeys.withoutKeys(block.text), modelText: model == null ? null : storedKeys.withoutKeys(model) }
-}
-
-function veiled(result: dialog.Part): dialog.Part uses secrets {
-  if (result.kind != "result") {
-    return result
-  }
-  const model = result.modelText
-  const structured = result.toolUseResult
-  const blocks = result.blocks
-  return {
-    ...result,
-    text: storedKeys.withoutKeys(result.text),
-    modelText: model == null ? null : storedKeys.withoutKeys(dialog.words(model)),
-    toolUseResult: structured == null ? null : veiledValue(structured),
-    blocks: blocks == null ? null : blocks.map(block => veiledBlock(block))
-  }
-}
-
 function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], inRound: bool = false): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
@@ -201,7 +156,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
     result = { ...result, failed: true }
   }
   keychainKeys.learned(learning)
-  result = veiled(result)
+  result = storedKeys.resultWithoutKeys(result)
   if (invocationTrace.isInvocationTraceEnabled()) {
     invocationTrace.emitInvocationTrace(manifest.deriveCapabilityDescriptor(toolSearchCall.capabilityToolOf(named, model)), { durationMs: clock.now() - started, ok: result.kind == "result" && !result.failed })
   }

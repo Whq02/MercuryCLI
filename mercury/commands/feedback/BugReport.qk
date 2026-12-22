@@ -42,8 +42,8 @@ let actions: Action[] = []
 let left: Left | null = null
 let typedArgs = ""
 
-function redactSensitiveInfo(text: string): string uses files, shell {
-  let result = regex.replace(QUOTED_ANTHROPIC_KEY, text, "[REDACTED_API_KEY]")
+function redactSensitiveInfo(text: string): string uses files, shell, secrets {
+  let result = regex.replace(QUOTED_ANTHROPIC_KEY, storedKeys.withoutKeys(text), "[REDACTED_API_KEY]")
   for (const pass of credentialEnvSpellings.CREDENTIAL_VALUE_PASSES) {
     result = regex.replace(pass.pattern, result, pass.marker)
   }
@@ -149,14 +149,14 @@ function kindOf(value: string): issueForms.IssueKind | null {
   return null
 }
 
-function crewmateTranscripts(record: string): Map<string, json.Value> uses files {
+function crewmateTranscripts(record: string): Map<string, json.Value> uses files, secrets {
   let found: Map<string, json.Value> = new Map()
   for (const seat of crewmateTranscriptReader.crewmateTranscriptFilesIn(record)) {
     const turns = crewmateTranscriptReader.conversationIn(seat.path)
     const value = json.parse(json.stringify(apiPlan.planned(turns))) catch {
       continue
     }
-    found.set(seat.name, value)
+    found.set(seat.name, storedKeys.valueWithoutKeys(value))
   }
   return found
 }
@@ -211,7 +211,7 @@ function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses 
   const transcript = json.parse(json.stringify(apiPlan.planned(turns))) catch {
     null
   }
-  report.set("transcript", transcript)
+  report.set("transcript", storedKeys.valueWithoutKeys(transcript))
   if (rawTranscript != null) {
     report.set("raw_transcript", jsonvalue.text(rawTranscript))
   }
@@ -296,7 +296,7 @@ function buildFormValues(active: issueForms.IssueForm, finalAnswers: Map<string,
   return values
 }
 
-function buildPrefilledUrl(active: issueForms.IssueForm, slug: string, finalTitle: string, values: Map<string, string>, bodyPath: string): string uses files, shell {
+function buildPrefilledUrl(active: issueForms.IssueForm, slug: string, finalTitle: string, values: Map<string, string>, bodyPath: string): string uses files, shell, secrets {
   let urlValues = values
   for (const f of active.fields) {
     if (f.source == "health") {

@@ -336,5 +336,5 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
   }
   const slot = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? ""))
   const placed = slot < 0 ? parts.concat(board) : [...parts.slice(0, slot), ...board, ...parts.slice(slot)]
-  return placed.concat(advisorRoads.advisorNoteParts(request))
+  return placed.concat(advisorRoads.advisorNoteParts(request)).map(part => storedKeys.textWithoutKeys(part))
 }
