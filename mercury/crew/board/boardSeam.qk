@@ -419,10 +419,10 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
       continue
     }
     const agent = crew.agentNamed(seat)
-    const packet = boardStore.boundary(wake.agent, [])
+    const packet = boardStore.wakePacket(wake)
     let reason = ""
     let problem: boardStore.WakeProblem | null = null
-    if (packet == null || !packet.eventIds.includes(wake.eventId)) {
+    if (packet == null) {
       reason = "The triggering post could not be delivered; the lead can resume this crewmate."
     } else if (agent != null && agent.worktreePath != "" && !continuationNote.existingDirectory(agent.worktreePath, "worktree", true)) {
       reason = `The recorded worktree is unavailable: ${agent.worktreePath}.`
