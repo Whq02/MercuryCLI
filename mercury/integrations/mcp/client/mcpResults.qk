@@ -168,9 +168,9 @@ function transformMCPResult(result: json.Value, tool: string, name: string): Tra
   fail mcpClient.Failed { message: prompts.mcpUnexpectedFormat(name, tool) }
 }
 
-function processMCPResult(result: json.Value, tool: string, name: string): mcpContentSize.McpResult uses files, shell, clock, random, network, secrets, screen fails mcpClient.Failed {
+function processMCPResult(result: json.Value, tool: string, name: string, own: route.Target | null): mcpContentSize.McpResult uses files, shell, clock, random, network, secrets, screen fails mcpClient.Failed {
   const transformed = transformMCPResult(result, tool, name)
-  if (!mcpOutputTruncation.mcpContentNeedsTruncation(transformed.content)) {
+  if (!mcpOutputTruncation.mcpContentNeedsTruncation(own, transformed.content)) {
     return transformed.content
   }
   if (transformed.isImage) {

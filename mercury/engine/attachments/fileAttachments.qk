@@ -30,7 +30,7 @@ function movedRead(seat: string, key: string, previous: fileStateCache.FileState
   return { key, path, previous, windowed }
 }
 
-function readAgain(seat: string, moved: Moved): readSchema.Output | null uses files, shell, clock, random, screen, network, secrets {
+function readAgain(seat: string, own: route.Target | null, moved: Moved): readSchema.Output | null uses files, shell, clock, random, screen, network, secrets {
   let input = `{"file_path":${json.stringify(moved.path)}`
   const offset = moved.previous.offset ?? 0
   if (moved.windowed && offset != 0) {
@@ -41,7 +41,7 @@ function readAgain(seat: string, moved: Moved): readSchema.Output | null uses fi
     input += `,"limit":${limit}`
   }
   try {
-    const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "", [])
+    const read = readCall.readCall(wirecore.parse(`${input}}`), seat, own, "", [])
     if (moved.windowed) {
       fileStateCache.delete(seat, moved.path)
     } else {
@@ -62,7 +62,7 @@ function readAgain(seat: string, moved: Moved): readSchema.Output | null uses fi
   }
 }
 
-function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+function getChangedFiles(seat: string, own: route.Target | null): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
   let notes: contextCapsule.Raw[] = []
   for (const key of fileStateCache.shownEntries(seat)) {
     const previous = fileStateCache.shown(seat, key)
@@ -73,7 +73,7 @@ function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, 
     if (moved == null) {
       continue
     }
-    const read = readAgain(seat, moved)
+    const read = readAgain(seat, own, moved)
     if (read == null || read.type != "text") {
       continue
     }
@@ -145,7 +145,7 @@ function reusableRead(seat: string, filename: string): bool uses files {
   return modified == cached.timestamp
 }
 
-function fileRow(seat: string, filename: string, offset: int | null, limit: int | null, clipped: bool, cut: int | null, model: string = ""): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function fileRow(seat: string, own: route.Target | null, filename: string, offset: int | null, limit: int | null, clipped: bool, cut: int | null, model: string = ""): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   let input = `{"file_path":${json.stringify(filename)}`
   if (offset != null) {
     input += `,"offset":${offset}`
@@ -157,7 +157,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   if (readCall.validated(asked, seat) != "") {
     return null
   }
-  let read = readCall.readCall(asked, seat, model, [], null, "mention")
+  let read = readCall.readCall(asked, seat, own, model, [], null, "mention")
   if (read.type == "image") {
     let captions = [attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)]
     const caption = read.modelCaption ?? read.caption
@@ -226,18 +226,18 @@ function generateFileAttachment(seat: string, filename: string, offset: int | nu
     return null
   }
   try {
-    return fileRow(seat, filename, offset, limit, false, null, model)
+    return fileRow(seat, route.pick(model), filename, offset, limit, false, null, model)
   } catch (e: textLane.Failed) {
     if (isImagePath(filename)) return droppedMention(seat, filename, { today: e.message, text: e.message }, "")
-    return clippedRow(seat, filename, offset, e.message)
+    return clippedRow(seat, route.pick(model), filename, offset, e.message)
   } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
     return null
   }
 }
 
-function clippedRow(seat: string, filename: string, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
+function clippedRow(seat: string, own: route.Target | null, filename: string, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
   try {
-    return fileRow(seat, filename, offset ?? 1, namesRead.MAX_LINES_TO_READ, true, null)
+    return fileRow(seat, own, filename, offset ?? 1, namesRead.MAX_LINES_TO_READ, true, null)
   } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
     return standing(filename) ? mentionReadFailed(seat, filename, why) : null
   }
@@ -265,18 +265,18 @@ function foldFileReference(seat: string, filename: string): contextCapsule.Raw u
   return { type: "compact_file_reference", text: attachmentText.reminder(attachmentNotes.compactFileReference(filename, namesRead.READ_TOOL_NAME)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename) })) }
 }
 
-function generateFoldFileAttachment(seat: string, filename: string, maxTokens: int): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
+function generateFoldFileAttachment(seat: string, own: route.Target | null, filename: string, maxTokens: int): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
   if (target.isRemotePath(filename) || fileReadDenied.isFileReadDenied(filename, permissionDoor.toolPermissionContext())) {
     return null
   }
   try {
-    const whole = fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, false, null)
+    const whole = fileRow(seat, own, filename, null, namesRead.MAX_LINES_TO_READ, false, null)
     if (whole == null) {
       return null
     }
     const lines = wirecore.text(wirecore.at(wirecore.at(whole.fields, "content"), "file"), "content").split("\n")
     const count = linesWithinTokenCeiling(lines, maxTokens)
-    return count >= lines.length ? whole : fileRow(seat, filename, null, namesRead.MAX_LINES_TO_READ, true, count)
+    return count >= lines.length ? whole : fileRow(seat, own, filename, null, namesRead.MAX_LINES_TO_READ, true, count)
   } catch (e: textLane.Failed) {
     return foldFileReference(seat, filename)
   } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {

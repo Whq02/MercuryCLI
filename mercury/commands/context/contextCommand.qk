@@ -181,23 +181,23 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
   return `${lines.join("\n")}\n`
 }
 
-function renderContextChart(record: string, selector: string, columns: int): string uses files, shell, screen, secrets, random, clock, network {
+function renderContextChart(record: string, own: route.Target, selector: string, columns: int): string uses files, shell, screen, secrets, random, clock, network {
   const offered = useChatSession.offeredParts(selector)
   const plan = contextHeadless.buildContextInspectionPlan("", transcriptReader.history(record), offered.request.tools.map(tool => tool.name), offered.request.model)
-  const data = analyzeContext.analyzeContextUsage(plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), columns, plan.messages)
+  const data = analyzeContext.analyzeContextUsage(own, plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), columns, plan.messages)
   return ContextVisualization(data, plan, providerUsage.activeSourceUsage(selector).sourceKind == "none", columns)
 }
 
-function charting(record: string, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
-  if (cardCharted(renderContextChart(record, selector, columns))) {
+function charting(record: string, own: route.Target, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
+  if (cardCharted(renderContextChart(record, own, selector, columns))) {
     chat.orderDue(`${ORDER}${CHARTED}`)
     chat.repaint(clock.now())
   }
   return 0
 }
 
-function watched(record: string, selector: string, columns: int) uses files, shell, screen, secrets, random, clock, network {
-  const job = spawn charting(record, selector, columns)
+function watched(record: string, own: route.Target, selector: string, columns: int) uses files, shell, screen, secrets, random, clock, network {
+  const job = spawn charting(record, own, selector, columns)
   try {
     await job
   } catch (e: Fault) {
@@ -206,8 +206,8 @@ function watched(record: string, selector: string, columns: int) uses files, she
   }
 }
 
-door function started(record: string, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
-  return jobs.kept(spawn watched(record, selector, columns))
+door function started(record: string, own: route.Target, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
+  return jobs.kept(spawn watched(record, own, selector, columns))
 }
 
 function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
@@ -258,8 +258,8 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   cardBegun()
   if (!chat.popup(settingsPopup.inputCard(VIEW))) {
     cardSettled()
-    return processSlashCommand.closed("context", "", renderContextChart(chatting.kept.record, chatting.selector, max(20, screen.columns())), "user", false, chatting)
+    return processSlashCommand.closed("context", "", renderContextChart(chatting.kept.record, chatting.target, chatting.selector, max(20, screen.columns())), "user", false, chatting)
   }
-  started(chatting.kept.record, chatting.selector, max(20, screen.columns()))
+  started(chatting.kept.record, chatting.target, chatting.selector, max(20, screen.columns()))
   return "done"
 }

@@ -13,7 +13,7 @@ function getMaxMcpOutputTokens(): int uses shell {
   return DEFAULT_MAX_MCP_OUTPUT_TOKENS
 }
 
-function mcpContentNeedsTruncation(content: mcpContentSize.McpResult): bool uses files, shell, network, clock, random, secrets, screen {
+function mcpContentNeedsTruncation(own: route.Target | null, content: mcpContentSize.McpResult): bool uses files, shell, network, clock, random, secrets, screen {
   const maxTokens = getMaxMcpOutputTokens()
   const estimate = mcpContentSize.getContentSizeEstimate(content)
   if (estimate * 10 <= maxTokens * MCP_TOKEN_COUNT_THRESHOLD_FACTOR_TENTHS) {
@@ -30,7 +30,7 @@ function mcpContentNeedsTruncation(content: mcpContentSize.McpResult): bool uses
       { kind: "image", media, data } => parts.push({ kind: "image", media, data })
     }
   }
-  const count = tokenEstimation.countMessagesTokensWithAPI([{ role: "user", parts }], [], [])
+  const count = tokenEstimation.countMessagesTokensWithAPI(own, [{ role: "user", parts }], [], [])
   return (count ?? estimate) > maxTokens
 }
 

@@ -99,6 +99,6 @@ function renderContextUsageMarkdown(data: analyzeContext.ContextData): string {
 function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random, clock, network {
   const offered = useChatSession.offeredParts(chatting.selector)
   const plan = buildContextInspectionPlan("", transcriptReader.history(chatting.kept.record), offered.request.tools.map(tool => tool.name), offered.request.model)
-  const data = analyzeContext.analyzeContextUsage(plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), 0, plan.messages)
+  const data = analyzeContext.analyzeContextUsage(chatting.target, plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), 0, plan.messages)
   return processSlashCommand.said("context", "", renderContextUsageMarkdown(data), true, chatting)
 }

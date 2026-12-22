@@ -109,10 +109,10 @@ function checkedInput(given: json.Value, seat: string): tool.Validation uses fil
   return ""
 }
 
-function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], use?: tool.Use, origin: "tool" | "mention" = "tool"): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, own: route.Target | null, model: string, history: dialog.Turn[], use?: tool.Use, origin: "tool" | "mention" = "tool"): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   const id = use?.id
-  let room: fileReadLimits.Reservation = { id }
+  let room: fileReadLimits.Reservation = { id, own }
   let request = input(given)
   request.calledByProgram = use?.program != null
   let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)

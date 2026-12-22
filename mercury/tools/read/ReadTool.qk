@@ -27,7 +27,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     if (raw != null) {
       return rawRead(given, use, raw)
     }
-    const output = readCall.readCall(given, use.seat, use.model, use.history, use)
+    const output = readCall.readCall(given, use.seat, use.target, use.model, use.history, use)
     const answer = readCall.answer(output)
     const result = readCall.toolUseResult(output)
     if (output.type == "text" && output.shown.readBack != null) {

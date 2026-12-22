@@ -75,7 +75,7 @@ function tokensOf(parts: dialog.Part[]): int {
   return parts.length == 0 ? 0 : roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts }])
 }
 
-function createPostFoldFileAttachments(seat: string, held: HeldReads, preserved: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+function createPostFoldFileAttachments(seat: string, own: route.Target | null, held: HeldReads, preserved: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const cwd = filesCwd.getCwd(seat)
   const preservedReads = collectPreservedReadPaths(preserved, null, cwd)
   let candidates: HeldRead[] = []
@@ -90,7 +90,7 @@ function createPostFoldFileAttachments(seat: string, held: HeldReads, preserved:
   let kept: dialog.Part[] = []
   let totalTokens = 0
   for (const each of candidates.slice(0, foldLimits.POST_FOLD_MAX_FILES_TO_RESTORE)) {
-    const raw = fileAttachments.generateFoldFileAttachment(seat, filesPath.expandPath(each.key, cwd), foldLimits.POST_FOLD_MAX_TOKENS_PER_FILE)
+    const raw = fileAttachments.generateFoldFileAttachment(seat, own, filesPath.expandPath(each.key, cwd), foldLimits.POST_FOLD_MAX_TOKENS_PER_FILE)
     if (raw == null) {
       continue
     }
@@ -215,7 +215,7 @@ function notesAttachments(request: dialog.Request, held: HeldReads, preserved: d
 
 function assembleAttachments(request: dialog.Request, held: HeldReads, preserved: dialog.Turn[], standing: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const seat = request.seat ?? ""
-  let attached = createPostFoldFileAttachments(seat, held, preserved)
+  let attached = createPostFoldFileAttachments(seat, route.pick(request.model), held, preserved)
   const roster = agentRoster.agentRosterText(seat)
   if (roster != "") {
     attached.push({ kind: "text", id: "", text: roster, meta: true, attachment: "agent_roster", row: transcriptMessages.mint() })
