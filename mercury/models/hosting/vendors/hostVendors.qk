@@ -515,8 +515,18 @@ function keptWords(client: HostVendor, pod: runpod.HostPod): string | null {
   return client.huggingface != null ? huggingface.keptWords(pod) : null
 }
 
-function stateWords(client: HostVendor, pod: runpod.HostPod): string | null {
-  return client.huggingface != null ? huggingface.stateWords(pod.status, pod.cost).words : client.modal != null ? modal.stateWords(pod.status, pod.cost).words : null
+function stateWords(client: HostVendor, pod: runpod.HostPod): modal.ModalState | null {
+  return client.huggingface != null ? huggingface.stateWords(pod.status, pod.cost) : client.modal != null ? modal.stateWords(pod.status, pod.cost) : null
+}
+
+function spend(client: HostVendor, id: string): hostVendor.HostSpend | null uses files, shell, clock, network, random fails VendorFailure {
+  const served = client.modal
+  return served == null ? null : modal.spend(served, id)
+}
+
+function keptVolumes(client: HostVendor): hostVendor.HostKeptVolume[] uses files, shell, clock, network, random, screen fails VendorFailure {
+  const served = client.modal
+  return served == null ? [] : modal.keptVolumes(served)
 }
 
 function paidRow(client: HostVendor, pod: runpod.HostPod, now: int): string | null {

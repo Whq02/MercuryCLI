@@ -147,7 +147,13 @@ function machinesOf(vendor: hostVendors.HostVendorId): hostDoor.MachinesRead use
   if (incomplete != null) {
     failedRead(vendor, "machines", incomplete, null, "")
   }
-  return { pods: read.pods.map(pod => ({ pod, vendor })), complete: incomplete == null }
+  const volumes = catch hostVendors.keptVolumes(client)
+  return { pods: read.pods.map(pod => statedPod(client, pod)), complete: incomplete == null, volumes: volumes.ok ? volumes.value : null }
+}
+
+function statedPod(client: hostVendors.HostVendor, pod: runpod.HostPod): hostDoorList.DoorPod uses files, shell, network, clock, random {
+  const spent = catch hostVendors.spend(client, pod.id)
+  return { pod, vendor: client.vendor, stateWords: hostVendors.stateWords(client, pod), spent: spent.ok ? spent.value : null }
 }
 
 function recordOf(id: string): hostStore.HostRecord | null uses files, shell {
@@ -527,12 +533,8 @@ function clientOf(vendor: hostVendors.HostVendorId): hostVendors.HostVendor | nu
   }
 }
 
-function vendorPods(vendor: hostVendors.HostVendorId): hostCluster.HostResources | null uses files, shell, network, clock, random, screen, secrets {
-  const client = clientOf(vendor)
-  if (client == null) {
-    return null
-  }
-  return readVendor(vendor, "machines", () => hostCluster.listHostResources(client, true)) catch {
+function vendorPods(client: hostVendors.HostVendor): hostCluster.HostResources | null uses files, shell, network, clock, random, screen, secrets {
+  return readVendor(client.vendor, "machines", () => hostCluster.listHostResources(client, true)) catch {
     return null
   }
 }
@@ -545,8 +547,9 @@ function paidPods(): PaidRead uses files, shell, network, clock, random, screen,
     if (hostVendors.vendorKey(id) == null) {
       continue
     }
-    const read = vendorPods(id)
-    if (read == null) {
+    const client = clientOf(id)
+    const read = client == null ? null : vendorPods(client)
+    if (client == null || read == null) {
       complete = false
       errors.push(hostVendors.vendorLabel(id))
       continue
@@ -558,7 +561,7 @@ function paidPods(): PaidRead uses files, shell, network, clock, random, screen,
       failedRead(id, "machines", incomplete, null, "")
     }
     for (const pod of read.pods) {
-      pods.push({ pod, vendor: id })
+      pods.push(statedPod(client, pod))
     }
   }
   return { pods, complete, errors }
@@ -1152,7 +1155,7 @@ function mark(run: RoadRun, emit: llmHost.LlmHostEmit) uses files, shell, clock,
   let host: llmHost.LlmHostHost = { id: pod.id, managed: managedOf(api), price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, canResume: resume, resumeLabel: resumeLabel(run, control), canTune: canTune(run) }
   const stated = hostVendors.stateWords(api, pod)
   if (stated != null) {
-    host = { ...host, stateWords: stated }
+    host = { ...host, stateWords: stated.words }
   }
   const step = markStep(run, resume)
   if (step != null) {
