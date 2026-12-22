@@ -52,7 +52,7 @@ These options apply to the home screen also:
 | `-w parser` | Starts in a copy of the project. See [Give a chat its own copy of the project](#give-a-chat-its-own-copy-of-the-project). |
 | `--chat` | Starts without the Session Manager. |
 
-[The command line](COMMAND-LINE.md) lists all options.
+`mercury --help` lists all options.
 
 ## Open an earlier chat
 
@@ -79,7 +79,7 @@ Mercury does not delete a chat by itself. These are the usual reasons:
 | You started Mercury in a different folder. | Type `mercury sessions list --all`. Each row ends with the folder of the chat. Go to that folder. Then type `mercury -c`. |
 | You worked in a worktree. | Start with the same name again, for example `mercury -w parser`. Then select `Continue Last`. |
 | You worked in a different profile. | Start that profile, for example with `mercury2`. |
-| The chat is from Mercury 1.1. | Mercury 2.0 does not show the chats of 1.1. They stay in the folder of 1.1. See [Go back to Mercury 1.1](INSTALL.md#go-back-to-mercury-11). |
+| The chat is from Mercury 1.1. | The first start of 2.0 copies the chats of 1.1. Go to the project folder of the chat. Then type `mercury -r`. |
 | `records.retentionDays` is `0`. | Mercury did not save it. See [Where Mercury keeps your chats](#where-mercury-keeps-your-chats). |
 
 ## Run two chats at once
@@ -207,7 +207,7 @@ On macOS and Linux, `--multiplex` with `-w` also makes a tmux session in the wor
 
 Each chat is one file, `<id>.jsonl`, below `projects` in Mercury's home folder. On macOS and Linux, this is `~/.quicksilver/projects`. On Windows, it is `%LOCALAPPDATA%\Quicksilver\projects`.
 
-Mercury keeps the chats until you delete them. After 30 days it deletes the long outputs of tools and the file copies for `/rewind`. Only the days on which you use Mercury count. `records.retentionDays` in `settings.json` changes this number. With `0`, Mercury does not save new chats, and you cannot open them again.
+Mercury keeps the chats until you delete them. After 30 days it deletes the long outputs of tools and the file copies for `/rewind`. `records.retentionDays` in `settings.json` changes this number. With `0`, Mercury does not save new chats, and you cannot open them again.
 
 To make a file from a chat, type `/export notes.txt` in it. The file goes into the project folder. A name that ends with `.json` gives JSON. `/export` alone shows a card with the choices.
 

@@ -43,7 +43,7 @@ The five engines are five sizes of one model, `jialinyyzz/humanizer` from Huggin
 
 On a graphics card with 6 GB, `best fit` is `IQ2_XS-QAT`. With 8 GB it is `Q3-QAT`, with 12 GB `Q6_K`, and with 16 GB or more `Q8_0`.
 
-If an engine is larger than the graphics card, its row shows `GPU + CPU` or `CPU   slow`. It works, but each rewrite takes longer. Without a graphics card, all engines take a long time.
+If an engine is larger than the graphics card, its row shows `GPU + CPU` or `CPU   slow`. It works, but each rewrite takes longer. Without a graphics card, one paragraph can take many minutes.
 
 Copyedit uses llama.cpp. If the computer does not have it, type `/model`. Press `Enter` on the row `install llama.cpp`. Read [Local models](LOCAL-SETUP.md#start-a-local-model).
 
@@ -87,10 +87,10 @@ The engine starts with the first rewrite, so that rewrite takes longer. After te
 | --- | --- |
 | `Humanizer · Q3-QAT is not downloaded` | Type `/copyedit`. Press `Enter` on the row of the engine. |
 | `Copyedit runs its local engines on llama.cpp and none is installed` | Type `/model`. Press `Enter` on the row `install llama.cpp`. |
-| `Humanizer needs build 11335 or newer` | Update your llama.cpp, or install the one of Mercury in `/model`. |
+| `needs build 11335 or newer` | Update your llama.cpp, or install the one of Mercury in `/model`. |
 | `none of its 4 tries passed every check` | Write the paragraph in a different form, or use a larger engine. The text stays as it was. |
 | `Copyedit's voice cannot be used` | Correct the file of the voice, or type `/copyedit voice off`. |
 | `The voice's 14 examples take 7490 of the engine's 4096 tokens` | Remove examples from the file. The message shows how many tokens to cut. |
 | `is not the one Copyedit expects` | Move the file that the message names. Then select the engine again to download it. |
 
-If the window says `No GPU on this machine can hold an engine`, it also names the extension `paraphrase`. That extension sends your text over the internet to Scribbr. The terms of Scribbr do not permit automatic use.
+If the window says `No GPU on this machine can hold an engine`, it also names the extension `paraphrase`. That extension sends your text over the internet to Scribbr. Do not use it for text that must stay on your computer.

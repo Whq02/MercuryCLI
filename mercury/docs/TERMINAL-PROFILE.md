@@ -56,4 +56,4 @@ If your terminal can show progress in its tab, Mercury uses that. To turn it off
 - If the terminal shows incorrect characters after Mercury closed, run `reset`.
 - `mercury health` has the row `Terminal profile`. It tells what your terminal does not have.
 
-[Keys](KEYS.md) lists the keys of each part of the screen.
+`/keys` lists the keys of each part of the screen.

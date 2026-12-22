@@ -195,7 +195,7 @@ To use the cards without a mouse, press `tab` in the empty composer. Move with `
 
 ## Keyboard shortcuts
 
-Press `?` in the empty composer, or type `/keys`, to see every key. The page [Keys](KEYS.md) also lists them. To find an action, enter a word. These keys are the most important:
+Press `?` in the empty composer, or type `/keys`, to see every key. To find an action, enter a word. These keys are the most important:
 
 | Key | Effect |
 | --- | --- |

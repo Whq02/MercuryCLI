@@ -2,7 +2,7 @@ const HELP_WIDTH = 100
 const KINDS: Map<string, string> = { string: "text", integer: "whole number", number: "number", boolean: "`true` or `false`", array: "list", object: "map" }
 
 function pages(cwd: string): [string, string][] uses files, shell {
-  return [["docs/COMMANDS.md", commandsPage(cwd)], ["docs/COMMAND-LINE.md", commandLinePage()], ["docs/KEYS.md", keysPage()], ["docs/PROVIDER-LIST.md", providersPage()], ["docs/SETTINGS-REFERENCE.md", settingsPage()]]
+  return [["COMMANDS.md", commandsPage(cwd)], ["COMMAND-LINE.md", commandLinePage()], ["KEYS.md", keysPage()], ["PROVIDER-LIST.md", providersPage()], ["SETTINGS-REFERENCE.md", settingsPage()]]
 }
 
 function commandLine(command: commands.Command): string {

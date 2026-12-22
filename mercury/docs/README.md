@@ -8,7 +8,7 @@ Mercury runs on macOS, Linux and Windows. This is version 2.0.
 
 ## Start
 
-1. Install Mercury with the one line in [Install](docs/INSTALL.md).
+1. Install Mercury with the one line in [Install](INSTALL.md).
 2. Open a terminal in your project folder and type `mercury`.
 3. The first start asks for a theme and a sign-in. Then it asks `Trust this folder?`. To start without a sign-in, press `s` at the sign-in step.
 4. On the home screen, select `New Session` and press Enter.
@@ -22,39 +22,39 @@ For one question without a screen, type `mercury run "your question"`.
 
 | You want to | Page |
 | --- | --- |
-| install, update or remove Mercury, or move from 1.1 | [Install](docs/INSTALL.md) |
-| go back to a chat, run more than one, close or delete one | [Sessions](docs/SESSIONS.md) |
-| use the chat screen and its keys, or undo a change | [The chat](docs/CHAT.md) |
-| sign in, use an API key or see your usage | [Providers and sign-in](docs/PROVIDERS.md) |
-| select a model or its effort, add an endpoint or search the web | [Models](docs/MODELS.md) |
-| decide what the agent can do without a question | [Trust and permissions](docs/TRUST.md) |
-| edit a setting | [Settings](docs/SETTINGS.md), [every setting](docs/SETTINGS-REFERENCE.md) |
-| let more than one agent work | [The crew](docs/CREW.md) |
-| let a second model give advice | [Advisor](docs/ADVISOR.md) |
-| add MCP servers or skills | [MCP servers, extensions and skills](docs/KIT.md) |
-| make or install an extension | [Extensions](docs/EXTENSIONS.md) |
-| run your own command at an event | [Hooks](docs/HOOKS.md) |
-| let Mercury keep facts of a project | [Memory](docs/MNEME.md) |
-| start work at a time or again and again | [Schedules](docs/SATURN.md) |
-| use Mercury in a script, in CI or in an editor | [Automation](docs/AUTOMATION.md) |
-| let a different agent use Mercury | [Mercury as an MCP server](docs/MCP-SERVER.md) |
-| run a model on your computer | [Local models](docs/LOCAL-SETUP.md) |
-| run a model on a GPU in a data centre, or connect a model server | [Model hosts](docs/LLM-HOST.md) |
-| run CI or an agent on a different machine | [Cloud runners](docs/CLOUD-RUNNERS.md) |
-| edit a file on a different machine | [Files on another machine](docs/REMOTE-FILES.md) |
-| let it use your screen or a browser | [Computer use](docs/COMPUTER-USE.md), [Browser](docs/BROWSER.md) |
-| use your phone | [Phone](docs/PHONE.md) |
-| use your voice, not the keyboard | [Voice](docs/VOICE.md) |
-| make images or video | [Images and video](docs/MEDIA.md) |
-| read or make a PDF, a Word file or a spreadsheet | [Documents](docs/DOCUMENTS.md) |
-| see a report or a design as a page | [Samples](docs/SAMPLES.md) |
-| debug a program or run its tests | [Debugger and tests](docs/DEBUGGER.md) |
-| rename or find code in the full project | [Code intelligence](docs/LANGUAGE-SERVICE.md) |
-| change the colours, the sound or the motion | [Your terminal](docs/TERMINAL-PROFILE.md) |
-| know which shell runs the commands | [The shell](docs/TERMINAL-RUNTIME.md) |
-| find why something does not work | [Health](docs/HEALTH-CERTIFICATE.md) |
+| install, update or remove Mercury, or move from 1.1 | [Install](INSTALL.md) |
+| go back to a chat, run more than one, close or delete one | [Sessions](SESSIONS.md) |
+| use the chat screen and its keys, or undo a change | [The chat](CHAT.md) |
+| sign in, use an API key or see your usage | [Providers and sign-in](PROVIDERS.md) |
+| select a model or its effort, add an endpoint or search the web | [Models](MODELS.md) |
+| decide what the agent can do without a question | [Trust and permissions](TRUST.md) |
+| edit a setting | [Settings](SETTINGS.md) |
+| let more than one agent work | [The crew](CREW.md) |
+| let a second model give advice | [Advisor](ADVISOR.md) |
+| add an MCP server | [MCP servers](KIT.md) |
+| install or make an extension, or write a skill | [Extensions and skills](EXTENSIONS.md) |
+| run your own command at an event | [Hooks](HOOKS.md) |
+| let Mercury keep facts of a project | [Memory](MNEME.md) |
+| start work at a time or again and again | [Schedules](SATURN.md) |
+| use Mercury in a script, in CI or in an editor | [Automation](AUTOMATION.md) |
+| let a different agent use Mercury | [Mercury as an MCP server](MCP-SERVER.md) |
+| run a model on your computer | [Local models](LOCAL-SETUP.md) |
+| run a model on a GPU in a data centre, or connect a model server | [Model hosts](LLM-HOST.md) |
+| run CI or an agent on a different machine | [Cloud runners](CLOUD-RUNNERS.md) |
+| edit a file on a different machine | [Files on another machine](REMOTE-FILES.md) |
+| let it use your screen or a browser | [Computer use](COMPUTER-USE.md), [Browser](BROWSER.md) |
+| use your phone | [Phone](PHONE.md) |
+| use your voice, not the keyboard | [Voice](VOICE.md) |
+| make images or video | [Images and video](MEDIA.md) |
+| read or make a PDF, a Word file or a spreadsheet | [Documents](DOCUMENTS.md) |
+| see a report or a design as a page | [Samples](SAMPLES.md) |
+| debug a program or run its tests | [Debugger and tests](DEBUGGER.md) |
+| rename or find code in the full project | [Code intelligence](LANGUAGE-SERVICE.md) |
+| set the colours, the sound or the motion | [Your terminal](TERMINAL-PROFILE.md) |
+| see which shell runs the commands | [The shell](TERMINAL-RUNTIME.md) |
+| find why something does not work | [Health](HEALTH-CERTIFICATE.md) |
 
-Mercury writes three lists itself: [slash commands](docs/COMMANDS.md), [the command line](docs/COMMAND-LINE.md) and [keys](docs/KEYS.md).
+Mercury also writes five lists itself. They are not in the repository: `COMMANDS.md`, `COMMAND-LINE.md`, `KEYS.md`, `PROVIDER-LIST.md` and `SETTINGS-REFERENCE.md`. In a chat, `/` shows the commands and `/keys` shows the keys. In a terminal, `mercury --help` shows the options.
 
 You can also ask Mercury. Type your question in a chat, for example `how do I use my own model server?`. It answers from these pages.
 

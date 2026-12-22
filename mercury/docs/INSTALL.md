@@ -6,7 +6,7 @@ Mercury is one program. The installer puts it in your own user folder. It does n
 
 ## Install
 
-If you already use Mercury 1.1, run `mercury update` first, then start `mercury`. See [Move from Mercury 1.1 to 2.0](#move-from-mercury-11-to-20).
+If Mercury 1.1 is on this computer, first run `mercury update`. Then start `mercury`. [Move from Mercury 1.1 to 2.0](#move-from-mercury-11-to-20) tells the steps.
 
 On macOS or Linux, run this line in a terminal:
 
@@ -28,9 +28,9 @@ powershell.exe -NoProfile -Command "irm https://mercury-cli.ai/install.ps1 | iex
 
 Then open a new terminal, go to your project folder and type `mercury`. [Sessions](SESSIONS.md) tells what to do next. You can run the install line again at any time. Your settings and sessions stay.
 
-If another `mercury` command is present, the installer stops and names it. Move that command aside or use the `--force` line that the installer prints for your shell. This puts the new command first and can replace an existing file at its path. Save that file first.
+If a different `mercury` command is on your computer, the installer stops. It says `another mercury command is at` and the path. If that command is Mercury 1.1, read [Move from Mercury 1.1 to 2.0](#move-from-mercury-11-to-20). For a different program, use the line with `--force` that the installer prints. That line puts the new command first on your `PATH` and can replace a file with the name `mercury`. If you need that file, make a copy of it first.
 
-The npm, bun, mise and Homebrew commands install 1.1.11 first. Start `mercury` and choose **Yes** to move to 2.0.
+`npm`, `bun`, `mise` and Homebrew install version 1.1.11. After that, start `mercury`. Select `Yes` to move to 2.0.
 
 ## What your computer needs
 
@@ -64,7 +64,7 @@ To install a specified version, set `MERCURY_VERSION` before the `sh` command, f
 | installed versions | `~/.quicksilver/versions` | `%LOCALAPPDATA%\Quicksilver\versions` |
 | settings, sign-ins, sessions | `~/.quicksilver` | `%LOCALAPPDATA%\Quicksilver` |
 
-`mercury update --status` shows the version that runs, the installed versions and these folders.
+`mercury --version` shows the version. `mercury update --status` shows also the installed versions and these folders.
 
 ## Update
 
@@ -86,28 +86,38 @@ A window that is open during an update continues with its old version. To move o
 
 | Answer | What occurs |
 | --- | --- |
-| yes | Mercury downloads 2.0 and shows a progress bar. Then it closes. The next `mercury` is 2.0. |
-| later | You stay on 1.1. Mercury asks again at the next start. |
-| no | You stay on 1.1. Mercury does not ask at the start. The next `mercury update` moves you to 2.0. |
+| `Yes` | Mercury downloads 2.0 and shows a progress bar. Then it closes. The next `mercury` is 2.0. |
+| `Later` | You stay on 1.1. Mercury asks again at the next start. |
+| `No` | You stay on 1.1. Mercury does not ask at the start. The next `mercury update` moves you to 2.0. |
 
 This is the same if you installed 1.1 with the install script, the PowerShell script, npm or Homebrew.
 
-The first start of 2.0 copies your settings, your sign-ins, your skills, your `MERCURY.md`, your key bindings and your phone connections from 1.1. It does not change the folder of 1.1, `~/.mercury`. [Compatibility](COMPATIBILITY.md) lists what moves to 2.0.
+The first start of 2.0 copies from 1.1 your settings, sign-ins, chats, memory, skills, `MERCURY.md`, key bindings and phone connections. It does not change the folder of 1.1, `~/.mercury`. [Compatibility](COMPATIBILITY.md) lists what moves to 2.0.
+
+To open a chat of 1.1, go to its project folder and type `mercury -r`. [Sessions](SESSIONS.md#open-an-earlier-chat) tells more.
 
 ## Go back to Mercury 1.1
 
 The folder of 1.1 stays on your computer. To use 1.1 again:
 
-1. Run `mercury daemon stop`.
-2. Run `~/.mercury/versions/1.1.10/mercury install --force`.
+1. Close all Mercury windows. Then run `mercury daemon stop`.
+2. Run the line for your system:
 
-Your 1.1 sign-ins and settings are still there.
+| System | Line |
+| --- | --- |
+| macOS, Linux | `~/.mercury/versions/1.1.11/mercury install --force` |
+| Windows PowerShell | `& "$env:USERPROFILE\.mercury\versions\1.1.11\mercury.cmd" install --force` |
+| Windows Command Prompt | `"%USERPROFILE%\.mercury\versions\1.1.11\mercury.cmd" install --force` |
+
+3. Start `mercury`. When it asks `Move to the new Mercury?`, select `No`.
+
+Your 1.1 sign-ins, settings and chats are still there. Chats that you made in 2.0 stay in 2.0. `mercury update` moves you to 2.0 again. `mercury update --rollback` in 2.0 does not go back to 1.1.
 
 ## Remove Mercury
 
-Close the other Mercury windows. Run `mercury daemon stop` and wait for the command to finish.
+Close the other Mercury windows. Run `mercury daemon stop`. Wait until that command ends.
 
-On macOS or Linux, run `mercury install --uninstall`. On Windows, use the command script so the running program is not the file you remove. In PowerShell:
+On macOS or Linux, run `mercury install --uninstall`. On Windows, use the full path of the command. In PowerShell:
 
 ```powershell
 & "$env:LOCALAPPDATA\Quicksilver\bin\mercury.cmd" install --uninstall
@@ -121,13 +131,15 @@ In Command Prompt:
 
 This removes the managed `mercury` command. It keeps the installed versions, the `PATH` entry, your settings and your sessions. Package managers keep their own commands.
 
-To remove the installed versions and your data as well, delete the folder `~/.quicksilver`. On Windows, the folder is `%LOCALAPPDATA%\Quicksilver`.
+To remove the installed versions and your data also, delete the folder `~/.quicksilver`. On Windows, the folder is `%LOCALAPPDATA%\Quicksilver`.
 
 CAUTION: If you want to keep your chats, do not delete that folder. It holds all settings, sign-ins and sessions. You cannot get them back.
 
 ## When something goes wrong
 
 **`mercury: command not found`.** Open a new terminal. If the terminal still does not find the command, add its folder to your `PATH`. On macOS and Linux, the line is `export PATH="$HOME/.local/bin:$PATH"`.
+
+**`mercury` `is not recognized` (Windows).** Close the terminal. Then open a new terminal. If it still does not find the command, add the folder `%LOCALAPPDATA%\Quicksilver\bin` to the `Path` of your user. To start Mercury without that, use `& "$env:LOCALAPPDATA\Quicksilver\bin\mercury.cmd"` in PowerShell.
 
 **A different version starts.** A second `mercury` is before this one on your `PATH`. Run `mercury update --status`: the line `stable command` shows the one that the installer made. `mercury health` also tells you about it.
 
@@ -138,5 +150,7 @@ CAUTION: If you want to keep your chats, do not delete that folder. It holds all
 **`another install/update is already running`.** Wait until the other installation stops. Then run the command again.
 
 **`GitHub could not be reached for the release listing`.** Check your network and your proxy, and run `mercury update` again. Your active version does not change.
+
+**`Mercury could not finish copying your 1.1 chats and memory`.** Mercury starts, but chats of 1.1 can be absent. The files in `~/.mercury` do not change. If the line says `The disk is full`, make space on the disk. Then start Mercury again.
 
 **The new version does not start.** Mercury starts each new version one time before it uses it. If that start fails, the old version stays active. You can also run the install line again.

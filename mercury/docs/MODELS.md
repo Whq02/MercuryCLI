@@ -34,11 +34,9 @@ A few models have two context windows, for example Opus 4.6: `1M ctx` and `200k 
 
 You can also type the model: `/model opus`, `/model Opus 5.6` or `/model claude-opus-5-6`. The answer tells you how to go back:
 
-`Model now: Opus 5.6   21:23 UTC   saved as your default for new sessions — /model claude-haiku-5-5 switches back to Haiku 5.5`
+`Opus 5.6 → claude-opus-5-6   21:23 UTC   saved as your default for new sessions — /model claude-haiku-5-5 switches back to Haiku 5.5`
 
 If no model has the name you typed, the window opens and shows the nearest names: `'opsu' names no listed model (nearest: Opus 5   Opus 5.6   Opus 5.5); pick a row below`.
-
-If you type a model id that the provider's list does not name, such as a model that the provider released today, Mercury sends it. A note tells you one time: `Claude subscription model list does not name 'claude-opus-5-7' — it is sent for the provider to decide.`
 
 ## Change the default model
 
@@ -61,7 +59,8 @@ A new chat takes the first item of this list that you set:
 | --- | --- |
 | `opus`, `sonnet`, `haiku`, `fable` | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 |
 | `Opus 5.6`, `Sonnet 5.6` | Latest Claude Opus and Claude Sonnet. `opus` and `sonnet` alone still give 5.5. |
-| `gpt`, `glm`, `kimi`, `deepseek`, `grok`, `muse`, `mistral`, `minimax`, `cohere`, `qwen` | First model that your account at this provider lists |
+| `gpt` | Latest GPT model that your account has |
+| `glm`, `kimi`, `deepseek`, `grok`, `muse`, `mistral`, `minimax`, `cohere`, `qwen` | Default model of this provider for your account |
 | `claude-opus-5-6`, `gpt-6.3-astra` | Model with this id |
 | `claude-opus-4-6[1m]` | Opus 4.6 with its 1M context window |
 | `openrouter/<vendor>/<model>`, `huggingface/<org>/<model>` | Model of a gateway |
@@ -111,7 +110,7 @@ For faster answers at a lower cost, choose a smaller model, for example Haiku 5.
 
 The chat shows the reasoning of the model as one row: `∴ thinking… ▸`. Press `ctrl+o` to read the text. Press `ctrl+o` again to go back.
 
-To stop the reasoning, open `/config` and select `Thinking`. Press `→` for `off`, then `Enter` to save. The setting is `engine.reasoning`. A few models always reason: the row then says `n/a — Fable 5.2 keeps thinking on` or `n/a — GPT models take the effort dial`. For those models, use a lower effort.
+To stop the reasoning, open `/config`, type `thinking` and press `Enter` to select the row. Press `→` for `off`, then `Enter` to save. The setting is `engine.reasoning`. A few models always reason: the row then says `n/a — Fable 5.2 keeps thinking on` or `n/a — GPT models take the effort dial`. For those models, use a lower effort.
 
 ## Which model does the small work
 
@@ -144,7 +143,7 @@ The side panel then shows `33k` as the window, and the cost in dollars in place 
 
 Mercury can use every server that has the OpenAI API, for example vLLM or a gateway of your team.
 
-Type `/logins`, select `Add an OpenAI-compatible endpoint` and press `Enter`. Mercury asks for the address (`http://192.168.1.20:8000/v1`), a name and a key. If the server has no key, leave the key empty. The answer is `mybox added at http://192.168.1.20:8000/v1   2 models   /model shows them under mybox`.
+Type `/logins`, select `Add an OpenAI-compatible endpoint` and press `Enter`. Mercury asks for the address (`http://192.168.1.20:8000/v1`), a name and a key. The name field already has a name from the address. To use your own name, delete that text with `Backspace` first. If the server has no key, leave the key empty. The answer is `mybox added at http://192.168.1.20:8000/v1   2 models   /model shows them under mybox`.
 
 Mercury writes the server into `settings.json` in its home folder. You can also write it there yourself:
 
@@ -189,8 +188,7 @@ Mercury never uses a different provider in place of the one you chose. It stops 
 | `choose a model` | Open `/model` and choose a row. |
 | `names no listed model` | Use one of the nearest names, or read the names in `mercury models`. |
 | `not served by the connected OpenAI API key` | Choose a different row, or sign in to an account that has the model. |
-| `model list does not name` | This is a note, not a refusal. Mercury sends the model id that you typed, and the provider's answer tells you if your account can use it. |
-| `is not offered by` | This account or endpoint does not have the model. The message then gives the models that you can use. |
+| `is not offered by the OpenAI API key (env) live catalogue` | Your account does not have this model. The message then gives the models that you can use. |
 | `Prompt is too long` | Type `/compact` or `/clear`, or choose a model with a larger window. |
 | `has no configured endpoint in compatProvider` | Correct the name after `compat/`, or add it to your settings. |
 | `no local server lists this model` | Start the local server, then open `/model` again. |
