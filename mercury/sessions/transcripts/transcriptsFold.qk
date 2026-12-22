@@ -168,7 +168,7 @@ function finished(st: FoldState, until?: string): Folded uses clock fails json.B
   past.fileHistorySnapshots = fileHistorySnapshotChain(st.snapshots, chain)
   chain = withoutOperatorRewinds(chain)
   clock.sleep(0)
-  let history = transcriptMessages.turnsOfRows(chain)
+  let history = resultPairing.distinctCalls(transcriptMessages.turnsOfRows(chain))
   clock.sleep(0)
   const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
   if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {

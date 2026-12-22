@@ -2,11 +2,11 @@ const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
 const FAILED = "the provider reported an error during the reply"
 
-type Call = { id: string, name: string, pieces: string[], extraContent?: string, door?: bool }
+type Call = { id: string, providerId: string | null, native: string, name: string, pieces: string[], extraContent?: string, door?: bool }
 
 type Detail = { kind: string, index: string, id: string, order: string[], texts: Map<string, string>, raws: Map<string, string> }
 
-type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string, details: Detail[], keeps: bool, mode: string, pending: string }
+type Stream = { text: string[], thinking: string[], field: string, ids: wirecore.CallIds, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string, details: Detail[], keeps: bool, mode: string, pending: string }
 
 const GROWING_FIELDS = ["text", "summary", "data"]
 const PROVIDER_TERMINATIONS = ["content_filter", "insufficient_system_resource", "network_error"]
@@ -87,6 +87,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     gap = ","
   }
   const pictured = !has(variant, "noimage")
+  const sent = wirecore.sentCallIds(r.history)
   for (const turn of r.history) {
     if (turn.role == "assistant") {
       let texts: string[] = []
@@ -187,7 +188,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
             }
           }
           out.push(`${gap}{"role":"tool","tool_call_id":`)
-          json.quote(part.id, out)
+          json.quote(sent.get(part.id) ?? part.id, out)
           out.push(",\"content\":")
           json.quote(part.failed ? "[tool error] " + answer : answer, out)
           out.push("}")
@@ -331,7 +332,7 @@ function called(parts: dialog.Part[], family: string, listed: string[] | null, m
     switch (part.kind) {
       case "call":
         out.push(`${gap}{"id":`)
-        json.quote(part.id, out)
+        json.quote(part.providerId ?? part.id, out)
         out.push(",\"type\":\"function\",\"function\":{\"name\":")
         const input = wirecore.parse(part.text == "" ? "{}" : part.text)
         const given = part.providerText ?? (input == null ? part.text : json.stringify(input))
@@ -375,8 +376,8 @@ function recall(raw: string, mut thought: string[], mut reasoned: string[], mut 
   return false
 }
 
-function start(): Stream {
-  return { text: [], thinking: [], field: "", calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false, requireDone: false, served: "", details: [], keeps: false, mode: "prefix", pending: "" }
+function start(ids: wirecore.CallIds): Stream {
+  return { text: [], thinking: [], field: "", ids, calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false, requireDone: false, served: "", details: [], keeps: false, mode: "prefix", pending: "" }
 }
 
 function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
@@ -634,34 +635,41 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value, fam
   const at = indexed != null && indexed.kind == "int" ? indexed.int : -1
   let slot = -1
   for (let i = 0; i < state.calls.length && id != ""; i += 1) {
-    if (state.calls[i].id == id) {
+    if (state.calls[i].native == id) {
       slot = i
     }
   }
   const last = state.calls.length - 1
-  if (slot < 0 && at >= 0) {
+  if (slot >= 0) {
+    if (at >= 0 && !state.slots.has(at) && name != "" && ended(state.calls[slot])) {
+      slot = -1
+    }
+  } else if (at >= 0) {
     const held = state.slots.get(at)
     if (held != null) {
       const existing = state.calls[held]
-      const another = id != "" && id != existing.id && name != "" && (name != existing.name || closedArguments(whole(existing)))
-      slot = another ? -1 : held
+      const another = id != "" && id != existing.native && name != "" && (name != existing.name || closedArguments(whole(existing)))
+      slot = another || unnamedNext(existing, id, name, fragment) ? -1 : held
     }
-  } else if (slot < 0 && last >= 0) {
+  } else if (last >= 0) {
     if (id != "" && name == "" && !closedArguments(whole(state.calls[last]))) {
       slot = last
-    } else if (id == "" && (name == "" || name == state.calls[last].name)) {
+    } else if (id == "" && (name == "" || name == state.calls[last].name) && !unnamedNext(state.calls[last], id, name, fragment)) {
       slot = last
     }
   }
   if (slot < 0) {
-    if (id == "" || name == "") {
+    if (name == "") {
       return false
     }
     slot = state.calls.length
+    let ids = state.ids
+    const own = wirecore.callId(ids, id)
+    state.ids = ids
     const door = name == LOADED_TOOL.name
-    state.calls.push({ id: id, name: door ? "" : name, pieces: [], door })
+    state.calls.push({ id: own.id, providerId: own.providerId, native: id, name: door ? "" : name, pieces: [], door })
     if (!door) {
-      out.push(wirecore.event("call_start", slot, id, name, ""))
+      out.push(wirecore.event("call_start", slot, own.id, name, ""))
     }
   }
   if (at >= 0) {
@@ -678,6 +686,14 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value, fam
     }
   }
   return true
+}
+
+function ended(call: Call): bool {
+  return call.pieces.length > 0 && closedArguments(whole(call))
+}
+
+function unnamedNext(call: Call, id: string, name: string, fragment: string): bool {
+  return id == "" && call.native == "" && name != "" && fragment != "" && ended(call)
 }
 
 function innerName(raw: string): string {
@@ -1042,7 +1058,7 @@ function finish(state: Stream): dialog.Reply {
   }
   if (sound && callable(state.stop)) {
     for (const c of state.calls) {
-      reply.parts.push({ kind: "call", id: c.id, name: c.name, text: whole(c), extraContent: c.extraContent })
+      reply.parts.push({ kind: "call", id: c.id, name: c.name, text: whole(c), providerId: c.providerId, extraContent: c.extraContent })
     }
   }
   return reply
@@ -1089,7 +1105,7 @@ function finite(mut state: Stream, text: string, family: string): dialog.Event[]
   for (const call of wirecore.list(message, "tool_calls")) {
     const called = wirecore.at(call, "function")
     const given = completeArguments(call, family)
-    sound = sound && wirecore.text(call, "id") != "" && wirecore.text(call, "type") == "function" && wirecore.text(called, "name") != "" && given != null
+    sound = sound && wirecore.text(call, "type") == "function" && wirecore.text(called, "name") != "" && given != null
   }
   if (!sound) {
     return failed(state, out, "protocol")
@@ -1113,8 +1129,12 @@ function finite(mut state: Stream, text: string, family: string): dialog.Event[]
     const called = wirecore.at(call, "function")
     const slot = state.calls.length
     const given = completeArguments(call, family) ?? ""
-    state.calls.push({ id: wirecore.text(call, "id"), name: wirecore.text(called, "name"), pieces: [given], extraContent: callExtra(call, family) })
-    out.push(wirecore.event("call_start", slot, wirecore.text(call, "id"), wirecore.text(called, "name"), ""))
+    const native = wirecore.text(call, "id")
+    let ids = state.ids
+    const own = wirecore.callId(ids, native)
+    state.ids = ids
+    state.calls.push({ id: own.id, providerId: own.providerId, native, name: wirecore.text(called, "name"), pieces: [given], extraContent: callExtra(call, family) })
+    out.push(wirecore.event("call_start", slot, own.id, wirecore.text(called, "name"), ""))
     if (given != "") {
       out.push(wirecore.event("arguments", slot, "", "", given))
     }

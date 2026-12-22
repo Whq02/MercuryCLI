@@ -84,6 +84,53 @@ function statedCost(usage: json.Value): string | null {
   return null
 }
 
+type CallIds = { stem: string, made: int, taken: Set<string> }
+
+type CallId = { id: string, providerId: string | null }
+
+const PLAIN_ID = regex.compile("^[A-Za-z0-9_-]{8,}$", "")
+const COUNTED_ID = regex.compile("^[^0-9]*[0-9]{1,4}$", "")
+
+function callIds(history: dialog.Turn[], stem: string): CallIds {
+  let taken: Set<string> = new Set()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        taken.add(part.id)
+        taken.add(part.providerId ?? part.id)
+      }
+    }
+  }
+  return { stem, made: 0, taken }
+}
+
+function callId(mut ids: CallIds, native: string): CallId {
+  const free = native != "" && !ids.taken.has(native)
+  if (free) {
+    ids.taken.add(native)
+    if (regex.test(PLAIN_ID, native) && !regex.test(COUNTED_ID, native)) {
+      return { id: native, providerId: null }
+    }
+  }
+  const id = `call_${ids.stem}_${ids.made}`
+  ids.made += 1
+  ids.taken.add(id)
+  return { id, providerId: free ? native : null }
+}
+
+function sentCallIds(history: dialog.Turn[]): Map<string, string> {
+  let sent: Map<string, string> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind != "call" || part.providerId == null) {
+        continue
+      }
+      sent.set(part.id, part.providerId)
+    }
+  }
+  return sent
+}
+
 function event(kind: string, index: int, id: string, name: string, text: string): dialog.Event {
   return { kind: kind, index: index, id: id, name: name, text: text, usage: null, fault: null }
 }

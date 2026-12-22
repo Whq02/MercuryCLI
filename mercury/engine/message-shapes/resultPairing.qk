@@ -74,6 +74,40 @@ function reconcileResults(called: string[], next: dialog.Turn | null): dialog.Tu
   return parts.length > 0 ? { ...following, parts } : { role: "user", parts: [dialog.text(prompts.NO_CONTENT_MESSAGE)] }
 }
 
+function answeredFrom(history: dialog.Turn[], from: int, id: string): bool {
+  for (let at = from; at < history.length; at += 1) {
+    if (resultIdsOf(history[at]).includes(id)) {
+      return true
+    }
+    if (at > from && callIdsOf(history[at]).includes(id)) {
+      return false
+    }
+  }
+  return false
+}
+
+function distinctCalls(history: dialog.Turn[]): dialog.Turn[] {
+  let out = history
+  let known: Set<string> = new Set()
+  let renamed: Map<string, string> = new Map()
+  for (let at = 0; at < history.length; at += 1) {
+    for (let i = 0; i < history[at].parts.length; i += 1) {
+      const part = history[at].parts[i]
+      if (part.kind == "call") {
+        if (known.has(part.id) && answeredFrom(history, at, part.id)) {
+          renamed.set(part.id, `${part.id}-${known.size}`)
+        }
+        const id = renamed.get(part.id) ?? part.id
+        known.add(id)
+        if (id != part.id) out[at].parts[i] = { ...part, id }
+      } else if (part.kind == "result" && renamed.has(part.id)) {
+        out[at].parts[i] = { ...part, id: renamed.get(part.id) ?? part.id }
+      }
+    }
+  }
+  return out
+}
+
 type Admitted = { turn: dialog.Turn, calls: string[], tookOut: bool }
 
 function admittedAssistant(turn: dialog.Turn, mut admitted: string[]): Admitted {
