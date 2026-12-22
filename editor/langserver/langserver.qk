@@ -12,9 +12,11 @@ type Document = { uri: string, text: string, table: Table | null, painting: colo
 
 type Name = { from: int, to: int, home: string, at: int, shown: string }
 
+type Question = { id: json.Value, hover: bool, path: string, spot: Spot }
+
 type Image = { size: int, modified: int }
 
-type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: int, asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, string> | null }
+type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: int, waiting: Question[], asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, string> | null }
 
 const CAPABILITIES = `{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"definitionProvider":true,"hoverProvider":true,"semanticTokensProvider":{"legend":${colours.legend()},"full":true}},"serverInfo":{"name":"quickls"}}`
 const QUIET = 150
@@ -22,7 +24,7 @@ const POLL = 15
 const IDLE = 3600000
 
 function serve(target: schema.Target): int uses files, screen, shell, clock {
-  let s: Server = { target, program: shell.program(), root: "", ending: false, code: -1, docs: new Map(), order: [], due: new Set(), touched: 0, asks: [], shown: new Set(), child: -1, image: { size: 0, modified: 0 }, inbox: "", said: "", asked: "", sent: null }
+  let s: Server = { target, program: shell.program(), root: "", ending: false, code: -1, docs: new Map(), order: [], due: new Set(), touched: 0, waiting: [], asks: [], shown: new Set(), child: -1, image: { size: 0, modified: 0 }, inbox: "", said: "", asked: "", sent: null }
   let input = ""
   while (s.code < 0) {
     const got = frames.next(input)
@@ -32,9 +34,10 @@ function serve(target: schema.Target): int uses files, screen, shell, clock {
       handle(s, body)
       continue
     }
-    if (s.due.size > 0 && clock.ticks() - s.touched >= QUIET * 1000000) {
+    if (s.due.size > 0 && (s.waiting.length > 0 || clock.ticks() - s.touched >= QUIET * 1000000)) {
       settle(s)
     }
+    explain(s)
     if (s.asks.length > 0 && s.sent == null && s.due.size == 0) {
       ask(s)
     }
@@ -112,10 +115,11 @@ function take(mut s: Server, m: json.Value) uses files, screen, clock fails json
       s.order = s.order.filter(each => each != path)
       s.asks = s.order
     }
-    case "textDocument/definition":
-      reply(m.id, definition(s, local(params.textDocument.uri), params.position))
-    case "textDocument/hover":
-      reply(m.id, hover(s, local(params.textDocument.uri), params.position))
+    case "textDocument/definition", "textDocument/hover": {
+      const spot: Spot = params.position
+      s.waiting.push({ id: m.id, hover: method == "textDocument/hover", path: local(params.textDocument.uri), spot })
+      explain(s)
+    }
     case "textDocument/semanticTokens/full":
       reply(m.id, painted(s, local(params.textDocument.uri)))
     default:
@@ -358,9 +362,23 @@ function named(s: Server, path: string, spot: Spot): Name | null {
   return { from: start, to: start + rows[row + 1] - at, home: table.uses.homes[rows[row + 2]], at: rows[row + 3], shown: table.uses.shown[rows[row + 4]] }
 }
 
-function definition(s: Server, path: string, spot: Spot): string uses files {
-  const name = named(s, path, spot)
-  if (name == null || name.home == "") {
+function explain(mut s: Server) uses files, screen {
+  let left: Question[] = []
+  for (const each of s.waiting) {
+    const name = named(s, each.path, each.spot)
+    if (name != null) {
+      reply(each.id, each.hover ? hover(s, each.path, name) : definition(s, each.path, name))
+    } else if (s.due.has(each.path) || s.asks.includes(each.path) || s.sent != null && s.asked == each.path) {
+      left.push(each)
+    } else {
+      reply(each.id, "null")
+    }
+  }
+  s.waiting = left
+}
+
+function definition(s: Server, path: string, name: Name): string uses files {
+  if (name.home == "") {
     return "null"
   }
   const text = s.docs.get(name.home)?.text ?? stored(name.home)
@@ -385,11 +403,7 @@ function closest(text: string, word: string, at: int): int {
   return max(best, 0)
 }
 
-function hover(s: Server, path: string, spot: Spot): string {
-  const name = named(s, path, spot)
-  if (name == null) {
-    return "null"
-  }
+function hover(s: Server, path: string, name: Name): string {
   const text = s.docs[path].text
   const shown = name.shown == name.home && sourceset.inside(name.home, s.root) ? name.shown.slice(s.root.length + 1) : name.shown
   return json.stringify({ contents: { kind: "markdown", value: `\`\`\`quicksilver\n${shown}\n\`\`\`` }, range: { start: position(text, name.from), end: position(text, name.to) } })
