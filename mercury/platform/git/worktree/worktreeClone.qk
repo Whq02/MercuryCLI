@@ -565,19 +565,15 @@ function copyAnswers(work: Job<string>[]): string[] uses files, shell, screen, c
 
 function reflinkFile(from: string, at: string, boundMs: int): string uses files, shell {
   const copied = worktreeGit.runGitProgram(["cp", "--reflink=always", "-p", "-n", "--", from, at], ".", boundMs)
-  if (copied.code == -1) {
-    return "quiet"
-  }
   if (copied.code == 0) {
     return ""
   }
-  const said = copied.stderr.toLowerCase()
-  return said.includes("not supported") || said.includes("invalid cross-device") || said.includes("invalid argument") ? "ENOTSUP" : "EFAIL"
+  files.remove(at) catch {}
+  return copied.code == -1 ? "quiet" : "refused"
 }
 
 function reflinkTree(pair: AdmittedPair, scope: CloneScope, held: HeldBack | null, quietBoundMs: int): string uses files, shell, clock, random, screen {
   let folders: FolderStamp[] = []
-  let reflinked = 0
   let pending: Stage[] = [{ from: pair.source, at: pair.staged, to: pair.target }]
   while (pending.length > 0) {
     const stage = pending.pop() ?? { from: pair.source, at: pair.staged, to: pair.target }
@@ -637,13 +633,9 @@ function reflinkTree(pair: AdmittedPair, scope: CloneScope, held: HeldBack | nul
           return "quiet"
         }
         if (refused != "") {
-          if (reflinked == 0 && refused == "ENOTSUP") {
-            return "unsupported"
-          }
-          debugLog.logForDebugging(`worktree clone: ${pair.source} was not cloned file by file (${refused}); the folder is linked as before`, "warn")
+          debugLog.logForDebugging(`worktree clone: ${pair.source} was not cloned file by file; the folder is linked as before`, "warn")
           return "failed"
         }
-        reflinked += 1
       }
     }
   }
@@ -708,13 +700,13 @@ function reflinkRefused(pair: AdmittedPair, held: HeldBack | null, quietBoundMs:
   if (file == null) {
     return "none"
   }
+  files.part(file, 0, 1) catch {
+    return "failed"
+  }
   const probe = join(pair.staged, `.clone-probe-${shell.self()}`)
   const refused = reflinkFile(file, probe, quietBoundMs)
-  try {
-    files.remove(probe)
-  } catch (e: NotFound | Denied) {
-  }
-  return refused == "" ? "no" : refused == "quiet" ? "quiet" : refused == "ENOTSUP" ? "yes" : "failed"
+  files.remove(probe) catch {}
+  return refused == "" ? "no" : refused == "quiet" ? "quiet" : "yes"
 }
 
 function cpTree(pair: AdmittedPair, scope: CloneScope, answerBoundMs: int): CloneOutcome uses files, shell, clock, random, screen {
@@ -862,22 +854,15 @@ function cloneRefusedBetween(checkoutRoot: string, worktreeRoot: string): bool u
   }
   const probe = join(dirname(git.resolved(worktreeRoot, ".")), `${STAGING_MARK}probe-${shell.self()}-${base36(nextStaging())}`)
   for (const known of [join(checkoutRoot, ".git/HEAD"), join(checkoutRoot, ".git")]) {
-    const copied = worktreeGit.runGitProgram(["cp", "--reflink=always", "-n", "--", known, probe], ".", 30000)
-    try {
-      files.remove(probe)
-    } catch (e: NotFound | Denied) {
-    }
-    if (copied.code == 0) {
+    const refused = reflinkFile(known, probe, 30000)
+    files.remove(probe) catch {}
+    if (refused == "") {
       noteClones(volumes)
       return false
     }
-    const said = copied.stderr.toLowerCase()
-    if (said.includes("not supported") || said.includes("invalid cross-device") || said.includes("invalid argument")) {
-      noteCannotClone(volumes)
-      return true
-    }
   }
-  return false
+  noteCannotClone(volumes)
+  return true
 }
 
 function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: string, heldUnder: HeldUnder | null): string[] uses files, shell, clock, random, screen {
@@ -957,20 +942,15 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
     return carried
   }
   for (let first = 0; first < fileRels.length; first += REFLINKS_AT_ONCE) {
-    const batch = fileRels.slice(first, first + REFLINKS_AT_ONCE)
+    const batch = fileRels.slice(first, first + REFLINKS_AT_ONCE).filter(rel => !pathPresent(join(worktree, rel)))
     let copying = []
     for (const rel of batch) {
       copying.push(spawn reflinkFile(join(checkout, rel), join(worktree, rel), CLONE_ANSWER_BOUND_MS))
     }
     const answers = copyAnswers(copying)
     for (let i = 0; i < batch.length; i += 1) {
-      const refused = answers[i]
-      if (refused == "ENOTSUP") {
-        return carried
-      }
-      const rel = batch[i]
-      if (refused != "" && !pathPresent(join(worktree, rel))) {
-        debugLog.logForDebugging(`worktree carry: ${rel} was not cloned: ${refused}`, "warn")
+      if (answers[i] != "") {
+        debugLog.logForDebugging(`worktree carry: ${batch[i]} was not cloned`, "warn")
       }
     }
   }
