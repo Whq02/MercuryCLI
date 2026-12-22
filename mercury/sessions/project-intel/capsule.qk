@@ -246,7 +246,7 @@ function definedIn(workspace: string, scan: CodeScan, symbols: string[]): string
   return holders.filter(files => files.length == 1).map(files => files[0])
 }
 
-function pathTokens(task: string, workspace: string): string[] uses files {
+function pathTokens(task: string, workspace: string): string[] uses files, shell {
   let seen: string[] = []
   let basenames: string[] = []
   function add(path: string) {
@@ -302,7 +302,7 @@ function pathTokens(task: string, workspace: string): string[] uses files {
     }
   }
   const symbols = words.filter(word => regex.test(SYMBOL, word))
-  if (basenames.length > 0 || symbols.length > 0) {
+  if ((basenames.length > 0 || symbols.length > 0) && projectBoundary.nonProjectRootKindOf(workspace) == null) {
     const scan = collectCodeFiles(workspace)
     if (!scan.capped) {
       for (const name of basenames) {
