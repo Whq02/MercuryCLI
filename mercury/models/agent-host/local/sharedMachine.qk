@@ -163,6 +163,10 @@ door function gone(id: string, agent: string): bool {
 }
 
 door function forget(id: string) {
+  const machine = machines.get(id)
+  if (machine == null || machine.seats.size > 0) {
+    return
+  }
   machines.delete(id)
   runnerRows.factsMoved()
 }
@@ -255,9 +259,10 @@ function rented(id: string, ask: MachineAsk, seats: int, cancelled: () => bool):
       fail failed(why)
     }
     replaced(id, offer.perHourUsd * (clock.mark() - began) / HOUR_MS)
+    leased(id, "")
     doing(id, `another machine starts, the first did not (${tried.length} tried)`)
   }
-  fail failed(why == "" ? "No machine of that size is free at the price you agreed to. Nothing is rented." : why)
+  fail failed(why == "" ? "No machine of that size is free at the price you agreed to. Nothing is rented." : `${why} No other machine of that size is free at the price you agreed to.`)
 }
 
 function own(ask: MachineAsk, seats: int, cancelled: () => bool): runnerLease.RunnerLease uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
@@ -430,14 +435,15 @@ function spentUsd(machine: Machine): float uses clock {
 function end(id: string, why: string): string uses files, shell, network, clock, random, secrets {
   over(id, why)
   const machine = machineOf(id)
-  if (machine == null || machine.lease == "") {
-    forget(id)
+  if (machine == null) {
     return ""
   }
   const usd = spentUsd(machine)
-  let said = machine.ask.vendor == "box" ? "" : `${itemGap.GAP}the machine cost ${usd < 0.01 ? "less than 0.01" : usd.toFixed(2)} USD and is destroyed`
-  runnerLease.release(machine.lease, "completed") catch (e: computeTransport.ComputeFailed) {
-    said = `${itemGap.GAP}${e.message}`
+  let said = usd <= 0.0 ? "" : `${itemGap.GAP}the machine cost ${usd < 0.01 ? "less than 0.01" : usd.toFixed(2)} USD and is destroyed`
+  if (machine.lease != "") {
+    runnerLease.release(machine.lease, "completed") catch (e: computeTransport.ComputeFailed) {
+      said = `${itemGap.GAP}${e.message}`
+    }
   }
   for (const group of machine.purses.keys()) {
     if (!machinesHere().some(other => other.id != id && other.purses.has(group))) {
