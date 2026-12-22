@@ -264,10 +264,20 @@ function taken(): bool uses files, shell, clock, random, screen, secrets {
       return false
     }
     keep(shot)
+    rebound(shot)
     return true
   } catch {
     return false
   }
+}
+
+function rebound(shot: Snapshot) uses files, shell, clock, random, screen, secrets {
+  const key = qwenAccounts.resolveQwenApiKey()
+  const base = shot.baseUrl
+  if (key == null || base == null || qwenAccounts.qwenBoundBase() != null) {
+    return
+  }
+  qwenAccounts.rememberQwenBoundBase(key.key, base)
 }
 
 function stale(shot: Snapshot | null, now: int): bool {
