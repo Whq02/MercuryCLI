@@ -17,6 +17,7 @@ const BOUND_MS = 45000
 const LEAVE_MS = 60000
 
 const OFFER_RE = regex.compile("^(?:[1-9][0-9]*)?$", "")
+const COMMA_AMOUNT = regex.compile("^\\d+,\\d{1,2}$", "")
 
 type Launch = { runner: string, tail: string, ended: bool, read: bool }
 
@@ -42,8 +43,9 @@ function plural(count: int, one: string): string {
 }
 
 function usd(text: string): float | null {
-  const value = parseNumber(text.trim())
-  return text.trim() != "" && value != null && Number.isFinite(value) && value > 0.0 ? value : null
+  const given = text.trim()
+  const value = parseNumber(regex.test(COMMA_AMOUNT, given) ? given.replace(",", ".") : given)
+  return given != "" && value != null && Number.isFinite(value) && value > 0.0 ? value : null
 }
 
 function linuxBoxes(): hostBoxes.HostBox[] uses files, shell {
@@ -458,8 +460,13 @@ function chooseMachine(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initi
       emit({ title: "Vast.ai", words: "An offer id is a whole number." })
       continue
     }
-    const cap = usd(typed(ask, "cloud-cap", "Compute cap for one run, in USD", `Modal bills ${money(hostCosts.modalComputeRate())}/hr for the sandbox. Mercury turns the cap into a lifetime set when the sandbox is made, so Modal stops it even with this computer off. A volume and network are outside it.`, "1") ?? "")
+    const given = typed(ask, "cloud-cap", "Compute cap for one run, in USD", `Modal bills ${money(hostCosts.modalComputeRate())}/hr for the sandbox. Mercury turns the cap into a lifetime set when the sandbox is made, so Modal stops it even with this computer off. A volume and network are outside it.`, "1")
+    if (given == null) {
+      continue
+    }
+    const cap = usd(given)
     if (cap == null) {
+      emit({ title: "Modal", words: "Give a positive dollar amount for the compute cap, such as 2.50." })
       continue
     }
     return { target: "modal", capUsd: cap }
@@ -691,9 +698,13 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   let machine = chosen
   const hourly = check.hourly
   if (hourly != null) {
-    const ceiling = usd(typed(ask, "cloud-ceiling", "Hourly price ceiling, in USD", `That machine is ${money(hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(hourly * 120.0) / 100.0).toFixed(2)) ?? "")
-    if (ceiling == null) {
+    const given = typed(ask, "cloud-ceiling", "Hourly price ceiling, in USD", `That machine is ${money(hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(hourly * 120.0) / 100.0).toFixed(2))
+    if (given == null) {
       return { result: null, note: "" }
+    }
+    const ceiling = usd(given)
+    if (ceiling == null) {
+      return { result: null, note: `Give a positive dollar amount for the hourly price ceiling${itemGap.GAP}nothing was granted` }
     }
     let maxNetworkUsd: float | null = null
     if (check.networkFree != true) {
