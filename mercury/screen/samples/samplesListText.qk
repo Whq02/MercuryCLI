@@ -14,6 +14,6 @@ function sampleListRow(sample: connectorTypes.SampleRowV1, now: int): string {
   const title = glyphs.truncateToWidth(sample.title, SAMPLES_TITLE_WIDTH)
   const pad = compositor.spaces(Math.max(0, SAMPLES_TITLE_WIDTH - wrap.width(title)))
   const at = dates.parse(sample.updatedAt) catch { now }
-  const age = textFormat.formatRelativeTimeAgo(at, Math.max(now, at), "narrow")
+  const age = textFormat.formatRelativeTimeAgo(at, now, "narrow")
   return `${title}${pad} v${sample.version}${itemGap.GAP}${sampleContracts.sampleStateWord(sample.state)}${itemGap.GAP}${age}`
 }

@@ -193,8 +193,7 @@ type RelativeUnit = { unit: string, seconds: int, narrow: string }
 const RELATIVE_UNITS: RelativeUnit[] = [{ unit: "year", seconds: 31536000, narrow: "y" }, { unit: "month", seconds: 2592000, narrow: "mo" }, { unit: "week", seconds: 604800, narrow: "w" }, { unit: "day", seconds: 86400, narrow: "d" }, { unit: "hour", seconds: 3600, narrow: "h" }, { unit: "minute", seconds: 60, narrow: "m" }, { unit: "second", seconds: 1, narrow: "s" }]
 
 function formatRelativeTimeAgo(dateMs: int, nowMs: int, style: "long" | "short" | "narrow"): string {
-  const diff = (dateMs - nowMs) / 1000
-  const size = diff < 0 ? 0 - diff : diff
+  const size = max(0, nowMs - dateMs) / 1000
   let unit = RELATIVE_UNITS[6]
   for (const row of RELATIVE_UNITS) {
     if (row.seconds <= size) {
@@ -202,19 +201,11 @@ function formatRelativeTimeAgo(dateMs: int, nowMs: int, style: "long" | "short" 
       break
     }
   }
-  const n = diff / unit.seconds
+  const count = size / unit.seconds
   if (style == "narrow") {
-    if (diff == 0) {
-      return "0s ago"
-    }
-    return n < 0 ? `${0 - n}${unit.narrow} ago` : `in ${n}${unit.narrow}`
+    return `${count}${unit.narrow} ago`
   }
-  if (diff == 0) {
-    return "0 seconds ago"
-  }
-  const count = n < 0 ? 0 - n : n
-  const words = `${count} ${unit.unit}${count == 1 ? "" : "s"}`
-  return n < 0 ? `${words} ago` : `in ${words}`
+  return `${count} ${unit.unit}${count == 1 ? "" : "s"} ago`
 }
 
 function formatListingMetadata(log: ListingMetadata, nowMs: int): string {
