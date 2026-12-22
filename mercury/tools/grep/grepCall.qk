@@ -352,16 +352,16 @@ function buildArgs(input: GrepTool.Input, searchRoot: string, withholdEnvFiles: 
   return args
 }
 
-function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: string, seat: string, text?: string, documentKinds: string[] = []): Engine uses files, shell, clock fails tools.Refused {
+function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: string, seat: string, text?: string, documentKinds: string[] = [], page?: ripgrep.Page): Engine uses files, shell, clock fails tools.Refused {
   try {
-    return { answer: ripgrep.ripGrepAnswer(args, searchRoot, 0, seat, documentKinds, text), engine: "" }
+    return { answer: ripgrep.ripGrepAnswer(args, searchRoot, 0, seat, documentKinds, text, page), engine: "" }
   } catch (e: ripgrep.RipgrepUsageError) {
     const construct = e.diagnostic.toLowerCase().includes("regex parse error") ? pcreOnlyConstruct(pattern) : ""
     if (construct == "") {
       fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
     }
     try {
-      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat, documentKinds, text), engine: construct }
+      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat, documentKinds, text, page), engine: construct }
     } catch (again: ripgrep.RipgrepUsageError) {
       if (!again.diagnostic.toLowerCase().includes("pcre2 is not available")) {
         fail tools.Refused { why: searchResultText.ripgrepRejected(again.diagnostic), modelWhy: searchResultText.ripgrepRejected(again.diagnostic, true) }
@@ -375,6 +375,16 @@ function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: st
   } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
     fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
   }
+}
+
+function firstPage(input: GrepTool.Input, mode: string, directory: bool, readable: (lines: string[]) => string[] uses files, shell, still: (path: string) => bool): ripgrep.Page | null {
+  const given = input.head_limit.given
+  if (!directory || mode == "files_with_matches" || given && input.head_limit.whole == 0) {
+    return null
+  }
+  const limit = given ? input.head_limit.whole : GrepTool.DEFAULT_HEAD_LIMIT
+  const offset = input.offset.given && input.offset.whole > 0 ? input.offset.whole : 0
+  return { most: offset + limit + 1, perFile: mode == "content" && !given ? GrepTool.DEFAULT_PER_FILE_MATCHES : 0, readable, still }
 }
 
 function capContentMatches(lines: string[], afterSpan: int, cap: int): Capped {
@@ -466,7 +476,11 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
   const isDirectory = globPattern.kindOf(searchRoot) == "folder"
   let native: Engine = { answer: { lines: [], complete: true, reason: null }, engine: "" }
   if (!documentText.isSearchableDocument(searchRoot)) {
-    native = answerWithPcre2Fallback(input.pattern, args, searchRoot, seat, null, documentText.SEARCHABLE_DOCUMENT_EXTENSIONS)
+    const page = firstPage(input, mode, isDirectory, lines => {
+      const allowed = withoutDeniedFiles(lines, mode, searchRoot, rules)
+      return withholding ? withholdEnvFileLines(allowed, mode, input.numbered, rules, input.glob, searchRoot, base, mode == "content").lines : allowed
+    }, path => withholding && filesystem.isProjectEnvFileName(path))
+    native = answerWithPcre2Fallback(input.pattern, args, searchRoot, seat, null, documentText.SEARCHABLE_DOCUMENT_EXTENSIONS, page)
   }
   const docs = documentSearch.searchDocuments(native.answer, searchRoot, args, searchPattern, isDirectory, seat, mode, rules)
   let out = GrepTool.blank(mode)

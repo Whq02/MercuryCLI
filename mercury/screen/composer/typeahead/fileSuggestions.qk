@@ -335,7 +335,7 @@ function walkFiles(windows: bool): string[] uses files, shell, clock {
   if (!honourGitignore()) {
     args.push("--no-ignore-vcs")
   }
-  const found = ripgrep.ripGrepAnswer(args, ".", WALK_TIMEOUT_MS, "", [], null, WALK_MAX_BUFFER) catch {
+  const found = ripgrep.ripGrepAnswer(args, ".", WALK_TIMEOUT_MS, "", [], null, null, WALK_MAX_BUFFER) catch {
     return []
   }
   return found.complete ? found.lines.map(line => canonicalizeSuggestionPath(line.slice(2), windows)) : []

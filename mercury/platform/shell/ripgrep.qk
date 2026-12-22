@@ -9,6 +9,7 @@ const PIECE = 8388608
 const BATCH = 256
 const FOLDERS = 64
 const SPAN = 8388608
+const FIRST_SPAN = 1048576
 const SHARES = 16
 const WEIGHT = 32768
 const EVERY = 1152921504606846976
@@ -56,6 +57,10 @@ type Share = { paths: string[], texts: string[], warm: bool }
 
 type Found = { lines: string[], ends: int[], counts: Map<string, int[]>, re: regexscan.Scanner | null }
 
+type Page = { most: int, perFile: int, readable: (lines: string[]) => string[] uses files, shell, still: (path: string) => bool }
+
+type Tally = { told: int, lines: int, files: Map<string, int> }
+
 function start(seat: string, deadline: clock.Awake, cap: int): Run uses files {
   return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map(), documentKinds: [], documents: [], prior: false }
 }
@@ -97,14 +102,14 @@ function scanGroups(scope: string[], groups: string[][], root: string, seat: str
   return { counts: run.counts, searched: run.searched, lines: run.out, stopped: run.stopped }
 }
 
-function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, documentKinds: string[], text?: string, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
+function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, documentKinds: string[], text?: string, page?: Page, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
   const limit = timeoutMs > 0 ? timeoutMs : timeoutSeconds() * 1000
   let run = start(seat, clock.awake() + limit, cap)
   run.documentKinds = documentKinds
   try {
     run.opts = parse(args)
     if (text == null) {
-      search(run, target)
+      search(run, target, page)
     } else {
       let re = compiled(run.opts)
       if (run.opts.multiline) {
@@ -340,7 +345,7 @@ function override(given: string, caseless: bool): Glob fails Exit {
   return { text, pattern, negated, caseless, folder, anchored }
 }
 
-function search(mut run: Run, target: string) uses files, shell, clock fails Exit {
+function search(mut run: Run, target: string, page: Page | null = null) uses files, shell, clock fails Exit {
   const o = run.opts
   run.kinds = kinds(o)
   let whole = compiled(o)
@@ -360,7 +365,7 @@ function search(mut run: Run, target: string) uses files, shell, clock fails Exi
     }
     return
   }
-  walk(run, whole, target)
+  walk(run, whole, target, page)
 }
 
 function kinds(o: Options): glob.Pattern[] fails Exit {
@@ -482,7 +487,7 @@ function newlined(node: regexparse.Node): bool {
   return false
 }
 
-function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files, shell, clock fails Exit {
+function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page | null) uses files, shell, clock fails Exit {
   const o = run.opts
   if (!o.noIgnore) {
     run.global = globalIgnore()
@@ -491,6 +496,9 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
   let stack: Frame[] = []
   let pending: string[] = []
   let ready: Ready = { paths: [], parts: [], bytes: 0 }
+  let tally: Tally = { told: 0, lines: 0, files: new Map() }
+  let span = page == null ? SPAN : FIRST_SPAN
+  let full = false
   let runs = 0
   let place = ""
   enter(run, stack, root, "", 0, false)
@@ -539,7 +547,7 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
       }
     } else if (o.files) {
       emit(run, path)
-    } else {
+    } else if (!full || page != null && page.still(path)) {
       if (frame.path != place) {
         runs += 1
         place = frame.path
@@ -549,8 +557,10 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
         gather(pending, ready)
         runs = 0
         place = ""
-        if (ready.bytes >= SPAN) {
+        if (ready.bytes >= span) {
           batch(run, re, ready)
+          span = min(SPAN, span * 2)
+          full = full || page != null && pageIsFull(run, page, tally)
         }
       }
     }
@@ -559,6 +569,44 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
       watch(run)
     }
   }
+}
+
+function pageIsFull(run: Run, page: Page, mut tally: Tally): bool uses files, shell {
+  if (run.out.length < page.most) {
+    return false
+  }
+  const lines = page.readable(run.out.slice(tally.told))
+  tally.told = run.out.length
+  for (const line of lines) {
+    if (line == "--") {
+      continue
+    }
+    if (page.perFile > 0) {
+      const nul = line.indexOf("\0")
+      if (nul < 0 || !isMatch(line, nul + 1)) {
+        continue
+      }
+      const file = line.slice(0, nul)
+      const held = tally.files.get(file) ?? 0
+      if (held >= page.perFile) {
+        continue
+      }
+      tally.files.set(file, held + 1)
+    }
+    tally.lines += 1
+    if (tally.lines >= page.most) {
+      return true
+    }
+  }
+  return false
+}
+
+function isMatch(line: string, from: int): bool {
+  let at = from
+  while (at < line.length && line.charCodeAt(at) >= 48 && line.charCodeAt(at) <= 57) {
+    at += 1
+  }
+  return at < line.length && line[at] == ":"
 }
 
 function watch(mut run: Run) uses clock {
