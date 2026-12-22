@@ -232,6 +232,7 @@ function direct(): string[] {
     "0 secrets.guard(string, string): void call rt_secrets.guard",
     "0 secrets.redact(string, string, string): string raise rt_secrets.fault call rt_secrets.redact",
     "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll",
+    "0 files.storedKeys(): string[] call rt_secrets.files",
     "0 network.system(): string own",
     "0 network.extra(): string call rt_network.extra own",
     "0 network.proxy(): string call rt_network.proxy own",

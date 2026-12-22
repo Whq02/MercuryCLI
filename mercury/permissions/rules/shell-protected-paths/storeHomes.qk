@@ -40,12 +40,18 @@ function floorsWorld(cwd: string): reading.ReadWorld uses files, shell {
 type ShellFloor = { cwd: string, read: reading.CommandReading, walk: shellWalk.WalkState[] }
 
 function shellFloor(command: string, dialect: reading.ShellDialect, cwd: string): ShellFloor uses files, shell, random {
-  return { cwd, read: commandAnalysis.readCommand(command, dialect, floorsWorld(cwd)), walk: shellWalk.commandWalk(command, dialect == "powershell", cwd) }
+  unknownFolders.newQuestion()
+  const folderOf = (word: string): string | null => unknownFolders.knownValue(word, command)
+  return { cwd, read: commandAnalysis.readCommand(command, dialect, { ...floorsWorld(cwd), folderOf, printedPath: printedIn(command) }), walk: shellWalk.commandWalk(command, dialect == "powershell", cwd) }
 }
 
 function readForFloors(command: string, powershell: bool, cwd: string, returnsTo: string | null, folderOf: ((word: string) => string | null uses files, shell) | null): reading.CommandReading uses files, shell, random {
   const world = floorsWorld(cwd)
-  return commandAnalysis.readCommand(command, powershell ? "powershell" : "posix", { ...world, returnsTo, folderOf })
+  return commandAnalysis.readCommand(command, powershell ? "powershell" : "posix", { ...world, returnsTo, folderOf, printedPath: printedIn(command) })
+}
+
+function printedIn(command: string): (commands: reading.ReadCommand[], at: int) => string | null uses files, shell {
+  return (commands, at) => unknownFolders.printedPath(commands, at, command)
 }
 
 function mercuryHomes(): string[] uses files, shell {

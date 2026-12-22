@@ -743,9 +743,10 @@ function token(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): PsTo
           w.at += 1
         } else if (c == "\$" && charAt(text, w.at + 1) == "(") {
           w.at += 2
-          inner = inner.concat(group(w, r, ")", [], w.typed))
+          const read = group(w, r, ")", [], w.typed)
+          inner = inner.concat(read)
           w.at -= 1
-          value += reading.UNREAD_PART
+          value += total.printedPath(r, read) ?? reading.UNREAD_PART
         } else {
           value += c
         }
@@ -780,8 +781,10 @@ function token(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): PsTo
         continue
       }
       w.at += ch == "(" ? 1 : 2
-      inner = inner.concat(group(w, r, ")", [], !w.frame.cmd))
-      const said = w.said
+      const from = w.at
+      const read = group(w, r, ")", [], !w.frame.cmd)
+      inner = inner.concat(read)
+      const said = w.said ?? total.printedPath(r, read) ?? r.world.folderOf?.(text.slice(from, w.at - 1))
       if (said == null) {
         const maybe = w.maybe
         if (maybe != null) {

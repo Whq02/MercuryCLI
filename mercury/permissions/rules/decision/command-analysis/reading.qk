@@ -53,6 +53,7 @@ type ReadWorld = {
   windows: bool,
   folderOf: ((word: string) => string | null uses files, shell) | null,
   returnsTo: string | null,
+  printedPath?: ((commands: ReadCommand[], at: int) => string | null uses files, shell),
 }
 
 type CommandReading = { read: ShellRead, text: string, dialect: ShellDialect, exact: ParseForSecurityResult }

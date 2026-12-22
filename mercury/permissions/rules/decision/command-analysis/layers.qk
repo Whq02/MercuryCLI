@@ -2,6 +2,12 @@ const PRODUCT_WRAPPERS = ["nohup", "timeout", "nice", "env", "stdbuf"]
 const PLAIN_WRAPPERS = ["time", "exec", "builtin", "noglob", "nocorrect", "unbuffer", "chronic", "setsid", "ionice", "caffeinate", "arch", "watch", "xargs"]
 const WRAPPER_NAMES = ["nohup", "timeout", "nice", "env", "stdbuf", "time", "exec", "builtin", "noglob", "nocorrect", "unbuffer", "chronic", "setsid", "ionice", "caffeinate", "arch", "watch", "xargs", "command", "coproc", "busybox", "chrt", "taskset"]
 const FIND_EXEC = ["-exec", "-execdir", "-ok", "-okdir"]
+const SETTERS = ["export", "env", "declare", "typeset", "local", "readonly"]
+const FILLERS = ["read", "mapfile", "readarray", "getopts"]
+const CODE_READERS = ["eval", "source", ".", "iex", "invoke-expression"]
+const BY_NAME = regex.compile("^-\\w*n", "")
+const LINE_COUNTERS = ["grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack", "diff", "curl"]
+const FOLDER_FLAG = regex.compile("^(?:-C|--(?:chdir|directory|cwd|dir|prefix|work-tree|git-dir)(?:=|\$))", "")
 const MOVES = ["cd", "chdir", "set-location", "sl", "pushd", "push-location", "popd", "pop-location"]
 const SAME_SHELL = ["builtin", "command", "time", "noglob", "nocorrect"]
 const MOVE_VALUED = ["path", "literalpath", "stackname", "erroraction", "warningaction", "informationaction", "progressaction", "errorvariable", "warningvariable", "informationvariable", "outvariable", "outbuffer", "pipelinevariable"]
@@ -323,6 +329,46 @@ function layersOf(argv: string[], findRoots: string[] | null): reading.Layer[] {
 
 function inSameShell(layer: reading.Layer): bool {
   return layer.wrappers.every(name => SAME_SHELL.includes(name))
+}
+
+function unseenNames(argv: string[]): string[] {
+  let names: string[] = []
+  for (const layer of layersOf(argv, null)) {
+    const words = layer.argv.slice(1)
+    const sets = SETTERS.includes(layer.program)
+    let given: string[] = []
+    if (sets) {
+      given = words.filter(word => word.includes("=") || (layer.program != "env" && !wordKnown(word))).map(word => word.split("=")[0])
+    } else if (FILLERS.includes(layer.program)) {
+      given = words
+    } else if (layer.program == "printf" && words.length > 1 && words[0] == "-v") {
+      given = words.slice(1, 2)
+    }
+    if (CODE_READERS.includes(layer.program) || !wordKnown(layer.argv[0]) || given.some(name => !wordKnown(name)) || (sets && words.some(word => regex.test(BY_NAME, word)))) {
+      names.push("")
+    } else if (!sets) {
+      names = names.concat(given)
+    }
+  }
+  return names
+}
+
+function sentElsewhere(argv: string[]): bool {
+  const all = layersOf(argv, null)
+  for (let at = 0; at < all.length; at += 1) {
+    const layer = all[at]
+    const inner = at + 1 < all.length ? all[at + 1].argv.length : 0
+    const wraps = inner > 0 && layer.program != "find" && layer.program != "xargs"
+    const own = layer.argv.slice(0, Math.max(1, layer.argv.length - inner))
+    for (let index = 1; index < own.length && !LINE_COUNTERS.includes(layer.program); index += 1) {
+      const word = own[index]
+      const valued = word.includes("=") || index + 1 == own.length ? word : own[index + 1]
+      if (word.startsWith("-") && (wraps || regex.test(FOLDER_FLAG, word)) && !(wordKnown(word) && wordKnown(valued))) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 function moveOf(argv: string[], dialect: reading.ShellDialect): Move | null {

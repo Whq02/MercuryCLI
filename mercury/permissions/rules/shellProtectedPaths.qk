@@ -78,7 +78,7 @@ function evalCodePermission(code: string, cwd: string): permissions.PermissionRe
   }
   const homes = storeHomes.mercuryHomes()
   for (const literal of literals) {
-    for (const word of regex.split(SPACE_RUNS, literal)) {
+    for (const word of regex.split(SPACE_RUNS, literal.split("\\\$").join("\$"))) {
       for (const candidate of storeHomes.spellingsOf(word)) {
         if (shellWordPaths.mercurySecretPath(candidate, cwd) != null || storeHomes.couldNameSecret(candidate, cwd, homes, false)) {
           return denyVerdict(`Using ${word} is refused: it can name a file that holds Mercury's own credentials; use the product's sign-in and account surfaces instead.`)

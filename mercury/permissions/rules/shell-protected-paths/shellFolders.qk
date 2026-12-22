@@ -129,6 +129,10 @@ function canBeEntered(path: string): bool uses files, shell {
   return seen.owner == shell.uid() ? (seen.mode & 0o100) != 0 : (seen.mode & 0o011) != 0
 }
 
+function ranBefore(simple: reading.ReadCommand, turn: reading.ReadCommand, index: int): bool {
+  return !turn.background && (turn.maybes ?? []).every(context => (simple.maybes ?? []).includes(context)) && (turn.gates ?? []).every(gate => (simple.gates ?? []).some(own => (own[0] == gate[0] && own[1] == gate[1]) || (index >= own[0] && index < own[1])))
+}
+
 function insideGates(gates: int[][] | null, index: int): bool {
   return (gates ?? []).some(gate => index >= gate[0] && index < gate[1])
 }
@@ -167,7 +171,7 @@ function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersRea
       continue
     }
     const gated = insideGates(simple.gates, index)
-    const ran = !turn.background && (turn.maybes ?? []).every(context => (simple.maybes ?? []).includes(context)) && (turn.gates ?? []).every(gate => (simple.gates ?? []).some(own => (own[0] == gate[0] && own[1] == gate[1]) || (index >= own[0] && index < own[1])))
+    const ran = ranBefore(simple, turn, index)
     const moved = bare == null && (gated || ((operands.length == 1 || switched) && (regex.test(storeHomes.GLOB_PART, named) ? foldersNamedBy(named).length > 0 : canBeEntered(named))))
     if (ran && moved) {
       continue

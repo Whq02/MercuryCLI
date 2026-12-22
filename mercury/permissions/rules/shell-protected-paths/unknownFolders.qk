@@ -1,0 +1,632 @@
+const COULD_LIE = regex.compile("(?:^|[^\\w.-])function\\s+(?:[\"']?(?:git|mktemp)(?![\\w.-])|[^\\s(){]*[\$`\"'\\\\])|(?:(?<![\\w.-])(?:git|mktemp)|[\$`\"'}\\\\][\\w.-]*)[\"'}]?\\s*\\(\\s*\\)\\s*[\\w{(\$\"'./\\\\]|(?:functions|aliases|commands)\\[|(?<![\$\\w{.-])(?:cd|f)?path(?:\\[[^\\]]*\\])?\\+?=|(?<![\$\\w{])(?:PATH|GIT_\\w+|TMPDIR|CDPATH|BASH_ENV|BASH_FUNC\\w*|ENV|LD_\\w+|DYLD_\\w+)\\b|\\\$\\{(?:PATH|GIT_\\w+|TMPDIR|CDPATH):?=|/(?:git|mktemp)(?![\\w.-])", "")
+const PS_COULD_LIE = regex.compile("(?:^|[^\\w.-])(?:set-alias|new-alias|sal|nal|iex|invoke-expression|set-item|si|set-variable|sv|new-variable|nv|import-module|ipmo)(?=\$|\\s)|(?:function|filter)\\s+\\S*\\bgit\\b|(?<![\$\\w{])(?:env|function|alias|variable):|setenvironmentvariable|\\\$\\{?(?:env:(?:path|git_\\w+|temp|tmp)|function:[^\\s}]+|alias:[^\\s}]+)\\}?\\s*\\+?=|(?:^|[;|&({\\n])\\s*\\.\\s+\\S", "i")
+const LEAD_NAME = regex.compile("^(?:PATH|GIT_\\w+|TMPDIR|CDPATH|BASH_ENV|ENV|LD_\\w+|DYLD_\\w+)(?:=|\$)", "")
+const LOOPS = regex.compile("\\b(?:for|while|until|select)\\b", "")
+const SPOILERS = ["alias", "hash", "enable", "autoload", "zmodload", "ulimit", "prlimit"]
+const SETS_UNSEEN = regex.compile("\\b(?:eval|source|export|declare|typeset|local|readonly|env|read|mapfile|readarray|getopts)\\b|(?:^|[;|&({\\n])\\s*\\.\\s|printf\\s+-v", "")
+const ENDS = ["EXIT", "HUP", "INT", "QUIT", "TERM", "0", "1", "2", "3", "15"]
+const KILLS = regex.compile("\\bkill\\b", "")
+const NAMED = regex.compile("\\\$\\{[#!]?([A-Za-z_]\\w*)[^{}]*\\}|\\\$([A-Za-z_]\\w*)", "g")
+const SPACE_RUNS = regex.compile("\\s+", "")
+const PLACE_BENDERS = regex.compile("\\b(?:CDPATH|cdable_?vars|auto_?cd)\\b", "i")
+const AUTO_CD = regex.compile("\\bauto_?cd\\b", "i")
+const STARTERS = regex.compile("(?<![\$\\w{])(?:BASH_ENV|ZDOTDIR|PROMPT_COMMAND)\\b|--(?:rcfile|init-file)\\b", "")
+const NAMES_UNSEEN = regex.compile("\\b(?:declare|typeset|local|export|readonly)\\s+(?:-\\w+\\s+)*(?:-\\w*n\\b|[^\\s;|&=]*[\$`][^\\s=;|&]*=)", "")
+const GIVEN_BY_DEFAULT = regex.compile("\\\$\\{([A-Za-z_]\\w*):?=", "g")
+const SELF_DEFAULT = regex.compile("(?<![\$\\w])([A-Za-z_]\\w*)=(\"?)\\\$\\{\\1:?-[^{}]*\\}\\2(?=[\\s;&|)]|\$)", "g")
+const OPERATED = regex.compile("\\\$\\{(?:![A-Za-z_]|[A-Za-z_]\\w*(?:\\[[^\\]]*\\])?(?::[^-=?+}]|[%#/^,@~]))", "")
+const REDIRECTED = regex.compile("(?:(?<!<)<(?![<(&])|>{1,2}(?![>(&]))\\s*(\"[^\"]*\"|[^\\s;|&<>()\"']+)", "g")
+const TRAP_MOVES = regex.compile("[\$`=(<]|\\b(?:cd|chdir|pushd|popd|eval|source|alias|unalias|enable|hash|read|mapfile|printf)\\b|(?:^|[;&|{\\s])\\.\\s", "")
+const CD_RENAMED = regex.compile("(?:^|[^\\w.-])(?:function\\s+)?[\"']?(?:cd|chdir|pushd|popd)[\"']?\\s*\\(\\s*\\)|\\bfunction\\s+[\"']?(?:cd|chdir|pushd|popd)\\b", "")
+const HOME_LED = regex.compile("^~(?=/|\$)", "")
+const STACK_LED = regex.compile("^~(?:-|[+-]?\\d+)(?=/|\$)", "")
+const PLACED = regex.compile("^(?:/|\\.{1,2}(?:/|\$)|~|[a-z]:[\\\\/])", "i")
+const SWITCH = regex.compile("^//?[a-z]\$", "i")
+const JOINS = regex.compile("%[sb]/", "")
+const CMDLET = regex.compile("^[a-z]+-[a-z]+\$", "")
+const WORKS_BY_WORDS = ["git", "touch", "mkdir", "tee", "chmod", "chown", "chgrp", "find", "curl", "wget", "sudo", "export", "set", "trap", "wait", "kill", "ps", "read", "tr", "wc", "pr", "fmt", "expand", "shuf", "iconv", "split", "join", "file", "cksum", "md5sum", "sha1sum", "sha256sum", "shasum", "seq", "yes", "id"]
+const STANDING = regex.compile("\\bPWD\\b", "i")
+const LINK_KIND = regex.compile("^(?:symboliclink|junction|hardlink)\$", "i")
+const INTO_FOLDER = regex.compile("^(?:-\\w*t|--target-directory)", "")
+const QUIET = ["echo", "printf", "true", ":", "pwd", "cd", "pushd", "popd", "set", "test", "[", "ls", "date", "whoami", "id", "hostname", "uname", "mktemp", "dirname", "basename", "cat", "head", "tail", "wc", "grep", "cut", "tr", "sleep", "export"]
+const QUIET_GIT = ["rev-parse", "status", "log", "diff", "show", "branch", "describe"]
+const QUIET_OPS = ["<", ">&", "<&", "<<", "<<<"]
+const TEMPLATE = regex.compile("X{3,}\$", "")
+const ASKS_TOP = regex.compile("(?:\\\$\\(|`)\\s*git\\s+rev-parse\\s+--show-toplevel\\s*(?:2>\\s*(?:/dev/null|&1)\\s*)?[)`]", "g")
+const ASKS_PLACE = regex.compile("(?:\\\$\\(|`)\\s*mktemp(?:\\s[^()|;&<>`\\r\\n]*)?(?:2>\\s*(?:/dev/null|&1)\\s*)?[)`]", "g")
+const PS_ASKS_TOP = regex.compile("\\\$?\\(\\s*git\\s+rev-parse\\s+--show-toplevel\\s*(?:2>\\s*\\\$null\\s*)?\\)", "g")
+const PS_WITHIN = regex.compile("\\(\\s*\\\$?\\(\\s*git\\s", "i")
+const NAMES_ONLY = ["ls", "dir", "echo", "printf", "pwd", "cd", "chdir", "pushd", "popd", "test", "[", "[[", "true", "false", ":", "du", "df", "stat", "basename", "dirname", "realpath", "readlink", "sleep", "exit", "return", "date", "which", "get-childitem", "gci", "set-location", "sl", "push-location", "pop-location", "test-path", "join-path", "split-path", "resolve-path", "write-output", "write-host", "get-item", "gi", "get-location", "gl"]
+const MOVERS = ["mv", "move", "move-item", "mi", "ren", "rename", "rename-item"]
+const REMOVERS = ["rm", "rmdir", "rd", "ri", "del", "erase", "remove-item", "shred", "unlink"]
+const TREE_COPIERS = ["copy-item", "cpi", "cp", "copy", "compress-archive", "robocopy", "xcopy"]
+const LISTS = regex.compile("listdir|scandir|glob|\\bwalk\\b|iterdir|readdir|opendir|\\bDir\\b|EnumerateFiles|GetFiles|Get-ChildItem", "i")
+const ROOTED = regex.compile("^(?:/|[a-z]:/)", "i")
+const HIDDEN_PART = regex.compile("(?:\u{fffc}|\\\$\\{[^}]*\\}|\\\$(?:env:)?[a-z_]\\w*|\\\$[0-9@*#?!]|`[^`]*`|%[a-z_][\\w()]*%)", "gi")
+const GOES_ON = regex.compile("[\\w.\\\\/-]", "")
+const WORD_BREAK = regex.compile("[\\s;|&<>]", "")
+const HIDES = regex.compile("[\$`)}*?\\]]", "")
+const ARRAY = regex.compile("\\w\\+?=\\(", "")
+const PS_ASSIGNED = regex.compile("\\\$([A-Za-z_]\\w*)\\s*=\\s*(?:\"([^\"\$`\\r\\n]*)\"|'([^'\\r\\n]*)')\\s*(?=;|\\r?\\n|\$)", "g")
+const PS_NAMED = regex.compile("\\\$(?:\\{([A-Za-z_]\\w*)\\}|([A-Za-z_]\\w*))(?![:(])", "g")
+const PS_DEFAULT = regex.compile("^\\s*\\\$env:(\\w+)\\s*\\?\\?\\s*(?:\"([^\"\$`\\r\\n]*)\"|'([^'\\r\\n]*)')\\s*\$", "i")
+const QUOTED = regex.compile("([\"'])([^\"'\\r\\n]+)\\1", "g")
+const DEFAULT_WORD = regex.compile("\\\$\\{([A-Za-z_]\\w*):?[-=]", "g")
+const PLAINLY = "write the path of its folder plainly"
+
+type Link = { at: string | null, to: string }
+
+type Doubts = { names: string[], links: Link[], homeless: bool, bends: bool, elsewhere: bool }
+
+let topsTold: Map<string, string> = new Map()
+
+function groupOf(text: string, found: regex.Match, n: int): string | null {
+  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function quiet(command: reading.ReadCommand): bool {
+  const program = command.argv.length > 0 ? command.argv[0] : ":"
+  const known = QUIET.includes(program) || (program == "git" && command.argv.length > 1 && QUIET_GIT.includes(command.argv[1]) && !command.argv.some(word => word.startsWith("--o")))
+  return known && command.redirects.every(redirect => redirect.target == "/dev/null" || QUIET_OPS.includes(redirect.op))
+}
+
+function trusted(commands: reading.ReadCommand[], text: string): bool {
+  return !regex.test(COULD_LIE, text) && !(commands.some(simple => simple.dialect == "powershell") && regex.test(PS_COULD_LIE, text)) && !commands.some(simple => spoils(simple, text))
+}
+
+function springs(words: string[], text: string): bool {
+  return words.length > 1 && (words[0].includes(reading.UNREAD_PART) || regex.test(KILLS, text) || words.slice(1).some(signal => !ENDS.includes(signal)))
+}
+
+function spoils(simple: reading.ReadCommand, text: string): bool {
+  return layers.unseenNames(simple.argv).includes("") || layers.layersOf(simple.argv, null).some(layer => {
+    const words = layer.argv.slice(1)
+    return SPOILERS.includes(layer.program) || (layer.program == "trap" && springs(words, text)) || (layers.SETTERS.includes(layer.program) && words.some(word => regex.test(LEAD_NAME, word)))
+  })
+}
+
+function saidExactly(word: string, form: regex.Regex, text: string): bool {
+  return regex.all(form, text).length == text.split(word).length - 1
+}
+
+function printedPath(commands: reading.ReadCommand[], at: int, text: string): string | null uses files, shell {
+  const asked = commands[at]
+  const cwd = asked.cwd
+  if (cwd == null || asked.env.length > 0 || asked.argv.length == 0 || !trusted(commands.slice(0, at + 1), text) || standsGuarded(cwd)) {
+    return null
+  }
+  if (asked.argv[0] == "mktemp") {
+    return !saidExactly("mktemp", ASKS_PLACE, text) || commands.slice(0, at).some(namesTemp) ? null : newPlace(asked.argv.slice(1).map(word => valuedWord(word, cwd, text)))
+  }
+  const exact = asked.dialect == "powershell" ? saidExactly("--show-toplevel", PS_ASKS_TOP, text) && !regex.test(PS_WITHIN, text) : saidExactly("--show-toplevel", ASKS_TOP, text)
+  return exact && asked.argv.join(" ") == "git rev-parse --show-toplevel" && !regex.test(LOOPS, text) && commands.slice(0, at).every(quiet) ? projectTop(cwd) : null
+}
+
+function standsGuarded(cwd: string): bool uses files, shell {
+  const homes = storeHomes.mercuryHomes()
+  return shellWordPaths.protectedPathForms(cwd, null).some(form => homes.some(home => form == home || form.startsWith(`${home}/`)))
+}
+
+function tempFolder(): string uses files, shell {
+  const given = startingEnvironment.toolShellStartingEnv().get("TMPDIR") ?? ""
+  return paths.normalize("posix", given == "" ? "/tmp" : `${given}/.`)
+}
+
+function canHoldNew(folder: string): bool uses files {
+  const seen = files.stat(folder) catch {
+    return false
+  }
+  return seen.kind == "folder" && (seen.mode & 0o300) == 0o300
+}
+
+function newPlace(args: string[]): string | null uses files, shell {
+  const temp = tempFolder()
+  let folder = temp
+  let template: string | null = null
+  let within = false
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i]
+    if (word == "-p" && i + 1 < args.length) {
+      i += 1
+      folder = args[i]
+      within = true
+    } else if (word.startsWith("--tmpdir=")) {
+      folder = word.slice("--tmpdir=".length)
+      within = true
+    } else if (word == "-t" || word == "--tmpdir") {
+      within = true
+    } else if (!["-d", "-q", "-dq", "--directory", "--quiet"].includes(word)) {
+      if (template != null || word.startsWith("-") || !regex.test(TEMPLATE, word)) {
+        return null
+      }
+      template = word
+    }
+  }
+  const place = paths.normalize("posix", template == null || within ? `${folder}/${template ?? "tmp.XXXXXXXXXX"}` : template)
+  const parent = paths.dirname("posix", place)
+  return layers.wordKnown(place) && [temp, "/tmp"].includes(parent) && (files.system() == "windows" || canHoldNew(parent)) ? place : null
+}
+
+function under(folder: string, path: string): string {
+  return paths.normalize("posix", path.startsWith("/") ? path : `${folder}/${path}`)
+}
+
+door function newQuestion() {
+  topsTold = new Map()
+}
+
+door function topTold(cwd: string): string | null {
+  return topsTold.get(cwd)
+}
+
+door function keepTop(cwd: string, top: string) {
+  topsTold.set(cwd, top)
+}
+
+function askedTop(cwd: string): string uses files, shell {
+  const told = shell.run([gitExe.gitExe(), "rev-parse", "--show-toplevel"], { cwd, timeout: 2000, env: startingEnvironment.toolShellStartingEnv() }) catch {
+    return ""
+  }
+  return told.code == 0 ? told.stdout.trim() : ""
+}
+
+function projectTop(cwd: string): string | null uses files, shell {
+  const top = topTold(cwd) ?? askedTop(cwd)
+  keepTop(cwd, top)
+  return top == "" ? null : top
+}
+
+function namesTemp(simple: reading.ReadCommand): bool uses files, shell {
+  const temp = tempFolder()
+  return !quiet(simple) && simple.argv.slice(1).some(word => temp == word || temp.startsWith(word.endsWith("/") ? word : `${word}/`))
+}
+
+function storedFiles(): string[] uses files, shell {
+  let found: string[] = []
+  for (const path of files.storedKeys()) {
+    for (const form of shellWordPaths.protectedPathForms(path, null)) {
+      if (!found.includes(form)) {
+        found.push(form)
+      }
+    }
+  }
+  return found
+}
+
+function foldersOver(file: string): string[] {
+  let found: string[] = []
+  let folder = paths.dirname("posix", file)
+  while (folder != paths.dirname("posix", folder)) {
+    found.push(folder)
+    folder = paths.dirname("posix", folder)
+  }
+  return found
+}
+
+function couldBeStored(word: string, stored: string[], folders: bool): bool uses files, shell, clock, random, screen {
+  let text = paths.normalize("posix", shellWordPaths.spelling(regex.replace(HIDDEN_PART, word, reading.UNREAD_PART))).toLowerCase()
+  while (text.startsWith("../")) {
+    text = text.slice(3)
+  }
+  if (text.endsWith("/") && text.length > 1) {
+    text = text.slice(0, text.length - 1)
+  }
+  if (text == "" || text == "." || text == "..") {
+    return folders
+  }
+  const made = regex.built(`^${regex.test(ROOTED, text) ? "" : "(?:.*/)?"}${storeHomes.wildcardSource(text)}\$`, "")
+  if (made.kind != "made") {
+    storeHomes.globNotCompiled(word)
+    return false
+  }
+  return stored.some(file => regex.test(made.regex, file) || (folders && foldersOver(file).some(folder => regex.test(made.regex, folder))))
+}
+
+function namedInArray(command: string, stored: string[]): string | null {
+  if (!regex.test(ARRAY, command)) {
+    return null
+  }
+  const text = command.toLowerCase()
+  for (const file of stored) {
+    const name = paths.basename("posix", file)
+    let at = text.indexOf(name, 1)
+    while (at > 0) {
+      const end = at + name.length
+      let start = at - 1
+      if ((text[start] == "/" || text[start] == "\\") && (end == text.length || !regex.test(GOES_ON, text[end]))) {
+        while (start > 0 && !regex.test(WORD_BREAK, text[start - 1])) {
+          start -= 1
+        }
+        if (regex.test(HIDES, text.slice(start, at))) {
+          return command.slice(start, end)
+        }
+      }
+      at = text.indexOf(name, end)
+    }
+  }
+  return null
+}
+
+function handedOn(read: reading.ShellRead, simple: reading.ReadCommand): bool {
+  return simple.substituted || simple.redirects.some(redirect => !QUIET_OPS.includes(redirect.op) && redirect.target != "/dev/null") || simple.stages.some(stage => stage.pipeline < read.pipelineSizes.length && stage.stage < read.pipelineSizes[stage.pipeline] - 1)
+}
+
+function flat(word: string): string {
+  return regex.replace(HIDDEN_PART, word, reading.UNREAD_PART).split("\\").join("/")
+}
+
+function behind(word: string): bool {
+  return !layers.wordKnown(paths.dirname("posix", flat(word)))
+}
+
+function hidden(word: string): bool {
+  const last = paths.basename("posix", flat(word))
+  return !layers.wordKnown(last) && regex.replace(HIDDEN_PART, last, "") == ""
+}
+
+function givenElsewhere(name: string, command: string): bool {
+  const made = regex.built(`(?:^|[^\\w\$%{])${name}(?!\\w)`, "")
+  return made.kind != "made" || regex.test(made.regex, command)
+}
+
+function givenPlainly(word: string, command: string): string {
+  if (regex.test(PS_COULD_LIE, command)) {
+    return word
+  }
+  let out = ""
+  let last = 0
+  for (const found of regex.all(PS_NAMED, word)) {
+    const name = (groupOf(word, found, 1) ?? groupOf(word, found, 2) ?? "").toLowerCase()
+    const given = regex.all(PS_ASSIGNED, command).filter(each => (groupOf(command, each, 1) ?? "").toLowerCase() == name)
+    const sets = regex.built(`\\\$\\{?${name}\\}?\\s*[-+*/?]*=(?!=)|(?:-variable|-name|-outvariable|-ov)\\s+['\"]?${name}\\b|\\(\\s*\\\$${name}\\s+in\\b`, "gi")
+    if (given.length != 1 || sets.kind != "made" || regex.all(sets.regex, command).length != 1) {
+      continue
+    }
+    out += word.slice(last, found.start) + (groupOf(command, given[0], 2) ?? groupOf(command, given[0], 3) ?? "")
+    last = found.end
+  }
+  return out + word.slice(last)
+}
+
+function valuedWord(word: string, cwd: string | null, command: string): string uses files, shell {
+  if (cwd == null && regex.test(STANDING, word)) {
+    return word
+  }
+  const defaults = regex.all(DEFAULT_WORD, word).map(found => groupOf(word, found, 1) ?? "")
+  const others = regex.replace(SELF_DEFAULT, command, "")
+  const settled = defaults.length > 0 && !defaults.some(name => givenElsewhere(name, others))
+  return shellWordPaths.shellWord(word, cwd, settled ? null : command, null)
+}
+
+function knownValue(word: string, command: string): string | null uses files, shell {
+  const either = regex.find(PS_DEFAULT, word, 0)
+  if (regex.test(LOOPS, command) && regex.test(SETS_UNSEEN, command) || either != null && regex.test(PS_COULD_LIE, command)) {
+    return null
+  }
+  const valued = either == null ? valuedWord(word, null, command) : shellWordPaths.shellWord(`\${env:${groupOf(word, either, 1) ?? ""}:-${groupOf(word, either, 2) ?? groupOf(word, either, 3) ?? ""}}`, null, command, null)
+  return valued == word || !layers.wordKnown(valued) ? null : valued
+}
+
+function linksMade(simple: reading.ReadCommand, stands: string, command: string): Link[] uses files, shell {
+  let made: Link[] = []
+  for (const layer of layers.layersOf(simple.argv, null)) {
+    const plain = layer.program == "ln" && !layer.argv.some(word => regex.test(INTO_FOLDER, word))
+    const words = layer.argv.slice(1).filter(word => !word.startsWith("-")).map(word => valuedWord(word, simple.cwd, command))
+    const sources = (plain && words.length > 1 ? words.slice(0, words.length - 1) : words).filter(word => !layers.wordKnown(word))
+    if (sources.length == 0 || !(layer.program == "ln" || layer.program == "mklink" || (layer.program == "new-item" || layer.program == "ni") && layer.argv.some(word => regex.test(LINK_KIND, word)))) {
+      continue
+    }
+    made.push({ at: !plain ? null : words.length > 1 ? under(stands, words[words.length - 1]) : stands, to: plain ? sources[0] : reading.UNREAD_PART })
+  }
+  return made
+}
+
+function through(word: string, stands: string, links: Link[], moves: bool, command: string): string uses files, shell {
+  const parts = under(stands, valuedWord(word, stands, command).split("\\").join("/")).split("/")
+  for (const link of links) {
+    const place = link.at
+    if (place == null) {
+      return `${link.to}/${parts[parts.length - 1]}`
+    }
+    const linked = place.split("/")
+    const depth = min(parts.length, linked.length)
+    const made = regex.built(`^${storeHomes.wildcardSource(parts.slice(0, depth).join("/"))}\$`, "")
+    if ((depth == linked.length || !moves) && made.kind == "made" && regex.test(made.regex, linked.slice(0, depth).join("/"))) {
+      return [link.to].concat(parts.slice(depth)).join("/")
+    }
+  }
+  return word
+}
+
+function namesIn(text: string): string[] {
+  return regex.all(NAMED, text).map(found => groupOf(text, found, 1) ?? groupOf(text, found, 2) ?? "")
+}
+
+function doubted(name: string, names: string[], command: string): bool uses files, shell {
+  if (!names.includes(name) && (!names.includes("") || name == "HOME" || name == "PWD")) {
+    return false
+  }
+  const given = regex.built(`(?<![\\w\${])${name}\\+?=|\\bfor\\s+${name}\\b`, "")
+  return given.kind != "made" || regex.test(given.regex, command) || startingEnvironment.toolShellStartingEnv().get(name) != null
+}
+
+function unbelieved(raw: string, stands: string | null, names: string[], command: string): string uses files, shell {
+  const text = raw.split("\"").join("")
+  let out = ""
+  let last = 0
+  for (const found of regex.all(NAMED, text)) {
+    const name = groupOf(text, found, 1) ?? groupOf(text, found, 2) ?? ""
+    const written = text.slice(found.start, found.end)
+    out += text.slice(last, found.start) + (doubted(name, names, command) || regex.test(OPERATED, written) ? reading.UNREAD_PART : written)
+    last = found.end
+  }
+  const word = regex.replace(shellWordPaths.UNKNOWN_PARTS, valuedWord(out + text.slice(last), stands, command), reading.UNREAD_PART)
+  return word.includes("\$(") ? `${reading.UNREAD_PART}/${reading.UNREAD_PART}` : word
+}
+
+function doubtful(raw: string, names: string[], command: string): bool uses files, shell {
+  return !raw.startsWith("'") && (regex.test(OPERATED, raw) || namesIn(raw).some(name => doubted(name, names, command)))
+}
+
+function doubtfulTargets(stands: string | null, names: string[], command: string): reading.ReadRedirect[] uses files, shell {
+  let found: reading.ReadRedirect[] = []
+  for (const each of regex.all(REDIRECTED, command)) {
+    const raw = groupOf(command, each, 1) ?? ""
+    if (doubtful(raw, names, command)) {
+      found.push({ op: command[each.start] == "<" ? "<" : ">", target: unbelieved(raw, stands, names, command) })
+    }
+  }
+  return found
+}
+
+function led(word: string, doubts: Doubts): string {
+  if (!(doubts.homeless && regex.test(HOME_LED, word)) && !(doubts.elsewhere && regex.test(STACK_LED, word))) {
+    return word
+  }
+  return reading.UNREAD_PART + (word.includes("/") ? word.slice(word.indexOf("/")) : "")
+}
+
+function toldAgain(simple: reading.ReadCommand, stands: string, doubts: Doubts, command: string): reading.ReadCommand uses files, shell {
+  const raw = simple.written ?? []
+  const moves = layers.moveOf(simple.argv, simple.dialect) != null
+  let argv = simple.argv.map((word, index) => {
+    if (index == 0) {
+      return word
+    }
+    if (index < raw.length && doubtful(raw[index], doubts.names, command)) {
+      return unbelieved(raw[index], simple.cwd, doubts.names, command)
+    }
+    if (moves && doubts.bends && !word.startsWith("-") && !regex.test(PLACED, word)) {
+      return reading.UNREAD_PART
+    }
+    return through(led(word, doubts), stands, doubts.links, moves, command)
+  })
+  if (moves && doubts.homeless && argv.slice(1).every(word => word.startsWith("-") && word != "-")) {
+    argv.push(reading.UNREAD_PART)
+  }
+  const told = simple.redirects.map(redirect => ({ ...redirect, target: through(led(redirect.target, doubts), stands, doubts.links, false, command) }))
+  return { ...simple, argv, redirects: told.length == 0 ? told : told.concat(doubtfulTargets(simple.cwd, doubts.names, command)) }
+}
+
+function movesAtWill(simple: reading.ReadCommand, command: string): bool {
+  return (regex.test(AUTO_CD, command) && simple.argv.length == 1 && !layers.wordKnown(simple.argv[0])) || layers.layersOf(simple.argv, null).some(layer => {
+    const words = layer.argv.slice(1)
+    return layer.program == "trap" && springs(words, command) && (!layers.wordKnown(words[0]) || regex.test(TRAP_MOVES, words[0]))
+  })
+}
+
+function runsAtTheEnd(simple: reading.ReadCommand, read: reading.ShellRead): bool {
+  return read.commands.some(each => each.argv.length > 2 && layers.programOf(each.argv[0]) == "trap" && each.text != simple.text && each.argv[1].includes(simple.text))
+}
+
+function homeHidden(read: reading.ShellRead): bool {
+  return read.homes.some(home => !layers.wordKnown(home)) || read.commands.some(simple => layers.layersOf(simple.argv, null).some(layer => layer.env.concat(simple.env).some(each => each.name == "HOME" && !layers.wordKnown(each.value))))
+}
+
+function retold(read: reading.ShellRead, cwd: string, command: string): reading.ShellRead uses files, shell {
+  let names = regex.all(GIVEN_BY_DEFAULT, command).map(found => groupOf(command, found, 1) ?? "")
+  if (regex.test(NAMES_UNSEEN, command)) {
+    names.push("")
+  }
+  if (regex.test(LOOPS, command)) {
+    for (const simple of read.commands) {
+      names = names.concat(layers.unseenNames(simple.argv))
+    }
+  }
+  const homeless = homeHidden(read)
+  const bends = regex.test(PLACE_BENDERS, command)
+  const hides = read.commands.some(unreadMove)
+  let links: Link[] = []
+  let gone = regex.test(STARTERS, command)
+  let elsewhere = false
+  let commands: reading.ReadCommand[] = []
+  for (const simple of read.commands) {
+    const stands = simple.cwd ?? cwd
+    const told = toldAgain(simple, stands, { names, links, homeless: homeless || names.includes("HOME"), bends, elsewhere }, command)
+    commands.push(gone || (hides && runsAtTheEnd(simple, read)) ? { ...told, cwd: null } : told)
+    gone = gone || movesAtWill(simple, command) || (layers.moveOf(told.argv, told.dialect) != null && told.argv.join("\n") != simple.argv.join("\n"))
+    elsewhere = elsewhere || unreadMove(told)
+    names = names.concat(layers.unseenNames(simple.argv))
+    links = links.concat(linksMade(simple, stands, command))
+  }
+  return { ...read, commands }
+}
+
+function fedScript(layer: reading.Layer, simple: reading.ReadCommand, command: string): string | null {
+  const words = layer.argv.slice(1)
+  if (!regex.test(inlineScripts.SCRIPT_LANGUAGES, layer.program) || !(words.includes("-") || words.every(word => word.startsWith("-")))) {
+    return null
+  }
+  return simple.input ?? (simple.stages.some(stage => stage.stage > 0) ? command : null)
+}
+
+function astray(read: reading.ShellRead, at: int, cwd: string, command: string): bool uses files, shell, clock, random, screen {
+  return shellFolders.foldersAfter(read, at, cwd).lost || adrift(read, at, command)
+}
+
+function unreadMove(turn: reading.ReadCommand): bool {
+  const move = layers.moveOf(turn.argv, turn.dialect)
+  return move != null && move.operands.some(word => !layers.wordKnown(word))
+}
+
+function movedSurely(read: reading.ShellRead, at: int, index: int, command: string): bool uses files, shell {
+  const turn = read.commands[index]
+  const move = layers.moveOf(turn.argv, turn.dialect)
+  if (move == null || !shellFolders.ranBefore(read.commands[at], turn, index) || regex.test(CD_RENAMED, command) || read.commands.slice(0, index).some(each => spoils(each, command))) {
+    return false
+  }
+  if (shellFolders.insideGates(read.commands[at].gates, index) || move.program == "popd" || move.program == "pop-location" || move.operands.length == 0 || move.operands[0] == "-") {
+    return true
+  }
+  const target = layers.absolutePath(move.operands[0].split("\\").join("/"), turn.cwd, storeHomes.floorsWorld(turn.cwd ?? "/"))
+  return move.operands.length == 1 && target != null && shellFolders.canBeEntered(target)
+}
+
+function adrift(read: reading.ShellRead, at: int, command: string): bool uses files, shell {
+  if (read.commands[at].cwd == null) {
+    return true
+  }
+  let hiddenAt = -1
+  let later: int[] = []
+  for (let index = 0; index < at; index += 1) {
+    const turn = read.commands[index]
+    if (unreadMove(turn)) {
+      hiddenAt = index
+      later = []
+    } else if (hiddenAt >= 0 && layers.moveOf(turn.argv, turn.dialect) != null) {
+      later.push(index)
+    }
+  }
+  return later.length > 0 && !later.some(index => (read.commands[index].text != read.commands[hiddenAt].text || read.commands[index].line != read.commands[hiddenAt].line) && movedSurely(read, at, index, command))
+}
+
+function asFirstRead(first: reading.ShellRead, told: reading.ShellRead, at: int, cwd: string, homes: string[], stored: string[]): string | null uses files, shell, clock, random, screen {
+  const before = first.commands[at]
+  const after = told.commands[at]
+  if (before.dialect != "posix") {
+    return null
+  }
+  const refused = (word: string): bool => layers.wordKnown(paths.basename("posix", flat(word))) && storeHomes.spellingsOf(word).some(candidate => storeHomes.secretNameBehindUnread(candidate, homes))
+  let found: string | null = null
+  for (const layer of layers.layersOf(before.argv, null)) {
+    const reads = listings.FILE_READERS.includes(layer.program) || storeHomes.UPLOADERS.includes(layer.program)
+    const sent = listings.filesSentOrPrinted(layer)
+    for (let index = 1; index < before.argv.length && index < after.argv.length && found == null; index += 1) {
+      const word = before.argv[index]
+      if (after.argv[index] != word && (reads || sent.includes(word)) && layer.argv.slice(1).includes(word) && couldBeStored(after.argv[index], stored, false) && refused(word)) {
+        found = word
+      }
+    }
+  }
+  const doubted = after.redirects.slice(before.redirects.length).some(redirect => redirect.op == "<" && couldBeStored(redirect.target, stored, false))
+  for (const redirect of doubted && found == null ? before.redirects : []) {
+    if (redirect.op == "<" && refused(redirect.target)) {
+      found = redirect.target
+    }
+  }
+  if (found == null || shellFolders.foldersAfter(first, at, cwd).folders.length == 0) {
+    return null
+  }
+  return found
+}
+
+function runsElsewhere(layer: reading.Layer, text: string, powershell: bool): bool {
+  const program = layer.program
+  const words = layer.argv.slice(1).filter(word => word != "/dev/null" && !regex.test(SWITCH, word))
+  if (!words.some(word => !word.startsWith("-") && layers.wordKnown(word) && !regex.test(PLACED, word))) {
+    return false
+  }
+  const from = (word: string): bool => storeHomes.spellingsOf(word).some(candidate => regex.test(ROOTED, candidate) || candidate.startsWith("~") || candidate.startsWith("..") || candidate.startsWith(reading.UNREAD_PART) || (candidate.startsWith("\$") && candidate != "\$_"))
+  if (regex.test(inlineScripts.SCRIPT_LANGUAGES, program) || scripts.POSIX_SHELLS.includes(program)) {
+    return words.includes("-m") || words.filter(word => !word.startsWith("-")).slice(0, 1).some(from)
+  }
+  if (program == "." || program == "source") {
+    return words.some(from)
+  }
+  if (layers.WRAPPER_NAMES.includes(program) || [listings.FILE_READERS, NAMES_ONLY, MOVERS, REMOVERS, TREE_COPIERS, WORKS_BY_WORDS].some(list => list.includes(program)) || (powershell && regex.test(CMDLET, program) && program != "start-process")) {
+    return false
+  }
+  return layer.argv[0].includes("/") || (!layers.wordKnown(layer.argv[0]) && (!powershell || text.trim().startsWith("&"))) || (!powershell && words.some(from))
+}
+
+function reach(read: reading.ShellRead, at: int, gone: bool, strict: bool, cwd: string, command: string, homes: string[], stored: string[]): string | null uses files, shell, clock, random, screen {
+  const simple = read.commands[at]
+  const powershell = simple.dialect == "powershell"
+  const stands = gone ? null : simple.cwd ?? cwd
+  const raw = simple.written ?? []
+  const literal = raw.length == simple.argv.length ? simple.argv.filter((word, index) => raw[index].startsWith("'") && word.includes("\$")) : []
+  const words = simple.argv.map(word => literal.includes(word) ? word : valuedWord(powershell ? givenPlainly(word, command) : word, stands, command))
+  const lost = gone || layers.sentElsewhere(words)
+  const asks = lost && strict
+  const could = (word: string, folders: bool): bool => (!layers.wordKnown(word) || (lost && !regex.test(ROOTED, shellWordPaths.spelling(word)))) && couldBeStored(word, stored, folders)
+  for (const redirect of simple.redirects) {
+    const target = valuedWord(redirect.target, stands, command)
+    if (could(target, false) && (!hidden(target) || (asks && redirect.op == "<"))) {
+      return shown(target, lost)
+    }
+  }
+  if (powershell && asks && simple.text.includes("::") && regex.test(LISTS, simple.text)) {
+    return `the whole of this folder (${PLAINLY})`
+  }
+  for (const found of powershell ? regex.all(QUOTED, simple.text) : []) {
+    const quoted = valuedWord(givenPlainly(groupOf(simple.text, found, 2) ?? "", command), stands, command)
+    if (!hidden(quoted) && !regex.test(storeHomes.GLOB_PART, quoted) && could(quoted, false)) {
+      return shown(quoted, lost)
+    }
+  }
+  for (const word of words.slice(1)) {
+    if (!literal.includes(word) && storeHomes.spellingsOf(word).some(candidate => !candidate.startsWith("-") && !hidden(candidate) && !regex.test(storeHomes.GLOB_PART, candidate) && could(candidate, false))) {
+      return shown(word, lost)
+    }
+  }
+  for (const layer of layers.layersOf(words, null)) {
+    const program = layer.program
+    const naming = NAMES_ONLY.includes(program)
+    const module = layer.argv.indexOf("-m")
+    const script = module > 0 && layer.argv.slice(1, module).every(word => word.startsWith("-") && word != "-c") ? null : inlineScripts.inlineScriptOf(layer) ?? fedScript(layer, simple, command)
+    if (program == "printf" && (handedOn(read, simple) || layer.argv.includes("-v")) && layer.argv.some(word => regex.test(JOINS, word)) && layer.argv.some(word => !layers.wordKnown(word)) && layer.argv.some(word => stored.some(file => paths.basename("posix", file) == word.toLowerCase()))) {
+      return shown(simple.text, true)
+    }
+    const reads = listings.FILE_READERS.includes(program) || script != null
+    const find = program == "find"
+    const tree = find ? (listings.readsWholeTree(layer) || layer.argv.includes("-delete")) && listings.findNamesASecret(layer.argv, homes) : listings.readsWholeTree(layer)
+    const piped = simple.input != null || simple.stages.some(stage => stage.stage > 0) || simple.redirects.some(redirect => redirect.op == "<")
+    const roots = !tree ? [] : find ? layer.findRoots ?? [] : listings.treeReadRoots(layer, piped, simple.cwd ?? cwd, true)
+    const fed = layer.wrappers.includes("xargs")
+    if (asks && !naming && script == null && runsElsewhere(layer, simple.text, powershell)) {
+      return `${layer.argv[0]} (${PLAINLY})`
+    }
+    if (asks && !naming && (fed || (script != null && regex.test(LISTS, script)) || (tree && roots.length == 0))) {
+      return `the whole of this folder (${PLAINLY})`
+    }
+    for (const root of roots) {
+      if (asks && could(root, true)) {
+        return shown(root, true)
+      }
+    }
+    const sent = listings.filesSentOrPrinted(layer)
+    const handed = fed && simple.input != null ? regex.split(SPACE_RUNS, simple.input ?? "") : []
+    const spoken = (layer.opaque == null ? [] : regex.split(SPACE_RUNS, layer.argv.slice(1).join(" "))).concat(handed)
+    for (const word of layer.argv.slice(1).concat(spoken, script == null ? [] : inlineScripts.inlineScriptReads(script).concat(inlineScripts.inlineScriptWrites(script)))) {
+      if (literal.includes(word)) {
+        continue
+      }
+      for (const candidate of storeHomes.spellingsOf(word)) {
+        const asked = fed ? candidate.split("{}").join(reading.UNREAD_PART) : candidate
+        const vague = hidden(asked)
+        const pattern = regex.test(storeHomes.GLOB_PART, asked)
+        if (candidate.startsWith("-") || candidate == "" || ((vague || pattern) && !asks) || (naming && vague)) {
+          continue
+        }
+        if (could(asked, asks && !naming && !reads && program != "git") && (!vague || behind(asked) || reads || sent.includes(word))) {
+          return shown(candidate, lost || vague)
+        }
+      }
+    }
+  }
+  return null
+}
+
+function shown(word: string, plainly: bool): string {
+  return plainly ? `${word} (${PLAINLY})` : word
+}

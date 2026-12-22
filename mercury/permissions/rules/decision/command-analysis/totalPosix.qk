@@ -303,13 +303,17 @@ function pwdFlags(word: string): bool {
   return word.length >= 2 && word[0] == "-" && word.slice(1).split("").every(c => c == "L" || c == "P")
 }
 
-function userPrintedBy(r: total.Reading, inner: int[]): string | null {
+function userPrintedBy(r: total.Reading, inner: int[]): string | null uses files, shell {
   if (inner.length != 1) {
     return null
   }
   const at = inner[0]
   const argv = at >= 0 && at < r.commands.length ? r.commands[at].argv : []
   const program = layers.programOf(argv.length > 0 ? argv[0] : "")
+  const path = total.printedPath(r, inner)
+  if (path != null) {
+    return path
+  }
   if (program == "pwd" && argv.slice(1).every(pwdFlags)) {
     return at >= 0 && at < r.commands.length ? r.commands[at].cwd : null
   }

@@ -46,6 +46,11 @@ function frameOf(dialect: reading.ShellDialect, body: string | null): Frame {
   return { background: false, stages: [], body, line: 1, dialect, around: null, gates: null, maybes: null, substituted: false, cmd: false }
 }
 
+function printedPath(r: Reading, inner: int[]): string | null uses files, shell {
+  const printed = r.world.printedPath
+  return printed == null || inner.length != 1 || inner[0] >= r.commands.length ? null : printed(r.commands, inner[0])
+}
+
 function newReading(world: reading.ReadWorld): Reading {
   let scope: Map<string, string[]> = new Map()
   const home = world.home
@@ -251,13 +256,18 @@ function follow(mut r: Reading, command: reading.ReadCommand) uses files, shell 
     r.cwd = pushes ? null : (homes.length > 0 ? homes[homes.length - 1] : r.world.home)
   } else if (target == "-") {
     r.cwd = old
-  } else if (command.dialect == "posix" && old != null && target.startsWith("~-") && (target.length == 2 || target[2] == "/")) {
-    r.cwd = layers.absolutePath(old + target.slice(2), null, r.world)
+  } else if (command.dialect == "posix" && target.startsWith("~-") && (target.length == 2 || target[2] == "/")) {
+    r.cwd = old == null ? null : layers.absolutePath(old + target.slice(2), null, r.world)
   } else if (!layers.wordKnown(target)) {
-    r.cwd = folderOf == null ? null : folderOf(target)
+    const named = folderOf == null || r.commands.some(each => layers.unseenNames(each.argv).includes("")) ? null : folderOf(target)
+    r.cwd = named == null ? null : layers.absolutePath(named, r.cwd, r.world)
   } else {
     const named = folderOf == null ? null : folderOf(target)
     r.cwd = named ?? layers.absolutePath(command.dialect == "powershell" ? target.split("\\").join("/") : target, r.cwd, r.world)
+  }
+  const stands = r.cwd
+  if (stands != null && !layers.wordKnown(stands)) {
+    r.cwd = null
   }
   r.oldpwd = left
 }
@@ -417,7 +427,7 @@ function readInto(mut r: Reading, text: string, frame: Frame, depth: int, parsed
     const parent = r.commands[script.from]
     const cwd = r.cwd
     const before = r.commands.length
-    r.cwd = parent.cwd
+    r.cwd = layers.sentElsewhere(parent.argv) ? null : parent.cwd
     readInto(r, script.text, pendingFrame(parent, script), depth + 1, parsed)
     if (script.same == true && moves(r, before)) {
       r.moved = true
