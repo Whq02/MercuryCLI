@@ -807,12 +807,14 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   return problem("bad_request", "")
 }
 
+const USAGE_LIMIT_OPTIONS = ` Options: retry now${itemGap.GAP}pick another model via /model${itemGap.GAP}switch the OpenAI source explicitly (s on the OpenAI row in /logins).`
+
 function usageLimitWords(fault: dialog.Fault, label: string, model: string, source: string): string uses files, screen, shell, network, clock, random, secrets {
   const now = clock.now()
   openaiLimitState.recordOpenaiUsageLimit(fault.retryMs >= 0 ? now + fault.retryMs : null, source, now, fault.retryMs >= 0)
   const slot = slotSwitch.slotWallAppendix("openai")
   providerUsage.refreshProviderUsage(model, "operator")
   const carry = providerUsage.usageCarryProse(providerUsage.usageForProvider("openai", model).carry, clock.now())
-  const advice = retryAfter.retryBeyondClock(fault.headers, now) != null ? " Pick another model via /model." : ` ${prompts.USAGE_LIMIT_RETURNS}${slot != "" ? slot : prompts.USAGE_LIMIT_OPTIONS}`
+  const advice = retryAfter.retryBeyondClock(fault.headers, now) != null ? " Pick another model via /model." : ` ${prompts.USAGE_LIMIT_RETURNS}${slot != "" ? slot : USAGE_LIMIT_OPTIONS}`
   return `API Error: the ${label} request was refused (${fault.code ?? "http-429"}) \u{2014} ${fault.message}${carry == null ? "" : `${itemGap.GAP}${carry}`}.${advice}`
 }
