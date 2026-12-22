@@ -111,6 +111,11 @@ function painted(name: string, args: string, text: string, mut chatting: chat.Ch
   return "done"
 }
 
+function receipted(name: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, ""), echoed: "system", said: stdoutWrapped(text), answered: "system", caveat: false, asWritten: true }, text, chatting)
+  return "done"
+}
+
 function said(name: string, args: string, text: string, markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
   if (noticed(name, text)) {
     return "done"

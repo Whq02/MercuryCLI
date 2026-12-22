@@ -5,7 +5,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(ExportDialog.ORDER)) return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
   if (order.startsWith(SubModelPicker.ORDER)) return submodelsCommand.obey(order.slice(SubModelPicker.ORDER.length), chatting)
-  if (order == Config.ORDER) return Config.obey()
+  if (order == Config.ORDER) return Config.obey(chatting)
   if (order.startsWith(Jev.ORDER)) {
     jevCommand.obey(order.slice(Jev.ORDER.length))
     return "done"

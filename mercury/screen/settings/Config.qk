@@ -304,6 +304,12 @@ door function abandoned(): Drained {
     return { writes: [], receipt: "", closed: true, keyAnswered: false }
   }
   let s = view
+  if (s.closing) {
+    const writes = s.writes
+    s.writes = []
+    view = s
+    return { writes, receipt: "", closed: true, keyAnswered: false }
+  }
   if (s.windowHeld) {
     const rested = s.windowValue
     s.writes.push({ path: ["autoCompactWindow"], value: usePendingWindow.heldValue(rested), prune: false, source: "global" })
@@ -349,15 +355,13 @@ function settled(found: Drained) uses files, shell, screen, memory, clock, rando
   const lines = found.receipt.split("\n").filter(line => line.trim() != "")
   if (lines.length == 1) {
     chat.note(lines[0])
-  } else if (lines.length > 1) {
-    chat.show(`${found.receipt}\n`)
   }
   if (found.keyAnswered) {
     loginCommand.keyAnswered()
   }
 }
 
-function obey(): processSlashCommand.Answer uses files, shell, screen, memory, clock, random, network, secrets {
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, memory, clock, random, network, secrets {
   const server = serverAsked()
   if (server != null) serverAnswered(server, LocalServer.answer(server))
   const asked = mediaAsked()
@@ -371,8 +375,10 @@ function obey(): processSlashCommand.Answer uses files, shell, screen, memory, c
       chat.unpop(VIEW)
     }
   }
-  settled(drained())
-  return "done"
+  const found = drained()
+  settled(found)
+  const lines = found.receipt.split("\n").filter(line => line.trim() != "")
+  return lines.length > 1 ? processSlashCommand.receipted("config", lines.join("\n"), chatting) : "done"
 }
 
 door function watch(): int uses files, shell, screen, clock, memory, random, network, secrets {
