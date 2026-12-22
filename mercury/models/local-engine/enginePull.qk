@@ -2,6 +2,8 @@ type PullPace = { bytesPerSecond?: float, secondsLeft?: float }
 
 type PullSample = { at: int, bytes: int }
 
+const PACE_FROM_BYTES = 1000000
+
 failure EnginePullError { message: string, repo: string, stopped: bool }
 
 let pulls: Map<string, int> = new Map()
@@ -119,7 +121,7 @@ function pullPace(samples: PullSample[], totalBytes: int | null): PullPace {
   }
   const ms: float = last.at - first.at
   const seconds = ms / 1000
-  if (seconds <= 0 || last.bytes <= first.bytes) {
+  if (seconds <= 0 || last.bytes - first.bytes < PACE_FROM_BYTES) {
     return {}
   }
   const grown: float = last.bytes - first.bytes

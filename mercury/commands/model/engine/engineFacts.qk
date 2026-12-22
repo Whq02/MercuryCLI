@@ -155,7 +155,7 @@ function pullWords(bytes: int, totalBytes: int | null, pace: enginePull.PullPace
   let parts = [totalBytes != null ? `${gb(bytes)} of ${gb(totalBytes)}` : gb(bytes)]
   const rate = pace.bytesPerSecond
   if (rate != null) {
-    parts.push(`${Math.round(rate / 1000000.0)} MB/s`)
+    parts.push(rate < 1000000.0 ? `${Math.round(rate / 1000.0)} KB/s` : `${Math.round(rate / 1000000.0)} MB/s`)
   }
   const left = pace.secondsLeft
   if (left != null) {
