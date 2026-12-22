@@ -3308,7 +3308,7 @@ const CANCEL_IO = 144
 
 function watchMade(h: block, path: block, recursive: int): int {
   const name = pathName(h, path)
-  const dir = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 1, 7, 0, 3, 0x42000000, 0))
+  const dir = name == 0 ? -2 : watchFolder(name)
   if (dir < 0) {
     return dir
   }
@@ -3317,7 +3317,11 @@ function watchMade(h: block, path: block, recursive: int): int {
     close(dir)
     return failure()
   }
-  const state = rt_heap.alloc(h, 104)
+  let units = 1
+  while (unit(name, units - 1) != 0) {
+    units += 1
+  }
+  const state = rt_heap.alloc(h, 112)
   store(state, dir)
   store(state + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
   store(state + 16, event)
@@ -3326,16 +3330,41 @@ function watchMade(h: block, path: block, recursive: int): int {
   store(state + 72, rt_heap.alloc(h, 1024))
   store(state + 80, 0)
   store(state + 88, 1024)
+  store(state + 104, rt_heap.alloc(h, units * 2))
+  rt_bytes.copy(load(state + 104), name, units * 2)
   watchArm(state)
   return state
 }
 
+function watchFolder(name: block): int {
+  return moved(syscall(CREATE_WIDE_FILE, name, 1, 7, 0, 3, 0x42000000, 0))
+}
+
 function watchArm(state: block) {
+  const back = load(state) < 0
+  if (back) {
+    const dir = watchFolder(load(state + 104))
+    store(state, dir < 0 ? -1 : dir)
+  }
   store(state + 32, 0)
   store(state + 40, 0)
   store(state + 48, 0)
   store(state + 56, load(state + 16))
-  store(state + 64, syscall(READ_CHANGES, load(state), load(state + 24), 65536, load(state + 8), 0x17f, 0, state + 32, 0) & 0xffffffff)
+  store(state + 64, load(state) < 0 ? 0 : syscall(READ_CHANGES, load(state), load(state + 24), 65536, load(state + 8), 0x17f, 0, state + 32, 0) & 0xffffffff)
+  if (load(state + 64) == 0) {
+    watchGone(state)
+  } else if (back && load(state + 80) == 0) {
+    store(load(state + 72), 99)
+    store(state + 80, 2)
+  }
+}
+
+function watchGone(state: block) {
+  if (load(state) >= 0) {
+    close(load(state))
+    store(state, -1)
+  }
+  syscall(RESET_EVENT, load(state + 16), 0, 0, 0, 0, 0)
 }
 
 function watchRead(h: block, state: block, limit: number): int {
@@ -3343,6 +3372,9 @@ function watchRead(h: block, state: block, limit: number): int {
     watchArm(state)
   }
   let wait = load(state + 80) == 0 ? limit : 0
+  if (load(state + 64) == 0) {
+    syscall(WAIT, load(state + 16), wait, 0, 0, 0, 0)
+  }
   while (load(state + 64) != 0 && (syscall(WAIT, load(state + 16), wait, 0, 0, 0, 0) & 0xffffffff) == 0) {
     store(state + 96, 0)
     const read = syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 0, 0, 0) & 0xffffffff
@@ -3394,7 +3426,10 @@ function watchReady(h: block, state: block, recursive: int, live: bool): int {
 }
 
 function watchWait(state: block): int {
-  return load(state + 80) != 0 || load(state + 64) == 0 ? -1 : load(state + 16) | EVENT
+  if (load(state + 64) == 0 && load(state + 80) == 0) {
+    watchArm(state)
+  }
+  return load(state + 80) != 0 ? -1 : load(state + 16) | EVENT
 }
 
 function watchClose(h: block, state: block): int {
@@ -3402,10 +3437,13 @@ function watchClose(h: block, state: block): int {
     syscall(CANCEL_IO, load(state), state + 32, 0, 0, 0, 0)
     syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 1, 0, 0)
   }
-  close(load(state))
+  if (load(state) >= 0) {
+    close(load(state))
+  }
   close(load(state + 16))
   rt_heap.free(h, load(state + 24))
   rt_heap.free(h, load(state + 72))
+  rt_heap.free(h, load(state + 104))
   rt_heap.free(h, state)
   return 0
 }
