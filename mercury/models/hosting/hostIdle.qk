@@ -80,11 +80,12 @@ function readIdleStamps(record: hostStore.HostRecord): IdleRead uses files, shel
   if (record.status == "EXITED" || record.status == "TERMINATED") {
     return { stamps: [], unread: null }
   }
-  if (record.jobState == "paused") {
-    const paused = record.advancedAt ?? lastStepAt(record, step => step.startsWith("paused"))
-    return { stamps: paused == null ? [] : [paused], unread: null }
+  const paused = record.jobState == "paused"
+  if (!paused && record.jobState != "ready") {
+    return { stamps: [], unread: null }
   }
-  if (record.jobState != "ready") {
+  const setup = lastStepAt(record, step => paused ? step.startsWith("paused") : step == "ready")
+  if (paused && setup == null && record.advancedAt == null) {
     return { stamps: [], unread: null }
   }
   const turn = hostEndpointLastTurnAt(record) catch (e) {
@@ -95,7 +96,7 @@ function readIdleStamps(record: hostStore.HostRecord): IdleRead uses files, shel
     return unreadable(record, media.failure.message)
   }
   let stamps: int[] = []
-  for (const stamp of [lastStepAt(record, step => step == "ready"), record.advancedAt, turn, media.value]) {
+  for (const stamp of [setup, record.advancedAt, turn, media.value]) {
     if (stamp == null) {
       continue
     }
@@ -234,14 +235,14 @@ function sweepHostIdle(records: hostStore.HostRecord[], given: Map<string, IdleM
       if (!refreshed.ok) {
         continue
       }
-      const again = idleMark(current, marker, { ...seen, looked: seen.began })
-      if (again == null) {
-        continue
-      }
-      watched.set(row.id, again)
-      if (!rests(again)) {
-        continue
-      }
+    }
+    const again = idleMark(current, marker, { ...seen, looked: seen.began })
+    if (again == null) {
+      continue
+    }
+    watched.set(row.id, again)
+    if (!rests(again)) {
+      continue
     }
     releaseIdleRental(current)
   }

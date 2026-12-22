@@ -68,6 +68,8 @@ function settingsAndSignIns(theirs: string, ours: string, expected: projectCarry
     for (const vendor of hostVendors.HOST_VENDORS) {
       hostVendors.legacyKeyMatches(vendor, keys, true)
     }
+    localServers(theirs, ours, wirecore.text(keys, "localApiKey").trim())
+    ownComputers(theirs, ours)
     savedPrompts(theirs, ours)
     const settingsKind = projectCarry.kind(paths.join(style, ours, "settings.json")) catch { "unavailable" }
     if (settingsKind == "") config = withMotion(paths.join(style, theirs, "settings.json"), config)
@@ -124,6 +126,72 @@ function settingsAndSignIns(theirs: string, ours: string, expected: projectCarry
   bootRows(paths.join(style, theirs, "boot-env.json"))
   unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
   confirmRoots()
+}
+
+function savedLocalKey(key: string): bool uses files, shell, secrets fails projectCarry.Changed {
+  if (key == "") return false
+  const held = secureStorage.get("local") catch { return false }
+  if (held != null) return held == key
+  confirmRoots()
+  providerSecrets.writeStoredLocalApiKey(key)
+  return providerSecrets.readStoredLocalApiKey() == key
+}
+
+function localServers(theirs: string, ours: string, key: string) uses files, shell, random, secrets fails projectCarry.Changed {
+  const name = "gguf-servers.json"
+  const from = runningCarry.joined(theirs, "local-setup")
+  const to = runningCarry.joined(ours, "local-setup")
+  const destination = projectCarry.kind(to) catch { return }
+  if (destination != "") {
+    if (!runningCarry.ownFolder(to)) return
+    const present = projectCarry.kind(runningCarry.joined(to, name)) catch { return }
+    if (present != "") return
+  }
+  const matched = savedLocalKey(key)
+  if (!runningCarry.ownFolder(from)) return
+  const raw = runningCarry.ownFile(runningCarry.joined(from, name))
+  if (raw == null || !runningCarry.ownFolder(from)) return
+  const rows = wirecore.parse(raw)
+  if (rows == null || rows.kind != "list") return
+  const single = rows.list.filter(row => ggufServers.entryOf(row)?.typed == true).length == 1
+  let saved: json.Value[] = []
+  for (const row of rows.list) {
+    const entry = ggufServers.entryOf(row)
+    if (entry == null || entry.typed != true) continue
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("root", jsonvalue.text(entry.root))
+    fields.set("kind", jsonvalue.text(entry.kind))
+    fields.set("typed", { kind: "bool", bool: true })
+    const keyed = wirecore.at(row, "keyed")
+    if (matched && (keyed == null ? single : keyed.kind == "bool" && keyed.bool)) {
+      fields.set("keyed", { kind: "bool", bool: true })
+    }
+    saved.push({ kind: "map", map: fields })
+  }
+  if (saved.length == 0) return
+  confirmRoots()
+  if (!runningCarry.prepare(to)) return
+  runningCarry.publish(to, name, json.stringify({ kind: "list", list: saved }) + "\n")
+}
+
+function ownComputers(theirs: string, ours: string) uses files, shell, random fails projectCarry.Changed {
+  const source = runningCarry.joined(theirs, "host")
+  const from = runningCarry.joined(source, "boxes")
+  if (!runningCarry.ownFolder(source) || !runningCarry.ownFolder(from)) return
+  const entries = files.list(from) catch { return }
+  const host = runningCarry.joined(ours, "host")
+  const to = runningCarry.joined(host, "boxes")
+  for (const entry of entries) {
+    if (entry.kind != "file" || !entry.name.endsWith(".json")) continue
+    if (!runningCarry.ownFolder(source) || !runningCarry.ownFolder(from)) return
+    const raw = runningCarry.ownFile(runningCarry.joined(from, entry.name))
+    if (raw == null) continue
+    const box = hostBoxes.boxRead(raw)
+    if (box == null || entry.name != box.name + ".json") continue
+    confirmRoots()
+    if (!runningCarry.prepare(host) || !runningCarry.prepare(to)) return
+    runningCarry.publish(to, entry.name, raw)
+  }
 }
 
 function savedPrompts(theirs: string, ours: string) uses files, shell, random fails projectCarry.Changed {
@@ -356,7 +424,7 @@ function savedKeys(held: json.Value) uses files, shell, clock, random, screen, s
   }
   const ids = route.accounts().map(row => row[0])
   for (const [field, value] of held.map) {
-    if (!field.endsWith(KEY_SUFFIX) || (value == null || value.kind != "string") || value.string.trim() == "") {
+    if (field == "localApiKey" || !field.endsWith(KEY_SUFFIX) || (value == null || value.kind != "string") || value.string.trim() == "") {
       continue
     }
     confirmRoots()
@@ -365,8 +433,6 @@ function savedKeys(held: json.Value) uses files, shell, clock, random, screen, s
     if (id == "qwen") {
       const base = wirecore.text(held, "qwenKeyBase")
       providerSecrets.writeStoredQwenApiKey(key, base == "" ? null : base)
-    } else if (id == "local") {
-      providerSecrets.writeStoredLocalApiKey(key)
     } else if (id == "xaiManagement") {
       signin.keptInStore("xai-management", key)
     } else if (id == "mistralAdmin") {
