@@ -656,14 +656,15 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     s.dump = tapped
   }
   const said = wirefault.said(body)
-  const worded: dialog.Fault = { kind: fault.kind, message: said == "" ? fault.message : `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status, wire: wirefault.sdkMessage(fault.status ?? 0, body), headers: first.headers, body: body }
+  const answered: dialog.Fault = { kind: fault.kind, message: said == "" ? fault.message : `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status, wire: wirefault.sdkMessage(fault.status ?? 0, body), headers: first.headers, body: body }
+  const worded = s.target.family == "openrouter" ? wirefault.openrouterReset(answered, clock.now()) : answered
   if (s.target.family == "openrouter") {
     const wait = wirefault.openrouterWait(worded, body)
     if (wait != null) return wait
   }
   if (s.target.wire == "responses") {
     const mapped = wirefault.openai(worded, body)
-    return fault.status == 429 ? responses.usageLimit(body, first.headers, clock.now()) ?? mapped : mapped
+    return fault.status == 429 ? responses.usageLimit(body, first.headers, worded.retryMs, clock.now()) ?? mapped : mapped
   }
   if (s.target.wire == "cursor") {
     return cursorFrames.httpFailure(worded, body)

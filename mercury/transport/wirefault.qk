@@ -313,6 +313,12 @@ function openrouterWait(fault: dialog.Fault, body: string): dialog.Fault | null 
   return { ...fault, kind: "rate_limit", code: source, retryable: true, said: wirecore.text(error, "message") }
 }
 
+function openrouterReset(fault: dialog.Fault, nowMs: int): dialog.Fault {
+  if (fault.status != 429 || fault.retryMs >= 0) return fault
+  const wait = retryAfter.rateLimitResetDelayMs(retryAfter.headerValue(fault.headers, "x-ratelimit-reset"), nowMs)
+  return wait == null ? fault : { ...fault, retryMs: wait }
+}
+
 const SINGULARITY_WAIT = regex.compile("retry after ([0-9]+) seconds?([. ]|$)", "i")
 
 function singularity(fault: dialog.Fault, body: string): dialog.Fault uses clock {

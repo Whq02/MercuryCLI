@@ -806,7 +806,7 @@ function header(headers: Map<string, string>, name: string): string {
   return ""
 }
 
-function usageLimit(body: string, headers: Map<string, string>, nowMs: int): dialog.Fault | null {
+function usageLimit(body: string, headers: Map<string, string>, statedMs: int, nowMs: int): dialog.Fault | null {
   const value = wirecore.parse(body)
   const error = wirecore.at(value, "error")
   const code = wirecore.text(error, "code")
@@ -826,7 +826,7 @@ function usageLimit(body: string, headers: Map<string, string>, nowMs: int): dia
     reached.push(band)
   }
   const planNamed = code == "usage_limit_reached" || kind == "usage_limit_reached" || planType != "" || reached.length > 0
-  let waitMs = asked >= 0 ? asked * 1000 : bodySeconds >= 0 ? bodySeconds * 1000 : -1
+  let waitMs = asked >= 0 ? asked * 1000 : bodySeconds >= 0 ? bodySeconds * 1000 : statedMs
   if (waitMs < 0 && planNamed && reached.length == 1) {
     const after = parseInt(header(headers, `x-codex-${reached[0]}-reset-after-seconds`)) ?? -1
     const at = parseInt(header(headers, `x-codex-${reached[0]}-reset-at`)) ?? -1
