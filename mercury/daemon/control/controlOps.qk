@@ -255,6 +255,7 @@ function dispatched(raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEp
     }
   }
   windowEnvironments.heard(target, raw)
+  sweep.windowTold(target)
   let fields: Map<string, json.Value> = new Map()
   try {
     const r = concourseDispatch.dispatch(request)

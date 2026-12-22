@@ -59,6 +59,7 @@ let latestHop = -1
 let latestHopSession = ""
 let seenDaemon = 0
 let deadDaemon = 0
+let replacedDaemon = 0
 let returnedFor = 0
 let returning = false
 let returnFailed = false
@@ -822,6 +823,9 @@ function saysLast(seat: Seat, words: string): bool {
 
 door function verdictTaken(sessionId: string, probe: carrier.Verdict, now: int) {
   if (probe.kind == "alive") {
+    if (seenDaemon != 0 && seenDaemon != probe.pid && seenDaemon != returnedFor) {
+      replacedDaemon = seenDaemon
+    }
     seenDaemon = probe.pid
     returnFailed = false
   }
@@ -859,10 +863,11 @@ door function verdictTaken(sessionId: string, probe: carrier.Verdict, now: int) 
 }
 
 door function returnDaemon() uses files, shell, network, clock, random, secrets, screen {
-  if (deadDaemon == 0 || deadDaemon == returnedFor || returning || returnFailed) {
+  const left = deadDaemon != 0 ? deadDaemon : replacedDaemon
+  if (left == 0 || left == returnedFor || returning || returnFailed) {
     return
   }
-  returnedFor = deadDaemon
+  returnedFor = left
   returning = true
   jobs.kept(spawn returned())
 }
@@ -888,6 +893,7 @@ door function returnEnded(ensured: ensureDaemon.EnsureDaemonOutcome, now: int) {
   }
   const refusal = ensured.reason
   returnFailed = true
+  returnedFor = 0
   let shown: string[] = []
   for (const [id, seat] of seats) {
     if (seat.attached) {

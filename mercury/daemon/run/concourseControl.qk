@@ -202,10 +202,12 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
       return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
     }
     windowEnvironments.keep(sessionId, by, env)
+    sweep.windowTold(sessionId)
     windowEnvironments.handOn(rec.runnerId, sessionId)
     return { outcome: "applied", detail: "" }
   }
   windowEnvironments.heard(sessionId, raw)
+  sweep.windowTold(sessionId)
   if (action == sessionVerbs.daemonAction("typing")) {
     runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })
     return { outcome: "applied", detail: "" }

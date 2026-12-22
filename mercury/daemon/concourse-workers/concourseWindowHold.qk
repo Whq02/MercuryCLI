@@ -116,6 +116,25 @@ function heldByThatWindow(rec: concourseRecord.ConcourseWorkerRecordV1, window: 
   return onItsProject(window, rec.workspaceId) || concourseRecord.terminalStampsOf(rec).some(stamp => concourseRecord.stampedTerminalPid(stamp) == window.pid)
 }
 
+function shownByAnother(rec: concourseRecord.ConcourseWorkerRecordV1, window: int | null): bool uses shell {
+  const shownBy = concourseRecord.terminalStampsOf(rec).map(stamp => concourseRecord.stampedTerminalPid(stamp))
+  return shownBy.some(pid => pid != null && pid != window && ownerWatch.isProcessAlive(pid))
+}
+
+function heldByThatWindowAlone(rec: concourseRecord.ConcourseWorkerRecordV1, window: OpenWindow, windows: OpenWindow[]): bool uses files, shell {
+  if (shownByAnother(rec, window.pid)) {
+    return false
+  }
+  if (concourseRecord.terminalStampsOf(rec).some(stamp => concourseRecord.stampedTerminalPid(stamp) == window.pid)) {
+    return true
+  }
+  return onItsProject(window, rec.workspaceId) && !aWindowIsOn(rec.workspaceId, windows.filter(other => other.pid != window.pid))
+}
+
+function heldByThePhoneAlone(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+  return heldByThePhone(rec) && !shownByAnother(rec, null)
+}
+
 function workingWhereNoWindowStays(gone: int, interrupted: string): int uses files, shell {
   const leaving = recordedWindow(gone)
   const windows = openWindows(gone)

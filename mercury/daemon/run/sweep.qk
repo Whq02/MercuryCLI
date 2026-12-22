@@ -75,7 +75,7 @@ function witnessedDeath(): bool uses files, shell {
 
 function runAgain(sessionId: string) uses files, shell, screen, network, clock, random, secrets {
   try {
-    const back = revive.reviveConcourseWorker(sessionId, "daemon:return", { ...revive.plainRevive(false), restartReason: "live-crash" })
+    const back = revive.reviveConcourseWorker(sessionId, "daemon:return", { ...revive.plainRevive(false), restartReason: "live-crash", clearCrash: true })
     if (back.outcome != "applied") {
       daemonLogStamp.say(`[daemon] session ${sessionId} does not run again after the daemon before this one ended: ${back.detail == "" ? back.reason : back.detail}`)
       return
@@ -104,13 +104,139 @@ function bootReconcile(afterDeath: bool) uses files, shell, screen, network, clo
     forgetUnrouted()
   }
   const left = reconcile(true, afterDeath)
-  for (const sessionId of left) {
-    runAgain(sessionId)
-  }
   if (left.length > 0) {
-    reconcile(true, false)
+    returnTo(left)
   }
   startCensus()
+}
+
+const WINDOW_TELLS_MS = 15000
+const UNTOLD_WORDS = "ended with the background daemon, and its window did not answer \u{2014} enter to resume, or x x releases it"
+const SHARED_WORDS = "ended with the background daemon, and its project is open in more than one window \u{2014} enter to resume, or x x releases it"
+
+let waiting: string[] = []
+
+door function waitFor(sessionIds: string[]) {
+  waiting = sessionIds
+}
+
+door function stillWaiting(): string[] {
+  return waiting
+}
+
+door function waited(sessionId: string): bool {
+  if (!waiting.includes(sessionId)) {
+    return false
+  }
+  waiting = waiting.filter(id => id != sessionId)
+  return true
+}
+
+door function waitEnded(): string[] {
+  const unheard = waiting
+  waiting = []
+  return unheard
+}
+
+door function waitOut() uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn waitedOut())
+}
+
+function waitedOut(): int uses files, shell, screen, network, clock, random, secrets {
+  clock.sleep(WINDOW_TELLS_MS)
+  leftForEnter(waitEnded())
+  reconcile(true, false)
+  return 0
+}
+
+function leftForEnter(unheard: string[]) uses files, shell, screen, clock {
+  if (unheard.length == 0) {
+    return
+  }
+  const windows = concourseWindowHold.openWindows(null)
+  const now = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      for (const rec of workers.values()) {
+        if (rec.endedAt != null || !unheard.includes(rec.sessionId) || workerIdentity.workerPidAlive(rec)) {
+          continue
+        }
+        const shared = windows.filter(each => concourseWindowHold.onItsProject(each, rec.workspaceId)).length > 1
+        workers.set(rec.runnerId, { ...rec, crash: { at: now, reason: shared ? SHARED_WORDS : UNTOLD_WORDS, respawning: false } })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${unheard.length} session(s) whose window did not answer after the daemon before this one ended keep the plain crash row: ${e.words}`)
+  }
+}
+
+function returnTo(left: string[]) uses files, shell, screen, network, clock, random, secrets {
+  const records = concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null)
+  let later: string[] = []
+  for (const sessionId of left) {
+    const rec = records.find(each => each.sessionId == sessionId)
+    if (rec != null && concourseWindowHold.heldByThePhoneAlone(rec)) {
+      runAgain(sessionId)
+    } else {
+      later.push(sessionId)
+    }
+  }
+  waitFor(later)
+  const own = ownerWatch.parseOwnerPid()
+  if (own != null) {
+    runThoseOf(own, null)
+  }
+  for (const sessionId of later) {
+    windowTold(sessionId)
+  }
+  if (stillWaiting().length == 0) {
+    reconcile(true, false)
+    return
+  }
+  waitOut()
+}
+
+function runThoseOf(pid: int, told: windowEnvironments.Held | null) uses files, shell, screen, network, clock, random, secrets {
+  const pending = stillWaiting()
+  if (pending.length == 0) {
+    return
+  }
+  const windows = concourseWindowHold.openWindows(null)
+  const window = windows.find(each => each.pid == pid)
+  if (window == null) {
+    return
+  }
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null || !pending.includes(rec.sessionId) || !concourseWindowHold.heldByThatWindowAlone(rec, window, windows)) {
+      continue
+    }
+    if (told != null) {
+      windowEnvironments.keep(rec.sessionId, told.by, told.env)
+    }
+    if (waited(rec.sessionId)) {
+      runAgain(rec.sessionId)
+    }
+  }
+}
+
+function windowTold(sessionId: string) uses files, shell, screen, network, clock, random, secrets {
+  if (stillWaiting().length == 0) {
+    return
+  }
+  const told = windowEnvironments.toldFor(sessionId)
+  if (told == null) {
+    return
+  }
+  if (waited(sessionId)) {
+    runAgain(sessionId)
+  }
+  const pid = concourseRecord.stampedTerminalPid(told.by)
+  if (pid == null) {
+    return
+  }
+  runThoseOf(pid, told)
 }
 
 function reconcileTick() uses files, shell, screen, network, clock, random, secrets {

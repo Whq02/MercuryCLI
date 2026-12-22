@@ -91,6 +91,10 @@ door function heldFor(sessionId: string): Map<string, string> | null {
   return held.get(sessionId)?.env
 }
 
+door function toldFor(sessionId: string): Held | null {
+  return held.get(sessionId)
+}
+
 function zoneOf(sessionId: string): localtime.Zone uses files, shell {
   return localtime.under(heldFor(sessionId)?.get("TZ"))
 }
