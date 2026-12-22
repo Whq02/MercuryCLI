@@ -1,5 +1,4 @@
 const XDEBUG_MODULE = regex.compile("^xdebug\\s*$", "im")
-const BASH_VERSION = regex.compile("version (\\d+)\\.", "")
 const PROBE_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 30000
 const PYCACHE_KEYS_KEPT = 4
@@ -897,13 +896,8 @@ function bashCompatible(bash: string): bool uses files, shell {
   if (memo != null) {
     return memo
   }
-  const probe = catch shell.run([bash, "--version"], { timeout: 5000, env: subprocessEnv.subprocessEnv("window", false) })
-  let compatible = false
-  if (probe.ok && probe.value.code == 0) {
-    const m = regex.find(BASH_VERSION, probe.value.stdout, 0)
-    compatible = m != null && (int(regex.group(m, probe.value.stdout, 1) ?? "0") ?? 0) >= 4
-  }
-  return keepBash(key, compatible)
+  const probe = catch shell.run([bash, "--norc", "--noprofile", "-c", shellRecord.VERSION_ASKED], { timeout: 5000, env: subprocessEnv.subprocessEnv("window", false) })
+  return keepBash(key, probe.ok && probe.value.code == 0 && (int(probe.value.stdout.split(".")[0]) ?? 0) >= 4)
 }
 
 function bashDebugSpec(command: string, args: string[], bash: string, bashdb: string): Adapter uses files, shell {
