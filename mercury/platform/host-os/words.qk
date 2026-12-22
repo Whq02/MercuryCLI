@@ -1,13 +1,16 @@
+const DOTTED = regex.compile("[0-9]+(\\.[0-9]+)+", "")
+
 let kernel = ""
 
 door function platformKernelLine(): string uses files, shell {
   if (kernel != "") {
     return kernel
   }
-  const command = files.system() == "windows" ? "ver" : "uname -sr"
+  const command: string[] = windows() ? ["cmd.exe", "/d", "/c", "ver"] : ["uname", "-sr"]
   try {
-    const said = shell.run(command, { timeout: 5000, env: shell.environ() })
-    kernel = said.stdout.trim()
+    const said = shell.run(command, { timeout: 5000, env: shell.environ() }).stdout.trim()
+    const version = windows() ? regex.find(DOTTED, said, 0) : null
+    kernel = version == null ? said : `Microsoft Windows [Version ${regex.group(version, said, 0) ?? ""}]`
   } catch (e: shell.TimedOut | shell.NotStarted) {
   }
   return kernel
