@@ -9,12 +9,13 @@ const ROW_PIECE = 65536
 const ROW_MOST = 4194304
 const SEALED = regex.compile("^[1-9][0-9]{0,17}\\.jsonl$", "")
 
-function selected(theirProject: string): string[] uses files fails files.NotFound | files.Denied | projectCarry.Linked {
+function selected(theirProject: string, only?: Set<string>): string[] uses files fails files.NotFound | files.Denied | projectCarry.Linked {
   const style = filesPath.style()
   const entries = files.list(theirProject)
   let chats: string[] = []
   for (const entry of entries) {
     if (entry.kind != "file" || !bootCardFacts.isSessionFileName(entry.name)) continue
+    if (only != null && !only.has(entry.name.slice(0, ID_LENGTH))) continue
     const path = paths.join(style, theirProject, entry.name)
     if (files.lstat(path).links != 1 && !interrupted(theirProject, entry.name)) fail projectCarry.Linked
     if (branchManifest.isRecordTranscript(firstRow(path))) chats.push(entry.name.slice(0, ID_LENGTH))
@@ -25,7 +26,7 @@ function selected(theirProject: string): string[] uses files fails files.NotFoun
   }
   for (const entry of entries) {
     const path = paths.join(style, theirProject, entry.name)
-    if (entry.kind == "file" && (CARDS.includes(entry.name) || ofChat(entry.name, chats))) {
+    if (entry.kind == "file" && ((CARDS.includes(entry.name) && (only == null || only.has(entry.name))) || ofChat(entry.name, chats))) {
       names.push(entry.name)
     } else if (entry.kind == "folder" && chats.includes(entry.name)) {
       const left = shadow(theirProject, entry.name)
