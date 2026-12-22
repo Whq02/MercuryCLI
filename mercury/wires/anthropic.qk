@@ -834,7 +834,7 @@ function ending(state: Stream): string {
   if (state.blocks.some(block => block.kind == "tool_use" && !block.open)) {
     return "tool_use"
   }
-  return state.stop == "pause_turn" ? state.stop : "end_turn"
+  return ["", "tool_use", "tool_calls", "stop"].includes(state.stop) ? "end_turn" : state.stop
 }
 
 function cutTail(block: Block, stop: string): bool {
