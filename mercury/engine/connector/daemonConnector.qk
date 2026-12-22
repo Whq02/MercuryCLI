@@ -40,6 +40,7 @@ type Seat = {
   fold: daemonFold.State,
   work: work.State,
   delivery: Delivery,
+  settledAtMs: int,
   clearSettled?: bool,
   unwrittenSaid?: string,
   version: int
@@ -111,6 +112,7 @@ function freshSeat(record: DaemonSessionRecordV1, seed: Seed): Seat {
     fold: daemonFold.fresh(),
     work: work.fresh(),
     delivery: { taken: [], retained: null, unreadQuestion: null, unreadQuestionNoted: false },
+    settledAtMs: seed.facts?.modelSettled?.atMs ?? 0,
     version: 0
   }
 }
@@ -526,7 +528,9 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   seat.facts = factsPart346
   const settled = next.modelSettled
   const prev = taken.prev
-  if (prev != null && settled != null && prev.modelSettled?.atMs != settled.atMs) {
+  const fresh = settled != null && settled.atMs > seat.settledAtMs
+  seat.settledAtMs = max(seat.settledAtMs, settled?.atMs ?? 0)
+  if (prev != null && settled != null && fresh) {
     let transcriptPart350 = seat.transcript
     daemonTranscript.addDisplayRow(transcriptPart350, { kind: "model_transition", content: "", level: "info", previous: settled.from, applied: settled.to, atMs: settled.atMs })
     seat.transcript = transcriptPart350
