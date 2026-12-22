@@ -381,12 +381,13 @@ function appendLine(h: block, path: text, line: text, sync: bool): int {
   if (end < 0) {
     return closed(h, fd, end)
   }
-  const mark = rt_heap.noted(h, rt_text.make(h, 1))
-  store8(mark + layout.TEXT, 10)
-  if (rt_os.seek(fd, end) < 0 || rt_stream.send(fd, line + layout.TEXT, load(line + layout.LENGTH)) != 0 || rt_stream.send(fd, mark + layout.TEXT, 1) != 0 || sync && rt_os.jobSync(fd) != 0) {
-    return closed(h, fd, REFUSED)
-  }
-  return closed(h, fd, 0)
+  const size = load(line + layout.LENGTH)
+  const row = rt_heap.noted(h, rt_text.make(h, size + 1))
+  rt_bytes.copy(row + layout.TEXT, line + layout.TEXT, size)
+  store8(row + layout.TEXT + size, 10)
+  const placed = rt_os.seek(fd, end)
+  const sent = placed < 0 ? placed : rt_stream.send(fd, row + layout.TEXT, size + 1)
+  return closed(h, fd, sent != 0 || !sync ? sent : rt_os.jobSync(fd))
 }
 
 function ending(h: block, fd: handle, repair: bool): int {
