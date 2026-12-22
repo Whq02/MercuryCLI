@@ -438,6 +438,9 @@ function decompress(data: string): string fails BadData {
       fail BadData { at: data.length }
     }
     while (remaining > 0) {
+      if (b.over) {
+        fail BadData { at: data.length }
+      }
       if (command.left == 0) {
         switched(b, command)
       }
