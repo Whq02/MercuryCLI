@@ -30,7 +30,7 @@ type HuggingfaceAuthFile = { version: int, accessTokenExpiresAtMs?: int, scope?:
 
 type Registration = { client_name: string, token_endpoint_auth_method: string, grant_types: string[], redirect_uris: string[], scope: string }
 
-type HuggingfaceIdentityProbe = { state: "confirmed", identity: HuggingfaceIdentity } | { state: "refused", status: int } | { state: "unreachable", message: string }
+type HuggingfaceIdentityProbe = { state: "confirmed", identity: HuggingfaceIdentity } | { state: "refused", status: int } | { state: "unverified", message: string }
 
 type HuggingfaceDeviceAuthStart = { deviceCode: string, userCode: string, verificationUri: string, verificationUriComplete: string, intervalSec: int, expiresAtMs: int, clientId: string }
 
@@ -415,16 +415,13 @@ function huggingfaceListRoad(now: int): compatRoadCatalogue.ListRoad | null uses
 
 function fetchHuggingfaceIdentity(token: string): HuggingfaceIdentityProbe uses shell, network, clock {
   const got = fetchDeadline.fetchWithProviderDeadline("huggingface", WHOAMI_TIMEOUT_MS, "GET", `${huggingfaceHubBase()}${HF_WHOAMI_PATH}`, { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
-  if (got.status == 0) {
-    return { state: "unreachable", message: got.error }
-  }
-  if (got.status < 200 || got.status > 299) {
+  if (got.status == 401 || got.status == 403) {
     return { state: "refused", status: got.status }
   }
   const body = wirecore.parse(got.body)
-  const username = wirecore.text(body, "name").trim()
+  const username = got.status >= 200 && got.status < 300 ? wirecore.text(body, "name").trim() : ""
   if (username == "") {
-    return { state: "refused", status: got.status }
+    return { state: "unverified", message: compatRoadLogin.unverified(got, body, token, "a user name") }
   }
   const fullName = wirecore.text(body, "fullname").trim()
   return { state: "confirmed", identity: { username, fullName: fullName != "" ? fullName : null, observedAtMs: clock.now() } }

@@ -2,7 +2,7 @@ const PROBE_TIMEOUT_MS = 10000
 
 type MoonshotObservedBalance = { observedAtMs: int, availableBalance: float, voucherBalance?: float, cashBalance?: float }
 
-type MoonshotKeyProbe = { state: "confirmed", balance: MoonshotObservedBalance } | { state: "refused", status: int } | { state: "unreachable", message: string }
+type MoonshotKeyProbe = { state: "confirmed", balance: MoonshotObservedBalance } | { state: "refused", status: int } | { state: "unverified", message: string }
 
 let observed: MoonshotObservedBalance | null = null
 let observedIdentity = "none"
@@ -46,15 +46,13 @@ function decodeMoonshotBalance(body: json.Value, nowMs: int): MoonshotObservedBa
 
 function fetchMoonshotBalance(key: string): MoonshotKeyProbe uses shell, network, clock {
   const got = fetchDeadline.fetchWithProviderDeadline("moonshot", PROBE_TIMEOUT_MS, "GET", moonshotBalanceUrl(), { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
-  if (got.status == 0) {
-    return { state: "unreachable", message: got.error }
-  }
-  if (got.status < 200 || got.status > 299) {
+  if (got.status == 401 || got.status == 403) {
     return { state: "refused", status: got.status }
   }
-  const decoded = decodeMoonshotBalance(wirecore.parse(got.body), clock.now())
+  const body = wirecore.parse(got.body)
+  const decoded = got.status >= 200 && got.status < 300 ? decodeMoonshotBalance(body, clock.now()) : null
   if (decoded == null) {
-    return { state: "refused", status: got.status }
+    return { state: "unverified", message: compatRoadLogin.unverified(got, body, key, "a balance") }
   }
   keep(decoded, credentialIdentity.credentialFingerprint(key))
   return { state: "confirmed", balance: decoded }

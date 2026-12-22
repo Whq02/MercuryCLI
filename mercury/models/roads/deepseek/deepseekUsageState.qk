@@ -4,7 +4,7 @@ type DeepseekBalanceInfo = { currency: string, totalBalance: string, grantedBala
 
 type DeepseekObservedBalance = { observedAtMs: int, isAvailable: bool, balances: DeepseekBalanceInfo[] }
 
-type DeepseekKeyProbe = { state: "confirmed", balance: DeepseekObservedBalance } | { state: "refused", status: int } | { state: "unreachable", message: string }
+type DeepseekKeyProbe = { state: "confirmed", balance: DeepseekObservedBalance } | { state: "refused", status: int } | { state: "unverified", message: string }
 
 let observed: DeepseekObservedBalance | null = null
 let observedIdentity = "none"
@@ -52,15 +52,13 @@ function decodeDeepseekBalance(body: json.Value, nowMs: int): DeepseekObservedBa
 
 function fetchDeepseekBalance(key: string): DeepseekKeyProbe uses shell, network, clock {
   const got = fetchDeadline.fetchWithProviderDeadline("deepseek", PROBE_TIMEOUT_MS, "GET", `${compatRoadAccounts.apiBase("deepseek")}/user/balance`, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
-  if (got.status == 0) {
-    return { state: "unreachable", message: got.error }
-  }
-  if (got.status < 200 || got.status > 299) {
+  if (got.status == 401 || got.status == 403) {
     return { state: "refused", status: got.status }
   }
-  const decoded = decodeDeepseekBalance(wirecore.parse(got.body), clock.now())
+  const body = wirecore.parse(got.body)
+  const decoded = got.status >= 200 && got.status < 300 ? decodeDeepseekBalance(body, clock.now()) : null
   if (decoded == null) {
-    return { state: "refused", status: got.status }
+    return { state: "unverified", message: compatRoadLogin.unverified(got, body, key, "a balance") }
   }
   keep(decoded, credentialIdentity.credentialFingerprint(key))
   return { state: "confirmed", balance: decoded }

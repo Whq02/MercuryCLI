@@ -17,7 +17,7 @@ function storeMoonshotApiKeyLogin(key: string): compatRoadLogin.Stored uses file
   if (probe.state == "confirmed") {
     return { ok: true, stored: true, receipt: `Moonshot API key stored (auth-scoped, mode 600)${itemGap.GAP}balance USD ${figure(probe.balance.availableBalance)} (provider-stated). Requests ride api.moonshot.ai under usage-based billing; the Kimi rows join /model.${shadowNote}` }
   }
-  return { ok: true, stored: true, receipt: `Moonshot API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not be reached to confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
+  return { ok: true, stored: true, receipt: `Moonshot API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
 }
 
 const KIMI_CONNECT_STOPPED_RECEIPT = "Kimi sign-in cancelled \u{2014} if the approval was already in flight it still lands; /accounts shows and removes it."

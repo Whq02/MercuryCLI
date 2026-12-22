@@ -8,6 +8,20 @@ function safe(message: string, key: string): string {
   return message.split(key).join("[redacted]")
 }
 
+function unverified(got: fetchDeadline.Answered, body: json.Value, key: string, expected: string): string {
+  if (got.status == 0) {
+    return safe(got.error, key)
+  }
+  const error = wirecore.at(body, "error")
+  for (const message of [wirecore.text(error, "message"), wirecore.text(body, "error"), wirecore.text(body, "message"), wirecore.text(body, "detail")]) {
+    const words = strings.collapseWhitespace(strings.stripTerminalControls(safe(message, key)))
+    if (words != "") {
+      return `HTTP ${got.status}: ${truncate.truncate(words, 240, true)}`
+    }
+  }
+  return got.status >= 200 && got.status < 300 ? `HTTP ${got.status} without ${expected}` : `HTTP ${got.status}`
+}
+
 function check(road: Road, key: string): Checked uses files, shell, network, secrets {
   const listed = compatRoadCatalogue.fetchLiveWith(road.lane, key)
   if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {

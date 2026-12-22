@@ -13,5 +13,5 @@ function storeDeepseekApiKeyLogin(key: string): compatRoadLogin.Stored uses file
     const balanceNote = probe.balance.balances.length > 0 ? `balance ${probe.balance.balances[0].currency} ${probe.balance.balances[0].totalBalance} (provider-stated${unavailable})` : `the balance endpoint answered${unavailable}`
     return { ok: true, stored: true, receipt: `DeepSeek API key stored (auth-scoped, mode 600)${itemGap.GAP}${balanceNote}. Requests ride api.deepseek.com under usage-based billing; the DeepSeek rows join /model.${shadowNote}` }
   }
-  return { ok: true, stored: true, receipt: `DeepSeek API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not be reached to confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
+  return { ok: true, stored: true, receipt: `DeepSeek API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
 }
