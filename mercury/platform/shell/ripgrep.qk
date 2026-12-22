@@ -6,14 +6,15 @@ const DEFAULT_TIMEOUT_S = 20
 const WSL_TIMEOUT_S = 60
 const BUFFER = 65536
 const PIECE = 8388608
-const BATCH = 1024
+const BATCH = 4096
 const LISTED = 512
 const AHEAD = 4096
 const SIFTED = 256
-const SPAN = 8388608
-const FIRST_SPAN = 1048576
-const SHARES = 16
-const WEIGHT = 32768
+const FIRST_BATCH = 64
+const SHARE = 32
+const SMALL = 262144
+const FEW = 16
+const WHOLE = 1099511627776
 const WIDE_MOST = 67108864
 const UTF16_LITTLE = "\xff\xfe"
 const UTF16_BIG = "\xfe\xff"
@@ -60,13 +61,13 @@ type Run = {
 
 type Stream = { line: int, at: int, last: int, next: int, until: int, found: int, done: bool }
 
-type Scan = { opts: Options, re: regexscan.Scanner, most: int, groups: string[][], room: int }
+type Scan = { opts: Options, re: regexscan.Scanner, needs: string, most: int, groups: string[][], room: int, deadline: clock.Awake | null }
 
-type Ready = { paths: string[], parts: files.Part[], bytes: int }
+type Share = { paths: string[], warm: bool, alone: bool }
 
-type Share = { paths: string[], texts: string[], warm: bool }
+type Row = { at: int, end: int, large: bool }
 
-type Found = { lines: string[], ends: int[], counts: Map<string, int[]>, re: regexscan.Scanner | null }
+type Found = { lines: string[], rows: Row[], counts: Map<string, int[]>, searched: int, stopped: string, re: regexscan.Scanner | null }
 
 type Page = { most: int, perFile: int, readable: (lines: string[]) => string[] uses files, shell, still: (path: string) => bool }
 
@@ -509,9 +510,8 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page 
   let ahead: Ahead = { todo: [{ path: root, rel: "", depth: 0, documentsOnly: false, above: [], dirs, entries: [], kept: [] }], ready: new Map() }
   let stack: Frame[] = []
   let pending: string[] = []
-  let ready: Ready = { paths: [], parts: [], bytes: 0 }
   let tally: Tally = { told: 0, lines: 0, files: new Map() }
-  let span = page == null ? SPAN : FIRST_SPAN
+  let most = page == null ? BATCH : FIRST_BATCH
   let full = false
   const needs = regexscan.needs(re)
   enter(run, stack, ahead, root)
@@ -521,8 +521,7 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page 
     const at = stack[top].at
     if (at >= folder.kept.length) {
       if (top == 0) {
-        gather(run, needs, pending, ready)
-        batch(run, re, ready)
+        spread(run, re, needs, pending)
       }
       stack.pop()
       continue
@@ -541,13 +540,11 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page 
       emit(run, path)
     } else if (!full || page != null && page.still(path)) {
       pending.push(path)
-      if (pending.length >= BATCH) {
-        gather(run, needs, pending, ready)
-        if (ready.bytes >= span) {
-          batch(run, re, ready)
-          span = min(SPAN, span * 2)
-          full = full || page != null && pageIsFull(run, page, tally)
-        }
+      if (pending.length >= most) {
+        spread(run, re, needs, pending)
+        pending = []
+        most = min(BATCH, most * 2)
+        full = full || page != null && pageIsFull(run, page, tally)
       }
     }
     run.seen += 1
@@ -596,15 +593,18 @@ function isMatch(line: string, from: int): bool {
 }
 
 function watch(mut run: Run) uses clock {
-  if (run.stopped != "") {
-    return
-  }
-  const deadline = run.deadline
-  if (deadline != null && clock.awake() > deadline) {
-    run.stopped = "timeout"
-  } else if (crew.halted(run.seat)) {
+  overdue(run)
+  if (run.stopped == "" && crew.halted(run.seat)) {
     run.stopped = "abort"
   }
+}
+
+function overdue(mut run: Run) uses clock {
+  const deadline = run.deadline
+  if (run.stopped != "" || deadline == null || clock.awake() <= deadline) {
+    return
+  }
+  run.stopped = "timeout"
 }
 
 const NOT_DOCUMENT = 0
@@ -633,7 +633,7 @@ function enter(mut run: Run, mut stack: Frame[], mut ahead: Ahead, path: string)
 }
 
 function fill(run: Run, mut ahead: Ahead) uses files {
-  const most = ahead.ready.size < AHEAD ? LISTED : SHARES
+  const most = ahead.ready.size < AHEAD ? LISTED : FEW
   let part: Folder[] = []
   while (part.length < most) {
     const next = ahead.todo.pop()
@@ -986,120 +986,113 @@ function emit(mut run: Run, line: string) {
   run.out.push(line)
 }
 
-function gather(mut run: Run, needs: string, mut pending: string[], mut ready: Ready) uses files {
-  let got: files.Part[] = []
-  try {
-    got = files.parts(pending.join("\0"), PIECE, needs)
-  } catch (e: NotFound | Denied) {
-    got = []
-  }
-  for (let i = 0; i < pending.length; i += 1) {
-    const part: files.Part = i < got.length ? got[i] : { text: "", read: false }
-    if (needs != "" && part.read && part.text == "") {
-      run.searched += 1
-      continue
-    }
-    ready.paths.push(pending[i])
-    ready.parts.push(part)
-    if (part.read) {
-      ready.bytes += part.text.length
-    }
-  }
-  pending = []
-}
-
-function batch(mut run: Run, mut re: regexscan.Scanner, mut ready: Ready) uses files, clock {
-  let i = 0
-  while (i < ready.paths.length && run.stopped == "") {
-    if (ready.parts[i].read && ready.parts[i].text.length < PIECE) {
-      let end = i
-      let bytes = 0
-      while (end < ready.parts.length && ready.parts[end].read && ready.parts[end].text.length < PIECE && bytes < SPAN) {
-        bytes += ready.parts[end].text.length
-        end += 1
-      }
-      spread(run, re, ready, i, end)
-      i = end
-    } else {
-      if (ready.parts[i].read) {
-        scanned(run, re, ready.paths[i], ready.parts[i].text, false)
-      } else {
-        file(run, re, ready.paths[i], false)
-      }
-      i += 1
-    }
-  }
-  ready = { paths: [], parts: [], bytes: 0 }
-}
-
-function spread(mut run: Run, mut re: regexscan.Scanner, ready: Ready, from: int, to: int) {
-  let weight = 0
-  for (let k = from; k < to; k += 1) {
-    weight += ready.parts[k].text.length + WEIGHT
-  }
-  const each = weight / SHARES + 1
+function spread(mut run: Run, mut re: regexscan.Scanner, needs: string, pending: string[]) uses files, clock {
   let shares: Share[] = []
-  let part: Share = { paths: [], texts: [], warm: true }
-  let size = 0
-  for (let k = from; k < to; k += 1) {
-    part.paths.push(ready.paths[k])
-    part.texts.push(ready.parts[k].text)
-    size += ready.parts[k].text.length + WEIGHT
-    if (size >= each) {
-      shares.push(part)
-      part = { paths: [], texts: [], warm: false }
-      size = 0
-    }
+  for (let from = 0; from < pending.length; from += SHARE) {
+    shares.push({ paths: pending.slice(from, from + SHARE), warm: from == 0, alone: false })
   }
-  if (part.paths.length > 0) {
-    shares.push(part)
-  }
-  const scan: Scan = { opts: run.opts, re, most: run.most, groups: run.groups, room: run.cap - run.bytes + (run.out.length == 0 ? 3 : 0) }
+  const scan: Scan = { opts: run.opts, re, needs, most: run.most, groups: run.groups, room: run.cap - run.bytes + (run.out.length == 0 ? 3 : 0), deadline: run.deadline }
   let found: Found[] = []
   for (const share of shares) {
     found.push(arena sweep(scan, share))
   }
-  const warm = found[0].re
+  const warm = found.length > 0 ? found[0].re : null
   if (warm != null) {
     re = warm
   }
-  for (let s = 0; s < shares.length && run.stopped == ""; s += 1) {
-    let at = 0
-    for (let k = 0; k < shares[s].paths.length && run.stopped == ""; k += 1) {
-      run.searched += 1
-      for (let n = at; n < found[s].ends[k]; n += 1) {
-        if (n > at || found[s].lines[n] != "--" || run.out.length > 0) {
-          emit(run, found[s].lines[n])
-        }
+  let large: Share[] = []
+  for (let s = 0; s < shares.length; s += 1) {
+    for (const row of found[s].rows) {
+      if (row.large) {
+        large.push({ paths: [shares[s].paths[row.at]], warm: false, alone: true })
       }
-      at = found[s].ends[k]
-      const counts = found[s].counts.get(shares[s].paths[k])
-      if (counts == null) {
-        continue
-      }
-      run.counts.set(shares[s].paths[k], counts)
     }
+  }
+  let rest: Found[] = []
+  for (const each of large) {
+    rest.push(arena sweep(scan, each))
+  }
+  let taken = 0
+  for (let s = 0; s < shares.length && run.stopped == ""; s += 1) {
+    let from = 0
+    for (const row of found[s].rows) {
+      if (row.large) {
+        const end = rest[taken].lines.length
+        told(run, rest[taken], shares[s].paths[row.at], 0, end)
+        run.searched += rest[taken].searched
+        halted(run, rest[taken].stopped)
+        taken += 1
+      } else {
+        told(run, found[s], shares[s].paths[row.at], from, row.end)
+      }
+      from = row.end
+    }
+    run.searched += found[s].searched
+    halted(run, found[s].stopped)
   }
 }
 
-function sweep(scan: Scan, part: Share): Found {
-  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: null, stopped: "", seat: "", sep: "", global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true }
-  let re = scan.re
-  let ends: int[] = []
-  for (let k = 0; k < part.paths.length; k += 1) {
-    if (run.stopped == "") {
-      settled(run, re, part.paths[k], part.texts[k], false)
+function told(mut run: Run, found: Found, path: string, from: int, end: int) {
+  for (let n = from; n < end && run.stopped == ""; n += 1) {
+    if (n > from || found.lines[n] != "--" || run.out.length > 0) {
+      emit(run, found.lines[n])
     }
-    ends.push(run.out.length)
   }
-  return { lines: run.out, ends, counts: run.counts, re: part.warm ? re : null }
+  const counts = found.counts.get(path)
+  if (counts == null || run.stopped != "") {
+    return
+  }
+  run.counts.set(path, counts)
+}
+
+function halted(mut run: Run, why: string) {
+  if (run.stopped == "") {
+    run.stopped = why
+  }
+}
+
+function sweep(scan: Scan, part: Share): Found uses files, clock {
+  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: scan.deadline, stopped: "", seat: "", sep: "", global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true }
+  let re = scan.re
+  let rows: Row[] = []
+  let parts: files.Part[] = []
+  try {
+    parts = files.parts(part.paths.join("\0"), SMALL, scan.needs)
+  } catch (e: NotFound | Denied) {
+  }
+  for (let k = 0; k < part.paths.length && run.stopped == ""; k += 1) {
+    const before = run.out.length + run.counts.size
+    const read = k < parts.length && parts[k].read
+    if (read && scan.needs != "" && parts[k].text == "") {
+      run.searched += 1
+    } else if (read && parts[k].text.length < SMALL) {
+      settled(run, re, part.paths[k], parts[k].text, false)
+    } else {
+      const head = headed(part.paths[k])
+      if (head != null && head.length >= PIECE && !part.alone) {
+        rows.push({ at: k, end: run.out.length, large: true })
+      } else if (head != null) {
+        scanned(run, re, part.paths[k], head, false)
+      }
+    }
+    if (run.out.length + run.counts.size > before) {
+      rows.push({ at: k, end: run.out.length, large: false })
+    }
+  }
+  return { lines: run.out, rows, counts: run.counts, searched: run.searched, stopped: run.stopped, re: part.warm ? re : null }
+}
+
+function headed(path: string): string | null uses files {
+  try {
+    return files.part(path, 0, PIECE)
+  } catch (e: NotFound | Denied) {
+    return null
+  }
 }
 
 function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: bool) uses files, clock {
-  let head = ""
-  try {
-    head = files.part(path, 0, PIECE)
-  } catch (e: NotFound | Denied) {
+  const head = headed(path)
+  if (head == null) {
     return
   }
   scanned(run, re, path, head, explicit)
@@ -1123,7 +1116,7 @@ function scanned(mut run: Run, mut re: regexscan.Scanner, path: string, head: st
   if (run.opts.multiline || explicit && run.groups.length == 0) {
     let text = head
     try {
-      text = utf8.unmarked(files.read(path))
+      text = utf8.unmarked(files.part(path, 0, WHOLE))
     } catch (e: NotFound | Denied) {
       return
     }
@@ -1286,11 +1279,7 @@ function window(mut run: Run, mut re: regexscan.Scanner, mut st: Stream, path: s
   }
   if (o.count) {
     const top = last && text != "" && !text.endsWith("\n") ? end + 1 : end
-    for (const m of regexscan.all(re, text)) {
-      if (m.start >= own && m.start < top) {
-        st.found += 1
-      }
-    }
+    st.found += regexscan.count(re, text, own, top)
     return
   }
   for (const hit of regexscan.lines(re, text, run.most - st.found)) {
@@ -1341,7 +1330,7 @@ function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: s
     if (!more || binary >= 0 || st.done || run.stopped != "") {
       break
     }
-    watch(run)
+    overdue(run)
     let keep = end
     for (let k = 0; k < o.before && keep > 0; k += 1) {
       keep = keep >= 2 ? text.lastIndexOf("\n", keep - 2) + 1 : 0

@@ -263,6 +263,30 @@ function all(mut re: Scanner, text: string): regex.Match[] {
   return out
 }
 
+function count(mut re: Scanner, text: string, low: int, high: int): int {
+  if (!re.fast) {
+    return all(re, text).filter(m => m.start >= low && m.start < high).length
+  }
+  let found = 0
+  let at = 0
+  let last = -1
+  fresh(re)
+  while (at <= text.length) {
+    const m = seek(re, text, at)
+    if (m == null || m.start >= high) {
+      return found
+    }
+    if (m.end == m.start && m.start == last) {
+      at = forward(text, at)
+    } else {
+      found += m.start < low ? 0 : 1
+      last = m.end
+      at = m.end
+    }
+  }
+  return found
+}
+
 function test(mut re: Scanner, text: string): bool {
   if (!re.fast) {
     let r = regexback.start(re.back)
