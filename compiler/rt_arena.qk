@@ -30,9 +30,10 @@ function jump(h: block, from: int, next: int): int {
   return 0
 }
 
-function begin(): int {
+function begin(maker: block): int {
   const h = rt_heap.started(rt_heap.ROOMED)
   open(h)
+  rt_ospath.lend(maker, h)
   return h
 }
 

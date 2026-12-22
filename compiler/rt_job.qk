@@ -1312,7 +1312,7 @@ function fileLink(first: int, path: text): int {
 function startDisk(h: block, state: block, record: block): int {
   const data = load(record + FENCE)
   const reading = (load(record + CALL) & layout.OPERATION) == 1
-  const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_arena.begin())
+  const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_arena.begin(h))
   if (reading) {
     store(data + READ_HANDLE, handle)
   }
@@ -1408,7 +1408,7 @@ function finishPublish(h: block, record: block, deliver: bool): int {
 }
 
 function startWrite(h: block, state: block, data: block): int {
-  store(data + PRIVATE_HEAP, rt_arena.begin())
+  store(data + PRIVATE_HEAP, rt_arena.begin(h))
   const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
   if (handle < 0) {
     sent(data)
@@ -1488,7 +1488,7 @@ function startNetwork(h: block, state: block, operation: int, host: text, pair: 
   const limit = lookup ? rt_network.LOOKUP_MS : rt_network.openLimit(host, port, load(pair + 8))
   if (limit < 0) return false
   const deadline = rt_clock.deadline(h, limit)
-  const heap = rt_arena.begin()
+  const heap = rt_arena.begin(h)
   store(heap + layout.COUNTED, 1)
   const data = rt_heap.alloc(heap, CONNECT_BYTES)
   store(data + FILE_INPUT, lookup ? RESOLVE_INPUT : CONNECT_INPUT)
@@ -1508,7 +1508,7 @@ function startNetwork(h: block, state: block, operation: int, host: text, pair: 
 }
 
 function syncFile(h: block, state: block, operation: int, path: text): bool {
-  const heap = rt_arena.begin()
+  const heap = rt_arena.begin(h)
   const data = rt_heap.alloc(heap, READ_BYTES)
   store(data + FILE_INPUT, SYNC_INPUT)
   store(data + NOTE_PATH, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
@@ -1522,7 +1522,7 @@ function syncFile(h: block, state: block, operation: int, path: text): bool {
 function startWatch(h: block, state: block, operation: int, path: text, recursive: int, pair: int): bool {
   const made = rt_fileops.watchMade(h, path, recursive)
   if (made < 0) { return false }
-  const heap = rt_arena.begin()
+  const heap = rt_arena.begin(h)
   const data = rt_heap.alloc(heap, READ_BYTES)
   store(data + FILE_INPUT, WATCH_INPUT)
   store(data + NOTE_PATH, made)
@@ -1535,7 +1535,7 @@ function startWatch(h: block, state: block, operation: int, path: text, recursiv
 }
 
 function readFile(h: block, state: int, operation: int, path: text): bool {
-  const heap = rt_arena.begin()
+  const heap = rt_arena.begin(h)
   store(heap + layout.COUNTED, 1)
   const data = rt_heap.alloc(heap, READ_BYTES)
   store(data + FILE_INPUT, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))

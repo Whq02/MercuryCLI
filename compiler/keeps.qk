@@ -819,7 +819,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       for (const site of sites(t, t.nodes[fn].kids[3])) {
         const target = t.nodes[site].tag == tag.CALL ? callee(t, site) : -1
         if (target >= 0 && member(ROOMS, named(t, target))) {
-          found.push(diag.at(t, t.nodes[site].tok, `open and close a room only in rt_arena: ${named(t, fn)} calls ${named(t, target)}, and a path that leaves between the two keeps every later value in a room that nothing ends; take a heap that works in a room with rt_arena.begin() and end it with rt_arena.discard(heap), or end every open room with rt_arena.unwind(h)`))
+          found.push(diag.at(t, t.nodes[site].tok, `open and close a room only in rt_arena: ${named(t, fn)} calls ${named(t, target)}, and a path that leaves between the two keeps every later value in a room that nothing ends; take a heap that works in a room with rt_arena.begin(h) and end it with rt_arena.discard(heap), or end every open room with rt_arena.unwind(h)`))
         }
       }
     }

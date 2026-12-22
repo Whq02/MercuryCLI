@@ -78,6 +78,10 @@ function special(h: block, path: text): int {
   return rt_safeopen.special(h, 1, path + layout.TEXT)
 }
 
+function lend(from: block, to: block) {
+  rt_safeopen.lend(from, to)
+}
+
 function through(h: block, path: text): int {
   return rt_safeopen.through(h, 1, path + layout.TEXT)
 }

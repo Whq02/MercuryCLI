@@ -860,6 +860,22 @@ function special(h: block, path: text): int {
   return 0
 }
 
+function lend(from: block, to: block) {
+  store(to + rt_secrets.STORE, load(from + rt_secrets.STORE))
+  const kept = load(from + layout.WORKSPACE)
+  if (kept == 0) {
+    return
+  }
+  const held = guard(to)
+  store(held + VAULT, load(kept + VAULT))
+  store(held + VAULT_SERIAL, load(kept + VAULT_SERIAL))
+  store(held + VAULT_INDEX, load(kept + VAULT_INDEX))
+  const marks = load(kept + MARKS)
+  for (let i = 0; i < load(marks + layout.LENGTH); i += 1) {
+    rt_list.push(to, load(held + MARKS), load(load(marks + layout.DATA) + i * 8))
+  }
+}
+
 function through(h: block, path: text): int {
   return rt_files.ORDINARY
 }
