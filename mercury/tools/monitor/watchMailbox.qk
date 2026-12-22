@@ -11,17 +11,17 @@ type Delivery = { text: string, count: int, last: string }
 
 type Mailbox = {
   outputPath: string, route: string,
-  burst: string[], burstAt: int,
-  pending: string[], dueAt: int,
-  held: string[], dropped: int, lastHeld: string, recheckAt: int,
-  deliveredTotal: int, lastDeliveredAt: int, delivered: bool,
+  burst: string[], burstAt: clock.Awake | null,
+  pending: string[], dueAt: clock.Awake | null,
+  held: string[], dropped: int, lastHeld: string, recheckAt: clock.Awake | null,
+  deliveredTotal: int, lastDeliveredAt: clock.Awake | null,
   disposed: bool
 }
 
 function create(outputPath: string, route: string): Mailbox {
   return {
-    outputPath, route, burst: [], burstAt: 0, pending: [], dueAt: 0, held: [], dropped: 0, lastHeld: "", recheckAt: 0,
-    deliveredTotal: 0, lastDeliveredAt: 0, delivered: false, disposed: false
+    outputPath, route, burst: [], burstAt: null, pending: [], dueAt: null, held: [], dropped: 0, lastHeld: "", recheckAt: null,
+    deliveredTotal: 0, lastDeliveredAt: null, disposed: false
   }
 }
 
@@ -74,7 +74,7 @@ function wallRecheckDelayMs(wall: laneWall.WatchWall, nowMs: int): int {
   return capped > REOPEN_GRACE_MS ? capped : REOPEN_GRACE_MS
 }
 
-function push(mut box: Mailbox, text: string, now: int) {
+function push(mut box: Mailbox, text: string, now: clock.Awake) {
   if (box.disposed) {
     return
   }
@@ -82,7 +82,7 @@ function push(mut box: Mailbox, text: string, now: int) {
   if (lines.length == 0) {
     return
   }
-  if (box.burst.length == 0 && box.burstAt == 0) {
+  if (box.burst.length == 0 && box.burstAt == null) {
     box.burstAt = now + BURST_WINDOW_MS
   }
   for (const line of lines) {
@@ -101,7 +101,7 @@ function hold(mut box: Mailbox, lines: string[]) {
   }
 }
 
-function deliverAll(mut box: Mailbox, fresh: string[], now: int): Delivery | null {
+function deliverAll(mut box: Mailbox, fresh: string[], now: clock.Awake): Delivery | null {
   const waited = box.held
   const waitedDropped = box.dropped
   box.held = []
@@ -115,35 +115,33 @@ function deliverAll(mut box: Mailbox, fresh: string[], now: int): Delivery | nul
   const last = fresh.length > 0 ? fresh[fresh.length - 1] : box.lastHeld
   box.lastHeld = ""
   box.lastDeliveredAt = now
-  box.delivered = true
   if (waited.length == 0) {
     return { text: listLines(fresh, 0, startOffset, box.outputPath), count: batchCount, last }
   }
   return { text: `${heldHeader(waited.length + waitedDropped)}\n${listLines(waited.concat(fresh), waitedDropped, startOffset, box.outputPath)}`, count: batchCount, last }
 }
 
-function armRecheck(mut box: Mailbox, wall: laneWall.WatchWall, now: int) {
-  if (box.recheckAt != 0 || box.disposed) {
+function armRecheck(mut box: Mailbox, wall: laneWall.WatchWall, now: clock.Awake) uses clock {
+  if (box.recheckAt != null || box.disposed) {
     return
   }
-  box.recheckAt = now + wallRecheckDelayMs(wall, now)
+  box.recheckAt = now + wallRecheckDelayMs(wall, clock.now())
 }
 
-function deliverWhenDue(mut box: Mailbox, lines: string[], now: int): Delivery | null {
+function deliverWhenDue(mut box: Mailbox, lines: string[], now: clock.Awake): Delivery | null uses clock {
   for (const line of lines) {
     box.pending.push(line)
   }
-  const due = box.delivered ? box.lastDeliveredAt + DELIVERY_INTERVAL_MS : now
+  const last = box.lastDeliveredAt
+  const due = last == null ? now : last + DELIVERY_INTERVAL_MS
   if (due > now) {
-    if (box.dueAt == 0) {
-      box.dueAt = due
-    }
+    box.dueAt = box.dueAt ?? due
     return null
   }
-  box.dueAt = 0
+  box.dueAt = null
   const fresh = box.pending
   box.pending = []
-  const wall = laneWall.sessionLaneWall(box.route, now)
+  const wall = laneWall.sessionLaneWall(box.route, clock.now())
   if (wall.closed) {
     hold(box, fresh)
     armRecheck(box, wall, now)
@@ -152,15 +150,15 @@ function deliverWhenDue(mut box: Mailbox, lines: string[], now: int): Delivery |
   return deliverAll(box, fresh, now)
 }
 
-function flushBurst(mut box: Mailbox, now: int): Delivery | null {
-  box.burstAt = 0
+function flushBurst(mut box: Mailbox, now: clock.Awake): Delivery | null uses clock {
+  box.burstAt = null
   let lines = box.burst
   box.burst = []
-  const wall = laneWall.sessionLaneWall(box.route, now)
+  const wall = laneWall.sessionLaneWall(box.route, clock.now())
   if (wall.closed) {
     lines = box.pending.concat(lines)
     box.pending = []
-    box.dueAt = 0
+    box.dueAt = null
     hold(box, lines)
     armRecheck(box, wall, now)
     return null
@@ -168,27 +166,31 @@ function flushBurst(mut box: Mailbox, now: int): Delivery | null {
   return deliverWhenDue(box, lines, now)
 }
 
-function tick(mut box: Mailbox, now: int): Delivery[] {
+function reached(at: clock.Awake | null, now: clock.Awake): bool {
+  return at != null && now >= at
+}
+
+function tick(mut box: Mailbox, now: clock.Awake): Delivery[] uses clock {
   let out: Delivery[] = []
   if (box.disposed) {
     return out
   }
-  if (box.burstAt != 0 && now >= box.burstAt) {
+  if (reached(box.burstAt, now)) {
     const d = flushBurst(box, now)
     if (d != null) {
       out.push(d)
     }
   }
-  if (box.dueAt != 0 && now >= box.dueAt) {
-    box.dueAt = 0
+  if (reached(box.dueAt, now)) {
+    box.dueAt = null
     const d = deliverWhenDue(box, [], now)
     if (d != null) {
       out.push(d)
     }
   }
-  if (box.recheckAt != 0 && now >= box.recheckAt) {
-    box.recheckAt = 0
-    const wall = laneWall.sessionLaneWall(box.route, now)
+  if (reached(box.recheckAt, now)) {
+    box.recheckAt = null
+    const wall = laneWall.sessionLaneWall(box.route, clock.now())
     if (wall.closed) {
       armRecheck(box, wall, now)
     } else {
@@ -202,7 +204,7 @@ function tick(mut box: Mailbox, now: int): Delivery[] {
 }
 
 function idle(box: Mailbox): bool {
-  return box.disposed || box.burstAt == 0 && box.dueAt == 0 && box.recheckAt == 0
+  return box.disposed || box.burstAt == null && box.dueAt == null && box.recheckAt == null
 }
 
 function heldCount(box: Mailbox): int {
@@ -211,8 +213,8 @@ function heldCount(box: Mailbox): int {
 
 function dispose(mut box: Mailbox) {
   box.disposed = true
-  box.burstAt = 0
-  box.recheckAt = 0
-  box.dueAt = 0
+  box.burstAt = null
+  box.recheckAt = null
+  box.dueAt = null
   box.pending = []
 }

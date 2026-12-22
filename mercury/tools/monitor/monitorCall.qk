@@ -9,12 +9,12 @@ const NAP = 10
 
 type Watch = {
   id: string, description: string, outputFile: string, seat: string, toolUseId: string, route: string,
-  timeoutMs: int, persistent: bool, began: int
+  timeoutMs: int, persistent: bool
 }
 
 type Deadline = { timeoutMs: int, shown: string, clamped: string }
 
-type Rate = { tokens: float, lastRefill: int, suppressedCount: int, suppressedSince: int, admitted: int }
+type Rate = { tokens: float, lastRefill: clock.Awake, suppressedCount: int, suppressedSince: clock.Awake | null, admitted: int }
 
 type Output = { taskId: string, timeoutMs: int, shown: string, persistent: bool, clamped: string }
 
@@ -91,7 +91,7 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
     verifyCwd: "", verificationStart: null
   })
   taskExecution.projectShellTask(id, "monitor_mcp")
-  begin({ id, description, outputFile, seat, toolUseId, route, timeoutMs: deadline.timeoutMs, persistent, began: now })
+  begin({ id, description, outputFile, seat, toolUseId, route, timeoutMs: deadline.timeoutMs, persistent })
   return { taskId: id, timeoutMs: deadline.timeoutMs, shown: deadline.shown, persistent, clamped: deadline.clamped }
 }
 
@@ -110,7 +110,7 @@ function deliver(w: Watch, ds: watchMailbox.Delivery[]) uses clock {
   }
 }
 
-function admit(mut rate: Rate, mut box: watchMailbox.Mailbox, chunk: string, now: int): bool {
+function admit(mut rate: Rate, mut box: watchMailbox.Mailbox, chunk: string, now: clock.Awake): bool {
   const elapsed = now - rate.lastRefill
   if (elapsed > 0) {
     const perMs: float = RATE_REFILL_PER_SEC
@@ -123,17 +123,16 @@ function admit(mut rate: Rate, mut box: watchMailbox.Mailbox, chunk: string, now
     if (rate.suppressedCount > 0) {
       watchMailbox.push(box, prompts.monitorSuppressed(rate.suppressedCount), now)
       rate.suppressedCount = 0
-      rate.suppressedSince = -1
+      rate.suppressedSince = null
     }
     rate.admitted += 1
     watchMailbox.push(box, chunk, now)
     return true
   }
   rate.suppressedCount += 1
-  if (rate.suppressedSince == -1) {
-    rate.suppressedSince = now
-  }
-  const streak = now - rate.suppressedSince
+  const since = rate.suppressedSince ?? now
+  rate.suppressedSince = since
+  const streak = now - since
   if (streak > OVERFLOW_STOP_MS) {
     watchMailbox.push(box, prompts.monitorOverflow(rate.suppressedCount, seconds(streak)), now)
     return false
@@ -177,8 +176,9 @@ function watching(w: Watch): int uses files, shell, clock, random, screen {
   }
   shellTaskState.running(w.id, shell.pid(child))
   shellTask.recordLaunch(w.id, "monitor", w.persistent)
+  const began = clock.awake()
   let box = watchMailbox.create(w.outputFile, w.route)
-  let rate: Rate = { tokens: 0.0 + RATE_BURST, lastRefill: w.began, suppressedCount: 0, suppressedSince: -1, admitted: 0 }
+  let rate: Rate = { tokens: 0.0 + RATE_BURST, lastRefill: began, suppressedCount: 0, suppressedSince: null, admitted: 0 }
   let stopped = false
   let code = -1
   let killedBy = ""
@@ -186,7 +186,7 @@ function watching(w: Watch): int uses files, shell, clock, random, screen {
     let busy = false
     try {
       const seen = shell.read(child, GLANCE)
-      const now = clock.now()
+      const now = clock.awake()
       appended(w.outputFile, seen.stdout)
       appended(w.outputFile, seen.stderr)
       if (seen.stdout != "" && !stopped) {
@@ -201,8 +201,8 @@ function watching(w: Watch): int uses files, shell, clock, random, screen {
     } catch (e: shell.Closed) {
       code = 1
     }
-    const now = clock.now()
-    if (code == -1 && !stopped && !w.persistent && w.timeoutMs > 0 && now - w.began >= w.timeoutMs) {
+    const now = clock.awake()
+    if (code == -1 && !stopped && !w.persistent && w.timeoutMs > 0 && now - began >= w.timeoutMs) {
       stopped = true
       watchMailbox.push(box, monitorExpiryNotice(w.description, w.id, w.timeoutMs, rate.admitted), now)
       shellTaskState.stopping(w.id, "operator")
@@ -226,7 +226,7 @@ function watching(w: Watch): int uses files, shell, clock, random, screen {
   }
   while (!watchMailbox.idle(box)) {
     clock.sleep(NAP)
-    deliver(w, watchMailbox.tick(box, clock.now()))
+    deliver(w, watchMailbox.tick(box, clock.awake()))
   }
   return 0
 }
