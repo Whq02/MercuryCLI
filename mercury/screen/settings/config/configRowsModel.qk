@@ -58,7 +58,7 @@ function configApiKeyRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
     return []
   }
   const approved = keyListed(settings.valueAt(kit.config, ["customApiKeyResponses"]), "approved", tail)
-  return [configRowsEngine.providerScoped(configItems.item("customApiKey", "Use custom API key", "", "boolean", configItems.boolValue(approved, kit.tokens)), "anthropic", kit)]
+  return [configItems.item("customApiKey", "Use custom API key", "", "boolean", configItems.boolValue(approved, kit.tokens))]
 }
 
 function responsesWith(responses: json.Value, tail: string, approve: bool): json.Value {
@@ -113,6 +113,7 @@ function changeModel(id: string, direction: int, mut s: Config.ConfigState): boo
       const approved = keyListed(responses, "approved", tail)
       useConfigWrites.writeGlobal(s, "customApiKeyResponses", responsesWith(responses, tail, !approved))
       credentialsAuth.noteEnvironmentApiKeyApproved(!approved)
+      signInLedger.noteCredentialChange()
       useConfigWrites.recordToggle(s, "customApiKey", `set custom API key to ${approved ? "off" : "on"}`)
       return true
   }
