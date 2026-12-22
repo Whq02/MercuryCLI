@@ -28,7 +28,7 @@ type SaturnBirthDoorsV1 = {
 }
 
 function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: saturnTicker.BirthOpts): saturnTicker.SaturnEffect uses files, shell, screen, network, clock, random, secrets {
-  const birthKey = `saturn-birth-${opts.owner}-${opts.scheduleId}-${opts.dueAt}`
+  const birthKey = `saturn-birth-${opts.owner}-${opts.run}`
   const signOuts = spec.modelSignOuts ?? 0
   let sessionId = ""
   let workspaceId = ""

@@ -27,6 +27,9 @@ function sent(req: concourseDispatch.ConcourseDispatchRequest): concourseDispatc
 }
 
 function deliver(d: saturnTicker.SaturnDeliveryV1): saturnTicker.SaturnEffect uses files, shell, screen, network, clock, random, secrets {
+  if (concourseDispatch.readConcourseDispatches().get(d.clientMessageId)?.deliveredAt != null) {
+    return { ok: true }
+  }
   const launch = launchOf(d.workspaceId, d.by)
   const origin = d.origin
   const result = sent({
