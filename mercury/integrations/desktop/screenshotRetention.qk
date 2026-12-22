@@ -259,13 +259,9 @@ function lastAssistantAt(turns: dialog.Turn[]): int | null {
 }
 
 function prefixIsCold(turns: dialog.Turn[]): bool uses shell, clock {
-  const completed = processState.getLastApiCompletionTimestamp()
+  const completed = processState.getLastApiCompletion()
   const answered = lastAssistantAt(turns)
-  if (completed == null && answered == null) {
-    return true
-  }
-  const last = max(completed ?? answered ?? 0, answered ?? completed ?? 0)
-  return clock.now() - last > CONVERSATION_CACHE_MS
+  return (completed == null || clock.mark() - completed > CONVERSATION_CACHE_MS) && (answered == null || clock.now() - answered > CONVERSATION_CACHE_MS)
 }
 
 door function retiredIn(conversation: string): string[] {

@@ -482,7 +482,7 @@ let questionPreviewFormat: string | null = null
 let strictToolResultPairing = false
 let sessionPersistenceDisabled = false
 let lastMainRequestId: string | null = null
-let lastApiCompletionTimestamp: int | null = null
+let lastApiCompletion: clock.Mark | null = null
 let lastAPIRequest: json.Value = null
 let promptId: string | null = null
 let invokedSkills: Map<string, InvokedSkillInfo> = new Map()
@@ -627,12 +627,12 @@ door function setLastMainRequestId(requestId: string | null) {
   lastMainRequestId = requestId
 }
 
-door function getLastApiCompletionTimestamp(): int | null {
-  return lastApiCompletionTimestamp
+door function getLastApiCompletion(): clock.Mark | null {
+  return lastApiCompletion
 }
 
-door function setLastApiCompletionTimestamp(timestamp: int | null) {
-  lastApiCompletionTimestamp = timestamp
+door function noteApiCompletion() {
+  lastApiCompletion = clock.mark()
 }
 
 door function setLastAPIRequest(request: json.Value) {
