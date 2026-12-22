@@ -11,11 +11,6 @@ function isDenied(member: collapseReadSearch.Member): bool {
   return rejectionText.isDenialResultText(result.text) || result.text == prompts.REFUSED || result.text == prompts.NO_TERMINAL
 }
 
-function isErrored(member: collapseReadSearch.Member): bool {
-  const result = member.result
-  return result != null && result.kind == "result" && result.failed
-}
-
 function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, shellId: string | null, shellHint: string | null, width: int): string[] {
   const room = max(1, width - 2)
   const count = group.members.length
@@ -32,7 +27,7 @@ function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, gr
     }
     const result = member.result
     const resolved = result != null && result.kind == "result"
-    const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, isErrored(member), isDenied(member)))
+    const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, ToolRowLead.stopped(result), isDenied(member)))
     const target = toolViewsRegistry.renderToolUseMessage(call.name, input, false) ?? ""
     const head = style.paint(name, { ...style.plain(), bold: true }) + (target == "" ? "" : ThemedText.dimColor(` ${target}`))
     const fits = max(1, room - wrap.width(lead))
@@ -41,7 +36,7 @@ function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, gr
       for (const line of wrap.flowed(ThemedText.dimColor(rejectionText.denialLineOf(memberResultText(member))), max(1, room - 2))) {
         rows.push(`    ${line}`)
       }
-    } else if (result != null && result.kind == "result" && !result.failed) {
+    } else if (result != null && result.kind == "result" && !ToolRowLead.stopped(result)) {
       for (const line of memberResult(tok, theme, call, result, verbose, max(1, room - 2))) {
         rows.push(`    ${line}`)
       }
@@ -66,7 +61,7 @@ function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: 
 }
 
 function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, shellHint: string | null, width: int, inVirtualList: bool): string[] {
-  const anyErrored = group.members.some(member => isErrored(member))
+  const anyErrored = group.members.some(member => ToolRowLead.stopped(member.result))
   const anyDenied = group.members.some(member => isDenied(member))
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(!active, anyErrored, anyDenied))
   const words = `${sentence}${active ? "\u{2026}" : ""} ${CtrlOToExpand.CtrlOToExpand(inVirtualList)}${tail}`
