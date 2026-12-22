@@ -24,6 +24,8 @@ type From = "operator" | "main" | "mercury"
 
 type SeatTurn = { kind: "message", text: string, from: From } | { kind: "wake", notices: systemNotice.Notice[] }
 
+type Unbegun = { text: string, from: From, notices: string[], resumed: bool }
+
 let seats: Map<string, int> = new Map()
 let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
 let faults: Map<string, string> = new Map()
@@ -31,6 +33,7 @@ let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
 let freeing: Map<string, int[]> = new Map()
 let launchGrants: Map<string, string> = new Map()
+let unbegun: Map<string, Unbegun> = new Map()
 let talks: Map<string, Kept> = new Map()
 cache(256) let inked: Map<string, int> = new Map()
 let recorded = ""
@@ -273,6 +276,7 @@ function blank(name: string) uses files {
 }
 
 function retire(name: string, successor: string) uses files, shell, random {
+  begun(name)
   const prior = agentNamed(name)
   const record = attached()
   if (prior == null || prior.id == successor || record == "") {
@@ -340,7 +344,7 @@ door function restored(name: string, path: string, turns: dialog.Turn[]): Kept |
   return back
 }
 
-type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, restedMs?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int, boardBrief?: string, gitSnapshot?: string[][] }
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, stoppedByUser?: bool, compactOnResume?: bool, outputSchema?: string, schemaMode?: string, endedAt?: int, restedMs?: int, contextTokens?: int, inputTokens?: int, outputTokens?: int, spentTokens?: int, boardBrief?: string, gitSnapshot?: string[][], folder?: string, leases?: string[], strictLeases?: bool, launchName?: string, mergeBack?: bool, reviewReceipt?: string, unbegun?: Unbegun }
 
 function seatMetaFile(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
@@ -452,7 +456,7 @@ door function writeSeatMeta(name: string, running: bool, status: string) uses fi
   if (record == "" || agent == null || kept == null) {
     return
   }
-  let meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running, status }
+  let meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running, status, folder: filesCwd.seatFolder(name), leases: agent.leases, strictLeases: agent.strictLeases, launchName: agent.launchName, mergeBack: agent.mergeBack, reviewReceipt: agent.reviewReceipt, unbegun: unbegun.get(name) }
   if (agent.stoppedByUser == true) {
     meta.stoppedByUser = true
     meta.running = false
@@ -1364,6 +1368,15 @@ door function forkDropped(name: string) {
   cuts.delete(name)
 }
 
+door function owes(name: string, words: Unbegun) {
+  unbegun.set(name, words)
+  opening.set(name, words.notices)
+}
+
+door function begun(name: string): bool {
+  return unbegun.delete(name)
+}
+
 door function start(name: string, prompt: SeatTurn, granted: string | null): int uses files, shell, screen, network, clock, random, secrets {
   const agent = agentNamed(name)
   if (agent != null) {
@@ -1387,13 +1400,23 @@ door function launchGrant(name: string): string | null {
   return granted
 }
 
+door function owedWords(name: string): string {
+  return unbegun.get(name)?.text ?? ""
+}
+
 function begin(name: string, prompt: string, from: From) uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     enqueue(name, prompt)
     return
   }
   crewmateLifecycle.disarm(name)
-  hold(name, start(name, { kind: "message", text: prompt, from }, launchLeasesOf(name)))
+  const text = [owedWords(name), prompt].filter(words => words != "").join("\n\n")
+  const agent = agentNamed(name)
+  if (agent != null) {
+    owes(name, { text, from, notices: openingNotices(name), resumed: agent.resumed == true })
+    writeSeatMeta(name, true, "running")
+  }
+  hold(name, start(name, { kind: "message", text, from }, launchLeasesOf(name)))
 }
 
 function wake(name: string, packet: systemNotice.Notice) uses files, shell, screen, network, clock, random, secrets {

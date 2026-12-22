@@ -99,7 +99,8 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
 function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
   const name = meta.name
   const turns = crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
-  if (turns.length == 0) {
+  const owed = meta.unbegun
+  if (turns.length == 0 && owed == null) {
     return null
   }
   const on = callModelRouter.open(meta.selector != "" ? meta.selector : crew.leadSelector(), meta.effort) catch (e: callModelRouter.Refused) {
@@ -129,12 +130,16 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string
   const status = meta.status == "running" ? "stopped" : meta.status
   crew.admit({
     id: meta.agentId, name, stoppedByUser: meta.stoppedByUser, compactOnResume: meta.compactOnResume, boardBrief: meta.boardBrief, gitSnapshot: meta.gitSnapshot, description: meta.description, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
-    background: true, toolUseId: meta.toolUseId, began: meta.launchedAt, turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: ""
+    background: true, toolUseId: meta.toolUseId, began: meta.launchedAt, turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: "", resumed: owed?.resumed, leases: meta.leases, strictLeases: meta.strictLeases, launchName: meta.launchName, mergeBack: meta.mergeBack, reviewReceipt: meta.reviewReceipt
   })
+  if (owed != null) {
+    crew.owes(name, owed)
+  }
   crew.keep(name, on, meta.effort, allowed, turns)
-  if (meta.worktreePath != "") {
-    filesCwd.seatIn(name, meta.worktreePath)
-    filesCwd.seatIn(meta.agentId, meta.worktreePath)
+  const folder = meta.folder ?? meta.worktreePath
+  if (folder != "") {
+    filesCwd.seatIn(name, folder)
+    filesCwd.seatIn(meta.agentId, folder)
   }
   crew.penned(name, turns.length)
   crew.linkOutput(name)

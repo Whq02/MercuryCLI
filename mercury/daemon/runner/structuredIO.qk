@@ -1,6 +1,7 @@
 const INPUT_REFUSED_CODE = "input_refused"
 
 function reader(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  const holder = watchBuildBehind.concourseWorker() ? controlSocket.readDaemonState()?.pid : null
   let desync = 0
   while (desync == 0 || screen.ready()) {
     const line = screen.readLine()
@@ -17,6 +18,9 @@ function reader(p: int): int uses files, shell, screen, network, clock, random, 
     screen.error(`mercury runner: ${desync} consecutive unreadable lines on stdin — the stream is out of step`)
     runnerPorts.endWith(1, shell.here())
     return 1
+  }
+  if (holder != null && !ownerWatch.isProcessAlive(holder)) {
+    shell.signal(shell.self(), "KILL")
   }
   peer.deliver(p, peer.finish(p, "input ended"))
   runnerPorts.closeInput()
