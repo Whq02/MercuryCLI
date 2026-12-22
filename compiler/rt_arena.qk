@@ -32,6 +32,8 @@ function jump(h: block, from: int, next: int): int {
 
 function begin(maker: block): int {
   const h = rt_heap.started(rt_heap.ROOMED)
+  rt_heap.room(maker)
+  store(h + layout.CAP, load(maker + layout.CAP))
   open(h)
   rt_ospath.lend(maker, h)
   return h
@@ -370,6 +372,7 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
   const cores = count == 1 || load(h + TEAM) != 0 ? 1 : rt_os.matrixCores(h, group)
   const width = cores <= 1 ? 1 : cores < count ? cores : count
   const slots = rt_heap.alloc(h, SLOT * width)
+  rt_heap.room(h)
   let error = 0
   let place = 0
   const frozen = rt_list.make(h, 0, 64)

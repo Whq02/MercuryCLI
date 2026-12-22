@@ -279,7 +279,7 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
     const handle = width > 1 ? rt_os.startSync(h, data, entry) : -1
     store(data + rt_job.PARTS_HANDLE, handle)
     if (handle < 0) {
-      share(data)
+      contained(data)
     }
   }
   for (let j = 0; j < width; j += 1) {
@@ -290,6 +290,16 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
     }
   }
   return width
+}
+
+function contained(data: block) {
+  const heap = load(data + rt_job.PRIVATE_HEAP)
+  const landing = stackBytes(104)
+  if (rt_fault.arm(landing) == 0) {
+    store(heap + layout.WORKER, landing)
+    share(data)
+    store(heap + layout.WORKER, 0)
+  }
 }
 
 function share(data: block): int {
