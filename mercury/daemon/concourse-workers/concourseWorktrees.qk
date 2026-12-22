@@ -60,10 +60,13 @@ function workspaceKindOf(workspaceId: string): string uses files {
   return inspectWorkspaceKind(workspaceId).kind
 }
 
-function git(cwd: string, args: string[]): GitAnswer uses files, shell {
+function git(cwd: string, args: string[], identity: Map<string, string> = new Map()): GitAnswer uses files, shell {
   const argv = spawnArgs.gitArgs(["-C", cwd].concat(args), cwd)
   let env: Map<string, string> = new Map()
   for (const [name, value] of hostEnv.hostEnv("own")) {
+    env.set(name, value)
+  }
+  for (const [name, value] of identity) {
     env.set(name, value)
   }
   env.set("GIT_OPTIONAL_LOCKS", "0")
@@ -214,9 +217,9 @@ function initGitRepository(folder: string): GitInitOutcome uses files, shell, cl
   if (git(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).ok) {
     return { ok: true }
   }
-  const commit = git(folder, ["commit", "--allow-empty", "-m", FORK_BASE_COMMIT_SUBJECT])
+  const commit = git(folder, ["commit", "--allow-empty", "-m", FORK_BASE_COMMIT_SUBJECT], foldGit.identityEnv(folder))
   if (!commit.ok) {
-    return { ok: false, error: commit.stderr != "" ? commit.stderr : "the base commit failed (git user.name/email may be unset)" }
+    return { ok: false, error: commit.stderr != "" ? commit.stderr : "the base commit failed" }
   }
   return { ok: true }
 }
