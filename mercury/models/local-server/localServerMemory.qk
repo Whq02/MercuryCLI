@@ -16,6 +16,11 @@ function gibWords(bytes: int): string {
   return `${value >= 100 ? `${Math.round(value)}` : oneDecimal(value)} GiB`
 }
 
+function gibMoreWords(bytes: int): string {
+  const step = GIB / 10 + 1
+  return gibWords((bytes + step - 1) / step * step)
+}
+
 function gbWords(bytes: int): string {
   const whole: float = bytes
   const value = whole / GB

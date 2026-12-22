@@ -213,7 +213,7 @@ function ggufFitRowWords(fit: GgufFit): string {
   if (chosen.window == fit.trainedWindow || next == null) {
     return `fits${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
   }
-  const more = next.fits ? `${localServerMemory.gibWords(next.takesBytes - (fit.freeBytes ?? next.takesBytes))} more free` : `${localServerMemory.gibWords(next.needBytes - fit.limitBytes)} more`
+  const more = next.fits ? `${localServerMemory.gibMoreWords(next.takesBytes - (fit.freeBytes ?? next.takesBytes))} more free` : `${localServerMemory.gibMoreWords(next.needBytes - fit.limitBytes)} more`
   return `fits at ${window} ${ggufCacheWords(chosen.cache)}${itemGap.GAP}${ggufWindowWords(next.window)} needs ${more}`
 }
 

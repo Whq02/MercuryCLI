@@ -111,7 +111,7 @@ function projectedOf(load: LocalFitLoad, seat: ProjectionSeat): localEngineProje
 }
 
 function freeMemoryGapWords(needBytes: int, freeBytes: int): string {
-  return `free ${localServerMemory.gibWords(Math.max(0, needBytes - freeBytes))} more`
+  return `free ${localServerMemory.gibMoreWords(Math.max(0, needBytes - freeBytes))} more`
 }
 
 function localStartShort(need: LocalStartNeed, freeBytes: int): bool {
