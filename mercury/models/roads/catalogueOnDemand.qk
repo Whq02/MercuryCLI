@@ -58,7 +58,8 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
   if (family == "anthropic") {
     let read = false
     for (const door of anthropicCatalogue.anthropicDoors()) {
-      if (force || anthropicCatalogue.wanted(door, now)) {
+      const held = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+      if (force || held == null || held.models.length == 0) {
         anthropicCatalogue.refreshAnthropicCatalogue(door, force, now)
         read = true
       }
@@ -96,6 +97,10 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
   }
   compatRoadCatalogue.refresh(family, force, now)
   return true
+}
+
+function unreadFamilies(): string[] uses files, shell, secrets {
+  return keyedCatalogueFamilies().filter(family => catalogueGate.catalogueTrafficVerdict(family).allowed && (family == "anthropic" ? anthropicCatalogue.anthropicDoors().some(door => (anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)?.models ?? []).length == 0) : (heldList(family)?.models ?? 0) == 0))
 }
 
 function readCataloguesForOtherFamilies(home: string | null): string[] uses files, shell, network, clock, random, screen, secrets {

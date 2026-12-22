@@ -134,21 +134,13 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (COMMON_HELP_ARGS.includes(lowered)) {
     return processSlashCommand.closed("model", args, USAGE, "system", false, chatting)
   }
-  const matched = modelNameRoad.settleModelName(trimmed, "ask", clock.now())
-  if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
-    const named = modelNameRoad.vendorNamed(trimmed)
-    const nearest = matched.kind == "none" ? matched.nearest.at(0) : null
-    if (!mercuryModel.call(chatting, { notice: modelNameRoad.modelNameAskWords(matched), filter: named.model, family: named.family, nearest })) {
+  const matched = modelNameRoad.settleModelName(trimmed, "ask", chat.screened() ? 0 : modelNameRoad.LISTS_WAIT_MS, clock.now())
+  const ask = modelNameRoad.askOf(trimmed, matched)
+  if (ask != null) {
+    if (!mercuryModel.call(chatting, ask)) {
       chatting.status = 1
-      return processSlashCommand.closed("model", args, modelNameRoad.modelNameHeadlessRefusal(matched, "/model"), "system", false, chatting)
-    }
-    return "done"
-  }
-  const provider = modelNameRoad.providerAsk(trimmed)
-  if (provider != null) {
-    if (!mercuryModel.call(chatting, { notice: provider.words, filter: trimmed, family: provider.family, provider })) {
-      chatting.status = 1
-      return processSlashCommand.closed("model", args, `/model ${provider.words}`, "system", false, chatting)
+      const refusal = matched == null ? "" : modelNameRoad.modelNameHeadlessRefusal(matched, "/model")
+      return processSlashCommand.closed("model", args, refusal == "" ? `/model ${ask.notice}` : refusal, "system", false, chatting)
     }
     return "done"
   }

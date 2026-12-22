@@ -1,8 +1,12 @@
 type QualificationOutcome = { kind: "ok" | "degraded" | "refused", modelId: string, candidate?: openaiCatalogue.GptCandidate, note: string, message: string }
 
-function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.OpenaiAccount, now: int, shown: bool): QualificationOutcome uses files, shell, clock, network, secrets {
+function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.OpenaiAccount, now: int, shown: bool): QualificationOutcome uses files, shell, clock, network, secrets, random, screen {
   const sourceKind = account.kind
-  openaiCatalogue.refreshOpenaiCatalogue(sourceKind, false, now)
+  contextWindowWarmup.sourceBehind("openai", now)
+  const known = openaiCatalogue.pinnedGptCandidate(requestedId)
+  if (known == null) {
+    contextWindowWarmup.awaitContextWindowSource(requestedId, 0, now)
+  }
   const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(sourceKind)
   if (requestedId == "gpt") {
     const head = openaiCatalogue.headGptCandidate(sourceKind)
@@ -28,6 +32,9 @@ function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.Ope
   const reason: string = why == null ? "" : why.reason
   const detail = why?.detail ?? ""
   if (reason == "catalogue-unavailable") {
+    if (known != null) {
+      return { kind: "ok", modelId: known.canonicalId, candidate: known, note: "", message: "" }
+    }
     return {
       kind: "degraded",
       modelId: requestedId,

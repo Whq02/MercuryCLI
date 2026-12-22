@@ -63,27 +63,23 @@ function requestDoor(): anthropicCatalogue.AnthropicDoor | null uses files, shel
   return activeAnthropicDoor(providerUsage.familyPresence("anthropic").credentialLabel ?? null)
 }
 
-function anthropicUnlistedNote(model: string): string | null uses files, shell, secrets, network, clock {
+function anthropicUnlistedNote(model: string): string | null uses files, shell, network, secrets, clock, random, screen {
   const door = requestDoor()
   if (door == null) {
     return null
   }
   anthropicCatalogue.primedDoor(door)
   const held = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
-  if (held == null || held.models.length == 0) {
-    return null
-  }
   const key = catalogueKey(engineModel.normalizeModelStringForAPI(model))
-  if (key == "" || offers(held, key) || !catalogueGate.catalogueTrafficVerdict("anthropic").allowed) {
+  if (held == null || held.models.length == 0 || key == "" || offers(held, key)) {
     return null
   }
   const now = clock.now()
-  anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)
-  const read = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
-  if (read == null || read.lastError != null || catalogueKeep.due(read.fetchedAtMs, now) || read.models.length == 0 || offers(read, key)) {
+  if (catalogueKeep.due(held.fetchedAtMs, now)) {
+    contextWindowWarmup.sourceBehind("anthropic", now)
     return null
   }
-  return unlistedSentence(read.label, model.trim())
+  return held.lastError == null ? unlistedSentence(held.label, model.trim()) : null
 }
 
 function anthropicListWanted(now: int): bool uses files, shell, secrets {

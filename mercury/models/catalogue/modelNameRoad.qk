@@ -44,33 +44,46 @@ function isIdShapedModelWord(word: string): bool {
   return lowered.includes("-") || lowered.includes(".") || lowered.includes("/")
 }
 
-function readUnreadLiveLists(now: int) uses files, shell, network, clock, random, screen, secrets {
-  mercuryModel.facts()
-  for (const door of anthropicCatalogue.anthropicDoors()) {
-    if (anthropicCatalogue.getCachedAnthropicDoorCatalogue(door) == null) {
-      anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)
-    }
+const LISTS_WAIT_MS = 30000
+
+function readLists(families: string[], waitMs: int, now: int) uses files, shell, network, clock, random, screen, secrets {
+  const until = clock.awake() + waitMs
+  const reads = families.map(family => contextWindowWarmup.sourceBehind(family, now))
+  for (const read of reads) {
+    contextWindowWarmup.settledWithin(read, max(0, until - clock.awake()))
   }
-  catalogueOnDemand.readCataloguesForOtherFamilies(null)
 }
 
-function settleModelName(typed: string, unlistedIds: "ask" | "pass", now: int): modelNameMatcher.ModelNameMatch | null uses files, shell, network, clock, random, screen, secrets {
+function readUnreadLiveLists(now: int) uses files, shell, network, clock, random, screen, secrets {
+  mercuryModel.facts()
+  readLists(catalogueOnDemand.unreadFamilies(), LISTS_WAIT_MS, now)
+}
+
+function settleModelName(typed: string, unlistedIds: "ask" | "pass", waitMs: int, now: int): modelNameMatcher.ModelNameMatch | null uses files, shell, network, clock, random, screen, secrets {
   const family = modelFamilies.routeOfFamilyWord(typed.trim().toLowerCase())
   if (family != null) {
-    catalogueOnDemand.readCatalogueIfPending(family, false)
+    readLists(waitMs == 0 ? [] : [family], waitMs, now)
     return null
   }
   const matched = matchReachableModelName(typed, unlistedIds)
   if (matched == null || matched.kind != "none") {
     return matched
   }
-  readUnreadLiveLists(now)
   const road = listRoadOf(matched.typed)
-  if (road == "" || !isIdShapedModelWord(matched.typed)) {
-    return matchReachableModelName(typed, unlistedIds)
+  const id = road != "" && isIdShapedModelWord(matched.typed)
+  readLists(id ? [road] : waitMs == 0 ? [] : catalogueOnDemand.unreadFamilies(), waitMs, now)
+  return matchReachableModelName(typed, id ? "pass" : unlistedIds)
+}
+
+type NameAsk = { typed: string, notice: string, filter: string, family?: string, nearest?: string }
+
+function askOf(typed: string, matched: modelNameMatcher.ModelNameMatch | null): NameAsk | null uses files, shell, secrets, clock, random, screen {
+  if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
+    const named = vendorNamed(typed)
+    return { typed, notice: modelNameAskWords(matched), filter: named.model, family: named.family, nearest: matched.kind == "none" ? matched.nearest.at(0) : null }
   }
-  catalogueOnDemand.readCatalogueForRefusal(road, now)
-  return matchReachableModelName(typed, "pass")
+  const provider = providerAsk(typed)
+  return provider == null ? null : { typed, notice: provider.words, filter: typed, family: provider.family }
 }
 
 function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null uses shell {
@@ -129,7 +142,7 @@ function modelNameHeadlessRefusal(match: modelNameMatcher.ModelNameMatch, flag: 
   return ""
 }
 
-type ProviderAsk = { typed: string, family: string, words: string }
+type ProviderAsk = { family: string, words: string }
 
 function providerAsk(typed: string): ProviderAsk | null uses files, shell, secrets, clock, random, screen {
   const family = modelFamilies.routeOfFamilyWord(typed.trim().toLowerCase())
@@ -140,7 +153,7 @@ function providerAsk(typed: string): ProviderAsk | null uses files, shell, secre
   if (route.pick(opened) != null && opened.toLowerCase() != typed.trim().toLowerCase()) {
     return null
   }
-  return { typed, family, words: `'${typed.trim()}' opens no model: ${whyNoModel(family)}` }
+  return { family, words: `'${typed.trim()}' opens no model: ${whyNoModel(family)}` }
 }
 
 function whyNoModel(family: string): string uses files, shell, secrets, clock, random, screen {

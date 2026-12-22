@@ -12,7 +12,7 @@ function sourceOf(subscription: bool, typed: bool): openaiCatalogue.OpenaiAccoun
   return { kind: "api-key", label: `OpenAI API key (${!typed && keyInEnvironment() ? "env" : "stored"})` }
 }
 
-function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, now: int, shown: bool): PreparedOpenaiTurn uses files, shell, network, secrets, clock, random {
+function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, now: int, shown: bool): PreparedOpenaiTurn uses files, shell, network, secrets, clock, random, screen {
   const account = sourceOf(subscription, false)
   qualificationStore.load(now)
   const qualification = qualify.qualifyRequestedModel(target.model, account, now, shown)

@@ -239,7 +239,7 @@ door function forget() {
 
 function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool uses files, shell, clock, network, secrets {
   const loaded = loadedKept(sourceKind)
-  if (!due(sourceKind, force, now)) {
+  if (!due(sourceKind, force, now) || !force && takenElsewhere(sourceKind, now)) {
     return readElsewhereSince(sourceKind) || loaded
   }
   return acceptRead(sourceKind, modelsFrom(listed(sourceKind, now)), now) || loaded
@@ -281,6 +281,15 @@ function loadedKept(sourceKind: OpenaiAccountSourceKind): bool uses files, shell
   }
   primeOpenaiCatalogue(shot)
   return getCachedOpenaiCatalogue(sourceKind) != null
+}
+
+function takenElsewhere(sourceKind: OpenaiAccountSourceKind, now: int): bool uses files, shell {
+  const shot = keptCatalogue(sourceKind)
+  if (shot == null || catalogueKeep.due(shot.fetchedAtMs, now)) {
+    return false
+  }
+  primeOpenaiCatalogue(shot)
+  return true
 }
 
 function readElsewhereSince(sourceKind: OpenaiAccountSourceKind): bool uses files, shell {
@@ -346,6 +355,14 @@ function evaluateGptCandidate(modelId: string, sourceKind: OpenaiAccountSourceKi
   }
   const pin = gptPins.gptDisplayPin(canonicalId)
   return { candidate: { canonicalId, unparsed: identity == null, live: rowAsWireServes(live, sourceKind), displayName: live.displayName ?? pin?.displayName ?? canonicalId, pin } }
+}
+
+function pinnedGptCandidate(modelId: string): GptCandidate | null {
+  const pin = gptPins.gptDisplayPin(modelId)
+  if (pin == null || gptPins.gptOtherEndpointOf(pin.id) != null) {
+    return null
+  }
+  return { canonicalId: pin.id, unparsed: false, live: rowAsWireServes({ id: pin.id, supportedReasoningEfforts: [], reasoningEffortsStated: false }, "api-key"), displayName: pin.displayName, pin }
 }
 
 function qualifiedGptCandidates(sourceKind: OpenaiAccountSourceKind): GptCandidate[] {

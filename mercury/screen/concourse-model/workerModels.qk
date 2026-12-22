@@ -425,8 +425,10 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
   }
   if (idOrKey != null) {
     const family = admissionNamesKeyedFamily(idOrKey)
-    if (family != null) {
+    if (family == idOrKey) {
       readPending(family)
+    } else if (family != null) {
+      contextWindowWarmup.sourceBehind(family, clock.now())
     }
     if (readLocalDiscoveryIfUnlisted(idOrKey)) {
       computedDefault.resetComputedDefaultMemo()

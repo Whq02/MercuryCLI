@@ -44,7 +44,6 @@ function validateOpenaiModel(trimmed: string): validateModelResult.ValidateModel
   if (account == null) {
     return validateModelResult.refused("No OpenAI account \u{2014} /logins signs in a ChatGPT subscription, or set OPENAI_API_KEY.")
   }
-  openaiCatalogue.refreshOpenaiCatalogue(account.kind, false, clock.now())
   const evaluated = openaiCatalogue.evaluateGptCandidate(engineModel.parseUserSpecifiedModel(trimmed).toLowerCase(), account.kind)
   const why = evaluated.why
   if (evaluated.candidate != null || why == null) {

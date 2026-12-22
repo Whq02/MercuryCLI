@@ -1,3 +1,5 @@
+const WINDOW_LIST_WAIT_MS = 2000
+
 function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]>, runMode: bool, argv: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   if (commandLine.on(opts, "version") || opts.has("V")) {
     screen.print(cli.versionLine())
@@ -57,7 +59,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   let named = commandLine.text(opts, "model")
   if (named != null && named != "default") {
-    const start = startModel.read(named)
+    const start = startModel.read(named, headless ? modelNameRoad.LISTS_WAIT_MS : WINDOW_LIST_WAIT_MS)
     if (start.refusal != "" && headless) {
       sessionDoors.refuse(runMode ? opts : new Map(), start.refusal, "option")
       return 1

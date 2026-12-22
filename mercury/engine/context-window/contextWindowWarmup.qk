@@ -30,7 +30,7 @@ function contextWindowSourceReady(model: string): bool uses files, shell, secret
   }
   if (lane == "openai") {
     const account = openaiCatalogue.resolveOpenaiAccount()
-    if (account == null) {
+    if (account == null || account.kind == "api-key" && gptPins.gptDisplayPin(model) != null) {
       return true
     }
     const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
@@ -119,7 +119,7 @@ door function settledWithin(token: int, ms: int): bool uses clock {
   return jobs.ended(token)
 }
 
-function refreshSource(lane: string, now: int): bool uses files, shell, clock, network, secrets {
+function refreshSource(lane: string, now: int): bool uses files, shell, clock, network, random, screen, secrets {
   if (lane == "openrouter") {
     const account = openrouterAccounts.resolveOpenrouterAccount()
     if (account != null) {
@@ -127,7 +127,7 @@ function refreshSource(lane: string, now: int): bool uses files, shell, clock, n
     }
   } else if (lane == "gemini") {
     geminiCatalogue.refreshGeminiCatalogue(false, now)
-  } else if (lane == "huggingface" || lane == "nous" || lane == "orcarouter") {
+  } else if (compatChatCallModel.road(lane) != null) {
     compatRoadCatalogue.refresh(lane, false, now)
   } else if (lane == "openai") {
     const account = openaiCatalogue.resolveOpenaiAccount()
@@ -138,11 +138,13 @@ function refreshSource(lane: string, now: int): bool uses files, shell, clock, n
     for (const door of anthropicCatalogue.anthropicDoors()) {
       anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)
     }
+  } else if (!catalogueOnDemand.readCatalogueIfPending(lane, false)) {
+    catalogueOnDemand.readCatalogueForRefusal(lane, now)
   }
   return true
 }
 
-door function sourceBehind(lane: string, now: int): int uses files, shell, clock, network, secrets {
+door function sourceBehind(lane: string, now: int): int uses files, shell, clock, network, random, screen, secrets {
   const running = joined(lane)
   if (running >= 0) {
     return running
