@@ -47,6 +47,7 @@ type Scanner = {
   leap: bool,
   fast: bool,
   loose: bool,
+  capped: bool,
   words: int[],
   back: regexback.Program
 }
@@ -118,6 +119,7 @@ function configured(re: regex.Regex, crlf: bool): Scanner {
     leap: false,
     fast: false,
     loose: false,
+    capped: false,
     words: re.back.words,
     back: re.back
   }
@@ -139,8 +141,6 @@ function arm(mut s: Scanner, p: regexprog.Program) {
       const look = p.ys[k]
       if (look == regexprog.LINE_START) {
         mask = mask | START | NEWLINE
-      } else if (look == regexprog.LINE_END && s.back.crlf) {
-        mask = mask | CARRIAGE
       } else if (look == regexprog.TEXT_START) {
         mask = mask | START
       } else if (look >= regexprog.WIDE) {
@@ -195,6 +195,7 @@ function arm(mut s: Scanner, p: regexprog.Program) {
   s.rooted = rooted
   s.skipping = skipping
   s.leap = skipping || rooted
+  s.capped = capped(p)
   s.fast = true
 }
 
@@ -255,7 +256,9 @@ function all(mut re: Scanner, text: string): regex.Match[] {
     if (m.end == m.start && m.start == last) {
       at = forward(text, at)
     } else {
-      out.push(m)
+      if (!re.capped || m.end != last + 1 || !paired(text, last)) {
+        out.push(m)
+      }
       last = m.end
       at = m.end
     }
@@ -279,7 +282,7 @@ function count(mut re: Scanner, text: string, low: int, high: int): int {
     if (m.end == m.start && m.start == last) {
       at = forward(text, at)
     } else {
-      found += m.start < low ? 0 : 1
+      found += m.start < low || re.capped && m.end == last + 1 && paired(text, last) ? 0 : 1
       last = m.end
       at = m.end
     }
@@ -754,10 +757,7 @@ function holds(look: int, prior: int, next: int, crlf: bool): bool {
     return (prior & (START | NEWLINE)) != 0
   }
   if (look == regexprog.LINE_END) {
-    if (crlf) {
-      return next == END || next == CARRIAGE || next == NEWLINE && prior != CARRIAGE
-    }
-    return (next & (END | NEWLINE)) != 0
+    return (next & (crlf ? END | NEWLINE | CARRIAGE : END | NEWLINE)) != 0
   }
   if (look == regexprog.TEXT_START) {
     return (prior & START) != 0
@@ -830,6 +830,10 @@ function forward(text: string, at: int): int {
   return k
 }
 
+function paired(text: string, at: int): bool {
+  return at >= 0 && text.charCodeAt(at) == 13 && (at + 1 == text.length || text.charCodeAt(at + 1) == 10)
+}
+
 function pinned(p: regexprog.Program, look: int): bool {
   let seen = filled(p.kinds.length, 0)
   let stack: int[] = [p.start]
@@ -846,6 +850,29 @@ function pinned(p: regexprog.Program, look: int): bool {
         stack.push(p.ys[s])
         stack.push(p.xs[s])
       } else if (op == regexprog.SAVE || op == regexprog.LOOK && p.ys[s] != regexprog.TEXT_START && p.ys[s] != look) {
+        stack.push(p.xs[s])
+      }
+    }
+  }
+  return true
+}
+
+function capped(p: regexprog.Program): bool {
+  let seen = filled(p.kinds.length, 0)
+  let stack: int[] = [p.start, ...p.targets]
+  while (stack.length > 0) {
+    const s = stack[stack.length - 1]
+    stack.pop()
+    if (seen[s] == 0) {
+      seen[s] = 1
+      const op = p.kinds[s]
+      if (op == regexprog.MATCH) {
+        return false
+      }
+      if (op == regexprog.SPLIT) {
+        stack.push(p.ys[s])
+        stack.push(p.xs[s])
+      } else if (op == regexprog.SAVE || op == regexprog.LOOK && p.ys[s] != regexprog.LINE_END) {
         stack.push(p.xs[s])
       }
     }
