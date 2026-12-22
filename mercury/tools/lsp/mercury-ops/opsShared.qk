@@ -134,6 +134,7 @@ function syncFileFromDisk(mut w: lspServerManager.World, absolutePath: string, s
     fail fault22
   }
   if (lspServerManager.isFileOpen(w, absolutePath)) {
+    lspServerManager.revalidate(w, hostPaths.documentUri(absolutePath), absolutePath)
     lspServerManager.changeFile(w, absolutePath, text)
   } else {
     lspDiagnosticRegistry.claimDiagnosticsLook(w, absolutePath, seat)
