@@ -18,6 +18,7 @@ failure X11Fault { note: string }
 
 const CONNECT_MS = 3000
 const REPLY_MS = 5000
+const FRONT_AFTER_CLICK_MS = 250
 const WIRE_CHUNK = 65536
 const REPLY_PACKET = 1024
 const KEY_PRESS_EVENT = 2
@@ -588,9 +589,7 @@ function frontmost(): X11Window uses files, shell, network fails X11Fault {
 }
 
 function frontmostOn(mut x: X11): X11Window uses network fails X11Fault {
-  const active = atom(x, "_NET_ACTIVE_WINDOW")
-  const held = property(x, x.root, active, ATOM_WINDOW, 1)
-  const window = held.length >= 4 ? u32(held, 0) : 0
+  const window = activeWindow(x)
   if (window == 0) {
     fail X11Fault { note: "no frontmost application" }
   }
@@ -771,8 +770,65 @@ function buttonOn(mut x: X11, button: desktopDriver.DesktopButton, down: bool) u
   postPointer(x, events)
 }
 
-function click(to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network fails X11Fault {
-  pointAndPress(to, [{ button: buttonNumber(button), count }])
+function activeWindow(mut x: X11): int uses network fails X11Fault {
+  const held = property(x, x.root, atom(x, "_NET_ACTIVE_WINDOW"), ATOM_WINDOW, 1)
+  return held.length >= 4 ? u32(held, 0) : 0
+}
+
+function topLevelOf(mut x: X11, window: int): int uses network fails X11Fault {
+  let at = window
+  for (let level = 0; level < 16 && at != 0; level += 1) {
+    const parent = u32(reply(x, request(15, 0, words([at]))).head, 12)
+    if (parent == x.root) {
+      return at
+    }
+    at = parent
+  }
+  return 0
+}
+
+function clientAt(mut x: X11, to: desktopDriver.DesktopPoint): int uses network fails X11Fault {
+  let place = words([x.root, x.root])
+  put16(place, Math.round(to.x))
+  put16(place, Math.round(to.y))
+  const frame = u32(reply(x, request(40, 0, place)).head, 8)
+  if (frame == 0) {
+    return 0
+  }
+  const active = activeWindow(x)
+  if (active != 0 && topLevelOf(x, active) == frame) {
+    return active
+  }
+  const listed = property(x, x.root, atom(x, "_NET_CLIENT_LIST"), ATOM_WINDOW, 4096)
+  for (let at = 0; at + 4 <= listed.length; at += 4) {
+    const client = u32(listed, at)
+    const top = topLevelOf(x, client) catch { continue }
+    if (top == frame) {
+      return client
+    }
+  }
+  return 0
+}
+
+function clickedOn(mut x: X11, to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses network, clock fails X11Fault {
+  const client = clientAt(x, to)
+  pressedOn(x, to, [{ button: buttonNumber(button), count }])
+  if (client == 0) {
+    return
+  }
+  const end = clock.awake() + FRONT_AFTER_CLICK_MS
+  while (activeWindow(x) != client && clock.awake() < end) {
+    clock.sleep(1)
+  }
+}
+
+function click(to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network, clock fails X11Fault {
+  let x = connect()
+  clickedOn(x, to, button, count) catch (e: X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  returned(x)
 }
 
 function scroll(to: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses files, shell, network fails X11Fault {

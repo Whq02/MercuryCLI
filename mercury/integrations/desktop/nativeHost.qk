@@ -635,7 +635,7 @@ function keyTap(mut held: desktopDriver.DesktopHeld, key: string, modifiers: str
   fail HostFault { note: outcome }
 }
 
-function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network fails HostFault {
+function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network, clock fails HostFault {
   if (count < 1 || count > 3) {
     fail HostFault { note: `a click count is 1, 2 or 3 (got ${count})` }
   }
