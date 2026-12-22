@@ -1,0 +1,121 @@
+const CARDS = ["project.json", "folder.json"]
+const CREW = "subagents"
+const HISTORY = "history"
+const ID_LENGTH = 36
+const RECORD = ".jsonl"
+const RECEIPTS = ".receipts.jsonl"
+const SEAT = ".seat"
+const ROW_PIECE = 65536
+const ROW_MOST = 4194304
+const SEALED = regex.compile("^[1-9][0-9]{0,17}\\.jsonl$", "")
+
+function selected(theirProject: string): string[] uses files fails files.NotFound | files.Denied | projectCarry.Linked {
+  const style = filesPath.style()
+  const entries = files.list(theirProject)
+  let chats: string[] = []
+  for (const entry of entries) {
+    if (entry.kind != "file" || !bootCardFacts.isSessionFileName(entry.name)) continue
+    const path = paths.join(style, theirProject, entry.name)
+    if (files.lstat(path).links != 1 && !interrupted(theirProject, entry.name)) fail projectCarry.Linked
+    if (branchManifest.isRecordTranscript(firstRow(path))) chats.push(entry.name.slice(0, ID_LENGTH))
+  }
+  let names: string[] = []
+  if (chats.length == 0) {
+    return names
+  }
+  for (const entry of entries) {
+    const path = paths.join(style, theirProject, entry.name)
+    if (entry.kind == "file" && (CARDS.includes(entry.name) || ofChat(entry.name, chats))) {
+      names.push(entry.name)
+    } else if (entry.kind == "folder" && chats.includes(entry.name)) {
+      const left = shadow(theirProject, entry.name)
+      for (const part of files.list(path)) {
+        if (part.kind == "folder" && (part.name == CREW || part.name == HISTORY)) {
+          names = names.concat(within(paths.join(style, path, part.name), `${entry.name}/${part.name}`, part.name, part.name == HISTORY ? left : ""))
+        }
+      }
+    }
+  }
+  return names
+}
+
+function interrupted(theirProject: string, relative: string): bool uses files fails files.NotFound | files.Denied {
+  return bootCardFacts.isSessionFileName(relative) && shadow(theirProject, relative.slice(0, ID_LENGTH)) != ""
+}
+
+function shadow(theirProject: string, chat: string): string uses files fails files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const record = paths.join(style, theirProject, `${chat}${RECORD}`)
+  const folder = paths.join(style, theirProject, chat)
+  const history = paths.join(style, folder, HISTORY)
+  const live = files.lstat(record)
+  if (live.kind != "file" || live.links != 2) return ""
+  const projects = paths.dirname(style, theirProject)
+  const profile = paths.dirname(style, projects)
+  if (!ownFolder(profile, live.owner) || !ownFolder(projects, live.owner) || !ownFolder(theirProject, live.owner) || !ownFolder(folder, live.owner) || !ownFolder(history, live.owner)) {
+    return ""
+  }
+  for (const entry of files.list(history)) {
+    if (entry.kind != "file" || !regex.test(SEALED, entry.name)) {
+      continue
+    }
+    const sealed = parseInt(entry.name.slice(0, entry.name.length - RECORD.length)) ?? 0
+    const part = files.lstat(paths.join(style, history, entry.name))
+    if (part.kind != "file" || part.owner != live.owner || part.links != 2 || !projectCarry.sameNode(part, live)) continue
+    const head = historyParts.historyHead(record)
+    if (head.end != live.size || sealed <= head.before || sealed - head.before > head.end - head.start) return ""
+    const at = head.start + (sealed - head.before)
+    if (at == head.end) return entry.name
+    const prefix = files.part(record, max(0, at - ROW_MOST), min(ROW_MOST, at))
+    if (!prefix.endsWith("\n")) return ""
+    const line = prefix.slice(0, prefix.length - 1)
+    return branchManifest.isRecordTranscript(line.slice(line.lastIndexOf("\n") + 1)) ? entry.name : ""
+  }
+  return ""
+}
+
+function ownFolder(path: string, owner: int): bool uses files fails files.Denied {
+  const found = projectCarry.inspect(path)
+  return found != null && found.kind == "folder" && found.owner == owner
+}
+
+function firstRow(file: string): string uses files fails files.NotFound | files.Denied {
+  let row = ""
+  while (row.length < ROW_MOST) {
+    const piece = files.part(file, row.length, ROW_PIECE)
+    const end = piece.indexOf("\n")
+    if (end >= 0) {
+      return row + piece.slice(0, end)
+    }
+    row += piece
+    if (piece.length < ROW_PIECE) {
+      return row
+    }
+  }
+  return ""
+}
+
+function ofChat(name: string, chats: string[]): bool {
+  if (name.length <= ID_LENGTH || !chats.includes(name.slice(0, ID_LENGTH))) {
+    return false
+  }
+  const rest = name.slice(ID_LENGTH)
+  return rest == RECORD || rest == RECEIPTS || (rest.startsWith(`${RECORD}.`) && (rest.endsWith(SEAT) || rest.endsWith(`${SEAT}.json`)))
+}
+
+function within(folder: string, prefix: string, part: string, left: string): string[] uses files fails files.NotFound | files.Denied {
+  let names: string[] = []
+  for (const entry of files.list(folder)) {
+    if (entry.kind == "file" && keeps(part, entry.name) && (left == "" || (entry.name != left && entry.name != `${left}.index`))) {
+      names.push(`${prefix}/${entry.name}`)
+    }
+  }
+  return names
+}
+
+function keeps(part: string, name: string): bool {
+  if (name.startsWith(".")) {
+    return false
+  }
+  return name.endsWith(RECORD) || name.endsWith(part == HISTORY ? `${RECORD}.index` : ".meta.json")
+}

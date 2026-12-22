@@ -1,0 +1,17 @@
+const LIBRARY_FILES = ["current.jsonl", "library.json", "embeddings.json", "signals.json", "signal-weights.json", "usage.json", "pins.json", "pinned-status.json", "front-page.md", "handover.json", "maintenance.jsonl", "journal.md"]
+const PAGE = regex.compile("^(?:(?:topic|archive)-.+\\.md|consuming-.+\\.jsonl|batch-\\d+-\\d+\\.json)$", "")
+
+function selected(project: string): string[] uses files fails files.NotFound | files.Denied {
+  const style = filesPath.style()
+  const memory = paths.join(style, project, "memory")
+  if (projectCarry.kind(memory) != "folder") return []
+  const library = paths.join(style, memory, "library")
+  if (projectCarry.kind(library) != "folder") return []
+  let names: string[] = []
+  for (const entry of files.list(library)) {
+    if (entry.kind == "file" && (LIBRARY_FILES.includes(entry.name) || regex.test(PAGE, entry.name))) {
+      names.push(`memory/library/${entry.name}`)
+    }
+  }
+  return names
+}

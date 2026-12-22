@@ -1,0 +1,285 @@
+const RECEIPT = ".projects-from-1.1"
+const DONE = "complete"
+const TICKET = regex.compile("^[0-9a-f]{16}$", "")
+const PROJECT = regex.compile("^[A-Za-z0-9_-]+$", "")
+const HASH = regex.compile("-[a-f0-9]{8}$", "")
+
+function joined(dir: string, name: string): string uses files {
+  return paths.join(filesPath.style(), dir, name)
+}
+
+function inspect(path: string): files.Stat | null uses files fails files.Denied {
+  try {
+    return files.lstat(path)
+  } catch (e: files.NotFound) {
+    return null
+  }
+}
+
+function kind(path: string): string uses files fails files.Denied {
+  const found = inspect(path)
+  return found == null ? "" : found.kind
+}
+
+function sameNode(a: files.Stat, b: files.Stat): bool {
+  return a.kind == b.kind && a.inode == b.inode && a.device == b.device
+}
+
+function unchanged(a: files.Stat, b: files.Stat): bool {
+  return sameNode(a, b) && a.size == b.size && a.modified == b.modified && a.changed == b.changed && a.links == b.links
+}
+
+const CHANGED = "Your Mercury 1.1 data changed during the copy. Let any active chat finish, then start Mercury again."
+
+failure Changed
+failure Unverified
+failure Linked
+
+type Homes = { theirs: files.Stat, ours: files.Stat }
+type Roots = { theirs: string, ours: string, expected: Homes, projects: Homes }
+
+function homes(theirs: string, ours: string): Homes | null uses files fails files.Denied {
+  const old = inspect(theirs)
+  if (old == null || old.kind != "folder") return null
+  const current = inspect(ours)
+  if (current == null || current.kind != "folder" || sameNode(old, current)) return null
+  return { theirs: old, ours: current }
+}
+
+function sameHomes(theirs: string, ours: string, expected: Homes): bool uses files fails files.Denied {
+  const now = homes(theirs, ours)
+  return now != null && sameNode(now.theirs, expected.theirs) && sameNode(now.ours, expected.ours)
+}
+
+function verifyRoots(roots: Roots) uses files fails files.Denied | Changed {
+  if (!sameHomes(roots.theirs, roots.ours, roots.expected)) fail Changed
+  if (!sameHomes(joined(roots.theirs, "projects"), joined(roots.ours, "projects"), roots.projects)) fail Changed
+}
+
+type Input = { name: string, stat: files.Stat, parents: files.Stat[] }
+
+function parents(project: string, name: string): files.Stat[] uses files fails files.Denied | Changed {
+  let dirs: files.Stat[] = []
+  let folder = project
+  const components = name.split("/")
+  for (let i = 0; i < components.length - 1; i += 1) {
+    folder = joined(folder, components[i])
+    const info = inspect(folder)
+    if (info == null || info.kind != "folder") fail Changed
+    dirs.push(info)
+  }
+  return dirs
+}
+
+function verifyParents(was: files.Stat[], now: files.Stat[]) fails Changed {
+  if (was.length != now.length) fail Changed
+  for (let i = 0; i < was.length; i += 1) {
+    if (!sameNode(was[i], now[i])) fail Changed
+  }
+}
+
+function inputs(project: string): Input[] uses files fails files.NotFound | files.Denied | Changed | Unverified | Linked {
+  let names = chatCarry.selected(project).concat(memoryCarry.selected(project))
+  if (names.length > 0 && kind(joined(project, "lineage")) == "folder" && kind(joined(project, "lineage/ledger.jsonl")) == "file") {
+    names.push("lineage/ledger.jsonl")
+  }
+  names.sort()
+  let selected: Input[] = []
+  for (const name of names) {
+    if (name.includes("\\") || name.includes(":") || name.split("/").some(part => part == "" || part == "." || part == "..")) fail Unverified
+    const dirs = parents(project, name)
+    const stat = inspect(joined(project, name))
+    if (stat == null || stat.kind != "file") fail Changed
+    if (stat.links != 1 && !chatCarry.interrupted(project, name)) fail Linked
+    selected.push({ name, stat, parents: dirs })
+  }
+  return selected
+}
+
+function copyFile(project: string, stage: string, item: Input) uses files fails files.NotFound | files.Denied | Changed | Unverified {
+  const source = joined(project, item.name)
+  const target = joined(stage, item.name)
+  folders.make(paths.dirname(filesPath.style(), target))
+  verifyParents(item.parents, parents(project, item.name))
+  const opened = files.copy(source, target)
+  if (!unchanged(item.stat, opened)) fail Changed
+  files.chmod(target, 0o600)
+  files.sync(target)
+  const copied = files.lstat(target)
+  if (copied.kind != "file" || copied.links != 1 || copied.size != opened.size || sameNode(opened, copied)) fail Unverified
+}
+
+function stageFiles(roots: Roots, project: string, stage: string, owned: files.Stat, selected: Input[]) uses files fails files.NotFound | files.Denied | Changed | Unverified {
+  for (const item of selected) {
+    verifyRoots(roots)
+    if (!sameNode(owned, files.lstat(stage))) fail Unverified
+    copyFile(project, stage, item)
+  }
+  verifyRoots(roots)
+  let after: Input[] = []
+  try {
+    after = inputs(project)
+  } catch (e: Linked) {
+    fail Changed
+  }
+  if (after.length != selected.length) fail Changed
+  for (let i = 0; i < selected.length; i += 1) {
+    if (after[i].name != selected[i].name || !unchanged(after[i].stat, selected[i].stat)) fail Changed
+    verifyParents(selected[i].parents, after[i].parents)
+  }
+}
+
+function matchingHomes(theirs: string, ours: string): bool uses files, shell {
+  const primary = settings.primaryHome()
+  const user = filesPath.homedir()
+  if (primary == null || user == "" || ours != settings.home()) return false
+  const windows = files.system() == "windows"
+  const base = windows ? paths.normalize("windows", primary).toLowerCase() : primary
+  const selected = windows ? paths.normalize("windows", ours).toLowerCase() : ours
+  if (!selected.startsWith(base) || paths.dirname(filesPath.style(), selected) != paths.dirname(filesPath.style(), base)) return false
+  const old = joined(user, ".mercury")
+  const expected = old + selected.slice(base.length)
+  return windows ? paths.normalize("windows", theirs).toLowerCase() == expected.toLowerCase() : theirs == expected
+}
+
+function hashedStores(projects: string): Map<string, string[]> uses files fails files.NotFound | files.Denied {
+  let matches: Map<string, string[]> = new Map()
+  for (const entry of files.list(projects)) {
+    if (entry.kind != "folder" || !regex.test(HASH, entry.name)) continue
+    const plain = entry.name.slice(0, entry.name.length - 9).replaceAll("_", "-")
+    const old = matches.get(plain) ?? []
+    matches.set(plain, old.concat([entry.name]))
+  }
+  return matches
+}
+
+function shadowed(projects: string, name: string, hashed: Map<string, string[]>): bool uses files fails files.Denied {
+  for (const other of hashed.get(name.replaceAll("_", "-")) ?? []) {
+    const folder = joined(projects, other)
+    if (kind(folder) == "folder" && kind(joined(folder, "memory")) != "") return true
+  }
+  return false
+}
+
+function vacant(path: string, found: files.Stat | null): bool uses files fails files.NotFound | files.Denied {
+  return found == null || (found.kind == "folder" && files.list(path).length == 0)
+}
+
+function transfer(roots: Roots, name: string, stage: string, hashed: Map<string, string[]>) uses files fails files.NotFound | files.Denied | Changed | Unverified | Linked {
+  verifyRoots(roots)
+  const projects = joined(roots.ours, "projects")
+  const source = joined(joined(roots.theirs, "projects"), name)
+  const target = joined(projects, name)
+  const prior = inspect(target)
+  if (!vacant(target, prior) || shadowed(projects, name, hashed)) return
+  const original = files.lstat(source)
+  if (original.kind != "folder") return
+  const root = files.lstat(projects)
+  const selected = inputs(source)
+  if (selected.length == 0) return
+  verifyRoots(roots)
+  files.mkdir(stage)
+  const owned = files.lstat(stage)
+  if (owned.kind != "folder") fail Unverified
+  let published = false
+  try {
+    files.privateDir(stage)
+    stageFiles(roots, source, stage, owned, selected)
+    if (!sameNode(original, files.lstat(source))) fail Changed
+    verifyRoots(roots)
+    if (!sameNode(owned, files.lstat(stage))) fail Unverified
+    files.sync(stage)
+    const now = files.lstat(projects)
+    if (!sameNode(root, now)) fail Unverified
+    const current = unchanged(root, now) ? hashed : hashedStores(projects)
+    const standing = inspect(target)
+    if (!vacant(target, standing) || shadowed(projects, name, current)) return
+    verifyRoots(roots)
+    if (standing != null) {
+      if (prior == null || !sameNode(prior, standing)) fail Unverified
+      if (files.system() == "windows") files.remove(target)
+    }
+    files.rename(stage, target)
+    published = true
+    files.sync(projects)
+  } finally {
+    if (!published) {
+      const home = inspect(roots.ours)
+      if (home != null && sameNode(home, roots.expected.ours)) {
+        const left = inspect(stage)
+        if (left != null && sameNode(left, owned)) folders.remove(stage)
+      }
+    }
+  }
+}
+
+function carry(theirs: string, ours: string, expected: Homes, receipt: string): bool uses files, shell, clock, random, screen fails files.NotFound | files.Denied | durablePublish.DurablePublishError | Changed | Unverified {
+  if (!sameHomes(theirs, ours, expected)) fail Changed
+  const found = inspect(receipt)
+  if (found != null && (found.kind != "file" || found.links != 1 || found.size > 16)) return false
+  const prior = found == null ? "" : files.read(receipt)
+  if (prior == DONE) return true
+  if (found != null && !regex.test(TICKET, prior)) return false
+  const from = joined(theirs, "projects")
+  const to = joined(ours, "projects")
+  if (kind(from) != "folder") return true
+  if (kind(to) == "") files.privateDir(to)
+  const projects = homes(from, to)
+  if (projects == null) return true
+  const roots: Roots = { theirs, ours, expected, projects }
+  verifyRoots(roots)
+  const ticket = found == null ? durablePublish.hex8() + durablePublish.hex8() : prior
+  const stage = joined(ours, `.project-stage-${ticket}`)
+  if (found == null) {
+    if (kind(stage) != "") return false
+    durablePublish.durableAtomicPublishSync(receipt, ticket, { mode: 0o600, parent: "must-stand" })
+  } else if (kind(stage) != "") {
+    if (kind(stage) != "folder") return false
+    folders.remove(stage)
+  }
+  const hashed = hashedStores(to)
+  for (const entry of files.list(from)) {
+    if (entry.kind != "folder" || !regex.test(PROJECT, entry.name)) continue
+    try {
+      transfer(roots, entry.name, stage, hashed)
+    } catch (e: Linked) {
+      screen.error(`Mercury left project ${entry.name} in Mercury 1.1 because a file has an unverified hard link.`)
+    }
+  }
+  verifyRoots(roots)
+  durablePublish.durableAtomicPublishSync(receipt, DONE, { mode: 0o600, parent: "must-stand" })
+  return true
+}
+
+function refusal(code: string): string {
+  const reason = diskRoom.full(code) ? " The disk is full." : code == "" ? "" : ` (${code})`
+  return `Mercury could not finish copying your 1.1 chats and memory.${reason} Your originals are unchanged. Start Mercury again to retry.`
+}
+
+function takeOver(theirs: string, ours: string, expected: Homes): string | null uses files, shell, clock, random, screen {
+  if (!matchingHomes(theirs, ours)) return null
+  const receipt = joined(ours, RECEIPT)
+  try {
+    if (!sameHomes(theirs, ours, expected)) fail Changed
+    if (kind(joined(theirs, "projects")) != "folder") return null
+    const stored = inspect(receipt)
+    if (stored != null && stored.kind == "file" && stored.links == 1 && stored.size == DONE.length && files.read(receipt) == DONE) return null
+    const lockPath = `${receipt}.lock`
+    const existing = inspect(lockPath)
+    if (existing != null && (existing.kind != "file" || existing.links != 1)) return refusal("")
+    const lock = globalConfig.lockConfigFile(receipt)
+    try {
+      return carry(theirs, ours, expected, receipt) ? null : refusal("")
+    } finally {
+      files.unlock(lock)
+    }
+  } catch (e: Changed) {
+    return CHANGED
+  } catch (e: files.Denied) {
+    return refusal(e.code)
+  } catch (e: durablePublish.DurablePublishError) {
+    return refusal(e.fsCode)
+  } catch (e: files.NotFound | files.Locked | Unverified) {
+    return refusal("")
+  }
+}
