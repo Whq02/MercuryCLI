@@ -238,6 +238,10 @@ function settlesOnCall(route: string): bool fails NotYet {
   return true
 }
 
+function answersInForm(route: string): bool {
+  return route == "openai"
+}
+
 function routeOfModel(model: string): string {
   return routeLaw.declaredRouteOf(model) ?? "anthropic"
 }
