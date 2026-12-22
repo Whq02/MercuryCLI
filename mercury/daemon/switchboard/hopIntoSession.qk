@@ -10,7 +10,7 @@ const RECAP_RECORDS_WAIT_MS = 3000
 
 type RecapFacts = { branch: string | null, gitDelta: awaySummary.GitDelta | null, certVerdict: string | null, certAgeMs: int | null }
 
-type PendingRecap = { until: int, shown: bool, toolFailures: int, endedOnError: bool, facts: RecapFacts }
+type PendingRecap = { until: int, shown: bool, toolFailures: int, endedOnError: bool, askedAt: int, facts: RecapFacts | null }
 
 let recaps: Map<string, PendingRecap> = new Map()
 
@@ -261,7 +261,7 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
 
 door function armResumeRecap(sessionId: string, now: int) uses shell {
   if (awaySummary.isAwaySummaryEnabled()) {
-    recaps.set(sessionId, { until: now + RECAP_RECORDS_WAIT_MS, shown: false, toolFailures: 0, endedOnError: false, facts: { branch: null, gitDelta: null, certVerdict: null, certAgeMs: null } })
+    recaps.set(sessionId, { until: now + RECAP_RECORDS_WAIT_MS, shown: false, toolFailures: 0, endedOnError: false, askedAt: 0, facts: null })
   }
 }
 
@@ -272,6 +272,19 @@ function recapFactsIn(cwd: string): RecapFacts uses files, shell, clock {
   const cert = healthCertSnapshot.readHealthCertSnapshot()
   const off = cert.state == "off"
   return { branch: branchHeadSync.readBranchHeadSync(cwd), gitDelta, certVerdict: off ? null : verdictWord(cert.data.verdict), certAgeMs: off ? null : cert.data.ageMs }
+}
+
+function readRecapFacts(sessionId: string, cwd: string): int uses files, shell, clock {
+  recapFactsRead(sessionId, recapFactsIn(cwd))
+  return 0
+}
+
+door function recapFactsRead(sessionId: string, facts: RecapFacts) {
+  const pending = recaps.get(sessionId)
+  if (pending == null) {
+    return
+  }
+  recaps.set(sessionId, { ...pending, facts })
 }
 
 function verdictWord(verdict: healthCertCore.CertVerdict | null): string {
@@ -334,7 +347,19 @@ door function resumeRecapTick(sessionId: string) uses files, shell, clock {
     }
     return
   }
-  const facts = pending.shown ? pending.facts : recapFactsIn(daemonConnector.workspace(sessionId).cwd)
+  if (pending.askedAt == 0) {
+    recaps.set(sessionId, { ...pending, askedAt: records.length })
+    jobs.kept(spawn readRecapFacts(sessionId, daemonConnector.workspace(sessionId).cwd))
+    return
+  }
+  if (!pending.shown && records.length > pending.askedAt) {
+    recaps.delete(sessionId)
+    return
+  }
+  const facts = pending.facts
+  if (facts == null) {
+    return
+  }
   const before = pending.shown && card != null ? records.slice(0, card.at) : records
   const recap = awaySummary.buildAwayRecap(before, null, clock.now(), facts.gitDelta)
   if (recap == null) {
@@ -347,7 +372,7 @@ door function resumeRecapTick(sessionId: string) uses files, shell, clock {
     return
   }
   daemonConnector.addDisplayRow(sessionId, { kind: "away_summary", content: recap.line, level: "info", previous: "", applied: "", atMs: clock.now(), recap: recapMetadata(recap, facts) })
-  recaps.set(sessionId, { until: pending.until, shown: true, toolFailures: recap.toolFailures, endedOnError: recap.endedOnError, facts })
+  recaps.set(sessionId, { ...pending, shown: true, toolFailures: recap.toolFailures, endedOnError: recap.endedOnError })
 }
 
 function resumedLanding(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
