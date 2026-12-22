@@ -237,7 +237,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   if (takesOver(parsed, argv)) {
     takeOver.takeOver()
   }
-  mdmSettings.loadMdmSettingsAtBoot()
+  mdmSettings.ensureMdmSettingsLoaded()
   const desktopReader = files.system() == "windows" && argv.length == 2 && argv[0] == "desktop-host" && argv[1] == "stream"
   const roadRefused = windowsShellRoad.armWindowsShellRoad(!desktopReader)
   if (roadRefused != null) {
