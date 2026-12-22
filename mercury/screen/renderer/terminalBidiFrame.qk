@@ -12,6 +12,8 @@ const RESET = "\x1b[0m"
 
 const UNLINK = "\x1b]8;;\x1b\\"
 
+const BLANK_LINE = "\x1b[M\x1b[L"
+
 function holdsRtl(frame: compositor.Frame): bool {
   for (const row of frame.rows) {
     if (bidi.containsRtl(row)) {
@@ -95,7 +97,34 @@ function standing(last: compositor.Frame, width: int, height: int): compositor.F
 
 function drawn(last: compositor.Frame, after: compositor.Frame): string uses files, shell, screen {
   const before = standing(last, after.width, after.height)
-  return unorderedByTerminal(compositor.draw(terminalBidiFrame(before), terminalBidiFrame(after)), before, after)
+  const old = terminalBidiFrame(before)
+  const next = terminalBidiFrame(after)
+  return unmarked(old, next, last) + unorderedByTerminal(compositor.draw(old, next), before, after)
+}
+
+function unmarked(old: compositor.Frame, next: compositor.Frame, last: compositor.Frame): string uses files, shell {
+  if (!terminalTextCells.terminalTextCells().isolates) {
+    return ""
+  }
+  if (old.width != next.width || old.height != next.height) {
+    const shown = old.width == 0 ? terminalBidiFrame(last) : old
+    return shown.width == 0 || shown.rows.some(row => opensWithMark(row)) ? `\x1b[H\x1b[${next.height}M` : ""
+  }
+  let out = ""
+  for (let y = 0; y < old.rows.length && y < next.rows.length; y += 1) {
+    if (old.rows[y] != next.rows[y] && opensWithMark(old.rows[y])) {
+      out += `\x1b[${y + 1};1H${BLANK_LINE}`
+    }
+  }
+  return out
+}
+
+function opensWithMark(row: string): bool {
+  if (!bidi.containsRtl(row)) {
+    return false
+  }
+  const cells = cellsOf(row, -1).cells
+  return cells.length > 0 && bidi.opensWithMark(cells[0].value)
 }
 
 function cellsOf(row: string, column: int): Split {

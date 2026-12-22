@@ -170,12 +170,6 @@ function hang(value: string, marks: string, isolated: bool): string {
   return value.slice(0, close) + marks + value.slice(close)
 }
 
-function markLast(value: string): string {
-  const letter = value.indexOf("\u{2069}") + 3
-  const rest = value.indexOf("\u{2069}", letter) + 3
-  return rest > letter ? value.slice(letter, rest) + value.slice(0, letter) + value.slice(rest) : value
-}
-
 function carried(cells: BidiChar[], lit: int): BidiChar[] {
   let out: BidiChar[] = []
   let marked = false
@@ -187,8 +181,6 @@ function carried(cells: BidiChar[], lit: int): BidiChar[] {
       out.push({ ...cell, value: FULL_BLOCK.repeat(cell.width), held: { ...cell.held, inverse: false } })
     } else if (next != null && blank(cell.value) && !cell.held.inverse && !cell.held.underline && !cell.held.strike) {
       out.push({ ...cell, held: { ...cell.held, fg: next.held.fg, bold: next.held.bold, dim: next.held.dim, italic: next.held.italic } })
-    } else if (at == 0 && opensWithMark(cell.value)) {
-      out.push({ ...cell, value: markLast(cell.value) })
     } else {
       out.push(cell)
     }
