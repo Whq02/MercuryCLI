@@ -198,8 +198,7 @@ door function launched(id: int, cmd: string, args: string[], cwd: string | null,
   jobs.kept(spawn pump(id, cmd, args, cwd, env))
 }
 
-function started(cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses shell fails shell.NotStarted {
-  const argv = [cmd].concat(args)
+function started(argv: string[], cwd: string | null, env: Map<string, string>): int uses shell fails shell.NotStarted {
   if (cwd != null) {
     return shell.start(argv, { cwd, env })
   }
@@ -207,9 +206,11 @@ function started(cmd: string, args: string[], cwd: string | null, env: Map<strin
 }
 
 function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
-  const child = started(cmd, args, cwd, env) catch (e: shell.NotStarted) {
-    note(`[crew/ndjsonChild:${cmd}] child error: spawn ${cmd} ENOENT`)
-    settle(id, null, `spawn ${cmd} ENOENT`)
+  const argv = [programs.programPath(cmd, env), ...args]
+  const child = started(argv, cwd, env) catch {
+    const why = windowsBatchLine.refusal(argv) ?? `spawn ${cmd} ENOENT`
+    note(`[crew/ndjsonChild:${cmd}] child error: ${why}`)
+    settle(id, null, why)
     return -1
   }
   startedAs(id, shell.pid(child))

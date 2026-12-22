@@ -23,14 +23,7 @@ function initArgs(adapterKey: string): string {
   return `{"clientID":"mercury","linesStartAt1":true,"columnsStartAt1":true,"pathFormat":"path","supportsRunInTerminalRequest":true,"supportsStartDebuggingRequest":true,"adapterID":${json.stringify(adapterKey)}}`
 }
 
-function quoteCommand(command: string, args: string[], cwd: string): string uses files {
-  if (files.system() == "windows") {
-    let words: string[] = []
-    for (const word of [command, ...args]) {
-      words.push(`"${word}"`)
-    }
-    return `cd /d "${cwd}" && ${words.join(" ")}`
-  }
+function quoteCommand(command: string, args: string[], cwd: string): string {
   return `cd ${shellQuote.quote([cwd])} && exec ${shellQuote.quote([command, ...args])}`
 }
 
@@ -111,15 +104,17 @@ function open(mut w: dapClient.World, i: int) uses files, network, clock, shell,
     connectTcp(w, i, "127.0.0.1", s.tcpPort)
     return
   }
+  const env = adapterEnv(s.spec.command)
+  const argv = [programs.programPath(s.spec.command, env), ...s.spec.args]
   try {
-    if (s.spec.command == optionalAdapters.carriedPack("node")?.entry || files.system() == "windows" && s.spec.command.toLowerCase().endsWith(".exe")) {
-      w.sessions[i].channel = rpcChild.startProgram([s.spec.command, ...s.spec.args], s.cwd, "length", adapterEnv(s.spec.command), w.confined)
+    if (s.spec.command == optionalAdapters.carriedPack("node")?.entry || files.system() == "windows") {
+      w.sessions[i].channel = rpcChild.startProgram(argv, s.cwd, "length", env, w.confined)
     } else {
-      w.sessions[i].channel = rpcChild.start(quoteCommand(s.spec.command, s.spec.args, s.cwd), "length", adapterEnv(s.spec.command), w.confined)
+      w.sessions[i].channel = rpcChild.start(quoteCommand(s.spec.command, s.spec.args, s.cwd), "length", env, w.confined)
     }
   } catch (e: shell.NotStarted) {
     w.sessions[i].terminated = true
-    w.sessions[i].exitDetail = prompts.dapAdapterFailedToStart(e.command)
+    w.sessions[i].exitDetail = windowsBatchLine.refusal(argv) ?? prompts.dapAdapterFailedToStart(s.spec.command)
     fail dapClient.DapFailed { message: w.sessions[i].exitDetail }
   }
   if (s.spec.connect == "tcp") {

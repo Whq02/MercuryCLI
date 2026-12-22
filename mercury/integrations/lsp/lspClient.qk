@@ -93,14 +93,7 @@ function fromInbox(mut c: rpcChild.Channel, limitMs: int): rpcChild.Pumped uses 
   return out
 }
 
-function quoteCommand(command: string, args: string[], cwd: string, fds: string[]): string uses files {
-  if (files.system() == "windows") {
-    let words: string[] = []
-    for (const word of [command, ...args]) {
-      words.push(`"${word}"`)
-    }
-    return `cd /d "${cwd}" && ${words.join(" ")}`
-  }
+function quoteCommand(command: string, args: string[], cwd: string, fds: string[]): string {
   let opened = ""
   for (let n = 0; n < fds.length; n += 1) {
     opened += ` ${n + 3}<${shellQuote.quote([fds[n]])}`
@@ -132,14 +125,15 @@ function startClient(mut w: lspServerManager.World, i: int, command: string, arg
     const fault16 = lspServerManager.failure(message)
     fail fault16
   }
+  const argv = [programs.programPath(command, env), ...args]
   try {
-    if (fds.length == 0 && (files.system() != "windows" || command.toLowerCase().endsWith(".exe"))) {
-      w.servers[i].channel = rpcChild.startProgram([command, ...args], cwd, "length", env, toolExecution.confined())
+    if (fds.length == 0) {
+      w.servers[i].channel = rpcChild.startProgram(argv, cwd, "length", env, toolExecution.confined())
     } else {
       w.servers[i].channel = rpcChild.start(quoteCommand(command, args, cwd, fds), "length", env, toolExecution.confined())
     }
   } catch (e: shell.NotStarted) {
-    const message = prompts.lspSpawnFailed(command, e.code == 2 ? "ENOENT" : `failed (${e.code})`)
+    const message = windowsBatchLine.refusal(argv) ?? prompts.lspSpawnFailed(command, e.code == 2 ? "ENOENT" : `failed (${e.code})`)
     w.servers[i].startFailed = true
     w.servers[i].startError = message
     const fault17 = lspServerManager.failure(message)
