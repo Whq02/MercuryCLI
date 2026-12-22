@@ -175,28 +175,32 @@ function quoteShellCommand(command: string, addStdinRedirect: bool): string {
   return quoted
 }
 
-function rewriteWindowsNullRedirect(command: string): string {
-  let out = ""
-  let i = 0
-  while (i < command.length) {
-    if (command[i] == ">") {
-      let j = i
-      while (j < command.length && command[j] == ">") {
-        j += 1
-      }
-      let k = j
-      while (k < command.length && blankAt(command, k)) {
-        k += 1
-      }
-      const after = k + 3
-      if (command.slice(k, after).toLowerCase() == "nul" && (after == command.length || blankAt(command, after) || "|&;)\n".includes(command[after]))) {
-        out += command.slice(i, k) + "/dev/null"
-        i = after
-        continue
-      }
-    }
-    out += command[i]
-    i += 1
+function nullTargets(node: bashParser.TsNode, mut places: int[]) {
+  const sign = node.type == "file_redirect" ? node.children.findIndex(child => child.type.includes(">")) : -1
+  const target = sign < 0 ? null : node.children.at(sign + 1)
+  if (target != null && target.type == "word" && target.text.toLowerCase() == "nul") {
+    places.push(target.startIndex)
   }
-  return out
+  for (const child of node.children) {
+    nullTargets(child, places)
+  }
+}
+
+function rewriteWindowsNullRedirect(command: string): string {
+  if (!command.toLowerCase().replaceAll("/dev/null", "").includes("nul")) {
+    return command
+  }
+  const read = parser.parseCommandRaw(command)
+  if (read.kind != "tree" || read.root.type == "ERROR") {
+    return command
+  }
+  let places: int[] = []
+  nullTargets(read.root, places)
+  let out = ""
+  let from = 0
+  for (const place of places.sort((a, b) => a - b)) {
+    out += `${command.slice(from, place)}/dev/null`
+    from = place + 3
+  }
+  return out + command.slice(from, command.length)
 }
