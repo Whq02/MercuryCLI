@@ -72,7 +72,7 @@ These hooks are for the `settings.json` in Mercury's home folder. The first one 
 }
 ```
 
-- `format` runs your formatter after the tools `Edit` and `Write`. It does not run when the agent writes a file with a different tool, for example `ChangeSet` or a shell command.
+- `format` runs your formatter on each file that a tool of Mercury changes. It does not run when a shell command changes a file.
 - `branch` adds a sentence to each prompt. The model reads it, and the chat does not show it.
 - `ping` runs when a chat waits for your answer. `notify-send` is a command of Linux. On macOS and Windows, use one of these entries:
 
@@ -86,9 +86,9 @@ These hooks are for the `settings.json` in Mercury's home folder. The first one 
 
 ## Keep files from changes
 
-CAUTION: Do not use a hook with `"match": "Edit|Write"` to keep files from changes. The agent can also write with `ChangeSet`, `NotebookEdit` or a shell command. Then the hook does not run.
+CAUTION: Do not use a hook with `"match": "Edit|Write"` to keep files from changes. The agent can also write a file with a shell command. Then the hook does not run.
 
-Use a deny rule. It stops all these tools, and also `echo x > src/a.py` in the shell:
+Use a deny rule. It stops `Edit`, `Write`, `ChangeSet` and `NotebookEdit`, and also `echo x > src/a.py` in the shell:
 
 ```json
 { "guardrails": { "deny": ["Edit(src/**)"] } }
@@ -138,9 +138,9 @@ Keep the words of a hook short. The model reads all of them, and a long text use
 For a tool event, `match` can have these forms. Without `match`, the hook runs each time.
 
 - `Bash`: all shell commands.
-- `Edit|Write`: the tools `Edit` and `Write`, and no other tool that writes files.
+- `Edit|Write`: each file that a tool of Mercury changes, also with `ChangeSet` or `NotebookEdit`. A shell command is not one of these tools.
 - `Bash(git push *)`: each command that starts with `git push`, also after `&&` or `;`.
-- `Edit(src/**)|Write(src/**)`: the same two tools, for files below `src`.
+- `Edit(src/**)|Write(src/**)`: the same, for files below `src`.
 - `mcp__github`: all tools of the MCP server `github`.
 
 ## What the command reads
@@ -152,6 +152,7 @@ The command gets one line of JSON on standard input. For example, before a tool 
 ```
 
 - `jq -r .input.command` prints the shell command, and `jq -r .input.file_path` prints the file of an edit.
+- When one call changes more than one file, a hook with `Edit|Write` runs one time for each file. `jq -r .input.file_path` then prints that file, and `jq -r .written_by` prints the tool that writes it. If the hook stops one file, Mercury changes no file of that call.
 - `turn.start` has your text in `prompt`. `turn.answer` has the answer of the model in `answer`.
 - `tool.after` also has `output`, `ok` and `wall_ms`.
 - An event in a crewmate also has `crewmate_id`.
@@ -183,7 +184,7 @@ The JSON object can have these fields:
 | --- | --- | --- |
 | `block` | Each of these four events | The same as exit code 2, with these words. |
 | `permission` | `tool.before` | With `"ask"`, Mercury asks you first. With `"allow"`, it does not ask. Your deny rules and ask rules still apply. |
-| `input` | `tool.before` | The tool runs with this input. |
+| `input` | `tool.before` | The tool runs with this input. It has no effect on the files of a `ChangeSet`. |
 | `output` | `tool.after` | The model reads this text and not the result. |
 | `context` | Each of these four events | The model reads these words. For `turn.answer`, it reads them with your next prompt. |
 | `notice` | Each of these four events | You read these words, the model does not. |
