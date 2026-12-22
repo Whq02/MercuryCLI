@@ -17,7 +17,7 @@ function commandsPage(cwd: string): string uses files, shell {
   const own = offered.filter(command => command.source == null).sorted((a, b) => a.name.localeCompare(b.name))
   const skills = offered.filter(command => command.source == "bundled").sorted((a, b) => a.name.localeCompare(b.name))
   const lines = ["# Slash commands", "", "<!-- answers: every slash command this version offers: its name, its other names, what it takes and what it does. -->", "",
-    `Type a command in the composer of a chat. This list is written by Mercury ${product.MERCURY_VERSION} on this computer from the commands that it offers here.`, ""]
+    `Write a command in the composer of a chat and press Enter. Mercury ${product.MERCURY_VERSION} writes this list from the commands that it has on this computer.`, ""]
   return lines.concat(own.map(command => commandLine(command)), ["", "## Skills that are commands", "", "A skill is a set of instructions for the model. You can start these with their names.", ""], skills.map(command => commandLine(command)), [""]).join("\n")
 }
 

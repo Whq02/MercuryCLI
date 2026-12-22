@@ -1,7 +1,7 @@
 const MESSAGE_SEPARATOR = "\n---\n"
 
 function skill(): loadSkillsDir.Skill {
-  let made = bundledSkills.blank("skillify", skillSkillifyWords.DESCRIPTION.today, skillSkillifyWords.DESCRIPTION.text)
+  let made = bundledSkills.blank("skillify", "Save the process of this session as a skill", skillSkillifyWords.DESCRIPTION.today, skillSkillifyWords.DESCRIPTION.text)
   made.argumentHint = "[what process to capture]"
   made.disableModelInvocation = true
   made.allowedTools = ["Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion", "Bash(mkdir *)"]

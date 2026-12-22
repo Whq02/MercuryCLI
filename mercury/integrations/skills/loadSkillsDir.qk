@@ -868,7 +868,7 @@ function skillsRosterOf(cwd: string): json.Value[] uses files, shell {
     names.push(skill.name)
     let row: Map<string, json.Value> = new Map()
     row.set("name", { kind: "string", string: skill.name })
-    row.set("description", { kind: "string", string: skill.description })
+    row.set("description", { kind: "string", string: skill.menuDescription ?? skill.description })
     if (skill.disableModelInvocation) {
       row.set("state", { kind: "string", string: "invocable" })
     }

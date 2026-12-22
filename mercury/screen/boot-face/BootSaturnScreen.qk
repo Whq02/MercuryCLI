@@ -81,12 +81,13 @@ function collectSaturnScreenFacts(): SaturnScreenFactsV1 uses files, shell, scre
     const facts = saturn.saturnFactsOf(rec)
     heldTotal += facts.heldFireCount ?? 0
     const standing = rec.schedules ?? []
+    const title = standing.length == 0 ? "" : olderChats.sanitizeLabel(directory.chatTitleOf(rec))
     for (const f of facts.schedules ?? []) {
       const schedule = standing.find(s => s.id == f.id)
       if (schedule == null) {
         continue
       }
-      rows.push({ sessionTitle: rec.title ?? rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, parked: rec.parkedAt != null || rec.stoppedAt != null, box: false, facts: f, schedule, held: (rec.heldFires ?? []).filter(h => h.scheduleId == f.id) })
+      rows.push({ sessionTitle: title, sessionId: rec.sessionId, workspaceId: rec.workspaceId, parked: rec.parkedAt != null || rec.stoppedAt != null, box: false, facts: f, schedule, held: (rec.heldFires ?? []).filter(h => h.scheduleId == f.id) })
     }
   }
   const box = saturnBoxSchedules.readBoxSchedules(false)

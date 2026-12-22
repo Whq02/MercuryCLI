@@ -9,6 +9,15 @@ function parkEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string
   })
 }
 
+function withoutEffortSent(answer: json.Value): json.Value {
+  if (answer == null || answer.kind != "map") {
+    return answer
+  }
+  let facts = answer.map
+  facts.delete("effortSent")
+  return { kind: "map", map: facts }
+}
+
 function landEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string) uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setEffort")} applied: ${rec.runnerId} \u{2192} ${effort}`)
   roster.patchSeatEffort(rec.runnerId, effort)
@@ -20,11 +29,12 @@ function landEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string
     }
     return workers
   })
+  let seat = seatState.seatOf(rec.runnerId)
+  seat.lastAnswer = withoutEffortSent(seat.lastAnswer)
   if (rec.pendingEffort == effort) {
-    let seat = seatState.seatOf(rec.runnerId)
     seat.lastEffortSettle = { value: effort, atMs: clock.now() }
-    seatState.putHeld(seat)
   }
+  seatState.putHeld(seat)
   seatFacts.publishSeatFacts(rec.runnerId)
   seatFacts.requestSessionFacts(rec.runnerId, true)
 }

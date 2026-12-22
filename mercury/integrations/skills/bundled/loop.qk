@@ -10,9 +10,8 @@ const SHORT_INTERVAL_RE = regex.compile("^(\\d+)\\s*([smhd])$", "i")
 const EVERY_INTERVAL_RE = regex.compile("^every\\s+(\\d+)\\s*([a-z]+)$", "i")
 
 function skill(): loadSkillsDir.Skill uses shell {
-  let made = bundledSkills.blank("loop", loopFire.isDynamicLoopEnabled() ? skillLoopWords.LOOP_DESCRIPTION_DYNAMIC.today : skillLoopWords.LOOP_DESCRIPTION_FIXED.today, loopFire.isDynamicLoopEnabled() ? skillLoopWords.LOOP_DESCRIPTION_DYNAMIC.text : skillLoopWords.LOOP_DESCRIPTION_FIXED.text)
+  let made = bundledSkills.blank("loop", "Repeat a prompt at an interval, for example `/loop 10m /health`", loopFire.isDynamicLoopEnabled() ? skillLoopWords.LOOP_DESCRIPTION_DYNAMIC.today : skillLoopWords.LOOP_DESCRIPTION_FIXED.today, loopFire.isDynamicLoopEnabled() ? skillLoopWords.LOOP_DESCRIPTION_DYNAMIC.text : skillLoopWords.LOOP_DESCRIPTION_FIXED.text)
   made.aliases = ["proactive"]
-  made.menuDescription = "Run a prompt on a schedule"
   made.argumentHint = loopFire.isLoopDefaultPromptEnabled() ? "[interval] [prompt or /slash-command]" : "[interval] <prompt or /slash-command>"
   return made
 }
