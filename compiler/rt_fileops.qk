@@ -210,15 +210,22 @@ function lock(h: block, path: text): int {
   return kept(h, fd, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
 }
 
+function locks(h: block): block {
+  if (load(h + layout.LOCKS) == 0) {
+    store(h + layout.LOCKS, rt_heap.alloc(h, 16))
+  }
+  return load(h + layout.LOCKS)
+}
+
 function kept(h: block, fd: handle, named: text): handle {
-  let cell = load(h + layout.LOCKS)
+  let cell = load(locks(h))
   while (cell != 0 && load(cell) >= 0) {
     cell = load(cell + 8)
   }
   if (cell == 0) {
     cell = rt_heap.alloc(h, 24)
-    store(cell + 8, load(h + layout.LOCKS))
-    store(h + layout.LOCKS, cell)
+    store(cell + 8, load(locks(h)))
+    store(locks(h), cell)
   }
   store(cell, fd)
   store(cell + 16, named)
@@ -244,7 +251,7 @@ function writeAt(h: block, path: text, at: block, text: text): int {
 }
 
 function held(h: block, path: text): int {
-  let cell = load(h + layout.LOCKS)
+  let cell = load(locks(h))
   while (cell != 0 && (load(cell) < 0 || rt_text.compare(load(cell + 16), path) != 0)) {
     cell = load(cell + 8)
   }
@@ -252,7 +259,7 @@ function held(h: block, path: text): int {
 }
 
 function unlock(h: block, fd: handle): int {
-  let cell = load(h + layout.LOCKS)
+  let cell = load(locks(h))
   while (cell != 0 && load(cell) != fd) {
     cell = load(cell + 8)
   }

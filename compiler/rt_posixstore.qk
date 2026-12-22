@@ -436,16 +436,20 @@ function accountHome(h: block, linux: number, user: int): text {
   store(room, 0)
   if (ask != 0) { rt_native.direct5(h, ask, user, room + 8, room + 256, 16384, room) }
   const home = load(room) == 0 ? 0 : load(load(room) + (linux == 0 ? 48 : 32))
-  return rt_heap.freed(h, room, home == 0 || load8(home) != 47 ? 0 : rt_text.from(h, home, rt_bytes.strlen(home)))
+  return rt_heap.freed(h, room, home == 0 || load8(home) != 47 ? rt_text.from(h, literal("/tmp") + layout.TEXT, 4) : rt_text.from(h, home, rt_bytes.strlen(home)))
+}
+
+function indexIn(h: block, folder: text, user: int): text {
+  return rt_text.joined(h, rt_text.joined(h, folder, literal("/.quicksilver-locks-")), rt_num.text(h, user))
 }
 
 function lockIndex(h: block, linux: number, shared: bool): int {
+  const locks = rt_fileops.locks(h)
   const user = call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0)
-  const folder = shared ? rt_text.from(h, literal("/tmp") + layout.TEXT, 4) : accountHome(h, linux, user)
-  if (folder == 0) { return -2 }
-  const path = rt_text.joined(h, rt_text.joined(h, folder, literal("/.quicksilver-locks-")), rt_num.text(h, user))
+  if (load(locks + 8) == 0) { store(locks + 8, indexIn(h, accountHome(h, linux, user), user)) }
+  const path = shared ? indexIn(h, rt_text.from(h, literal("/tmp") + layout.TEXT, 4), user) : load(locks + 8)
   const opened = call(linux, 463, 0x380101, linux == 0 ? -2 : -100, path + layout.TEXT, linux == 0 ? 0x1000306 : 0xa0842, 384, 0)
-  rt_heap.free(h, path)
+  if (shared) { rt_heap.free(h, path) }
   if (opened < 0) { return opened }
   if (check(h, linux, opened, 0x8000) < 0) {
     rt_os.close(opened)

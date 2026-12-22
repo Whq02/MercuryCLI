@@ -182,7 +182,7 @@ function complete(h: block, j: block) {
   if (load(state + CHOOSE) != 0) refuse(h, literal(" no independent runnable job"))
   if (load(state + ACTION) != FAIL) {
     if (load(j + rt_journal.AT) != load(j + rt_journal.LIMIT)) refuse(h, literal(" unconsumed answers"))
-    let cell = load(h + layout.LOCKS)
+    let cell = load(rt_fileops.locks(h))
     while (cell != 0) {
       if (load(cell) >= 0) refuse(h, literal(" file lock retained at end"))
       cell = load(cell + 8)
