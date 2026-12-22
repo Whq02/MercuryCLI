@@ -98,6 +98,7 @@ function settingsAndSignIns(theirs: string, ours: string, expected: projectCarry
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   confirmRoots()
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
+  let copiedSettings = false
   for (const name of CARRIED) {
     const to = paths.join(style, ours, name)
     if (folders.exists(to)) {
@@ -115,6 +116,7 @@ function settingsAndSignIns(theirs: string, ours: string, expected: projectCarry
     confirmRoots()
     try {
       files.writeNew(to, text, 0o600)
+      if (name == "settings.json") copiedSettings = true
     } catch (e: NotFound | Denied | files.Exists) {
       return
     }
@@ -124,7 +126,9 @@ function settingsAndSignIns(theirs: string, ours: string, expected: projectCarry
     oauthLifecycle.noteGrant(claude)
   }
   bootRows(paths.join(style, theirs, "boot-env.json"))
-  unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
+  if (copiedSettings) {
+    unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
+  }
   confirmRoots()
 }
 
