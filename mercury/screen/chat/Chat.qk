@@ -223,10 +223,12 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
       }
       useChatFocusedSeat.left(clock.now())
       chat.end()
-      if (!chat.hopping()) {
+      if (chat.hopping()) {
+        promptHistory.settle(clock.now())
+      } else {
         oasisBg.exitOasisBg()
+        promptHistory.settleLast(clock.now())
       }
-      promptHistory.settle(clock.now())
       return chatting.status
     }
     if (ran == "done") {

@@ -43,6 +43,31 @@ door function opened(folder: string, root: string, id: string) {
   session = id
 }
 
+door function typedIn(id: string) {
+  for (let i = 0; i < pendingEntries.length; i += 1) {
+    if (pendingEntries[i].sessionId == "") {
+      pendingEntries[i].sessionId = id
+    }
+  }
+}
+
+door function openedAs(): string {
+  return session
+}
+
+function settle(now: int): bool uses files {
+  const here = focusedConnector.focusedSessionId()
+  if (here != "") {
+    typedIn(here)
+  }
+  return flushed(now)
+}
+
+function settleLast(now: int) uses files {
+  typedIn(openedAs())
+  flushed(now)
+}
+
 door function historyHome(): string {
   return home
 }
@@ -83,7 +108,7 @@ door function addToHistory(command: configSchema.HistoryEntry, now: int) {
   for (const paste of toStore) {
     unstored.push(paste)
   }
-  pendingEntries.push({ display: command.display, pastedContents, timestamp: now, project, sessionId: session })
+  pendingEntries.push({ display: command.display, pastedContents, timestamp: now, project, sessionId: focusedConnector.focusedSessionId() })
   flushFailureStreak = 0
   retryAt = null
 }
@@ -168,7 +193,7 @@ function parsedLines(text: string, mut into: HistoryRecord[]) {
   }
 }
 
-door function settle(now: int): bool uses files {
+door function flushed(now: int): bool uses files {
   if (home == "") {
     return false
   }
@@ -180,9 +205,10 @@ door function settle(now: int): bool uses files {
   unstored = []
   let compacted = false
   const again = retryAt
-  if (pendingEntries.length > 0 && flushFailureStreak <= FLUSH_MAX_RETRIES && (again == null || clock.awake() >= again)) {
+  const ready = pendingEntries.filter(record => record.sessionId != "")
+  if (ready.length > 0 && flushFailureStreak <= FLUSH_MAX_RETRIES && (again == null || clock.awake() >= again)) {
     let text = ""
-    for (const record of pendingEntries) {
+    for (const record of ready) {
       text += recordLine(record)
       text += "\n"
     }
@@ -195,7 +221,7 @@ door function settle(now: int): bool uses files {
         files.Exists => {}
       }
       files.append(path, text)
-      pendingEntries = []
+      pendingEntries = pendingEntries.filter(record => record.sessionId == "")
       flushFailureStreak = 0
       everFlushed = true
       compacted = compactHistoryIfOversized(path)
@@ -256,12 +282,13 @@ door function getHistory(): configSchema.HistoryEntry[] {
   let current: configSchema.HistoryEntry[] = []
   let other: configSchema.HistoryEntry[] = []
   let taken = 0
+  const here = focusedConnector.focusedSessionId()
   for (let i = pendingEntries.length - 1; i >= 0 && taken < READ_WINDOW; i -= 1) {
     if (pendingEntries[i].project != project) {
       continue
     }
     taken += 1
-    if (pendingEntries[i].sessionId == session) {
+    if (pendingEntries[i].sessionId == here) {
       current.push(resolveRecord(pendingEntries[i]))
     } else {
       other.push(resolveRecord(pendingEntries[i]))
@@ -272,7 +299,7 @@ door function getHistory(): configSchema.HistoryEntry[] {
       continue
     }
     taken += 1
-    if (disk[i].sessionId == session) {
+    if (disk[i].sessionId == here) {
       current.push(resolveRecord(disk[i]))
     } else {
       other.push(resolveRecord(disk[i]))
