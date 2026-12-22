@@ -996,8 +996,7 @@ function holds(p: Program, text: string, pos: int, look: int): bool {
   if (look == regexprog.LINE_END) {
     if (pos == n) return true
     const c = text.charCodeAt(pos)
-    if (p.crlf) return c == 13 || c == 10 && (pos == 0 || text.charCodeAt(pos - 1) != 13)
-    return c == 10
+    return c == 10 || p.crlf && c == 13
   }
   if (look == regexprog.TEXT_START) {
     return pos == 0
