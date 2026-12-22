@@ -63,6 +63,12 @@ function mercuryHomes(): string[] uses files, shell {
   return found
 }
 
+function profileHomes(homes: string[]): string[] uses files, shell {
+  const folder = envUtils.namedSecretsFolder()
+  const named = folder == null ? [] : shellWordPaths.protectedPathForms(folder, null)
+  return homes.filter(home => !named.includes(home))
+}
+
 function namesMercuryHome(word: string, cwd: string, homes: string[]): bool uses files, shell {
   if (word == "" || word.includes(reading.UNREAD_PART)) {
     return false
