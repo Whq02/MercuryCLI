@@ -765,7 +765,7 @@ function remembered(h: block, out: block, n: number, dir: text): int {
   return rt_heap.freed(h, block, n + 1)
 }
 
-function fetch(h: block, dir: handle, path: block, cut: number, most: number, guard: block): int {
+function fetch(h: block, dir: handle, path: block, cut: number, most: number, guard: block, data: block): int {
   const fd = rt_os.openRead(h, path)
   if (fd < 0) {
     return rt_files.AGAIN
@@ -775,9 +775,9 @@ function fetch(h: block, dir: handle, path: block, cut: number, most: number, gu
   if (!kept(h, fd, size, guard)) {
     return shut(fd, rt_files.AGAIN)
   }
-  const text = rt_files.upto(h, fd, most, load(size))
+  const text = rt_files.sought(h, fd, most, load(size), data)
   rt_os.close(fd)
-  return text < 0 ? rt_files.AGAIN : text
+  return text < 0 && text != rt_files.ABSENT ? rt_files.AGAIN : text
 }
 
 function kept(h: block, fd: handle, size: slot, guard: block): bool {

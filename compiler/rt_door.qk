@@ -8,7 +8,7 @@ function call(h: block, operation: number, a: int, b: int): int fails Interrupte
 function spent(h: block, operation: number, b: int, value: int): int {
   if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
     rt_heap.free(h, b)
-  } else if (b != 0 && ((operation & layout.OPERATION) == 8 || (operation & layout.OPERATION) == 89 || (operation & layout.OPERATION) == 101)) {
+  } else if (b != 0 && ((operation & layout.OPERATION) == 8 || (operation & layout.OPERATION) == 89 || (operation & layout.OPERATION) == 101 || (operation & layout.OPERATION) == 110)) {
     rt_heap.free(h, rt_list.get(b, 1))
     rt_heap.free(h, b)
   }
@@ -153,7 +153,7 @@ function done(h: block, operation: number, a: int, b: int): int {
     case 109:
       return rt_files.publishText(h, a, b, false)
     case 110:
-      return rt_files.parts(h, a, load(b))
+      return rt_files.parts(h, a, rt_heap.unbox(rt_list.get(b, 1)), rt_list.get(b, 0))
     case 115:
       return rt_files.lists(h, a)
     case 51:

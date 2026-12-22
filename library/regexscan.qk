@@ -829,6 +829,109 @@ function pinned(p: regexprog.Program, look: int): bool {
   return true
 }
 
+type Lane = { steps: string[], at: int, done: bool }
+
+const LANES = 8
+const STEPS = 8
+const BROAD = 64
+
+function needs(re: Scanner): string {
+  if (!re.fast) {
+    return ""
+  }
+  if (re.needle != "" && !re.fold) {
+    return "e" + re.needle
+  }
+  const lanes = opening(re)
+  let least = STEPS
+  for (const lane of lanes) {
+    if (lane.steps.length < least) {
+      least = lane.steps.length
+    }
+  }
+  if (least >= 2 && least >= (re.needle.length < 4 ? re.needle.length : 4)) {
+    return "m" + String.fromCharCode(least) + lanes.map(lane => lane.steps.slice(0, least).join("")).join("")
+  }
+  return re.needle.length < 2 ? "" : spelled(re.needle)
+}
+
+function spelled(needle: string): string {
+  let steps: string[] = []
+  for (let i = 0; i < needle.length && i < STEPS; i += 1) {
+    const letter = needle.slice(i, i + 1)
+    steps.push(choice(letter == letter.toUpperCase() ? letter : letter + letter.toUpperCase()))
+  }
+  return "m" + String.fromCharCode(steps.length) + steps.join("")
+}
+
+function choice(bytes: string): string {
+  return String.fromCharCode(bytes.length) + bytes
+}
+
+function opening(re: Scanner): Lane[] {
+  let lanes: Lane[] = [{ steps: [], at: re.start, done: false }]
+  for (let round = 0; round < STEPS; round += 1) {
+    let next: Lane[] = []
+    for (let i = 0; i < lanes.length; i += 1) {
+      const made = lanes[i].done ? [] : grown(re, lanes[i])
+      if (made.length == 0 || next.length + made.length + lanes.length - i - 1 > LANES) {
+        next.push({ steps: lanes[i].steps, at: lanes[i].at, done: true })
+      } else {
+        next.push(...made)
+      }
+    }
+    lanes = next
+  }
+  return lanes
+}
+
+function grown(re: Scanner, lane: Lane): Lane[] {
+  let made: Lane[] = []
+  let met: int[] = []
+  let stack: int[] = [lane.at]
+  while (stack.length > 0) {
+    const s = stack[stack.length - 1]
+    stack.pop()
+    if (met.includes(s)) {
+      continue
+    }
+    met.push(s)
+    const op = re.kinds[s]
+    if (op == regexprog.MATCH || met.length > BROAD) {
+      return []
+    }
+    if (op == regexprog.SPLIT) {
+      stack.push(re.ys[s], re.xs[s])
+    } else if (op != regexprog.BYTES) {
+      stack.push(re.xs[s])
+    } else {
+      let ends: int[] = []
+      let sets: string[] = []
+      for (let t = re.xs[s]; t < re.ys[s]; t += 1) {
+        let at = ends.indexOf(re.targets[t])
+        if (at < 0) {
+          at = ends.length
+          ends.push(re.targets[t])
+          sets.push("")
+        }
+        if (re.highs[t] - re.lows[t] + sets[at].length >= BROAD) {
+          return []
+        }
+        for (let c = re.lows[t]; c <= re.highs[t]; c += 1) {
+          sets[at] += String.fromCharCode(c)
+        }
+      }
+      if (made.length + ends.length > LANES) {
+        return []
+      }
+      for (let k = 0; k < ends.length; k += 1) {
+        made.push({ steps: [...lane.steps, choice(sets[k])], at: ends[k], done: false })
+      }
+    }
+  }
+  return made
+}
+
 function prefixes(p: regexprog.Program): string[] {
   let out: string[] = []
   let seen = filled(p.kinds.length, 0)

@@ -61,8 +61,8 @@ function guarded(h: block): int {
   return 0
 }
 
-function fetch(h: block, dir: handle, path: block, cut: number, most: number, guard: block): int {
-  return rt_safeopen.fetch(h, 0, dir, path + cut, most)
+function fetch(h: block, dir: handle, path: block, cut: number, most: number, guard: block, data: block): int {
+  return rt_safeopen.fetch(h, 0, dir, path + cut, most, data)
 }
 
 function stopRead(h: block, handle: handle, stop: slot): int {

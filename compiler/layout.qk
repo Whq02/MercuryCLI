@@ -199,7 +199,7 @@ function doors(): string[] {
     "101 files.writeAt(string, int, string): void raise rt_files.fault ask rt_door.placing",
     "102 files.listUnsorted(string): rt_fileops.Entry[] raise rt_files.fault then rt_fileops.entries quiet",
     "103 files.notesFrom(string, int): rt_fileops.Notes raise rt_files.fault pair then rt_fileops.noted quiet",
-    "110 files.parts(string, int): rt_fileops.Part[] raise rt_files.fault pair then rt_fileops.parted quiet",
+    "110 files.parts(string, int, string): rt_fileops.Part[] raise rt_files.fault ask rt_door.placing then rt_fileops.parted quiet",
     "115 files.lists(string): rt_fileops.Listing[] then rt_fileops.listed quiet",
     "11 network.now(): int scalar quiet own",
     "112 network.mark(): clock.Mark scalar quiet own",

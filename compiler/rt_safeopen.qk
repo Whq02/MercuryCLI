@@ -809,7 +809,7 @@ function shelf(h: block, linux: number, at: block, cut: number): int {
   return again(h, linux, load(block + NEAR) - 1)
 }
 
-function fetch(h: block, linux: number, dir: handle, name: block, most: number): int {
+function fetch(h: block, linux: number, dir: handle, name: block, most: number, data: block): int {
   const fd = retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? MAC_READ : LINUX_READ, 0, 0)
   if (fd < 0) {
     return rt_files.AGAIN
@@ -819,9 +819,9 @@ function fetch(h: block, linux: number, dir: handle, name: block, most: number):
     return shut(fd, rt_files.AGAIN)
   }
   const bytes = linux == 0 ? load(found + 96) : (load(found) & 0x200) != 0 ? load(found + 40) : 0
-  const text = rt_files.upto(h, fd, most, bytes > 0 ? bytes : -1)
+  const text = rt_files.sought(h, fd, most, bytes > 0 ? bytes : -1, data)
   rt_os.close(fd)
-  return text < 0 ? rt_files.AGAIN : text
+  return text < 0 && text != rt_files.ABSENT ? rt_files.AGAIN : text
 }
 
 function releaseParent(block: block) {

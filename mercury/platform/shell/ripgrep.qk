@@ -510,6 +510,7 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page 
   let tally: Tally = { told: 0, lines: 0, files: new Map() }
   let span = page == null ? SPAN : FIRST_SPAN
   let full = false
+  const needs = regexscan.needs(re)
   enter(run, stack, ahead, root)
   while (stack.length > 0 && run.stopped == "") {
     const top = stack.length - 1
@@ -517,7 +518,7 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page 
     const at = stack[top].at
     if (at >= folder.kept.length) {
       if (top == 0) {
-        gather(pending, ready)
+        gather(run, needs, pending, ready)
         batch(run, re, ready)
       }
       stack.pop()
@@ -538,7 +539,7 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page 
     } else if (!full || page != null && page.still(path)) {
       pending.push(path)
       if (pending.length >= BATCH) {
-        gather(pending, ready)
+        gather(run, needs, pending, ready)
         if (ready.bytes >= span) {
           batch(run, re, ready)
           span = min(SPAN, span * 2)
@@ -982,15 +983,19 @@ function emit(mut run: Run, line: string) {
   run.out.push(line)
 }
 
-function gather(mut pending: string[], mut ready: Ready) uses files {
+function gather(mut run: Run, needs: string, mut pending: string[], mut ready: Ready) uses files {
   let got: files.Part[] = []
   try {
-    got = files.parts(pending.join("\0"), PIECE)
+    got = files.parts(pending.join("\0"), PIECE, needs)
   } catch (e: NotFound | Denied) {
     got = []
   }
   for (let i = 0; i < pending.length; i += 1) {
     const part: files.Part = i < got.length ? got[i] : { text: "", read: false }
+    if (needs != "" && part.read && part.text == "") {
+      run.searched += 1
+      continue
+    }
     ready.paths.push(pending[i])
     ready.parts.push(part)
     if (part.read) {
