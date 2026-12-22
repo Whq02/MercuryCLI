@@ -15,3 +15,44 @@ function selected(project: string): string[] uses files fails files.NotFound | f
   }
   return names
 }
+
+function missing(source: string, target: string, since: int, mut fresh: Set<string>): int uses files fails files.NotFound | files.Denied | projectCarry.Linked {
+  const names = selected(source)
+  if (names.length == 0) return 0
+  let at = target
+  for (const part of ["memory", "library"]) {
+    at = projectCarry.joined(at, part)
+    const kind = projectCarry.kind(at)
+    if (kind != "" && kind != "folder") fail projectCarry.Linked
+  }
+  let kept = 0
+  for (const name of names) {
+    const old = projectCarry.joined(source, name)
+    const here = projectCarry.joined(target, name)
+    const prior = projectCarry.inspect(here)
+    if (prior == null) {
+      fresh.add(name)
+    } else if (name.endsWith(".md") && files.lstat(old).modified > since) {
+      if (prior.kind != "file" || prior.links != 1 || files.digest(old) != files.digest(here)) kept += 1
+    }
+  }
+  return kept
+}
+
+function publish(from: string, to: string) uses files fails files.NotFound | files.Denied | projectCarry.Unverified | projectCarry.Occupied {
+  let source = from
+  let target = to
+  for (const part of ["memory", "library"]) {
+    source = projectCarry.joined(source, part)
+    target = projectCarry.joined(target, part)
+    if (projectCarry.kind(source) != "folder") fail projectCarry.Unverified
+    if (projectCarry.kind(target) == "") files.privateDir(target)
+    if (projectCarry.kind(target) != "folder") fail projectCarry.Occupied
+  }
+  const here = files.lstat(target)
+  for (const file of files.list(source)) {
+    if (file.kind != "file" || !profileCarry.current() || !projectCarry.sameNode(here, files.lstat(target))) fail projectCarry.Unverified
+    projectCarry.addFile(projectCarry.joined(source, file.name), projectCarry.joined(target, file.name))
+  }
+  files.sync(target)
+}

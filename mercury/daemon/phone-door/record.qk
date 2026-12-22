@@ -257,8 +257,94 @@ function keepOff(theirs: string, ours: string): bool uses files, shell, clock, r
   }
 }
 
+function awayRows(path: string): json.Value[] uses files, shell fails projectCarry.Unverified | files.Denied {
+  if (projectCarry.inspect(path) == null) return []
+  const text = runningCarry.ownFile(path)
+  if (text == null) fail projectCarry.Unverified
+  const data = wirecore.parse(text)
+  if (data == null || data.kind != "list") fail projectCarry.Unverified
+  return data.list
+}
+
+function publishRows(path: string, before: json.Value[], rows: json.Value[]) uses files, shell, clock, random fails projectCarry.Unverified | files.Denied | durablePublish.DurablePublishError {
+  const original = json.stringify({ kind: "list", list: before })
+  const text = json.stringify({ kind: "list", list: rows })
+  if (original == text) return
+  if (!profileCarry.current() || !runningCarry.ownFolder(paths.dirname(gitRoot.style(), path))) fail projectCarry.Unverified
+  if (original != json.stringify({ kind: "list", list: awayRows(path) })) fail projectCarry.Unverified
+  fileStore.publishAtomicSync(path, text, { mode: 0o600, parent: "must-stand" })
+}
+
+function pairedAfter(theirs: string, ours: string, since: int): int uses files, shell, clock, random fails projectCarry.Unverified | files.Denied | durablePublish.DurablePublishError {
+  const from = joined(theirs, AWAY)
+  if (!runningCarry.ownFolder(theirs) || !runningCarry.ownFolder(from) || runningCarry.ownFile(doorRecordPath(theirs)) == null) return 0
+  const previous = readDoorRecord(theirs) catch { fail projectCarry.Unverified }
+  if (previous == null) return 0
+  const old = awayRows(joined(from, pairing.PHONES_FILE))
+  const marks = awayRows(joined(from, siblingPairing.UNPAIRED_FILE))
+  if (old.length == 0 && marks.length == 0) return 0
+  if (!runningCarry.prepare(ours)) fail projectCarry.Unverified
+  const held = familyDoorLock(ours)
+  if (held == null) fail projectCarry.Unverified
+  try {
+    const to = joined(ours, AWAY)
+    if (!profileCarry.current() || !runningCarry.prepare(to)) fail projectCarry.Unverified
+    const devices = joined(to, pairing.PHONES_FILE)
+    const unpaired = joined(to, siblingPairing.UNPAIRED_FILE)
+    const here = awayRows(devices)
+    const prior = awayRows(unpaired)
+    let latest: Map<string, int> = new Map()
+    let removals: Map<string, json.Value> = new Map()
+    for (const row of prior.concat(marks)) {
+      const node = wirecore.text(row, "node")
+      const at = siblingPairing.instantMs(wirecore.text(row, "at"))
+      if (at == null || !regex.test(reach.DIGEST, node)) fail projectCarry.Unverified
+      if (at <= (latest.get(node) ?? 0)) continue
+      latest.set(node, at)
+      removals.set(node, row)
+    }
+    let kept = 0
+    let next: json.Value[] = []
+    let phones: pairing.Phone[] = []
+    const all = here.concat(old)
+    for (let i = 0; i < all.length; i += 1) {
+      const row = all[i]
+      const phone = pairing.phoneOf(row)
+      if (phone == null) fail projectCarry.Unverified
+      const at = siblingPairing.instantMs(phone.pairedAt) ?? 0
+      const node = phone.node?.id ?? ""
+      if (latest.has(node) && at <= (latest.get(node) ?? 0)) continue
+      if (i < here.length) {
+        next.push(row)
+        phones.push(phone)
+        continue
+      }
+      if (at <= since / 1000000) continue
+      const other = phones.find(p => p.device == phone.device || (node != "" && p.node?.id == node))
+      if (other != null) {
+        if (other.digest != phone.digest) kept += 1
+        continue
+      }
+      next.push(row)
+      phones.push(phone)
+    }
+    if (!profileCarry.current()) fail projectCarry.Unverified
+    publishRows(unpaired, prior, removals.values())
+    publishRows(devices, here, next)
+    if (next.length > 0 && projectCarry.inspect(doorRecordPath(ours)) == null) {
+      const closed = recordJson({ ...previous, on: false, offRequested: false, appTakenAt: null, app: null, host: null })
+      if (!runningCarry.publish(ours, RECORD, closed + "\n")) fail projectCarry.Unverified
+    }
+    return kept
+  } finally {
+    releaseDoorLock(held)
+  }
+}
+
 function takenOver(theirs: string, ours: string) uses files, shell, network, clock, random {
   if (folders.exists(doorRecordPath(ours)) || !folders.exists(doorRecordPath(theirs))) return
+  const home = settings.home()
+  if (home != null && folders.exists(joined(home, projectCarry.RECEIPT))) return
   const held = familyDoorLock(ours)
   if (held == null) return
   let written: DoorCopy[] = []

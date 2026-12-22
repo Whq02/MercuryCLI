@@ -126,8 +126,10 @@ function verifyParents(was: files.Stat[], now: files.Stat[]) fails Changed {
 
 function inputs(project: string, only?: Set<string>): Input[] uses files fails files.NotFound | files.Denied | Changed | Unverified | Linked {
   let names = chatCarry.selected(project, only)
-  if (only == null) names = names.concat(memoryCarry.selected(project))
-  if (only == null && names.length > 0 && kind(joined(project, "lineage")) == "folder" && kind(joined(project, "lineage/ledger.jsonl")) == "file") {
+  for (const name of memoryCarry.selected(project)) {
+    if (only == null || only.has(name)) names.push(name)
+  }
+  if ((only == null || only.has("project.json")) && names.length > 0 && kind(joined(project, "lineage")) == "folder" && kind(joined(project, "lineage/ledger.jsonl")) == "file") {
     names.push("lineage/ledger.jsonl")
   }
   names.sort()
@@ -273,6 +275,7 @@ function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, sinc
         fresh.add(id)
       }
     }
+    work.kept += memoryCarry.missing(source, target, since, fresh)
     if (fresh.size == 0) return null
     if (empty) {
       for (const card of chatCarry.CARDS) fresh.add(card)
@@ -307,9 +310,21 @@ function plan(roots: Roots, names: string[], hashed: Map<string, string[]>, sinc
   return wanted
 }
 
+function addFile(from: string, to: string) uses files fails files.NotFound | files.Denied | Unverified | Occupied {
+  const file = files.lstat(from)
+  if (file.kind != "file" || file.links != 1) fail Unverified
+  try {
+    files.link(from, to)
+  } catch (e: files.Exists) {
+    fail Occupied
+  }
+  files.remove(from)
+}
+
 function addChats(roots: Roots, stage: string, owned: files.Stat, target: string, prior: files.Stat) uses files fails files.NotFound | files.Denied | Changed | Unverified | Occupied {
   const staged = files.list(stage)
   for (const entry of staged) {
+    if (entry.name == "memory" && entry.kind == "folder") continue
     if (kind(joined(target, entry.name)) != "") fail Occupied
   }
   for (const records of [false, true]) {
@@ -319,17 +334,13 @@ function addChats(roots: Roots, stage: string, owned: files.Stat, target: string
       if (!sameNode(owned, files.lstat(stage)) || !sameNode(prior, files.lstat(target))) fail Unverified
       const from = joined(stage, entry.name)
       const to = joined(target, entry.name)
-      if (entry.kind == "folder") {
+      if (entry.name == "memory" && entry.kind == "folder") {
+        memoryCarry.publish(stage, target)
+      } else if (entry.kind == "folder") {
         if (kind(to) != "") fail Occupied
         files.rename(from, to)
       } else {
-        if (entry.kind != "file") fail Unverified
-        try {
-          files.link(from, to)
-        } catch (e: files.Exists) {
-          fail Occupied
-        }
-        files.remove(from)
+        addFile(from, to)
       }
     }
     files.sync(target)
@@ -464,6 +475,74 @@ function protections(theirs: string, ours: string) uses files, shell, clock, ran
   if (closed.length > 0) screen.error(`Mercury ${closed.join(" and ")} as in 1.1.`)
 }
 
+function fillSettings(mut here: Map<string, json.Value>, old: Map<string, json.Value>): int {
+  let changed = 0
+  for (const [key, value] of old) {
+    const prior = here.get(key)
+    if (!here.has(key)) {
+      here.set(key, value)
+    } else if (prior != null && prior.kind == "map" && value != null && value.kind == "map") {
+      let nested = prior.map
+      changed += fillSettings(nested, value.map)
+      here.set(key, { kind: "map", map: nested })
+    } else if (json.stringify(value) != json.stringify(prior ?? null)) {
+      changed += 1
+    }
+  }
+  return changed
+}
+
+function stayed(count: int) uses screen {
+  if (count > 0) screen.error(count == 1 ? "1 change stayed in 1.1." : `${count} changes stayed in 1.1.`)
+}
+
+function laterSettings(theirs: string, ours: string, since: int): int uses files, shell, clock, random fails files.Denied | Unverified | durablePublish.DurablePublishError {
+  const source = joined(theirs, "settings.json")
+  const found = inspect(source)
+  if (found == null || found.modified <= since) return 0
+  const input = runningCarry.ownFile(source)
+  if (input == null) fail Unverified
+  let data = settings.settingsWriteBase(input)
+  if (data == null) fail Unverified
+  data.delete("guardrails")
+  const checked = validation.checkSettings({ kind: "map", map: data }, source)
+  let known = checked.settings
+  for (const error of checked.errors) {
+    for (const key of error.unknownKeys ?? []) {
+      const parts = error.path == "" ? [key] : error.path.split(".").concat([key])
+      known = validation.pruned(known, parts)
+    }
+  }
+  if (known == null || known.kind != "map") fail Unverified
+  if (known.map.size == 0) return 0
+  const path = joined(ours, "settings.json")
+  const before = inspect(path)
+  const raw = before == null ? "{}" : runningCarry.ownFile(path)
+  if (raw == null) fail Unverified
+  let base = settings.settingsWriteBase(raw)
+  if (base == null) fail Unverified
+  const original = json.stringify({ kind: "map", map: base })
+  const kept = fillSettings(base, known.map)
+  if (json.stringify({ kind: "map", map: base }) != original) {
+    const last = inspect(path)
+    if (!profileCarry.current() || (before == null ? last != null : last == null || !unchanged(last, before))) fail Unverified
+    durablePublish.durableAtomicPublishSync(path, json.stringify({ kind: "map", map: base }, 2) + "\n", { mode: 0o600, parent: "must-stand" })
+    settings.resetSettingsCache()
+  }
+  return kept
+}
+
+function laterProfile(theirs: string, ours: string, since: int): int uses files, shell, clock, random, screen fails files.Denied | Unverified | durablePublish.DurablePublishError {
+  protections(theirs, ours)
+  let kept = laterSettings(theirs, ours, since) catch { 1 }
+  const suffix = profileCarry.suffix(settings.primaryHome(), ours, false) ?? ""
+  if (suffix == "" || suffix.startsWith("-")) {
+    const phones = record.pairedAfter(record.doorFolderIn(theirs), record.familyDoorFolder(), since) catch { 1 }
+    kept += phones
+  }
+  return kept
+}
+
 function laterMove(theirs: string, stamp: files.Stat): bool uses files, shell fails files.Denied {
   const note = inspect(joined(theirs, runningCarry.MOVE))
   return note != null && note.kind == "file" && note.links == 1 && note.modified > stamp.modified && runningCarry.moved(theirs)
@@ -482,8 +561,9 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   if (found != null && !again && (!regex.test(TICKET, head[0]) || head.length > 2 || (head.length == 2 && since <= 0))) fail Unverified
   const from = joined(theirs, "projects")
   const to = joined(ours, "projects")
-  if (again) protections(theirs, ours)
+  const kept = again ? laterProfile(theirs, ours, since) : 0
   if (kind(from) != "folder") {
+    stayed(kept)
     if (again || (found == null && runningCarry.moved(theirs))) durablePublish.durableAtomicPublishSync(receipt, DONE, { mode: 0o600, parent: "must-stand" })
     return null
   }
@@ -514,7 +594,7 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
     }
     verifyRoots(roots)
     if (found == null || again) durablePublish.durableAtomicPublishSync(receipt, resume, { mode: 0o600, parent: "must-stand" })
-    screen.error(since > 0 ? `Copying new chats from 1.1 (${size(work.bytes)}).` : `Copying 1.1 chats and memory (${size(work.bytes)}).`)
+    if (since == 0) screen.error(`Copying 1.1 chats and memory (${size(work.bytes)}).`)
   }
   let full = false
   for (const project of work.projects) {
@@ -532,7 +612,7 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   const next = work.retry.length == 0 ? DONE : [resume, ...work.retry].join("\n")
   if (next.length > 1048576) fail Unverified
   if (again || next != prior) durablePublish.durableAtomicPublishSync(receipt, next, { mode: 0o600, parent: "must-stand" })
-  if (work.kept > 0) screen.error(work.kept == 1 ? "Changes to one chat stayed in 1.1 because the chat already exists here." : `Changes to ${work.kept} chats stayed in 1.1 because the chats already exist here.`)
+  stayed(kept + work.kept)
   const count = work.left + work.retry.length
   if (count == 0) return null
   const why = full ? " The disk is full." : ""
