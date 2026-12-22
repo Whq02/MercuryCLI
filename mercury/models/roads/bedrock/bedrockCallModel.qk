@@ -37,7 +37,8 @@ function admit(target: route.Target, request: dialog.Request): compatChatCallMod
     return { refusal: verdict.reason, kind: "bad_request", target }
   }
   const pin = bedrockPins.isBedrockModelId(request.model) ? bedrockPins.bedrockDisplayPin(verdict.wireId) : null
-  if (pin == null) {
+  const wire = pin?.id ?? bedrockPins.bedrockWireId(verdict.wireId)
+  if (pin == null && (wire == "" || !bedrockPins.inBedrockSpace(request.model))) {
     return { refusal: `Amazon Bedrock model '${verdict.wireId}' is not on Mercury's list, which holds ${bedrockRowIds()}: /model picks one.`, kind: "bad_request", target }
   }
   const where = bedrockAccounts.bedrockRegion()
@@ -54,7 +55,8 @@ function admit(target: route.Target, request: dialog.Request): compatChatCallMod
       return { refusal: `${providerUsage.withdrawnChoiceWords(request.model, request.model)}: /model or /defaultprovider ${defaultProviderRung.defaultProviderWord(family)} picks it again (--model on a headless run).`, kind: "bad_request", target }
     }
   }
-  return { refusal: "", kind: "", target: { ...target, model: pin.id, host: `bedrock-runtime.${where.region}.amazonaws.com` } }
+  const note = pin != null ? null : compatChatCallModel.unlistedNote("Amazon Bedrock", wire)
+  return { refusal: "", kind: "", target: { ...target, model: wire, host: `bedrock-runtime.${where.region}.amazonaws.com` }, notes: note == null ? null : [note] }
 }
 
 function usageKey(target: route.Target): string uses random {

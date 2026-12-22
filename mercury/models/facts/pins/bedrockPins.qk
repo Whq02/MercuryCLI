@@ -30,6 +30,10 @@ function isBedrockModelId(model: string): bool {
   return bedrockQualifiedIds().includes(builtInModelTable.stripContextAnnotations(model.trim()).toLowerCase())
 }
 
+function inBedrockSpace(model: string): bool {
+  return builtInModelTable.stripContextAnnotations(model.trim()).toLowerCase().startsWith(BEDROCK_MODEL_PREFIX)
+}
+
 function bedrockWireId(model: string): string {
   const trimmed = builtInModelTable.stripContextAnnotations(model.trim())
   return trimmed.toLowerCase().startsWith(BEDROCK_MODEL_PREFIX) ? trimmed.slice(BEDROCK_MODEL_PREFIX.length) : trimmed
