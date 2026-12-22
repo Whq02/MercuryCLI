@@ -55,6 +55,7 @@ type SaturnFireEnvelopeV1 = {
   scheduleId: string,
   kind: "fire" | "birth",
   dueAt: int,
+  after?: int,
   prompt?: string,
   onParked?: "wake" | "queue",
   birth?: SaturnBirthSpecV1
@@ -360,7 +361,10 @@ function stampedBefore(schedule: SaturnScheduleV1, now: int): SaturnScheduleV1 |
   if (fired != null && fired > now) {
     const next = saturnNextFireMs(when, now)
     const after = next == null ? null : saturnNextFireMs(when, next)
-    return after == null || after > fired ? null : { ...schedule, createdAt: min(schedule.createdAt, now), lastFiredAt: now }
+    if (next == null || after == null || (after > fired && next - now < (after - next) / 2)) {
+      return null
+    }
+    return { ...schedule, createdAt: min(schedule.createdAt, now), lastFiredAt: now }
   }
   if (schedule.createdAt <= now) {
     return null

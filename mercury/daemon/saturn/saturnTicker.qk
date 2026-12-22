@@ -2,7 +2,7 @@ type SaturnDeliveryV1 = { sessionId: string, workspaceId: string, prompt: string
 
 type SaturnEffect = { ok: bool, sessionId?: string, detail?: string }
 
-type BirthOpts = { scheduleId: string, dueAt: int, by: string, owner: string }
+type BirthOpts = { scheduleId: string, run: string, by: string, owner: string }
 
 type SaturnTickerPortsV1 = {
   records: () => concourseRecord.ConcourseWorkerRecordV1[] uses files, shell,
@@ -86,9 +86,14 @@ function saturnFireOrigin(envelope: saturn.SaturnFireEnvelopeV1, nowMs: int, fac
 function envelopeOf(schedule: saturn.SaturnScheduleV1, dueAt: int): saturn.SaturnFireEnvelopeV1 {
   const action = schedule.action
   if (action.kind == "fire") {
-    return { scheduleId: schedule.id, kind: "fire", dueAt, prompt: action.prompt, onParked: action.onParked }
+    return { scheduleId: schedule.id, kind: "fire", dueAt, after: schedule.lastFiredAt, prompt: action.prompt, onParked: action.onParked }
   }
-  return { scheduleId: schedule.id, kind: "birth", dueAt, birth: action.birth }
+  return { scheduleId: schedule.id, kind: "birth", dueAt, after: schedule.lastFiredAt, birth: action.birth }
+}
+
+function runOf(envelope: saturn.SaturnFireEnvelopeV1): string {
+  const after = envelope.after
+  return `${envelope.scheduleId}-${envelope.dueAt}${after == null ? "" : `-${after}`}`
 }
 
 function heldReasonOf(state: "expired" | "signed-out" | "unreachable" | "rate-limited"): saturn.HeldReason {
@@ -222,7 +227,7 @@ function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.Concour
     if (spec == null) {
       return { ok: false, detail: "malformed envelope: birth without a spec" }
     }
-    return ports.birth(spec, { scheduleId: envelope.scheduleId, dueAt: envelope.dueAt, by, owner: rec.sessionId })
+    return ports.birth(spec, { scheduleId: envelope.scheduleId, run: runOf(envelope), by, owner: rec.sessionId })
   }
   const prompt = envelope.prompt ?? ""
   if (prompt.length == 0) {
@@ -234,7 +239,7 @@ function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.Concour
     workspaceId: rec.workspaceId,
     prompt: resolved,
     by,
-    clientMessageId: `saturn-${rec.sessionId}-${envelope.scheduleId}-${envelope.dueAt}`,
+    clientMessageId: `saturn-${rec.sessionId}-${runOf(envelope)}`,
     parked,
     origin: saturnFireOrigin(envelope, firedAtMs, facts)
   })
@@ -618,7 +623,7 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
         continue
       }
       const by = `saturn:box:${h.scheduleId}`
-      const landed = ports.birth(spec, { scheduleId: h.scheduleId, dueAt: h.dueAt, by, owner: "box" })
+      const landed = ports.birth(spec, { scheduleId: h.scheduleId, run: runOf(h.envelope), by, owner: "box" })
       if (landed.ok) {
         report.replayed += 1
         saturnBoxSchedules.boxScheduleRan(h.scheduleId, now)
@@ -697,7 +702,7 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
     if (!saturnBoxSchedules.readBoxSchedules(false).schedules.some(s => s.id == schedule.id)) {
       continue
     }
-    const landed = ports.birth(action.birth, { scheduleId: schedule.id, dueAt, by, owner: "box" })
+    const landed = ports.birth(action.birth, { scheduleId: schedule.id, run: runOf(envelopeOf(schedule, dueAt)), by, owner: "box" })
     if (landed.ok) {
       report.fired += 1
       const spent = saturnBoxSchedules.boxScheduleRan(schedule.id, now)
