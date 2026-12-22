@@ -10,6 +10,8 @@ const FILE_CAP = 60
 
 const CHECK_CAP = 40
 
+const CHECKS_FAILED_OR_WAIT = [1, 8]
+
 const SEARCH_LIMIT_MAX = 50
 
 const SEARCH_LIMIT_DEFAULT = 10
@@ -119,7 +121,7 @@ door function keepGh(key: string, value: GhOut) {
   ghCache.set(key, { at: clock.mark(), value })
 }
 
-function gh(root: string, args: string[], fresh: bool): GhOut uses files, shell, clock {
+function gh(root: string, args: string[], fresh: bool, answers: int[] = []): GhOut uses files, shell, clock {
   const key = json.stringify([root].concat(args))
   if (!fresh) {
     const hit = cachedGh(key)
@@ -127,7 +129,7 @@ function gh(root: string, args: string[], fresh: bool): GhOut uses files, shell,
       return hit
     }
   }
-  const res = ghRelease.gh(args, { cwd: root, timeoutMs: GH_TIMEOUT_MS, maxBuffer: MAX_GH_BYTES })
+  const res = ghRelease.gh(args, { cwd: root, timeoutMs: GH_TIMEOUT_MS, maxBuffer: MAX_GH_BYTES, answers })
   let value: GhOut = { state: "ok", stdout: "" }
   if (res.state == "error") {
     value = { state: "unavailable", note: res.enoent ? "the GitHub CLI (gh) is not on PATH" : `gh ${args[0]} ${args[1] ?? ""} failed: ${res.stderr.slice(0, 200)}`, remedy: res.enoent ? "install the GitHub CLI and authenticate (gh auth login)" : "check gh auth status and that this branch/PR exists on the host" }
@@ -212,7 +214,7 @@ function fetchIssue(root: string, n: int): IssueRead uses files, shell, clock {
 
 function fetchChecks(root: string, n: int | null): ChecksRead uses files, shell, clock {
   const numbered: string[] = n == null ? [] : [`${n}`]
-  const out = gh(root, ["pr", "checks"].concat(numbered), false)
+  const out = gh(root, ["pr", "checks"].concat(numbered), false, CHECKS_FAILED_OR_WAIT)
   if (out.state == "unavailable") {
     return out
   }

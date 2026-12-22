@@ -6,7 +6,7 @@ const MAX_GH_BYTES = 20971520
 
 type GhResult = { state: "ok", stdout: string } | { state: "error", enoent: bool, stderr: string }
 
-type GhSpawnOptions = { timeoutMs?: int, cwd?: string, maxBuffer?: int }
+type GhSpawnOptions = { timeoutMs?: int, cwd?: string, maxBuffer?: int, answers?: int[] }
 
 type GhSignIn = { state: "ok" | "gh-missing" | "not-signed-in", note: string, remedy: string }
 
@@ -23,7 +23,7 @@ function gh(args: string[], opts: GhSpawnOptions): GhResult uses files, shell {
     if (out.stdout.length > maxBuffer || out.stderr.length > maxBuffer) {
       return { state: "error", enoent: false, stderr: words != "" ? words : "stdout maxBuffer length exceeded" }
     }
-    if (out.code == 0) {
+    if (out.code == 0 || ((opts.answers ?? []).includes(out.code) && out.stdout.trim() != "")) {
       return { state: "ok", stdout: out.stdout }
     }
     return { state: "error", enoent: false, stderr: words != "" ? words : `Command failed: gh ${args.join(" ")}` }
