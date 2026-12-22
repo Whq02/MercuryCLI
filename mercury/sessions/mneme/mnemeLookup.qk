@@ -126,7 +126,7 @@ function recencyOf(candidate: LookupCandidate, now: int): float {
   const observed = dates.parse(candidate.time) catch {
     return ONE
   }
-  const age = now > observed ? now - observed : 0
+  const age: float = now > observed ? now - observed : 0
   return Math.exp(-(age / RECENCY_TAU_MS))
 }
 
