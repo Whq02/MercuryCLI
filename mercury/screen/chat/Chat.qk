@@ -253,6 +253,7 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
       sessionSend.sendNotices(act.notices, clock.now())
     } else if (act.kind == "submit") {
       sessionSend.sendToSession(act.input, act.pastedContents, clock.now(), act.landingId)
+      chat.unstashed()
     }
   }
 }

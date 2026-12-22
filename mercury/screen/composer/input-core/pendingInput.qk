@@ -9,6 +9,10 @@ function sanitizeComposerText(raw: string): string {
 }
 
 function draftOf(c: useComposerState.Composer, now: int): promptDraft.PromptDraft {
+  const pocket = c.stash
+  if (pocket != null && c.input.text.trim() == "") {
+    return { ...pocket, missingPastes: [], savedAt: now }
+  }
   return { text: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents, missingPastes: [], savedAt: now }
 }
 
@@ -17,7 +21,7 @@ function fingerprint(c: useComposerState.Composer): string {
   for (const [id, paste] of c.pastedContents) {
     pastes += `${id}:${paste.type}:${paste.content.length};`
   }
-  return `${c.mode}\u{0}${c.input.at}\u{0}${pastes}\u{0}${c.input.text}`
+  return `${c.mode}\u{0}${c.input.at}\u{0}${pastes}\u{0}${c.input.text}\u{0}${c.stash?.text ?? ""}`
 }
 
 function initSession(c: useComposerState.Composer, saved: promptDraft.PromptDraft | null, earlyInput: string): useComposerState.Composer {

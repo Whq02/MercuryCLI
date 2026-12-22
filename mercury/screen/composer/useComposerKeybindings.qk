@@ -31,12 +31,16 @@ function stashDraft(c: useComposerState.Composer): useComposerState.Composer {
   return { ...c, stash: { text: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents }, input: { ...c.input, text: "", at: 0, goal: -1 }, pastedContents: new Map(), mode: "prompt" }
 }
 
+function unpacked(c: useComposerState.Composer, pocket: StashedPrompt): useComposerState.Composer {
+  return { ...c, stash: null, input: { ...c.input, text: pocket.text, at: min(pocket.cursorOffset, pocket.text.length), goal: -1 }, pastedContents: pocket.pastedContents, mode: pocket.mode }
+}
+
 function popStash(c: useComposerState.Composer): useComposerState.Composer {
   const pocket = c.stash
   if (pocket == null || c.input.text.trim() != "") {
     return c
   }
-  return { ...c, stash: null, input: { ...c.input, text: pocket.text, at: min(pocket.cursorOffset, pocket.text.length), goal: -1 }, pastedContents: pocket.pastedContents, mode: pocket.mode }
+  return unpacked(c, pocket)
 }
 
 function handleStash(c: useComposerState.Composer, facts: useComposerState.Facts): composer.Pressed {
@@ -44,7 +48,8 @@ function handleStash(c: useComposerState.Composer, facts: useComposerState.Facts
     return { composer: c, act: "sendNow", text: "" }
   }
   if (c.input.text.trim() != "") {
-    const stashed = stashDraft(c)
+    const pocket = c.stash
+    const stashed = pocket == null ? stashDraft(c) : { ...unpacked(c, pocket), stash: stashDraft(c).stash }
     if (c.hasUsedStash) {
       return composer.edited(stashed)
     }
