@@ -1,11 +1,27 @@
 const SAFE = 9007199254740991
 
+const ESCAPE = regex.compile("\\\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[dD][89a-fA-F][0-9a-fA-F]{2}|.)", "")
+
 function parse(data: string): json.Value | null {
   try {
     return json.parse(data)
   } catch {
-    return null
+    const whole = withoutHalves(data)
+    return whole == data ? null : parse(whole)
   }
+}
+
+function withoutHalves(data: string): string {
+  let parts: string[] = []
+  let at = 0
+  for (const found of regex.all(ESCAPE, data)) {
+    if (found.end - found.start == 6) {
+      parts.push(data.slice(at, found.start))
+      parts.push("\\ufffd")
+      at = found.end
+    }
+  }
+  return at == 0 ? data : parts.join("") + data.slice(at)
 }
 
 function at(v: json.Value, key: string): json.Value {
