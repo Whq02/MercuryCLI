@@ -20,9 +20,17 @@ type Outcome = { open: bool, order: bool }
 
 let held: Held | null = null
 
-function effortPopupRows(target: route.Target | null, model: string): EffortPopupRow[] {
+function autoWords(target: route.Target | null, hosted: bool): string {
+  if (target == null) {
+    return `The model's own default \u{2014} currently ${modelEffort.NO_EFFORT_CONTROL_LABEL}`
+  }
+  const born = modelEffort.resolveEffortTruth(target, modelEffort.BIRTH_EFFORT)
+  return hosted && born.supportsEffort ? `Clears your saved level${itemGap.GAP}a new chat starts on ${born.label}` : `The model's own default \u{2014} currently ${modelEffort.resolveEffortTruth(target, "").label}`
+}
+
+function effortPopupRows(target: route.Target | null, model: string, hosted: bool): EffortPopupRow[] {
   const plain = model.startsWith("compat/")
-  let rows: EffortPopupRow[] = [{ value: EFFORT_POPUP_AUTO, word: EFFORT_POPUP_AUTO, description: `The model's own default \u{2014} currently ${target == null ? modelEffort.NO_EFFORT_CONTROL_LABEL : modelEffort.resolveEffortTruth(target, "").label}` }]
+  let rows: EffortPopupRow[] = [{ value: EFFORT_POPUP_AUTO, word: EFFORT_POPUP_AUTO, description: autoWords(target, hosted) }]
   if (target != null) {
     for (const level of modelEffort.selectableEffortLevels(target)) {
       const words = modelEffort.getEffortLevelDescription(level)

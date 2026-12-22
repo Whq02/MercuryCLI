@@ -14,7 +14,7 @@ function helpText(): string {
   for (const level of effortLadder.EFFORT_LEVELS) {
     lines.push(`  ${level.padEnd(9)} ${modelEffort.getEffortLevelDescription(level)}`)
   }
-  lines.push("  auto      use the model's default")
+  lines.push("  auto      clear your saved level")
   return lines.join("\n")
 }
 
@@ -134,7 +134,7 @@ function opened(chatting: chat.Chatting): bool uses files, shell, screen, secret
     takes = truth.supportsEffort
   }
   const standingLabel = seat == null ? standing : word == "" ? "default" : word
-  const rows = EffortPopup.effortPopupRows(target, model)
+  const rows = EffortPopup.effortPopupRows(target, model, hosted != null)
   const currentLevel = model.startsWith("compat/") && (standingLabel == "default" || !takes) ? EffortPopup.EFFORT_POPUP_AUTO : EffortPopup.effortPopupOpeningLevel(target, word)
   const props: EffortPopup.Props = { model, target, rows, currentLevel, standingLabel, envLine: seat == null ? EffortPopup.effortPopupEnvLine(flagRegistry.flagEnv("MERCURY_EFFORT_LEVEL")) : null, seated: seat != null }
   const cursor = currentLevel == EffortPopup.EFFORT_POPUP_AUTO ? 0 : EffortPopup.effortPopupOpeningRow(rows, currentLevel)
