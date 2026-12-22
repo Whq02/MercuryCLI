@@ -21,19 +21,15 @@ function desktopOpenUrlCommand(url: string): OpenCommand uses files, shell {
 }
 
 function ran(command: OpenCommand): bool uses files, shell {
-  if (files.system() != "windows") {
-    const done = shell.run(shellQuote.quote([command.file, ...command.args]), { timeout: 10000, env: shell.environ() }) catch {
+  const env = shell.environ()
+  if (files.system() == "windows") {
+    const words = command.args.map(word => word.split("\"").join("%22"))
+    shell.detach([programs.programPath(command.file, env), ...words], { env }) catch {
       return false
     }
-    return done.code == 0
+    return true
   }
-  let env: Map<string, string> = new Map()
-  let words: string[] = [`"${command.file}"`]
-  for (let i = 0; i < command.args.length; i += 1) {
-    env.set(`QUICKSILVER_OPEN_${i}`, command.args[i].split("\"").join("%22"))
-    words.push(`"%QUICKSILVER_OPEN_${i}%"`)
-  }
-  const done = shell.run({ command: words.join(" "), timeout: 10000, env }) catch {
+  const done = shell.run(shellQuote.quote([command.file, ...command.args]), { timeout: 10000, env }) catch {
     return false
   }
   return done.code == 0
