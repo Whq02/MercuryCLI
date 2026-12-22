@@ -156,6 +156,11 @@ function localAddressInEnvironment(theirs: string, ours: string): bool uses file
   return false
 }
 
+function automaticLocalServer(row: json.Value): bool {
+  const entry = ggufServers.entryOf(row)
+  return entry != null && entry.typed != true && entry.kind == "llamacpp" && entry.name == ggufServers.GGUF_SERVICE && (entry.cwd ?? "") != ""
+}
+
 function localServers(theirs: string, ours: string, key: string) uses files, shell, random, secrets fails projectCarry.Changed {
   const name = "gguf-servers.json"
   const from = runningCarry.joined(theirs, "local-setup")
@@ -172,17 +177,18 @@ function localServers(theirs: string, ours: string, key: string) uses files, she
   if (raw == null || !runningCarry.ownFolder(from)) return
   const rows = wirecore.parse(raw)
   if (rows == null || rows.kind != "list") return
-  const single = rows.list.filter(row => catalogueBody.flag(row, "typed") == true).length == 1 && !localAddressInEnvironment(theirs, ours)
+  const listed = rows.list.filter(row => !automaticLocalServer(row))
+  const single = listed.length == 1 && !localAddressInEnvironment(theirs, ours)
   let saved: json.Value[] = []
-  for (const row of rows.list) {
+  for (const row of listed) {
     const entry = ggufServers.entryOf(row)
-    if (entry == null || entry.typed != true) continue
+    if (entry == null) continue
     let fields: Map<string, json.Value> = new Map()
     fields.set("root", jsonvalue.text(entry.root))
     fields.set("kind", jsonvalue.text(entry.kind))
     fields.set("typed", { kind: "bool", bool: true })
     const keyed = wirecore.at(row, "keyed")
-    if (matched && single && (keyed == null || (keyed.kind == "bool" && keyed.bool))) {
+    if (matched && single && entry.typed == true && (keyed == null || (keyed.kind == "bool" && keyed.bool))) {
       fields.set("keyed", { kind: "bool", bool: true })
     }
     saved.push({ kind: "map", map: fields })
