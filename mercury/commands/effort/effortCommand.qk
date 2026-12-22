@@ -92,6 +92,14 @@ function selected(input: string, target: route.Target): string | null {
   return modelEffort.selectableEffortLevels(target).includes(word) ? word : effortLadder.normalizeEffortLevelString(word)
 }
 
+function strange(word: string, target: route.Target | null): string {
+  if (target == null || word == "" || effortLadder.normalizeEffortLevelString(word) != null || target.family == "openai" && openaiCatalogue.liveGptModel(target.model) == null) {
+    return ""
+  }
+  const levels = modelEffort.selectableEffortLevels(target)
+  return levels.length == 0 || levels.includes(word.trim()) ? "" : effortLadder.parseCliEffortRefusal(word, levels)
+}
+
 function wanted(args: string, target: route.Target): string | null {
   const lower = args.trim().toLowerCase()
   if (lower == "auto" || lower == "unset") {

@@ -169,6 +169,11 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
       return restoredAlone(record, restoring)
     }
   }
+  const strange = effortCommand.strange(commandLine.text(given, "effort") ?? "", runnerPorts.state().target)
+  if (strange != "") {
+    sessionDoors.refuse(given, strange, "option")
+    return 2
+  }
   startupProfiler.profileCheckpoint("run_hooks")
   sessionStart.runSessionStartHooks(resumeOf != null ? "resumed" : "new", sid, runnerPorts.state().selector)
   const title = titled(given, record)

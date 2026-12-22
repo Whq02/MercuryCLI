@@ -22,6 +22,6 @@ function requestedLevel(input: string): string | null {
   return word == "" ? null : normalizeEffortLevelString(word) ?? word
 }
 
-function parseCliEffortRefusal(input: string): string {
-  return `Unrecognised effort level "${input}". Valid values: ${EFFORT_LEVELS.join(", ")}.`
+function parseCliEffortRefusal(input: string, levels: string[]): string {
+  return `Unrecognised effort level "${input}". Valid values: ${levels.join(", ")}.`
 }

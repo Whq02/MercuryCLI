@@ -91,7 +91,7 @@ function words(refused: Refused): string uses shell {
     case "model":
       return homeLaneAdmission.homeLaneAdmissionRefusal(refused.model) ?? `Model ${refused.model} not found.`
     case "effort":
-      return effortLadder.parseCliEffortRefusal(refused.effort)
+      return effortLadder.parseCliEffortRefusal(refused.effort, effortLadder.EFFORT_LEVELS)
     case "signin":
       return `${engineModel.renderModelName(refused.model)} cannot run: no ${refused.login} sign-in is saved. Run ${product.binaryName()} auth login ${refused.login}, or /logins.`
     case "keychain":

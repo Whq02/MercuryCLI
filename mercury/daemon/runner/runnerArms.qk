@@ -123,18 +123,25 @@ function setModel(params: json.Value, requestId: int): json.Value uses files, sh
 }
 
 function setEffort(params: json.Value, requestId: int): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  const requested = wirecore.text(params, "effort")
-  if (effortLadder.requestedLevel(requested) == null) {
-    const refusal = wireErrors.refused(`effort refused ('${requested}' is not on the shared ladder)`, "effort", new Map())
+  const asked = wirecore.text(params, "effort")
+  const level = effortLadder.requestedLevel(asked)
+  if (level == null) {
+    const refusal = wireErrors.refused(`effort refused ('${asked}' is not on the shared ladder)`, "effort", new Map())
     fail refusal
   }
-  if (runnerPorts.state().inFlight) {
-    runnerPorts.holdEffort(requested, requestId)
-    commandQueue.holdQueuedWordsForTurnEnd(true)
-    return { kind: "map", map: { effort: jsonvalue.text(requested), at: jsonvalue.text(seatVerbAt(true)) } }
+  const live = runnerPorts.state()
+  const strange = effortCommand.strange(level, live.heldModel == "" ? live.target : route.pick(live.heldModel))
+  if (strange != "") {
+    const refusal = wireErrors.refused(strange, "effort", new Map())
+    fail refusal
   }
-  runnerModel.applySeatEffort(requested)
-  return { kind: "map", map: { effort: jsonvalue.text(requested), at: jsonvalue.text(seatVerbAt(false)) } }
+  if (live.inFlight) {
+    runnerPorts.holdEffort(level, requestId)
+    commandQueue.holdQueuedWordsForTurnEnd(true)
+    return { kind: "map", map: { effort: jsonvalue.text(level), at: jsonvalue.text(seatVerbAt(true)) } }
+  }
+  runnerModel.applySeatEffort(level)
+  return { kind: "map", map: { effort: jsonvalue.text(level), at: jsonvalue.text(seatVerbAt(false)) } }
 }
 
 function setMode(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {

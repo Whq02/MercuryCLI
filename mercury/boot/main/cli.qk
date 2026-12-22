@@ -7,7 +7,7 @@ function versionLine(): string {
 }
 
 function effortInvalid(value: string): string {
-  return effortLadder.normalizeEffortLevelString(value) == null && !gptPins.WIRE_EFFORT_WORDS.includes(value) ? effortLadder.parseCliEffortRefusal(value) : ""
+  return effortLadder.normalizeEffortLevelString(value) == null && !gptPins.WIRE_EFFORT_WORDS.includes(value) ? effortLadder.parseCliEffortRefusal(value, effortLadder.EFFORT_LEVELS) : ""
 }
 
 function projectInvalid(value: string): string {
