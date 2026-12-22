@@ -202,7 +202,9 @@ function terminalEditorSpawnSpec(editor: string, executable: string, args: strin
   return { shell: false, command: "", file: executable, args: all }
 }
 
-const WINDOWS_TOOL_SHELL_DEFAULTS: Map<string, string> = { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", LANG: "C.UTF-8", LC_ALL: "C.UTF-8", GCM_INTERACTIVE: "never" }
+const WINDOWS_TOOL_SHELL_DEFAULTS: Map<string, string> = { LANG: "C.UTF-8", LC_ALL: "C.UTF-8", GCM_INTERACTIVE: "never" }
+
+const WINDOWS_PYTHON_DEFAULTS: Map<string, string> = { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }
 
 const WINDOWS_HEADLESS_GIT_DEFAULTS: Map<string, string> = { GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never" }
 
@@ -247,6 +249,20 @@ function toolShellEnvKey(key: string, platform: string): string {
 
 function extraToolShellDefaults(platform: string): Map<string, string> {
   return platform == "windows" ? WINDOWS_TOOL_SHELL_DEFAULTS : new Map()
+}
+
+function utf8Python(given: Map<string, string>, platform: string): Map<string, string> {
+  if (platform != "windows") {
+    return given
+  }
+  let env = given
+  const present = given.keys().map(key => envVarKey(key, platform))
+  for (const [name, value] of WINDOWS_PYTHON_DEFAULTS) {
+    if (!present.includes(name)) {
+      env.set(name, value)
+    }
+  }
+  return env
 }
 
 function headlessGitDefaults(platform: string): Map<string, string> {

@@ -111,7 +111,7 @@ function deleteNames(mut env: Map<string, string>, names: string[], platform: st
 
 function subprocessEnv(whose: hostEnv.Whose, stripProviderCredentials: bool): Map<string, string> uses files, shell {
   const platform = files.system()
-  const env = hostEnv.hostEnv(whose)
+  const env = hostSpawn.utf8Python(hostEnv.hostEnv(whose), platform)
   const scrubForCI = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB"))
   const isolateCredentials = stripProviderCredentials || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))
   let flagged = false
