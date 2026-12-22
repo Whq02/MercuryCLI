@@ -80,15 +80,8 @@ function validateDevinModel(trimmed: string): validateModelResult.ValidateModelR
   if (devinAccounts.resolveDevinAccount() == null) {
     return validateModelResult.refused("Devin is unavailable \u{2014} no sign-in or API key (/logins devin, or set WINDSURF_API_KEY).")
   }
-  validateModelResult.pending("devin")
-  const snapshot = devinCatalogue.getCachedDevinCatalogue()
-  if (snapshot != null && (snapshot.credentialRefused ?? false)) {
-    return validateModelResult.refused(`${snapshot.lastError ?? ""} \u{2014} /logins devin signs in again.`)
-  }
-  if (snapshot != null && snapshot.fetchedAtMs > 0 && devinCatalogue.devinListedModel(snapshot, trimmed) == null) {
-    return validateModelResult.refused(`Model "${trimmed}" is not listed by the available Devin catalogue.`)
-  }
-  return validateModelResult.valid()
+  const refusal = devinCallModel.modelRefusal(trimmed, clock.now())
+  return refusal == "" ? validateModelResult.valid() : validateModelResult.refused(refusal)
 }
 
 function validateFireworksModel(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
