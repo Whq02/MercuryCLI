@@ -76,7 +76,7 @@ function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1
     return refuseReactivate(rec, decision.code, `parked \u{2014} ${decision.reason}${itemGap.GAP}\u{21b5} again retries`, decision.moves)
   }
   const isolationDrift = claimIsolation != rec.isolation
-  const effort = args.effort ?? rec.effort ?? "high"
+  const effort = args.effort ?? rec.effort ?? modelEffort.BIRTH_EFFORT
   const kit = args.kit ?? sessionKit.deriveSessionKitForWorkspace(rec.workspaceId)
   const deltasReadError = kit.deltasReadError
   const kitSource: sessionKit.KitStampSource = args.kit != null ? "carried" : "derived"

@@ -245,7 +245,7 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
   }
   const snapshotId = currentSnapshotId(workspaceId)
   const built = spec.buildConcourseWorkerSpec({
-    runnerId: short, sessionId: "", workspaceId, modelKey, modelSignOuts: null, keyless: false, effort: "high", title: null, resume: false, cwd: null, permissionMode: null,
+    runnerId: short, sessionId: "", workspaceId, modelKey, modelSignOuts: null, keyless: false, effort: modelEffort.BIRTH_EFFORT, title: null, resume: false, cwd: null, permissionMode: null,
     permissionModeTyped: false, bypassConsent, runnerArgv: [], warm: true, kit, restartReason: null, kind: "oculus"
   })
   const reg = rosterSpawn.registerLongLived(short, built)

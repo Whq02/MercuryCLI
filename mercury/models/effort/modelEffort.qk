@@ -1,4 +1,5 @@
 const FIRST_PARTY_DEFAULT_LEVEL = "high"
+const BIRTH_EFFORT = "high"
 const EXTERNAL_DEFAULT_LABEL = "default"
 const NO_EFFORT_CONTROL_LABEL = "no effort control"
 const WIRE_EFFORTS = gptPins.WIRE_EFFORT_WORDS
@@ -74,6 +75,11 @@ function toPersistableEffort(v: string): string {
 
 function getInitialEffortSetting(): string uses files, shell {
   return toPersistableEffort(wirecore.text(wirecore.at(settings.getInitialSettings(), "engine"), "effort"))
+}
+
+function birthEffort(chosen: string | null): string uses files, shell {
+  const saved = getInitialEffortSetting()
+  return chosen ?? (saved == "" ? BIRTH_EFFORT : saved)
 }
 
 function resolvePickerEffortPersistence(picked: string, modelDefault: string, priorPersisted: string, toggledInPicker: bool): string {

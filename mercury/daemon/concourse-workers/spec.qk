@@ -94,7 +94,7 @@ function buildConcourseWorkerSpec(args: SpecArgs): headlessRun.RunnerChildSpec u
     model: workerModels.foldLegacyWorkerModelKey(args.modelKey),
     modelSignOuts: args.modelSignOuts,
     keyless: args.keyless,
-    effort: args.effort ?? "high",
+    effort: args.effort ?? modelEffort.BIRTH_EFFORT,
     appendSystemPrompt: [
       "This session lives on the operator's switchboard: the operator opens it to work in it and leaves it running otherwise, and either way their messages reach you through the harness.",
       backgroundLaunch.backgroundWorkerDelegationSentence(),

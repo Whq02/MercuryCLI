@@ -469,8 +469,7 @@ function doorOf(): contracts.DoorV1 | null uses files, shell, clock, random, scr
   }
   const target = route.pick(engineModel.parseUserSpecifiedModel(doorModel))
   const bootEffort = effortLadder.requestedLevel(bootBirthFacts.bootBirthFacts().effort ?? "")
-  const effort = bootEffort ?? modelEffort.getInitialEffortSetting()
-  return { modelLabel: engineModel.renderModelChip(doorModel), effortLevel: target == null ? effort : modelEffort.getDisplayedEffortLevel(target, effort) }
+  return { modelLabel: engineModel.renderModelChip(doorModel), effortLevel: target == null ? bootEffort ?? modelEffort.getInitialEffortSetting() : modelEffort.getDisplayedEffortLevel(target, modelEffort.birthEffort(bootEffort)) }
 }
 
 function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zone: localtime.Zone, system: string, nowMs: int): contracts.ConcourseSnapshotV1 uses files, shell, clock, random, screen, secrets {

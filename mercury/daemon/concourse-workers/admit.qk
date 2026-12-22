@@ -177,7 +177,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     const born = records.values().find(r => r.birthKey == birthKey && r.endedAt == null && r.workspaceId == workspaceId)
     if (born != null) {
       daemonLogStamp.say(`[daemon] admission replayed: ${born.runnerId} already holds session ${born.sessionId} for this birth`)
-      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: born.runnerId, sessionId: born.sessionId, workspaceId: born.workspaceId, modelId: born.modelKey, modelDisplayName: entry.displayName, effort: born.effort ?? "high", kitSource, pid: born.pid, branchName: born.branchName }
+      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: born.runnerId, sessionId: born.sessionId, workspaceId: born.workspaceId, modelId: born.modelKey, modelDisplayName: entry.displayName, effort: born.effort ?? modelEffort.BIRTH_EFFORT, kitSource, pid: born.pid, branchName: born.branchName }
     }
   }
   const given = req.sessionId
@@ -229,7 +229,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (kind == "oculus" && !keyless && !otherAccounts && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && options.length == 0) {
     const claimSessionId = given ?? oauthLifecycle.uuid(random.bytes(16))
     carryBuildNotices(records, workspaceId, vacating, claimSessionId)
-    const claimEffort = effort ?? "high"
+    const claimEffort = effort ?? modelEffort.BIRTH_EFFORT
     const claimPosture = spec.seatInitialPermissionMode(req.permissionMode)
     const claimStartedAt = clock.now()
     const claimTitle = req.title
@@ -306,7 +306,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     worktreeBranch = wt.branchName
   }
   const priors = records.values().filter(r => resumeSessionId != null && r.sessionId == resumeSessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt)
-  const spoken = effort ?? priors.find(r => r.effort != null)?.effort ?? (resumeSessionId == null ? null : admitModel.resumeEffortOf(resumeSessionId, workspaceId)) ?? "high"
+  const spoken = effort ?? priors.find(r => r.effort != null)?.effort ?? (resumeSessionId == null ? null : admitModel.resumeEffortOf(resumeSessionId, workspaceId)) ?? modelEffort.BIRTH_EFFORT
   const argv = options.length > 0 ? options : priors.find(r => r.runnerArgv != null)?.runnerArgv ?? []
   const kept = req.permissionMode == null ? priors.find(r => r.permissionMode != null) : null
   if (resumeSessionId != null && worktreePath != null) {

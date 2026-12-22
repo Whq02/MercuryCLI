@@ -181,8 +181,7 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   }
   const shown = bootBirthFacts.screenBirthModel()
   const resolved = shown == null && !agyModel.isAgyModel(req.model ?? "") ? null : bootBirthFacts.birthModelOf(facts, req.model, shown)
-  const saved = modelEffort.getInitialEffortSetting()
-  const effort = facts.effort ?? (saved == "" ? null : saved)
+  const effort = modelEffort.birthEffort(facts.effort)
   bootBirthFacts.armLandingWords({ model: resolved, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
   focusedConnector.emitFocusedSessionConnectorChanged()
   const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)

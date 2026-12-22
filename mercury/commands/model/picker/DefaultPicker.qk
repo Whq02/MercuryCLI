@@ -61,7 +61,7 @@ function open(slot: MercuryModelPicker.Slot): DefaultPick uses files, shell, net
   mercuryModel.facts()
   const model = bootBirthFacts.nextBirthModel() ?? engineModel.getEngineModel()
   const target = targetOf(model)
-  return opened(model, effortsOf(model), target == null ? "" : modelEffort.getDisplayedEffortLabel(target, modelEffort.getInitialEffortSetting()), slot)
+  return opened(model, effortsOf(model), target == null ? "" : modelEffort.getDisplayedEffortLabel(target, modelEffort.birthEffort(bootBirthFacts.bootBirthFacts().effort)), slot)
 }
 
 function opened(model: string, efforts: string[], effort: string, slot: MercuryModelPicker.Slot): DefaultPick uses files, shell, network, clock, random, screen, secrets {
