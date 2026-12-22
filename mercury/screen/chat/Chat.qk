@@ -179,7 +179,6 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
   if (focusedConnector.hasFocusedSession()) useChatFocusedSeat.bind()
-  sessionTitleMint.startSessionTitleMintWatch()
   while (true) {
     chat.targeted(chatting.target)
     const act = await spawn asked(chatting.target)

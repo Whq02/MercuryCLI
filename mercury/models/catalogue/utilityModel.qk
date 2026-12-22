@@ -1,3 +1,5 @@
+type LabelCall = { target: route.Target, selector: string, effort: string, thinks: bool, maxOutput: int }
+
 type UtilityCall = { model: string, effortValue: string | null, effortPinned: bool, thinkingConfig: thinking.ThinkingConfig, maxOutputTokensOverride: int | null }
 
 const AGY_COMPACT_WORDS = "agy manages this session's context, so Mercury did not compact it."
@@ -48,37 +50,34 @@ function servingLocalHelper(): string | null uses files, shell, screen, network,
   return helperModel.activeHelperModelId()
 }
 
+function floorOn(target: route.Target): string | null uses files, shell, secrets, screen, network, clock, random {
+  const view = modelEffort.effortVocabularyFor(target)
+  return view.kind == "ladder" || view.kind == "provider" ? floorEffort(view.vocabulary) : null
+}
+
 function utilityCallFor(seatModel: string | null, named: bool): UtilityCall uses files, shell, secrets, screen, network, clock, random {
   const seat = seatModel ?? engineModel.getEngineModel()
   const model = !named ? (servingLocalHelper() ?? seat) : seat
   const target = callModelRouter.declaredRouteOf(model)
-  let floor: string | null = null
-  if (target != null) {
-    const view = modelEffort.effortVocabularyFor(target)
-    if (view.kind == "ladder" || view.kind == "provider") {
-      floor = floorEffort(view.vocabulary)
-    }
-  }
   const thinkingConfig: thinking.ThinkingConfig = target == null || target.family == "anthropic" ? { type: "disabled" } : { type: "adaptive" }
-  return { model, effortValue: floor, effortPinned: true, thinkingConfig, maxOutputTokensOverride: null }
+  return { model, effortValue: target == null ? null : floorOn(target), effortPinned: true, thinkingConfig, maxOutputTokensOverride: null }
 }
 
-function labelCallFor(): UtilityCall uses files, shell, clock, random, screen, secrets, network {
-  const seat = engineModel.getEngineModel()
-  if (agyModel.isAgyModel(seat)) {
-    return utilityCallFor(seat, true)
+function labelOn(target: route.Target, selector: string): LabelCall uses files, shell, secrets, screen, network, clock, random {
+  const local = target.family == "local"
+  return { target, selector, effort: floorOn(target) ?? "", thinks: !local && target.family != "anthropic", maxOutput: local ? LOCAL_LABEL_MAX_TOKENS : 0 }
+}
+
+function labelCallFor(own: route.Target, selector: string): LabelCall | null uses files, shell, clock, random, screen, secrets, network {
+  if (agyModel.isAgyModel(selector)) {
+    return null
   }
   const helper = servingLocalHelper()
-  if (helper != null) {
-    return { ...utilityCallFor(helper, true), thinkingConfig: { type: "disabled" }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
+  if (helper == null) {
+    return labelOn(own, selector)
   }
-  const target = callModelRouter.declaredRouteOf(seat)
-  if (target != null && target.family == "local") {
-    return { ...utilityCallFor(seat, true), thinkingConfig: { type: "disabled" }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
+  const opened = callModelRouter.open(helper, "") catch (e: callModelRouter.Refused) {
+    return labelOn(own, selector)
   }
-  const road = routeLaw.declaredRouteOf(seat)
-  if (target == null || road == null) {
-    return utilityCallFor(seat, true)
-  }
-  return utilityCallFor(providerFrontier.labelModelOnRoute(seat, road ?? ""), true)
+  return labelOn(opened.target, opened.selector)
 }

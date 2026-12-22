@@ -27,7 +27,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
       return processSlashCommand.closed("title", args, utilityModel.AGY_NAME_WORDS, "system", false, chatting)
     }
     const history = focusedConnector.hasFocusedSession() ? daemonConnector.sessionRows(focusedConnector.focusedSessionId()) : transcriptReader.history(chatting.kept.record)
-    const generated = sessionTitle.generateSessionTitle(sessionTitle.extractConversationText(history), null)
+    const generated = sessionTitle.generateSessionTitle(sessionTitle.extractConversationText(history), chatting.target, chatting.selector)
     if (generated == null) {
       return processSlashCommand.closed("title", args, NO_CONVERSATION, "system", false, chatting)
     }
