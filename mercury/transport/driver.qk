@@ -126,7 +126,7 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     lines: jsonlines.start(),
     frames: awsevents.start(),
     anthropic: anthropic.start(ids),
-    responses: responses.start(),
+    responses: responses.start(ids),
     completions: completions.start(ids),
     generatecontent: generatecontent.start(),
     interactions: interactions.startFor(r.maxOutput, wirecore.number(wirecore.parse(r.extra ?? ""), "promptTokens")),
