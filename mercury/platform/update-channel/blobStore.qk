@@ -28,14 +28,15 @@ function shared(source: string, target: string, digest: string, ticket: string):
     folders.make(shard)
     if (folders.exists(blob)) {
       const held = files.lstat(blob)
-      if (held.kind != "file" || held.size != input.size || (held.mode & 0o777) != 0o555 || files.digest(blob) != digest) {
+      if (held.kind != "file" || held.size != input.size || files.digest(blob) != digest) {
         return false
       }
+      files.chmod(blob, 0o555)
     } else {
       try {
         files.copy(source, fresh)
-        files.chmod(fresh, 0o555)
         files.sync(fresh)
+        files.chmod(fresh, 0o555)
         files.rename(fresh, blob)
       } finally {
         files.remove(fresh) catch {}
