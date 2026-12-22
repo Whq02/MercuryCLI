@@ -81,36 +81,57 @@ function childPin(): Map<string, string> uses files, shell {
   return env
 }
 
-function handToOldLauncher(base: string | null, given: string[]): int | null uses files, shell, secrets {
+function respelled(base: string | null, pin: string, windows: bool): string uses files {
+  if (base == null || pin == "" || suffix(base, pin, windows) != null) return pin
+  const style = filesPath.style()
+  const plain = paths.normalize(style, pin)
+  const tail = beyond(paths.basename(style, plain), paths.basename(style, base), windows)
+  if (tail == null || tail != "" && !allowed(tail)) return pin
+  const named = base + tail
+  if (plain == paths.normalize(style, named)) return named
+  const given = files.stat(pin) catch { return pin }
+  const wanted = files.stat(named) catch { return pin }
+  return projectCarry.sameNode(given, wanted) ? named : pin
+}
+
+function ownProgram(path: string): bool uses files, shell {
+  const user = shell.uid()
+  const program = files.lstat(path) catch { return false }
+  const folder = files.lstat(paths.dirname(filesPath.style(), path)) catch { return false }
+  return program.kind == "file" && (program.owner == user || user == 0 && folder.owner == 0)
+}
+
+function handToOldLauncher(base: string | null, selected: string, given: string[]): int | null uses files, shell, secrets {
   if (base == null || theirStore.explicitStore() || shell.env("QUICKSILVER_HANDED_TO_1_1") == "1") return null
-  const program = base + (files.system() == "windows" ? "\\versions\\1.1.11\\mercury.exe" : "/versions/1.1.11/mercury")
-  try {
-    const entry = files.lstat(program)
-    if (entry.kind != "file" || entry.owner != shell.uid()) return null
-    const env = shell.environ()
-    env.set("QUICKSILVER_HANDED_TO_1_1", "1")
-    const ran = shell.run([program, ...given], { inherit: true, env })
-    return ran.code
-  } catch {
-    return null
-  }
+  const style = filesPath.style()
+  const folders = [shell.env("MERCURY_VERSIONS_DIR") ?? "", paths.join(style, selected, "versions"), paths.join(style, base, "versions")]
+  const programs = folders.filter(folder => folder != "").map(folder => paths.join(style, folder, `1.1.11/mercury${style == "windows" ? ".exe" : ""}`))
+  const program = programs.find(path => ownProgram(path))
+  if (program == null) return null
+  const env = shell.environ()
+  env.set("QUICKSILVER_HANDED_TO_1_1", "1")
+  const ran = shell.run([program, ...given], { inherit: true, env }) catch { return null }
+  return ran.code
 }
 
 function prepare(given: string[]): int | null uses files, shell, screen, secrets {
-  const native = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
   const windows = files.system() == "windows"
-  if (native != "" && suffix(settings.primaryHome(), native, windows) == null) {
+  const primary = settings.primaryHome()
+  const asked = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
+  const native = respelled(primary, asked, windows)
+  if (native != "" && suffix(primary, native, windows) == null) {
     const base = windows ? "%LOCALAPPDATA%\\Quicksilver" : "$HOME/.quicksilver"
     screen.error(`Set QUICKSILVER_CONFIG_DIR to ${base}, ${base}2 or ${base}-work, or unset it.`)
     return 1
   }
   const previous = shell.env("MERCURY_CONFIG_DIR") ?? ""
   const alias = shell.env("MERCURY_HOME") ?? ""
-  const selected = previous != "" ? previous : alias
-  const old = selected != "" ? legacyBase() : null
+  const named = previous != "" ? previous : alias
+  const old = named != "" ? legacyBase() : null
+  const selected = respelled(primary, respelled(old, named, windows), windows)
   const prior = suffix(old, selected, windows)
   const unsupported = prior == null || previous == "" && prior != ""
-  const own = native == "" && selected != "" ? suffix(settings.primaryHome(), selected, windows) : null
+  const own = native == "" && selected != "" ? suffix(primary, selected, windows) : null
   if (native == "" && selected != "" && unsupported && own == null) {
     const first = given.at(0) ?? ""
     const child = first.startsWith("--mercury-")
@@ -121,7 +142,7 @@ function prepare(given: string[]): int | null uses files, shell, screen, secrets
       shell.setenv("MERCURY_VERSIONS_DIR", null)
       return null
     }
-    const code = handToOldLauncher(old, given)
+    const code = handToOldLauncher(old, selected, given)
     if (code != null) return code
     const base = windows ? "%USERPROFILE%\\.mercury" : "$HOME/.mercury"
     if (previous != "") {
@@ -131,15 +152,16 @@ function prepare(given: string[]): int | null uses files, shell, screen, secrets
     }
     return 1
   }
-  const pin = own == null ? settings.homePin() : selected
+  const pin = own == null ? settings.homeOf(primary, native, old, previous == "" ? "" : selected, windows) : selected
   if (pin == null) return null
   if (selected != "") {
     shell.setenv("MERCURY_VERSIONS_DIR", null)
     shell.setenv("MERCURY_CONFIG_DIR", null)
     shell.setenv("MERCURY_HOME", null)
   }
-  if (pin != native) shell.setenv("QUICKSILVER_CONFIG_DIR", pin)
-  if (own != null && own != "" && !theirStore.explicitStore()) {
+  if (pin != asked) shell.setenv("QUICKSILVER_CONFIG_DIR", pin)
+  const reread = own != null || native != asked || native == "" && selected != named
+  if (reread && (suffix(primary, pin, windows) ?? "") != "" && !theirStore.explicitStore()) {
     const ran = shell.run([shell.program(), ...given], { inherit: true, env: shell.environ() }) catch {
       screen.error("Mercury could not start this profile.")
       return 1
