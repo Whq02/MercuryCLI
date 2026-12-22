@@ -382,10 +382,15 @@ function managedConfig(theirs: string): string uses files, shell, secrets fails 
   if (config == null) {
     return folders.exists(path) ? "" : "{}"
   }
-  if (!config.has("primaryApiKey")) {
+  let fields = config
+  const responses = fields.get("customApiKeyResponses")
+  if (responses != null && responses.kind == "map" && responses.map.has("rejected")) {
+    let answers = responses.map
+    answers.delete("rejected")
+    fields.set("customApiKeyResponses", { kind: "map", map: answers })
+  } else if (!fields.has("primaryApiKey")) {
     return text
   }
-  let fields = config
   fields.delete("primaryApiKey")
   return json.stringify({ kind: "map", map: fields })
 }
