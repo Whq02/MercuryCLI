@@ -100,10 +100,6 @@ function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJ
           if (ledger != null) {
             noted.set("ledger", ledger)
           }
-          const memory = wirecore.at(row.get("compactMetadata") ?? null, "memory")
-          if (memory != null) {
-            noted.set("memory", memory)
-          }
           const note: transcriptEntries.Note = json.parse(json.stringify(entryCodec.value(noted)))
           foldResult.recalled(st.past, note)
         }

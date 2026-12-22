@@ -1,6 +1,6 @@
 type FoldLive = { summarized: int, kept: int, focus: string }
 
-type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive, proseSkipped?: bool, asked?: foldEntries.FoldAsked, memory?: foldRetirement.FoldMemoryEnvelope }
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive, proseSkipped?: bool, asked?: foldEntries.FoldAsked }
 
 type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
 
@@ -73,10 +73,6 @@ function foldNote(at: int, result: FoldResult): string {
   if (capsule != null) {
     transcriptsWriter.text("capsule", capsule, out)
   }
-  const retired = result.entries.length > 0 ? result.entries[result.entries.length - 1].retired ?? null : null
-  if (retired != null) {
-    out.push(`,"memory":${json.stringify(retired)}`)
-  }
   const work = result.entries.length > 0 ? result.entries[result.entries.length - 1].work : null
   if (work != null) {
     out.push(`,"work":${json.stringify(work)}`)
@@ -105,8 +101,7 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => ledger == null ? verbatimTail.carried(turn) : transcriptMessages.rekeyed(verbatimTail.carried(turn), ledger.boundary))
   past.ledger = ledger
   const parts = foldEntries.split(note.summary)
-  const retired = note.memory ?? null
-  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work, capsule: note.capsule, memory: retired == null ? null : foldRetirement.renderFoldMemory(retired), retired, asked: note.asked }]
+  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work, capsule: note.capsule, asked: note.asked }]
   if (parts.now != "") {
     past.now = parts.now
   }
@@ -121,11 +116,8 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
     past.fold = { ...past.fold, proseSkipped: true }
   }
   const asked = note.asked ?? null
-  if (asked != null) {
-    past.fold = { ...past.fold, asked }
-  }
-  if (retired == null) {
+  if (asked == null) {
     return
   }
-  past.fold = { ...past.fold, memory: retired }
+  past.fold = { ...past.fold, asked }
 }

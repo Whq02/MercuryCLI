@@ -8,7 +8,7 @@ type FoldWork = { turns: int, tools: ToolCount[], files: string[], toolFailures:
 
 type FoldAsked = { at: int, text: string, counts: turnReceipt.TurnReceiptCounts }
 
-type Entry = { from: string, to: string, text: string, work?: FoldWork, capsule?: string, memory?: string, retired?: foldRetirement.FoldMemoryEnvelope, asked?: FoldAsked }
+type Entry = { from: string, to: string, text: string, work?: FoldWork, capsule?: string, asked?: FoldAsked }
 
 type Split = { entry: string, now: string }
 
@@ -220,8 +220,7 @@ function recap(entries: Entry[], now: string, closes: string, ledger: foldLedger
   }
   const worked = renderFoldedWork(work)
   const capsule = entries.length == 0 ? null : entries[entries.length - 1].capsule ?? null
-  const memory = entries.length == 0 ? null : entries[entries.length - 1].memory ?? null
-  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${capsule == null ? "" : `\n\n${capsule}`}${worked == null ? "" : `\n\n${worked}`}${memory == null ? "" : `\n\n${memory}`}`, prompts.SUMMARY_STYLE_NOTE]
+  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${capsule == null ? "" : `\n\n${capsule}`}${worked == null ? "" : `\n\n${worked}`}`, prompts.SUMMARY_STYLE_NOTE]
   if (closes != "") {
     blocks.push(closes)
   }
