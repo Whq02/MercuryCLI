@@ -36,6 +36,11 @@ function dropRowsWithNoFile(mut s: State, fileThere: bool): bool {
   return false
 }
 
+function outrun(s: State, next: seatProjections.SessionFactsV1): bool {
+  const facts = s.facts
+  return facts != null && facts.daemonPid == next.daemonPid && next.atMs < facts.atMs
+}
+
 function take(mut s: State, next: seatProjections.SessionFactsV1, held: seatProjections.SessionFactsV1): Taken {
   const prev = s.facts
   s.facts = held

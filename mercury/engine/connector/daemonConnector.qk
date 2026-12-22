@@ -495,6 +495,9 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
     seats.set(sessionId, seat)
     return
   }
+  if (daemonFacts.outrun(seat.facts, next)) {
+    return
+  }
   let admissionPart338 = seat.admission
   const held338 = !daemonAdmission.factsArrive(admissionPart338, next.atMs)
   seat.admission = admissionPart338

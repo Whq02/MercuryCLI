@@ -4,6 +4,8 @@ type Refresh = { kind: "waiting", ticket: int } | { kind: "ready", ticket: int }
 
 type Unwritten = { words: string, text: string }
 
+type Landed = { written: bool, said: string }
+
 let refreshes: Map<string, Refresh> = new Map()
 let lastTicket = 0
 let unwritten: Map<string, Unwritten> = new Map()
@@ -124,33 +126,37 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (runnerFact != null) {
     facts.set("runner", jsonOf(json.stringify(runnerFact)))
   }
+  facts.set("daemonPid", jsonvalue.number(shell.self()))
   seatState.publishActivity(short, null)
-  if (!seatState.factsClaimStands(short, claim)) {
-    return
+  const landed = land(short, claim, rec.sessionId, facts, now, busy)
+  if (landed.said != "") {
+    daemonLogStamp.say(`[daemon] ${short}: ${landed.said}`)
   }
-  facts.set("atMs", jsonvalue.number(seatState.factsStamped(short, now, busy)))
-  const text = json.stringify({ kind: "map", map: facts })
-  try {
-    seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), text)
-  } catch (e: NotFound | Denied) {
-    if (owe(short, `${e}`, text)) {
-      daemonLogStamp.say(`[daemon] ${short}: its facts were not written: ${e}`)
-    }
-    return
+  if (landed.written) {
+    phoneDoor.factsPublished(rec.sessionId)
   }
-  if (paid(short)) {
-    daemonLogStamp.say(`[daemon] ${short}: its facts are written again`)
-  }
-  phoneDoor.factsPublished(rec.sessionId)
 }
 
-door function owe(short: string, words: string, text: string): bool uses files, shell, screen, network, clock, random, secrets {
-  const first = !unwritten.has(short)
-  unwritten.set(short, { words, text })
-  if (first) {
-    jobs.kept(spawn rewrite(short))
+door function land(short: string, claim: int, sessionId: string, given: Map<string, json.Value>, now: int, busy: bool): Landed uses files, shell, screen, network, clock, random, secrets {
+  if (!seatState.factsClaimStands(short, claim)) {
+    return { written: false, said: "" }
   }
-  return first
+  let facts = given
+  facts.set("atMs", jsonvalue.number(seatState.factsStamped(short, now, busy)))
+  const text = json.stringify({ kind: "map", map: facts })
+  const owed = unwritten.has(short)
+  try {
+    seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(sessionId, null), text)
+  } catch (e: NotFound | Denied) {
+    unwritten.set(short, { words: `${e}`, text })
+    if (owed) {
+      return { written: false, said: "" }
+    }
+    jobs.kept(spawn rewrite(short))
+    return { written: false, said: `its facts were not written: ${e}` }
+  }
+  unwritten.delete(short)
+  return { written: true, said: owed ? "its facts are written again" : "" }
 }
 
 door function paid(short: string): bool {

@@ -43,9 +43,10 @@ function landModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, 
   let seat = seatState.seatOf(rec.runnerId)
   const answer = seat.lastAnswer
   const before = answer != null && answer.kind == "map" ? answer.map.get("model") : null
-  if (settle) {
-    const effective = before != null ? wirecore.text(before, "effective") : ""
-    seat.lastModelSettle = { from: effective == "" ? rec.modelKey : effective, to: model, atMs: clock.now() }
+  const effective = before != null ? wirecore.text(before, "effective") : ""
+  const from = effective == "" ? rec.modelKey : effective
+  if (settle && from != model && from != served) {
+    seat.lastModelSettle = { from, to: model, atMs: clock.now() }
   }
   if (answer != null && answer.kind == "map") {
     let fields = answer.map
