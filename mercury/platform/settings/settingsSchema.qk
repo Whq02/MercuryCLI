@@ -72,6 +72,7 @@ const SETTINGS: schemaOutput.SettingKey[] = [
   { path: "engine.disabledProviders", shape: "{\"description\":\"Provider families switched off: their rows leave the model picker and mercury://models, their bare words stop resolving, their stored keys remain untouched, and a session already on a disabled family keeps running\",\"type\":\"array\",\"items\":{\"type\":\"string\"}}" },
   { path: "engine.pins", shape: "{\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{\"type\":\"string\"}}" },
   { path: "engine.effort", shape: "{\"type\":\"string\"}" },
+  { path: "engine.memoryLimit", shape: "{\"description\":\"The maximum memory that Mercury uses: a size, for example 8GB, or off. If you do not set it, the maximum is the memory of the computer\",\"anyOf\":[{\"type\":\"string\",\"pattern\":\"^\\\\s*([Oo][Ff][Ff]|\\\\d+\\\\s*([KkMmGg]([Ii]?[Bb])?)?)\\\\s*\$\",\"x-message\":\"a size, for example 8GB or 512MB, or off\"},{\"type\":\"integer\",\"minimum\":0}]}" },
   { path: "engine.sessionDefaults", shape: "{\"type\":\"boolean\"}" },
   { path: "engine.reasoning", shape: "{\"type\":\"boolean\"}" },
   { path: "engine.usageNotice", shape: "{\"description\":\"Usage notice to the model \u{2014} with it on, the model is told when the session's usage window or spending limit is near (80% and 90%); off, the model is told nothing and only you see the meters\",\"type\":\"boolean\"}" },
