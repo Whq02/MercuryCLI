@@ -1204,6 +1204,7 @@ function start(h: block, command: block, env: map, boxed: number, folder: block)
       syscall(ATTRIBUTE_LIST, 0, 1, 0, startup + 120, 0, 0)
       const list = rt_heap.alloc(h, load(startup + 120) + 16)
       store(startup, 112)
+      store(startup + 56, 0x100 << 32)
       store(startup + 104, list)
       ok = (syscall(ATTRIBUTE_LIST, list, 1, 0, startup + 120, 0, 0) & 0xffffffff) != 0 && (syscall(SET_ATTRIBUTE, list, 0, 0x20016, load(process + 72), 8, 0, 0) & 0xffffffff) != 0
     }
