@@ -77,8 +77,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const host: PopupGutter.PopupBounds = { left: lanesW + inset, top: inset, columns: max(0, centreW - 2 * inset), rows: max(0, height - 2 * inset) }
   PopupGutter.within(a.columns, height)
   let raised: PopupGutter.PopupGeometry | null = null
-  let seen: PopupGutter.PopupGeometry | null = null
-  let crewSlot: PopupGutter.PopupGeometry | null = null
+  let sizing: PopupGutter.PopupGeometry | null = null
   let caret: settingsPopup.Spot | null = null
   const doorModal = a.state.composer.modal
   const door = doorModal != null && doorModal.kind == "workbench" && !a.isCompact ? doorModal.workbench : null
@@ -103,7 +102,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
     rows = slot.rows
     raised = slot.popup
-    crewSlot = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDTH)
+    sizing = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDTH)
   } else if (a.state.composer.model) {
     const slot = ModelPickerPopupSlot.ModelPickerPopupSlot(rows, host, a.rows, useMercuryTokens.tokens())
     if (slot != null) {
@@ -125,7 +124,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     const slot = SettingsPopupSlot.SettingsPopupSlot(rows, request, a.state, host, a.rows, a.isCompact)
     rows = slot.rows
     raised = slot.popup
-    seen = slot.seen
+    sizing = slot.slot
     caret = slot.cursor
   }
   for (const row of foot) {
@@ -155,7 +154,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = raster(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
   const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, shown, pane.shifted(middle.pane, lanesW), a.columns) }
-  const backdrop = a.state.composer.surface?.kind == "rewind" ? null : seen ?? raised
+  const backdrop = a.state.composer.surface?.kind == "rewind" ? null : raised
   let frame = searched
   if (backdrop != null && target != null) {
     frame = { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }
@@ -163,5 +162,5 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     recessBackdrop.rest()
   }
   const sheet = surface != null || modal != null || card != null
-  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: !sheet && raised != null && !PopupGutter.fits(raised), slot: crewSlot, helm }
+  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: !sheet && raised != null && !PopupGutter.fits(sizing ?? raised), slot: sizing, helm }
 }
