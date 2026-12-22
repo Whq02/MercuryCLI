@@ -1021,7 +1021,8 @@ function validateShards(rawShards: json.Value, filePath: string): CloudCiShardSp
     parallel = wholeIn(wirecore.at(rawShards, "parallel"), 1, total)
     if (parallel == null) fail invalid(filePath, "shards.parallel must be an integer between 1 and shards.total.")
   }
-  const indexBase = wholeIn(wirecore.at(rawShards, "indexBase"), 0, 1)
+  const rawBase = wirecore.at(rawShards, "indexBase")
+  const indexBase = rawBase == null ? 0 : wholeIn(rawBase, 0, 1)
   if (indexBase == null) fail invalid(filePath, "shards.indexBase must be 0 or 1.")
   return { total, parallel, indexBase }
 }
@@ -1033,9 +1034,9 @@ function mapOrEmpty(value: json.Value): Map<string, string> | null { return valu
 function validateCloudCiProfile(raw: json.Value, filePath: string): CloudCiProfile fails CloudCiFailed {
   if (raw == null || raw.kind != "map") fail invalid(filePath, "expected a JSON object.")
   if (wholeIn(wirecore.at(raw, "version"), 1, 1) == null) fail invalid(filePath, "version must be 1.")
-  const setup = stringList(wirecore.at(raw, "setup"))
+  const setup = listOrEmpty(wirecore.at(raw, "setup"))
   if (setup == null) fail invalid(filePath, "setup must be an array of shell command strings.")
-  const build = stringList(wirecore.at(raw, "build"))
+  const build = listOrEmpty(wirecore.at(raw, "build"))
   if (build == null) fail invalid(filePath, "build must be an array of shell command strings.")
   const rawCommand = wirecore.at(raw, "command")
   const command = stringAt(raw, "command")
@@ -1045,8 +1046,8 @@ function validateCloudCiProfile(raw: json.Value, filePath: string): CloudCiProfi
   const env = mapOrEmpty(wirecore.at(raw, "env"))
   if (env == null) fail invalid(filePath, "env must be an object mapping string names to string values.")
   const rawLimits = wirecore.at(raw, "limits")
-  if (rawLimits == null || rawLimits.kind != "map") fail invalid(filePath, "limits must be an object with maxSeconds.")
-  const maxSeconds = wholeIn(wirecore.at(rawLimits, "maxSeconds"), 1, LARGEST)
+  if (rawLimits != null && rawLimits.kind != "map") fail invalid(filePath, "limits must be an object with maxSeconds.")
+  const maxSeconds = rawLimits == null ? DEFAULT_MAX_SECONDS : wholeIn(wirecore.at(rawLimits, "maxSeconds"), 1, LARGEST)
   if (maxSeconds == null) fail invalid(filePath, "limits.maxSeconds must be a positive integer.")
   const rawTimeout = wirecore.at(rawLimits, "timeoutMinutes")
   const timeoutMinutes = numberOf(rawTimeout)
