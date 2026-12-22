@@ -36,6 +36,8 @@ const OLDEST_BASH_THAT_COUNTS = 5
 
 const POSIX_RUNTIME_FILE = "msys-2.0.dll"
 
+const UTF8_CONSOLE = "chcp.com 65001 </dev/null >/dev/null 2>&1 || true"
+
 const LEADING_DIGITS = regex.compile("^\\d+", "")
 
 let armedShell: ArmedShell | null = null

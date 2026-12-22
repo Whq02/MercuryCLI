@@ -85,6 +85,9 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
   if (!powershell && prefix != null && prefix != "") {
     command = shellPrefix.formatShellPrefixCommand(prefix, windows ? command : shellPrefix.shStartLine(command))
   }
+  if (windows && !powershell) {
+    command = `${windowsShellRoad.UTF8_CONSOLE}\n${command}`
+  }
   if (!powershell && sessionEnvironment.hookEventWritesEnvFile(run.event)) {
     flagRegistry.stampFlagOnEnv(env, "MERCURY_ENV_FILE", sessionEnvironment.getHookEnvFilePath(run.event, run.index, sessionId))
   }

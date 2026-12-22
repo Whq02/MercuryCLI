@@ -134,7 +134,7 @@ function buildExecCommand(record: shellRecord.ShellRecord, command: string, id: 
   if (command.includes("|") && closesItsHeredocs(command)) {
     pipelineStatusPath = `${cwdFileInShell}-pipeline`
   }
-  let parts: string[] = []
+  let parts: string[] = files.system() == "windows" ? [windowsShellRoad.UTF8_CONSOLE] : []
   if (usableSnapshot != null) {
     parts.push(`source ${q(usableSnapshot)} 2>/dev/null || true`)
   }
