@@ -6,7 +6,7 @@ const LINE = { today: "a line number followed by a tab, then the line content", 
 
 const SHORT_DESCRIPTION = { today: "Read the contents of a local file.", text: "Read a local file." }
 
-const PICTURE = { today: "Images are shown as pictures, or as recognised text with `ocr`.", text: "Images give pictures or text with `ocr`." }
+const PICTURE = { today: "Images are shown as pictures, or as recognised text with `ocr`.", text: "Images give pictures. With `ocr`, they give only their text." }
 
 const OCR = { today: "Images return recognised text through an installed OCR engine, or the installation needed when none is available.", text: "An installed OCR engine gives image text. Without one, you get installation instructions." }
 
@@ -22,7 +22,7 @@ const FIELD_LINE_ANCHORS = { today: "Prefix each line with its content anchor (\
 
 const FIELD_FILE_PATH = { today: "Absolute path of the file to read", text: "The file path: absolute, or relative to the working directory." }
 
-const FIELD_OCR = { today: "For an image, return recognised text instead of the picture; automatic on a model without image input.", text: "Get the image text instead of the picture. A model without image input gets the text automatically." }
+const FIELD_OCR = { today: "For an image, return recognised text instead of the picture; automatic on a model without image input.", text: "Set true only to get the text of an image. You do not see the picture then. A model without image input gets the text automatically." }
 
 const FIELD_LOSSLESS = { today: "Show complete lines (a line is otherwise cut at 2000 characters); requires offset + limit or ranges, without outline.", text: "Do not cut lines at 2000 characters. Use it with offset and limit, or with ranges, and not with outline." }
 
