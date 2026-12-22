@@ -861,6 +861,10 @@ function special(h: block, path: text): int {
   return 0
 }
 
+function known(h: block) {
+  rt_heap.drained(h, house(h, guard(h)))
+}
+
 function lend(from: block, to: block) {
   store(to + rt_secrets.STORE, load(from + rt_secrets.STORE))
   const kept = load(from + layout.WORKSPACE)
@@ -868,6 +872,7 @@ function lend(from: block, to: block) {
     return
   }
   const held = guard(to)
+  store(held + HOME_NAME, load(kept + HOME_NAME))
   store(held + VAULT, load(kept + VAULT))
   store(held + VAULT_SERIAL, load(kept + VAULT_SERIAL))
   store(held + VAULT_INDEX, load(kept + VAULT_INDEX))

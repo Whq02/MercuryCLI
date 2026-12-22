@@ -354,8 +354,8 @@ const ESCAPE = 64
 const LOW = 176
 const TURNS = 184
 const ENDS = 192
-const FULL = 200
-const SPARE = 208
+const MAKER = 200
+const FULL = 208
 const DONE = 216
 const FROM = 224
 const SPAN = 232
@@ -363,6 +363,8 @@ const RESULTS = 240
 const REFS = 248
 const SLOT = 256
 const STEPS = 32
+const BULK = 0x200000
+const HANDFUL = 512
 const HELD = 1
 const LENT = 2
 const READS = 4
@@ -414,22 +416,28 @@ function serve(h: block, data: block) {
 }
 
 function finish(h: block, entry: block, slot: block) {
+  const maker = load(slot + MAKER)
+  const refs = load(slot + REFS)
+  const made = load(slot) == 0 ? child(maker) : renewed(maker, load(slot))
+  if ((refs & READS) != 0) {
+    rt_ospath.lend(maker, made)
+    store(made + layout.COUNTED, 1)
+  }
+  store(slot, made)
   store(slot + LOW, load(h + layout.STACK_LOW))
   rt_native.direct(h, entry, slot, 0, 0)
-  const spare = load(slot + SPARE)
-  if (spare == 0 || load(slot + FAILURE) != 0) {
+  if (refs != (refs | HELD | READS) || load(slot + FAILURE) != 0 || load(made + layout.HELD) < BULK) {
     return
   }
-  const full = load(slot)
-  store(slot + FULL, full)
-  store(slot, spare)
+  store(slot + FULL, made)
+  store(slot, child(maker))
   rt_native.direct(h, entry, slot, 0, 0)
-  if (load(slot + FULL) != 0) {
-    store(slot, full)
+  if (load(slot + FULL) == 0) {
+    discard(made)
     return
   }
-  store(slot + SPARE, 0)
-  discard(full)
+  discard(load(slot))
+  store(slot, made)
 }
 
 function moved(h: block, slot: block) {
@@ -438,13 +446,33 @@ function moved(h: block, slot: block) {
     store(h + layout.WORKER, landing)
     store(h + TEAM, -1)
     open(h)
-    const results = load(slot + RESULTS)
-    for (let k = 0; k < load(slot + SPAN); k += 1) {
-      store(results + k * 8, rt_own.keep(load(results + k * 8)))
-    }
+    store(load(slot + RESULTS), rt_own.keep(load(load(slot + RESULTS))))
     store(slot + FULL, 0)
   }
   store(h + layout.WORKER, 0)
+}
+
+function renewed(maker: block, h: block): int {
+  unwind(h)
+  const end = load(h + layout.NEXT)
+  if (end < h || end > h + rt_heap.ROOMED) {
+    discard(h)
+    return child(maker)
+  }
+  const chunk = load(h + rt_heap.EMPTY_REGIONS)
+  if (chunk != 0) {
+    dispose(load(chunk + LINK))
+    store(chunk + LINK, 0)
+    store(chunk + rt_heap.REGION_PARKED, 0)
+  }
+  clear(h, end)
+  rt_heap.laid(h, rt_heap.ROOMED)
+  if (chunk != 0) {
+    store(h + rt_heap.EMPTY_REGIONS, chunk)
+    store(h + layout.HELD, rt_heap.ROOMED + load(chunk + rt_heap.REGION_SIZE))
+  }
+  store(h + layout.CAP, load(maker + layout.CAP))
+  return h
 }
 
 function child(h: block): int {
@@ -472,12 +500,7 @@ function gathered(h: block, group: block, members: block, most: number, entry: b
 }
 
 function prepared(h: block, slot: block, input: int, from: int, span: number, work: int, refs: block): int {
-  const made = child(h)
-  if ((refs & READS) != 0) {
-    rt_ospath.lend(h, made)
-    store(made + layout.COUNTED, 1)
-  }
-  store(slot, made)
+  store(slot + MAKER, h)
   store(slot + 8, work)
   store(slot + 16, input)
   store(slot + FROM, from)
@@ -485,24 +508,16 @@ function prepared(h: block, slot: block, input: int, from: int, span: number, wo
   store(slot + REFS, refs)
   store(slot + FAILURE, 0)
   store(slot + TURNS, 0)
-  store(slot + FULL, 0)
-  store(slot + SPARE, (refs & READS) != 0 && (refs & HELD) != 0 ? child(h) : 0)
   store(slot + DONE, 0)
   return slot
 }
 
-function ended(ends: int, turn: slot): int {
-  if (rt_os.read(ends, turn, 8) == 8) {
-    store(load(turn) + DONE, 1)
+function ended(ends: int, turn: block): int {
+  const got = rt_os.read(ends, turn, HANDFUL)
+  for (let at = 0; at < got; at += 8) {
+    store(load(turn + at) + DONE, 1)
   }
-  return 1
-}
-
-function release(slot: block) {
-  discard(load(slot))
-  if (load(slot + SPARE) != 0) {
-    discard(load(slot + SPARE))
-  }
+  return got < 8 ? 1 : got / 8
 }
 
 function dispose(chain: int): int {
@@ -540,22 +555,26 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
   const group = rt_heap.alloc(h, 24)
   const cores = count == 1 || load(h + TEAM) != 0 ? 1 : rt_os.matrixCores(h, group)
   const most = cores < count ? cores : count
-  const ring = most > 1 ? most * ((refs & READS) != 0 ? 8 : 3) : 1
+  const ring = most > 1 ? most * 5 : 1
   const saved = load(h + TEAM)
   const each = (refs & READS) != 0 ? 1 : count / (most * STEPS) + 1
   const last = (count - 1) / each + 1
   const slots = rt_heap.alloc(h, SLOT * ring)
   const results = rt_heap.alloc(h, ring * each * 8)
   for (let j = 0; j < ring; j += 1) {
+    store(slots + j * SLOT, 0)
     store(slots + j * SLOT + RESULTS, results + j * each * 8)
   }
   const members = rt_heap.alloc(h, SLOT * most)
   const turns = stackBytes(16)
   const ends = stackBytes(16)
-  const turn = stackBytes(24)
+  const turn = stackBytes(512)
   store(turns + 8, most > 1 ? rt_os.feed(h, turns) : -1)
   store(ends + 8, load(turns + 8) < 0 ? -1 : rt_os.feed(h, ends))
   let helpers = 0
+  if ((refs & READS) != 0) {
+    rt_ospath.known(h)
+  }
   rt_heap.room(h)
   if (load(ends + 8) >= 0) {
     helpers = gathered(h, group, members, most - 1, entry, load(turns), load(ends + 8))
@@ -573,13 +592,17 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
   let merged = 0
   let away = 0
   while (error == 0 && merged < last || away > 0) {
-    while (error == 0 && next < last && next - merged < ring && away < helpers * 2) {
-      store(turn, prepared(h, slots + next % ring * SLOT, input, items + next * each * 8, next + 1 == last ? count - next * each : each, work, refs))
-      rt_os.write(load(turns + 8), turn, 8)
+    let hand = 0
+    while (error == 0 && next < last && next - merged < ring && hand < HANDFUL && (hand > 0 || away <= helpers * 2) && away < helpers * 4) {
+      store(turn + hand, prepared(h, slots + next % ring * SLOT, input, items + next * each * 8, next + 1 == last ? count - next * each : each, work, refs))
+      hand += 8
       next += 1
       away += 1
     }
-    while (away > 0 && rt_os.fed(h, turn, load(ends))) {
+    if (hand > 0) {
+      rt_os.write(load(turns + 8), turn, hand)
+    }
+    if (away > 0 && rt_os.fed(h, turn, load(ends))) {
       away -= ended(load(ends), turn)
     }
     const first = slots + merged % ring * SLOT
@@ -596,7 +619,6 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
         }
       }
       store(h + TEAM, saved)
-      release(first)
     } else if (error == 0 && next < last && next - merged < ring) {
       const slot = prepared(h, slots + next % ring * SLOT, input, items + next * each * 8, next + 1 == last ? count - next * each : each, work, refs)
       next += 1
@@ -606,9 +628,8 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
       away -= ended(load(ends), turn)
     }
   }
-  while (merged < next) {
-    release(slots + merged % ring * SLOT)
-    merged += 1
+  for (let j = 0; j < ring && j < next; j += 1) {
+    discard(load(slots + j * SLOT))
   }
   if (load(turns + 8) >= 0) {
     rt_os.close(load(turns + 8))

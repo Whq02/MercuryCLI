@@ -57,6 +57,10 @@ function started(size: number): int {
   if (h == 0) {
     return rt_fail.depleted()
   }
+  return laid(h, size)
+}
+
+function laid(h: block, size: number): int {
   store(h + layout.HELD, size)
   store(h + layout.NEXT, h + START)
   store(h + layout.SPENT, -h - START)

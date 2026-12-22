@@ -1080,6 +1080,7 @@ function lend(from: block, to: block) {
   if (kept == 0) {
     return
   }
+  store(block + ACCOUNT, load(kept + ACCOUNT))
   store(block + VAULT, load(kept + VAULT))
   store(block + VAULT_DEVICE, load(kept + VAULT_DEVICE))
   store(block + VAULT_INODE, load(kept + VAULT_INODE))

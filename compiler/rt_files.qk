@@ -250,7 +250,7 @@ function many(h: block, paths: text, most: number, sieve: block): list {
   const guard = most == LISTING ? 0 : rt_ospath.guarded(h)
   const slots = rt_heap.alloc(h, WIDEST * rt_job.PARTS_BYTES)
   const width = spread(h, slots, tasks, count, most, guard, sieve)
-  const packed = bundle(h, tasks, count, most, sieve)
+  const packed = bundle(h, tasks, count, most, sieve, width == 0)
   for (let j = 0; j < width; j += 1) {
     rt_arena.discard(load(slots + j * rt_job.PARTS_BYTES + rt_job.PRIVATE_HEAP))
   }
@@ -281,27 +281,28 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
   const steps = width * TURNS < STEPS ? width * TURNS : STEPS
   const each = count / steps + 1
   const hand = width > 1 ? handed(h, count, each) : -1
-  if (hand < 0) {
-    width = 1
-  }
-  for (let j = 0; j < width; j += 1) {
+  for (let j = 0; j == 0 || j < width; j += 1) {
     const data = slots + j * rt_job.PARTS_BYTES
     store(data + rt_job.FILE_INPUT, rt_job.PARTS_INPUT)
-    store(data + rt_job.PRIVATE_HEAP, rt_arena.begin(h))
+    store(data + rt_job.PRIVATE_HEAP, hand < 0 ? h : rt_arena.begin(h))
     store(data + rt_job.PARTS_TASKS, tasks)
     store(data + rt_job.PARTS_COUNT, count)
     store(data + rt_job.PARTS_EACH, each)
     store(data + rt_job.PARTS_HAND, hand)
     store(data + rt_job.PARTS_SPENT, 0)
     store(data + rt_job.PARTS_SLOTS, slots)
-    store(data + rt_job.PARTS_WIDTH, width)
+    store(data + rt_job.PARTS_WIDTH, hand < 0 ? 1 : width)
     store(data + rt_job.PARTS_MOST, most)
     store(data + rt_job.PARTS_GUARD, guard)
     store(data + rt_job.PARTS_SIEVE, sieve)
   }
+  if (hand < 0) {
+    here(h, slots)
+    return 0
+  }
   for (let j = 0; j < width; j += 1) {
     const data = slots + j * rt_job.PARTS_BYTES
-    const handle = width > 1 ? rt_os.startSync(h, data, entry) : -1
+    const handle = rt_os.startSync(h, data, entry)
     store(data + rt_job.PARTS_HANDLE, handle)
     if (handle < 0) {
       contained(data)
@@ -314,10 +315,19 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
       rt_os.finishSync(h, data, handle)
     }
   }
-  if (hand >= 0) {
-    rt_os.close(hand)
-  }
+  rt_os.close(hand)
   return width
+}
+
+function here(h: block, data: block) {
+  const log = load(h + layout.SCRATCHED)
+  store(h + layout.SCRATCHED, 0)
+  share(data)
+  rt_share.lose(h, load(h + layout.SCRATCHED))
+  store(h + layout.SCRATCHED, log)
+  if (load(data + rt_job.PARTS_BUFFER) != 0) {
+    rt_heap.free(h, load(data + rt_job.PARTS_BUFFER))
+  }
 }
 
 function handed(h: block, count: number, each: number): int {
@@ -436,7 +446,7 @@ function alone(h: block, path: text, most: number, seat: block): int {
   return text
 }
 
-function bundle(h: block, tasks: block, count: number, most: number, sieve: block): list {
+function bundle(h: block, tasks: block, count: number, most: number, sieve: block, own: bool): list {
   const list = rt_list.make(h, 1, count)
   const items = load(list + layout.DATA)
   let seat = 0
@@ -445,6 +455,9 @@ function bundle(h: block, tasks: block, count: number, most: number, sieve: bloc
     const task = tasks + k * TASK
     let text = load(task + 16)
     if (total > BUDGET) {
+      if (own && text > 0) {
+        rt_heap.free(h, text)
+      }
       text = 0
     } else if (text == AGAIN) {
       if (sieve != 0 && seat == 0) {
@@ -455,7 +468,7 @@ function bundle(h: block, tasks: block, count: number, most: number, sieve: bloc
       const path = rt_text.from(h, load(task), load(task + 8))
       text = rt_heap.freed(h, path, most == LISTING ? rt_fileops.listUnsorted(h, path) : alone(h, path, most, seat))
       text = text >= 0 ? text : text == ABSENT ? rt_text.make(h, 0) : 0
-    } else {
+    } else if (!own || text < 0) {
       text = text >= 0 ? rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH)) : text == ABSENT ? rt_text.make(h, 0) : 0
     }
     store(items + k * 8, text)
