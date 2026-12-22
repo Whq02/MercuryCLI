@@ -11,6 +11,7 @@ const FIELD = "\u{1f}"
 const KEY_WORD = "key "
 const SMALL = `Enlarge the terminal to read the whole question${itemGap.GAP}esc says no`
 const WHERE = "Where do you rent?"
+const NO = 1
 const KEY_HINT = `\u{21b5} keep the key${itemGap.GAP}esc back`
 
 let typedKeys: Map<string, string> = new Map()
@@ -31,7 +32,8 @@ function emptyField(): input.Input {
 
 function start(id: string, source: Source, plan: seatAsk.CloudSeatCardPlan): State {
   const vendors = plan.vendors ?? []
-  return { id, source, plan, stage: plan.busy != null ? "busy" : vendors.length == 0 ? "ask" : vendors.length == 1 ? "key" : "vendor", picked: PermissionPrompt.start(), vendor: vendors.length == 1 ? vendors[0] : "", key: emptyField(), said: plan.busy ?? "", quietFrom: cardArrival.arrived() }
+  const stage: Stage = plan.busy != null ? "busy" : vendors.length == 0 ? "ask" : vendors.length == 1 ? "key" : "vendor"
+  return { id, source, plan, stage, picked: { ...PermissionPrompt.start(), focused: stage == "ask" ? NO : 0 }, vendor: vendors.length == 1 ? vendors[0] : "", key: emptyField(), said: plan.busy ?? "", quietFrom: cardArrival.arrived() }
 }
 
 function busy(s: State, said: string): State {
@@ -80,6 +82,14 @@ function still(s: State): Pressed {
   return { state: s, order: "" }
 }
 
+function typedOn(s: State, text: string): Pressed {
+  const row = text.length == 1 ? int(text) : null
+  if (row != null && row >= 1 && row <= options(s).length) {
+    return still({ ...s, picked: { ...s.picked, focused: row - 1 } })
+  }
+  return still({ ...s, picked: { ...s.picked, focused: NO }, quietFrom: cardArrival.arrived() })
+}
+
 function keyPressed(s: State, key: keys.Key, columns: int): Pressed {
   if (key.name == "escape") {
     return (s.plan.vendors ?? []).length > 1 ? still({ ...s, stage: "vendor", said: "", key: emptyField(), quietFrom: cardArrival.arrived() }) : decided(s, false)
@@ -110,6 +120,9 @@ function press(s: State, key: keys.Key, columns: int, rows: int): Pressed {
   }
   if (s.stage == "busy" || !fitsWhole(s, columns, rows)) {
     return still(s)
+  }
+  if (s.stage == "ask" && key.name == "text" && !key.ctrl) {
+    return typedOn(s, key.text)
   }
   const pressed = PermissionPrompt.press(s.picked, options(s), key, "no", width(columns))
   if (pressed.chosen == "") {
