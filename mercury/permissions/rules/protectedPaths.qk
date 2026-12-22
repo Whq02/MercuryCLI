@@ -2,7 +2,8 @@ const HOME_TREES = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".co
 const HOME_FILES = [".netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials"]
 const SYSTEM_TREES = ["/etc/sudoers.d", "/etc/systemd", "/library/keychains"]
 const SYSTEM_FILES = ["/etc/sudoers", "/etc/passwd", "/etc/shadow"]
-const MERCURY_SECRET_PATTERNS = [".credentials.json", ".provider-secrets.json", "*-auth.json", "browser-secrets.json", ".credentials.json.corrupt.*", ".provider-secrets.json.corrupt.*"]
+const MERCURY_SECRET_PATTERNS = [".credentials.json", ".provider-secrets.json", "*-auth.json", "browser-secrets.json", ".credentials.json.corrupt.*", ".provider-secrets.json.corrupt.*", "secrets"]
+const STORE_IN_ANY_HOME = regex.compile("(?:^|/)(?:\\.|appdata/local/)quicksilver(?:[0-9]+|-[a-z0-9][a-z0-9_-]*)?/secrets(?:/|\$)", "")
 
 type HomeIgnores = { home: string, patterns: string[] }
 
@@ -58,6 +59,12 @@ function homed(word: string): string uses files, shell {
   }
   for (const lead of ["%USERPROFILE%", "\${env:USERPROFILE}", "\${USERPROFILE}", "\$env:USERPROFILE}", "\$env:USERPROFILE", "\$USERPROFILE}", "\$USERPROFILE", "\${env:USERPROFILE", "\${USERPROFILE"]) {
     text = swapLead(text, lead, true, profile) ?? text
+  }
+  const local = slashed(shell.env("LOCALAPPDATA") ?? "")
+  if (local != "") {
+    for (const lead of ["%LOCALAPPDATA%", "\${env:LOCALAPPDATA}", "\$env:LOCALAPPDATA", "\${LOCALAPPDATA}", "\$LOCALAPPDATA"]) {
+      text = swapLead(text, lead, true, local) ?? text
+    }
   }
   const mercuryHome = slashed(envUtils.getMercuryHome() ?? "")
   for (const lead of ["\${MERCURY_CONFIG_DIR}", "\$MERCURY_CONFIG_DIR", "%MERCURY_CONFIG_DIR%", "\$env:MERCURY_CONFIG_DIR"]) {
@@ -315,18 +322,22 @@ function mercurySecretPath(path: string, cwd: string): string | null uses files,
   const plain = withoutLineSuffix(target)
   let homes: string[] | null = null
   for (const candidate of protectedPathForms(plain, cwd)) {
-    if (!secretName(paths.basename("posix", candidate))) {
+    if (regex.test(STORE_IN_ANY_HOME, candidate)) {
+      return candidate
+    }
+    const named = secretName(paths.basename("posix", candidate))
+    if (!named && !candidate.includes("/secrets")) {
       continue
     }
     const parent = paths.dirname("posix", candidate)
     const home = conventionalHome(parent)
-    if (home != null && parent == `${home}/.mercury`) {
+    if (named && home != null && parent == `${home}/.mercury`) {
       return candidate
     }
     if (homes == null) {
       homes = mercurySecretReadIgnores().map(entry => comparable(entry.home))
     }
-    if (homes.includes(parent)) {
+    if (named && homes.includes(parent) || homes.some(own => inside(candidate, `${own}/secrets`))) {
       return candidate
     }
   }

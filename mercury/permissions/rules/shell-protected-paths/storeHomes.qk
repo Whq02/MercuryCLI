@@ -1,4 +1,4 @@
-const SECRET_NAME_SAMPLES = [".credentials.json", ".provider-secrets.json", "mcp-auth.json", "x-auth.json", "browser-secrets.json", ".credentials.json.corrupt.1", ".provider-secrets.json.corrupt.1"]
+const SECRET_NAME_SAMPLES = [".credentials.json", ".provider-secrets.json", "mcp-auth.json", "x-auth.json", "browser-secrets.json", ".credentials.json.corrupt.1", ".provider-secrets.json.corrupt.1", "secrets"]
 const CONVENTIONAL_USER_HOME = "(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)"
 const CONVENTIONAL_HOME = regex.compile("^(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)\\/\\.mercury\$", "")
 const HOLDS_CONVENTIONAL_HOME = regex.compile("^(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)\$", "")
@@ -156,7 +156,8 @@ function couldNameSecret(word: string, cwd: string, homes: string[], spelledHome
   const joined = segments.slice(0, at).join("/")
   const fixed = joined != "" ? joined : (expanded.startsWith("/") ? "/" : ".")
   const made = regex.built(`^${wildcardSource(segments.slice(at).join("/").toLowerCase())}\$`, "")
-  if (made.kind != "made") {
+  const parent = regex.built(`^${wildcardSource(segments.slice(at, segments.length - 1).join("/").toLowerCase())}\$`, "")
+  if (made.kind != "made" || parent.kind != "made") {
     globNotCompiled(word)
     return false
   }
@@ -167,6 +168,9 @@ function couldNameSecret(word: string, cwd: string, homes: string[], spelledHome
         continue
       }
       const below = home == folder ? "" : `${home.slice(folder == "/" ? 1 : folder.length + 1)}/`
+      if (regex.test(parent.regex, `${below}secrets`)) {
+        return true
+      }
       for (const name of SECRET_NAME_SAMPLES.concat(secretsHeld(home))) {
         if (regex.test(made.regex, below + name)) {
           return true

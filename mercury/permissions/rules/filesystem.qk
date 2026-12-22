@@ -1498,7 +1498,7 @@ function readDeniedBy(denial: ReadDenial, file: string): bool uses files, shell 
       cut = i + 1
     }
   }
-  if (ownSecretName(file.slice(cut)) && protectedPaths.mercurySecretPath(file, denial.cwd) != null) {
+  if ((ownSecretName(file.slice(cut)) || file.toLowerCase().includes("secrets")) && protectedPaths.mercurySecretPath(file, denial.cwd) != null) {
     return true
   }
   const denies = denial.denies
