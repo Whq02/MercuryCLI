@@ -111,7 +111,7 @@ function providersPage(): string {
     lines.push(tableRow([card.row.split(" \u{2014} ")[0], coded([card.family]), afterName(card.row), coded(modelaccess.variables(card.family)), coded(modelStarts(card.family)), page == null ? "" : `https://${page}`]))
   }
   lines.push("", "Google Gemini reads `GOOGLE_API_KEY` too, and that one wins. xAI and Mistral read a second key for the usage of a team: `XAI_MANAGEMENT_API_KEY` and `MISTRAL_ADMIN_API_KEY`.")
-  lines.push("", "## Sign-ins and accounts", "", `Open one of these with \`/logins WORD\` in a chat. \`${name} auth login\` does not take them. A model id starts with the word: \`compat/github-copilot/MODEL\`. The settings beside the key hold no secret.`, "",
+  lines.push("", "## Sign-ins and accounts", "", `Open one of these with \`/logins WORD\` in a chat, or with \`${name} auth login WORD\` in a terminal. A model id starts with the word: \`compat/github-copilot/MODEL\`. The settings beside the key hold no secret.`, "",
     "| Account | Word | How | Variables for the key | Settings it reads | Note |", "| --- | --- | --- | --- | --- | --- |")
   for (const row of loginFamilyRows.signInRows()) {
     const signIn = signInList.signInOf(row.value.slice("compat/".length))
