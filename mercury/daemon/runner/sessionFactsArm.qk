@@ -295,6 +295,7 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked) } })
   out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))
   out.set("mission", missionFacts())
+  out.set("advisor", valueOf(json.stringify(advisorSettings.advisorFacts())))
   const card = mission.missionCardView(processState.getSessionId())
   if (card != null) {
     out.set("missionCard", valueOf(json.stringify(card)))

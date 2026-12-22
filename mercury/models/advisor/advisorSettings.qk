@@ -20,6 +20,7 @@ door function advisorSwitchOfSession(): bool {
 
 door function advisorSwitchLoaded(on: bool | null) {
   chatAdvisor = on
+  runnerRows.factsMoved()
 }
 
 function saveAdvisorSwitch(record: string, on: bool) uses files, shell, clock, random {
@@ -65,17 +66,12 @@ function advisorFacts(): AdvisorFacts uses files, shell {
   return { on: advisorSeatRefusal("main", settings) == null, chat: advisorSwitchOfSession(), settings: settings.enabled, minutes: settings.minutes, model: model.origin == "unset" ? null : model.model }
 }
 
-function advisorChipWords(facts: AdvisorFacts | null): string | null {
-  if (facts == null || !facts.chat) {
-    return null
+function advisorRowWords(chat: bool): string uses files, shell {
+  if (!chat) {
+    return "off"
   }
-  if (!facts.settings) {
-    return `advisor${itemGap.GAP}off in settings`
-  }
-  if (!facts.on) {
-    return null
-  }
-  return `advisor${itemGap.GAP}${advisorIntervalWords(facts.minutes)}`
+  const settings = readAdvisorSettings()
+  return settings.enabled ? advisorIntervalWords(settings.minutes) : "off in settings"
 }
 
 function advisorChatLine(): string uses files, shell {

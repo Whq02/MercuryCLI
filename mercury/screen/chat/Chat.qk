@@ -1073,10 +1073,5 @@ function nap(): int uses clock {
 }
 
 function adviseWords(): string uses files, shell {
-  const words = advisorSettings.advisorChipWords(advisorSettings.advisorFacts())
-  if (words == null) {
-    return "off"
-  }
-  const prefix = `advisor${itemGap.GAP}`
-  return words.startsWith(prefix) ? words.slice(prefix.length) : words
+  return advisorSettings.advisorRowWords(daemonConnector.advisorFacts(focusedConnector.focusedSessionId())?.chat ?? advisorSettings.advisorSwitchOfSession())
 }

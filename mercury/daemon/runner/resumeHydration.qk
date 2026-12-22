@@ -3,6 +3,7 @@ function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random,
   crew.attach(live.record)
   crew.leads(live.selector)
   sessionRestore.restoreMissionContinuity(live.sessionId, live.selector)
+  advisorSettings.advisorSwitchLoaded(transcriptsWriter.sessionFacts(live.record).advisor)
   const restart = flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON")
   const reason = launchReceipts.coerceRestartReason(restart)
   const pending = restartCarry.pendingQueueLogRows(restartCarry.queueLogRows(live.record))

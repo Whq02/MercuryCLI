@@ -246,6 +246,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       if (seatedMode != null) {
         chosen = seatedMode
       }
+      chat.adviseShown(Chat.adviseWords())
       const current = crewFacts.hostedSeats(daemonConnector.workRoster(id).rows)
       chat.rostered(current.length == 0 ? saved : current)
       chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.tailThoughts(id), displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)
