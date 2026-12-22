@@ -122,7 +122,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, wake:
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
     return 0
   }
-  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...prompt, ...started.rows] })
+  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...started.rows, ...prompt] })
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands, turn)
   crew.close()
@@ -165,9 +165,9 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
       return transcriptsWriter.ended(note.turn, 0, rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }], session.user, session.model)
     }
     const beforeInput = modeNotice.concat(turnAttachments.getAttachmentParts(request, "", note.line))
-    request.history.push({ role: "user", parts: [...riding, ...beforeInput, ...note.parts, ...started.rows], at: note.sentAt ?? clock.now(), id: note.id })
+    request.history.push({ role: "user", parts: [...riding, ...beforeInput, ...started.rows, ...note.parts], at: note.sentAt ?? clock.now(), id: note.id })
     if (saved || riding.length > 0) {
-      session.fold.submitted = { id: note.id ?? null, extra: saved ? beforeInput.concat(started.rows) : beforeInput.concat(note.parts, started.rows) }
+      session.fold.submitted = { id: note.id ?? null, extra: saved ? beforeInput.concat(started.rows) : beforeInput.concat(started.rows, note.parts) }
     }
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed, turn)
