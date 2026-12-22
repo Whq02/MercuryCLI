@@ -1447,7 +1447,7 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
   }
   let tailPart848 = seat.tail
   let sendsPart848 = seat.sends
-  sends.enlist(sendsPart848, tailPart848, send)
+  sends.enlist(sendsPart848, tailPart848, send, seat.facts.facts?.runner == null)
   seat.tail = tailPart848
   seat.sends = sendsPart848
   paintSeat(seat)
@@ -1659,6 +1659,10 @@ door function askPending(id: string, askId: string): bool {
 
 function sendNow(id: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
   return controlCarrier.sendEmptyDetailControl(id, "sendNow")
+}
+
+function reviveRunner(id: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  return controlCarrier.sendControlReceipt(id, "resume", new Map())
 }
 
 function backgroundShell(id: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {

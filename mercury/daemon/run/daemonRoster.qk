@@ -7,6 +7,10 @@ function degraded(reason: string, short: string | null) uses files, shell, scree
   if (short == null || !concourse(short)) {
     return
   }
+  const rec = concourseStore.readSessionWorkers().get(short)
+  if (rec != null && !concourseRecord.isNewbornRecord(rec)) {
+    return
+  }
   try {
     settle.settleConcourseWorker(short)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {

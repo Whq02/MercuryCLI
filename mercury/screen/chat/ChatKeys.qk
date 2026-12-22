@@ -460,6 +460,9 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
           }
         }
       case "edit":
+        if (key.name == "enter" && empty && !covered && !viewing && s.state.seat?.status.runner?.state == "degraded") {
+          s.reviving = true
+        }
     }
   }
   if (rest.length > 0) {

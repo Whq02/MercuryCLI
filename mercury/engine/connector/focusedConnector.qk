@@ -153,6 +153,12 @@ function sendNow(): connectorTypes.CrewmateControlReceiptV1 uses files, shell, n
   return id == "" ? noSessionConnector.controlRefused() : daemonConnector.sendNow(id)
 }
 
+function reviveRunner(): string uses files, shell, network, clock {
+  const id = focusedSessionId()
+  const receipt = id == "" ? noSessionConnector.controlRefused() : daemonConnector.reviveRunner(id)
+  return receipt.outcome == "refused" ? receipt.detail ?? "no reason given" : ""
+}
+
 function backgroundShell(): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.controlRefused() : daemonConnector.backgroundShell(id)

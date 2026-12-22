@@ -130,11 +130,28 @@ function relaunch(record: string, meta: crew.SeatMeta, allowed: bool): bool uses
 const CUT_TURN_ROW = "Continue from where the transcript stops. A tool that was in operation then has no result: examine its effect before you start it again."
 const CUT_TWICE_ROW = "Mercury did not start the turn again. Continue only when the user tells you to. A tool that was in operation then has no result: examine its effect before you start it again."
 
-function wokenBefore(record: string, start: int): bool uses files {
-  const turn = files.notesFrom(record, start) catch {
-    return false
+const CUT_AGAIN_MS = 300000
+const CUT_AGAIN_WORDS = "The process of this chat ended two times in a row during this turn. Mercury does not start the turn again by itself. Your next prompt continues it."
+
+type CutBefore = "none" | "once" | "told"
+
+function cutBefore(history: dialog.Turn[], now: int): CutBefore {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    const turn = history[at]
+    if (turn.role != "user") {
+      continue
+    }
+    if (turn.parts.some(part => part.kind == "text" && part.text == CUT_AGAIN_WORDS)) {
+      return "told"
+    }
+    if (turn.parts.some(part => part.kind == "text" && part.text.includes(CUT_TURN_ROW))) {
+      return now - (turn.at ?? now) < CUT_AGAIN_MS ? "once" : "none"
+    }
+    if (turnReceipt.isTurnBoundary(turn)) {
+      return "none"
+    }
   }
-  return turn.text.includes(CUT_TURN_ROW)
+  return "none"
 }
 
 function recoverLive(live: runnerPorts.Live, held: Map<string, Queued>, now: int) uses files, shell, screen, network, clock, random, secrets {
@@ -159,11 +176,15 @@ function recoverLive(live: runnerPorts.Live, held: Map<string, Queued>, now: int
       }
     }
   }
-  const read = transcriptReader.read(live.record)
-  const cut = read != null && read.begun != ""
-  const twice = cut && read != null && wokenBefore(live.record, read.start)
+  const cut = (transcriptReader.read(live.record)?.begun ?? "") != ""
+  const before = cut ? cutBefore(transcriptReader.past(live.record).history, now) : "none"
+  const twice = before != "none"
   const crewed = relaunched + delivered + stopped > 0
   if (!cut && !crewed) return
+  if (before == "once") {
+    transcriptsWriter.recovered(live.record, [{ role: "user", parts: [{ kind: "text", id: "", text: CUT_AGAIN_WORDS, meta: true, virtual: true, level: "warning" }], at: now }])
+    runnerRows.noticed("warning", CUT_AGAIN_WORDS, "", now)
+  }
   if (twice) runnerRows.awaitOperator()
   const head = `${commandQueue.RESTART_CARRY_ROW_PREFIX}after a ${twice ? "second " : ""}crash${cut ? " during your turn" : ""}${crewed ? `: ${relaunched} background crewmates relaunched, ${delivered} delivered from their receipts, ${stopped} stopped` : ""}`
   commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(twice ? `${head}. ${CUT_TWICE_ROW}` : cut ? `${head}. ${CUT_TURN_ROW}` : head)), uuid: uuid.randomUUID(), priority: "next", ridesNextWords: true }, now)

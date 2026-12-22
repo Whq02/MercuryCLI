@@ -165,21 +165,26 @@ function refusedRevive(reason: string, detail: string): ConcourseReviveOutcome {
   return { outcome: "refused", runnerId: "", pid: null, reason, detail }
 }
 
-function reopenBlankNewborn(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+function reopened(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const records = concourseStore.readSessionWorkers()
   const rows = records.values().filter(w => w.sessionId == sessionId)
   if (rows.some(w => w.endedAt == null)) {
     return null
   }
   const last = rows.sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
-  if (last == null || !concourseRecord.isNewbornRecord(last) || last.stoppedAt != null || last.attachedAt != null) {
+  if (last == null || last.attachedAt != null) {
+    return null
+  }
+  const transcript = concourseTranscriptPath(last)
+  if (concourseRecord.isNewbornRecord(last) ? last.stoppedAt != null : transcript == null || !folders.exists(transcript)) {
     return null
   }
   const runnerId = roster.has(last.runnerId).present ? admit.coldRunnerIdOf(records) : last.runnerId
   if (runnerId == null) {
     return null
   }
-  const open: concourseRecord.ConcourseWorkerRecordV1 = { ...last, runnerId, endedAt: null, crash: null, pid: null, procStart: null, procBirth: null }
+  const tree = last.worktreePath
+  const open: concourseRecord.ConcourseWorkerRecordV1 = { ...last, runnerId, worktreePath: tree != null && folders.folder(tree) ? tree : null, endedAt: null, crash: null, pid: null, procStart: null, procBirth: null }
   concourseStore.updateConcourseWorkers(held => {
     let workers = held
     workers.set(runnerId, open)

@@ -385,6 +385,12 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
         chat.toast({ key: "background-shell", text: receipt.detail ?? "no reason given", priority: "immediate" }, clock.now())
       }
     }
+    if (chat.reviveAsked()) {
+      const refused = !ensureDaemon.ensureOwnedDaemon() ? "the daemon that hosts sessions is not reachable" : focusedConnector.reviveRunner()
+      if (refused != "") {
+        chat.toast({ key: "revive-runner", text: refused, priority: "immediate" }, clock.now())
+      }
+    }
     if (files.system() == "windows") {
       const inFront = windowWin.consoleFront() catch { front }
       chat.consoleFocus(front, inFront, clock.now())

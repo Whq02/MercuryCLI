@@ -416,7 +416,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   if (targetRec != null && retiring && !calledOff) {
     return heldFor(rec, "session-retiring", targetRec.runnerId, target, parkWords, parkMove)
   }
-  let living = targetRec ?? (operatorSpoke ? revive.reopenBlankNewborn(target) : null)
+  let living = targetRec ?? (operatorSpoke ? revive.reopened(target) : null)
   let reviveRefusal = ""
   let revivePermanent = false
   const liveOnEntry = !report && living != null && workerIdentity.workerPidAlive(living)

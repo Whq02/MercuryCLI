@@ -196,7 +196,7 @@ function retireSendsLostWithRunner(mut s: State, queue: seatProjections.QueuedFa
       s.sends[i] = { ...send, crossedRunner: true }
     }
   }
-  const lost = s.sends.filter(send => (send.state == "queued" || send.state == "unconfirmed") && send.withdrawing != true && !listed.includes(send.clientMessageId))
+  const lost = s.sends.filter(send => (send.state == "queued" || send.state == "unconfirmed") && send.withdrawing != true && send.runnerAtEnlist != null && !listed.includes(send.clientMessageId))
   if (lost.length == 0) {
     return false
   }
@@ -339,10 +339,10 @@ function rekeyEcho(mut s: State, from: string, to: string) {
   s.echoRows = next
 }
 
-function enlist(mut s: State, mut tail: daemonTail.State, send: daemonShared.SeatSend) {
+function enlist(mut s: State, mut tail: daemonTail.State, send: daemonShared.SeatSend, runnerUp: bool) {
   let tracked = send
   const generation = s.runnerGeneration
-  if (s.queueReady && generation != null) {
+  if (runnerUp && s.queueReady && generation != null) {
     tracked = { ...send, runnerAtEnlist: generation }
   }
   s.sends = s.sends.filter(each => each.clientMessageId != send.clientMessageId)
