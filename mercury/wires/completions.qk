@@ -470,7 +470,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   charged(state, chunk, family)
   if (terminated != "") {
     const words = `stream terminated by the provider: ${terminated}`
-    const fault: dialog.Fault = { kind: "provider-termination", code: `finish:${terminated}`, message: words, said: words, retryMs: -1, retryable: terminated != "content_filter", inStream: true }
+    const fault: dialog.Fault = { kind: "provider-termination", code: `finish:${terminated}`, message: words, said: words, retryMs: -1, retryable: terminated != "content_filter" || state.text.length > 0 ? true : null, inStream: true }
     state.fault = fault
     state.done = true
     out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })

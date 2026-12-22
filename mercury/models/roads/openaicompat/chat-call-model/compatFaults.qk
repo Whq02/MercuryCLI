@@ -198,7 +198,7 @@ function compatTerminalFaultText(labels: TerminalLabels, fault: dialog.Fault, ty
 }
 
 function terminationNoteOf(lane: string, fault: dialog.Fault): string | null {
-  if (fault.kind != "provider-termination" || (fault.retryable != false && fault.inStream == true)) return null
+  if (fault.kind != "provider-termination" || (fault.retryable == true && fault.inStream == true)) return null
   return match (fault.code ?? "") {
     "finish:content_filter" => `[${lane}] the provider ended this response under its content filter \u{2014} the turn is incomplete by provider policy, not finished.`,
     "finish:insufficient_system_resource" => `[${lane}] the provider ended this response: insufficient system resources (a documented transient) \u{2014} the turn was cut short by the provider, not finished; continue or retry as needed.`,
