@@ -231,11 +231,6 @@ function anthropicFamilyOf(value: string): builtInModelTable.ModelFamily | null 
   return builtInModelTable.parseFirstPartyGeneration(resolveWithSuffix(stripContext1m(value), false))?.family
 }
 
-function tableKnows(id: string): bool {
-  const lowered = id.trim().toLowerCase()
-  return builtInModelTable.canonicalIdToKey(lowered) != null || builtInModelTable.declaredStem(lowered) != null
-}
-
 function vendorWords(row: anthropicCatalogue.AnthropicLiveRow): string {
   const name = row.displayName
   return name == null ? "" : ` (the vendor names it "${name}")`
@@ -244,6 +239,46 @@ function vendorWords(row: anthropicCatalogue.AnthropicLiveRow): string {
 function liveRowDescription(row: anthropicCatalogue.AnthropicLiveRow, family: builtInModelTable.ModelFamily | null): string {
   const defaults = family != null ? `served under its raw id with the ${family} family's defaults` : "served under its raw id; no built-in family declares it, so the generic first-party defaults apply"
   return `${row.id} \u{2014} listed live by the ${row.doors.join(" and ")}${vendorWords(row)}; not in the built-in table, so it is ${defaults}.`
+}
+
+function knownRowDescription(row: anthropicCatalogue.AnthropicLiveRow): string {
+  return `${row.id} \u{2014} listed live by the ${row.doors.join(" and ")}${vendorWords(row)}; served with the facts the built-in table holds for it.`
+}
+
+function listedFamilyOf(row: anthropicCatalogue.AnthropicLiveRow, key: string): builtInModelTable.ModelFamily | null {
+  const line = row.line ?? ""
+  return builtInModelTable.mirrorFamilyOf(line) ?? (builtInModelTable.isFamily(line) ? line : builtInModelTable.parseFirstPartyGeneration(key)?.family)
+}
+
+function releasedAt(row: anthropicCatalogue.AnthropicLiveRow): int | null {
+  const stamp = row.createdAt
+  if (stamp == null) {
+    return null
+  }
+  const ms = dates.parse(stamp) catch {
+    return null
+  }
+  return ms
+}
+
+function releasedLast(row: anthropicCatalogue.AnthropicLiveRow, family: builtInModelTable.ModelFamily | null, live: anthropicCatalogue.AnthropicLiveRow[]): bool {
+  const released = releasedAt(row)
+  if (released == null) {
+    return false
+  }
+  let known = 0
+  for (const other of live) {
+    const key = other.id.trim().toLowerCase()
+    if (!builtInModelTable.declares(key) || (family != null && listedFamilyOf(other, key) != family)) {
+      continue
+    }
+    const at = releasedAt(other)
+    if (at == null || at >= released) {
+      return false
+    }
+    known += 1
+  }
+  return known > 0
 }
 
 function mirrorRowDescription(row: anthropicCatalogue.AnthropicLiveRow, twin: string): string {
@@ -299,14 +334,13 @@ function mergeAnthropicLiveRows(options: ModelOption[], live: anthropicCatalogue
     if (mirror != null) {
       twin = builtInModelTable.mirrorTwinOf(mirror)
     }
-    if (twin == null && tableKnows(key)) {
-      continue
-    }
+    const known = twin == null && builtInModelTable.declares(key)
     listed.push(key)
     if (mirror != null) {
       listed.push(mirror)
     }
-    const family = builtInModelTable.parseFirstPartyGeneration(key)?.family
+    const family = listedFamilyOf(row, key)
+    const first = twin == null && !known && releasedLast(row, family, live)
     let at = -1
     for (let index = 0; index < merged.length; index += 1) {
       if (!isAnthropicModelRow(merged[index])) {
@@ -324,13 +358,19 @@ function mergeAnthropicLiveRows(options: ModelOption[], live: anthropicCatalogue
       for (let index = 0; index < merged.length; index += 1) {
         if (isAnthropicModelRow(merged[index]) && (family == null || anthropicFamilyOf(merged[index].value) == family)) {
           at = index
+          if (first) {
+            break
+          }
         }
       }
     }
-    const raw: ModelOption = twin == null
-      ? { value: id, label: id, description: "", descriptionForModel: liveRowDescription(row, family) }
-      : { value: key, label: engineModel.renderModelName(mirror ?? key), description: "", descriptionForModel: mirrorRowDescription(row, twin) }
-    merged = [...merged.slice(0, at + 1), raw, ...merged.slice(at + 1)]
+    const raw: ModelOption = twin != null
+      ? { value: key, label: engineModel.renderModelName(mirror ?? key), description: "", descriptionForModel: mirrorRowDescription(row, twin) }
+      : known
+        ? { value: id, label: engineModel.renderModelName(id), description: "", descriptionForModel: knownRowDescription(row) }
+        : { value: id, label: id, description: "", descriptionForModel: liveRowDescription(row, family) }
+    const before = first && at >= 0 ? at : at + 1
+    merged = [...merged.slice(0, before), raw, ...merged.slice(before)]
   }
   return merged
 }

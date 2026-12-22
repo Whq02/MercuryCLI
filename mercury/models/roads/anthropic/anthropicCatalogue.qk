@@ -7,11 +7,11 @@ const ANTHROPIC_DOORS: AnthropicDoor[] = ["subscription", "api-key"]
 
 type AnthropicDoor = "subscription" | "api-key"
 
-type AnthropicLiveModel = { id: string, displayName?: string, createdAt?: string }
+type AnthropicLiveModel = { id: string, displayName?: string, createdAt?: string, line?: string, maxInputTokens?: int, maxTokens?: int }
 
 type AnthropicDoorSnapshot = { door: AnthropicDoor, label: string, models: AnthropicLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int, kept?: bool }
 
-type AnthropicLiveRow = { id: string, displayName?: string, doors: string[] }
+type AnthropicLiveRow = { id: string, displayName?: string, createdAt?: string, line?: string, maxInputTokens?: int, maxTokens?: int, doors: string[] }
 
 type AnthropicListState = { models: int, readAtMs: int, error: string | null }
 
@@ -30,7 +30,10 @@ function decodeAnthropicModel(raw: json.Value): AnthropicLiveModel | null {
   }
   const displayName = wirecore.text(raw, "display_name")
   const createdAt = wirecore.text(raw, "created_at")
-  return { id, displayName: displayName.trim() == "" ? null : displayName, createdAt: createdAt.trim() == "" ? null : createdAt }
+  const line = wirecore.text(raw, "line").trim().toLowerCase()
+  const window = wirecore.number(raw, "max_input_tokens")
+  const output = wirecore.number(raw, "max_tokens")
+  return { id, displayName: displayName.trim() == "" ? null : displayName, createdAt: createdAt.trim() == "" ? null : createdAt, line: line == "" ? null : line, maxInputTokens: window > 0 ? window : null, maxTokens: output > 0 ? output : null }
 }
 
 function ask(after: string, headers: Map<string, string>): fetchDeadline.Answered uses shell, network {
@@ -134,7 +137,7 @@ function sameRows(a: AnthropicLiveModel[], b: AnthropicLiveModel[]): bool {
     return false
   }
   for (let index = 0; index < a.length; index += 1) {
-    if (a[index].id != b[index].id || a[index].displayName != b[index].displayName) {
+    if (a[index].id != b[index].id || a[index].displayName != b[index].displayName || a[index].maxInputTokens != b[index].maxInputTokens || a[index].maxTokens != b[index].maxTokens) {
       return false
     }
   }
@@ -268,7 +271,7 @@ function anthropicLiveUnion(): AnthropicLiveRow[] {
         }
         continue
       }
-      rows.push({ id: model.id.trim(), displayName: model.displayName, doors: [snapshot.label] })
+      rows.push({ id: model.id.trim(), displayName: model.displayName, createdAt: model.createdAt, line: model.line, maxInputTokens: model.maxInputTokens, maxTokens: model.maxTokens, doors: [snapshot.label] })
     }
   }
   return rows
@@ -277,4 +280,16 @@ function anthropicLiveUnion(): AnthropicLiveRow[] {
 function anthropicListedModel(id: string): AnthropicLiveRow | null {
   const key = factsCapabilities.normalizeForEnginePins(id)
   return anthropicLiveUnion().find(row => row.id.toLowerCase() == key)
+}
+
+function anthropicStatedModel(id: string): AnthropicLiveModel | null {
+  const key = factsCapabilities.normalizeForEnginePins(id)
+  for (const door of ANTHROPIC_DOORS) {
+    const stated = getCachedAnthropicDoorCatalogue(door)?.models.find(model => model.id.trim().toLowerCase() == key)
+    if (stated == null) {
+      continue
+    }
+    return stated
+  }
+  return null
 }

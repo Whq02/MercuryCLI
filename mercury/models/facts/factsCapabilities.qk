@@ -146,6 +146,10 @@ function enginePinnedWindow(model: string, route: string | null): int | null use
   return null
 }
 
+function listedNewModel(id: string): anthropicCatalogue.AnthropicLiveModel | null {
+  return builtInModelTable.declares(id) ? null : anthropicCatalogue.anthropicStatedModel(id)
+}
+
 function baseContextWindow(model: string, disabled: bool, betas: string[], current: modelOverrides.Snapshot): ContextResolution uses files, shell {
   if (has1mContext(model, disabled)) {
     const unsuffixed = withoutFirst1m(model)
@@ -161,6 +165,16 @@ function baseContextWindow(model: string, disabled: bool, betas: string[], curre
       return fallback(`the ${route == "openrouter" ? "OpenRouter" : route == "nous" ? "Nous Portal" : "Gemini"} catalogue states no context length for this model (or is not fetched yet) \u{2014} conservative default`)
     }
     return clamped(stated, "live-current", false, disabled)
+  }
+  if (route == "anthropic") {
+    const id = normalizeForEnginePins(model)
+    const stated = listedNewModel(id)?.maxInputTokens
+    if (stated != null) {
+      return clamped(stated, "live-current", false, disabled)
+    }
+    if (builtInModelTable.familyHeadOf(id) != null) {
+      return fallback("Anthropic's model list states no context window for this model (or is not read yet) \u{2014} conservative default")
+    }
   }
   if (modelIsNatively1M(model, current.pins)) {
     return clamped(1000000, "static-pin", false, disabled)
@@ -287,6 +301,7 @@ function getModelInputCeiling(model: string, window: int): int uses files, shell
 function pinnedOutputMaximum(model: string): int | null uses files, shell {
   const id = normalizeForEnginePins(model)
   const route = routeLaw.declaredRouteOf(model)
+  if (route == "anthropic") return listedNewModel(id)?.maxTokens
   if (route == "deepseek") return deepseekCatalogue.deepseekLiveModel(id)?.outputMax ?? deepseekPins.deepseekDisplayPin(id)?.outputMax
   if (metaPins.isMetaModelId(id)) return metaPins.metaDisplayPin(id)?.outputMax
   if (zenPins.isZenModelId(id)) return zenPins.zenDisplayPin(id)?.outputMax

@@ -17,6 +17,11 @@ function routeOf(id: string): string uses shell {
   return recognition.kind == "declared" ? recognition.route : ""
 }
 
+function listRoadOf(id: string): string uses shell {
+  const recognition = idSpaces.recognizeModelId(id)
+  return recognition.kind == "declared" || recognition.kind == "first-party" ? recognition.route : ""
+}
+
 function entriesOnRoadOf(typed: string): modelNameMatcher.ModelNameEntry[] uses shell {
   const road = routeOf(typed)
   const entries = reachableModelEntries()
@@ -60,7 +65,7 @@ function settleModelName(typed: string, unlistedIds: "ask" | "pass", now: int): 
     return matched
   }
   readUnreadLiveLists(now)
-  const road = routeOf(matched.typed)
+  const road = listRoadOf(matched.typed)
   if (road != "" && isIdShapedModelWord(matched.typed) && !catalogueOnDemand.readCatalogueForRefusal(road, now)) {
     return null
   }

@@ -110,7 +110,24 @@ function readCataloguesForOtherFamilies(home: string | null): string[] uses file
   return read
 }
 
+function anthropicListReadForRefusal(now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  const allowed = catalogueGate.catalogueTrafficVerdict("anthropic").allowed
+  for (const door of anthropicCatalogue.anthropicDoors()) {
+    if (allowed) {
+      anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)
+    }
+    const read = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+    if (read == null || read.lastError != null || read.models.length == 0 || catalogueKeep.due(read.fetchedAtMs, now)) {
+      return false
+    }
+  }
+  return true
+}
+
 function readCatalogueForRefusal(family: string, now: int): bool uses files, shell, network, clock, random, screen, secrets {
+  if (family == "anthropic") {
+    return anthropicListReadForRefusal(now)
+  }
   if (family == "qwen") {
     return qwenAccounts.resolveQwenAccount() == null || qwenCatalogue.readForRefusal(now) != null
   }
