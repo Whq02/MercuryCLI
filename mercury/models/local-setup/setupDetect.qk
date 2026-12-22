@@ -39,7 +39,7 @@ function listedWords(models: string[]): string {
   return models.length > LISTED_IN_WORDS ? `${count}: ${shown}, \u{2026}` : `${count}: ${shown}`
 }
 
-function detectLocalServers(now: int): setupTypes.DetectedServer uses shell, network, clock, files, random, screen, secrets {
+function detectLocalServers(now: int): setupTypes.DetectedServer uses shell, network, clock, files, random, screen {
   const probed = localDiscovery.localProbeTargets()
   if (probed.length == 0) {
     return { kind: "none", models: [], root: "", label: "none", probed, words: "no server probed: MERCURY_LOCAL_PROBE_TARGETS=none turns probing off" }

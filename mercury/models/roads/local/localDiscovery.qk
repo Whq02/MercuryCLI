@@ -67,18 +67,9 @@ const LLAMACPP_DEFAULT_ROOT = "http://127.0.0.1:8080"
 const LLAMACPP_SECOND_ROOT = "http://127.0.0.1:9931"
 
 let cached: LocalDiscoverySnapshot | null = null
-let serverKey: string | null = null
 
 door function getCachedLocalDiscovery(): LocalDiscoverySnapshot | null {
   return cached
-}
-
-door function heldServerKey(): string | null {
-  return serverKey
-}
-
-door function holdServerKey(key: string | null) {
-  serverKey = key
 }
 
 function kindOf(word: string): compatWire.LocalServerKind | null {
@@ -170,7 +161,7 @@ function askJson(url: string, method: string, body: string): Asked | null uses n
 }
 
 function askJsonWithin(url: string, method: string, body: string, timeoutMs: int): Asked | null uses network {
-  return askJsonKeyed(url, method, body, timeoutMs, heldServerKey())
+  return askJsonKeyed(url, method, body, timeoutMs, null)
 }
 
 function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int, key: string | null): Asked | null uses network {
@@ -716,7 +707,7 @@ function probeTarget(target: ProbeTarget): LocalServerRecord | null uses network
   }
 }
 
-function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, network, clock, files, random, screen, secrets {
+function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, network, clock, files, random, screen {
   return discoverOver(servingTargets(), (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim() != "", now)
 }
 
@@ -742,8 +733,7 @@ function answeringRoots(roots: string[]): Set<string> uses files, shell, network
   return answering
 }
 
-function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDiscoverySnapshot uses files, shell, network, clock, random, screen, secrets {
-  holdServerKey(localApiKey.resolveLocalApiKey()?.key)
+function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDiscoverySnapshot uses files, shell, network, clock, random, screen {
   const second = !pinned && targets.some(t => t.kind == "llamacpp" && t.root == LLAMACPP_DEFAULT_ROOT)
   let roots = targets.map(t => t.root)
   if (second) {
@@ -786,7 +776,7 @@ door function settled(snapshot: LocalDiscoverySnapshot): bool {
   return before == null || before.targetCount != snapshot.targetCount || before.servers != snapshot.servers
 }
 
-function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network, clock, files, random, screen, secrets {
+function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network, clock, files, random, screen {
   if (fresh(force, now)) {
     return false
   }
@@ -797,7 +787,7 @@ function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network,
   return false
 }
 
-function refreshLocalDiscoveryAlso(also: ProbeTarget[], now: int): bool uses shell, network, clock, files, random, screen, secrets {
+function refreshLocalDiscoveryAlso(also: ProbeTarget[], now: int): bool uses shell, network, clock, files, random, screen {
   let targets = servingTargets()
   const before = targets.length
   for (const target of also) {
