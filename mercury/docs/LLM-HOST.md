@@ -493,7 +493,7 @@ under the local project, including video posters. `remote` in the result
 names the machine. A stopped machine or lost tunnel returns an error; no
 replacement is rented. Manage or terminate the machine in `/llmhost`.
 Active media setup and generation count as activity for the two-hour idle
-rule. See [Images and video](MEDIA.md#run-on-a-rented-gpu) for the controls,
+rule. See [Images and video](MEDIA.md) for the controls,
 local output settings and licence terms.
 
 ## Run a model on your own computer: `MY COMPUTERS` and `mercury host`

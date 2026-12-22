@@ -260,6 +260,7 @@ function startSessionServices() uses files, network, shell, clock, random, secre
 }
 
 function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  processState.setSessionProjectDir(sessionHomePin.consumeSessionHomePin())
   processState.setSessionPersistenceDisabled(commandLine.on(given, "ephemeral") || retentionSweep.transcriptWritingOff())
   catalogueKeep.loadKept()
   const mcpRefused = mcpConfigs.resolveMcpConfigs(given)

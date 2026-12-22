@@ -232,7 +232,7 @@ function captureRejectedOpenaiRequest(capture: wireDumpReader.Rejected, fault: d
   if (request == null || recovering(status, fault, request, capture.sent)) {
     return null
   }
-  const root = processState.getSessionProjectDir() ?? transcriptsPaths.activeProjectDir()
+  const root = transcriptsPaths.activeProjectDir()
   if (root == null) {
     return null
   }

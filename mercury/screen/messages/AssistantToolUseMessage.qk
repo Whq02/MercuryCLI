@@ -23,7 +23,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   }
   const result = use.result
   const resolved = result != null && result.kind == "result"
-  const errored = result != null && result.kind == "result" && result.failed
+  const errored = ToolRowLead.stopped(result)
   const rawResult: json.Value = result != null && result.kind == "result" ? result.toolUseResult ?? null : null
   const showCompactMeta = resolved && !errored && !verbose && rawResult != null
   const target = toolViewsRegistry.renderToolUseMessage(call.name, input, verbose)

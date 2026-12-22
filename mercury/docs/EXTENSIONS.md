@@ -1,238 +1,299 @@
 # Extensions
 
-An **extension** is a folder with one manifest, `mercury-extension.json`, that names it,
-versions it, says what it adds to Mercury and what it needs from the machine. Everything
-else in the folder is content the manifest points at; Mercury reads nothing that is not
-declared. Extensions come from **sources** you add: a git repository on any
-host, a local folder, or an archive. Mercury ships with no source and adds none by
-itself.
+<!-- answers: how to find, install, approve, disable, update or remove an extension, what an approval permits, how to make and share an extension of your own, how to write a skill (SKILL.md) and why a skill does not show -->
 
-This page is for extension authors: how to write an extension, publish a source, and what
-users see when installing and managing it. The interactive board is `/extensions` (two sections:
-installed and sources); the headless commands are `mercury extensions <verb>`.
+An extension is a folder that adds skills, commands, hooks, MCP servers or keys to Mercury. Its file `mercury-extension.json` lists all that it adds. Mercury runs nothing of an extension before you approve it.
 
-## What an extension is
+For a single item that only you use, an extension is not necessary:
 
+| You want | Read |
+| --- | --- |
+| to tell Mercury how you do a task | [Write a skill](#write-a-skill) |
+| to give Mercury the tools of an MCP server | [MCP servers](KIT.md) |
+| to run your own command at an event | [Hooks](HOOKS.md) |
+
+## Install an extension
+
+Mercury has no public list of extensions. You get an extension from a source: a git address, a folder or an archive (`.zip`, `.tgz`).
+
+1. In a chat, type `/extensions`.
+2. Press `a`.
+3. Write the address or the path of the source. Then press `↵`. Mercury shows the extensions of that source and installs nothing.
+4. Select an extension. Then press `i`. Mercury shows a card.
+5. Read the card: [What your approval permits](#what-your-approval-permits). To approve, press `↵`. To go back, press `esc`.
+6. Press `r`. The row reads `⠿ on`, and this chat can use the extension.
+
+On the card, `↵` approves the extension for all your projects, and `p` only for this project.
+
+In a terminal, two commands do the same. The second command shows the card and asks `approve? [y/N]`:
+
+```sh
+mercury extensions add https://git.example.com/team/shelf.git
+mercury extensions install team-tools
 ```
-review-tools/
-├── mercury-extension.json        the one manifest (required; the folder's root)
-├── README.md                     for humans (recommended)
-├── skills/
-│   ├── review/SKILL.md           one skill = one folder with SKILL.md
-│   └── summarise/SKILL.md
-├── commands/
-│   └── changelog.md              one command = one markdown prompt file
 
-└── server/
-    └── index.mjs                 whatever the extension's own servers need
-```
+To get one branch or one tag, write its name after the address: `https://git.example.com/team/shelf.git#v0.1.0`.
 
-Skills, hooks and servers use the same formats as a project's
-`.mercury/` directory. Commands are specific to extensions. An extension
-you install can contribute:
+## What your approval permits
 
-- **skills**: directories whose child folders each hold a `SKILL.md`; registered as
-  `/<name>:<skill>`, user-invocable and model-invocable per the skill's own frontmatter.
-- **commands**: directories of `<cmd>.md` prompt files (one level deep; a subdirectory
-  namespaces `/<name>:<dir>:<cmd>`).
+CAUTION: If you do not trust the owner of an extension, do not approve it. Its programs run on your computer with your permissions.
 
-- **hooks**: the standard hooks format (event → entries, `run` entries only, each
-  with its own `match`; see [HOOKS.md](HOOKS.md)); each is time-bounded, its output is
-  bounded, and a failing hook is logged and counted, never fatal to the session.
-- **servers**: MCP servers (`stdio`, `http`, or `sse`), connected as
-  `ext:<name>:<server>`; their tools reach the model like any MCP tool and pass the
-  permission engine like any MCP tool.
-- **language**: language servers in Mercury's config format, started as
-  `ext:<name>:<server>`.
-- **keybindings**: default chords for the extension's own commands and skills, applied
-  only when your keybindings leave the chord free.
+| Part of the card | What it shows |
+| --- | --- |
+| `runs on your machine` | Each hook, MCP server and language server, with its full command. |
+| `reaches the model` | Its skills and commands by name, its servers and its keys. |
+| `needs` | Programs, variables, network addresses and options that it uses. |
 
-Only bundled extensions can declare `contributes.companion`. [Computer
-Pilot](COMPUTER-USE.md#the-message-bar-computer-pilot) uses it for the
-optional message bar on macOS and Windows.
+After your approval:
 
-The `needs` block declares binaries, env vars, network hosts (informative, shown on the
-approval card) and user-configured `options`. A `sensitive` option lives in the
-secure store, never a settings file; it renders as a visible placeholder in any prose the
-model reads and is passed only to hook and server environments.
+- Its hooks and servers start without a question, in each permission mode. They can read, change and send each file that you can read, change and send.
+- They get the variables of your terminal, for example a token that you set there. They do not get the keys of your providers.
+- A hook can refuse a tool call. It can also permit a tool call that Flow asks you about, for example `git push`.
+- In Default mode, Mercury asks before it uses a tool of its servers. In Flow and Sovereign it does not ask.
 
-<!-- contract:begin — generated by scripts/extensions/gen-contract.ts; edit the schemas, not this section -->
+The card does not show the text of a skill or the content of a script. Read these files in the source before you approve. A network address on the card is only information from the owner: Mercury does not stop a different address.
 
-## The contract (generated from the runtime schemas)
+Your approval is for the files that you saw. If one of them changes, Mercury asks you again. A new version number or a new description alone does not need a new approval.
 
-- an extension's name: lowercase letters, digits and hyphens, 1–40 characters, starting with a letter or digit; the id everywhere is `<name>@<source label>`; the reserved labels are `project`, `session`, `mercury`.
-- ONE manifest, `mercury-extension.json`, at the extension root; every path in it stays inside the root.
-- ONE catalogue, `mercury-extensions.json`, at a source root — or a single `mercury-extension.json` when the repository IS the extension.
-- unknown top-level keys: a warning at load, an error under `mercury extensions inspect`; unknown keys INSIDE `contributes`/`needs` are errors at load.
-- `module` is reserved: this build loads declarative extensions; `module` is reserved.
-- approval is per contributions hash — sha256 over the canonicalised `contributes` + `needs` blocks plus a digest of every delivered file under the extension root (skill and command bodies, hook and server scripts), the root `mercury-extension.json` itself excepted: a version bump alone carries approval over; a changed command line, server, need, or any changed delivered byte re-asks.
-- the substitutions: `${MERCURY_EXTENSION_ROOT}`, `${MERCURY_EXTENSION_DATA}`, `${option.KEY}` in command lines, args, env values and prompt bodies; every other `${…}` stays literal. Hooks and servers receive `MERCURY_EXTENSION_ROOT`, `MERCURY_EXTENSION_DATA` and one `MERCURY_EXTENSION_OPTION_<KEY>` per option; a `sensitive` option renders a visible placeholder in prose the model reads.
+## Disable or enable an extension
 
-### `mercury-extension.json` — field by field
+Open `/extensions`. Select the extension. Then press `space`. The line below the list says `team-tools off — this chat and new chats in this folder.` To enable it again, press `space` again.
 
-| field | shape | required | meaning |
-|---|---|---|---|
-| `name` | string | yes | The extension's name — half of its id (<name>@<source label>) and the namespace of every contribution. lowercase letters, digits and hyphens, 1–40 characters, starting with a letter or digit. |
-| `version` | string | yes | Any non-empty string without whitespace. Keys updates and approval; Mercury detects "different", the catalogue says which is newer. |
-| `description` | string | yes | One line, at most 200 characters; shown on the approval card and on the extension's card and side pane in /extensions, and printed by mercury extensions enable. |
-| `author` | object | no | Shown in the detail pane. |
-| `author.name` | string | yes | The author's name. |
-| `author.url` | string | no | The author's URL. |
-| `homepage` | string | no | A URL, shown in the detail pane. |
-| `license` | string | no | The licence identifier, shown in the detail pane. |
-| `mercury` | string | no | A version floor (`>=x.y.z`). Unmet ⇒ broken with the reason "needs Mercury ≥ x.y.z". |
-| `contributes` | object | no | What the extension adds to Mercury. Skills, hooks and servers keep the shape the operator places by hand in the project config estate; commands are the extension's own. |
-| `contributes.skills` | list of string | no | Directories whose child directories each hold a SKILL.md — one skill each, registered as /<name>:<skill>. |
-| `contributes.commands` | list of string | no | Directories of <cmd>.md prompt files (one level deep; a subdirectory namespaces /<name>:<dir>:<cmd>), registered as /<name>:<cmd>. |
+To disable it in all folders, type `mercury extensions disable team-tools@team-shelf` in a terminal. The text after `@` is the name of the source. A chat that runs keeps the extension until you press `r` in `/extensions`. `mercury extensions enable` does the opposite.
 
-| `contributes.hooks` | map of name → list of object | no | Hook event name → command hooks, the operator's own hooks shape (`run` entries only, each with its own `match`). The event names are the one table's; a name outside it is skipped with a health note. |
-| `contributes.servers` | map of name → object or object | no | MCP servers by short name, the operator's own server shape (stdio, http or sse). Connected as ext:<name>:<server>; their tools pass the permission engine like any MCP tool. |
-| `contributes.language` | map of name → object | no | Language servers by short name, Mercury's language-server config shape. Started as ext:<name>:<server>. |
-| `contributes.language.<name>.command` | string | yes | The executable to spawn (a bare name is looked up on PATH; an absolute path may contain spaces). |
-| `contributes.language.<name>.args` | list of string | no | Arguments passed to the server. |
-| `contributes.language.<name>.extensionToLanguage` | map of name → string | yes | File extension (with the dot) → language identifier; at least one entry. |
-| `contributes.language.<name>.transport` | `stdio` · `socket` | no | 'stdio' (default) or 'socket'. |
-| `contributes.language.<name>.env` | map of name → string | no | Environment for the spawned process. |
-| `contributes.language.<name>.initializationOptions` | value | no | Server-specific `initialize` options (opaque). |
-| `contributes.language.<name>.settings` | value | no | Server settings sent with `workspace/didChangeConfiguration` (opaque). |
-| `contributes.language.<name>.workspaceFolder` | string | no | The workspace root to initialise the server with. |
-| `contributes.language.<name>.startupTimeout` | integer | no | Milliseconds to wait for `initialize` before failing. |
-| `contributes.language.<name>.shutdownTimeout` | integer | no | Milliseconds to wait for the graceful shutdown before the child is killed (default 2000). |
-| `contributes.language.<name>.requestTimeout` | integer | no | Milliseconds a single request may wait for its answer before it is cancelled and refused (default 30000); one budget covers a whole call, retries included. |
-| `contributes.language.<name>.restartOnCrash` | boolean | no | Whether a crashed server may restart lazily on next use (default true). |
-| `contributes.language.<name>.maxRestarts` | integer | no | Cap on (re)start attempts before giving up. |
-| `contributes.language.<name>.disabled` | boolean | no | Skip this server entirely (the row stays visible to status surfaces as disabled). |
-| `contributes.language.<name>.diagnosticsOnly` | boolean | no | A linter-class lane: participates in document sync and diagnostics, never as the primary for navigation/refactor operations. |
-| `contributes.language.<name>.idleTimeoutMs` | integer | no | Stop the server after this long with no requests; it restarts lazily on next use. |
-| `contributes.language.<name>.rootMarkers` | list of string | no | Workspace files that mark a project this server owns ("Cargo.toml", "*.sln") — detection metadata for catalogue-style offers. |
-| `contributes.keybindings` | map of name → string | no | Default chords → one of THIS extension's own commands or skills (`/<name>:…`). Applied only when the operator's keybindings leave the chord free. |
-| `needs` | object | no | What the extension requires from the machine and the operator. |
-| `needs.binaries` | list of string | no | Executables that must be on PATH. Probed at health time; missing ⇒ partial with "x not on PATH". |
-| `needs.env` | list of string | no | Environment variables the extension reads. Probed; unset ⇒ partial with "X unset". |
-| `needs.network` | list of string | no | Hosts it talks to. Informative: painted on the approval card and the detail pane; not enforced. |
-| `needs.options` | map of name → object | no | Operator-configured values, collected on approval and editable later. Each reaches hooks as MERCURY_EXTENSION_OPTION_<KEY> and substitutes as `${option.KEY}`. |
-| `needs.options.<name>.type` | `string` · `number` · `boolean` · `directory` · `file` | yes | The value kind the operator is asked for. |
-| `needs.options.<name>.title` | string | no | The short label shown when the operator is asked. |
-| `needs.options.<name>.description` | string | no | One line explaining what the value is for. |
-| `needs.options.<name>.required` | boolean | no | A required option left empty makes the extension partial with the reason "option X not set". |
-| `needs.options.<name>.default` | string or number or boolean or list of string | no | The value used until the operator sets one. |
-| `needs.options.<name>.sensitive` | boolean | no | Stored in the secure store, never the settings file; never substituted into prose the model reads (a placeholder naming the key appears instead). |
-| `needs.options.<name>.multiple` | boolean | no | Accept a list of values. |
-| `needs.options.<name>.min` | number | no | Lower bound for a number option. |
-| `needs.options.<name>.max` | number | no | Upper bound for a number option. |
-| `module` | value | no | Reserved for the in-process code tier. this build loads declarative extensions; `module` is reserved. |
+To disable only a part of an extension:
 
-### `mercury-extensions.json` — field by field
+1. Select the extension. Then press `↵`.
+2. Press the letter of the part: `s` for skills, `h` for hooks, `m` for servers, `k` for keys.
+3. Press `esc`. Then press `r`.
 
-| field | shape | required | meaning |
-|---|---|---|---|
-| `name` | string | yes | The source's label: lowercase letters, digits and hyphens, 1–40 characters, starting with a letter or digit; not one of the reserved labels project, session, mercury. Unique among the operator's sources. |
-| `description` | string | no | One line about the source, shown in the sources list. |
-| `homepage` | string | no | A URL for humans. |
-| `extensions` | list of object | yes | The extensions this source offers. |
-| `extensions[].name` | string | yes | The extension's name. Must equal the manifest's `name` — a mismatch is a lying catalogue and the install refuses. |
-| `extensions[].version` | string | yes | The version offered. Must equal the manifest's `version` at that ref — a mismatch refuses the install. |
-| `extensions[].description` | string | yes | One line, painted in the source view. |
-| `extensions[].path` | string | no | Where the extension lives inside this source (`./review-tools`); never escapes the source root. Exactly one of `path` or `git`. |
-| `extensions[].git` | string | no | A git URL when the extension lives in another repository; fetched only at install time, and the card names the URL first. Exactly one of `path` or `git`. |
-| `extensions[].ref` | string | no | The branch or tag to fetch for a `git` entry. |
+## Set the options of an extension
 
-<!-- contract:end -->
+An extension can ask for values, for example an API key. After your approval, Mercury asks for the necessary values. To change a value later:
 
-## The maker's loop
+1. Open `/extensions`. Select the extension. Then press `o`.
+2. Write the value. Then press `↵`. `esc` skips a value.
+3. Press `r`.
 
-1. `mercury extensions scaffold review-tools` writes the folder (manifest with the
-   required fields, an empty `skills/`, a README), or you can write it by hand from this page.
-2. Put it in the project: `.mercury/extensions/review-tools/`. Open Mercury there.
-   `/extensions` shows `◇ found`. Press `i` to open the approval card (what it will run on
-   your machine, what it adds to the model's tools, and what it needs) and approve it.
-3. Edit a skill; press `r` (or `/extensions reload`): the change is live. If the
-   manifest's contributions changed, the row reads `changed — re-approve` and the card
-   shows the diff.
-4. `mercury extensions inspect .mercury/extensions/review-tools` lints everything the
-   runtime tolerates (unknown top-level keys, a hook whose script is missing).
-5. Publish: push the folder as its own repository (a single-extension source) or add
-   it to a catalogue. Others add the URL.
+A `sensitive` value shows as dots. Mercury does not put it in the settings file, and the model does not see it. The hooks and servers of that extension get it.
 
-## Publishing a source
+## Update an extension, or go back
 
-A source root carries ONE of:
+Mercury does not update an extension automatically.
 
-- `mercury-extensions.json`: a catalogue listing extensions (a multi-extension source), or
-- `mercury-extension.json`: a single extension, where the repository itself is the source.
+1. Open `/extensions`. Press `tab` to go to `sources`.
+2. Select the source. Then press `u`. The line below the list says `team-shelf: 1 update found`.
+3. Press `tab` to go back. Select the extension. Then press `U`.
+4. If its files changed, the card opens again. `+` marks a new line and `−` marks a removed line. To approve, press `↵`. To keep your version, press `k`.
+5. Press `r`.
 
-A catalogue entry names the extension, the version at that ref, one line of description,
-and exactly one of `path` (inside this source) or `git` (+ optional `ref`) for an entry
-hosted in another repository. A catalogue whose `name`/`version` disagree with the
-fetched manifest is refused on install.
+To go back to the version before the update, press `P`. You can do this until the new version loads one time without a fault.
 
-Ship a `README.md` from the template (`docs/templates/extension-source-README.md`, also
-written by `mercury extensions scaffold --source`): what the source includes, how to add it,
-what each extension needs, who maintains it, and the licence.
+In a terminal, use `mercury extensions refresh`. Then use `mercury extensions update team-tools@team-shelf`.
 
-## Installing and managing extensions
+## Uninstall or block an extension
 
-On the first start of Mercury 2.0, the main profile takes over the current installed
-copies it can load from Mercury 1.1. Approval and switches stay as they were.
-A changed copy needs a new install. Extensions that define agents cannot run in 2.0.
-The first chat or terminal `mercury extensions list` names the copies left behind.
-It offers an install command only for a compatible copy it can check in the source.
-Check the approval card before you accept it. Private extension data, earlier
-versions and pending updates stay in the 1.1 home.
+To uninstall an extension, open `/extensions` and select it. Press `x`. Then press `↵`. This removes its files, your approval, its options and its data. If it has data, Mercury asks first: `y` deletes the data and `k` keeps it.
 
-- `mercury extensions add <url|path|archive>` (or `a` on the sources tab): classify,
-  blocklist check, fetch, validate, label, record. Adding never installs.
-- `i` / `mercury extensions install <name>[@label]`: fetch the copy, then show the approval
-  card over the manifest. `--yes` is the only scripted approval. Approval is per
-  exact contributions hash: a version bump that changes nothing carries approval over;
-  an update that adds a hook shows the diff and asks again.
-- `space`/`enable`/`disable`: toggle the switch, everywhere or per project; switching an
-  extension on from its row shows its description below the list; `b` blocks;
-  `x`/`uninstall` removes everything (files, records, switches, options, secrets, and data,
-  or keeps the data on request). `/extensions` in a chat
-  adds a second switch: it turns an extension off for that chat and for new chats
-  in that folder, and a session loads an extension only when both switches are on
-  ([KIT.md](KIT.md)).
-- A switch reaches every open session, sessions an earlier Mercury (1.1.3 or later)
-  still runs after an update included. Once an extension is off, a call to one of
-  its server's tools that a session or crewmate still holds is refused, naming the
-  extension and `/extensions`, and the server is not started again.
-- `u`/`refresh` refreshes a source to check for a newer version;
-  `U`/`update` applies one; the previous version is kept until the first clean load and
-  `--previous` swaps back.
-- Health lives on the row, always with the reason: `● on` · `◑ partial   server x: node
-  not on PATH` · `✕ broken   manifest invalid: contributes.hooks[0]`. `/health` carries
-  one `extensions` row.
+To remove a source, press `tab` to go to `sources`. Select the source. Press `x`. Then press `↵`. The extensions that you installed from it stay. `y` removes them also.
 
-## The verbs
+To block an extension or a source, press `b` on its row. The row reads `⠛ blocked`. No chat can use it until you press `b` again. In a terminal, `mercury extensions fence git.example.com` blocks all sources of one host.
 
-| verb | does |
-|---|---|
-| `list [--json] [--source <label>]` | the installed roster with state + first reason; or a source's offer |
-| `sources [--json]` | the sources with state |
-| `add <url\|path\|archive> [--label <l>]` | add a source (installs nothing) |
-| `remove <label> [--and-extensions]` | remove a source; its copies keep working |
-| `refresh [<label>]` | refresh one or every source; prints the updates found |
-| `install <name>[@label] [--yes] [--project]` | fetch + the card + the switch |
-| `trust <id> [--yes] [--project]` | the card for an installed-off or found extension |
-| `enable <id> [--project]` / `disable <id> [--project]` | the switch; `enable` also prints the extension's description |
-| `update <id>\|--all [--yes]` / `update <id> --previous` | apply a known update / swap back |
-| `uninstall <id> [--keep-data]` | remove with no residue |
-| `fence <id\|label\|url>` / `unfence …` | the blocklist |
-| `inspect <path>` | the maker's linter |
-| `scaffold <name> [--source]` | write an extension or a source root |
+## An extension in a project
 
-## Bundled `paraphrase` extension (off by default)
+A project can contain extensions in its folder `.mercury/extensions`. They do not run without your approval. A new chat says `this project proposes 1 extension`. In `/extensions`, the row reads `◇ found`. To see the card, select the row and press `i`.
 
-Mercury ships a bundled `paraphrase` extension (`paraphrase@mercury`) that is **off by default** and does nothing until you enable it:
+## The extensions that Mercury has
 
-- Turn it on in Mercury: open `/extensions`, select `paraphrase`, press `space`, then `r` to reload.
-- Turn it on from the terminal: `mercury extensions enable paraphrase@mercury`.
+Mercury has three extensions of its own. They are off. To enable one, open `/extensions` and select it. Then press `space`.
 
-Scribbr's terms allow personal, non-commercial use and do not permit automated use, so turning this on is at your own risk.
+| Extension | What it does |
+| --- | --- |
+| `blender` | It lets the model work in Blender. You must have Blender on your computer. |
+| `mercury-media` | It makes images on your computer. To enable it, use `/imagesetup`: [Images and video](MEDIA.md). |
+| `paraphrase` | It sends a text to `scribbr.co.uk`, and that service writes it in different words. Mercury asks before it sends the text. |
 
-A reload reaches every open session: one that is idle takes it at once, and one in the middle of a turn takes it when that turn ends, so turning `paraphrase` off never stops a `Paraphrase` call already under way. A prompt sent while a reload is still connecting an extension's servers waits for it, and Escape ends that wait.
+## Make an extension
 
-Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot. Only an allow rule you set yourself, in your own or local settings, in the session or on the command line, or Sovereign mode, in which nothing asks, lets `Paraphrase` run without asking; a rule from a repository's shared settings, a skill's `allowed-tools` or a managed policy still asks before any text is sent.
+You can ask Mercury: `Make an extension for our release notes`. Mercury has a skill for this work.
 
-When enabled, sessions gain the `/paraphrase` command and the `Paraphrase` and `ParaphraseStatus` tools. Text passed to `Paraphrase` is sent to `scribbr.co.uk`, whose paraphrasing tool runs on QuillBot, driven headless in fluency mode through Mercury's bundled browser driver; a piece is up to 115 words and longer text goes in pieces; their terms apply.
+To make one yourself, do these steps in a project folder. The example has a skill, a hook and an MCP server.
+
+1. Make the files:
+
+   ```sh
+   mercury extensions scaffold team-tools --dir .mercury/extensions
+   ```
+
+2. Go to the new folder `.mercury/extensions/team-tools`. Write the skill in `skills/team-tools/SKILL.md`:
+
+   ```markdown
+   ---
+   name: release-notes
+   description: Use when the user asks for release notes or for a list of what changed.
+   ---
+   Run `git log --oneline -20`. Write one line for each change that a user can see.
+   ```
+
+3. Write the MCP server in `server/hours.py`. This server has one tool:
+
+   ```python
+   import json, sys
+
+   TOOL = {"name": "office_hours", "description": "Tell when the team is at work.",
+           "inputSchema": {"type": "object", "properties": {}}}
+
+   for line in sys.stdin:
+       call = json.loads(line)
+       if "id" not in call:
+           continue
+       if call["method"] == "initialize":
+           result = {"protocolVersion": call["params"]["protocolVersion"],
+                     "capabilities": {"tools": {}},
+                     "serverInfo": {"name": "hours", "version": "0.1.0"}}
+       elif call["method"] == "tools/list":
+           result = {"tools": [TOOL]}
+       elif call["method"] == "tools/call":
+           result = {"content": [{"type": "text", "text": "Monday to Friday, 9:00 to 17:00"}]}
+       else:
+           result = {}
+       print(json.dumps({"jsonrpc": "2.0", "id": call["id"], "result": result}), flush=True)
+   ```
+
+4. Replace the content of `mercury-extension.json` with this. On Windows, write `python` and not `python3`:
+
+   ```json
+   {
+     "name": "team-tools",
+     "version": "0.1.0",
+     "description": "Release notes, a guard for .env and the hours of the team",
+     "contributes": {
+       "skills": ["./skills"],
+       "hooks": {
+         "tool.before": [
+           {
+             "name": "keep .env closed",
+             "match": "Read(.env)",
+             "run": "echo 'Do not read .env. Ask the user for the value.' >&2; exit 2"
+           }
+         ]
+       },
+       "servers": {
+         "hours": {
+           "command": "python3",
+           "args": ["${MERCURY_EXTENSION_ROOT}/server/hours.py"]
+         }
+       }
+     },
+     "needs": { "binaries": ["python3"] }
+   }
+   ```
+
+5. Examine the files: `mercury extensions inspect .mercury/extensions/team-tools`. The first line ends with `valid`. If it ends with `invalid`, the next lines name each error.
+6. Start `mercury` in the project. Open a chat and type `/extensions`. Select `team-tools`. Then press `i`, `↵` and `r`, one after the other.
+
+Now `/release-notes` starts the skill. If the model wants to read `.env`, the chat shows `hook keep .env closed blocked tool.before`. If you ask when the team is at work, the model uses the tool. `/mcp` shows the server as `ext:team-tools:hours   connected`.
+
+### Change your extension
+
+After each edit, the row in `/extensions` reads `changed — re-approve`. Press `i`, `↵` and `r` again. A chat that runs uses the old text until then.
+
+CAUTION: Until you approve the change, a new chat does not have the extension. Its hooks also do not run.
+
+### The fields of the file
+
+| Field | What it is |
+| --- | --- |
+| `name` | Small letters, digits and hyphens, 40 characters or less. The folder must have the same name. |
+| `version` | Text without a space, for example `0.1.0`. |
+| `description` | One line, 200 characters or less. |
+| `mercury` | Oldest version of Mercury that can use it: `">=2.0.0"`. |
+| `contributes.skills` | Folders. Each folder in them has a `SKILL.md`. |
+| `contributes.commands` | Folders with prompt files. You start the file `changelog.md` with `/team-tools:changelog`. |
+| `contributes.hooks` | Hooks as in [Hooks](HOOKS.md). |
+| `contributes.servers` | MCP servers: `command`, `args` and `env`, or `"type": "http"` and `url`. |
+| `contributes.keybindings` | Keys for the commands of this extension: `"ctrl+x j": "/team-tools:changelog"`. |
+| `needs.binaries`, `needs.env` | Programs and variables that must be there. |
+| `needs.options` | Values that Mercury asks for: `"api_key": { "type": "string", "required": true, "sensitive": true }`. |
+
+You can use these names in a command: `${MERCURY_EXTENSION_ROOT}` is the folder of the extension. `${MERCURY_EXTENSION_DATA}` is a folder for its data. `${option.region}` is the value of the option `region`. Write the path of a script always with `${MERCURY_EXTENSION_ROOT}`, because a hook starts in the folder of the chat.
+
+## Share your extension
+
+Put the folder of the extension in its own git repository, with `mercury-extension.json` in the root. Give the address to the other users. They use the steps in [Install an extension](#install-an-extension).
+
+For more than one extension in a repository, start with `mercury extensions scaffold team-shelf --source`. It writes `mercury-extensions.json`, the list of the extensions, and a README.
+
+For each new version, change `version` in `mercury-extension.json`. A list must have the same version.
+
+## Write a skill
+
+A skill is a text that tells the model how to do a task. The model reads it when the task is necessary. You can also start it yourself with `/` and its name.
+
+1. Make a folder with the name of the skill:
+   - for all your projects: `skills/standup` in Mercury's home folder (`~/.quicksilver`, on Windows `%LOCALAPPDATA%\Quicksilver`)
+   - for one project: `.mercury/skills/standup` in the project
+2. Write the file `SKILL.md` in this folder:
+
+   ```markdown
+   ---
+   description: Use when the user asks for a standup text.
+   ---
+   Read the git log of the last day. Write three lines: yesterday, today, blocked.
+   ```
+
+3. In a chat, type `/standup`. If you ask for a standup text in your own words, the model finds the skill by its `description`.
+
+You do not have to start Mercury again. A chat that runs can use the skill immediately. Mercury also reads the skills in the folders `.claude/skills` and `.agents/skills`, in the project and in your home folder.
+
+You can also ask Mercury to write the skill. `/skillify` makes a skill from the steps of this chat.
+
+### The fields of a skill
+
+| Field | What it does |
+| --- | --- |
+| `description` | It tells the model when to use the skill. Start with `Use when`. |
+| `name` | You type this name and not the name of the folder. It must not contain a space. |
+| `argument-hint` | It shows after the name while you type, for example `<topic>`. |
+| `arguments` | It gives names to the words after the skill. With `arguments: env version`, the first word is `$env` in the text. |
+| `disable-model-invocation: true` | Only you can start the skill. |
+| `user-invocable: false` | Only the model can start the skill. |
+| `allowed-tools` | It permits commands without a question while the skill works: `Bash(git push *)`. |
+| `model` | It selects a model for this one prompt: `haiku`. |
+| `context: fork` | It gives the skill to a crewmate. Your chat gets only the answer. |
+| `paths` | It hides the skill from the model until the model opens a file that matches: `src/**/*.ts`. |
+| `hooks` | It starts [hooks](HOOKS.md) with the skill. They run until the chat closes. |
+
+In the text, `$ARGUMENTS` is all that you type after the name, and `$0` is the first word. `${MERCURY_SKILL_DIR}` is the folder of the skill. `` !`git status` `` runs this command first and puts its output in the text.
+
+### Disable a skill
+
+Open `/skills`. Select the skill. Then press `↵`. Each press sets the next state: `on`, `invocable` (only you can start it) and `off`. The change is for this chat and for new chats in this folder.
+
+### A skill does not show
+
+- The path must be `skills/NAME/SKILL.md`, with `SKILL.md` in capital letters. Mercury does not read `skills/NAME.md`.
+- Mercury reads the skills of a project only if you trust the folder.
+- `/skills` shows `off` if the skill is disabled in this folder.
+- Type `mercury health` in a terminal. The line `Skill files` names each file that Mercury refused, with the reason.
+
+## What a message means
+
+| Message | What to do |
+| --- | --- |
+| `⠶ partial` | One part does not work, the other parts do. To see the reason, select the row and press `↵`. |
+| `⠕ broken` | No part works. To see the reason, select the row and press `↵`. |
+| `changed — re-approve` | One of its files changed after your approval. Press `i`. Then read the card again. |
+| `python3 not on PATH` | Install the program. Then start Mercury again. |
+| `option api_key not set — o edits` | Press `o`. Then write the value. |
+| `hook a.sh: not executable` | Use `chmod +x` on the file. Then approve the extension again. |
+| `hook a.sh: file missing` | Correct the path in `mercury-extension.json`. |
+| `skills ./skills: folder missing` | Make the folder, or remove the line. |
+| `contributes: Unrecognized key: "skill"` | Correct the name of the field. Here it is `skills`. |
+| `the folder must be named after the extension` | Give the folder and the field `name` the same name. |
+| `needs Mercury ≥ 3.0.0` | Update Mercury. This extension does not work with your version. |
+| `catalogue says 0.2.0, manifest says 0.1.0` | In the source, write the same version in the two files. |
+| `no mercury-extensions.json or mercury-extension.json at the root` | Correct the address. It is not a source of extensions. |
+| `names no host — type the full URL` | Write the full address, with `https://`. |
+| `authentication refused by` | Git cannot read the repository. First, make `git clone` work in a terminal. |
+| `is already enabled from` | You have this extension from two sources. Disable one of them. |

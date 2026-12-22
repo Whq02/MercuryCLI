@@ -4,7 +4,7 @@ function getProjectsDir(): string | null uses files, shell {
 }
 
 function activeProjectDir(): string | null uses files, shell {
-  return sessionStoragePortable.getProjectDir(processState.getOriginalCwd())
+  return processState.getSessionProjectDir() ?? sessionStoragePortable.getProjectDir(processState.getOriginalCwd())
 }
 
 function getTranscriptPath(): string | null uses files, shell, random {

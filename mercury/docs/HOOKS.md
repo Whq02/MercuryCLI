@@ -199,7 +199,7 @@ Each question is a request to your provider and uses your quota. After 30 second
 
 ## A hook takes too long or fails
 
-While a hook runs, the chat shows `waiting on hook slow check   3 s of 600`. To stop it and the turn, press `ctrl+c`.
+While a hook runs, the chat shows `waiting on hook slow check   3 s of 600`. To stop it and the turn, press `esc`.
 
 After 10 minutes Mercury stops the command and continues. `"timeout": 30` in the entry sets 30 seconds. The chat then shows `hook slow check (tool.before) timed out after 30s and was killed; the tool.before it guarded proceeded`.
 

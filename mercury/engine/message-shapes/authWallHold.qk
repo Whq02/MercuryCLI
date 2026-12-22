@@ -36,7 +36,7 @@ function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): Au
     return null
   }
   const tail = records[i]
-  const blocked = tail.error == "rate_limit" || tail.error == "invalid_request" && tail.parts.some(part => part.kind == "text" && servedModel.blocks(part.text))
+  const blocked = tail.error == "rate_limit" || tail.error == "billing_error" || tail.error == "invalid_request" && tail.parts.some(part => part.kind == "text" && servedModel.blocks(part.text))
   if (tail.role != "assistant" || tail.apiError != true || tail.error != "authentication_failed" && !blocked) {
     return null
   }

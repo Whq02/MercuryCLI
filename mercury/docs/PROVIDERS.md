@@ -4,7 +4,7 @@
 
 A provider runs the model. You sign in with a subscription or with an API key. You can use many providers at the same time. Each model runs on its own provider, and Mercury does not replace the provider by itself.
 
-[Every provider](PROVIDER-LIST.md) has the tables: each provider and key host, its word, its variable, its key page and the start of its model ids.
+The page `PROVIDER-LIST.md`, which Mercury writes itself, has the tables: each provider and key host, its word, its variable, its key page and the start of its model ids.
 
 ## Sign in
 
@@ -50,9 +50,13 @@ You can also set the environment variable of the provider before you start Mercu
 export GROQ_API_KEY=your-key
 ```
 
-In PowerShell, write `$env:GROQ_API_KEY = "your-key"`. [Every provider](PROVIDER-LIST.md) has the name of each variable. Examples are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` and `XAI_API_KEY`.
+In PowerShell, write `$env:GROQ_API_KEY = "your-key"`. The page `PROVIDER-LIST.md` has the name of each variable. Examples are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` and `XAI_API_KEY`.
 
-When a window finds `ANTHROPIC_API_KEY` for the first time, it asks `Use this key for Anthropic usage-based billing?`. To give a different answer later, set the row `Use custom API key` in `/config`. `mercury run` uses the key without a question.
+When a window finds `ANTHROPIC_API_KEY` for the first time, it asks `Use this key? Anthropic then charges you for each request.` The answer `No, ignore it` is selected. With that answer, Mercury does not use the key.
+
+To change the answer later, open `/config` and type `custom`. Press Enter to select the row `Use custom API key`. Press `→` for `on`. Then press Enter to save. If the chat has no model, type `/model` and select one. Before you answer the question, `mercury run` uses the key.
+
+If a Mercury window is open, it does not see a variable that you set in a different terminal. The new window can then say `the chat could not start` and `no-credential`. Type `mercury daemon stop`. This stops all chats, and Mercury saves them. Then start `mercury` in the terminal with the variable. A key that you store with `/logins` works in all windows.
 
 Mercury can also get a key from a command, for example from a password manager. Write the command in `settings.json`: `{"credentials": {"keyCommands": {"deepseek": "pass show deepseek"}}}`. The name is the word of the provider.
 
@@ -69,7 +73,7 @@ Mercury can also get a key from a command, for example from a password manager. 
 | `mercury auth list` | shows each provider and its account |
 | `mercury auth status openai` | shows the accounts of one provider. If you are not signed in, the exit code is 1 |
 
-Your shell can keep a command with `--key` in its history. These commands accept each word in [Every provider](PROVIDER-LIST.md), for example `mercury auth login compat/github-copilot`.
+Your shell can keep a command with `--key` in its history. These commands accept each word of the page `PROVIDER-LIST.md`, for example `mercury auth login compat/github-copilot`.
 
 ## Sign in on a computer without a browser
 
@@ -171,8 +175,9 @@ Mercury puts your prompt in the composer again. After a new sign-in, Mercury sen
 | `DeepSeek rejected the credential`, or a different provider | Make a new key on the page that the line names. Store it with `/logins`. If you use a variable, correct the variable. |
 | `Groq refused this key (HTTP 401) — nothing stored` | Copy the full key again. Use a key of this provider. |
 | `No QwenCloud or Model Studio endpoint accepted this key` | Set `DASHSCOPE_BASE_URL` to the address of your region. |
-| `did not list its models (HTTP 401) — check the key` | Paste a valid key. The key host refused this one. |
+| `did not list its models (HTTP 401) — check the key` | Type `/logins` again and paste a valid key. Mercury stored this one, but the key host refused it. |
 | `UNVERIFIED` | Send a prompt to test the key. Mercury stored it, but the provider did not answer the check. |
+| `the chat could not start` and `no-credential` | Type `/logins` and sign in. If the key is in a variable, read [Sign in with an API key](#sign-in-with-an-api-key). |
 | `needs a key for DeepInfra` | Type `/logins compat/deepinfra`, or set the variable that the line names. |
 | `The browser did not open` | Press `c` to copy the address. Then open it in a browser. |
 | `loopback listener unavailable (port 1455 is taken)` | Close the other sign-in on this computer, or paste the address of the last page. |

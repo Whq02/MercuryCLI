@@ -2,7 +2,7 @@
 
 <!-- answers: where are my settings, how to change one, which file wins, why Mercury asks each time, how MERCURY.md is read, settings for the model, permissions, theme, language, editor, sound, compaction and crewmates, does it send telemetry, what an error in settings.json does. -->
 
-Most settings are rows of `/config`. They are also in files that you can edit. This page tells how to change a setting, which file wins, and which settings most users change. [Every setting](SETTINGS-REFERENCE.md) lists each key of `settings.json`.
+Most settings are rows of `/config`. They are also in files that you can edit. This page tells how to change a setting, which file wins, and which settings most users change. The page `SETTINGS-REFERENCE.md`, which Mercury writes itself, lists each key of `settings.json`.
 
 ## Change a setting
 
@@ -62,7 +62,7 @@ A name with a dot is a key inside a key. `engine.effort` is:
 { "engine": { "effort": "high" } }
 ```
 
-New permission rules apply immediately, also in a chat that is open. The model, the effort, the permission mode and the language apply from the next chat.
+New permission rules apply immediately, also in a chat that is open. The model, the effort, the permission mode and the language apply to each new session.
 
 Mercury adds the line `$schema` to your `settings.json`. With it, an editor can show you the keys and mark the errors.
 
@@ -168,7 +168,7 @@ See [Your terminal](TERMINAL-PROFILE.md).
 3. Write the language, for example `Deutsch`. Then press `↵`.
 4. Press `↵` again to save.
 
-From the next chat, the model answers in that language. In `settings.json`:
+The model answers in that language after `/clear` and in each new chat. In `settings.json`:
 
 ```json
 { "voice": { "language": "Deutsch" } }
@@ -192,7 +192,12 @@ When a turn ends while you are in a different window, Mercury rings the bell of 
 
 ## When the context is full
 
-Before the context is full, Mercury makes a summary of the older part of the chat. To stop that, set `Auto-compact` to `off` in `/config`. You can still use `/compact`. See [The chat](CHAT.md#the-context-is-full).
+Before the context is full, Mercury makes a summary of the older part of the chat. Two rows of `/config` control that:
+
+- `Auto-compact`: with `off`, Mercury makes the summary only when the context has no space left. You can use `/compact` before that.
+- `Auto-compact window`: the size at which Mercury makes the summary, for example `300k`. With `auto`, Mercury selects it for the model.
+
+See [The chat](CHAT.md#the-context-is-full).
 
 ## Crewmates at once
 
@@ -208,7 +213,7 @@ Before the context is full, Mercury makes a summary of the older part of the cha
 
 ## Does Mercury send telemetry?
 
-No. Mercury sends no usage data and no error reports, and it has no setting for that. Your prompts and the files that the agent reads go to the provider of your model.
+No. Mercury sends no usage data and no error reports, and it has no setting for that. It sends a report only if you write one with `/feedback` and send it. Your prompts and the files that the agent reads go to the provider of your model.
 
 Mercury also asks GitHub if there is a new release. To stop that, set the variable `MERCURY_UPDATE_NOTICE` to `0`.
 
