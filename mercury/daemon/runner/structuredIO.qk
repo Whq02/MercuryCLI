@@ -233,6 +233,12 @@ door function writeDocument(status: int): int uses screen, clock, random {
   const last = outcome() ?? runnerRows.noOutcome(clock.now())
   const ended = wirecore.text(last, "status")
   if (format == "text") {
+    for (const notice of wirecore.list(last, "notices")) {
+      if (wirecore.text(notice, "level") == "warning" && wirecore.text(notice, "text") == servedNotice.WRITE_BACK_WARNING) {
+        screen.error(servedNotice.WRITE_BACK_WARNING)
+        break
+      }
+    }
     writeText(last, ended)
   } else {
     screen.print(ndjsonSafeStringify.ndjsonSafeStringify(last))
