@@ -214,6 +214,7 @@ function direct(): string[] {
     "0 files.target(): string",
     "0 files.system(): string",
     "0 screen.reclaim(): int call rt_os.reclaim",
+    "0 screen.resized(): bool call rt_screen.resized",
     "0 screen.planHidden(string): void call rt_job.plan",
     "0 files.build(): string",
     "0 screen.readHiddenConnecting(string, string, int, int): string|null call rt_screen.connecting",

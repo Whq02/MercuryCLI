@@ -8,6 +8,7 @@ const RESIZE = 96
 const KEPT = 104
 const ENDING = 112
 const OUT = 120
+const HEARD = 128
 const LEAVE_WAITS = 4
 const FRAME_MS = 16
 const ENDS_WITHIN_S = 5
@@ -16,11 +17,12 @@ const NOTICE_MS = 250
 function state(h: block): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, OUT + 8)
+    current = rt_heap.alloc(h, HEARD + 8)
     store(current + RESUMED, 0)
     store(current + CONSOLE_BUFFER, 0)
     store(current + VIEWPORT, 0)
     store(current + RESIZE, 0)
+    store(current + HEARD, 0)
     store(h + layout.SCREEN, current)
   }
   return current
@@ -458,7 +460,7 @@ function keys(h: block, limit: number): text {
       return rt_text.from(h, mark + layout.TEXT, load(mark + layout.LENGTH))
     }
     const left = until - rt_os.steady(h) / 1000000
-    if (left <= 0 || sizeChanged(h, state)) {
+    if (left <= 0 || sizeChanged(h, state) || resizeDue(state)) {
       return rt_text.from(h, data, 0)
     }
     const source = load(state + VIEWPORT) != 0 ? resizes(h) : 0
@@ -468,6 +470,7 @@ function keys(h: block, limit: number): text {
       const woke = rt_os.waitInput(h, source, slice)
       if (woke == 2) {
         rt_os.resizeDrain(h, source)
+        resizeHeard(h)
       }
       waiting = woke & 1
     } else {
@@ -531,7 +534,30 @@ function sizeChanged(h: block, screen: block): bool {
   if (load(screen + RESIZE) > 2) {
     rt_os.resizeDrain(h, load(screen + RESIZE) - 2)
   }
+  store(screen + HEARD, 2)
   return true
+}
+
+function resizeHeard(h: block) {
+  const screen = state(h)
+  if (load(screen + VIEWPORT) != 0) {
+    store(screen + HEARD, 1)
+  }
+}
+
+function resizeDue(screen: block): bool {
+  if (load(screen + HEARD) != 1) {
+    return false
+  }
+  store(screen + HEARD, 2)
+  return true
+}
+
+function resized(h: block): bool {
+  const screen = state(h)
+  const heard = load(screen + HEARD) != 0
+  store(screen + HEARD, 0)
+  return heard
 }
 
 function resizes(h: block): int {
@@ -557,12 +583,12 @@ function inputReady(h: block, scratch: slot, handle: handle, wait: number): bool
   }
   const source = load(current + VIEWPORT) != 0 ? resizes(h) : 0
   if (source <= 0) {
-    return rt_os.arrived(h, scratch, handle, source < 0 && wait > FRAME_MS ? FRAME_MS : wait) != 0
+    return rt_os.arrived(h, scratch, handle, source < 0 && wait > FRAME_MS ? FRAME_MS : wait) != 0 || load(current + HEARD) == 1
   }
   const woke = rt_os.waitInput(h, source, wait)
   if (woke == 2) {
     rt_os.resizeDrain(h, source)
-    return newSize(h, current) != 0
+    resizeHeard(h)
   }
   return woke != 0
 }

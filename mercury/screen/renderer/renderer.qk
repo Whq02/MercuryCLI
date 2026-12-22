@@ -54,6 +54,7 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   if (columns < 1 || rows < 1 || s.away) {
     return null
   }
+  s.previous = terminalBidiFrame.standing(s.previous, columns, rows)
   s.state.now = now
   s.state.zone = localtime.load()
   if (s.state.busy) {

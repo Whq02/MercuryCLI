@@ -86,7 +86,15 @@ function unorderedByTerminal(out: string, before: compositor.Frame, after: compo
   return marked.length == 0 ? out : KEEP_CURSOR + marked.join("") + BACK_TO_CURSOR + out
 }
 
-function drawn(before: compositor.Frame, after: compositor.Frame): string uses files, shell {
+function standing(last: compositor.Frame, width: int, height: int): compositor.Frame uses screen {
+  if (last.width == 0 || !screen.resized()) {
+    return last
+  }
+  return last.width == width && last.height == height ? compositor.start() : last
+}
+
+function drawn(last: compositor.Frame, after: compositor.Frame): string uses files, shell, screen {
+  const before = standing(last, after.width, after.height)
   return unorderedByTerminal(compositor.draw(terminalBidiFrame(before), terminalBidiFrame(after)), before, after)
 }
 

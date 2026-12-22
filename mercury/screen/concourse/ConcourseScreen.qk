@@ -1076,7 +1076,7 @@ function assemble(mut b: Board, drawn: string[], cols: int, termRows: int, now: 
   return boardBytes(b, width, termRows, shell.env("TERM_PROGRAM") == "Apple_Terminal")
 }
 
-function boardBytes(mut b: Board, width: int, height: int, eraseOnShrink: bool): string uses files, shell {
+function boardBytes(mut b: Board, width: int, height: int, eraseOnShrink: bool): string uses files, shell, screen {
   const source = click.lit(b.plain, b.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2))
   const frame = compositor.frame(source, width, height, -1, 0, b.ground, b.depth, b.previous)
   const before = b.previous?.frame ?? compositor.start()

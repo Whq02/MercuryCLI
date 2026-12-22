@@ -2323,6 +2323,8 @@ function secret(h: block, op: int, dir: text, name: text, value: int): int {
   return kept > 0 ? rt_winstore.secret(h, op, dir, name, value) : kept == 0 && op == rt_secrets.WRITE ? rt_secrets.DENIED : kept
 }
 
+const RESIZE_RECORD = 4
+
 function waiting(h: block): int {
   const input = handle(0)
   const cell = console(h) + SCRATCH
@@ -2335,6 +2337,9 @@ function waiting(h: block): int {
   while ((syscall(PEEK_CONSOLE_INPUT, input, cell + 8, 1, cell, 0, 0) & 0xffffffff) != 0 && (load(cell) & 0xffffffff) != 0) {
     if ((load(cell + 8) & 0xffff) == 1 && (load(cell + 12) & 0xffffffff) != 0 && (load(cell + 22) & 0xffff) != 0) {
       return 1
+    }
+    if ((load(cell + 8) & 0xffff) == RESIZE_RECORD) {
+      rt_screen.resizeHeard(h)
     }
     syscall(READ_CONSOLE_INPUT, input, cell + 8, 1, cell, 0, 0)
   }
