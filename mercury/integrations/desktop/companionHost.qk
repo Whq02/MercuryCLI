@@ -64,8 +64,9 @@ door function preparationCancelled(): After uses shell, clock {
   return after
 }
 
-door function companionComing(): bool {
-  return hosts.get("host")?.live != null
+door function companionExpected(): bool {
+  const host = hosts.get("host")
+  return host == null || !host.held || host.live != null
 }
 
 door function holdSet(active: bool): After uses files, shell, clock, random, screen {
