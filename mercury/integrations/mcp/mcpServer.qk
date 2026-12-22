@@ -121,24 +121,29 @@ function called(params: json.Value, callId: string): ServedCall uses files, shel
   if (judgement.refused) {
     return textResult(`PermissionRefused: ${t.name} \u{2014} ${judgement.reason}`, true)
   }
-  const decision = toolExecution.canUseTool(t, given, use)
+  const mode = permissionDoor.toolPermissionContext().mode
+  const part = toolHooks.around(dialog.call(callId, t.name, json.stringify(given)), given, "", mode, (input, said) => ran(t, input, use, said))
+  if (part.kind != "result") {
+    return textResult("", false)
+  }
+  const data = part.toolUseResult
+  if (part.failed) {
+    return textResult(describeToolError(rejectionText.unwrapToolUseError(dialog.said(part.text, part.modelText))), true)
+  }
+  return textResult(data != null ? json.stringify(data) : dialog.said(part.text, part.modelText), false)
+}
+
+function ran(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const decision = toolExecution.canUseTool(t, given, use, said)
   if (decision.behavior != "allow") {
-    return textResult(`PermissionRefused: ${t.name} \u{2014} ${toolExecution.refusalWords(t, given, decision)}`, true)
+    return tool.failed(use, `PermissionRefused: ${t.name} \u{2014} ${toolExecution.refusalWords(t, given, decision)}`)
   }
   try {
-    const part = t.call(decision.updatedInput ?? given, use)
-    if (part.kind != "result") {
-      return textResult("", false)
-    }
-    const data = part.toolUseResult
-    if (part.failed) {
-      return textResult(describeToolError(dialog.said(part.text, part.modelText)), true)
-    }
-    return textResult(data != null ? json.stringify(data) : dialog.said(part.text, part.modelText), false)
+    return t.call(decision.updatedInput ?? given, use)
   } catch (e: tools.Refused) {
-    return textResult(describeToolError(e.modelWhy ?? e.why), true)
+    return tool.failed(use, e.modelWhy ?? e.why)
   } catch (e: FileError | ShellError | NetError) {
-    return textResult("Error", true)
+    return tool.failed(use, "Error")
   }
 }
 
