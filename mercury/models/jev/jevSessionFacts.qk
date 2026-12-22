@@ -66,13 +66,12 @@ function jevSessionFactsOn(road: jevContract.JevRoad): JevSessionFacts {
 }
 
 function jevSessionStatus(session: JevSessionFacts, settings: jevSetting.JevSettings, key: jevKey.JevKeyPresence): jevContract.JevStatus {
-  if (session.state == "reported" && (session.facts.road ?? "official") == settings.road) {
-    const kind = knownKind(session.facts.status.kind)
-    if (kind != null) {
-      return { kind, words: session.facts.status.words }
-    }
+  const now = jevStatus.jevSharedStatus(settings, key)
+  if (now.kind != "ready" || session.state != "reported" || (session.facts.road ?? "official") != settings.road) {
+    return now
   }
-  return jevStatus.jevSharedStatus(settings, key)
+  const kind = knownKind(session.facts.status.kind)
+  return kind == null || kind == "off" || kind == "no-key" ? now : { kind, words: session.facts.status.words }
 }
 
 function jevSessionAbsenceWords(session: JevSessionFacts): string {
