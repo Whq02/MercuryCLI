@@ -1042,7 +1042,7 @@ function terminal(mut state: Stream, mut out: dialog.Event[], stated: bool) {
 }
 
 function runs(state: Stream, call: Call): bool {
-  return call.name != "" && state.stop != "" && !MEANT_ENDINGS.includes(state.stop) && (wirecore.stopWord(state.stop, "length") != wirecore.OUTPUT_LIMIT || ended(call))
+  return call.name != "" && state.stop != "" && state.stop != "refusal" && (wirecore.stopWord(state.stop, "length") != wirecore.OUTPUT_LIMIT || ended(call))
 }
 
 function whole(c: Call): string {
@@ -1052,7 +1052,7 @@ function whole(c: Call): string {
 
 function finish(state: Stream): dialog.Reply {
   const calls = state.calls.filter(call => runs(state, call))
-  const stop = wirecore.stopWord(state.stop, "length")
+  const stop = calls.length > 0 && state.stop == "pause_turn" ? "tool_calls" : wirecore.stopWord(state.stop, "length")
   let reply: dialog.Reply = { parts: [], stop: calls.length > 0 || stop == "" || stop == wirecore.OUTPUT_LIMIT || MEANT_ENDINGS.includes(stop) ? stop : wirecore.TURN_END, usage: state.usage, fault: state.fault, wireModel: state.served == "" ? null : state.served }
   if (!state.done && (state.requireDone || state.stop == "")) {
     reply.fault = wirecore.fault("cut_off", CUT)

@@ -828,7 +828,7 @@ function transformationsOf(list: json.Value | null): dialog.InputTransformation[
 }
 
 function ending(state: Stream): string {
-  if (EARLY_STOPS.includes(state.stop) || state.stop == "pause_turn") {
+  if (EARLY_STOPS.includes(state.stop)) {
     return state.stop
   }
   if (state.blocks.some(block => block.kind == "tool_use" && !block.open)) {
