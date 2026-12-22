@@ -1,10 +1,10 @@
-type State = { live: json.Value, exitLatch: json.Value, latchUntilMs: int, lingerUntilMs: int }
+type State = { live: json.Value, lingerUntilMs: int }
 
 const STAGES: foldStatus.FoldStage[] = ["session-memory", "micro-compaction", "summarising", "restoring"]
 const EXITS: foldStatus.FoldExit[] = ["landed", "cancelled", "failed"]
 
 function fresh(): State {
-  return { live: null, exitLatch: null, latchUntilMs: 0, lingerUntilMs: 0 }
+  return { live: null, lingerUntilMs: 0 }
 }
 
 function field(status: json.Value, key: string): json.Value {
@@ -48,20 +48,12 @@ function stillRuns(s: State): bool {
   return s.live == null || !exited(s.live)
 }
 
-function latch(mut s: State, status: json.Value, now: int) {
-  s.exitLatch = status
-  s.latchUntilMs = now + foldStatus.FOLD_EXIT_LINGER_MS
-}
-
-function dropRunningAtIdle(mut s: State, now: int): bool {
+function dropRunningAtIdle(mut s: State): bool {
   const live = s.live
   if (live == null || exited(live)) {
     return false
   }
   s.live = null
-  if (entryCodec.str(field(live, "trigger")) == "manual") {
-    latch(s, live, now)
-  }
   return true
 }
 
@@ -69,22 +61,14 @@ function setLiveFold(mut s: State, next: json.Value, now: int): bool {
   if (json.stringify(s.live) == json.stringify(next)) {
     return false
   }
-  const before = s.live
-  if (next == null && before != null && entryCodec.str(field(before, "trigger")) == "manual") {
-    latch(s, before, now)
-  } else if (next != null) {
-    s.exitLatch = null
-    s.latchUntilMs = 0
-    s.lingerUntilMs = exited(next) ? (intField(next, "endedAtMs") ?? intField(next, "startedAtMs") ?? now) + foldStatus.FOLD_EXIT_LINGER_MS : 0
-  }
+  s.lingerUntilMs = exited(next) ? (intField(next, "endedAtMs") ?? intField(next, "startedAtMs") ?? now) + foldStatus.FOLD_EXIT_LINGER_MS : 0
   const wasRunning = stillRuns(s)
   s.live = next
   return wasRunning != stillRuns(s)
 }
 
 function fold(s: State, now: int): json.Value {
-  const latched: json.Value = s.latchUntilMs > now ? s.exitLatch : null
-  const record: json.Value = s.live ?? latched
+  const record = s.live
   if (record != null && exited(record) && s.lingerUntilMs > 0 && now >= s.lingerUntilMs) {
     return null
   }
