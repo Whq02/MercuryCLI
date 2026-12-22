@@ -19,10 +19,9 @@ function productionPresenceOf(modelKey: string): FamilyCredentialPresenceV1 uses
     return { credentialed: false, kind: "none" }
   }
   const id = route.account(target)
-  if (id == null) {
-    return target.auth == "none" ? { credentialed: true, kind: "keyless" } : { credentialed: false, kind: "none" }
-  }
-  return accountPresenceOf(id)
+  const presence: FamilyCredentialPresenceV1 = id == null ? { credentialed: false, kind: "none" } : accountPresenceOf(id)
+  const needsNoKey = target.auth == "none" || target.family == "openai-compat"
+  return needsNoKey && presence.kind == "none" && presence.unread == null ? { credentialed: true, kind: "keyless" } : presence
 }
 
 function familyPresenceOf(family: string): FamilyCredentialPresenceV1 uses files, shell, secrets {
