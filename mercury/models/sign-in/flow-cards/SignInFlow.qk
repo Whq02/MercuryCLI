@@ -521,6 +521,10 @@ door function pageMissed(page: string) {
   flow.opened = `failed:${page}`
 }
 
+function pageIsOpen(opened: string): bool {
+  return opened != "" && !opened.startsWith("failed:")
+}
+
 function openedWord(opened: string, page: string): string {
   return opened == page ? "opened" : opened == `failed:${page}` ? "failed" : "opening"
 }
@@ -1271,7 +1275,7 @@ function keyLines(view: Shot): string[] {
       if (note != null) {
         lines.push(`${host.label} \u{2014} ${note}`)
       }
-      lines.push(view.opened != "" ? `${host.keyPage} is open in your browser: make a key there, then paste the key here.` : `Make a key at ${host.keyPage}, then paste it here.`)
+      lines.push(pageIsOpen(view.opened) ? `${host.keyPage} is open in your browser: make a key there, then paste the key here.` : `Make a key at ${host.keyPage}, then paste it here.`)
       lines.push(`The key is stored for compat/${host.id} (auth-scoped, mode 600); ${[`MERCURY_COMPAT_${host.id.toUpperCase().split("-").join("_")}_API_KEY`, ...host.keyEnv].join(" or ")}, when set, wins over it.`)
       return lines
     }
@@ -1288,7 +1292,7 @@ function keyText(view: Shot): KeyText | null {
   if (card == null || view.name == "anthropic" || view.name == "devin" || view.name == "gemini" || (view.name == "xai" && view.way == "management")) {
     return null
   }
-  const page = view.opened != "" ? `${card.keyPage ?? ""} is open in your browser: sign in, ${loginFamilyRows.keyPageMenuWord(view.name)}, create, paste it here.` : loginFamilyRows.keyPageLine(view.name)
+  const page = pageIsOpen(view.opened) ? `${card.keyPage ?? ""} is open in your browser: sign in, ${loginFamilyRows.keyPageMenuWord(view.name)}, create, paste it here.` : loginFamilyRows.keyPageLine(view.name)
   if (view.name == "zai") {
     const label = zaiLogin.zaiPlanLabel(zaiPlanOf(view.way))
     return { title: `Connect GLM (Z.AI) \u{2014} ${label}`, short: label, lines: [page, `Paste your ${label}. Stored auth-scoped (mode 600), never logged; a ZAI_API_KEY env var always wins over the store (and rides the general base).`] }
