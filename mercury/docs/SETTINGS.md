@@ -236,6 +236,6 @@ Mercury starts also with an error in a settings file. A card shows the file, the
 
 `mercury run` writes the error on a line that starts with `▲ settings:`. If it cannot read a settings file, it stops. If the error is in a value, a key or a rule, it continues. `mercury health` shows the error in the row `Settings`.
 
-If you make an error in the file while a chat is open, the chat keeps the last correct settings.
+If you make an error in the file while a chat is open, the chat keeps the last correct settings. A new chat in the same window also uses them. If Mercury has no correct settings for that file, the new chat does not start.
 
 To start again without your settings, close Mercury and rename `settings.json`. Your sign-ins and your chats stay.

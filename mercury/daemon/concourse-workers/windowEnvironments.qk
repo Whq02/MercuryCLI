@@ -19,9 +19,11 @@ function sent(env: Map<string, string>): json.Value {
 function tell(mut ask: Map<string, json.Value>) uses files, shell {
   ask.set("environment", sent(ofThisWindow()))
   ask.set("environmentOf", jsonvalue.text(`operator:${shell.self()}`))
+  lastGoodSettings.tell(ask)
 }
 
 function heard(sessionId: string, ask: Map<string, json.Value>) uses files, shell {
+  lastGoodSettings.heard(sessionId, ask)
   const env = parsed(ask.get("environment"))
   if (sessionId == "" || env == null) {
     return

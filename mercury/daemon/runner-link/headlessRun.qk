@@ -159,7 +159,17 @@ function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild use
   invocation.env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
   invocation.env.set(SPAWNED_BY_ENV, `daemon-${spec.role.toLowerCase()}:${spec.agentId}#${shell.self()}`)
   envStamps.stampSpawnReceipt(invocation.env, [WORKER_PARENT_PID_ENV, SPAWNED_BY_ENV])
+  const handed = lastGoodSettings.handedTo(spec.session)
+  if (handed != null) {
+    flagRegistry.stampFlagOnEnv(invocation.env, "MERCURY_SETTINGS_HANDED", "1")
+  }
   const child = shell.start(selfStart().concat(invocation.argv), { cwd: spec.cwd, env: invocation.env, secrets: invocation.secrets })
+  if (handed != null) {
+    try {
+      shell.write(child, `${handed}\n`)
+    } catch (e: shell.Closed) {
+    }
+  }
   return { child, pid: shell.pid(child), argv: invocation.argv, env: invocation.env, capabilities: invocation.capabilities }
 }
 

@@ -230,7 +230,7 @@ function readSettingsFile(filePath: string): Parsed uses files, shell {
     const facts = files.stat(filePath)
     print = facts.kind == "file" ? `${facts.device}:${facts.inode}:${facts.size}:${facts.modified}:${facts.changed}` : ""
   } catch (e: NotFound) {
-    return missingSettingsFile(filePath)
+    return withLastGood(filePath, missingSettingsFile(filePath))
   } catch (e: Denied) {
     print = ""
   }
@@ -243,7 +243,7 @@ function readSettingsFile(filePath: string): Parsed uses files, shell {
   try {
     raw = files.read(filePath)
   } catch (e: NotFound | Denied) {
-    return readSettingsFileUncached(filePath)
+    return withLastGood(filePath, readSettingsFileUncached(filePath))
   }
   const key = `${filePath}\u{0}${hash.sha256Hex(raw)}`
   const kept = parsedFile(key)

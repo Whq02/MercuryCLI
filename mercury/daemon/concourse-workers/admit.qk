@@ -21,6 +21,7 @@ type ConcourseAdmitRequest = {
   bypassConsent: bool,
   by: string | null,
   environment: Map<string, string> | null,
+  lastGood?: json.Value,
 }
 
 type ConcourseAdmitResult = {
@@ -184,6 +185,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (given != null && (records.values().some(r => r.sessionId == given) || sessionListings.findSessionRecord(given) != null)) {
     return refused("invalid-request", `Session id already exists: ${given}`)
   }
+  lastGoodSettings.keep(resumeSessionId ?? "", req.lastGood)
   const standing = resumeSessionId == null ? null : records.values().find(r => r.sessionId == resumeSessionId && r.endedAt == null)
   if (standing != null) {
     const others = liveWorkers.filter(r => r.runnerId != standing.runnerId).map(claimOf)
@@ -320,6 +322,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (environment != null) {
     windowEnvironments.keep(sessionId, req.by ?? "", environment)
   }
+  lastGoodSettings.keep(sessionId, req.lastGood)
   const reg = rosterSpawn.registerLongLived(runnerId, built)
   if (!reg.ok) {
     return refused("spawn-failed", reg.error ?? "registerLongLived refused")

@@ -202,6 +202,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
       return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
     }
     windowEnvironments.keep(sessionId, by, env)
+    lastGoodSettings.heard(sessionId, raw)
     sweep.windowTold(sessionId)
     windowEnvironments.handOn(rec.runnerId, sessionId)
     return { outcome: "applied", detail: "" }

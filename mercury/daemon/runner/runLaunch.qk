@@ -282,7 +282,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     screen.error(mcpRefused.message)
     return mcpRefused.code
   }
-  if (sessionKind.consumeSessionKindPin().kind != "oculus" && settingsSkipped(given)) return 1
+  if (!lastGoodSettings.cardAnswered() && settingsSkipped(given)) return 1
   const refused = booted(given, null)
   if (refused != 0) {
     return refused

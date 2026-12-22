@@ -402,6 +402,7 @@ function sendWindowEnvironment(sessionId: string) uses files, shell, network, cl
   frame.set("sessionId", sessionId)
   frame.set("by", `operator:${shell.self()}`)
   frame.set("environment", windowEnvironments.sent(windowEnvironments.ofThisWindow()))
+  lastGoodSettings.tell(frame)
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
   if (!reply.ok) {
     debugLog.logForDebugging(`[engine-connector] the window's environment did not reach ${sessionId}: ${controlCarrier.errorOr(reply, "no reply")}`, "debug")

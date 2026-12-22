@@ -128,9 +128,11 @@ function settingsFaultsAtLaunch(): string uses files, shell, screen, clock, rand
   }
   earlyInput.captureBeforeFirstScreen()
   screen.write(enterSetup())
+  const shown = lastGoodSettings.shown(errors)
   const chosen = InvalidSettingsDialog.InvalidSettingsDialog(errors, removals.length > 0)
   screen.write(leaveSetup())
   screen.cooked()
+  if (chosen != "exit") lastGoodSettings.continuedPast(shown)
   if (chosen == "remove") {
     const fault = unknownKeyRemoval.removeUnknownKeys(removals)
     if (fault != "") {

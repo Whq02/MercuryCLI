@@ -104,18 +104,32 @@ function mintWarmShort(): string | null uses files, shell {
   return null
 }
 
-function readOrEmpty(path: string): string uses files {
+function textOrState(path: string): string uses files {
   return files.read(path) catch {
-    return ""
+    return `\u{0}${lastGoodSettings.stateOf(path)}`
   }
 }
 
-function settingsFilesDigest(workspaceId: string): string uses files, shell {
+function settingsFilesOf(workspaceId: string): string[] uses files, shell {
   const home = settings.home() ?? ""
   const projectDir = paths.join(filesPath.style(), workspaceId, projectConfig.MERCURY_PROJECT_DIR)
+  return [`${home}/settings.json`, `${projectDir}/settings.json`, `${projectDir}/settings.local.json`]
+}
+
+function settingsUnread(workspaceId: string): bool uses files, shell {
+  for (const path of settingsFilesOf(workspaceId)) {
+    const read = catch settings.parseSettingsFile(path)
+    if (!read.ok || read.value.errors.some(error => error.severity == null || (error.path == "" && error.severity == "held"))) {
+      return true
+    }
+  }
+  return false
+}
+
+function settingsFilesDigest(workspaceId: string): string uses files, shell {
   let text = ""
-  for (const path of [`${home}/settings.json`, `${projectDir}/settings.json`, `${projectDir}/settings.local.json`]) {
-    text += `${path}\u{0}${readOrEmpty(path)}\u{0}`
+  for (const path of settingsFilesOf(workspaceId)) {
+    text += `${path}\u{0}${textOrState(path)}\u{0}`
   }
   const digest = hash.sha256Digest(text)
   const hex = "0123456789abcdef"
@@ -238,6 +252,9 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
       return refusedWarm("keyless home \u{2014} nothing to warm; the next birth spawns cold on no model")
     }
     modelKey = entry.modelId
+  }
+  if (settingsUnread(workspaceId)) {
+    return refusedWarm("a settings file cannot be read \u{2014} the next session starts on demand")
   }
   const short = mintWarmShort()
   if (short == null) {
