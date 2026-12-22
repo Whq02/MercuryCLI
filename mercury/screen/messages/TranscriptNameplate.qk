@@ -43,15 +43,17 @@ function operatorName(): string uses files, shell {
   if (held != null) {
     return held
   }
-  const answer = shell.run("id -un", { env: shell.environ() }) catch {
-    return fallback
-  }
-  const name = answer.code == 0 ? answer.stdout.trim() : ""
-  if (name == "") {
-    return fallback
-  }
+  const name = accountAsked() ?? fallback
   keepAccount(name)
   return name
+}
+
+function accountAsked(): string | null uses shell {
+  const answer = shell.run(["id", "-un"], { timeout: 2s, env: shell.environ() }) catch {
+    return null
+  }
+  const name = answer.code == 0 ? answer.stdout.trim() : ""
+  return name == "" ? null : name
 }
 
 type CrewmatePlate = { agent: string, user: string, main: string }
