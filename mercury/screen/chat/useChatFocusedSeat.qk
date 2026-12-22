@@ -223,6 +223,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     if (boardFor != id) {
       saved = savedSeats(daemonConnector.recordPathOf(id))
       shown = -1
+      MercuryHome.homeFacts(chat.readAppState(state => state.model) ?? "", filesCwd.getCwd(""))
     }
     const previousBoard = boardStamp
     if (version != shown || boardFor != id || beatAt == now || displayedLive(id).inFlight) {

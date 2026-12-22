@@ -187,7 +187,7 @@ function memoryAtStartSpec(task: string | null): systemPromptSections.SystemProm
     const carried = entryKnapsack.memoryAtStartKey("")
     return task != null || systemPromptSections.keptUnder(name, carried) ? carried : entryKnapsack.memoryAtStartKey(null)
   }
-  return systemPromptSections.keyedSystemPromptSection(name, key, () => entryKnapsack.memoryAtStartForSession(task, true), "session")
+  return systemPromptSections.keyedSystemPromptSection(name, key, () => entryKnapsack.memoryAtStartForSession(task), "session")
 }
 
 function entryPageSpec(entryPage: string | null): systemPromptSections.SystemPromptSection {

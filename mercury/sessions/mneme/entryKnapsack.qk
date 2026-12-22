@@ -373,13 +373,13 @@ function memoryAtStartKey(prompt: string | null): string uses files, shell, rand
   return `${processState.getSessionId()}:${prompt == null ? "preview" : "request"}${mnemePaths.isMnemeEnabled() ? "" : ":off"}`
 }
 
-function memoryAtStartForSession(prompt: string | null, semantic: bool): string | null uses files, shell, clock, random {
-  const key = semantic ? memoryAtStartKey(prompt) : `${memoryAtStartKey(prompt)}:lexical`
+function memoryAtStartForSession(prompt: string | null): string | null uses files, shell, clock, random {
+  const key = memoryAtStartKey(prompt)
   const known = composedFor(key)
   if (known != null) {
     return known == "" ? null : known
   }
-  const composed = composeMemoryAtStart(prompt ?? "", processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now(), semantic)
+  const composed = composeMemoryAtStart(prompt ?? "", processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now(), true)
   keepComposed(key, composed ?? "")
   return composed
 }
