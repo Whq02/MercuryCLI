@@ -76,6 +76,18 @@ function checkName(candidate: string) fails hostStore.HostFailed {
   }
 }
 
+function computer(name: string): hostBoxes.HostBox uses files, shell, clock, random fails hostStore.HostFailed {
+  checkName(name)
+  if (name == "this-computer") {
+    return hostBoxes.discoverBox({ name, kind: "this-computer" }, null, false, clock.now()).box
+  }
+  const saved = hostBoxes.readBox(name)
+  if (saved == null) {
+    fail hostStore.HostFailed { message: `Unknown computer: ${name}${itemGap.GAP}mercury host add or /llmhost \u{2192} One of my computers` }
+  }
+  return saved
+}
+
 function act(args: string[]): int uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed | llmHost.HostRefused {
   const parsed = given(args)
   const action = parsed.positionals.at(0) ?? ""
@@ -131,13 +143,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
     return 0
   }
   if (action == "recipes") {
-    if (name != "") {
-      checkName(name)
-    }
-    const shown = name == "" ? null : hostBoxes.readBox(name)
-    if (name != "" && shown == null) {
-      fail hostStore.HostFailed { message: `Unknown computer: ${name}` }
-    }
+    const shown = name == "" ? null : computer(name)
     for (const recipe of boxRecipes.BOX_RECIPES) {
       screen.print(`${recipe.id}${itemGap.GAP}${recipe.label}${itemGap.GAP}${recipe.verified.by}${itemGap.GAP}${shown != null ? boxRecipes.boxFitWords(recipe, shown) : `needs ${recipe.memoryGb} GB`}`)
     }
@@ -161,11 +167,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
   if (name == "") {
     fail hostStore.HostFailed { message: "Name a saved computer or this-computer." }
   }
-  checkName(name)
-  const box = hostBoxes.readBox(name) ?? (name == "this-computer" ? hostBoxes.discoverBox({ name, kind: "this-computer" }, null, false, clock.now()).box : null)
-  if (box == null) {
-    fail hostStore.HostFailed { message: `Unknown computer: ${name}${itemGap.GAP}mercury host add or /llmhost \u{2192} One of my computers` }
-  }
+  const box = computer(name)
   if (action == "start") {
     const recipe = boxRecipes.BOX_RECIPES.find(row => row.id == recipeId)
     if (recipe == null) {
