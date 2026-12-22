@@ -33,7 +33,7 @@ type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session" | "seat", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool, paintedAt?: int }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool, painted?: clock.Awake }
 
 type Pressed = { state: State, answer: Answer | null, edit?: string, explain?: bool, seed?: string, trim?: bool }
 
@@ -173,14 +173,14 @@ function declineRow(s: State): int | null {
   return null
 }
 
-function press(s: State, key: keys.Key, columns: int, now: int, words: string): Pressed {
+function press(s: State, key: keys.Key, columns: int, words: string): Pressed {
   const question = s.question
   if (question != null) {
     const out = QuestionPermissionRequest.press(question, key, columns)
     return { state: { ...s, question: out.state }, answer: out.answer, edit: out.edit }
   }
-  if (cardArrival.heldPastFirstPaint(s.paintedAt ?? null, now, key)) {
-    return s.paintedAt == null && composerSeed.isSeedableInput(key) ? { state: s, answer: null, seed: key.text } : { state: s, answer: null }
+  if (cardArrival.heldPastFirstPaint(s.painted, key)) {
+    return s.painted == null && composerSeed.isSeedableInput(key) ? { state: s, answer: null, seed: key.text } : { state: s, answer: null }
   }
   const choices = options(s)
   const typing = choices.length > 0 && PermissionPrompt.focusedInInputMode(s.prompt, choices)

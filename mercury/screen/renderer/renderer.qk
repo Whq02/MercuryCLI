@@ -9,8 +9,8 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   }
   present(draw, now)
   const asking = s.state.composer.permission
-  if (asking != null && asking.paintedAt == null) {
-    s.state.composer.permission = { ...asking, paintedAt: clock.now() }
+  if (asking != null && asking.painted == null) {
+    s.state.composer.permission = { ...asking, painted: cardArrival.arrived() }
   }
   const hint = s.state.homeFacts.onboarding
   if (hint == null || s.state.composer.submits != 0 || s.state.composer.input.text != "" || composer.covered(s.state.composer) || useCrewmateView.useComposerCrewmate(s.state) != null) {

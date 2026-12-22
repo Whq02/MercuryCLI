@@ -54,7 +54,7 @@ function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, now:
   if (asking == null) {
     return { composer: c, edit: null }
   }
-  const out = PermissionRequest.press(asking, key, columns, now, c.input.text)
+  const out = PermissionRequest.press(asking, key, columns, c.input.text)
   const answer = out.answer
   const wanted = out.explain == true ? asking.ask.id : c.explainWanted
   const seed = out.seed ?? ""

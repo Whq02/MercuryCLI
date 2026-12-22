@@ -2,7 +2,7 @@ type Source = "daemon" | "in-process"
 
 type Stage = "ask" | "vendor" | "key" | "busy"
 
-type State = { id: string, source: Source, plan: seatAsk.CloudSeatCardPlan, stage: Stage, picked: PermissionPrompt.State, vendor: string, key: input.Input, said: string, quietFrom: int }
+type State = { id: string, source: Source, plan: seatAsk.CloudSeatCardPlan, stage: Stage, picked: PermissionPrompt.State, vendor: string, key: input.Input, said: string, quietFrom: clock.Awake }
 
 type Pressed = { state: State | null, order: string }
 
@@ -29,17 +29,17 @@ function emptyField(): input.Input {
   return input.create(history.create(0))
 }
 
-function start(id: string, source: Source, plan: seatAsk.CloudSeatCardPlan, now: int): State {
+function start(id: string, source: Source, plan: seatAsk.CloudSeatCardPlan): State {
   const vendors = plan.vendors ?? []
-  return { id, source, plan, stage: plan.busy != null ? "busy" : vendors.length == 0 ? "ask" : vendors.length == 1 ? "key" : "vendor", picked: PermissionPrompt.start(), vendor: vendors.length == 1 ? vendors[0] : "", key: emptyField(), said: plan.busy ?? "", quietFrom: now }
+  return { id, source, plan, stage: plan.busy != null ? "busy" : vendors.length == 0 ? "ask" : vendors.length == 1 ? "key" : "vendor", picked: PermissionPrompt.start(), vendor: vendors.length == 1 ? vendors[0] : "", key: emptyField(), said: plan.busy ?? "", quietFrom: cardArrival.arrived() }
 }
 
 function busy(s: State, said: string): State {
   return { ...s, stage: "busy", said, key: emptyField() }
 }
 
-function refused(s: State, said: string, now: int): State {
-  return { ...s, stage: "key", said, key: emptyField(), quietFrom: now }
+function refused(s: State, said: string): State {
+  return { ...s, stage: "key", said, key: emptyField(), quietFrom: cardArrival.arrived() }
 }
 
 function options(s: State): PermissionPrompt.Option[] {
@@ -80,9 +80,9 @@ function still(s: State): Pressed {
   return { state: s, order: "" }
 }
 
-function keyPressed(s: State, key: keys.Key, columns: int, now: int): Pressed {
+function keyPressed(s: State, key: keys.Key, columns: int): Pressed {
   if (key.name == "escape") {
-    return (s.plan.vendors ?? []).length > 1 ? still({ ...s, stage: "vendor", said: "", key: emptyField(), quietFrom: now }) : decided(s, false)
+    return (s.plan.vendors ?? []).length > 1 ? still({ ...s, stage: "vendor", said: "", key: emptyField(), quietFrom: cardArrival.arrived() }) : decided(s, false)
   }
   if (key.name != "enter") {
     return still({ ...s, key: input.apply(s.key, key, width(columns), BaseTextInput.look("", "", 1, 0)).input })
@@ -95,15 +95,15 @@ function keyPressed(s: State, key: keys.Key, columns: int, now: int): Pressed {
   return { state: busy(s, `Checking the key with ${hostVendor.vendorInfo(s.vendor).label}`), order: told(s, `${KEY_WORD}${s.vendor}`) }
 }
 
-function press(s: State, key: keys.Key, columns: int, rows: int, now: int): Pressed {
+function press(s: State, key: keys.Key, columns: int, rows: int): Pressed {
   if (key.ctrl && key.name == "text" && key.text == "c") {
     return decided(s, false)
   }
   if (s.stage == "key") {
-    return keyPressed(s, key, columns, now)
+    return keyPressed(s, key, columns)
   }
-  if (cardArrival.heldPastFirstPaint(s.quietFrom, now, key)) {
-    return still({ ...s, quietFrom: now })
+  if (cardArrival.heldPastFirstPaint(s.quietFrom, key)) {
+    return still({ ...s, quietFrom: cardArrival.arrived() })
   }
   if (key.name == "escape") {
     return decided(s, false)

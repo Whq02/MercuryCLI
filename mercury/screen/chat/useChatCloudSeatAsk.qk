@@ -78,7 +78,7 @@ function follow(session: string, asks: seatProjections.SessionCloudSeatAskProjec
     if (plan == null) {
       continue
     }
-    waiting.push(CloudSeatAskCard.start(ask.requestId, "daemon", plan, now))
+    waiting.push(CloudSeatAskCard.start(ask.requestId, "daemon", plan))
   }
   present(session, waiting, asks.map(ask => ask.requestId), now)
 }
@@ -91,7 +91,7 @@ function localAsks(): int uses files, shell, clock, random, screen {
     const asks = seatAsk.pendingLocalCloudSeatAsks(session)
     let waiting: CloudSeatAskCard.State[] = []
     for (const ask of asks) {
-      waiting.push(CloudSeatAskCard.start(ask.id, "in-process", ask.plan, now))
+      waiting.push(CloudSeatAskCard.start(ask.id, "in-process", ask.plan))
     }
     if (waiting.length > 0 || heldNow().session == session) {
       present(session, waiting, null, now)
@@ -123,7 +123,7 @@ function keeping(id: string, source: string, vendor: hostVendors.HostVendorId): 
   halfKept(id, kept.half)
   const now = clock.now()
   if (kept.words != "") {
-    chat.changeCloudSeat(id, card => CloudSeatAskCard.refused(card, kept.words, now))
+    chat.changeCloudSeat(id, card => CloudSeatAskCard.refused(card, kept.words))
   } else {
     standing(id, now)
     answered(id, source, true)

@@ -47,7 +47,7 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns
     case "crashResume":
       return CrashResumeDialog.press(open.crashResume, key, columns)
     case "cloudSeatAsk": {
-      const pressed = CloudSeatAskCard.press(open.cloudSeatAsk, key, columns, rows, facts.now)
+      const pressed = CloudSeatAskCard.press(open.cloudSeatAsk, key, columns, rows)
       const state = pressed.state
       return { surface: state == null ? null : { kind: "cloudSeatAsk", cloudSeatAsk: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
     }
