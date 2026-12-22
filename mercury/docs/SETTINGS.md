@@ -6,7 +6,7 @@ Mercury stores settings in JSON files, edited in `/config` or through
 This page covers the grouped keys you can set in a file. `/config` also keeps machine and session choices of its own (such as
 **DuckDuckGo page scraping**, on by default, **Session Manager**, and
 **Helper model** and **Helper model for compaction** in
-[LOCAL-SETUP.md](LOCAL-SETUP.md#the-helper-model)); not
+[LOCAL-SETUP.md](LOCAL-SETUP.md#give-small-jobs-to-a-small-model)); not
 every screen row is a key in `settings.json`. In `/config`, typing any
 printable character (including `j` and `k`) filters the rows immediately; arrow
 keys and `PageUp`/`PageDown` move the selection. `/config`'s header counts
@@ -112,7 +112,7 @@ For example:
 | `engine.usageNotice` | Usage notice to the model: with it on, the model is told when the session's usage window or spending limit is near (80% and 90%); off, the model is told nothing and only you see the meters. |
 
 A resumed chat keeps its model and effort unless the launch explicitly
-chooses them. [ENGINES.md](ENGINES.md) describes provider routing;
+chooses them. [PROVIDERS.md](PROVIDERS.md) describes provider routing;
 [SESSIONS.md](SESSIONS.md) describes saved defaults and resumes.
 
 ### Model facts
@@ -125,7 +125,7 @@ or make an unavailable model selectable.
 | Key under `models.<id>` | What it states |
 | --- | --- |
 | `contextWindow` | The context window in tokens, a positive integer. |
-| `maxOutputTokens` | The output ceiling in tokens, a positive integer; on Amazon Bedrock, the output limit each request asks for ([ENGINES.md](ENGINES.md)). |
+| `maxOutputTokens` | The output ceiling in tokens, a positive integer; on Amazon Bedrock, the output limit each request asks for ([MODELS.md](MODELS.md)). |
 | `prices.input`, `prices.output` | Input and output prices in USD per million tokens; zero is allowed. |
 | `prices.cacheRead`, `prices.cacheWrite` | Cache-read and cache-write prices in USD per million tokens. |
 | `efforts` | The supported words from `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`. |
@@ -170,7 +170,7 @@ replace hyphens with underscores. The default endpoint also honours
 project settings. The `Video` tool is added to the roster when at least one
 generator is configured; if you configure more than one, calls must pass
 `provider` to select one. Store the API key with `/logins minimax`, never in
-this setting ([VIDEO.md](VIDEO.md)).
+this setting ([MEDIA.md](MEDIA.md)).
 
 | Key | What it sets |
 | --- | --- |
@@ -209,7 +209,7 @@ edit `imageModel` and `videoModel` in `<media.root>/config.json`, never in
 | Key | What it sets |
 | --- | --- |
 | `cloudRunners.mode` | Who may start a runner with `mercury cloud ci` or `mercury cloud agent`: `off`, the default, refuses; `ask` requires your confirmation at a terminal and refuses without one, except for CI covered by a budget or manual grant in `/cloud`; `auto` allows starts without asking, even outside those grants. |
-| `cloudRunners.seat.targets` | The targets a [cloud crewmate](CLOUD-RUNNERS.md#cloud-seats-on-a-sessions-crew-board) may be launched on in `auto` mode: a list, each target written as the launch names it (`box:NAME`, `modal`, `vast`). |
+| `cloudRunners.seat.targets` | The targets a [cloud crewmate](CLOUD-RUNNERS.md#cloud-crewmates) may be launched on in `auto` mode: a list, each target written as the launch names it (`box:NAME`, `modal`, `vast`). |
 | `cloudRunners.seat.modelBudgetUsd` | In `auto` mode, the most a cloud crewmate's launch may ask for as its model budget, in US dollars, and the budget of a launch that names none. |
 | `cloudRunners.seat.maxCalls` | The same for the number of model calls, a whole number. |
 | `cloudRunners.seat.maxSeconds` | The same for how long the machine may run, in whole seconds. |
@@ -219,7 +219,7 @@ In `auto` mode a cloud crewmate is launched only inside these ceilings, and a ce
 
 ## Fold queue
 
-The [fold queue](CREW.md#folding-worktrees-back) merges finished worktrees back
+The [fold queue](CREW.md#merge-the-changes-of-crewmates-automatically) merges finished worktrees back
 onto the branch they were cut from. None of these keys has a row in `/config`.
 
 | Key | What it sets |
@@ -232,7 +232,7 @@ onto the branch they were cut from. None of these keys has a row in `/config`.
 
 ## Crew leases
 
-Enforced [file leases](CREW.md#file-leases) read this key from settings. It has
+Enforced [file leases](CREW.md#two-agents-and-the-same-file) read this key from settings. It has
 no row in `/config`.
 
 | Key | What it sets |
@@ -368,7 +368,7 @@ the server definitions themselves.
 | `routing.openrouter.requireParameters` | Requires support for every request parameter; `true` by default. |
 | `routing.openrouter.allowFallbacks` | Permits OpenRouter provider fallback; `true` by default. |
 | `routing.openrouter.zeroDataRetention` | Requires zero data retention; `false` by default. |
-| `routing.openai.promptCacheTtl` | How long OpenAI keeps the shared tool-and-prompt prefix Mercury marks for its prompt cache, on an API key with GPT-5.6 or later at OpenAI's own address: `12h` by default, or `30m`. OpenAI bills tokens written for 12 hours at 2.5 times the model's input rate, where a 30-minute write is 1.25 times. Earlier models and a ChatGPT sign-in are sent no such field; `/caching` shows which of these a session sends ([ENGINES.md](ENGINES.md#the-openai-prompt-cache)). |
+| `routing.openai.promptCacheTtl` | How long OpenAI keeps the shared tool-and-prompt prefix Mercury marks for its prompt cache, on an API key with GPT-5.6 or later at OpenAI's own address: `12h` by default, or `30m`. OpenAI bills tokens written for 12 hours at 2.5 times the model's input rate, where a 30-minute write is 1.25 times. Earlier models and a ChatGPT sign-in are sent no such field; `/caching` shows which of these a session sends ([MODELS.md](MODELS.md#why-a-long-pause-costs-more-the-prompt-cache)). |
 
 Custom patience uses `patience.streamIdleSeconds`,
 `patience.quietStreamIdleSeconds` and `patience.recoveryBudgetMinutes`.
@@ -395,4 +395,4 @@ They do not alter a running server until you confirm the review and restart in
 | `local.server.contextLength` | The window used when a request names none, 512–10485760 tokens. |
 
 [LOCAL-SETUP.md](LOCAL-SETUP.md) covers choosing and starting a local model;
-[ENGINES.md](ENGINES.md) covers window sizing and server memory checks.
+[LOCAL-SETUP.md](LOCAL-SETUP.md#change-the-context-window) covers window sizing and server memory checks.

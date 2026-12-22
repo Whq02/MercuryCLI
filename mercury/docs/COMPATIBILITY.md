@@ -116,7 +116,7 @@ that a `MERCURY.md` switched off says which `@` line brings it back.
 The Claude sign-in works with your subscription and presents what the
 provider's servers require. The health check's `Client contract` row and
 the override that raises the presented version are on the
-[health page](HEALTH-CERTIFICATE.md#client-contract).
+[health page](HEALTH-CERTIFICATE.md).
 
 ## Child-environment contract
 

@@ -13,7 +13,7 @@ and project folder. A change made during a running turn is queued
 (`"Queued — the dials apply when this turn ends."`) and takes effect when
 the turn finishes. Each applied change writes a `kit-dial` receipt on the
 session. When a connected server announces new tools during a turn, models that
-support [tool lookup](SESSIONS.md#the-preserved-thinking-record) can use them in
+support [tool lookup](MODELS.md) can use them in
 that turn.
 
 For help with Mercury itself, ask a question with the bundled

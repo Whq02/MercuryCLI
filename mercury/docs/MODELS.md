@@ -47,7 +47,7 @@ A new chat takes the first item of this list that you set:
 1. `--model` on the command line
 2. the variable `MERCURY_MODEL`
 3. the default you saved (`engine.model` in the settings)
-4. the default model of the provider you signed in to last. With an Anthropic API key this is Opus 5.5.
+4. the default model of the provider you signed in to last. For Anthropic this is Opus 5.5, or Fable 5.2 with a Claude Max 20x subscription. For the other providers it is usually the latest model that your account has.
 
 `mercury health` has a row `Default model`. It tells you which model a new chat takes, and why.
 
@@ -187,6 +187,7 @@ Mercury never uses a different provider in place of the one you chose. It stops 
 | `choose a model` | Open `/model` and choose a row. |
 | `names no listed model` | Use one of the nearest names, or read the names in `mercury models`. |
 | `not served by the connected OpenAI API key` | Choose a different row, or sign in to an account that has the model. |
+| `is not offered by the OpenAI API key (env) live catalogue` | Your account does not have this model. The message then gives the models that you can use. |
 | `Prompt is too long` | Type `/compact` or `/clear`, or choose a model with a larger window. |
 | `has no configured endpoint in compatProvider` | Correct the name after `compat/`, or add it to your settings. |
 | `no local server lists this model` | Start the local server, then open `/model` again. |

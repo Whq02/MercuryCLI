@@ -15,7 +15,7 @@ A provider runs the model. You sign in with a subscription or with an API key. Y
 
 Mercury then shows the result, for example `Signed in as you@example.com.` Press Enter to close the card. To open one provider at once, write its word: `/logins openai`. `/login` is the same command.
 
-Did you open a chat before your first sign-in? After a sign-in to Claude or ChatGPT, that chat gets a model by itself. After a different sign-in, it can still say `choose a model`. Then type `/model` and select one.
+A chat that you opened before your first sign-in gets a model after the sign-in. If its last row still says `no model chosen`, type `/model` and select one.
 
 The first start of Mercury shows 24 providers in the step `Sign in`. To sign in later, press `s`. That step does not show GitHub Copilot and the other accounts. Use `/logins` for them.
 
@@ -69,14 +69,14 @@ Mercury can also get a key from a command, for example from a password manager. 
 | `mercury auth list` | shows each provider and its account |
 | `mercury auth status openai` | shows the accounts of one provider. If you are not signed in, the exit code is 1 |
 
-Your shell can keep a command with `--key` in its history. These commands accept the 24 providers and the key hosts. For GitHub Copilot and the other accounts, use `/logins`.
+Your shell can keep a command with `--key` in its history. These commands accept each word in [Every provider](PROVIDER-LIST.md), for example `mercury auth login compat/github-copilot`.
 
 ## Sign in on a computer without a browser
 
 - Claude: the card shows an address. Press `c` to copy it. Open it on a different computer. Then paste the code from that page.
 - ChatGPT: press `d` in the card to get a code, or use `mercury auth login openai --device`. ChatGPT must permit device codes in its security settings.
 - Grok, Kimi, Muse Code, Hugging Face, Nous Portal and OrcaRouter show an address and a code. In a terminal, use `--device`.
-- OpenRouter and Devin: select the row `Headless`.
+- OpenRouter and Devin: select the row that starts with `Headless`.
 - Google: sign in on the other computer. The last page does not open there. Copy its address and paste it in the card.
 - CI: `mercury auth mint` makes a Claude token that is valid for one year. Set it as `MERCURY_OAUTH_TOKEN`.
 
