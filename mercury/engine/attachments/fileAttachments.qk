@@ -5,7 +5,7 @@ function modifiedMs(path: string): int uses files fails NotFound | Denied {
 }
 
 function movedRead(seat: string, key: string, previous: fileStateCache.FileState): Moved | null uses files, shell {
-  if (target.isRemotePath(key)) {
+  if (target.isRemotePath(key) || paths.extname(filesPath.style(), key) == ".ipynb") {
     return null
   }
   const windowed = (previous.offset ?? 0) != 0 || previous.limit != null
