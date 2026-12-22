@@ -288,9 +288,10 @@ function machineRow(door: DoorPod, facts: DoorListFacts): llmHost.LlmHostListRow
   const step = record?.step ?? ""
   const setup = record != null && (job == "queued" || job == "starting" || job == "running") ? `setting up${step != "" ? `${itemGap.GAP}${step}` : ""}` : null
   const told = door.stateWords
-  const state = setup ?? (told != null ? told.state + (bills(pod.status) ? age : "") : pod.status == "RUNNING" ? `running${age}` : pod.status == "EXITED" ? `stopped${itemGap.GAP}disk bills` : pod.status.toLowerCase() + age)
+  const paused = step.startsWith("paused")
+  const state = setup ?? (paused ? "paused" : told != null ? told.state + (bills(pod.status) ? age : "") : pod.status == "RUNNING" ? `running${age}` : pod.status == "EXITED" ? `stopped${itemGap.GAP}disk bills` : pod.status.toLowerCase() + age)
   const provider = record?.provider
-  const live = recipe != null && provider != null && facts.providers.includes(provider) && pod.status == "RUNNING"
+  const live = !paused && recipe != null && provider != null && facts.providers.includes(provider) && pod.status == "RUNNING"
   const value = live ? `live:${door.vendor}:${pod.id}` : `pod:${door.vendor == "runpod" ? pod.id : `${door.vendor}:${pod.id}`}`
   return row(value, recipe != null ? doorTitle(recipe) : pod.name, paidWords(door, record, facts.now, facts.zone), live ? "open the model" : "open its controls", { needs: hostVendors.vendorLabel(door.vendor) + (recipe != null ? `${itemGap.GAP}${hostCluster.hostShape(recipe)}` : ""), weights: state, ctx: ctx(recipe == null ? null : window(recipe)), price: bills(pod.status) ? hourly(pod.cost) : "$0 now" })
 }
