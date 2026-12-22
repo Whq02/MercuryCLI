@@ -159,7 +159,7 @@ function received(target: route.Target, request: dialog.Request, show: bool, mut
     settledLane(target, reply, signInAsked, road)
   }
   if (fault != null) {
-    statedWindow(request, fault, target)
+    statedWindow(request.model, fault, target)
   }
   if (target.family == "gemini") {
     if (fault == null) {
@@ -264,18 +264,17 @@ function relayNote(note: string) uses screen, clock, files, shell {
   }
 }
 
-function statedWindow(request: dialog.Request, fault: dialog.Fault, target: route.Target) uses shell, files {
+function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen, files {
   const signal = overflowSignal.providerFault(target.family, fault, null)
   const limit = signal?.limitTokens
   if (signal == null || signal.source != "provider" || limit == null) {
     return
   }
-  const model = request.model
   const assumed = factsCapabilities.getContextWindowForModel(model)
-  if (!providerStatedWindow.noteProviderStatedWindow(model, limit) || limit >= assumed) {
+  if (!providerStatedWindow.noteProviderStatedWindow(model, limit) || limit >= assumed || processState.getIsNonInteractiveSession()) {
     return
   }
-  refusedTools.tell(request.seat ?? "", `The provider refused this request for length and stated a limit of ${numerals.grouped(limit)} tokens for ${engineModel.renderModelName(model)}, where ${numerals.grouped(assumed)} was assumed. Mercury works within ${numerals.grouped(limit)} tokens on this model and credential until it restarts; a higher plan at the provider raises it.`)
+  chat.noticed("warning", `The provider refused this request for length and stated a limit of ${numerals.grouped(limit)} tokens for ${engineModel.renderModelName(model)}, where ${numerals.grouped(assumed)} was assumed. Mercury works within ${numerals.grouped(limit)} tokens on this model and credential until it restarts; a higher plan at the provider raises it.`)
 }
 
 function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: signInRefusal.Observation | null, road: anthropicClient.Road) uses files, shell, clock, random, screen, secrets {

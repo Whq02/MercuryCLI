@@ -865,7 +865,7 @@ function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: str
   }
 }
 
-function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: bool, history: dialog.Turn[], reply: dialog.Reply, model: string, settings: string, seat: string) uses files, shell, clock, random, screen {
+function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: bool, history: dialog.Turn[], reply: dialog.Reply, model: string, settings: string) uses files, shell, clock, random, screen {
   const allDrops = reply.transformations ?? []
   const prefixVerdict = turnOwning ? prefixLedger.takePrefixVerdict(rosterOwner) : prefixLedger.takeSidePrefixVerdict(rosterOwner)
   if (allDrops.length > 0) {
@@ -895,16 +895,14 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
   if (dropNotice != null) {
     const lawful = outcome.kind == "lawful"
     debugLog.logForDebugging(`preserved thinking: ${lawful ? "note" : "warning"}: ${dropNotice}`, "debug")
-    if (!lawful) {
-      refusedTools.tell(seat, dropNotice)
-    }
+    chat.noticed(lawful ? "info" : "warning", dropNotice)
   } else if (rewrite != null && outcome.kind == "none" && !(!thinkingPolicy.thinkingCarryRides() && (rewrite.path.startsWith("system") || rewrite.path.startsWith("tools")))) {
     const rewriteNotice = describePrefixRewrite(rewrite.part, rewrite.path)
     if (turnOwning) {
       recordPrefixRewriteLedger(rewrite.part, rewrite.path, model, rewriteNotice)
     }
     if (takeRewriteNoticeOnce(owner)) {
-      refusedTools.tell(seat, rewriteNotice)
+      chat.noticed("warning", rewriteNotice)
     }
   }
   const dropped = marksFromDrops(drops, wireMessageIds)
