@@ -39,7 +39,7 @@ type LocalModelRecord = {
 
 type LocalServerRecord = { kind: compatWire.LocalServerKind, root: string, baseUrl: string, label: string, version?: string, models: LocalModelRecord[] }
 
-type LockedServer = { root: string, wish: localApiKey.KeyWish }
+type LockedServer = { root: string, wish: localApiKey.KeyWish, keyHint?: string }
 
 type LocalDiscoverySnapshot = { servers: LocalServerRecord[], locked: LockedServer[], probedAtMs: int, targetCount: int }
 
@@ -69,6 +69,30 @@ const LLAMACPP_DEFAULT_ROOT = "http://127.0.0.1:8080"
 const LLAMACPP_SECOND_ROOT = "http://127.0.0.1:9931"
 
 let cached: LocalDiscoverySnapshot | null = null
+cache(64) let keyChallenges: Set<string> = new Set()
+cache(64) let keyHintsShown: Set<string> = new Set()
+let keyHintTicket: int | null = null
+
+door function keyChallenged(url: string) {
+  const address = localApiKey.addressOf(url)
+  if (address != "") keyChallenges.add(address)
+}
+
+door function challenged(root: string): bool {
+  return keyChallenges.has(localApiKey.addressOf(root))
+}
+
+door function wakeOnKeyHint(ticket: int) {
+  keyHintTicket = ticket
+}
+
+door function firstKeyHint(row: LockedServer): string | null {
+  const hint = row.keyHint
+  const address = localApiKey.addressOf(row.root)
+  if (hint == null || keyHintsShown.has(address)) return null
+  keyHintsShown.add(address)
+  return hint
+}
 
 door function getCachedLocalDiscovery(): LocalDiscoverySnapshot | null {
   return cached
@@ -173,6 +197,7 @@ function askJsonWithin(url: string, method: string, body: string, timeoutMs: int
   }
   localApiKey.wished(url, known == null ? "asks" : "refuses")
   const key = known == null ? localApiKey.heldKeyFor(url) : null
+  if (first.status == 401 && known == null && key == null) keyChallenged(url)
   return key == null ? first : askJsonOnce(url, method, body, timeoutMs, key)
 }
 
@@ -779,7 +804,13 @@ function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDisc
   return { servers, locked: lockedServers(answering), probedAtMs: now, targetCount }
 }
 
-function lockedServers(answering: Set<string>): LockedServer[] {
+function keyHintHost(root: string): string {
+  const url = webUrl.parse(root)
+  if (url == null || url.username != "" || url.password != "" || url.hostname == "") return ""
+  return url.port == "" ? url.hostname : `${url.hostname}:${url.port}`
+}
+
+function lockedServers(answering: Set<string>): LockedServer[] uses files, shell, clock, random, screen {
   let locked: LockedServer[] = []
   for (const root of answering) {
     const wish = localApiKey.wishOf(root)
@@ -787,6 +818,18 @@ function lockedServers(answering: Set<string>): LockedServer[] {
       continue
     }
     locked.push({ root, wish })
+  }
+  if (localApiKey.hasGivenKey() && locked.some(row => row.wish == "asks" && challenged(row.root))) {
+    const typed = ggufServers.rememberedServers().filter(row => row.typed == true && row.keyed != true)
+    if (typed.length > 0) {
+      for (let i = 0; i < locked.length; i += 1) {
+        const row = locked[i]
+        if (row.wish != "asks" || !challenged(row.root) || !typed.some(server => server.root == row.root)) continue
+        const host = keyHintHost(row.root)
+        if (host == "") continue
+        locked[i] = { ...row, keyHint: `In /localsetup, press Enter on ${host} to send your key.` }
+      }
+    }
   }
   return locked
 }
@@ -798,6 +841,11 @@ door function fresh(force: bool, now: int): bool {
 door function settled(snapshot: LocalDiscoverySnapshot): bool {
   const before = cached
   cached = snapshot
+  const ticket = keyHintTicket
+  if (ticket != null && snapshot.locked.some(row => row.keyHint != null)) {
+    keyHintTicket = null
+    jobs.wake(ticket)
+  }
   return before == null || before.targetCount != snapshot.targetCount || before.servers != snapshot.servers || before.locked != snapshot.locked
 }
 

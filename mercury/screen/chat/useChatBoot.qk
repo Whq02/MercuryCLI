@@ -45,6 +45,7 @@ function watchingLines(mine: int): int uses files, shell, screen, clock, random,
     handshake.wakeOnVerdict(ticket)
     ensureDaemon.wakeOnWait(ticket)
     storeHealth.wakeOnHealth(ticket)
+    localDiscovery.wakeOnKeyHint(ticket)
     const now = clock.now()
     const handshake = handshake.lastDaemonHandshake()
     const version = handshake == null ? null : handshake.line
@@ -54,6 +55,12 @@ function watchingLines(mine: int): int uses files, shell, screen, clock, random,
     changed = paint(TRANSCRIPT_STORE_KEY, transcriptStoreSentence(), sentence => ({ key: TRANSCRIPT_STORE_KEY, text: sentence, priority: "high", timeoutMs: 3600000 }), now) || changed
     changed = noRunnerLine(now) || changed
     changed = lostLine(now) || changed
+    for (const server of localDiscovery.getCachedLocalDiscovery()?.locked ?? []) {
+      const hint = localDiscovery.firstKeyHint(server)
+      if (hint == null) continue
+      chat.toast({ key: `local-key-${localApiKey.addressOf(server.root)}`, text: hint, priority: "high", timeoutMs: 15000 }, now)
+      changed = true
+    }
     if (changed) {
       chat.repaint(now)
     }

@@ -46,8 +46,13 @@ function undiscoveredLocalHint(modelId: string, ended: bool): string {
     return `${shared}; /model re-probes on open.`
   }
   const snapshot = localDiscovery.getCachedLocalDiscovery()
-  const locked = snapshot?.locked.at(0)
+  const name = modelId.startsWith(localCatalogue.LOCAL_MODEL_PREFIX) ? modelId.slice(localCatalogue.LOCAL_MODEL_PREFIX.length) : modelId
+  const requested = localCatalogue.endpointRoute(name)
+  const host = requested?.host ?? ""
+  const selected = host == "" ? null : snapshot?.locked.find(row => localDiscovery.keyHintHost(row.root) == host)
+  const locked = selected ?? snapshot?.locked.at(0)
   if (locked != null) {
+    if (locked.keyHint != null) return localDiscovery.firstKeyHint(locked) ?? "This local server needs a key."
     return locked.wish == "asks" ? `${locked.root} asks for a key \u{2014} its row in /localsetup sends it the key in MERCURY_LOCAL_API_KEY; MERCURY_LOCAL_BASE_URL does the same in a script.` : `${locked.root} does not accept the key in MERCURY_LOCAL_API_KEY \u{2014} set it to the key this server was started with (its --api-key).`
   }
   const ollama = snapshot == null ? null : snapshot.servers.find(server => server.kind == "ollama")

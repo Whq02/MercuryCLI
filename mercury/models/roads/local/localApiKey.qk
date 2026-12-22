@@ -39,6 +39,10 @@ door function hold(next: GivenKey | null) {
   given = next
 }
 
+door function hasGivenKey(): bool {
+  return given != null
+}
+
 door function wished(url: string, wish: KeyWish) {
   wishes.set(addressOf(url), wish)
 }
