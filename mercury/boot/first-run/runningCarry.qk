@@ -60,8 +60,35 @@ function moved(theirs: string): bool uses files, shell {
   return selected != null && wirecore.text(wirecore.parse(selected), "command").trim() != ""
 }
 
+const CARRIED_PAUSE = "paused after the move from version 1.1"
+const RENTALS_SEEN = ".rentals-from-1.1-seen"
+
+function homeRental(): string uses files, shell {
+  const ours = settings.home()
+  if (ours == null || !ownFolder(ours)) return ""
+  const seen = projectCarry.kind(joined(ours, RENTALS_SEEN)) catch { return "" }
+  if (seen != "" || !ownFolder(joined(ours, "host")) || !ownFolder(hostStore.podsDirectory())) return ""
+  const records = hostStore.hostRecords() catch { return "" }
+  let count = 0
+  let price = 0.0
+  for (const row of records) {
+    if (row.status != "RUNNING" || row.price <= 0.0 || !(row.steps ?? []).some(step => step.step == CARRIED_PAUSE)) continue
+    count += 1
+    price += row.price
+  }
+  if (count == 0) return ""
+  const rental = count == 1 ? "1 machine still costs" : `${count} machines still cost`
+  return `${rental} $${spendSpelling.fixed(price, 2)} an hour. Type /llmhost to check the cost.`
+}
+
+function rentalsOpened() uses files, shell {
+  const ours = settings.home()
+  if (ours == null || homeRental() == "") return
+  files.writeNew(joined(ours, RENTALS_SEEN), DONE, 0o600) catch { }
+}
+
 function paused(record: hostStore.HostRecord, at: int): hostStore.HostRecord {
-  const step = "paused after the move from version 1.1"
+  const step = CARRIED_PAUSE
   const words = `This machine still costs $${spendSpelling.fixed(record.price, 2)} an hour. Type /llmhost to use it or to end the rental.`
   return { ...record, jobState: "paused", linkLost: true, step, error: words, advancedAt: at, steps: [...(record.steps ?? []), { step, at }] }
 }
@@ -105,7 +132,7 @@ function copyMachines(theirs: string, ours: string) uses files, shell, clock, ra
       complete = false
       continue
     }
-    if (live) screen.error(next.error ?? "")
+    if (live && !screen.isTerminal()) screen.error(next.error ?? "")
   }
   if (!complete || !publish(ours, RECEIPT, DONE)) screen.error(LEFT)
 }

@@ -11,6 +11,7 @@ type Face = {
   sel: int,
   cleared: bool,
   note: string,
+  rental: string,
   began: int,
   hover: int,
   exitUntil: int,
@@ -194,7 +195,8 @@ function paint(mut f: Face, now: int) uses screen, files, shell, clock {
   f.actionAt = built.actionAt
   let lines: string[] = []
   const born = f.note != "" ? f.note : birthReceipt(f)
-  const note = born == "" && f.toolsLeft > 0 ? prompts.packsMissing(f.toolsLeft) : born
+  const current = born == "" && f.toolsLeft > 0 ? prompts.packsMissing(f.toolsLeft) : born
+  const note = f.rental == "" ? current : current == "" ? f.rental : f.rental + itemGap.GAP + current
   for (let i = 0; i < rows; i += 1) {
     const placed = i < built.placed.length ? built.placed[i] : ""
     if (i == rows - 1 && note != "") {
@@ -547,6 +549,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     sel: 0,
     cleared: false,
     note: "",
+    rental: runningCarry.homeRental(),
     began: now,
     hover: -1,
     exitUntil: 0,

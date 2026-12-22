@@ -18,6 +18,7 @@ function opened(title: string | null): bool uses files, shell, screen, network, 
   if (!reserved && !chat.popup(opening())) {
     return false
   }
+  runningCarry.rentalsOpened()
   started(title)
   return true
 }
