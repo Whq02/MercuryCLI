@@ -13,7 +13,7 @@ type PairedPhone = { device: string, name: string, pairedAt: string, by: "code" 
 
 type Identity = { origin: string, login: string | null, node: Node | null }
 
-type Opening = { expires: int, setup: string, paired: bool, digest: string, wrong: int, device: string }
+type Opening = { end: clock.Mark, setup: string, paired: bool, digest: string, wrong: int, device: string }
 
 type Told = { told: string[], missed: string[] }
 
@@ -307,6 +307,10 @@ function searchParam(text: string): string {
   return out
 }
 
+function instantOf(end: clock.Mark): string uses clock {
+  return dates.iso(clock.now() + (end - clock.mark()))
+}
+
 function setUpFragment(): string | null uses files, shell, clock, random, network {
   invite(null)
   const serve = reach.refresh()
@@ -314,10 +318,10 @@ function setUpFragment(): string | null uses files, shell, clock, random, networ
   for (const b of random.bytes(12)) {
     code += ALPHABET[b & 31]
   }
-  const expires = clock.now() + INVITATION_MS
+  const end = clock.mark() + INVITATION_MS
   const setup = wirebase64.url(random.bytes(24))
-  invite({ expires, setup: hash(setup), paired: false, digest: hash(code), wrong: 0, device: "" })
-  let fragment = `pair=${searchParam(code)}&expires=${searchParam(dates.iso(expires))}`
+  invite({ end, setup: hash(setup), paired: false, digest: hash(code), wrong: 0, device: "" })
+  let fragment = `pair=${searchParam(code)}&expires=${searchParam(instantOf(end))}`
   if (serve != null) {
     fragment += `&address=${searchParam(serve.address)}`
   }
@@ -340,14 +344,14 @@ function setupRoute(asked: requests.Asked, body: string): listener.Answer uses f
   if (input == null || input.kind != "map" || input.map.size != 1 || setup == null || setup.kind != "string" || setup.string.length != 32 || current == null || !sameText(hash(setup.string), current.setup)) {
     return requests.bare(404)
   }
-  if (clock.now() >= current.expires + (current.paired ? AFTER_PAIR_MS : 0)) {
+  if (clock.mark() >= current.end + (current.paired ? AFTER_PAIR_MS : 0)) {
     return requests.bare(404)
   }
   const seen = reach.forSetup()
   if (seen == null) {
     return requests.sent(503, null, [["Retry-After", "1"]])
   }
-  return requests.sent(200, { kind: "map", map: { reach: jsonvalue.text(seen), paired: { kind: "bool", bool: current.paired }, expires: jsonvalue.text(dates.iso(current.expires)) } }, [])
+  return requests.sent(200, { kind: "map", map: { reach: jsonvalue.text(seen), paired: { kind: "bool", bool: current.paired }, expires: jsonvalue.text(instantOf(current.end)) } }, [])
 }
 
 function callerOf(asked: requests.Asked): Identity | null uses files, shell, clock, random, network {
@@ -405,9 +409,9 @@ function challenge(pair: string): listener.Answer {
   return requests.sent(401, { kind: "map", map: { pair: jsonvalue.text(pair) } }, [])
 }
 
-function missing(now: int): listener.Answer {
+function missing(): listener.Answer uses clock {
   const at = invitation()
-  if (at == null || at.paired || now >= at.expires) {
+  if (at == null || at.paired || clock.mark() >= at.end) {
     return challenge("closed")
   }
   return challenge("code")
@@ -428,7 +432,7 @@ function pairRoute(asked: requests.Asked, body: string): listener.Answer uses fi
     return requests.bare(403)
   }
   const attempt = invitation()
-  if (attempt == null || attempt.paired || clock.now() >= attempt.expires) {
+  if (attempt == null || attempt.paired || clock.mark() >= attempt.end) {
     return challenge("closed")
   }
   if (!requests.jsonType(asked)) {
@@ -441,7 +445,7 @@ function pairRoute(asked: requests.Asked, body: string): listener.Answer uses fi
   }
   if (!sameText(hash(codeText(wirecore.text(read.value, "code"))), attempt.digest)) {
     wrongCode()
-    return missing(clock.now())
+    return missing()
   }
   if (asked.via == "serve") {
     if (!reach.confirmPairing()) {
@@ -452,8 +456,8 @@ function pairRoute(asked: requests.Asked, body: string): listener.Answer uses fi
       return requests.bare(403)
     }
     const now = invitation()
-    if (now == null || now.setup != attempt.setup || now.paired || clock.now() >= attempt.expires) {
-      return missing(clock.now())
+    if (now == null || now.setup != attempt.setup || now.paired || clock.mark() >= attempt.end) {
+      return missing()
     }
   }
   const folder = door.folderOf()
@@ -610,13 +614,13 @@ function authenticated(asked: requests.Asked): Authenticated uses files, shell, 
   const found = recognised(who, asked)
   const peer = asked.device
   if (peer == null || who.node == null || who.login == null) {
-    return found == null ? { kind: "answer", answer: missing(clock.now()) } : { kind: "phone", phone: found }
+    return found == null ? { kind: "answer", answer: missing() } : { kind: "phone", phone: found }
   }
   if (found != null) {
     return { kind: "phone", phone: found }
   }
   const vouched = bySiblings(who, peer.id)
-  return vouched == null ? { kind: "answer", answer: missing(clock.now()) } : { kind: "phone", phone: vouched }
+  return vouched == null ? { kind: "answer", answer: missing() } : { kind: "phone", phone: vouched }
 }
 
 function fromSiblingPage(asked: requests.Asked): requests.Admission uses files, shell, clock, random, network {
