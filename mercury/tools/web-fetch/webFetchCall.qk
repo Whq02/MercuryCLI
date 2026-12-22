@@ -53,7 +53,7 @@ function fetchSingle(input: Single, maxPageBytes: int, use: tool.Use): FetchResu
       const slice = pageBudget.pageSlice(normaliseForMatch.normaliseForMatch(page.content), input.from, maxPageBytes)
       lines.push(webResultWords.WEB_CONTENT_NOTICE)
       lines.push(slice.notice)
-      const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
+      const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(use.model, input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
       return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: webResultText.join([webResultText.join(lines, "\n"), body], "\n\n"), durationMs: clock.awake() - startTime, url: input.url }
     } else {
       lines.push(page.notice.today == "" ? webFetchResultWords.TEXT_NOT_EXTRACTED : page.notice)
@@ -62,7 +62,7 @@ function fetchSingle(input: Single, maxPageBytes: int, use: tool.Use): FetchResu
   }
   const normalized = normaliseForMatch.normaliseForMatch(page.content)
   const slice = pageBudget.pageSlice(normalized, input.from, maxPageBytes)
-  const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
+  const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(use.model, input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
   let head = [fetchResultText.webFetchSource(input.url), webResultWords.WEB_CONTENT_NOTICE]
   if (page.notice.today != "") {
     head.push({ today: `[${page.notice.today}]`, text: `[${page.notice.text}]` })

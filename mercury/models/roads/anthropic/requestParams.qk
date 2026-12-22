@@ -38,7 +38,7 @@ function verifyApiKey(apiKey: string, isNonInteractiveSession: bool): bool uses 
   if (isNonInteractiveSession) {
     return true
   }
-  const util = utilityModel.utilityCallFor(null, false)
+  const util = utilityModel.utilityCallFor(engineModel.getEngineModel(), false)
   const model = engineModel.normalizeModelStringForAPI(routeLaw.declaredRouteOf(util.model) == "anthropic" ? util.model : engineModel.getDefaultSonnetModel())
   const target = route.resolve("anthropic", model)
   if (target == null) {

@@ -55,8 +55,7 @@ function floorOn(target: route.Target): string | null uses files, shell, secrets
   return view.kind == "ladder" || view.kind == "provider" ? floorEffort(view.vocabulary) : null
 }
 
-function utilityCallFor(seatModel: string | null, named: bool): UtilityCall uses files, shell, secrets, screen, network, clock, random {
-  const seat = seatModel ?? engineModel.getEngineModel()
+function utilityCallFor(seat: string, named: bool): UtilityCall uses files, shell, secrets, screen, network, clock, random {
   const model = !named ? (servingLocalHelper() ?? seat) : seat
   const target = callModelRouter.declaredRouteOf(model)
   const thinkingConfig: thinking.ThinkingConfig = target == null || target.family == "anthropic" ? { type: "disabled" } : { type: "adaptive" }

@@ -15,7 +15,7 @@ function fallbackTitle(description: string, generic: string): string {
 }
 
 function generateTitle(chosen: issueForms.IssueForm, description: string): string | null uses files, shell, screen, network, clock, random, secrets {
-  const target = callModelRouter.declaredRouteOf(utilityModel.utilityCallFor(null, false).model)
+  const target = callModelRouter.declaredRouteOf(utilityModel.utilityCallFor(utilityModel.focusedTranscriptModel(null), false).model)
   if (target == null) {
     return null
   }

@@ -277,24 +277,23 @@ function modelWord(id: string): string {
   return id == "" ? "unknown" : id
 }
 
-function applyPromptToMarkdown(prompt: string, markdown: string, preapprovedDomain: bool): resultText.Pair uses files, shell, screen, network, clock, random, secrets {
+function applyPromptToMarkdown(ownModel: string, prompt: string, markdown: string, preapprovedDomain: bool): resultText.Pair uses files, shell, screen, network, clock, random, secrets {
   const userPrompt = prompts.webFetchSecondaryPrompt(markdown, prompt, preapprovedDomain)
-  const primary = utilityModel.utilityCallFor(null, false)
+  const primary = utilityModel.utilityCallFor(ownModel, false)
   let primaryReason = webResultText.raw("")
   try {
     return fetchResultText.webFetchModelReading(attempt(primary, userPrompt))
   } catch (e: Unanswered) {
     primaryReason = e.reason
   }
-  const mainModel = engineModel.getEngineModel()
-  if (mainModel == "" || mainModel == primary.model) {
+  if (ownModel == "" || ownModel == primary.model) {
     return fetchResultText.webFetchNoSummariser(preapprovedDomain, fetchResultText.webFetchOneRoad(modelWord(primary.model), primaryReason), markdown)
   }
   let fallbackReason = webResultText.raw("")
   try {
-    return fetchResultText.webFetchModelReading(attempt(utilityModel.utilityCallFor(mainModel, true), userPrompt))
+    return fetchResultText.webFetchModelReading(attempt(utilityModel.utilityCallFor(ownModel, true), userPrompt))
   } catch (e: Unanswered) {
     fallbackReason = e.reason
   }
-  return fetchResultText.webFetchNoSummariser(preapprovedDomain, fetchResultText.webFetchTwoRoads(modelWord(primary.model), primaryReason, modelWord(mainModel), fallbackReason), markdown)
+  return fetchResultText.webFetchNoSummariser(preapprovedDomain, fetchResultText.webFetchTwoRoads(modelWord(primary.model), primaryReason, modelWord(ownModel), fallbackReason), markdown)
 }

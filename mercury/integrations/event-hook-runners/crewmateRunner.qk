@@ -54,7 +54,7 @@ function runCrewmateHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
   const began = clock.awake()
   const seat = `hook-agent-${uuid.randomUUID()}`
   const verdict = StructuredOutputTool.TOOL.name
-  const call = run.model == null ? utilityModel.utilityCallFor(null, false) : utilityModel.utilityCallFor(run.model, true)
+  const call = run.model == null ? utilityModel.utilityCallFor(engineModel.getEngineModel(), false) : utilityModel.utilityCallFor(run.model, true)
   const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
     return ended("failed", null, callModelRouter.words(e), began)
   }

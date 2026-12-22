@@ -48,7 +48,7 @@ function runQuestionHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
     `You are answering a hook in Mercury at the moment ${run.event}. The hook's question follows, with the moment's facts as JSON.`,
     "Answer with exactly one JSON object of the hook answer shape; {} when you have nothing to say.",
   ]
-  const call = run.model == null ? utilityModel.utilityCallFor(null, false) : utilityModel.utilityCallFor(run.model, true)
+  const call = run.model == null ? utilityModel.utilityCallFor(engineModel.getEngineModel(), false) : utilityModel.utilityCallFor(run.model, true)
   const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
     return ended("failed", null, callModelRouter.words(e), clock.awake() - began)
   }
