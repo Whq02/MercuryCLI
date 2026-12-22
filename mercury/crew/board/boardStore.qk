@@ -403,10 +403,13 @@ function broadcast(event: Event): bool {
 }
 
 function matchesWait(event: Event, wait: Wait, agent: string): bool {
-  if (event.seq <= wait.seq || !wakeEligible(event, agent) || broadcast(event)) {
+  return event.seq > wait.seq && holds(event, wait.predicate, agent)
+}
+
+function holds(event: Event, p: Predicate, agent: string): bool {
+  if (!wakeEligible(event, agent) || broadcast(event)) {
     return false
   }
-  const p = wait.predicate
   if (p.kind == "seat") {
     return event.agent == p.agent
   }
@@ -533,25 +536,50 @@ function reachNote(reach: Reach, size: int, seq: int): resultText.Pair {
   return crewResult.join(notes, " ")
 }
 
+function wakeFor(b: Board, event: Event, seat: Seat): int | null {
+  const ws = wakeSeat(b, seat.agent)
+  if (ws != null && ws.outcome == "failed" && event.agent != LEAD && event.authorRole != "owner") {
+    return null
+  }
+  const parked = seatState(b, seat.agent) == "parked"
+  const current = b.waits.get(seat.agent)
+  if (current != null && (current.standing ? parked && holds(event, current.predicate, seat.agent) : matchesWait(event, current, seat.agent))) {
+    return current.version
+  }
+  return parked && namesSeat(event, seat) ? 0 : null
+}
+
 function wakeTargets(mut b: Board, event: Event, seats: Seat[]): string[] {
   let woken: string[] = []
   for (const seat of seats) {
-    const ws = wakeSeat(b, seat.agent)
-    if (ws != null && ws.outcome == "failed" && event.agent != LEAD && event.authorRole != "owner") {
-      continue
-    }
-    const current = b.waits.get(seat.agent)
-    const matches = current != null && (!current.standing || seatState(b, seat.agent) == "parked") && matchesWait(event, current, seat.agent)
-    const named = seatState(b, seat.agent) == "parked" && namesSeat(event, seat)
-    if (!matches && !named) {
+    const version = wakeFor(b, event, seat)
+    if (version == null) {
       continue
     }
     if (b.wakeEvents.filter(one => one.agent == seat.agent && one.event == event.eventId).length == 0) {
-      b.wakeEvents.push({ agent: seat.agent, event: event.eventId, seq: event.seq, version: matches && current != null ? current.version : 0 })
+      b.wakeEvents.push({ agent: seat.agent, event: event.eventId, seq: event.seq, version })
     }
     woken.push(seat.agent)
   }
   return woken
+}
+
+function wakeUnread(mut b: Board, agent: string, pending: int[]) {
+  const seat = seatsOf(b).find(one => one.agent == agent)
+  if (seat == null || seat.cloud != null) {
+    return
+  }
+  for (const i of pending) {
+    const event = unread(b, agent, [], i)
+    if (event == null) {
+      continue
+    }
+    const version = wakeFor(b, event, seat)
+    if (version == null || b.wakeEvents.some(one => one.agent == agent && one.event == event.eventId)) {
+      continue
+    }
+    b.wakeEvents.push({ agent, event: event.eventId, seq: event.seq, version })
+  }
 }
 
 function pendingWakes(b: Board): Wake[] {
@@ -1605,6 +1633,8 @@ door function settle(agent: string, outcome: string) {
   if (team != "" && captainOf(board, team) == agent && (current == null || current.standing)) {
     arm(board, agent, `standing:${agent}:${latest(board)}`, latest(board), { kind: "team", agent: "", name: "", subject: "", value: "", team }, true)
   }
+  indexDeliveries(board, inboxes)
+  wakeUnread(board, agent, inboxes.pending.get(agent) ?? [])
 }
 
 door function running(agent: string) {
