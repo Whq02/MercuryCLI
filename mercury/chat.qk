@@ -949,7 +949,7 @@ door function meterModel(mine: int): string | null {
 
 let meterWaiting = 0
 let stilledWords = ""
-let stilledAt = 0
+let stilledAt: clock.Awake | null = null
 
 door function listenForMeter(seen: int): int {
   meterWaiting = jobs.signal()
@@ -1249,9 +1249,10 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
     let live = app.state.busy ? app.state.live : streamToScreen.start(seat.turnStartedAtMs ?? now)
     let words = tail
     if (app.state.motion.reducedMotion) {
-      if (!tail.startsWith(stilledWords) || now - stilledAt >= STILLED_WORDS_MS) {
+      const since = stilledAt
+      if (!tail.startsWith(stilledWords) || since == null || clock.awake() - since >= STILLED_WORDS_MS) {
         stilledWords = tail
-        stilledAt = now
+        stilledAt = clock.awake()
       }
       words = stilledWords
     }

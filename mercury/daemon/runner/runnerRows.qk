@@ -18,7 +18,7 @@ let lastTurnId = ""
 let fold: foldStatus.FoldStatus | null = null
 let foldOpen = ""
 let foldTrigger: foldStatus.FoldTrigger = "auto"
-let foldStampedAt = 0
+let foldStamped: clock.Mark | null = null
 let hookRowsArmed = false
 let factsMovedSince = false
 let lastLimits = ""
@@ -28,7 +28,7 @@ cache(100) let updates: Map<string, Update> = new Map()
 const TOOL_UPDATE_BEAT_MS = 250
 const TOOL_UPDATE_LINE_MAX = 300
 
-type Update = { lastEmitMs: int, tick: int }
+type Update = { lastEmit: clock.Mark | null, tick: int }
 
 door function arm(sessionId: string, partialRows: bool) uses shell {
   hostAskLiveness.arm()
@@ -194,25 +194,26 @@ function latestLineOf(text: string): string | null {
   return null
 }
 
-door function updateTick(key: string, now: int, shellOutput: bool, minimum: int): int {
+door function updateTick(key: string, shellOutput: bool, minimum: int): int {
   const state = updates.get(key)
-  if (shellOutput && state != null && now - state.lastEmitMs < TOOL_UPDATE_BEAT_MS) return 0
+  const last = state?.lastEmit
+  if (shellOutput && last != null && clock.mark() - last < TOOL_UPDATE_BEAT_MS) return 0
   const tick = max(minimum, (state?.tick ?? 0) + 1)
-  updates.set(key, { lastEmitMs: shellOutput ? now : 0, tick })
+  updates.set(key, { lastEmit: shellOutput ? clock.mark() : null, tick })
   return tick
 }
 
 door function hookUpdate(callId: string, hook: hookWait.HookWait | null, now: int) {
   const f = flight
   if (!armed || f == null) return
-  const tick = updateTick(`${session} ${callId}`, now, false, 1)
+  const tick = updateTick(`${session} ${callId}`, false, 1)
   const row = project.toolUpdateRow(scopeOf(session, f.turn), { callId, tick, source: "hook", hook, line: null, elapsedS: null, lines: null, bytes: null, budgetMs: null })
   emitRow(rows, project.stamp(row, now))
 }
 
 door function toolUpdate(callId: string, source: "shell" | "powershell", output: string, elapsedS: int, lines: int, bytes: int | null, budgetMs: int, now: int) {
   if (!armed || (flight?.early.includes(callId) ?? false)) return
-  const tick = updateTick(`${session} ${callId}`, now, true, 1)
+  const tick = updateTick(`${session} ${callId}`, true, 1)
   if (tick == 0) return
   emitRow(rows, project.stamp(project.toolUpdateRow(crewScope(session, flight, ""), { callId, tick, source, line: latestLineOf(output), elapsedS, lines, bytes, budgetMs }), now))
 }
@@ -527,7 +528,7 @@ door function evalUpdate(id: string, status: bridgeProgress.Live, now: int) {
     return
   }
   const scope = crewScope(session, flight, "")
-  const row = project.toolUpdateRow(scope, { callId: id, tick: updateTick(`${session} ${id}`, now, false, status.tick), source: "eval", line: latestLineOf(status.tail), elapsedS: (now - status.start) / 1000, lines: null, bytes: null, budgetMs: status.limit > 0 ? status.limit : null })
+  const row = project.toolUpdateRow(scope, { callId: id, tick: updateTick(`${session} ${id}`, false, status.tick), source: "eval", line: latestLineOf(status.tail), elapsedS: (now - status.start) / 1000, lines: null, bytes: null, budgetMs: status.limit > 0 ? status.limit : null })
   emitRow(rows, project.stamp(row, now))
 }
 
@@ -714,7 +715,7 @@ function foldRow(scope: project.RowScope, open: string, status: foldStatus.FoldS
 door function foldBegan(trigger: foldStatus.FoldTrigger, now: int) {
   const status = foldStatus.beginFoldStatus(trigger, now, false, false)
   fold = status
-  foldStampedAt = now
+  foldStamped = clock.mark()
   if (armed) {
     if (foldOpen == "") {
       foldTrigger = trigger
@@ -730,8 +731,9 @@ door function foldProgressed(event: foldStatus.FoldProgressEvent, now: int) {
   }
   const status = foldStatus.foldStatusOnEvent(held, event)
   fold = status
-  if (armed && (event.kind != "summary_progress" || now - foldStampedAt >= foldStatus.FOLD_STAMP_THROTTLE_MS)) {
-    foldStampedAt = now
+  const last = foldStamped
+  if (armed && (event.kind != "summary_progress" || last == null || clock.mark() - last >= foldStatus.FOLD_STAMP_THROTTLE_MS)) {
+    foldStamped = clock.mark()
     foldOpen = foldRow(liveScope(session, flight), foldOpen, status, rows, now)
   }
 }
