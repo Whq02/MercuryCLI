@@ -78,6 +78,10 @@ function special(h: block, path: text): int {
   return rt_safeopen.special(h, 0, path + layout.TEXT)
 }
 
+function stands(h: block, path: text): bool {
+  return rt_safeopen.stands(h, 0, path + layout.TEXT)
+}
+
 function known(h: block) {
   rt_heap.drained(h, rt_safeopen.account(h, 0))
 }

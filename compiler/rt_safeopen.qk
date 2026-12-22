@@ -1067,6 +1067,12 @@ function special(h: block, linux: number, path: block): int {
   return kind < 0 || kind == 1 || kind == 2 || kind == 6 || kind == 12 ? kind : 0
 }
 
+function stands(h: block, linux: number, path: block): bool {
+  const there = seen(h, linux, path, true)
+  const kind = there < 0 ? 0 : mark(linux, there)
+  return kind == 1 || kind == 2
+}
+
 function lend(from: block, to: block) {
   store(to + rt_secrets.STORE, load(from + rt_secrets.STORE))
   const block = guard(to)

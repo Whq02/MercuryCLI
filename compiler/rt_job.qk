@@ -121,7 +121,9 @@ const READ_HANDLE = 96
 const READ_NEXT = 104
 const READ_SCRATCH = 112
 const READ_STOP = 176
-const READ_BYTES = 184
+const READ_FROM = 184
+const READ_MOST = 192
+const READ_BYTES = 200
 const CONNECT_INPUT = -1
 const SYNC_INPUT = -2
 const RESOLVE_INPUT = -3
@@ -1244,7 +1246,8 @@ function work(data: block): int {
     flush(data)
   } else {
     const heap = load(data + PRIVATE_HEAP)
-    const text = rt_files.readUntil(heap, path, data + READ_STOP)
+    const most = load(data + READ_MOST)
+    const text = most < 0 ? rt_files.readUntil(heap, path, data + READ_STOP) : rt_files.partUntil(heap, path, load(data + READ_FROM), most, data + READ_STOP)
     rt_heap.drained(heap, text)
     store(data + OUTCOME, text)
   }
@@ -1307,6 +1310,10 @@ function publishes(call: int): bool {
   return call == 2 || call == 16 || call == 50 || call == 108 || call == 109
 }
 
+function gets(call: int): bool {
+  return call == 1 || call == 60
+}
+
 function fileLink(first: int, path: text): int {
   let link = first
   while (load(link) != 0 && rt_text.compare(load(load(link) + FIRST), path) != 0) {
@@ -1317,7 +1324,7 @@ function fileLink(first: int, path: text): int {
 
 function startDisk(h: block, state: block, record: block): int {
   const data = load(record + FENCE)
-  const reading = (load(record + CALL) & layout.OPERATION) == 1
+  const reading = gets(load(record + CALL) & layout.OPERATION)
   const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_arena.begin(h))
   if (reading) {
     store(data + READ_HANDLE, handle)
@@ -1357,7 +1364,7 @@ function finishDisk(h: block, state: int, path: text, through: block): int {
     const record = load(link)
     const data = load(record + FENCE)
     const handle = load(record + HANDLE)
-    if ((load(record + CALL) & layout.OPERATION) == 1) {
+    if (gets(load(record + CALL) & layout.OPERATION)) {
       if (handle >= 0) { rt_os.finishSync(h, data, handle) }
       store(data + READ_HANDLE, -1)
     } else {
@@ -1540,13 +1547,15 @@ function startWatch(h: block, state: block, operation: int, path: text, recursiv
   return true
 }
 
-function readFile(h: block, state: int, operation: int, path: text): bool {
+function readFile(h: block, state: int, operation: int, path: text, from: int, most: int): bool {
   const heap = rt_arena.begin(h)
   store(heap + layout.COUNTED, 1)
   const data = rt_heap.alloc(heap, READ_BYTES)
   store(data + FILE_INPUT, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
   store(data + PRIVATE_HEAP, heap)
   store(data + READ_HANDLE, -1)
+  store(data + READ_FROM, from)
+  store(data + READ_MOST, most)
   return parkDisk(h, state, operation, path, 0, data)
 }
 
@@ -1613,7 +1622,9 @@ function parks(h: block, operation: int, a: int, b: int): bool {
     case 4, 5, 15, 111:
       return writeStream(h, state, operation, a)
     case 1:
-      return readFile(h, state, operation, a)
+      return readFile(h, state, operation, a, 0, -1)
+    case 60:
+      return rt_fileops.plain(a) && rt_ospath.stands(h, a) && readFile(h, state, operation, a, load(b), load(b + 8))
     case 2, 16, 50, 108, 109:
       return publish(h, state, operation, a, b)
     case 80:
@@ -1756,7 +1767,7 @@ function resumed(h: block, record: block): int {
       const sent = finishWrite(h, state, state + (fd == 1 ? STDOUT : STDERR), true)
       return rt_door.spent(h, word, b, rt_stream.written(fd, sent))
     }
-    case 1: {
+    case 1, 60: {
       finishDisk(h, load(h + STATE), load(record + FIRST), record)
       const data = load(record + FENCE)
       store(record + FENCE, 0)
@@ -2136,7 +2147,7 @@ function cancel(h: block, task: block): int {
           store(record + FENCE, 0)
         } else if (load(record + KIND) == WORK) {
           const operation = load(record + CALL) & layout.OPERATION
-          if (operation == 1) {
+          if (gets(operation)) {
             cancelRead(h, state, record)
           } else if (operation == 7 || operation == 80 || operation == 95 || operation == 105 || operation == 106) {
             store(load(record + FENCE) + READ_STOP, 1)
@@ -2224,7 +2235,7 @@ function door(h: block, operation: int, a: int, b: int): int fails Interrupted {
 function crossing(h: block, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   const op = operation & layout.OPERATION
-  if (state != 0 && load(state + HOLD) != 0 && (op == 1 || publishes(op))) { finishDisk(h, state, a, 0) }
+  if (state != 0 && load(state + HOLD) != 0 && (gets(op) || publishes(op))) { finishDisk(h, state, a, 0) }
   if ((operation & layout.OPERATION) == 104 && state != 0) { rt_clock.adopt(h, state, a) }
   if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {
     if (state != 0 && load(state + SIMULATION) != 0) return rt_simulation.unrecorded(h, operation & layout.OPERATION)

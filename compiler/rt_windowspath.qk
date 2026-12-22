@@ -861,6 +861,10 @@ function special(h: block, path: text): int {
   return 0
 }
 
+function stands(h: block, path: text): bool {
+  return false
+}
+
 function known(h: block) {
   rt_heap.drained(h, house(h, guard(h)))
 }

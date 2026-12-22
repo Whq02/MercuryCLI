@@ -143,23 +143,27 @@ function readUntil(h: block, path: text, stop: block): int {
 }
 
 function part(h: block, path: text, at: block, most: number): int {
+  return partUntil(h, path, at, most, 0)
+}
+
+function partUntil(h: block, path: text, at: block, most: number, stop: block): int {
   if (at < 0 || most < 0) {
     return REFUSED
   }
   const size = rt_heap.scratch(h, 8)
   store(size, -1)
-  const fd = rt_fileops.plain(path) ? rt_ospath.reading(h, path, size) : -2
+  const fd = rt_fileops.plain(path) ? rt_ospath.readUntil(h, path, size, stop) : -2
   if (fd < 0) {
     return fd
   }
   const known = load(size)
   const placed = at == 0 ? 0 : rt_os.seek(fd, at)
-  const text = placed < 0 ? placed : upto(h, fd, most, known < 0 ? -1 : known > at ? known - at : 0)
+  const text = placed < 0 ? placed : upto(h, fd, most, known < 0 ? -1 : known > at ? known - at : 0, stop)
   rt_os.close(fd)
   return text
 }
 
-function upto(h: block, fd: handle, most: number, left: int): int {
+function upto(h: block, fd: handle, most: number, left: int, stop: block): int {
   const want = left >= 0 && left < most ? left : most
   let room = left >= 0 ? want : most < CHUNK ? most : CHUNK
   let text = rt_text.make(h, room)
@@ -172,6 +176,10 @@ function upto(h: block, fd: handle, most: number, left: int): int {
       room = wider
     }
     got = rt_os.read(fd, text + layout.TEXT + size, room - size)
+    if (stop != 0 && (got == -11 || got == -35)) {
+      got = awaited(h, fd, stop)
+      continue
+    }
     size += got > 0 ? got : 0
   }
   store(text + layout.LENGTH, size)
@@ -179,10 +187,16 @@ function upto(h: block, fd: handle, most: number, left: int): int {
   return got < 0 ? rt_heap.freed(h, text, got) : text
 }
 
+function awaited(h: block, fd: handle, stop: block): int {
+  const wait = rt_heap.scratch(h, 64)
+  while (load(stop) == 0 && rt_os.arrived(h, wait, fd, 50) == 0) {}
+  return load(stop) == 0 ? 1 : -4
+}
+
 function sought(h: block, fd: handle, most: number, left: int, data: block): int {
   const sieve = load(data + rt_job.PARTS_SIEVE)
   if (sieve == 0) {
-    return upto(h, fd, most, left)
+    return upto(h, fd, most, left, 0)
   }
   const buffer = load(data + rt_job.PARTS_BUFFER)
   let size = 0
@@ -199,7 +213,7 @@ function sought(h: block, fd: handle, most: number, left: int, data: block): int
       continue
     }
     if (rt_search.holds(sieve, buffer, size)) {
-      return last && read == size ? rt_text.from(h, buffer, size) : rt_os.seek(fd, 0) < 0 ? AGAIN : upto(h, fd, most, left)
+      return last && read == size ? rt_text.from(h, buffer, size) : rt_os.seek(fd, 0) < 0 ? AGAIN : upto(h, fd, most, left, 0)
     }
     if (last) {
       return ABSENT
@@ -666,10 +680,7 @@ function fill(h: block, fd: handle, start: text, had: int, known: int, space: in
     }
     got = rt_os.read(fd, text + layout.TEXT + size, room - size)
     if (stop != 0 && (got == -11 || got == -35)) {
-      const wait = rt_heap.scratch(h, 64)
-      while (load(stop) == 0 && rt_os.arrived(h, wait, fd, 50) == 0) {}
-      if (load(stop) != 0) { return rt_heap.freed(h, text, -4) }
-      got = 1
+      got = awaited(h, fd, stop)
       continue
     }
     size += got > 0 ? got : 0
