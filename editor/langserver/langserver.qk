@@ -8,7 +8,7 @@ type Diagnostic = { range: Range, severity: int, source: string, message: string
 
 type Table = { text: string, uses: probe.Uses }
 
-type Document = { uri: string, text: string, table: Table | null }
+type Document = { uri: string, text: string, table: Table | null, painting: colours.Painting | null }
 
 type Name = { from: int, to: int, home: string, at: int, shown: string }
 
@@ -16,7 +16,7 @@ type Image = { size: int, modified: int }
 
 type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: int, asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, string> | null }
 
-const CAPABILITIES = '{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"definitionProvider":true,"hoverProvider":true},"serverInfo":{"name":"quickls"}}'
+const CAPABILITIES = `{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"definitionProvider":true,"hoverProvider":true,"semanticTokensProvider":{"legend":${colours.legend()},"full":true}},"serverInfo":{"name":"quickls"}}`
 const QUIET = 150
 const POLL = 15
 const IDLE = 3600000
@@ -116,6 +116,8 @@ function take(mut s: Server, m: json.Value) uses files, screen, clock fails json
       reply(m.id, definition(s, local(params.textDocument.uri), params.position))
     case "textDocument/hover":
       reply(m.id, hover(s, local(params.textDocument.uri), params.position))
+    case "textDocument/semanticTokens/full":
+      reply(m.id, painted(s, local(params.textDocument.uri)))
     default:
       if (m.id != null && method != "") {
         refuse(m.id, -32601, `Method not found: ${method}`)
@@ -125,7 +127,8 @@ function take(mut s: Server, m: json.Value) uses files, screen, clock fails json
 
 function write(mut s: Server, uri: string, text: string) uses clock {
   const path = local(uri)
-  s.docs.set(path, { uri, text, table: s.docs.get(path)?.table ?? null })
+  const held = s.docs.get(path)
+  s.docs.set(path, { uri, text, table: held?.table ?? null, painting: held?.painting ?? null })
   s.order = [path, ...s.order.filter(each => each != path)]
   s.due.add(path)
   s.touched = clock.ticks()
@@ -286,22 +289,44 @@ function ends(text: string, at: int): int {
   return end
 }
 
-function moved(from: string, to: string, at: int): int {
-  if (from == to) {
-    return min(at, to.length)
-  }
+function lead(from: string, to: string): int {
   let head = 0
   while (head < from.length && head < to.length && from.charCodeAt(head) == to.charCodeAt(head)) {
     head += 1
   }
-  if (at < head) {
-    return at
-  }
+  return head
+}
+
+function trail(from: string, to: string, head: int): int {
   let tail = 0
   while (tail < from.length - head && tail < to.length - head && from.charCodeAt(from.length - 1 - tail) == to.charCodeAt(to.length - 1 - tail)) {
     tail += 1
   }
-  return at >= from.length - tail ? at + to.length - from.length : -1
+  return tail
+}
+
+function moved(from: string, to: string, at: int): int {
+  if (from == to) {
+    return min(at, to.length)
+  }
+  const head = lead(from, to)
+  if (at < head) {
+    return at
+  }
+  return at >= from.length - trail(from, to, head) ? at + to.length - from.length : -1
+}
+
+function painted(mut s: Server, path: string): string {
+  const doc = s.docs.get(path)
+  if (doc == null) {
+    return "null"
+  }
+  const target = s.target
+  const text = doc.text
+  const before = doc.painting
+  const painting = arena colours.paint(target, text, before)
+  s.docs.set(path, { ...doc, painting })
+  return json.stringify({ data: colours.data(painting) })
 }
 
 function named(s: Server, path: string, spot: Spot): Name | null {
