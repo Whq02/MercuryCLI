@@ -10,7 +10,7 @@ function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random,
   runnerPorts.recovered(restartCarry.requeueUndeliveredLines(pending, reason, clock.now()))
   const notices = restartCarry.heldCompletions(pending)
   if (restart == launchReceipts.LIVE_CRASH) {
-    restartCarry.recoverLiveCrew(live, notices, clock.now())
+    restartCarry.recoverLive(live, notices, clock.now())
   } else {
     runnerRows.awaitOperator()
   }

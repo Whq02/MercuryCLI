@@ -123,7 +123,9 @@ function relaunch(record: string, meta: crew.SeatMeta, allowed: bool): bool uses
   return error == ""
 }
 
-function recoverLiveCrew(live: runnerPorts.Live, held: Map<string, Queued>, now: int) uses files, shell, screen, network, clock, random, secrets {
+const CUT_TURN_ROW = "Continue from where the transcript stops. A tool that was in operation then has no result: examine its effect before you start it again."
+
+function recoverLive(live: runnerPorts.Live, held: Map<string, Queued>, now: int) uses files, shell, screen, network, clock, random, secrets {
   let relaunched = 0
   let delivered = 0
   let stopped = 0
@@ -145,9 +147,11 @@ function recoverLiveCrew(live: runnerPorts.Live, held: Map<string, Queued>, now:
       }
     }
   }
-  if (relaunched + delivered + stopped == 0) return
-  const row = `${commandQueue.RESTART_CARRY_ROW_PREFIX}after a crash: ${relaunched} background crewmates relaunched, ${delivered} delivered from their receipts, ${stopped} stopped`
-  commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(row)), uuid: uuid.randomUUID(), priority: "next", ridesNextWords: true }, now)
+  const cut = (transcriptReader.read(live.record)?.begun ?? "") != ""
+  const crewed = relaunched + delivered + stopped > 0
+  if (!cut && !crewed) return
+  const head = `${commandQueue.RESTART_CARRY_ROW_PREFIX}after a crash${cut ? " during your turn" : ""}${crewed ? `: ${relaunched} background crewmates relaunched, ${delivered} delivered from their receipts, ${stopped} stopped` : ""}`
+  commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(cut ? `${head}. ${CUT_TURN_ROW}` : head)), uuid: uuid.randomUUID(), priority: "next", ridesNextWords: true }, now)
 }
 
 function restoreCrew(live: runnerPorts.Live, held: Map<string, Queued>, now: int) uses files, shell, screen, network, clock, random, secrets {
