@@ -38,11 +38,25 @@ function writeOwnerRecord(scratchpadDir: string) uses files, shell {
   }
 }
 
+function ownerGone(owner: ScratchpadOwner): bool uses shell {
+  return owner.pid <= 1 || !shell.alive(owner.pid)
+}
+
+function heldByAnother(scratchpadDir: string): bool uses files, shell {
+  const text = files.read(scratchpadOwnerRecord(scratchpadDir)) catch {
+    return false
+  }
+  const owner = json.parse<ScratchpadOwner>(text) catch {
+    return false
+  }
+  return owner.pid != shell.self() && !ownerGone(owner)
+}
+
 function ensureScratchpadDir(agentId: string | null): string uses files, shell, random {
   const dir = filesystem.getScratchpadDir(agentId)
   folders.make(dir) catch {}
   const session = agentId == null ? dir : filesystem.getScratchpadDir(null)
-  if (recorded() != session) {
+  if (recorded() != session && !heldByAnother(session)) {
     noteRecorded(session)
     writeOwnerRecord(session)
   }

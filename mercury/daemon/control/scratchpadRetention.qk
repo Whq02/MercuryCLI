@@ -102,20 +102,8 @@ function readScratchpadCensus(includeStale: bool, before: int | null = null): Sc
     return { idle: [], staleOwnerRecords: recorded.stale }
   }
   let held: string[] = []
-  let starts: Map<int, string> = new Map()
   for (const owner of owners) {
-    if (owner.pid <= 1) {
-      continue
-    }
-    let token = starts.get(owner.pid)
-    if (token == null) {
-      token = ownerWatch.getProcessStartToken(owner.pid)
-      if (token != null) {
-        starts.set(owner.pid, token)
-      }
-    }
-    const gone = token == "" || (token != null && processSweep.tokenBinding(owner.procStart ?? null, token) == "stranger")
-    if (!gone && !held.includes(owner.dir)) {
+    if (!held.includes(owner.dir) && !scratchpad.ownerGone(owner)) {
       held.push(owner.dir)
     }
   }
