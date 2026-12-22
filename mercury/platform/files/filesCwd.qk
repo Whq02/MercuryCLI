@@ -14,26 +14,16 @@ door function keep(folder: string) {
 }
 
 function getOriginalCwd(): string uses files, shell {
-  const had = known()
+  const had = physically()
   if (had != "") {
     return had
   }
-  const absolute = files.realpath(".") catch {
-    return shell.env("PWD") ?? "."
-  }
-  const logical = shell.env("PWD") ?? ""
-  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
-  let folder = absolute
-  if (logical != absolute && paths.isAbsolute(style, logical)) {
-    try {
-      if (files.realpath(logical) == absolute) {
-        folder = logical
-      }
-    } catch (e: FileError) {
-    }
+  const kept = known()
+  const folder = files.realpath(kept != "" ? kept : ".") catch {
+    return kept != "" ? kept : shell.env("PWD") ?? "."
   }
   keep(folder)
-  settle(absolute)
+  settle(folder)
   return folder
 }
 
@@ -45,21 +35,23 @@ door function settle(folder: string) {
   real = folder
 }
 
-function physical(): string uses files, shell {
-  const had = physically()
-  if (had != "") {
-    return had
-  }
+function shellSpelling(): string uses files, shell {
   const folder = getOriginalCwd()
-  const path = files.realpath(folder) catch { return folder }
-  settle(path)
-  return path
+  const logical = shell.env("PWD") ?? ""
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  if (logical == folder || !paths.isAbsolute(style, logical)) {
+    return ""
+  }
+  const named = files.realpath(logical) catch {
+    return ""
+  }
+  return named == folder ? logical : ""
 }
 
 function inside(path: string): string | null uses files, shell {
   const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
-  for (const folder of [getOriginalCwd(), physical()]) {
-    const rel = paths.relative(system, folder, path)
+  for (const folder of [getOriginalCwd(), shellSpelling()]) {
+    const rel = folder == "" ? null : paths.relative(system, folder, path)
     if (rel == null || rel == ".." || rel.startsWith("../") || rel.startsWith("..\\") || paths.isAbsolute(system, rel)) {
       continue
     }

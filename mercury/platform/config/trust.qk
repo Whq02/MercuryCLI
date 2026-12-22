@@ -56,7 +56,11 @@ function trustDialogAnswer(): bool uses files, shell {
   if (isHomeDirectory(cwd) && homeAccepted(config)) {
     return true
   }
-  return grantedUnder(config, [configProjectConfig.getProjectPathForConfig()]) || grantedUnder(config, ancestorKeys(cwd))
+  if (grantedUnder(config, [configProjectConfig.getProjectPathForConfig()]) || grantedUnder(config, ancestorKeys(cwd))) {
+    return true
+  }
+  const named = filesCwd.shellSpelling()
+  return named != "" && grantedUnder(config, ancestorKeys(named))
 }
 
 function checkHasTrustDialogAccepted(): bool uses files, shell {
