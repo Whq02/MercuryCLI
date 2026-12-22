@@ -105,6 +105,7 @@ function healthHandler(depth: string): int uses files, clock, shell, screen, ran
     screen.write(healthPresentation.renderPlainCertificate(cert))
     return cert.verdict == "fault" ? 3 : 0
   }
+  terminalProfile.fitTerminal()
   screen.write(compositor.enter())
   const code = showCard(depth)
   screen.write(compositor.leave())

@@ -161,6 +161,7 @@ function showInvalidConfigDialog(failure: globalConfig.ConfigParseFailure, inter
     screen.error(lines.join("\n"))
     return 1
   }
+  terminalProfile.fitTerminal()
   screen.write(compositor.enter())
   const chosen = chooseInvalidConfig(failure, backupPath)
   screen.write(compositor.leave())
