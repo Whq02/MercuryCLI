@@ -43,9 +43,9 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
     return run
   }
   const words = [program, ...spec.argv.slice(1)]
-  const uncarried = files.system() == "windows" ? windowsBatchLine.uncarried(words) : null
-  if (uncarried != null && !programs.startsItself(program)) {
-    run.spawnError = `${windowsBatchLine.notCarried(program, uncarried)} \u{2014} change the word ${json.stringify(uncarried)}`
+  const refused = windowsBatchLine.refusal(words)
+  if (refused != null) {
+    run.spawnError = refused
     return run
   }
   let child = -1
@@ -56,7 +56,7 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
     return run
   }
   let first: shell.Output | null = null
-  if (uncarried != null) {
+  if (files.system() == "windows" && windowsBatchLine.uncarried(words) != null) {
     const all = shell.wait(child, 1)
     if (all != null) {
       first = all

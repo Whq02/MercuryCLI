@@ -214,11 +214,15 @@ function stepCommand(step: journeyContracts.JourneyStep, ctx: StepContext): Step
   const command = step.command ?? ""
   const timeout = step.timeoutMs ?? defaultStepTimeout("command.run")
   const cwd = step.cwd ?? ctx.root
-  let argv = [command]
-  argv.push(...(step.args ?? []))
+  const env = subprocessEnv.subprocessEnv("window", false)
+  const argv = [programs.programPath(command, env), ...(step.args ?? [])]
+  const refused = windowsBatchLine.refusal(argv)
+  if (refused != null) {
+    return { ok: false, detail: refused }
+  }
   let done: shell.Output = { code: 0, stdout: "", stderr: "" }
   try {
-    done = shell.run(argv, { cwd, timeout, env: subprocessEnv.subprocessEnv("window", false) })
+    done = shell.run(argv, { cwd, timeout, env })
   } catch (e: shell.TimedOut) {
     return { ok: false, detail: `command timed out after ${timeout}ms (killed)` }
   } catch (e: shell.NotStarted) {

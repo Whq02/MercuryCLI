@@ -19,6 +19,11 @@ function startsItself(program: string): bool {
   return lower.endsWith(".exe") || lower.endsWith(".com")
 }
 
+function isBatchFile(program: string): bool {
+  const lower = program.toLowerCase()
+  return lower.endsWith(".cmd") || lower.endsWith(".bat")
+}
+
 function pickWin32ExecutableLine(lines: string[]): string | null {
   const listed = lines.map(line => line.trim()).filter(line => line != "")
   const spawnable = listed.find(isSpawnableSpelling)
@@ -87,6 +92,11 @@ function resolveProgramInPath(command: string, pathValue: string, platform: stri
     }
   }
   return null
+}
+
+function programPath(command: string, env: Map<string, string>): string uses files {
+  const platform = files.system()
+  return platform == "windows" ? resolveProgramInPath(command, env.get("PATH") ?? env.get("Path") ?? "", platform) ?? command : command
 }
 
 function pathDelimiter(platform: string): string {

@@ -620,8 +620,8 @@ door function launch(key: string, spec: serviceContracts.ServiceSpec, logFile: s
 
 function watched(key: string, spec: serviceContracts.ServiceSpec, logFile: string): int uses files, shell, clock {
   const pty = spec.pty == true
-  const command = [spec.command, ...spec.args]
   const env = serviceEnv(spec)
+  const command = [programs.programPath(spec.command, env), ...spec.args]
   let handle = -1
   try {
     handle = pty ? shell.start(command, { cwd: spec.cwd, env, pty: { cols: PTY_COLS, rows: PTY_ROWS } }) : shell.start(command, { cwd: spec.cwd, env })
@@ -699,6 +699,11 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
   if (invalid != "") {
     return { record: null, error: invalid }
   }
+  const program = programs.programPath(spec.command, serviceEnv(spec))
+  const refused = windowsBatchLine.refusal([program, ...spec.args])
+  if (refused != null) {
+    return { record: null, error: refused }
+  }
   const project = serviceContracts.projectOfService(spec)
   const loaded = reconcileRecordStrict(project, spec.name)
   if (!loaded.ok) {
@@ -736,7 +741,7 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
         } catch (e: files.NotFound | files.Denied) {
         }
       }
-      const argv = inputFile == "" ? [spec.command, ...spec.args] : ptyHost.hostArgv(spec, logFile, inputFile, exitPath(project, spec.name))
+      const argv = inputFile == "" ? [program, ...spec.args] : ptyHost.hostArgv({ ...spec, command: program }, logFile, inputFile, exitPath(project, spec.name))
       pid = shell.detach(argv, { cwd: spec.cwd, append: logFile, env: serviceEnv(spec) })
     } catch (e: shell.NotStarted | files.NotFound | files.Denied) {
       const issue = serviceResultWords.NO_PID

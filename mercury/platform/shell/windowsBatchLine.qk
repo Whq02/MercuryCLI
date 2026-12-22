@@ -33,6 +33,11 @@ function notCarried(program: string, word: string): string {
   return `${program} ${NOT_CARRIED} ${what}`
 }
 
+function refusal(words: string[]): string | null uses files {
+  const word = files.system() == "windows" && programs.isBatchFile(words[0]) ? uncarried(words) : null
+  return word == null ? null : `${notCarried(words[0], word)} \u{2014} change the word ${json.stringify(word)}`
+}
+
 function cmdLineOf(words: string[]): string | null {
   if (uncarried(words) != null) {
     return null

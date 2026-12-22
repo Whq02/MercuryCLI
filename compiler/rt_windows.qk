@@ -1264,15 +1264,86 @@ function launched(h: block, given: int, vars: int, line: int, result: int): int 
   return rt_args.cleared(h, line, result)
 }
 
+function batch(program: block): bool {
+  let end = rt_bytes.strlen(program)
+  while (end > 0 && (load8(program + end - 1) == 46 || load8(program + end - 1) == 32)) {
+    end -= 1
+  }
+  if (end < 4 || load8(program + end - 4) != 46) {
+    return false
+  }
+  const first = load8(program + end - 3) | 32
+  const middle = load8(program + end - 2) | 32
+  const last = load8(program + end - 1) | 32
+  return first == 99 && middle == 109 && last == 100 || first == 98 && middle == 97 && last == 116
+}
+
+function plain(c: int): bool {
+  const low = c | 32
+  return low >= 97 && low <= 122 || c >= 48 && c <= 57 || c == 95 || c == 46 || c == 45
+}
+
+function nameEnds(word: block, length: int): bool {
+  for (let k = 0; k < length; k += 1) {
+    if (load8(word + k) == 37 || load8(word + k) == 58) {
+      return true
+    }
+  }
+  return false
+}
+
+function batchWord(bytes: block, start: int, word: block, length: int, first: bool): int {
+  let bare = first
+  for (let k = 0; k < length; k += 1) {
+    bare = bare && plain(load8(word + k))
+  }
+  if (bare) {
+    rt_bytes.copy(bytes + start, word, length)
+    return start + length
+  }
+  let out = start + 1
+  let slashes = 0
+  let signs = -1
+  store8(bytes + start, 34)
+  for (let k = 0; k < length; k += 1) {
+    const c = load8(word + k)
+    if (c == 34 || c == 10 || c == 13 || signs > 0 && (c == 37 || c == 58)) {
+      return -1
+    }
+    const apart = signs >= 0 && plain(c) && nameEnds(word + k + 1, length - k - 1)
+    if (apart) {
+      out = quoteEnd(bytes, out, slashes)
+    }
+    store8(bytes + out, c)
+    out += 1
+    if (apart) {
+      store8(bytes + out, 34)
+      out += 1
+    }
+    slashes = c == 92 ? slashes + 1 : 0
+    signs = c == 37 ? 0 : signs < 0 || c == 58 || plain(c) ? -1 : signs + 1
+  }
+  return quoteEnd(bytes, out, slashes)
+}
+
+function quoteEnd(bytes: block, start: int, slashes: int): int {
+  for (let j = 0; j < slashes; j += 1) {
+    store8(bytes + start + j, 92)
+  }
+  store8(bytes + start + slashes, 34)
+  return start + slashes + 1
+}
+
 function spelled(h: block, command: block, parts: number): int {
   let room = 1
   let at = command
   for (let i = 0; i < parts; i += 1) {
     const length = rt_bytes.strlen(at)
-    room += 2 * length + 3
+    room += 3 * length + 3
     at += length + 1
   }
   const bytes = rt_heap.alloc(h, room)
+  const inBatch = batch(command)
   let out = 0
   at = command
   for (let i = 0; i < parts; i += 1) {
@@ -1285,6 +1356,14 @@ function spelled(h: block, command: block, parts: number): int {
     if (i > 0) {
       store8(bytes + out, 32)
       out += 1
+    }
+    if (inBatch) {
+      out = batchWord(bytes, out, at, length, i == 0)
+      if (out < 0) {
+        return rt_heap.freed(h, bytes, 0)
+      }
+      at += length + 1
+      continue
     }
     if (!bare) {
       store8(bytes + out, 34)
