@@ -6,6 +6,10 @@ function psQuote(value: string): string {
   return `'${value.replaceAll("'", "''")}'`
 }
 
+function psFileHash(file: string): string {
+  return "(& { $sha = [System.Security.Cryptography.SHA256]::Create(); try { $stream = [System.IO.File]::OpenRead(" + file + "); try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() } finally { $stream.Dispose() } } finally { $sha.Dispose() } })"
+}
+
 function boxStyle(os: string): paths.Style {
   return os == "windows" ? "windows" : "posix"
 }

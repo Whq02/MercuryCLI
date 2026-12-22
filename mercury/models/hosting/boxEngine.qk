@@ -65,6 +65,28 @@ function runtimeDir(box: hostBoxes.HostBox): string {
   return boxService.joinAll(box.os, box.home, [".local", "share", "mercury-host", "runtime"])
 }
 
+function windowsOllama(dir: string, name: string, url: string, sha256: string, refused: string): string {
+  return [
+    "$dir=" + ps(dir),
+    "New-Item -ItemType Directory -Force -Path $dir | Out-Null",
+    "$archive=Join-Path $dir " + ps(name),
+    "Invoke-WebRequest -UseBasicParsing -Uri " + ps(url) + " -OutFile $archive",
+    "if (" + boxExecution.psFileHash("$archive") + " -ne " + ps(sha256) + ") { Remove-Item -LiteralPath $archive -Force; throw " + ps(refused) + " }",
+    "if (-not ('System.IO.Compression.ZipFile' -as [type])) { [void][System.Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem') }",
+    "$root = [IO.Path]::GetFullPath($dir).TrimEnd('\\') + '\\'",
+    "$zip = [IO.Compression.ZipFile]::OpenRead($archive)",
+    "try {",
+    "  foreach ($entry in $zip.Entries) {",
+    "    $dest = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $entry.FullName))",
+    "    if (-not $dest.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid path in Ollama archive' }",
+    "    if ($entry.Name.Length -eq 0) { [void][IO.Directory]::CreateDirectory($dest); continue }",
+    "    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))",
+    "    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)",
+    "  }",
+    "} finally { $zip.Dispose() }",
+  ].join("\n")
+}
+
 function engineBinary(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, step: (words: string) => void uses files, shell, clock, screen): string uses files, shell, clock, screen fails hostStore.HostFailed {
   const existing = box.engines.find(engine => engine.kind == recipe.engine)
   if (existing != null) {
@@ -86,7 +108,7 @@ function engineBinary(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, step
     const url = `https://github.com/ollama/ollama/releases/download/v${OLLAMA_VERSION}/${name}`
     const sha256 = OLLAMA_SHA256.get(name) ?? ""
     const refused = `${name} does not match the sha256 Mercury pinned for Ollama v${OLLAMA_VERSION}; nothing was installed. Try again, or install Ollama and discover this computer again.`
-    const script = box.os == "windows" ? "$dir=" + ps(dir) + "; New-Item -ItemType Directory -Force -Path $dir | Out-Null; $archive=Join-Path $dir " + ps(name) + "; Invoke-WebRequest -UseBasicParsing -Uri " + ps(url) + " -OutFile $archive; if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne " + ps(sha256) + ") { Remove-Item -LiteralPath $archive -Force; throw " + ps(refused) + " }; Expand-Archive -LiteralPath $archive -DestinationPath $dir -Force" : "command -v zstd >/dev/null || { echo \"Install zstd to unpack Ollama, or install Ollama and discover this computer again.\" >&2; exit 1; }; mkdir -p " + sh(dir) + "; cd " + sh(dir) + "; curl -fsSL " + sh(url) + " -o " + sh(name) + "; printf \"%s  %s\\n\" " + sh(sha256) + " " + sh(name) + " | sha256sum -c - >/dev/null 2>&1 || { rm -f " + sh(name) + "; echo " + sh(refused) + " >&2; exit 1; }; tar --zstd -xf " + sh(name)
+    const script = box.os == "windows" ? windowsOllama(dir, name, url, sha256, refused) : "command -v zstd >/dev/null || { echo \"Install zstd to unpack Ollama, or install Ollama and discover this computer again.\" >&2; exit 1; }; mkdir -p " + sh(dir) + "; cd " + sh(dir) + "; curl -fsSL " + sh(url) + " -o " + sh(name) + "; printf \"%s  %s\\n\" " + sh(sha256) + " " + sh(name) + " | sha256sum -c - >/dev/null 2>&1 || { rm -f " + sh(name) + "; echo " + sh(refused) + " >&2; exit 1; }; tar --zstd -xf " + sh(name)
     boxExecution.runBoxScript(box, script, 1800000, null)
     return boxExecution.boxJoin(box.os, dir, box.os == "windows" ? "ollama.exe" : "bin/ollama")
   }

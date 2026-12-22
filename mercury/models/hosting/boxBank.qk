@@ -46,7 +46,7 @@ function readBankText(box: hostBoxes.HostBox, path: string): string uses files, 
 }
 
 function hashScript(box: hostBoxes.HostBox, path: string): string {
-  return box.os == "windows" ? `(Get-FileHash -LiteralPath ${boxExecution.psQuote(path)} -Algorithm SHA256).Hash` : `${box.os == "darwin" ? "shasum -a 256 " : "sha256sum "}${boxExecution.shQuote(path)}`
+  return box.os == "windows" ? boxExecution.psFileHash(boxExecution.psQuote(path)) : `${box.os == "darwin" ? "shasum -a 256 " : "sha256sum "}${boxExecution.shQuote(path)}`
 }
 
 function firstWord(text: string): string {
