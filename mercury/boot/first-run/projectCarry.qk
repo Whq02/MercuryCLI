@@ -249,18 +249,20 @@ function vacant(path: string, found: files.Stat | null): bool uses files fails f
 failure Occupied
 
 type Project = { interrupted: Set<string>, name: string, original: files.Stat, prior: files.Stat | null, selected: Input[], only: Set<string> | null }
-type Plan = { interrupted: Set<string>, longer: Continuation[], projects: Project[], retry: string[], left: int, bytes: int, count: int, kept: int }
+type Plan = { interrupted: Set<string>, longer: Continuation[], projects: Project[], retry: string[], left: string[], bytes: int, count: int, kept: int }
 
 function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, since: int, mut work: Plan): Project | null uses files fails files.NotFound | files.Denied | Changed | Unverified | Linked | Occupied {
   const projects = joined(roots.ours, "projects")
   const source = joined(joined(roots.theirs, "projects"), name)
   const target = joined(projects, name)
-  const prior = inspect(target)
-  if (prior != null && prior.kind != "folder") fail Occupied
-  const empty = vacant(target, prior)
-  if ((!empty && since == 0) || shadowed(projects, name, hashed)) fail Occupied
   const original = files.lstat(source)
   if (original.kind != "folder") return null
+  const prior = inspect(target)
+  const empty = vacant(target, prior)
+  if ((prior != null && prior.kind != "folder") || (!empty && since == 0) || shadowed(projects, name, hashed)) {
+    if (memoryCarry.selected(source).length == 0 && chatCarry.selected(source).length == 0) return null
+    fail Occupied
+  }
   let only: Set<string> | null = null
   if (since > 0) {
     let fresh: Set<string> = new Set()
@@ -294,14 +296,14 @@ function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, sinc
 }
 
 function plan(roots: Roots, names: string[], hashed: Map<string, string[]>, since: int, interrupted: Set<string>): Plan uses files fails files.Denied | Changed | Unverified {
-  let wanted: Plan = { interrupted, longer: [], projects: [], retry: [], left: 0, bytes: 0, count: 0, kept: 0 }
+  let wanted: Plan = { interrupted, longer: [], projects: [], retry: [], left: [], bytes: 0, count: 0, kept: 0 }
   for (const name of names) {
     verifyRoots(roots)
     try {
       const project = prepare(roots, name, hashed, since, wanted)
       if (project != null) wanted.projects.push(project)
     } catch (e: Occupied | Linked) {
-      wanted.left += 1
+      wanted.left.push(name)
     } catch (e: files.NotFound | files.Denied | Changed | Unverified) {
       wanted.retry.push(name)
     }
@@ -830,7 +832,7 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
     try {
       copyProject(roots, project, stage, hashed)
     } catch (e: Occupied | Linked) {
-      work.left += 1
+      work.left.push(project.name)
     } catch (e: files.NotFound | files.Denied | Changed | Unverified) {
       if (e.kind == "Denied" && diskRoom.full(e.code)) full = true
       work.retry.push(project.name)
@@ -848,10 +850,13 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
     durablePublish.durableAtomicPublishSync(receipt, next, { mode: 0o600, parent: "must-stand" })
   }
   stayed(kept + work.kept)
-  const count = work.left + work.retry.length
+  const left = work.left.concat(work.retry)
+  const count = left.length
   if (count == 0) return null
+  const labels = left.slice(0, 2).map(name => name.length > 20 ? `...${name.slice(name.length - 17)}` : name)
+  const more = count > 2 ? ` and ${count - 2} more` : ""
   const why = full ? " The disk is full." : ""
-  return `Chats and memory for ${count} ${count == 1 ? "project" : "projects"} stayed in Mercury 1.1.${why}`
+  return `Chats and memory for ${count} ${count == 1 ? "project" : "projects"} stayed in 1.1: ${labels.join(", ")}${more}.${why}`
 }
 
 function refusal(code: string): string {
