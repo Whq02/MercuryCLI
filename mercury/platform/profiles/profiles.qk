@@ -266,6 +266,25 @@ function save(first: string, labels: Label[]) uses files, shell, clock, random f
 
 type CommandFile = { path: string, pin: string, marker: string, text: string }
 
+function takeOver(theirs: string, ours: string) uses files, shell, clock, random {
+  const first = settings.primaryHome()
+  if (first == null) return
+  if (ours == first) {
+    if (folders.exists(join(first, RECORD))) return
+    const labels = labelsOf(theirs) catch {
+      return
+    }
+    if (labels.length > 0) {
+      save(first, labels) catch {}
+    }
+    return
+  }
+  if (!folders.folder(first) || folders.exists(join(ours, HOME_MARKER))) return
+  const old = markerOf(theirs)
+  if (old == null || profileCarry.suffix(profileCarry.legacyBase(), old.first, files.system() == "windows") != "" || homeOf(first, old.id) != ours) return
+  mark(ours, { first, id: old.id })
+}
+
 function firstWord(): string uses files, shell {
   return installLayout.commandWord(installLayout.resolveLayoutRoots().versionsDir)
 }
@@ -282,7 +301,8 @@ function installed(): installLayout.LayoutRoots | null uses files, shell {
 function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null): ProfileRow uses files, shell {
   const home = homeOf(known.first, id)
   const first = firstWord()
-  const word = id == 1 ? first : `${first}${id}`
+  const suffix = profileCarry.suffix(settings.primaryHome(), known.first, false) ?? ""
+  const word = id == 1 ? first + suffix : `${first}${id}`
   let command: string | null = null
   let offPath: string | null = null
   if (roots != null) {
@@ -291,7 +311,7 @@ function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null):
     if (folders.exists(file)) {
       command = word
       const found = which.whichSync(word, "own")
-      if (id != 1 && (found == null || !installPath.sameFile(file, found, roots.isWindows))) offPath = path
+      if ((id != 1 || suffix != "") && (found == null || !installPath.sameFile(file, found, roots.isWindows))) offPath = path
     }
   }
   return { id, name: labelOf(known.labels, id), home, command, offPath, current: id == known.currentId, unlisted: id == known.currentId && !known.listed }

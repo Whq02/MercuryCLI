@@ -19,8 +19,9 @@ function getMercuryHome(): string | null uses files, shell {
 }
 
 function homesGuarded(): string[] uses files, shell {
-  const user = filesPath.homedir()
-  return [settings.home() ?? "", user == "" ? "" : paths.join(filesPath.style(), user, ".mercury")].filter(home => home != "")
+  const guarded = [settings.home() ?? "", profileCarry.legacyBase() ?? ""].filter(home => home != "")
+  const source = profileCarry.sourceHome()
+  return source != null && !guarded.includes(source) ? [...guarded, source] : guarded
 }
 
 function guardedHomeNames(): string[] uses files, shell {
@@ -41,7 +42,7 @@ door function clearAuthScope() {
   authScope = ""
 }
 
-function rawConfigHomePinSpelling(): string | null uses shell {
+function rawConfigHomePinSpelling(): string | null uses files, shell {
   const pin = settings.homePin()
   return pin == null ? null : unicodeNormalize.normalize(pin, "NFC")
 }

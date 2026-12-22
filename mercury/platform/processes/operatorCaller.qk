@@ -388,7 +388,7 @@ function environmentOf(pid: int): Map<string, string> | null uses files, shell {
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return null
   }
-  for (const name of ["HOME", "QUICKSILVER_CONFIG_DIR"]) {
+  for (const name of ["HOME", "QUICKSILVER_CONFIG_DIR", "MERCURY_CONFIG_DIR"]) {
     const key = ` ${name}=`
     const at = text.lastIndexOf(key)
     if (at >= 0) {
@@ -413,8 +413,10 @@ function looksLikeVariable(text: string, at: int): bool {
 function processHome(pid: int): string | null uses files, shell {
   const env = environmentOf(pid)
   const home = env?.get("HOME")
-  const pin = env?.get("QUICKSILVER_CONFIG_DIR") ?? ""
-  return home == null || home == "" ? null : settings.homeOf(`${home}/.quicksilver`, pin == "" ? null : pin)
+  if (home == null || home == "") return null
+  const first = `${home}/.quicksilver`
+  const old = home.startsWith("/") ? `${home}/.mercury` : null
+  return settings.homeOf(first, env?.get("QUICKSILVER_CONFIG_DIR"), old, env?.get("MERCURY_CONFIG_DIR"), false) ?? first
 }
 
 function underTheFamily(table: Map<int, ProcessRow>, pid: int): string | null uses files, shell {

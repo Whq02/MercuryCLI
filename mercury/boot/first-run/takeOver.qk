@@ -7,11 +7,8 @@ const LEDGER = ".sign-ins.json"
 
 function takeOver() uses files, shell, network, clock, random, screen, secrets {
   const ours = settings.home()
-  const user = filesPath.homedir()
-  if (ours == null || ours != settings.primaryHome() || user == "") {
-    return
-  }
-  const theirs = paths.join(filesPath.style(), user, ".mercury")
+  const theirs = profileCarry.sourceHome()
+  if (ours == null || theirs == null || theirStore.explicitStore()) return
   try {
     const expected = projectCarry.legacyHomes(theirs, ours)
     if (expected == null) {
@@ -22,38 +19,52 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
       screen.error(projectCarry.CHANGED)
       return
     }
-    settingsAndSignIns(theirs, ours)
+    settingsAndSignIns(theirs, ours, expected)
     if (expected.link != null) {
       screen.error("Mercury left your chats and memory in 1.1 because its folder is a link.")
       return
     }
     const refused = projectCarry.takeOver(theirs, ours, expected.pair)
     if (refused != null) screen.error(refused)
+  } catch (e: projectCarry.Changed) {
+    screen.error(projectCarry.CHANGED)
   } catch (e: files.NotFound | files.Denied) {
     screen.error(projectCarry.refusal(e.kind == "Denied" ? e.code : ""))
   }
 }
 
-function settingsAndSignIns(theirs: string, ours: string) uses files, shell, network, clock, random, screen, secrets {
+function confirmRoots() uses files fails projectCarry.Changed {
+  if (!profileCarry.current()) fail projectCarry.Changed
+}
+
+function settingsAndSignIns(theirs: string, ours: string, expected: projectCarry.LegacyHomes) uses files, shell, network, clock, random, screen, secrets fails projectCarry.Changed {
+  profileCarry.remember(theirs, ours, expected)
+  confirmRoots()
   const style = filesPath.style()
   for (const name of KEPT) {
     kept(paths.join(style, theirs, name), paths.join(style, ours, name))
   }
   skills(paths.join(style, theirs, SKILLS), paths.join(style, ours, SKILLS))
-  record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
+  confirmRoots()
+  const suffix = profileCarry.suffix(settings.primaryHome(), ours, false) ?? ""
+  if (suffix == "" || suffix.startsWith("-")) {
+    record.takenOver(record.doorFolderIn(theirs), record.familyDoorFolder())
+  }
+  confirmRoots()
   extensionTransfer.takeOver(theirs, ours)
+  confirmRoots()
   if (folders.exists(globalConfig.getGlobalMercuryFile())) {
     theirStore.retryManagedKey(theirs)
+    confirmRoots()
     return
   }
-  if (!folders.exists(theirs)) {
-    return
-  }
+  profiles.takeOver(theirs, ours)
   const config = managedConfig(theirs)
   const keys = signInRecord(paths.join(style, theirs, ".provider-secrets.json"))
   savedKeys(keys)
   compatibleKeys(keys, config, paths.join(style, theirs, "settings.json"), paths.join(style, ours, "settings.json"))
   const shared = theirStore.read(theirs)
+  confirmRoots()
   if (shared != null) {
     mcpOAuth.takenOver(shared.whole)
     extensionOptions.takenOver(shared.whole.get("extensionSecrets"))
@@ -68,8 +79,10 @@ function settingsAndSignIns(theirs: string, ours: string) uses files, shell, net
   devinAccounts.takenOver(signInRecord(paths.join(style, theirs, ".devin-auth.json")))
   nousOauth.takenOver(signInRecord(paths.join(style, theirs, ".nous-auth.json")))
   metaAccounts.takenOver(signInRecord(paths.join(style, theirs, ".meta-auth.json")))
+  confirmRoots()
   slotStore.takenOver(theirs)
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
+  confirmRoots()
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
   for (const name of CARRIED) {
     const to = paths.join(style, ours, name)
@@ -85,42 +98,45 @@ function settingsAndSignIns(theirs: string, ours: string) uses files, shell, net
     if (text == "") {
       continue
     }
+    confirmRoots()
     try {
-      files.write(to, text)
-      files.chmod(to, 0o600)
-    } catch (e: NotFound | Denied) {
+      files.writeNew(to, text, 0o600)
+    } catch (e: NotFound | Denied | files.Exists) {
       return
     }
   }
+  confirmRoots()
   if (claude != null) {
     oauthLifecycle.noteGrant(claude)
   }
   bootRows(paths.join(style, theirs, "boot-env.json"))
   unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
+  confirmRoots()
 }
 
-function kept(from: string, to: string) uses files {
+function kept(from: string, to: string) uses files fails projectCarry.Changed {
   if (folders.exists(to)) {
     return
   }
   const text = files.read(from) catch {
     return
   }
+  confirmRoots()
   try {
-    files.write(to, text)
-    files.chmod(to, 0o600)
-  } catch (e: NotFound | Denied) {
+    files.writeNew(to, text, 0o600)
+  } catch (e: NotFound | Denied | files.Exists) {
   }
 }
 
-function skills(from: string, to: string) uses files {
+function skills(from: string, to: string) uses files fails projectCarry.Changed {
   if (folders.exists(to) || !folders.exists(from)) {
     return
   }
   tree(from, to)
 }
 
-function tree(from: string, to: string) uses files {
+function tree(from: string, to: string) uses files fails projectCarry.Changed {
+  confirmRoots()
   folders.make(to) catch {
     return
   }
@@ -130,6 +146,7 @@ function tree(from: string, to: string) uses files {
   for (const entry of entries) {
     const source = paths.join(filesPath.style(), from, entry.name)
     const target = paths.join(filesPath.style(), to, entry.name)
+    confirmRoots()
     if (entry.kind == "folder") {
       tree(source, target)
     } else if (entry.kind == "link") {
@@ -145,13 +162,14 @@ function tree(from: string, to: string) uses files {
   }
 }
 
-function bootRows(path: string) uses files, shell, clock {
+function bootRows(path: string) uses files, shell, clock fails projectCarry.Changed {
   const text = files.read(path) catch {
     return
   }
   const parsed = json.parse(text) catch {
     return
   }
+  confirmRoots()
   const env = wirecore.at(parsed, "env")
   const row = (name: string): string => wirecore.text(env, name)
   if (row("MERCURY_SKIP_PERMISSIONS") == "1") {
@@ -174,12 +192,14 @@ function bootRows(path: string) uses files, shell, clock {
   }
 }
 
-function ledger(from: string, to: string) uses files, shell, clock, random, screen {
+function ledger(from: string, to: string) uses files, shell, clock, random, screen fails projectCarry.Changed {
   const text = files.read(from) catch {
+    confirmRoots()
     files.remove(to) catch { }
     signInLedger.noteCredentialChange()
     return
   }
+  confirmRoots()
   try {
     files.write(to, text)
     files.chmod(to, 0o600)
@@ -188,7 +208,7 @@ function ledger(from: string, to: string) uses files, shell, clock, random, scre
   signInLedger.noteCredentialChange()
 }
 
-function refusals(from: string, to: string) uses files {
+function refusals(from: string, to: string) uses files fails projectCarry.Changed {
   const names = files.list(from) catch {
     return
   }
@@ -201,20 +221,21 @@ function refusals(from: string, to: string) uses files {
       continue
     }
     const path = paths.join(filesPath.style(), to, name)
+    confirmRoots()
     try {
       folders.make(to)
       files.chmod(to, 0o700)
-      files.write(path, text)
-      files.chmod(path, 0o600)
-    } catch (e: NotFound | Denied) {
+      files.writeNew(path, text, 0o600)
+    } catch (e: NotFound | Denied | files.Exists) {
       return
     }
   }
 }
 
-function managedConfig(theirs: string): string uses files, shell, secrets {
+function managedConfig(theirs: string): string uses files, shell, secrets fails projectCarry.Changed {
   const path = globalConfig.globalConfigFileIn(theirs)
   const text = files.read(path) catch { "" }
+  confirmRoots()
   const config = theirStore.parsed(text)
   theirStore.takeManagedKey(theirs, config, null)
   if (config == null) {
@@ -239,7 +260,7 @@ function compatibleAddress(block: json.Value, name: string): string {
   return keyHost.keyHostById(name)?.baseUrl ?? ""
 }
 
-function compatibleKeys(held: json.Value, config: string, from: string, to: string) uses files, shell, secrets {
+function compatibleKeys(held: json.Value, config: string, from: string, to: string) uses files, shell, secrets fails projectCarry.Changed {
   const named = wirecore.at(held, "compatEndpointKeys")
   const single = wirecore.text(held, "compatApiKey").trim()
   if (single == "" && (named == null || named.kind != "map")) {
@@ -256,12 +277,13 @@ function compatibleKeys(held: json.Value, config: string, from: string, to: stri
     }
     const address = compatibleAddress(source, name)
     if (address != "" && address == compatibleAddress(target, name)) {
+      confirmRoots()
       signin.keptInStore(`compat-${name}`, key)
     }
   }
 }
 
-function savedKeys(held: json.Value) uses files, shell, clock, random, screen, secrets {
+function savedKeys(held: json.Value) uses files, shell, clock, random, screen, secrets fails projectCarry.Changed {
   if ((held == null || held.kind != "map")) {
     return
   }
@@ -270,6 +292,7 @@ function savedKeys(held: json.Value) uses files, shell, clock, random, screen, s
     if (!field.endsWith(KEY_SUFFIX) || (value == null || value.kind != "string") || value.string.trim() == "") {
       continue
     }
+    confirmRoots()
     const key = value.string.trim()
     const id = field.slice(0, field.length - KEY_SUFFIX.length)
     if (id == "qwen") {
@@ -292,7 +315,7 @@ function savedKeys(held: json.Value) uses files, shell, clock, random, screen, s
   }
 }
 
-function claudeSubscription(theirs: string, record: theirStore.Record | null): oauthShapesTypes.OAuthTokens | null uses files, shell, secrets {
+function claudeSubscription(theirs: string, record: theirStore.Record | null): oauthShapesTypes.OAuthTokens | null uses files, shell, secrets fails projectCarry.Changed {
   const kept = record == null ? null : theirStore.claude(record)
   const held = record == null ? null : theirStore.pairOf(record)
   if (kept == null || held == null) {
@@ -307,6 +330,7 @@ function claudeSubscription(theirs: string, record: theirStore.Record | null): o
     scopes.push(scope.string)
   }
   const tokens: oauthShapesTypes.OAuthTokens = { accessToken: held.accessToken, refreshToken: held.refreshToken, expiresAt: held.expiresAt, scopes, subscriptionType: wirecore.text(whole, "subscriptionType"), rateLimitTier: wirecore.text(whole, "rateLimitTier"), email: "", accountUuid: theirStore.account(theirs) }
+  confirmRoots()
   const taken = oauthLifecycle.takenOver(tokens) catch {
     return null
   }
@@ -324,46 +348,52 @@ function chatgptSubscription(path: string) uses files, shell, clock, secrets {
   }
 }
 
-function openrouterSignIn(path: string, now: int) uses files, shell, secrets {
+function openrouterSignIn(path: string, now: int) uses files, shell, secrets fails projectCarry.Changed {
   const text = files.read(path) catch {
     return
   }
+  confirmRoots()
   openrouterAccounts.takenOver(text, now)
 }
 
-function huggingfaceSignIn(path: string, now: int) uses files, shell, secrets {
+function huggingfaceSignIn(path: string, now: int) uses files, shell, secrets fails projectCarry.Changed {
   const text = files.read(path) catch {
     return
   }
+  confirmRoots()
   huggingfaceAccounts.takenOver(text, now)
 }
 
-function kimiSignIn(path: string, now: int) uses files, shell, secrets {
+function kimiSignIn(path: string, now: int) uses files, shell, secrets fails projectCarry.Changed {
   const text = files.read(path) catch {
     return
   }
+  confirmRoots()
   moonshotAccounts.takenOver(text, now)
 }
 
-function signInRecord(path: string): json.Value uses files {
+function signInRecord(path: string): json.Value uses files fails projectCarry.Changed {
   const text = files.read(path) catch {
     return null
   }
+  confirmRoots()
   return wirecore.parse(text)
 }
 
-function grokSignIn(path: string) uses files, shell, secrets {
+function grokSignIn(path: string) uses files, shell, secrets fails projectCarry.Changed {
   const text = files.read(path) catch {
     return
   }
+  confirmRoots()
   if (xaiOauth.takenOver(text) && wirecore.text(wirecore.parse(text), "preferredSource") == "api-key") {
     xaiOauth.preferKey(true) catch { }
   }
 }
 
-function googleSignIn(path: string) uses files, shell, secrets {
+function googleSignIn(path: string) uses files, shell, secrets fails projectCarry.Changed {
   const text = files.read(path) catch {
     return
   }
+  confirmRoots()
   geminiAccounts.takenOver(text)
 }

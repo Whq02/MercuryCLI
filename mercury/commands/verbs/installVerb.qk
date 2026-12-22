@@ -324,7 +324,7 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   }
   const asJson = commandLine.on(parsed.given, "json")
   if (dryRun && asJson) {
-    const out: Map<string, json.Value> = { carries: update.texts(["chats-and-memory-of-1.1"]) }
+    const out: Map<string, json.Value> = { carries: update.texts(["chats-and-memory-of-1.1", "profiles-of-1.1"]) }
     return update.emitJson(out, 0)
   }
   const installed = installLayout.resolveLayoutRoots()

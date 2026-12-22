@@ -1,0 +1,90 @@
+function allowed(suffix: string): bool {
+  if (suffix.startsWith("-")) {
+    for (let i = 1; i < suffix.length; i += 1) {
+      const c = suffix.charCodeAt(i)
+      const letter = c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57
+      if (!letter && (i == 1 || c != 45 && c != 95)) { return false }
+    }
+    return suffix.length > 1
+  }
+  if (suffix.length > 16) { return false }
+  const id = int(suffix)
+  return id != null && id >= 2 && id <= 9007199254740991 && String(id) == suffix
+}
+
+function fold(text: string): string {
+  return text.replaceAll("/", "\\").toLowerCase()
+}
+
+function beyond(pin: string, prefix: string, folded: bool): string | null {
+  if (pin.length < prefix.length) { return null }
+  const head = pin.slice(0, prefix.length)
+  const same = folded ? fold(head) == fold(prefix) : head == prefix
+  return same ? pin.slice(prefix.length) : null
+}
+
+function absolute(home: string, windows: bool): bool {
+  if (!windows) { return home.startsWith("/") }
+  const letter = home.length > 0 ? home.charCodeAt(0) | 32 : 0
+  const drive = home.length > 2 && letter >= 97 && letter <= 122 && home[1] == ":" && (home[2] == "/" || home[2] == "\\")
+  return drive || home.length > 1 && (home[0] == "/" || home[0] == "\\") && (home[1] == "/" || home[1] == "\\")
+}
+
+function suffix(base: string | null, pin: string | null, windows: bool): string | null {
+  if (base == null || pin == null || pin == "") return null
+  const tail = beyond(pin, base, windows)
+  return tail != null && (tail == "" || allowed(tail)) ? tail : null
+}
+
+function legacyBase(): string | null uses files, shell {
+  const windows = files.system() == "windows"
+  const user = shell.env(windows ? "USERPROFILE" : "HOME") ?? ""
+  if (!absolute(user, windows)) return null
+  return user + (windows ? "\\.mercury" : "/.mercury")
+}
+
+function prepare(): string | null uses files, shell {
+  const native = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
+  const windows = files.system() == "windows"
+  if (native != "" && suffix(settings.primaryHome(), native, windows) == null) {
+    const base = windows ? "%LOCALAPPDATA%\\Quicksilver" : "$HOME/.quicksilver"
+    return `Set QUICKSILVER_CONFIG_DIR to ${base}, ${base}2 or ${base}-work, or unset it.`
+  }
+  const previous = shell.env("MERCURY_CONFIG_DIR")
+  const pin = settings.homePin()
+  if (pin == null) return null
+  if (previous != null && suffix(legacyBase(), previous, windows) != null) {
+    shell.setenv("MERCURY_VERSIONS_DIR", null)
+    shell.setenv("MERCURY_CONFIG_DIR", null)
+  }
+  if (pin != native) shell.setenv("QUICKSILVER_CONFIG_DIR", pin)
+  return null
+}
+
+function sourceHome(): string | null uses files, shell {
+  if (settings.writesHome() != null || settings.runnerHome() != null) return null
+  const base = legacyBase()
+  const selected = suffix(settings.primaryHome(), settings.home(), files.system() == "windows")
+  return base == null || selected == null ? null : base + selected
+}
+
+type Roots = { theirs: string, ours: string, expected: projectCarry.LegacyHomes }
+
+let selected: Roots | null = null
+
+door function remember(theirs: string, ours: string, expected: projectCarry.LegacyHomes) {
+  if (selected == null) selected = { theirs, ours, expected }
+}
+
+door function selection(): Roots | null {
+  return selected
+}
+
+function current(): bool uses files {
+  const active = selection()
+  if (active == null) return false
+  const same = projectCarry.sameLegacyHomes(active.theirs, active.ours, active.expected) catch {
+    return false
+  }
+  return same
+}
