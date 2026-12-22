@@ -307,7 +307,7 @@ function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry
       }
     }
     const compiled = structurePattern.compilePatternRoot(tree, node, stood.tagMetavars, stood.standIn, detached)
-    return { pattern: { ...compiled, spansTerminator: stood.spansTerminator, leavesTerminator: stood.leavesTerminator }, holdsItsMembers: holds }
+    return { pattern: { ...compiled, leavesTerminator: stood.leavesTerminator }, holdsItsMembers: holds }
   }
   return null
 }
@@ -368,7 +368,7 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
     }
     if (parsed.parseErrors.length == 0) {
       const compiled = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, null, new Map())
-      return settle(lang.name, cache, { ...compiled, spansTerminator: candidate.spansTerminator, leavesTerminator: candidate.leavesTerminator })
+      return settle(lang.name, cache, { ...compiled, leavesTerminator: candidate.leavesTerminator })
     }
     if (firstError == null) {
       firstError = parsed.parseErrors[0]

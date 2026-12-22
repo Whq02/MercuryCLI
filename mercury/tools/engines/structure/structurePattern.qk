@@ -15,6 +15,7 @@ const REWRITE_SIGILS = regex.compile("\\$\\$\\$([A-Z_][A-Z0-9_]*)|\\$([A-Z_][A-Z
 const TRAILING_SEPARATOR = regex.compile("[;,]$", "")
 const TAG_OPENING = regex.compile("(</?)(__MVM?_[A-Za-z0-9_]*?__)(?=[\\s/>])", "")
 const ENDS_TERMINATED = regex.compile("[;}]$", "")
+const ENDS_MANY = regex.compile("__MVM_[A-Za-z0-9_]*?__$", "")
 const WORDISH_BEFORE = regex.compile("[.\\w$\"']", "")
 const WORDISH_AFTER = regex.compile("[.(\\[\\w$]", "")
 const CONSTANT = regex.compile("(?<![\\w.])((?:class|module)\\s+)(__MV_[A-Za-z0-9_]*?__)", "")
@@ -32,11 +33,11 @@ const COMMENT_TYPES = ["comment", "line_comment", "block_comment", "doc_comment"
 
 type MetavarInfo = { kind: string, name: string }
 
-type CompiledPattern = { tree: treesitter.Tree, root: int, captureNames: string[], spansTerminator: bool, tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>, also: string[], leavesTerminator: bool }
+type CompiledPattern = { tree: treesitter.Tree, root: int, captureNames: string[], tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>, also: string[], leavesTerminator: bool }
 
 type StoodMember = { mark: string, start: int, end: int, ended: int, within: string[] }
 
-type PatternCandidate = { text: string, offset: int, length: int, spansTerminator: bool, tagMetavars: bool, quoted: bool, standIn: regex.Regex | null, stood: StoodMember[], leavesTerminator: bool }
+type PatternCandidate = { text: string, offset: int, length: int, tagMetavars: bool, quoted: bool, standIn: regex.Regex | null, stood: StoodMember[], leavesTerminator: bool }
 
 type StandIn = { as: string, within: string[] }
 
@@ -100,8 +101,6 @@ const PATTERN_CONTEXTS: Map<string, string[]> = {
 }
 
 const RAW_CANDIDATE_LAST = ["php", "c", "dart", "objc"]
-
-const STATEMENT_SPANNED = ["dart"]
 
 const STATEMENT_TERMINATED = ["c", "cpp", "c-sharp", "java", "php", "rust", "javascript", "typescript", "tsx", "go", "css", "protobuf", "dart", "zig", "objc", "solidity", "verilog"]
 
@@ -308,7 +307,7 @@ function quotePlaceholders(encoded: string): string {
 }
 
 function bare(text: string, offset: int, length: int): PatternCandidate {
-  return { text, offset, length, spansTerminator: false, tagMetavars: false, quoted: false, standIn: null, stood: [], leavesTerminator: false }
+  return { text, offset, length, tagMetavars: false, quoted: false, standIn: null, stood: [], leavesTerminator: false }
 }
 
 function sides(as: string): string[] {
@@ -572,7 +571,7 @@ function withTerminator(langName: string, trimmed: string, c: PatternCandidate):
   const head = c.text.slice(0, c.offset + trimmed.length)
   const tail = c.text.slice(c.offset + trimmed.length)
   const terminated = bare(`${head};${tail}`, c.offset, c.length)
-  return STATEMENT_SPANNED.includes(langName) ? [c, terminated, { ...terminated, length: c.length + 1, spansTerminator: true }] : [c, terminated]
+  return regex.test(ENDS_MANY, trimmed) ? [c, terminated] : [c, terminated, { ...terminated, length: c.length + 1 }]
 }
 
 function candidatesFor(langName: string, trimmed: string): PatternCandidate[] {
@@ -632,7 +631,7 @@ function collectCaptureNames(tree: treesitter.Tree, node: int, mut into: string[
 function compilePatternRoot(tree: treesitter.Tree, node: int, tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>): CompiledPattern {
   let names: string[] = []
   collectCaptureNames(tree, node, names, tagMetavars, standIn)
-  return { tree, root: node, captureNames: names.sort(), spansTerminator: false, tagMetavars, standIn, detached, also: [], leavesTerminator: false }
+  return { tree, root: node, captureNames: names.sort(), tagMetavars, standIn, detached, also: [], leavesTerminator: false }
 }
 
 function significantChildren(tree: treesitter.Tree, node: int): int[] {
