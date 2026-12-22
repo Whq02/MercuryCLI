@@ -5,7 +5,7 @@ function getLSPDiagnosticAttachments(offered: dialog.Tool[], seat: string): cont
   }
   let rows: contextCapsule.Raw[] = []
   for (const set of lspActor.diagnostics(seat)) {
-    const fields = wirecore.parse(json.stringify({ files: set.files, isNew: true }))
+    const fields = wirecore.parse(set.silent ? json.stringify({ files: set.files, isNew: true, silent: set.serverName }) : json.stringify({ files: set.files, isNew: true }))
     const text = attachmentText.attachmentPart("diagnostics", fields)
     if (text == null) {
       continue

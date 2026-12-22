@@ -124,6 +124,7 @@ function startClient(mut w: lspServerManager.World, i: int, command: string, arg
   w.servers[i].publications = new Map()
   w.servers[i].pullsInFlight = new Map()
   w.servers[i].initialized = false
+  w.servers[i].quiescent = false
   if (!spawnable(command, env)) {
     const message = prompts.lspSpawnFailed(command, "ENOENT")
     w.servers[i].startFailed = true
@@ -213,11 +214,16 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses fi
     return false
   }
   let c = w.servers[i].channel
+  const held = c.held
   const wait = limitMs < 1 ? 1 : limitMs
   const got = c.fd < 0 && c.child >= 0 ? fromInbox(c, limitMs) : rpcChild.pump(c, wait, clock.awake() + wait) catch (e: rpcChild.Overdue) {
     return false
   }
   w.servers[i].channel = c
+  if (got.frames.length > 0 || got.stderr != "" || c.held != held) {
+    w.servers[i].heardAt = clock.awake()
+    serverPulse.heard(w, i)
+  }
   if (got.stderr != "") {
     tail(w, i, got.stderr)
   }

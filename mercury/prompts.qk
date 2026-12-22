@@ -1379,6 +1379,8 @@ function lspServerSaid(tail: string): string { return ` — server said: ${tail}
 function lspServersEnvInvalid(why: string): string { return `MERCURY_LSP_SERVERS is not valid JSON (${why}), so the language servers it names were not loaded.` }
 function lspServerTitle(language: string, name: string): string { return `the ${language} language server (${name})` }
 function lspShutdownTimedOut(name: string, ms: int): string { return `LSP server ${name} shutdown timed out after ${ms}ms` }
+function lspGaveNoAnswer(name: string, limit: string): string { return `LSP server ${name} gave no answer within ${limit} and did no work` }
+function lspStartedAgain(name: string, limit: string): string { return `${lspGaveNoAnswer(name, limit)}. Mercury started it again: repeat the request` }
 function lspSpawnFailed(command: string, code: string): string { return `spawn ${command} ${code}` }
 function lspStoppedWhileStarting(name: string): string { return `LSP server ${name} was stopped before it finished starting` }
 function lspWillNotRespawn(name: string, lastError: string): string { return `LSP server ${name} crashed and will not respawn (restartOnCrash is false): ${lastError != "" ? lastError : "no error recorded"}` }

@@ -21,7 +21,7 @@ type PullBaseline = { generationKey: string, docVersion: int, resultId: string, 
 
 type PublishedRow = { serverName: string, file: diagnosticTracking.DiagnosticFile, at: int, sinceWrite: bool }
 
-type Delivery = { serverName: string, files: diagnosticTracking.DiagnosticFile[] }
+type Delivery = { serverName: string, files: diagnosticTracking.DiagnosticFile[], silent: bool }
 
 let serials = 0
 
@@ -510,7 +510,7 @@ function checkForLSPDiagnostics(mut w: lspServerManager.World, seat: string): De
     }
     bounded(w.delivered, key, keys, MAX_TRACKED_FILES)
   }
-  return [{ serverName: names.join(", "), files: capped }]
+  return [{ serverName: names.join(", "), files: capped, silent: false }]
 }
 
 function noteDiagnosticsShown(mut w: lspServerManager.World, seat: string, path: string, items: diagnosticTracking.Diagnostic[]) uses files, shell {

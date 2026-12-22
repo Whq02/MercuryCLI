@@ -28,6 +28,9 @@ type Server = {
   initFailures: int,
   missingComponentCall: int,
   lastActivityAt: clock.Awake | null,
+  heardAt: clock.Awake | null,
+  pulse: serverPulse.Pulse | null,
+  hangs: int,
   nextId: int,
   replies: Map<string, json.Value>,
   publications: Map<string, clock.Awake>,
@@ -65,6 +68,7 @@ type World = {
   writers: Map<string, string>,
   pulls: Map<string, lspDiagnosticRegistry.PullBaseline>,
   cutoff: clock.Awake | null,
+  callerWaits: clock.Awake | null,
   evidence: impactEvidence.Store,
   implicitRoots: Map<string, ImplicitRoot>
 }
@@ -89,6 +93,7 @@ function world(cwd: string): World {
     writers: new Map(),
     pulls: new Map(),
     cutoff: null,
+    callerWaits: null,
     evidence: impactEvidence.store(),
     implicitRoots: new Map()
   }
@@ -97,6 +102,11 @@ function world(cwd: string): World {
 function cutOff(w: World): bool uses clock {
   const cutoff = w.cutoff
   return cutoff != null && clock.awake() >= cutoff
+}
+
+function callerGone(w: World): bool uses clock {
+  const until = w.callerWaits
+  return until != null && clock.awake() >= until
 }
 
 function failure(message: string): LspError {
@@ -124,6 +134,9 @@ function fresh(name: string, config: lspTypes.ServerConfig): Server {
     initFailures: 0,
     missingComponentCall: 0,
     lastActivityAt: null,
+    heardAt: null,
+    pulse: null,
+    hangs: 0,
     nextId: 0,
     replies: new Map(),
     publications: new Map(),

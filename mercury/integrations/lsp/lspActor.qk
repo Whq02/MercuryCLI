@@ -3,6 +3,7 @@ const REAP = "reap"
 const COVERS = "covers "
 const WROTE = "wrote "
 const SYNC_WAIT_MS = 10000
+const WRITE_PULL_MS = 5000
 const COMMAND_WAIT_MS = 60000
 const TOOL_WAIT_MS = 150000
 const LANDED = "landed "
@@ -95,6 +96,7 @@ function step(mut w: lspServerManager.World) uses files, shell, network, clock {
     const ticket = rpcMail.watch(ACTOR)
     if (ticket != 0) clock.wait(ticket, left)
   }
+  serverPulse.tended(w)
   lspServerInstance.idle(w)
 }
 
@@ -105,6 +107,7 @@ function untilDue(w: lspServerManager.World): int uses clock {
     for (const due of s.publications.values()) {
       soonest = math.min(soonest, math.max(1, due - now))
     }
+    if (s.state == "running") soonest = math.min(soonest, serverPulse.due(s, now) ?? soonest)
     if (s.state == "running" && s.config.idleTimeoutMs > 0) {
       soonest = math.min(soonest, math.max(1, (s.lastActivityAt ?? now) + s.config.idleTimeoutMs - now))
     }
@@ -142,9 +145,13 @@ function run(): int uses files, network, clock, shell, screen, random {
     } else if (letter != null && letter.body.startsWith(COVERS)) {
       rpcMail.answer(letter.serial, parseCheck.coveredByLsp(w, letter.body.slice(COVERS.length)) ? "true" : "false")
     } else if (letter != null && letter.body.startsWith(LANDED)) {
+      w.callerWaits = clock.awake() + SYNC_WAIT_MS
       rpcMail.answer(letter.serial, json.stringify(settled(w, letter.owner, letter.body.slice(LANDED.length))))
+      w.callerWaits = null
     } else if (letter != null && letter.body.startsWith(REPORTS)) {
+      w.callerWaits = clock.awake() + SYNC_WAIT_MS
       rpcMail.answer(letter.serial, json.stringify(delivered(w, letter.body.slice(REPORTS.length))))
+      w.callerWaits = null
     } else if (letter != null && letter.body.startsWith(PUBLISHED)) {
       rpcMail.answer(letter.serial, json.stringify(lspDiagnosticRegistry.publishedReportsFor(w, letter.body.slice(PUBLISHED.length))))
     } else if (letter != null && letter.body == RELOAD) {
@@ -168,7 +175,9 @@ function run(): int uses files, network, clock, shell, screen, random {
     } else if (letter != null && letter.body.startsWith(WARM)) {
       warmed(w, letter.body.slice(WARM.length))
     } else if (letter != null && letter.body.startsWith(WROTE)) {
+      w.callerWaits = clock.awake() + SYNC_WAIT_MS
       rpcMail.answer(letter.serial, synced(w, letter.owner, letter.body.slice(WROTE.length)) ? "true" : "false")
+      w.callerWaits = null
     } else if (letter != null) {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, lspCall.serve(w, letter.owner, letter.body))
@@ -240,17 +249,23 @@ function pulled(mut w: lspServerManager.World, written: string[]): string[] uses
     if (write == null) {
       continue
     }
-    asked.push(path)
+    let late = false
     for (const i of publishedDiagnostics.pullServersOf(w, path)) {
       const name = w.servers[i].name
+      if (w.servers[i].pulse != null) {
+        late = true
+        continue
+      }
       const before = lspDiagnosticRegistry.newestReport(w, name, fileKey)
-      const answer = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(path))}}}`) catch (e: lspServerManager.LspError) {
+      const answer = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(path))}}}`, WRITE_PULL_MS) catch (e: lspServerManager.LspError) {
+        late = late || e.timedOut || e.aborted
         continue
       }
       if (wirecore.text(answer, "kind") == "full") {
         lspDiagnosticRegistry.landPulledReport(w, name, fileKey, write, before, publishedDiagnostics.convertDiagnostics(wirecore.list(answer, "items")))
       }
     }
+    if (!late) asked.push(path)
   }
   return asked
 }
@@ -261,12 +276,13 @@ function delivered(mut w: lspServerManager.World, seat: string): lspDiagnosticRe
   const written = armed.filter(path => lspServerManager.isFileOpen(w, path))
   const behind = pendingPaths().map(path => hostPaths.documentPath(path))
   lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, armed.filter(path => !written.includes(path) && !behind.includes(hostPaths.documentPath(path))))
+  for (let i = 0; i < w.servers.length; i += 1) serverPulse.noticed(w, i)
   const asked = pulled(w, written)
   const pushed = written.filter(path => !asked.includes(path)).map(path => hostPaths.documentPath(path))
-  const pulling = publishedDiagnostics.pullNow(w, [...written, ...resynced], asked)
+  const pulling = publishedDiagnostics.pullNow(w, [...written, ...resynced], asked).filter(i => w.servers[i].pulse == null)
   let waiting: Map<string, int> = new Map()
   for (const path of resynced.map(each => hostPaths.documentPath(each)).concat(pushed)) {
-    waiting.set(path, lspDiagnosticRegistry.newestReportOf(w, path))
+    if (lspServerManager.getServersForFile(w, path).some(i => w.servers[i].state == "running" && w.servers[i].pulse == null)) waiting.set(path, lspDiagnosticRegistry.newestReportOf(w, path))
   }
   const deadline = clock.awake() + RESYNC_REPORT_WAIT_MS
   while ((waiting.size > 0 || publishedDiagnostics.pulling(w, pulling)) && clock.awake() < deadline) {
@@ -278,7 +294,8 @@ function delivered(mut w: lspServerManager.World, seat: string): lspDiagnosticRe
     }
   }
   lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, written)
-  return lspDiagnosticRegistry.checkForLSPDiagnostics(w, seat)
+  const silent: lspDiagnosticRegistry.Delivery[] = serverPulse.silentFor(w, written).map(serverName => ({ serverName, files: [], silent: true }))
+  return [...lspDiagnosticRegistry.checkForLSPDiagnostics(w, seat), ...silent]
 }
 
 function primed(mut w: lspServerManager.World, path: string, before: string | null) uses files, shell, network, clock {
@@ -293,7 +310,7 @@ function primed(mut w: lspServerManager.World, path: string, before: string | nu
   const uri = hostPaths.documentUri(path)
   for (const i of lspServerManager.getServersForFile(w, path)) {
     const s = w.servers[i]
-    if (s.state != "running" || s.confined || !publishedDiagnostics.pullPublishes(s) && !s.config.dynamicPull) {
+    if (s.state != "running" || s.confined || s.pulse != null || !publishedDiagnostics.pullPublishes(s) && !s.config.dynamicPull) {
       continue
     }
     w.servers[i].publications.delete(uri)

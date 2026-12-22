@@ -16,6 +16,8 @@ const MCP_INSTRUCTIONS_REMOVED_HEAD: resultText.Pair = { today: "MCP servers gon
 
 const DIAGNOSTICS: resultText.Pair = { today: "<new-diagnostics>New diagnostics from the language server:\n\n{summary}</new-diagnostics>", text: "<new-diagnostics>New language server diagnostics:\n\n{summary}</new-diagnostics>" }
 
+const DIAGNOSTICS_SILENT: resultText.Pair = { today: "<new-diagnostics>\n\nThe language server {server} gives no answer. There are no diagnostics for this change now. You get them after the server answers.\n\n</new-diagnostics>", text: "<new-diagnostics>\n\nThe language server {server} gives no answer. There are no diagnostics for this change now. You get them after the server answers.\n\n</new-diagnostics>" }
+
 const TASKS: resultText.Pair = { today: "Task list idle: if tracked progress helps here, use {createTool} and {updateTool} (in_progress on start, completed on finish); clean up stale items.\n", text: "Task list idle. If you need progress records, use {createTool} and {updateTool} (`in_progress` at start, `completed` at finish). Remove stale items.\n" }
 
 const TASK_LIST: resultText.Pair = { today: "\n\nCurrent tasks:\n\n", text: "\n\nCurrent tasks:\n\n" }

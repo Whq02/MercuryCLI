@@ -148,6 +148,8 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       const found: diagnosticTracking.DiagnosticFile[] = json.parse(json.stringify(wirecore.at(fields, "files"))) catch (e) {
         return null
       }
+      const silent = wirecore.text(fields, "silent")
+      if (silent != "") return reminder(resultText.fill(discoveryWords.DIAGNOSTICS_SILENT.text, [["server", silent]]))
       return found.length == 0 ? null : reminder(resultText.fill(discoveryWords.DIAGNOSTICS.text, [["summary", diagnosticTracking.formatDiagnosticsSummary(found)]]))
     case "hook":
       const outcome = wirecore.text(fields, "outcome")

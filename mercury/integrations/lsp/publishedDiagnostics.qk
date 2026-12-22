@@ -1,7 +1,7 @@
 const DIAGNOSTIC_CAP_PER_FILE = 200
 const PUBLISH_DELAY_MS = 150
 
-type Pull = { uri: string, version: int, generation: int }
+type Pull = { uri: string, version: int, generation: int, at: clock.Awake }
 
 function pullPublishes(s: lspServerManager.Server): bool {
   return s.config.pullIsPush || s.pullRegistrations.length > 0
@@ -89,7 +89,7 @@ function sendDue(mut w: lspServerManager.World, i: int) uses shell, network, clo
       continue
     }
     const id = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
-    w.servers[i].pullsInFlight.set(id, { uri, version: doc.version, generation: doc.openGeneration })
+    w.servers[i].pullsInFlight.set(id, { uri, version: doc.version, generation: doc.openGeneration, at: now })
   }
 }
 
@@ -106,6 +106,7 @@ function received(mut w: lspServerManager.World, i: int, id: int, result: json.V
     return false
   }
   w.servers[i].pullsInFlight.delete(id)
+  w.servers[i].hangs = 0
   const doc = lspServerManager.tracking(w, pull.uri, w.servers[i].name)
   if (doc != null && doc.openGeneration == pull.generation && doc.version == pull.version && wirecore.text(result, "kind") == "full") {
     const report = lspServerInstance.sourced(w.servers[i].config.diagnosticSource, result)

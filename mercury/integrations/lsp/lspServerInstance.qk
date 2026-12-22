@@ -241,7 +241,7 @@ function waitForIndex(mut w: lspServerManager.World, i: int, method: string) use
     if (w.servers[k].quiescent) {
       return
     }
-    if (halted(w)) {
+    if (halted(w) || lspServerManager.callerGone(w)) {
       const fault6 = aborted(method, name)
       fail fault6
     }
@@ -288,7 +288,7 @@ function sourced(source: string, report: json.Value): json.Value {
   return out
 }
 
-function sendRequest(mut w: lspServerManager.World, i: int, method: string, params: string): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+function sendRequest(mut w: lspServerManager.World, i: int, method: string, params: string, within: int = 0): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
   if (w.servers[i].rust && !w.servers[i].quiescent && RUST_INDEXED.includes(method)) {
     waitForIndex(w, i, method)
@@ -300,7 +300,7 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
     fail fault8
   }
   w.servers[k].lastActivityAt = clock.awake()
-  const budget = s.config.requestTimeout > 0 ? s.config.requestTimeout : DEFAULT_REQUEST_TIMEOUT_MS
+  const budget = within > 0 ? within : s.config.requestTimeout > 0 ? s.config.requestTimeout : DEFAULT_REQUEST_TIMEOUT_MS
   const deadline = clock.awake() + budget
   if (halted(w)) {
     const fault9 = aborted(method, name)
@@ -319,6 +319,7 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
       lastFailure = prompts.lspNotInitialized(name)
       break
     }
+    const posted = clock.awake()
     const id = lspClient.post(w, at, method, params)
     let code = 0
     let message = ""
@@ -328,6 +329,7 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
       const k2 = lspServerManager.find(w, name)
       const reply = lspClient.taken(w, k2, id)
       if (reply != null) {
+        w.servers[k2].hangs = 0
         const error = wirecore.at(reply, "error")
         if (error == null) {
           result = wirecore.at(reply, "result")
@@ -341,12 +343,21 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
         code = -32097
         message = prompts.LSP_PENDING_REJECTED
         answered = true
-      } else if (halted(w)) {
+      } else if (halted(w) || lspServerManager.callerGone(w)) {
         lspClient.cancel(w, k2, id)
+        if (lspServerManager.cutOff(w) || lspServerManager.callerGone(w)) serverPulse.unanswered(w, k2, posted)
         const fault11 = aborted(method, name)
         fail fault11
       } else if (clock.awake() >= deadline) {
         lspClient.cancel(w, k2, id)
+        serverPulse.unanswered(w, k2, posted)
+        while (serverPulse.settledSoon(w, lspServerManager.find(w, name)) && !halted(w)) {
+          const quiet = lspServerManager.find(w, name)
+          if (serverPulse.hung(w, quiet)) {
+            fail lspServerManager.failure(serverPulse.replaced(w, quiet) ? prompts.lspStartedAgain(name, tenths(budget)) : prompts.lspGaveNoAnswer(name, tenths(budget)))
+          }
+          lspClient.pump(w, quiet, lspClient.STEP_MS)
+        }
         const fault12 = timedOut(method, name, budget)
         fail fault12
       } else {

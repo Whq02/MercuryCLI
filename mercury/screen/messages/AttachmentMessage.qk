@@ -60,6 +60,8 @@ function AttachmentMessage(tok: mercuryTokens.Tokens, attachment: string, fields
       return AttachmentLine(`Restored ${plural(skills.length, "skill")} ${wrap.plain(skills.map(skill => wirecore.text(skill, "name")).join(", "))}`, width)
     }
     case "diagnostics":
+      const silent = wirecore.text(fields, "silent")
+      if (silent != "") return MessageResponse.MessageResponse(ThemedText.dimColor(`${wrap.plain(silent)} does not answer: no diagnostics yet`), width, 1)
       return DiagnosticsDisplay.DiagnosticsDisplay(tok, wirecore.list(fields, "files"), verbose, width)
     case "mcp_resource":
       return AttachmentLine(`Read MCP resource ${style.bold(wrap.plain(wirecore.text(fields, "name")))} from ${wrap.plain(wirecore.text(fields, "server"))}`, width)
