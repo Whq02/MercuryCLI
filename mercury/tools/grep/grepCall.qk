@@ -458,6 +458,10 @@ function validateGrepInput(input: GrepTool.Input, seat: string) uses files, shel
     }
     fail tools.Refused { why: searchResultText.pathDoesNotExist(input.path, cwd, suggestion), modelWhy: searchResultText.pathDoesNotExist(input.path, cwd, suggestion, true) }
   }
+  const kind = globPattern.kindOf(expanded)
+  if (["pipe", "socket", "device", "other"].includes(kind)) {
+    fail tools.Refused { why: regularFile.notAFileRefusal(input.path, prompts.notAFileKind(kind)) }
+  }
 }
 
 function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.ToolPermissionContext): GrepTool.Output uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
