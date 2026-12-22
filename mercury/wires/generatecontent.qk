@@ -229,12 +229,19 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     }
     take(state, part, out)
   }
+  const blocked = candidate == null ? wirecore.text(wirecore.at(data, "promptFeedback"), "blockReason") : ""
+  if (blocked != "") {
+    const said = `Gemini blocked the prompt: ${blocked}`
+    state.done = true
+    out.push(failed(state, { kind: "provider-termination", code: "finish:content_filter", message: said, said, retryMs: -1, retryable: false, inStream: false }))
+    return out
+  }
   tally(state, wirecore.at(data, "usageMetadata"), out)
-  const reason = candidates.length > 0 ? wirecore.text(candidate, "finishReason") : wirecore.text(wirecore.at(data, "promptFeedback"), "blockReason")
+  const reason = wirecore.text(candidate, "finishReason")
   if (reason != "") {
     state.stop = reason
     state.done = true
-    const stopped = candidate == null || FILTER_ENDINGS.includes(reason) || BROKEN_ENDINGS.includes(reason)
+    const stopped = FILTER_ENDINGS.includes(reason) || BROKEN_ENDINGS.includes(reason)
     out.push(stopped ? failed(state, stoppedBy(state, reason, candidate)) : wirecore.event("stop", -1, "", "", reason))
   }
   return out
@@ -243,9 +250,9 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
 function stoppedBy(state: Stream, reason: string, candidate: json.Value): dialog.Fault {
   const words = wirecore.text(candidate, "finishMessage")
   const said = words == "" ? `stream terminated by the provider: ${reason}` : words
-  const broken = candidate != null && BROKEN_ENDINGS.includes(reason)
+  const broken = BROKEN_ENDINGS.includes(reason)
   const begun = state.blocks.some(block => block.kind == "text" && block.pieces.join("") != "")
-  return { kind: "provider-termination", code: broken ? `finish:${reason}` : "finish:content_filter", message: said, said, retryMs: -1, retryable: candidate == null ? false : broken || begun ? true : null, inStream: begun }
+  return { kind: "provider-termination", code: broken ? `finish:${reason}` : "finish:content_filter", message: said, said, retryMs: -1, retryable: broken || begun ? true : null, inStream: begun }
 }
 
 function take(mut state: Stream, part: json.Value, mut out: dialog.Event[]) {
