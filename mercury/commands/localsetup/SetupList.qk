@@ -23,7 +23,7 @@ type ListState = {
 
 type Taken = { picked: SetupListPick | null, closing: bool }
 
-const SETUP_LIST_WORDS: modelPickerChoice.PickerWords = { search: "type to search a model or a Hugging Face repository id", searching: "searching Hugging Face\u{2026}", open: "serve", exit: "esc keeps your model" }
+const SETUP_LIST_WORDS: modelPickerChoice.PickerWords = { search: "type to search a model or a Hugging Face repository id", searching: "a model name or a Hugging Face repository id", open: "serve", exit: "esc keeps your model" }
 const SETUP_MACHINE_READING = "reading this machine\u{2026}"
 const SEARCH_PAUSE_MS = 400
 const SEARCH_NAP_MS = 50
@@ -287,6 +287,13 @@ function selected(mut l: ListState, value: string, now: int) {
     if (act.kind == "repo") {
       filtered(l, act.repo, true, now)
       l.opened = { search: act.repo, turn: l.opened.turn + 1 }
+      return
+    }
+    if (act.kind == "search") {
+      const picker = l.picker
+      if (picker != null) {
+        l.picker = { ...picker, filterFocus: true }
+      }
       return
     }
     l.picked = { act, row }
