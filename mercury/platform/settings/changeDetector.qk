@@ -252,12 +252,23 @@ function wantedFolders() : string[] uses files {
   let out: string[] = []
   const dir = dropInNow()
   for (const path of watchedNow().map(w => w.path).concat(dir == null ? [] : [paths.join(filesPath.style(), dir, "settings.json")])) {
-    const folder = nearestFolder(path)
-    if (!out.includes(folder)) {
-      out.push(folder)
+    for (const folder of [nearestFolder(path), linkedFolder(path)]) {
+      if (folder != "" && !out.includes(folder)) {
+        out.push(folder)
+      }
     }
   }
   return out
+}
+
+function linkedFolder(path: string): string uses files {
+  const real = catch files.realpath(path)
+  const here = catch files.realpath(paths.dirname(filesPath.style(), path))
+  if (!real.ok || !here.ok) {
+    return ""
+  }
+  const there = paths.dirname(filesPath.style(), real.value)
+  return there == here.value ? "" : there
 }
 
 function folderMoves(id: int, folder: string): int uses files, clock {
