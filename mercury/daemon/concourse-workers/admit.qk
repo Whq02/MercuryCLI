@@ -9,6 +9,7 @@ type ConcourseAdmitRequest = {
   agentName: string | null,
   seatsMax: int | null,
   resumeSessionId: string | null,
+  sessionId?: string,
   permissionMode: string | null,
   permissionModeTyped: bool,
   runnerArgv: string[],
@@ -176,6 +177,10 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: born.runnerId, sessionId: born.sessionId, workspaceId: born.workspaceId, modelId: born.modelKey, modelDisplayName: entry.displayName, effort: born.effort ?? "high", kitSource, pid: born.pid, branchName: born.branchName }
     }
   }
+  const given = req.sessionId
+  if (given != null && (records.values().some(r => r.sessionId == given) || sessionListings.findSessionRecord(given) != null)) {
+    return refused("invalid-request", `Session id already exists: ${given}`)
+  }
   const standing = resumeSessionId == null ? null : records.values().find(r => r.sessionId == resumeSessionId && r.endedAt == null)
   if (standing != null) {
     const others = liveWorkers.filter(r => r.runnerId != standing.runnerId).map(claimOf)
@@ -219,7 +224,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     }
   }
   if (kind == "oculus" && !keyless && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && options.length == 0) {
-    const claimSessionId = oauthLifecycle.uuid(random.bytes(16))
+    const claimSessionId = given ?? oauthLifecycle.uuid(random.bytes(16))
     carryBuildNotices(records, workspaceId, vacating, claimSessionId)
     const claimEffort = effort ?? "high"
     const claimPosture = spec.seatInitialPermissionMode(req.permissionMode)
@@ -277,7 +282,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (runnerId == null) {
     return refused("runtime-ceiling", `at the live-session limit \u{2014} ${capacityCheck.describeSeatReading(concourseAdmission.effectiveSeatCeiling())}`)
   }
-  const sessionId = resumeSessionId ?? oauthLifecycle.uuid(random.bytes(16))
+  const sessionId = resumeSessionId ?? given ?? oauthLifecycle.uuid(random.bytes(16))
   const title = req.title
   let workerCwd = workspaceId
   let worktreePath: string | null = null

@@ -1,6 +1,7 @@
 type LandingWords = { model: string | null, effort: string | null, permissionMode: string | null }
 
 type BootBirthFacts = {
+  sessionId: string | null,
   title: string | null,
   model: string | null,
   effort: string | null,
@@ -11,7 +12,7 @@ type BootBirthFacts = {
   landing: LandingWords | null,
 }
 
-let facts: BootBirthFacts = { title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bypassConsent: false, landing: null }
+let facts: BootBirthFacts = { sessionId: null, title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bypassConsent: false, landing: null }
 
 door function setBootBirthFacts(next: BootBirthFacts) {
   facts = next
@@ -40,6 +41,10 @@ door function modelPicked() {
 
 door function effortPicked() {
   facts = { ...facts, effort: null }
+}
+
+door function sessionIdTaken() {
+  facts = { ...facts, sessionId: null }
 }
 
 door function takeBootTitle(): string | null {

@@ -50,6 +50,10 @@ function admitFields(req: BirthRequest, birthKey: string, model: string | null, 
   asked.set("op", jsonvalue.text("sessionAdmit"))
   asked.set("workspaceDir", jsonvalue.text(req.workspaceDir))
   asked.set("birthKey", jsonvalue.text(birthKey))
+  const given = facts.sessionId
+  if (given != null) {
+    asked.set("sessionId", jsonvalue.text(given))
+  }
   asked.set("by", jsonvalue.text("operator"))
   if (waitForSeatMs > 0) {
     asked.set("waitForSeatMs", { kind: "int", int: waitForSeatMs })
@@ -161,6 +165,7 @@ function entered(req: BirthRequest, reply: protocol.DaemonReply): BirthOutcome u
     }
     return refusedBirth(operatorFacingBirthReason(reply.error == "" ? "the session could not start" : reply.error))
   }
+  bootBirthFacts.sessionIdTaken()
   bootCardFacts.catalogFirstChat(req.workspaceDir, sessionId, clock.now())
   const hop = hopIntoSession.hopIntoBoardSession(sessionId)
   if (!hop.ok) {

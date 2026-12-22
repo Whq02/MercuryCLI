@@ -322,6 +322,10 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
   if (raw.has("resumeSessionId") && (resumeSessionId == null || uuid.validateUuid(resumeSessionId) == null)) {
     return protocol.refusal("EUNKNOWN", "no live session record owns this id")
   }
+  const sessionId = named(raw, "sessionId")
+  if (raw.has("sessionId") && (sessionId == null || uuid.validateUuid(sessionId) == null)) {
+    return protocol.refusal("EUNKNOWN", "sessionId refused \u{2014} a new session takes a UUID; nothing was admitted")
+  }
   const workspaceDir = protocol.text(raw, "workspaceDir")
   if (workspaceDir == "") {
     return protocol.refusal("EUNKNOWN", "sessionAdmit requires { workspaceDir }")
@@ -363,6 +367,7 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     agentName: named(raw, "agentName"),
     seatsMax: seatsMax == 1 || seatsMax == 2 ? seatsMax : null,
     resumeSessionId,
+    sessionId,
     permissionMode,
     permissionModeTyped: protocol.flag(raw, "permissionModeTyped") && permissionMode != null,
     bypassConsent: protocol.flag(raw, "bypassConsent"),
