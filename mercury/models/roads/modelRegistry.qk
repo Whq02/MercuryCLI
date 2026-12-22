@@ -164,10 +164,8 @@ function resolveProviderModel(providers: ProviderRow[], modelClass: string): Pro
     }
     if (row.id == "openai" && modelClass == "gpt") {
       const account = openaiCatalogue.resolveOpenaiAccount()
-      const noCandidates: openaiCatalogue.GptCandidate[] = []
-      const candidates = account == null ? noCandidates : openaiCatalogue.qualifiedGptCandidates(account.kind)
-      if (candidates.length > 0) {
-        const head = candidates[0]
+      const head = account == null ? null : openaiCatalogue.headGptCandidate(account.kind)
+      if (head != null) {
         return { provider: "openai", model: head.canonicalId, modelClass: "gpt", effort: "high", contextWindow: head.live.contextWindow ?? head.pin?.contextWindow ?? 0 }
       }
     }
