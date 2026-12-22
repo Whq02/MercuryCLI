@@ -15,8 +15,12 @@ door function firstNote(note: string): bool {
   return true
 }
 
+function unlistedSentence(label: string, model: string): string {
+  return `${label} model list does not name '${model}' \u{2014} it is sent for the provider to decide.`
+}
+
 function unlistedNote(label: string, model: string): string | null {
-  const note = `${label} model list does not name '${model}' \u{2014} it is sent for the provider to decide.`
+  const note = unlistedSentence(label, model)
   return firstNote(note) ? note : null
 }
 
@@ -79,7 +83,7 @@ function anthropicUnlistedNote(model: string): string | null uses files, shell, 
   if (read == null || read.lastError != null || catalogueKeep.due(read.fetchedAtMs, now) || read.models.length == 0 || offers(read, key)) {
     return null
   }
-  return unlistedNote(read.label, model.trim())
+  return unlistedSentence(read.label, model.trim())
 }
 
 function anthropicListWanted(now: int): bool uses files, shell, secrets {
