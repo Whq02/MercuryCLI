@@ -162,7 +162,7 @@ function running(crew: Crew, call: dialog.Part) uses files, clock, random {
   if (crew.name == LEAD) {
     chat.running(call)
   } else {
-    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && (call.name != structuredResult.TOOL || contractOf(crew.name).source != "built-in"), clock.now(), call.kind == "call" ? { toolName: call.name, input: call.text } : null))
+    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && (call.name != structuredResult.TOOL || contractOf(crew.name).source != "built-in"), clock.now(), call.kind == "call" ? renderToolActivity.activityOf(call.name, call.text) : null))
   }
 }
 
