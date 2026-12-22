@@ -5,10 +5,11 @@ type LoadOutcome = { loaded: Loaded | null, detail: string }
 let loading = -1
 
 const WAIT_KEY = "waiting-for-extensions"
+let settled = false
 let failed = false
 
 door function waiting(): bool {
-  return loading >= 0
+  return !settled
 }
 
 function cancelHeld(mut s: chat.Screen, now: int): bool {
@@ -27,16 +28,15 @@ door function couldNotLoad(name: string): bool {
 
 function holdCommand(mut s: chat.Screen, line: chat.TypedLine): bool {
   const name = submitLine.slashName(line.input.text)
-  const colon = name.indexOf(":")
-  if (colon <= 0 || commands.findCommand(name, s.state.commands) != null) return false
-  const extension = name.slice(0, colon)
+  if (!processSlashCommand.looksLikeCommand(name) || s.state.commands.some(each => each.name == name || each.aliases.includes(name) || commands.getCommandName(each) == name)) return false
   const notes = s.state.composer.notifications
   if (waiting()) {
     s.extensionLines = (s.extensionLines ?? []).concat([line])
     s.state.composer.notifications = notificationQueue.enqueueNotification(notes, { key: WAIT_KEY, text: `Loading extensions for /${name}${itemGap.GAP}esc cancels`, priority: "immediate", timeoutMs: notificationQueue.STANDS }, s.state.now)
     return true
   }
-  if (!couldNotLoad(extension)) return false
+  const extension = name.split(":")[0]
+  if (extension == name || !couldNotLoad(extension)) return false
   s.state.composer.notifications = notificationQueue.enqueueNotification(notes, { key: "extension-command-failed", text: `/${name} did not run: ${extension} could not load`, wayOut: `${product.binaryName()} extensions list`, color: "warning", priority: "immediate" }, s.state.now)
   return true
 }
@@ -67,6 +67,7 @@ door function loadEnded(): int {
   }
   const token = loading
   loading = -1
+  settled = true
   return token
 }
 
