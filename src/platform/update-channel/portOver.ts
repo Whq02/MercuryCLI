@@ -1,36 +1,37 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { lstat, readdir, readFile, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { hostEnv } from '../environment/hostEnv.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
+import { registerCleanup } from '../processes/cleanupRegistry.js'
+import { win32TaskkillCommand } from '../processes/processGroup.js'
 import { shellBinarySpec } from '../host-os/spawn.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { scrubSessionEnvStamps } from '../substrate/envStamps.js'
 import { errorMessage } from '../errors/errors.js'
 import { passedOver } from '../errors/passedOver.js'
 import { sleep } from '../async/sleep.js'
-import { startInterval, startTimeout, stopInterval } from '../async/timers.js'
-import { familyHomes } from '../profiles/profiles.js'
-import { canonicalHomeSpelling, defaultMercuryHome, getMercuryHome } from '../environment/envUtils.js'
-import { daemonControlRpc, readDaemonState } from '../../daemon/control/controlSocket.js'
-import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
-import { stopEveryDaemon } from '../../daemon/control/stopDaemons.js'
+import { startInterval, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
+import { currentProfileWord, holdProfileCommands, homesOnThisMachine, releaseProfileCommand } from '../profiles/profiles.js'
+import { getMercuryHome } from '../environment/envUtils.js'
+import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
+import { getProcessStartTokenAsync, isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import { doorPortOf, listensAt } from '../../daemon/phone-door/place.js'
 import { familyDoorFolder, readDoorRecord } from '../../daemon/phone-door/record.js'
 import { verifyArchiveSignature } from './artifactSigning.js'
 import { CHECKSUM_MANIFEST_NAME, comparePrivateVersions, formatPrivateVersion, lookupChecksum, parsePrivateVersion, type ChannelRelease, type PrivateVersion } from './channelCore.js'
-import { channelRepoSlug, downloadChannelAssets, listEveryRelease, type ChannelAccessRefusal, type ChannelRoadName } from './channelTransport.js'
+import { channelListWords, channelRepoSlug, downloadChannelAssets, listEveryRelease, type ChannelAccessRefusal, type ChannelRoadName } from './channelTransport.js'
 import { archiveNameFor, releaseTargetFor } from './releaseTarget.js'
 import { updateCeilings } from './archiveListing.js'
 import { extractArchive } from './updateService.js'
 import { resolveLayoutRoots, retireShimSet, shimStatus, type LayoutRoots } from './installLayout.js'
 import { commandOnPath, npmWrapperOnPath } from './installPath.js'
 import { NIX_UPDATE_WORDS, resolveInstallProvenance } from './installProvenance.js'
-import { notedCommand, noteNewMercury, readNewMercuryNote } from './newMercuryNote.js'
+import { firstHome, forgetMove, notedCommand, notePath, noteNewMercury, readNewMercuryNote } from './newMercuryNote.js'
 import { quietUpdateCheckArmed } from './quietUpdateNotice.js'
 import { trustedSigningKeys } from './signingTrust.js'
 
@@ -38,22 +39,66 @@ const NEW_LINE_MAJOR = 2
 const NEW_LINE_TAG = /^v?(\d+\.\d+\.\d+)$/
 const NEW_LINE_WINDOWS_FOLDER = 'Quicksilver'
 const VERSION_ANSWER = /Mercury (\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/
-const START_LOOK_WITHIN_MS = 3000
+const CARRIES_PROFILES = 'profiles-of-1.1'
+const CARRIES_CHATS = 'chats-and-memory-of-1.1'
+const LOOK_EVERY_MS = 24 * 60 * 60 * 1000
+const ANSWER_WITHIN_MS = 10_000
+const INSTALLS_WITHIN_MS = 15 * 60 * 1000
+const INSTALLER_ENDS_WITHIN_MS = 500
+const INSTALL_FLAG = /^--[a-z][a-z-]*$/
 const DAEMONS_END_WITHIN_MS = 12_000
 const DOOR_OPENS_WITHIN_MS = 20_000
 const DOOR_LOOK_EVERY_MS = 200
 const PROGRESS_EVERY_MS = 150
-const STAGING_PREFIX = 'mercury-port-over-'
-const STAGING_OWNER = 'owner'
+const STAGING = /^\.port-over-(\d+)$/
 const STAGING_OUTLIVED_MS = 24 * 60 * 60 * 1000
 const OLD_LINE_PINS = new Set(['MERCURY_VERSIONS_DIR', 'MERCURY_CONFIG_DIR', 'MERCURY_HOME'])
+const HANDED_TO_THE_INSTALLER = new Set([
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'PATH',
+  'LANG',
+  'LANGUAGE',
+  'TERM',
+  'COLORTERM',
+  'TZ',
+  'TMPDIR',
+  'TEMP',
+  'TMP',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'USERNAME',
+  'USERDOMAIN',
+  'LOCALAPPDATA',
+  'APPDATA',
+  'PROGRAMDATA',
+  'PROGRAMFILES',
+  'PROGRAMFILES(X86)',
+  'SYSTEMROOT',
+  'SYSTEMDRIVE',
+  'WINDIR',
+  'COMSPEC',
+  'PATHEXT',
+  'OS',
+  'PROCESSOR_ARCHITECTURE',
+  'NUMBER_OF_PROCESSORS',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+])
 
 function inFirstHome(): boolean {
-  return getMercuryHome() === canonicalHomeSpelling(defaultMercuryHome())
+  return getMercuryHome() === firstHome()
 }
 
 export function portsOver(): boolean {
-  return resolveInstallProvenance().kind !== 'development' && inFirstHome()
+  return resolveInstallProvenance().kind !== 'development'
 }
 
 export function movedTo(): string | null {
@@ -61,22 +106,36 @@ export function movedTo(): string | null {
   return command !== null && shimStatus(resolveLayoutRoots()) !== 'managed' ? command : null
 }
 
+function newMercuryHere(): string | null {
+  const roots = resolveLayoutRoots()
+  const managed = resolveInstallProvenance().kind === 'managed'
+  if (managed && shimStatus(roots) === 'managed') return null
+  const noted = [readNewMercuryNote().installed, notedCommand(), notedCommand(firstHome())].find(command => typeof command === 'string' && existsSync(command))
+  if (noted !== undefined && noted !== null) return noted
+  const stable = newStableCommand(roots.isWindows)
+  return managed && shimStatus(roots) === 'foreign' && existsSync(stable) ? stable : null
+}
+
+function heldBack(): string | null {
+  return inFirstHome() || notedCommand() !== null ? null : newMercuryHere()
+}
+
 export function handsOverTo(): string | null {
   const { kind } = resolveInstallProvenance()
-  return (kind === 'homebrew' || kind === 'npm') && inFirstHome() ? movedTo() : null
+  return kind === 'homebrew' || kind === 'npm' ? movedTo() : null
 }
 
 async function removeLeftStagings(): Promise<void> {
-  const names = await readdir(tmpdir()).catch(() => [])
+  const { versionsDir } = resolveLayoutRoots()
+  const names = await readdir(versionsDir).catch(() => [])
   for (const name of names) {
-    if (!name.startsWith(STAGING_PREFIX)) continue
-    const folder = join(tmpdir(), name)
-    const owner = join(folder, STAGING_OWNER)
+    const pid = Number(STAGING.exec(name)?.[1])
+    if (!Number.isInteger(pid) || pid === process.pid) continue
+    const folder = join(versionsDir, name)
     try {
       const found = await lstat(folder)
       if (!found.isDirectory() || (process.getuid !== undefined && found.uid !== process.getuid())) continue
-      const pid = Number(await readFile(owner, 'utf8'))
-      if (Number.isInteger(pid) && isProcessAlive(pid) && Date.now() - (await stat(owner)).mtimeMs < STAGING_OUTLIVED_MS) continue
+      if (isProcessAlive(pid) && Date.now() - found.mtimeMs < STAGING_OUTLIVED_MS) continue
       await rm(folder, { recursive: true, force: true })
     } catch (error) {
       passedOver(error)
@@ -84,27 +143,115 @@ async function removeLeftStagings(): Promise<void> {
   }
 }
 
-export async function newMercuryAtStart(): Promise<string | null> {
+async function lookForNewLine(): Promise<void> {
+  const since = Date.now() - (readNewMercuryNote().looked ?? 0)
+  if (since >= 0 && since < LOOK_EVERY_MS) return
+  try {
+    const check = await checkNewLine()
+    noteNewMercury({ looked: Date.now(), ...(check.state === 'update-available' ? { seen: check.version } : {}), ...(check.state === 'this-line' ? { ahead: check.version } : {}) })
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+function newerThanThisBuild(version: string | undefined): boolean {
+  const theirs = version === undefined ? null : parsePrivateVersion(version)
+  const ours = parsePrivateVersion(MACRO.VERSION)
+  return theirs !== null && ours !== null && comparePrivateVersions(theirs, ours) > 0
+}
+
+async function askWhetherCarried(command: string): Promise<void> {
+  try {
+    const version = await versionAnswer(command)
+    if (version === null) return
+    const carries = await carriesOf(command)
+    if (carries.includes(CARRIES_PROFILES)) noteNewMercury({ carries, seen: version })
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+export type NewMercuryAsked = { version: string; installed: boolean; chats: boolean }
+
+export function newMercuryAtStart(): NewMercuryAsked | null {
   if (!portsOver() || portOverRoad() === 'nix') return null
   void removeLeftStagings()
+  if (!quietUpdateCheckArmed()) return null
   const note = readNewMercuryNote()
   if (note.answer === 'no' || movedTo() !== null) return null
-  if (note.seen !== undefined) return note.seen
-  if (!quietUpdateCheckArmed()) return null
-  const waited = new Promise<null>(resolve => startTimeout(() => resolve(null), START_LOOK_WITHIN_MS).unref?.())
-  const check = await Promise.race([checkNewLine(), waited])
-  if (check === null || check.state !== 'available') return null
-  noteNewMercury({ seen: check.version })
-  return check.version
+  const installed = heldBack()
+  if (installed !== null) {
+    void askWhetherCarried(installed)
+    const carries = note.carries ?? []
+    return carries.includes(CARRIES_PROFILES) && note.seen !== undefined ? { version: note.seen, installed: true, chats: carries.includes(CARRIES_CHATS) } : null
+  }
+  if (newMercuryHere() !== null) return null
+  void lookForNewLine()
+  return note.seen === undefined || newerThanThisBuild(note.ahead) ? null : { version: note.seen, installed: false, chats: false }
 }
 
 export function answerNo(): void {
   noteNewMercury({ answer: 'no' })
 }
 
-export function movedWords(moved: { to: string; unfinished: readonly string[] }): string {
+function homesOfThisMove(): string[] {
+  return heldBack() === null ? homesOnThisMachine() : [getMercuryHome()]
+}
+
+export async function schedulesThatStay(): Promise<number> {
+  try {
+    const { waitingSchedules } = await import('./moveCuts.js')
+    return waitingSchedules(homesOfThisMove())
+  } catch (error) {
+    passedOver(error)
+    return 0
+  }
+}
+
+export function staysWords(waiting: number): string | null {
+  return waiting === 0 ? null : `${waiting} ${waiting === 1 ? 'schedule' : 'schedules'} will not run after the move.`
+}
+
+export async function anotherWindowWorks(): Promise<boolean> {
+  try {
+    const { turnAtWork } = await import('./moveCuts.js')
+    return turnAtWork(homesOfThisMove())
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
+
+function spelt(path: string): string {
+  const home = `${homedir()}/`
+  const short = process.platform !== 'win32' && path.startsWith(home) ? `~/${path.slice(home.length)}` : path
+  return /\s/.test(short) ? `"${short}"` : short
+}
+
+export function wayBack(): string {
+  const roots = resolveLayoutRoots()
+  if (resolveInstallProvenance().kind === 'managed') return `${spelt(join(roots.versionsDir, MACRO.VERSION, roots.isWindows ? 'mercury.cmd' : 'mercury'))} install --force`
+  return `remove ${spelt(notePath())} and ${spelt(newStableCommand(roots.isWindows))}`
+}
+
+export function heldWords(held: readonly string[]): string {
+  const all = held.length < 2 ? held.join('') : `${held.slice(0, -1).join(', ')} and ${held.at(-1)}`
+  return `${all} ${held.length === 1 ? 'stays' : 'stay'} on ${MACRO.VERSION} for now`
+}
+
+export function takenOver(chats: boolean): string {
+  return chats ? 'your settings, sign-ins, chats and memory' : 'your settings and sign-ins'
+}
+
+export function movedWords(moved: { to: string; word: string | null; held: readonly string[]; unfinished: readonly string[]; chats: boolean }): string {
   const sentences = moved.unfinished.map(words => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`)
-  return [`Mercury ${moved.to} is installed. Type \`mercury\` to start it.`, 'It takes over your settings and sign-ins when it starts.', ...sentences, ''].join('\n')
+  return [
+    `Mercury ${moved.to} is installed. ${moved.word === null ? 'Open this profile with its own command.' : `Type \`${moved.word}\` to start it.`}`,
+    `It takes over ${takenOver(moved.chats)}.`,
+    ...(moved.held.length === 0 ? [] : [`${heldWords(moved.held)}.`]),
+    ...sentences,
+    '',
+  ].join('\n')
 }
 
 type NewLineRelease = { tag: string; version: string; release: ChannelRelease }
@@ -121,32 +268,51 @@ function newestNewLine(releases: readonly ChannelRelease[]): NewLineRelease | nu
   return best === null ? null : { tag: best.tag, version: formatPrivateVersion(best.version), release: best.release }
 }
 
+function aheadOnThisLine(releases: readonly ChannelRelease[]): string | null {
+  const ours = parsePrivateVersion(MACRO.VERSION)
+  if (ours === null) return null
+  let best: PrivateVersion | null = null
+  for (const release of releases) {
+    const version = release.isDraft || !release.tagName.startsWith('v') ? null : parsePrivateVersion(release.tagName.slice(1))
+    if (version === null || version.major !== ours.major || (ours.label === '' && version.label !== '')) continue
+    if (comparePrivateVersions(version, best ?? ours) > 0) best = version
+  }
+  return best === null ? null : formatPrivateVersion(best)
+}
+
 export type NewLineCheck =
-  | { state: 'available'; tag: string; version: string; channelRepo: string; road: ChannelRoadName }
-  | { state: 'not-yet'; channelRepo: string; road: ChannelRoadName }
+  | { state: 'update-available'; tag: string; version: string; channelRepo: string; road: ChannelRoadName }
+  | { state: 'current'; channelRepo: string; road: ChannelRoadName }
+  | { state: 'this-line'; version: string }
   | { state: 'access-unavailable'; access: ChannelAccessRefusal }
 
 export async function checkNewLine(): Promise<NewLineCheck> {
   const slug = channelRepoSlug()
   const listed = await listEveryRelease(slug)
   if (listed.state !== 'ok') return { state: 'access-unavailable', access: listed.access }
+  const ahead = aheadOnThisLine(listed.releases)
+  if (ahead !== null) return { state: 'this-line', version: ahead }
   const pick = newestNewLine(listed.releases)
   return pick === null
-    ? { state: 'not-yet', channelRepo: slug, road: listed.road }
-    : { state: 'available', tag: pick.tag, version: pick.version, channelRepo: slug, road: listed.road }
+    ? { state: 'current', channelRepo: slug, road: listed.road }
+    : { state: 'update-available', tag: pick.tag, version: pick.version, channelRepo: slug, road: listed.road }
 }
 
 export type PortOverRoad = 'installers' | 'npm' | 'homebrew' | 'nix'
 
 export type PortOverOutcome =
-  | { state: 'ported'; road: PortOverRoad; from: string; to: string; command: string; unfinished: string[] }
+  | { state: 'ported'; road: PortOverRoad; from: string; to: string; command: string; word: string | null; held: string[]; unfinished: string[]; chats: boolean }
   | { state: 'not-yet'; road: PortOverRoad; note: string }
   | { state: 'by-hand'; road: PortOverRoad; note: string }
+  | { state: 'this-line'; road: PortOverRoad; version: string }
   | { state: 'refused'; road: PortOverRoad; stage: string; reason: string; remedy: string; holds: string }
 
+export type MoveStop = 'open' | 'changing' | 'closed'
+
 export interface PortOverSink {
-  step: (words: string) => void
-  output: 'inherit' | ((line: string) => void)
+  step: (words: string, stop?: MoveStop) => void
+  output: (line: string) => void
+  wordsAbove?: true
   progress?: (got: number, of: number | null) => void
 }
 
@@ -160,23 +326,44 @@ export function portOverRoad(): PortOverRoad {
 
 export async function portOver(sink: PortOverSink, opts: { allowUnsigned?: boolean } = {}): Promise<PortOverOutcome> {
   const road = portOverRoad()
-  const outcome: PortOverOutcome =
-    road === 'nix' ? { state: 'by-hand', road, note: `Nix owns this install: ${NIX_UPDATE_WORDS}, to the new Mercury` } : await archiveRoad(road, sink, opts.allowUnsigned === true)
-  if (outcome.state !== 'ported') return outcome
-  noteNewMercury({ command: outcome.command, version: outcome.to })
+  if (road === 'nix') return { state: 'by-hand', road, note: `Nix owns this install: ${NIX_UPDATE_WORDS}, to the new Mercury` }
+  const installed = heldBack()
+  if (installed !== null) return handProfileOver(road, installed, sink)
+  const arrived = await archiveRoad(road, sink, opts.allowUnsigned === true)
+  if (arrived.state !== 'ported') return arrived
+  const outcome: PortOverOutcome & { state: 'ported' } = { ...arrived.outcome, held: arrived.settled.held, chats: arrived.settled.chats, word: arrived.settled.moves ? currentProfileWord() : 'mercury' }
   try {
     const door = keptDoorPort()
-    const running = await readDaemonState()
-    if (running !== null || door !== null) sink.step(`ending the background daemon of Mercury ${MACRO.VERSION}`)
-    if (!(await endDaemons(running?.pid ?? null, door))) {
-      outcome.unfinished.push(`the background daemon of Mercury ${MACRO.VERSION} did not end${running === null ? '' : ` (process ${running.pid})`}${door === null ? '' : ` and may still hold the phone's door on port ${door}`}`)
-    } else if (door !== null) {
-      sink.step("opening the phone's door in the new Mercury")
+    const leaving = await daemonsOf(arrived.settled.homes)
+    if (leaving.length > 0) sink.step(`ending the background daemon of Mercury ${MACRO.VERSION}`, 'closed')
+    const stayed = await endDaemons(arrived.settled.homes, leaving)
+    if (stayed.length > 0) {
+      outcome.unfinished.push(`the background daemon of Mercury ${MACRO.VERSION} did not end (process ${stayed.join(', ')})${door === null ? '' : ` and may still hold the phone's door on port ${door}`}`)
+    } else if (door !== null && !(await listensAt(door))) {
+      sink.step("opening the phone's door in the new Mercury", 'closed')
       if (!(await openDoorOfNewMercury(outcome.command, door))) outcome.unfinished.push(`the phone's door did not open in the new Mercury on port ${door}`)
     }
   } catch (error) {
     outcome.unfinished.push(`the background daemon of Mercury ${MACRO.VERSION} was not ended (${errorMessage(error)})`)
   }
+  return outcome
+}
+
+async function handProfileOver(road: PortOverRoad, command: string, sink: PortOverSink): Promise<PortOverOutcome> {
+  const from = MACRO.VERSION
+  const stays = `this profile stays on Mercury ${from}`
+  sink.step('asking the new Mercury on this machine')
+  const version = await versionAnswer(command)
+  if (version === null) return { state: 'refused', road, stage: 'the new Mercury', reason: `${command} does not answer as the new Mercury`, remedy: `${stays}; \`mercury update\` in your first profile installs it again`, holds: stays }
+  const carries = await carriesOf(command)
+  if (!carries.includes(CARRIES_PROFILES)) return { state: 'not-yet', road, note: `Mercury ${version} on this machine does not carry profiles yet; ${stays} until it does` }
+  sink.step('handing this profile to the new Mercury', 'changing')
+  const word = releaseProfileCommand(resolveLayoutRoots()) ?? currentProfileWord()
+  noteNewMercury({ command, version, carries })
+  const outcome: PortOverOutcome & { state: 'ported' } = { state: 'ported', road, from, to: version, command, word, held: [], unfinished: [], chats: carries.includes(CARRIES_CHATS) }
+  const own = [getMercuryHome()]
+  const stayed = await endDaemons(own, await daemonsOf(own))
+  if (stayed.length > 0) outcome.unfinished.push(`the background daemon of Mercury ${from} did not end (process ${stayed.join(', ')})`)
   return outcome
 }
 
@@ -197,7 +384,7 @@ async function openDoorOfNewMercury(command: string, port: number): Promise<bool
     cwd: home,
     detached: true,
     stdio: 'ignore',
-    env: handedEnv(),
+    env: withoutOldPins(scrubSessionEnvStamps(subprocessEnv()).env),
     windowsHide: true,
     ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
   })
@@ -207,48 +394,132 @@ async function openDoorOfNewMercury(command: string, port: number): Promise<bool
   return listensAt(port)
 }
 
-async function endDaemons(running: number | null, door: number | null): Promise<boolean> {
-  const own = getMercuryHome()
-  await Promise.all([
-    stopEveryDaemon(DAEMONS_END_WITHIN_MS),
-    ...familyHomes()
-      .filter(member => member.home !== own)
-      .map(member => daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: DAEMONS_END_WITHIN_MS, daemonDir: join(member.home, 'daemon') })),
-  ])
-  const stillThere = async (): Promise<boolean> => (running !== null && isProcessAlive(running)) || (door !== null && (await listensAt(door)))
-  for (const until = Date.now() + DAEMONS_END_WITHIN_MS; Date.now() < until && (await stillThere()); ) await sleep(DOOR_LOOK_EVERY_MS)
-  return !(await stillThere())
+type RunningDaemon = { pid: number; startToken: string | null }
+
+async function daemonsOf(homes: readonly string[]): Promise<RunningDaemon[]> {
+  const found: RunningDaemon[] = []
+  for (const home of homes) {
+    try {
+      const state = JSON.parse(await readFile(join(home, 'daemon', 'daemon.json'), 'utf8')) as { pid?: unknown; startToken?: unknown }
+      if (typeof state.pid !== 'number') continue
+      const daemon = { pid: state.pid, startToken: typeof state.startToken === 'string' ? state.startToken : null }
+      if (await stillRuns(daemon)) found.push(daemon)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  return found
+}
+
+async function stillRuns(daemon: RunningDaemon): Promise<boolean> {
+  if (!isProcessAlive(daemon.pid)) return false
+  if (daemon.startToken === null) return true
+  const now = await getProcessStartTokenAsync(daemon.pid, daemon.startToken)
+  return now === null || now === daemon.startToken
+}
+
+async function endDaemons(homes: readonly string[], running: readonly RunningDaemon[]): Promise<number[]> {
+  const stop = (home: string): Promise<unknown> => daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: DAEMONS_END_WITHIN_MS, daemonDir: join(home, 'daemon') })
+  await Promise.all(homes.map(stop))
+  const stayed = async (): Promise<number[]> => {
+    const alive: number[] = []
+    for (const daemon of running) if (await stillRuns(daemon)) alive.push(daemon.pid)
+    return alive
+  }
+  for (const until = Date.now() + DAEMONS_END_WITHIN_MS; Date.now() < until && (await stayed()).length > 0; ) await sleep(DOOR_LOOK_EVERY_MS)
+  return stayed()
 }
 
 function withoutOldPins(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !OLD_LINE_PINS.has(name.toUpperCase())))
 }
 
-function handedEnv(): NodeJS.ProcessEnv {
-  return withoutOldPins(scrubSessionEnvStamps(subprocessEnv()).env)
+function installerEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(hostEnv()).filter(([name]) => {
+      const key = name.toUpperCase()
+      return HANDED_TO_THE_INSTALLER.has(key) || key.startsWith('LC_') || key.startsWith('XDG_')
+    }),
+  )
 }
 
-function run(spec: { file: string; args: readonly string[]; windowsVerbatimArguments?: boolean }, output: PortOverSink['output']): Promise<{ code: number | null; error?: string }> {
+type Ran = { code: number | null; error?: string; late?: true }
+
+function end(child: ChildProcess): void {
+  if (process.platform !== 'win32' || child.pid === undefined) {
+    child.kill()
+    return
+  }
+  const { file, args } = win32TaskkillCommand(child.pid)
+  spawn(file, args, { stdio: 'ignore', windowsHide: true }).once('error', passedOver)
+}
+
+function ended(child: ChildProcess | null): Promise<void> {
+  if (child === null || child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
   return new Promise(resolve => {
-    const piped = output !== 'inherit'
-    const child = spawn(spec.file, spec.args, {
-      stdio: ['ignore', piped ? 'pipe' : 'inherit', piped ? 'pipe' : 'inherit'],
-      env: handedEnv(),
-      windowsHide: true,
-      ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+    const waited = startTimeout(resolve, INSTALLER_ENDS_WITHIN_MS)
+    child.once('close', () => {
+      stopTimeout(waited)
+      resolve()
     })
-    if (piped) {
-      for (const stream of [child.stdout, child.stderr]) {
-        if (stream) createInterface({ input: stream }).on('line', line => output(line))
-      }
-    }
-    child.once('error', error => resolve({ code: null, error: error.message }))
-    child.once('close', code => resolve({ code }))
+    end(child)
   })
 }
 
+function run(spec: { file: string; args: readonly string[]; windowsVerbatimArguments?: boolean }, cwd: string, said: { out: (line: string) => void; err: (line: string) => void }, withinMs: number, started?: (child: ChildProcess) => void): Promise<Ran> {
+  return new Promise(resolve => {
+    const child = spawn(spec.file, spec.args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: installerEnv(),
+      windowsHide: true,
+      ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+    })
+    started?.(child)
+    let late = false
+    const limit = startTimeout(() => {
+      late = true
+      end(child)
+    }, withinMs)
+    const over = (ran: Ran): void => {
+      stopTimeout(limit)
+      resolve(late ? { ...ran, late } : ran)
+    }
+    if (child.stdout) createInterface({ input: child.stdout }).on('line', said.out)
+    if (child.stderr) createInterface({ input: child.stderr }).on('line', said.err)
+    child.once('error', error => over({ code: null, error: error.message }))
+    child.once('close', code => over({ code }))
+  })
+}
+
+async function answerOf(command: string, args: readonly string[]): Promise<string | null> {
+  let printed = ''
+  const ran = await run(shellBinarySpec(command, [...args], hostEnv().ComSpec), homedir(), { out: line => void (printed += `${line}\n`), err: () => {} }, ANSWER_WITHIN_MS)
+  return ran.code === 0 ? printed : null
+}
+
+async function versionAnswer(command: string): Promise<string | null> {
+  const printed = await answerOf(command, ['--version'])
+  return printed === null ? null : (VERSION_ANSWER.exec(printed)?.[1] ?? null)
+}
+
+async function carriesOf(command: string): Promise<string[]> {
+  const printed = await answerOf(command, ['install', '--dry-run', '--json'])
+  if (printed === null) return []
+  try {
+    const told: unknown = JSON.parse(printed)
+    if (typeof told !== 'object' || told === null || Array.isArray(told)) return []
+    const { carries } = told as { carries?: unknown }
+    return Array.isArray(carries) ? carries.filter((entry): entry is string => typeof entry === 'string') : []
+  } catch (error) {
+    passedOver(error)
+    return []
+  }
+}
+
 export function startNewMercury(command: string, args: readonly string[]): number {
-  const env = { ...withoutOldPins(scrubSessionEnvStamps(hostEnv()).env), MERCURY_MOVED_FROM: MACRO.VERSION }
+  const kept = scrubSessionEnvStamps(hostEnv()).env
+  const env = { ...Object.fromEntries(Object.entries(kept).filter(([name]) => !OLD_LINE_PINS.has(name.toUpperCase()) || (name.toUpperCase() === 'MERCURY_CONFIG_DIR' && !inFirstHome()))), MERCURY_MOVED_FROM: MACRO.VERSION }
   if (process.platform !== 'win32' && typeof process.execve === 'function') process.execve(command, [command, ...args], env)
   const spec = shellBinarySpec(command, [...args], hostEnv().ComSpec)
   const ran = spawnSync(spec.file, spec.args, { stdio: 'inherit', env, ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) })
@@ -261,9 +532,11 @@ function newStableCommand(isWindows: boolean): string {
 }
 
 function forwardOldCommands(oldCommand: string, command: string): void {
+  const local = hostEnv().LOCALAPPDATA ?? ''
+  const called = local !== '' && command.toLowerCase().startsWith(`${local.toLowerCase()}\\`) ? `%LOCALAPPDATA%${command.slice(local.length)}` : command
   const native = join(dirname(command), 'mercury.exe').replaceAll('\\', '/')
   try {
-    writeFileSync(oldCommand, ['@echo off', `"${command}" %*`, ''].join('\r\n'))
+    writeFileSync(oldCommand, ['@echo off', `"${called}" %*`, ''].join('\r\n'))
     writeFileSync(join(dirname(oldCommand), 'mercury'), `#!/bin/sh\nexec "${native}" "$@"\n`)
   } catch (error) {
     passedOver(error)
@@ -271,7 +544,7 @@ function forwardOldCommands(oldCommand: string, command: string): void {
 }
 
 function installArgs(allowUnsigned: boolean): string[] {
-  const given = (flagEnv('MERCURY_INSTALL_ARGS') ?? '').split(/\s+/).filter(arg => arg !== '')
+  const given = (flagEnv('MERCURY_INSTALL_ARGS') ?? '').split(/\s+/).filter(arg => INSTALL_FLAG.test(arg))
   return allowUnsigned && !given.includes('--allow-unsigned') ? [...given, '--allow-unsigned'] : given
 }
 
@@ -285,34 +558,69 @@ function sha256Of(path: string): Promise<string> {
   })
 }
 
-async function versionAnswer(command: string): Promise<string | null> {
-  let printed = ''
-  const ran = await run(shellBinarySpec(command, ['--version'], hostEnv().ComSpec), line => {
-    printed += `${line}\n`
-  })
-  return ran.code === 0 ? (VERSION_ANSWER.exec(printed)?.[1] ?? null) : null
-}
-
 async function oldLineNow(roots: LayoutRoots): Promise<string> {
   const stays = `Mercury ${MACRO.VERSION} stays as it was`
   const managed = resolveInstallProvenance().kind === 'managed'
   const found = commandOnPath(roots)
-  const typed = found.state !== 'absent' ? found.resolved : managed ? roots.shimPath : null
+  const stable = newStableCommand(roots.isWindows)
+  const typed = roots.isWindows && existsSync(stable) ? stable : found.state !== 'absent' ? found.resolved : managed ? roots.shimPath : null
   if (typed === null) return stays
   const answers = existsSync(typed) ? await versionAnswer(typed) : null
   if (answers === MACRO.VERSION) return stays
-  const back = managed ? `: \`${join(roots.versionsDir, MACRO.VERSION, roots.isWindows ? 'mercury.cmd' : 'mercury')} install --force\` puts Mercury ${MACRO.VERSION} back` : ''
+  const back = managed ? `: \`${wayBack()}\` puts Mercury ${MACRO.VERSION} back` : ''
   return `${typed} ${answers === null ? 'does not answer now' : `answers Mercury ${answers} now`}${back}`
 }
 
-async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSink, allowUnsigned: boolean): Promise<PortOverOutcome> {
+type Settled = { moves: boolean; held: string[]; homes: string[]; chats: boolean }
+
+async function settle(roots: LayoutRoots, command: string, version: string): Promise<Settled> {
+  if (roots.isWindows) {
+    retireShimSet(roots)
+    forwardOldCommands(roots.shimPath, command)
+  }
+  const carries = await carriesOf(command)
+  const carried = carries.includes(CARRIES_PROFILES)
+  const moves = carried || inFirstHome()
+  if (!inFirstHome()) noteNewMercury({ command, version }, firstHome())
+  noteNewMercury(moves ? { command, version, ...(carries.length > 0 ? { carries } : {}) } : { installed: command })
+  return { moves, held: carried ? [] : holdProfileCommands(roots), homes: carried ? homesOnThisMachine() : [firstHome()], chats: carries.includes(CARRIES_CHATS) }
+}
+
+export async function endDaemonOfNewMercury(): Promise<boolean> {
+  const command = notedCommand(firstHome())
+  if (command === null || shimStatus(resolveLayoutRoots()) === 'managed') return false
+  return (await answerOf(command, ['daemon', 'stop'])) !== null
+}
+
+export function backOnThisLine(roots: LayoutRoots): string[] {
+  const aside: string[] = []
+  const command = newStableCommand(roots.isWindows)
+  if (roots.isWindows && readNewMercuryNote(firstHome()).command === command) {
+    for (const path of [command, join(dirname(command), 'mercury.exe')]) {
+      try {
+        renameSync(path, `${path}.bak`)
+        aside.push(path)
+      } catch (error) {
+        passedOver(error)
+      }
+    }
+  }
+  for (const home of new Set([firstHome(), getMercuryHome()])) forgetMove(home)
+  return aside
+}
+
+type Arrived = { state: 'ported'; outcome: { state: 'ported'; road: PortOverRoad; from: string; to: string; command: string; unfinished: string[] }; settled: Settled }
+
+async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSink, allowUnsigned: boolean): Promise<Exclude<PortOverOutcome, { state: 'ported' }> | Arrived> {
   const from = MACRO.VERSION
-  const refused = (stage: string, reason: string, remedy: string, holds = `Mercury ${from} stays as it was`): PortOverOutcome => ({ state: 'refused', road, stage, reason, remedy, holds })
+  const refused = (stage: string, reason: string, remedy: string, holds = `Mercury ${from} stays as it was`): PortOverOutcome & { state: 'refused' } => ({ state: 'refused', road, stage, reason, remedy, holds })
   const roots = resolveLayoutRoots()
   const slug = channelRepoSlug()
-  sink.step(`reading the release list of ${slug}`)
+  sink.step(`reading the release list of ${channelListWords(slug)}`)
   const listed = await listEveryRelease(slug)
   if (listed.state !== 'ok') return refused('release list', listed.access.note, listed.access.remedy)
+  const ahead = aheadOnThisLine(listed.releases)
+  if (ahead !== null) return { state: 'this-line', road, version: ahead }
   const pick = newestNewLine(listed.releases)
   if (pick === null) return { state: 'not-yet', road, note: `the new Mercury is not on ${slug} yet; \`mercury update\` moves over once it is` }
   const target = releaseTargetFor(process.platform, process.arch)
@@ -324,10 +632,26 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
   const signed = pick.release.assetNames.includes(signature)
   if (!signed && !allowUnsigned) return refused('signature', `${pick.tag} has no ${signature}, so nothing vouches for ${asset}`, 'nothing was downloaded; `mercury update` tries again')
   const ceilings = updateCeilings()
-  await removeLeftStagings()
-  const staging = mkdtempSync(join(tmpdir(), STAGING_PREFIX))
+  const staging = join(roots.versionsDir, `.port-over-${process.pid}`)
+  const command = newStableCommand(roots.isWindows)
+  const move: { at: string; installer: ChildProcess | null; settled: Settled | null } = { at: 'staging', installer: null, settled: null }
+  const arrive = async (): Promise<{ answered: string; settled: Settled } | null> => {
+    const answered = existsSync(command) ? await versionAnswer(command) : null
+    if (answered === null || (parsePrivateVersion(answered)?.major ?? 0) < NEW_LINE_MAJOR) return null
+    move.settled ??= await settle(roots, command, answered)
+    return { answered, settled: move.settled }
+  }
+  const cutShort = registerCleanup(async () => {
+    await ended(move.installer)
+    const there = await arrive()
+    if (there !== null) await Promise.all(there.settled.homes.map(home => daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: DAEMONS_END_WITHIN_MS, daemonDir: join(home, 'daemon') }).catch(passedOver)))
+    rmSync(staging, { recursive: true, force: true })
+  })
   try {
-    writeFileSync(join(staging, STAGING_OWNER), String(process.pid))
+    await removeLeftStagings()
+    rmSync(staging, { recursive: true, force: true })
+    mkdirSync(staging, { recursive: true, mode: 0o700 })
+    move.at = 'download'
     sink.step(`downloading ${asset}`)
     const archive = join(staging, asset)
     const size = pick.release.assetSizes?.[asset] ?? null
@@ -347,11 +671,13 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
       if (watch !== null) stopInterval(watch)
     })
     if (fetched.state !== 'ok') return refused('download', fetched.note, fetched.remedy)
+    move.at = 'checksum'
     sink.step('checking the download')
     const looked = lookupChecksum(readFileSync(join(staging, CHECKSUM_MANIFEST_NAME), 'utf8'), asset)
     if (looked.state !== 'ok') return refused('checksum', `${CHECKSUM_MANIFEST_NAME} has no single line for ${asset}`, 'the release is inconsistent; nothing was installed')
     const got = await sha256Of(archive)
     if (got !== looked.sha256) return refused('checksum', `SHA-256 mismatch for ${asset} (expected ${looked.sha256.slice(0, 12)}…, got ${got.slice(0, 12)}…)`, 'nothing was installed; `mercury update` downloads it again')
+    move.at = 'signature'
     if (signed) {
       sink.step('checking the signature')
       const verdict = verifyArchiveSignature(readFileSync(join(staging, signature), 'utf8'), asset, got, trustedSigningKeys())
@@ -362,6 +688,7 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
     } else {
       sink.step(`${pick.tag} has no ${signature}: going on unsigned, as --allow-unsigned says`)
     }
+    move.at = 'unpack'
     sink.step('unpacking')
     const unpacked = join(staging, 'unpacked')
     const extracted = await extractArchive(archive, unpacked, roots.isWindows, ceilings)
@@ -369,35 +696,34 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
     if (extracted.state !== 'ok') return refused('unpack', extracted.note, 'nothing was installed; `mercury update` tries again')
     const launcher = join(unpacked, 'mercury', roots.isWindows ? 'mercury.cmd' : 'mercury')
     if (!existsSync(launcher)) return refused('unpack', `the archive has no launcher at mercury/${roots.isWindows ? 'mercury.cmd' : 'mercury'}`, 'nothing was installed')
-    sink.step(`installing Mercury ${pick.version}`)
-    const { output } = sink
+    move.at = 'install'
+    sink.step(`installing Mercury ${pick.version}`, 'changing')
     let said = ''
-    const installed = await run(
-      shellBinarySpec(launcher, ['install', '--force', ...installArgs(allowUnsigned)], hostEnv().ComSpec),
-      output === 'inherit'
-        ? output
-        : line => {
-            if (/^\S/.test(line)) said = line.trim()
-            output(line)
-          },
-    )
-    const itsWords = output === 'inherit' ? '; its own words are above' : said === '' ? '' : ` and said: ${said}`
-    const complaint = installed.error !== undefined ? `its \`mercury install\` could not run (${installed.error})` : installed.code !== 0 ? `its \`mercury install\` exited ${installed.code}${itsWords}` : null
-    const command = newStableCommand(roots.isWindows)
-    const answered = existsSync(command) ? await versionAnswer(command) : null
-    if (answered === null || (parsePrivateVersion(answered)?.major ?? 0) < NEW_LINE_MAJOR) {
+    const heard = (line: string): void => {
+      if (/^\S/.test(line)) said = line.trim()
+      sink.output(line)
+    }
+    const installed = await run(shellBinarySpec(launcher, ['install', '--force', ...installArgs(allowUnsigned)], hostEnv().ComSpec), staging, { out: heard, err: heard }, INSTALLS_WITHIN_MS, child => void (move.installer = child))
+    move.installer = null
+    const itsWords = sink.wordsAbove === true ? '; its own words are above' : said === '' ? '' : ` and said: ${said}`
+    const complaint = installed.late
+      ? `its \`mercury install\` did not end in ${INSTALLS_WITHIN_MS / 60_000} minutes and was stopped`
+      : installed.error !== undefined
+        ? `its \`mercury install\` could not run (${installed.error})`
+        : installed.code !== 0
+          ? `its \`mercury install\` exited ${installed.code}${itsWords}`
+          : null
+    const there = await arrive()
+    if (there === null) {
       const holds = await oldLineNow(roots)
       return refused('install', complaint ?? `${command} does not answer as the new Mercury`, `${holds}; \`mercury update\` tries again`, holds)
     }
-    if (roots.isWindows) {
-      retireShimSet(roots)
-      forwardOldCommands(roots.shimPath, command)
-    }
-    return { state: 'ported', road, from, to: answered, command, unfinished: complaint === null ? [] : [complaint] }
+    return { state: 'ported', outcome: { state: 'ported', road, from, to: there.answered, command, unfinished: complaint === null ? [] : [complaint] }, settled: there.settled }
   } catch (error) {
     const holds = await oldLineNow(roots)
-    return refused('install', errorMessage(error), `${holds}; \`mercury update\` tries again`, holds)
+    return refused(move.at, errorMessage(error), `${holds}; \`mercury update\` tries again`, holds)
   } finally {
+    cutShort()
     rmSync(staging, { recursive: true, force: true })
   }
 }

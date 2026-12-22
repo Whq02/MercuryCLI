@@ -14,6 +14,7 @@ import { flagEnv, flagPair } from '../substrate/flagRegistry.js'
 import { bootEnvPath, readBootEnvChoices, writeBootEnvChoice } from '../substrate/startupMenu.js'
 import { keptNativeCommand, pathEntryEquals, powershellEntryIsMercurys, reconcileManagedShims, resolveLayoutRoots, runsCurrentVersion, sameDirectory, shimStatus, WIN32_NATIVE_COMMAND, WIN32_POWERSHELL_ENTRY, type LayoutRoots } from '../update-channel/installLayout.js'
 import { resolveInstallProvenance } from '../update-channel/installProvenance.js'
+import { firstHome } from '../update-channel/newMercuryNote.js'
 import { realpathSafe } from '../update-channel/provenanceNotice.js'
 
 export type ProfileRow = { id: number; name: string; home: string; command: string | null; offPath?: string; current: boolean; unlisted?: true }
@@ -34,7 +35,7 @@ type Claim = { first: string; id: number }
 type Standing = (Claim & { kind: 'profile'; marked: boolean }) | { kind: 'estranged'; reason: string }
 type Family = { first: string; currentId: number; labels: Labels; listed: boolean }
 type PowershellRoad = { runs: string; otherwise?: string; why?: string }
-type Install = { bin: string; command: string; program: Record<string, string>; userHome: string } & ({ isWindows: false } | { isWindows: true; powershell: PowershellRoad })
+type Install = { bin: string; command: string; program: Record<string, string>; userHome: string; held?: string } & ({ isWindows: false } | { isWindows: true; powershell: PowershellRoad })
 type CommandFile = { path: string; text: string; pin: string }
 
 const refused = (reason: string): ProfileRefusal => ({ ok: false, reason })
@@ -225,7 +226,7 @@ function commandFiles(found: Install, id: number, home: string): CommandFile[] {
   const mark = `${COMMAND_MARKER} ${id}`
   const sh = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
   const assign = (pairs: Array<[string, string]>): string => pairs.map(([name, value]) => `${name}=${sh(value)}`).join(' ')
-  if (!found.isWindows) return [{ path: word, pin: assign(pinned), text: `#!/bin/sh\n# ${mark}\n${assign(env)} exec ${sh(found.command)} "$@"\n` }]
+  if (!found.isWindows) return [{ path: word, pin: assign(pinned), text: `#!/bin/sh\n# ${mark}\n${assign(env)} exec ${sh(found.held ?? found.command)} "$@"\n` }]
   const ps = (value: string): string => `'${value.replace(/'/g, "''")}'`
   const own = `${toNativeSeparators(found.userHome, 'win32').replace(/\\+$/, '')}\\`
   const batch = (value: string): string => {
@@ -237,16 +238,20 @@ function commandFiles(found: Install, id: number, home: string): CommandFile[] {
   const sets = set(env)
   const points = (pairs: Array<[string, string]>): string[] => pairs.map(([name, value]) => `$env:${name} = ${ps(value)}`)
   return [
-    { path: `${word}.cmd`, pin: set(pinned).join('\r\n'), text: ['@echo off', `rem ${mark}`, ...(sets.some(line => /[^\x00-\x7f]/.test(line)) ? ['"%SystemRoot%\\System32\\chcp.com" 65001 >nul 2>nul'] : []), 'setlocal DisableDelayedExpansion', ...sets, '"%~dp0mercury.cmd" %*', ''].join('\r\n') },
-    { path: word, pin: assign(pinned), text: `#!/bin/sh\n# ${mark}\n${assign(env)} exec "$(dirname "$0")/mercury" "$@"\n` },
+    { path: `${word}.cmd`, pin: set(pinned).join('\r\n'), text: ['@echo off', `rem ${mark}`, ...(sets.some(line => /[^\x00-\x7f]/.test(line)) ? ['"%SystemRoot%\\System32\\chcp.com" 65001 >nul 2>nul'] : []), 'setlocal DisableDelayedExpansion', ...sets, found.held === undefined ? '"%~dp0mercury.cmd" %*' : `"${batch(found.held)}" %*`, ''].join('\r\n') },
+    { path: word, pin: assign(pinned), text: `#!/bin/sh\n# ${mark}\n${assign(env)} exec ${found.held === undefined ? '"$(dirname "$0")/mercury"' : sh(found.held.replaceAll('\\', '/'))} "$@"\n` },
     {
       path: `${word}.ps1`,
       pin: points(pinned).join('\r\n'),
       text: `\uFEFF${[
         `# ${mark}`,
-        ...(found.powershell.why === undefined ? [] : [`# ${found.powershell.why}: this command runs ${found.powershell.runs}`]),
-        `$mercuryCommand = Join-Path $PSScriptRoot '${found.powershell.runs}'`,
-        ...(found.powershell.otherwise === undefined ? [] : [`if (-not (Test-Path -LiteralPath $mercuryCommand -PathType Leaf)) { $mercuryCommand = Join-Path $PSScriptRoot '${found.powershell.otherwise}' }`]),
+        ...(found.held !== undefined
+          ? [`$mercuryCommand = ${ps(found.held)}`]
+          : [
+              ...(found.powershell.why === undefined ? [] : [`# ${found.powershell.why}: this command runs ${found.powershell.runs}`]),
+              `$mercuryCommand = Join-Path $PSScriptRoot '${found.powershell.runs}'`,
+              ...(found.powershell.otherwise === undefined ? [] : [`if (-not (Test-Path -LiteralPath $mercuryCommand -PathType Leaf)) { $mercuryCommand = Join-Path $PSScriptRoot '${found.powershell.otherwise}' }`]),
+            ]),
         ...env.map(([name]) => `$kept_${name} = $env:${name}`),
         ...points(env),
         `try { if ($MyInvocation.ExpectingInput) { $input | ${entry} } else { ${entry} } }`,
@@ -291,6 +296,34 @@ export function profileCommands(roots: LayoutRoots, profiles: readonly ProfileRo
     .map(file => file.path)
 }
 
+function rewritten(found: Install, id: number, home: string): boolean {
+  let changed = false
+  for (const file of commandFiles(found, id, home)) {
+    try {
+      let stat: ReturnType<typeof lstatSync>
+      try {
+        stat = lstatSync(file.path)
+      } catch (error) {
+        if (isENOENT(error)) continue
+        throw error
+      }
+      if (!stat.isFile()) continue
+      const existing = textAt(file.path)
+      if (existing === undefined || existing === file.text || !carries(file, existing, id)) continue
+      publishAtomicSync(file.path, file.text, { mode: 0o755, parent: 'must-stand', ...(found.isWindows ? { platform: 'win32' as const } : {}) })
+      changed = true
+    } catch (error) {
+      logError(new Error(`profile ${id} command at ${file.path} could not be refreshed (${errorMessage(error)}); the existing file stays as it was`))
+    }
+  }
+  return changed
+}
+
+function listedBesideFirst(): number[] {
+  const labels = stored(join(firstHome(), RECORD), recordShape)?.profiles ?? []
+  return [...new Set(labels.map(row => row.id))].filter(id => id > 1).sort((a, b) => a - b)
+}
+
 export function refreshProfileCommands(roots: LayoutRoots): void {
   try {
     if (shimStatus(roots) !== 'managed') return
@@ -299,28 +332,45 @@ export function refreshProfileCommands(roots: LayoutRoots): void {
     const ids = [...new Set(known.labels.map(row => row.id))].filter(id => id > 1).sort((a, b) => a - b)
     if (ids.length === 0) return
     const found = released(roots)
-    for (const id of ids) {
-      for (const file of commandFiles(found, id, homeOf(known.first, id))) {
-        try {
-          let stat: ReturnType<typeof lstatSync>
-          try {
-            stat = lstatSync(file.path)
-          } catch (error) {
-            if (isENOENT(error)) continue
-            throw error
-          }
-          if (!stat.isFile()) continue
-          const existing = textAt(file.path)
-          if (existing === undefined || existing === file.text || !carries(file, existing, id)) continue
-          publishAtomicSync(file.path, file.text, { mode: 0o755, parent: 'must-stand', ...(found.isWindows ? { platform: 'win32' as const } : {}) })
-        } catch (error) {
-          logError(new Error(`profile ${id} command at ${file.path} could not be refreshed (${errorMessage(error)}); the existing file stays as it was`))
-        }
-      }
-    }
+    for (const id of ids) rewritten(found, id, homeOf(known.first, id))
   } catch (error) {
     logError(new Error(`profile commands in ${roots.binDir} could not be checked (${errorMessage(error)}); they stay as they were`))
   }
+}
+
+export function holdProfileCommands(roots: LayoutRoots): string[] {
+  try {
+    const found = { ...released(roots), held: join(roots.versionsDir, MACRO.VERSION, roots.isWindows ? 'mercury.cmd' : 'mercury') }
+    return listedBesideFirst().filter(id => rewritten(found, id, homeOf(firstHome(), id))).map(wordOf)
+  } catch (error) {
+    logError(new Error(`profile commands in ${roots.binDir} could not be held on Mercury ${MACRO.VERSION} (${errorMessage(error)}); they stay as they were`))
+    return []
+  }
+}
+
+export function releaseProfileCommand(roots: LayoutRoots): string | null {
+  try {
+    const { first, id } = standsAs()
+    return id > 1 && first === firstHome() && rewritten(released(roots), id, homeOf(first, id)) ? wordOf(id) : null
+  } catch (error) {
+    logError(new Error(`this profile's command in ${roots.binDir} could not be given to the new Mercury (${errorMessage(error)}); it stays as it was`))
+    return null
+  }
+}
+
+export function currentProfileWord(): string | null {
+  const { first, id } = standsAs()
+  return first === firstHome() ? wordOf(id) : null
+}
+
+export function homesOnThisMachine(): string[] {
+  let beside: number[] = []
+  try {
+    beside = listedBesideFirst()
+  } catch (error) {
+    passedOver(error)
+  }
+  return [...new Set([getMercuryHome(), firstHome(), ...beside.map(id => homeOf(firstHome(), id)), ...familyHomes().map(member => member.home)])]
 }
 
 export async function reconcileManagedCommands(roots: LayoutRoots = resolveLayoutRoots(), opts: { silent?: boolean } = {}): Promise<void> {

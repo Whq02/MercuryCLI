@@ -11,7 +11,7 @@ import { ExitChordNotice } from '../screen/composer/ExitChordNotice.js'
 import { ExitChordHeldAbove, useExitChordHold } from '../screen/keys/useExitChord.js'
 import { Onboarding } from './first-run/Onboarding.js'
 import { PortOverDialog } from './first-run/PortOverDialog.js'
-import { portsOver } from '../platform/update-channel/portOver.js'
+import { newMercuryAtStart } from '../platform/update-channel/portOver.js'
 import { TrustDialog } from '../screen/trust-dialog/TrustDialog.js'
 import { MercurySetupFrame, type SetupRailStep } from './first-run/MercurySetupFrame.js'
 import { ApproveApiKey } from '../models/sign-in/flow-cards/ApproveApiKey.js'
@@ -152,11 +152,13 @@ export async function showSetupScreens(
   permissionMode: InternalPermissionMode,
   allowDangerouslySkipPermissions: boolean,
   commands?: Command[],
+  carriesPrompt = false,
 ): Promise<boolean> {
   if (flagEnv('MERCURY_DEMO')) return false
 
-  if (portsOver()) {
-    const moved = await showSetupDialog<string | null>(root, done => <PortOverDialog onDone={done} />)
+  const asked = newMercuryAtStart()
+  if (asked !== null && !carriesPrompt) {
+    const moved = await showSetupDialog<string | null>(root, done => <PortOverDialog asked={asked} onDone={done} />)
     if (moved !== null) {
       const ours = await root
       releaseLauncherAltHoldNow()

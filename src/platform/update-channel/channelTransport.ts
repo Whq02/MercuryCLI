@@ -34,6 +34,11 @@ function pinnedChannelBaseUrl(): string | null {
   return pinned && /^https?:\/\//.test(pinned) ? pinned.replace(/\/+$/, '') : null
 }
 
+export function channelListWords(slug: string): string {
+  const pinned = pinnedChannelBaseUrl()
+  return pinned === null ? slug : `${slug} at ${pinned}`
+}
+
 const channelApiBaseUrl = (): string => pinnedChannelBaseUrl() ?? DEFAULT_API_BASE_URL
 const channelWebBaseUrl = (): string => pinnedChannelBaseUrl() ?? DEFAULT_WEB_BASE_URL
 

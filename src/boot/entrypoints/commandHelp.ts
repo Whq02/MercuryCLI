@@ -11,6 +11,10 @@ export async function showCommandHelp(args: string[]): Promise<boolean> {
   if (spelledOut || (words[0] !== 'run' && words[0] !== 'runner')) await registerSubcommands(program)
   const target = helpTarget(program, words)
   if (!target) return false
+  if (target.name() === 'update') {
+    const { wayBack } = await import('../../platform/update-channel/portOver.js')
+    target.addHelpText('after', `\nTo go back to Mercury ${MACRO.VERSION} after the move: ${wayBack()}`)
+  }
   registerProcessOutputErrorHandlers()
   target.outputHelp()
   return true

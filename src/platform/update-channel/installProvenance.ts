@@ -22,6 +22,7 @@ export type InstallProvenanceKind =
 export const HOMEBREW_UPGRADE_COMMAND = 'brew upgrade Whq02/mercury/mercury'
 const NPM_UPDATE_COMMAND = 'npm update -g mercury-tech-cli'
 export const NIX_UPDATE_WORDS = 'update the flake input or the profile that provides it'
+const MOVES_WITH_UPDATE = 'move to the new Mercury with `mercury update` (check: `mercury update --check`)'
 export const NPM_WRAPPER_ROAD_WORDS = "installed through npm's wrapper, updated through Mercury's own channel"
 const DEPLOYED_SOURCE_EVIDENCE = 'runtime-manifest.json beside the entry — a deployed source build'
 export interface InstallProvenanceV1 {
@@ -366,13 +367,12 @@ export function isSourceCheckout(p: Pick<InstallProvenanceV1, 'kind' | 'evidence
 export function provenanceGuidance(p: InstallProvenanceV1): string {
   switch (p.kind) {
     case 'managed':
-      return 'update with `mercury update` (check: `mercury update --check`; rollback: `mercury update --rollback`)'
     case 'homebrew':
-      return `update with \`mercury update\` (it runs \`${HOMEBREW_UPGRADE_COMMAND}\` after asking; \`--yes\` skips the question; check: \`mercury update --check\`)`
+      return MOVES_WITH_UPDATE
     case 'nix':
       return NIX_UPDATE_WORDS
     case 'npm':
-      return `update with \`mercury update\` (it runs \`${NPM_UPDATE_COMMAND}\` after asking; \`--yes\` skips the question; check: \`mercury update --check\`)`
+      return MOVES_WITH_UPDATE
     case 'development':
       return isSourceCheckout(p) ? 'rebuild with `git pull && bun run build.ts`' : 'redeploy with scripts/ops/deploy-runtime.sh'
     case 'extracted-release':

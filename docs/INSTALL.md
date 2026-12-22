@@ -71,20 +71,33 @@ there, call `~/.local/bin/mercury` by its full path.
 ### Updates
 
 Mercury 1.1.11 is the last version of this line. It moves this install to the
-new Mercury, with every installation method. Once the new Mercury is published,
-each start of `mercury` in a terminal asks "Move to the new Mercury?". Yes
-downloads the new Mercury, installs it and closes the window. Later asks again
-at the next start. No stays on 1.1.11 and does not ask again. `mercury update`
-moves without asking, also after No. A command with no person at it
-(`mercury run`, `-p`, a script) never asks and never moves. The move ends the
-old background daemon, and the new Mercury takes over your settings, your
-sign-ins and the phone's door when it starts.
+new Mercury, with every installation method. Mercury looks for the new Mercury
+once a day, behind the first screen; once it is published, a start of
+`mercury` in a terminal asks "Move to the new Mercury?". Yes downloads the new
+Mercury, installs it and closes the window. Later asks again at the next start.
+No stays on 1.1.11 and does not ask again. `mercury update` moves without
+asking, also after No. A start with a prompt and a command with no person at
+it (`mercury run`, a script) never ask and never move. The move ends the old
+background daemon, and the new Mercury takes over your settings, your sign-ins
+and the phone's door when it starts.
+
+Every profile moves with the first Yes: `mercury2` and your other profile
+commands start the new Mercury afterwards. Schedules do not move: a schedule
+of Mercury 1.1.11 does not run after the move, and the question and
+`mercury update` say how many will not run.
 
 After the move the `mercury` command starts the new Mercury. The npm launcher
 and a Homebrew install stay where they are and start the new Mercury too;
 remove them with `npm uninstall -g mercury-tech-cli` or
 `brew uninstall mercury` when you like. Nix owns a Nix install: update the
 flake input or the profile to the new Mercury.
+
+To go back, run `~/.mercury/versions/1.1.11/mercury install --force` (on
+Windows, `%USERPROFILE%\.mercury\versions\1.1.11\mercury.cmd install --force`);
+`mercury update --help` shows the command for your machine. With
+Homebrew or npm, remove `~/.mercury/new-mercury.json` and
+`~/.local/bin/mercury` instead. [releases/1.1.11.md](releases/1.1.11.md) says
+what the command does.
 
 On 1.0.0-rc.1 or 1.0.0? Run the installer once (`curl -fsSL https://mercury-cli.ai/install | sh`
 on macOS and Linux, where `https://mercury-cli.ai/install.sh` serves the same script;
@@ -102,8 +115,8 @@ each run to the installed command.
 when it is newer than the installed release; it does not downgrade a newer
 installation unless you set `MERCURYCLI_PIN=1`. This also applies when using mise.
 
-Set `MERCURY_UPDATE_NOTICE=0` and Mercury does not look for the new Mercury
-at a start; `mercury update` still moves.
+Set `MERCURY_UPDATE_NOTICE=0` and Mercury neither looks for the new Mercury
+nor asks at a start; `mercury update` still moves.
 
 Install and update requests read the repository's newest-release page, its
 public release list and the archives anonymously. You can run them without an account or token. If an anonymous

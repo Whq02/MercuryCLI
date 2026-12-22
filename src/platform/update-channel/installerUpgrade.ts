@@ -21,7 +21,7 @@ export function installerRoadWords(installer: ForeignInstaller, action: 'update'
     : action === 'install'
       ? 'manage it through the flake or the profile that provides it'
       : NIX_UPDATE_WORDS
-  return `\`mercury update\` runs \`${installer.updateCommand}\``
+  return '`mercury update` moves this install to the new Mercury'
 }
 
 export function askYesNo(question: string): Promise<boolean> {

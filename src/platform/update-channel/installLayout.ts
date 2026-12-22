@@ -1449,7 +1449,7 @@ export async function reconcileManagedShims(roots: LayoutRoots = resolveLayoutRo
     const current = readCurrentVersion(roots)
     if (current === null) return
     if (!roots.isWindows) writeShimSet(roots)
-    else if (runsCurrentVersion(roots, current)) await settleShimSet(roots, { ...opts, lock: 'take' })
+    else if (shimStatus(roots) !== 'foreign' && runsCurrentVersion(roots, current)) await settleShimSet(roots, { ...opts, lock: 'take' })
   } catch (error) {
     logError(new Error(`the mercury command in ${roots.binDir} could not be brought up to date with the installed version (${errorMessage(error)}); it stays as it was until a later run writes it`))
   }
@@ -1503,7 +1503,7 @@ interface UninstallReport {
 }
 
 const LAYOUT_FILES = new Set(['current.txt', 'previous.txt', 'last-install.json', 'last-update.json', NATIVE_COMMAND_RECORD])
-const LAYOUT_RESIDUE = /^(?:\.update\.lock|\.download-\d+|\.staging-.+-\d+|\.replaced-.+-\d+|(?:(?:current|previous)\.txt|native-command\.json)\.tmp\.\d+)$/
+const LAYOUT_RESIDUE = /^(?:\.update\.lock|\.download-\d+|\.port-over-\d+|\.staging-.+-\d+|\.replaced-.+-\d+|(?:(?:current|previous)\.txt|native-command\.json)\.tmp\.\d+)$/
 
 function isOwnProvenanceMarker(versionsDir: string, entry: string): boolean {
   const version = provenanceNoticeVersion(entry)

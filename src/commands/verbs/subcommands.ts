@@ -496,7 +496,7 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
   program
     .command('update')
     .alias('upgrade')
-    .description('Update to the newest release (no GitHub sign-in needed)')
+    .description('Move to the new Mercury')
     .option('--allow-unsigned', 'Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse')
     .option('--check', 'Only check for updates')
     .option('--status', 'Show update status')

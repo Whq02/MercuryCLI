@@ -482,25 +482,25 @@ Updates come from the Mercury repository's public GitHub Releases — no
 account, no sign-in, no token. A signed-in GitHub CLI (\`gh\`) is used when
 it is present (it raises GitHub's request limit); it is never required.
 
+Mercury ${version} is the last version of this line. Once the new Mercury is
+published, a start of \`mercury\` in a terminal asks "Move to the new
+Mercury?", and \`mercury update\` moves without asking.
+
 \`\`\`
-mercury update --check      # is a newer release available?
-mercury update              # download, verify, stage, activate
-mercury update --rollback   # return to the previously installed version
+mercury update --check      # is the new Mercury published?
+mercury update              # move this install to the new Mercury
+mercury update --rollback   # return to the previous version of this line
 mercury update --status     # what is installed, where, and how the channel is read
 \`\`\`
 
-Every update verifies the release's SHA256SUMS.txt before anything activates,
-states the archive's signature verdict, keeps the previous version installed,
-and restores it automatically if the new one fails its startup smoke. See
-UPDATING.md for every failure mode and manual recovery. Mercury never
-auto-updates in the background — updates happen only when you run the command.
-
-Installed through Homebrew rather than from this archive? \`mercury update\`
-is still the command: inside a Homebrew install it asks once and runs
-\`brew upgrade Whq02/mercury/mercury\` for you (\`--yes\` skips the question).
-The npm package installs this same archive into the managed layout, so
-\`mercury update\` updates an npm install in place through Mercury's own
-channel.
+The move checks the new Mercury's archive against the release's
+SHA256SUMS.txt and against its signature by the Mercury release key before it
+unpacks anything. It removes nothing of this Mercury, and
+\`mercury update --help\` shows the command that brings this Mercury back.
+The move is the same inside a
+Homebrew or npm install. Mercury never moves in the background: it moves
+when you answer Yes or run the command. UPDATING.md describes the update
+inside this line.
 
 ## The facts
 
@@ -637,6 +637,12 @@ naming the active version directory — edit it if automation ever cannot.
 
 export function updatingDoc(p, version) {
   return `# Updating Mercury
+
+Mercury ${version} is the last version of this line: its \`mercury update\` moves
+the install to the new Mercury, and \`mercury update --check\` says whether
+the new Mercury is published. This page describes the update inside this
+line. It applies to \`--status\` and \`--rollback\`, and to
+\`mercury update\` only when a newer 1.1 release is listed.
 
 Mercury ${version} updates from the Mercury repository's public GitHub
 Releases. The repository's newest-release page, its release list and the

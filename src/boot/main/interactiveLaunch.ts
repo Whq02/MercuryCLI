@@ -106,6 +106,7 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
     args.permissionMode,
     args.allowDangerousSkip,
     commands,
+    inputPrompt !== undefined && inputPrompt.trim() !== '',
   )
   if (onboardingShown && inputPrompt?.trim().toLowerCase() === '/logins') {
     inputPrompt = undefined

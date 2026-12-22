@@ -161,6 +161,14 @@ left untouched and refused). Pass `--json` on any verb for JSON output.
 
 ## `mercury update`
 
+In Mercury 1.1.11, the last version of this line, `mercury update` moves the
+install to the new Mercury: it downloads the new Mercury's archive, checks its
+checksum and its signature, and runs its installer. `--check` says whether
+the new Mercury is published. [INSTALL.md](INSTALL.md) describes the move and
+the way back. The rest of this section describes the update inside this line.
+It applies to `--status` and `--rollback`, and to `mercury update` only
+when a newer 1.1 release is listed.
+
 `mercury update` (alias `upgrade`) reads the configured repository's GitHub Releases over one
 of two roads: anonymously over HTTPS (no account, no sign-in, no token: the
 repository's newest-release page first, its release list when that page does

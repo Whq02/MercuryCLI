@@ -5,6 +5,7 @@ import { formatUninstallReport, resolveLayoutRoots, uninstallLayout } from 'src/
 import { describePathTarget, removeBinDirFromPath, type PathEntryOutcome, type PathRemovalOutcome } from 'src/platform/update-channel/installPath.js'
 import { listProfiles, profileCommands } from 'src/platform/profiles/profiles.js'
 import { describeInstall, pathEntryIo, performInstall, type Progress } from 'src/platform/update-channel/updateService.js'
+import { backOnThisLine, endDaemonOfNewMercury } from 'src/platform/update-channel/portOver.js'
 import { machineJsonText } from 'src/platform/text/machineJson.js'
 import { cliError, cliJsonError, cliOk } from './exit.js'
 
@@ -120,11 +121,14 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
   }
 
   const progress: Progress = options.json ? () => {} : progressToStderr
+  const daemonEnded = options.force === true && (await endDaemonOfNewMercury())
   const result = await performInstall(roots, progress, { force: options.force, allowUnsigned: options.allowUnsigned })
-  if (options.json) return result.state === 'installed' ? emitJson({ mode: 'install', ...result }) : failJson({ mode: 'install', ...result })
+  const setAside = result.state === 'installed' && (result.shim.state === 'written' || result.shim.state === 'current') ? backOnThisLine(roots) : []
+  if (options.json) return result.state === 'installed' ? emitJson({ mode: 'install', ...result, setAside, daemonEnded }) : failJson({ mode: 'install', ...result })
   if (result.state === 'dry-run') return cliError('install produced an unexpected dry-run result')
   if (result.state === 'installed') {
     const lines = [
+      ...(daemonEnded ? ["ended: the new Mercury's background daemon"] : []),
       `installed: ${result.version} → ${result.versionDir}${result.changed ? '' : ' (already present — no bytes changed)'}`,
       `active version: ${result.version} (pointer: ${roots.versionsDir})`,
       ...(result.pruned.length > 0 ? [`removed older versions: ${result.pruned.join(', ')}`] : []),
@@ -144,9 +148,10 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
         lines.push(`stable command NOT written: ${result.shim.note}`)
         break
     }
+    for (const path of setAside) lines.push(`set aside: ${path} (kept as ${path}.bak)`)
     lines.push(describePathOutcome(result.path, roots.isWindows, !result.changed))
     lines.push('your settings and sessions live in your Mercury home; this install changed neither')
-    lines.push('next: `mercury update` keeps this install current (no GitHub sign-in needed)')
+    lines.push('next: `mercury update` moves you to the new Mercury')
     return cliOk(lines.join('\n'))
   }
   return cliError(`install refused${result.stage ? ` at ${result.stage}` : ''}: ${result.reason}\n  ${result.remedy}${result.receiptPath ? `\n  receipt: ${result.receiptPath}` : ''}`)
