@@ -33,7 +33,26 @@ function proseOf(text: string): string {
   return kept.join("\n")
 }
 
+function isJsonAnswer(text: string): bool {
+  const value = json.parse(text) catch {
+    return false
+  }
+  return value != null && (value.kind == "map" || value.kind == "list")
+}
+
+function comesBackSame(prose: string, positions: int[]): bool {
+  const last = positions.slice(positions.length - CHANT_REPEATS)
+  let stretches: Set<string> = new Set()
+  for (let i = 1; i < last.length; i += 1) {
+    stretches.add(prose.slice(last[i - 1], last[i]))
+  }
+  return stretches.size * 2 <= CHANT_REPEATS
+}
+
 function detectChant(text: string): ChantDetection | null {
+  if (isJsonAnswer(text)) {
+    return null
+  }
   const prose = proseOf(text)
   if (prose.length < CHANT_CHUNK_CHARS * CHANT_REPEATS) {
     return null
@@ -53,7 +72,7 @@ function detectChant(text: string): ChantDetection | null {
     seen.set(chunk, positions)
     if (positions.length >= CHANT_REPEATS) {
       const span = positions[positions.length - 1] - positions[0]
-      if (span <= maxGap * (positions.length - 1)) {
+      if (span <= maxGap * (positions.length - 1) && comesBackSame(prose, positions)) {
         return { chunk, repeats: positions.length, span: span + CHANT_CHUNK_CHARS, at: positions[0], channel: "text" }
       }
     }
