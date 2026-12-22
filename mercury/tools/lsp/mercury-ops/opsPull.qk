@@ -73,39 +73,24 @@ function wireOf(d: diagnosticTracking.Diagnostic): json.Value {
   return out
 }
 
-function collect(w: lspServerManager.World, absolutePath: string, names: string[], afterWrite: bool): Harvest[] uses files, shell, network, clock {
+function collect(w: lspServerManager.World, absolutePath: string, names: string[]): Harvest[] uses files, shell, network, clock {
   let out: Harvest[] = []
   const now = clock.now()
-  for (const name of names) {
-    let found: lspServerManager.Report | null = null
-    if (afterWrite) {
-      for (const row of lspDiagnosticRegistry.publishedReportsFor(w, absolutePath)) {
-        if (row.serverName == name && row.sinceWrite) {
-          found = { uri: row.file.uri, diagnostics: row.file.diagnostics, at: row.at, version: -1, serial: 0 }
-        }
-      }
-    } else {
-      found = lspDiagnosticRegistry.peekLastPublishedReport(w, name, absolutePath)
+  for (const row of lspDiagnosticRegistry.publishedReportsFor(w, absolutePath)) {
+    if (row.sinceWrite && names.includes(row.serverName)) {
+      out.push({ serverName: row.serverName, items: row.file.diagnostics.map(wireOf), ageMs: now - row.at })
     }
-    if (found == null) {
-      continue
-    }
-    let items: json.Value[] = []
-    for (const d of found.diagnostics) {
-      items.push(wireOf(d))
-    }
-    out.push({ serverName: name, items, ageMs: now - found.at })
   }
   return out
 }
 
-function harvestPublishedReports(mut w: lspServerManager.World, absolutePath: string, names: string[], deadlineMs: int, afterWrite: bool): Harvest[] uses files, shell, network, clock {
+function harvestPublishedReports(mut w: lspServerManager.World, absolutePath: string, names: string[], deadlineMs: int): Harvest[] uses files, shell, network, clock {
   if (names.length == 0) {
     return []
   }
   const deadline = clock.awake() + deadlineMs
   while (true) {
-    const got = collect(w, absolutePath, names, afterWrite)
+    const got = collect(w, absolutePath, names)
     if (deadlineMs <= 0 || got.length == names.length || clock.awake() >= deadline || lspServerInstance.halted(w)) {
       return got
     }
@@ -210,7 +195,7 @@ function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string
     anyFresh = true
   }
   const wait = publishWaitMs >= 0 ? publishWaitMs : pulledFrom.length > 0 ? 1500 : 5000
-  const pushed = harvestPublishedReports(w, absolutePath, pushOnly, wait, afterWrite)
+  const pushed = harvestPublishedReports(w, absolutePath, pushOnly, wait)
   let pushedNames: string[] = []
   for (const p of pushed) {
     pushedNames.push(p.ageMs > 5000 ? `${p.serverName} (${(p.ageMs + 500) / 1000}s ago)` : p.serverName)

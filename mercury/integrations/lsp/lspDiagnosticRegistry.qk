@@ -160,10 +160,6 @@ function noteDocumentLifecycle(mut w: lspServerManager.World, serverName: string
   }
 }
 
-function peekLastPublishedReport(w: lspServerManager.World, serverName: string, path: string): lspServerManager.Report | null uses files, shell {
-  return w.reports.get(reportKey(serverName, hostPaths.documentPath(path))) ?? null
-}
-
 function publishedReportsFor(w: lspServerManager.World, path: string): PublishedRow[] uses files, shell {
   const fileKey = hostPaths.documentPath(path)
   const suffix = `::${fileKey}`
@@ -373,6 +369,11 @@ function snapshotDiagnosticsBeforeWrite(mut w: lspServerManager.World, path: str
       next.push({ serverName, report: report.serial, prior: report.diagnostics, steps: [step], docVersion })
     }
   }
+  for (const [serverName, held] of w.documents.get(hostPaths.documentUri(path)) ?? new Map()) {
+    if (!w.reports.has(reportKey(serverName, fileKey))) {
+      next.push({ serverName, report: 0, prior: [], steps: [], docVersion: held.version })
+    }
+  }
   if (next.length == 0) {
     w.baselines.delete(fileKey)
   } else {
@@ -385,23 +386,22 @@ function noteOutOfBandWrite(mut w: lspServerManager.World, path: string, version
   dropPendingForFile(w, fileKey)
   let next = w.baselines.get(fileKey) ?? []
   for (const v of versions) {
-    const report = w.reports.get(reportKey(v.serverName, fileKey)) ?? null
-    if (report == null) {
-      continue
-    }
+    const report = w.reports.get(reportKey(v.serverName, fileKey))
+    const serial = report?.serial ?? 0
+    const prior = report?.diagnostics ?? []
     let found = false
     for (let i = 0; i < next.length; i += 1) {
       if (next[i].serverName == v.serverName) {
         found = true
-        if (next[i].report == report.serial) {
+        if (next[i].report == serial) {
           next[i].docVersion = v.docVersion
         } else {
-          next[i] = { serverName: v.serverName, report: report.serial, prior: report.diagnostics, steps: [], docVersion: v.docVersion }
+          next[i] = { serverName: v.serverName, report: serial, prior, steps: [], docVersion: v.docVersion }
         }
       }
     }
     if (!found) {
-      next.push({ serverName: v.serverName, report: report.serial, prior: report.diagnostics, steps: [], docVersion: v.docVersion })
+      next.push({ serverName: v.serverName, report: serial, prior, steps: [], docVersion: v.docVersion })
     }
   }
   if (next.length > 0) {

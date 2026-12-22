@@ -8,7 +8,11 @@ type Diagnostic = { range: Range, severity: int, source: string, message: string
 
 type Table = { text: string, uses: probe.Uses }
 
-type Document = { uri: string, text: string, table: Table | null, painting: colours.Painting | null }
+type Document = { uri: string, text: string, version: int, told: int, table: Table | null, painting: colours.Painting | null }
+
+type Sent = { text: string, version: int }
+
+type Report = { uri: string, version?: int, diagnostics: Diagnostic[] }
 
 type Name = { from: int, to: int, home: string, at: int, shown: string }
 
@@ -16,7 +20,7 @@ type Question = { id: json.Value, hover: bool, path: string, spot: Spot }
 
 type Image = { size: int, modified: int }
 
-type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: int, waiting: Question[], asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, string> | null }
+type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: int, waiting: Question[], asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, Sent> | null }
 
 const CAPABILITIES = `{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"definitionProvider":true,"hoverProvider":true,"semanticTokensProvider":{"legend":${colours.legend()},"full":true}},"serverInfo":{"name":"quickls"}}`
 const QUIET = 150
@@ -103,11 +107,11 @@ function take(mut s: Server, m: json.Value) uses files, screen, clock fails json
     case "exit":
       s.code = s.ending ? 0 : 1
     case "textDocument/didOpen":
-      write(s, params.textDocument.uri, params.textDocument.text)
+      write(s, params.textDocument.uri, params.textDocument.text, params.textDocument.version)
     case "textDocument/didChange": {
       const changes: Change[] = params.contentChanges
       const uri: string = params.textDocument.uri
-      write(s, uri, edited(s.docs.get(local(uri))?.text ?? "", changes))
+      write(s, uri, edited(s.docs.get(local(uri))?.text ?? "", changes), params.textDocument.version)
     }
     case "textDocument/didSave", "workspace/didChangeWatchedFiles":
       s.asks = s.order
@@ -132,10 +136,10 @@ function take(mut s: Server, m: json.Value) uses files, screen, clock fails json
   }
 }
 
-function write(mut s: Server, uri: string, text: string) uses clock {
+function write(mut s: Server, uri: string, text: string, version: int | null) uses clock {
   const path = local(uri)
   const held = s.docs.get(path)
-  s.docs.set(path, { uri, text, table: held?.table ?? null, painting: held?.painting ?? null })
+  s.docs.set(path, { uri, text, version: version ?? (held?.version ?? 0) + 1, told: min(held?.told ?? 0, version ?? 0), table: held?.table ?? null, painting: held?.painting ?? null })
   s.order = [path, ...s.order.filter(each => each != path)]
   s.due.add(path)
   s.touched = clock.ticks()
@@ -143,10 +147,10 @@ function write(mut s: Server, uri: string, text: string) uses clock {
 
 function settle(mut s: Server) uses files, screen {
   for (const path of s.due) {
-    const text = s.docs.get(path)?.text ?? ""
-    const slips = sourceset.parsed(s.target, path, text).slips
+    const now = current(s, path)
+    const slips = sourceset.parsed(s.target, path, now.text).slips
     if (slips.length > 0) {
-      publish(s, path, checker.places(slips.join("\n"), path).get(path) ?? [], text)
+      publish(s, path, checker.places(slips.join("\n"), path).get(path) ?? [], now)
     } else {
       s.asks = s.order
     }
@@ -173,13 +177,15 @@ function ask(mut s: Server) uses files, screen, shell {
     s.inbox = ""
     s.said = ""
   }
+  let sent: Map<string, Sent> = new Map()
   let texts: Map<string, string> = new Map()
   for (const [path, doc] of s.docs) {
+    sent.set(path, current(s, path))
     texts.set(path, doc.text)
   }
   const request: checker.Request = { root: s.root, path, texts, shown: s.shown.keys(), tables: s.order.filter(each => s.docs.get(each)?.table?.text != texts.get(each)) }
   s.asked = path
-  s.sent = texts
+  s.sent = sent
   shell.write(s.child, frames.of(json.stringify(request))) catch {
     ended(s)
   }
@@ -225,25 +231,30 @@ function ended(mut s: Server) uses screen, shell {
 }
 
 function note(mut s: Server, path: string, message: string) uses screen {
-  publish(s, path, [{ line: 1, column: 1, message }], s.docs.get(path)?.text ?? "")
+  publish(s, path, [{ line: 1, column: 1, message }], current(s, path))
 }
 
 function tell(mut s: Server, answer: checker.Answer) uses files, screen {
   const sent = s.sent ?? new Map()
   s.sent = null
-  if (s.order.every(path => sent.get(path) == s.docs.get(path)?.text)) {
+  if (s.order.every(path => sent.get(path)?.text == s.docs.get(path)?.text)) {
     s.asks = s.asks.filter(path => !answer.told.some(each => each.path == path))
   }
   for (const each of answer.told) {
-    publish(s, each.path, each.refusals, sent.get(each.path) ?? stored(each.path))
+    publish(s, each.path, each.refusals, sent.get(each.path) ?? { text: stored(each.path), version: -1 })
   }
   for (const uses of answer.uses) {
     const doc = s.docs.get(uses.path)
     if (doc == null) {
       continue
     }
-    s.docs.set(uses.path, { ...doc, table: { text: sent.get(uses.path) ?? "", uses } })
+    s.docs.set(uses.path, { ...doc, table: { text: sent.get(uses.path)?.text ?? "", uses } })
   }
+}
+
+function current(s: Server, path: string): Sent {
+  const doc = s.docs.get(path)
+  return { text: doc?.text ?? "", version: doc?.version ?? -1 }
 }
 
 function stored(path: string): string uses files {
@@ -253,11 +264,19 @@ function stored(path: string): string uses files {
   return text
 }
 
-function publish(mut s: Server, path: string, refusals: checker.Refusal[], text: string) uses screen {
-  const now = s.docs.get(path)?.text ?? text
+function publish(mut s: Server, path: string, refusals: checker.Refusal[], seen: Sent) uses screen {
+  const doc = s.docs.get(path)
+  const now = doc?.text ?? seen.text
+  const version = doc == null ? null : now == seen.text ? doc.version : seen.version
+  if (doc != null && version != null) {
+    if (version < doc.told || version > doc.version) {
+      return
+    }
+    s.docs.set(path, { ...doc, told: version })
+  }
   let found: Diagnostic[] = []
   for (const each of refusals) {
-    const at = moved(text, now, begins(text, each.line) + each.column - 1)
+    const at = moved(seen.text, now, begins(seen.text, each.line) + each.column - 1)
     if (at >= 0) {
       found.push({ range: { start: position(now, at), end: position(now, ends(now, at)) }, severity: 1, source: "quick", message: each.message })
     }
@@ -267,7 +286,8 @@ function publish(mut s: Server, path: string, refusals: checker.Refusal[], text:
   } else {
     s.shown.delete(path)
   }
-  send(json.stringify({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri: remote(s, path), diagnostics: found } }))
+  const report: Report = { uri: remote(s, path), version, diagnostics: found }
+  send(json.stringify({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: report }))
 }
 
 function begins(text: string, line: int): int {

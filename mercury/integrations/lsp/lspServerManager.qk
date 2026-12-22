@@ -494,67 +494,70 @@ function closeAllFiles(mut w: World): int uses files, shell, network, clock {
 
 function revalidateOpenDocuments(mut w: World): Revalidation uses files, shell, network, clock {
   let report: Revalidation = { checked: 0, resynced: [], closed: [], failed: [] }
-  let uris: string[] = []
   for (const uri of w.documents.keys()) {
-    uris.push(uri)
-  }
-  for (const uri of uris) {
-    const perServer = w.documents.get(uri) ?? new Map()
     const path = hostPaths.fileURLToPath(uri)
     if (path == null) {
       continue
     }
     report.checked += 1
-    let mtime = 0
-    let size = 0
-    try {
-      const stat = files.stat(path)
-      mtime = stat.modified
-      size = stat.size
-    } catch (e: NotFound) {
-      try {
-        closeFile(w, path)
-      } catch (e: LspError) {
-        w.documents.delete(uri)
-      }
-      report.closed.push(path)
-      continue
-    } catch (e: Denied) {
-      report.failed.push(path)
-      continue
-    }
-    let unchanged = perServer.size > 0
-    let quiet = perServer.size > 0
-    let versions: lspDiagnosticRegistry.Version[] = []
-    for (const [serverName, entry] of perServer) {
-      if (!entry.disk || entry.mtime != mtime || entry.size != size) {
-        unchanged = false
-      }
-      quiet = quiet && entry.quiet
-      versions.push({ serverName, docVersion: entry.version })
-    }
-    if (unchanged) {
-      continue
-    }
-    if (size > REVALIDATE_MAX_BYTES) {
-      report.failed.push(path)
-      continue
-    }
-    try {
-      const text = files.read(path)
-      if (quiet) {
-        quietChange(w, path, text)
-        report.resynced.push(path)
-        continue
-      }
-      changeFile(w, path, text)
-      lspDiagnosticRegistry.noteOutOfBandWrite(w, path, versions)
+    const state = revalidate(w, uri, path)
+    if (state == "resynced") {
       report.resynced.push(path)
-    } catch (e: LspError | FileError) {
+    } else if (state == "closed") {
+      report.closed.push(path)
+    } else if (state == "failed") {
       report.failed.push(path)
     }
   }
   return report
+}
+
+function revalidate(mut w: World, uri: string, path: string): "unchanged" | "resynced" | "closed" | "failed" uses files, shell, network, clock {
+  const perServer = w.documents.get(uri) ?? new Map()
+  let mtime = 0
+  let size = 0
+  try {
+    const stat = files.stat(path)
+    mtime = stat.modified
+    size = stat.size
+  } catch (e: NotFound) {
+    try {
+      closeFile(w, path)
+    } catch (e: LspError) {
+      w.documents.delete(uri)
+    }
+    return "closed"
+  } catch (e: Denied) {
+    return "failed"
+  }
+  let unchanged = perServer.size > 0
+  let quiet = perServer.size > 0
+  let versions: lspDiagnosticRegistry.Version[] = []
+  for (const [serverName, entry] of perServer) {
+    if (!entry.disk || entry.mtime != mtime || entry.size != size) {
+      unchanged = false
+    }
+    quiet = quiet && entry.quiet
+    versions.push({ serverName, docVersion: entry.version })
+  }
+  if (unchanged) {
+    return "unchanged"
+  }
+  if (size > REVALIDATE_MAX_BYTES) {
+    return "failed"
+  }
+  try {
+    const text = files.read(path)
+    if (quiet) {
+      quietChange(w, path, text)
+      return "resynced"
+    }
+    changeFile(w, path, text)
+    lspDiagnosticRegistry.noteOutOfBandWrite(w, path, versions)
+    return "resynced"
+  } catch (e: LspError | FileError) {
+    return "failed"
+  }
 }
 
 type ServerStop = { name: string, stop: lspClient.StopResult | null }
