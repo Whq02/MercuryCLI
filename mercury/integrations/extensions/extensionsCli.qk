@@ -224,7 +224,7 @@ function listVerb(json: bool) : int uses files, shell, screen, clock, random, se
     screen.error(problem)
   }
   if (set.roster.entries.length == 0) {
-    screen.print(`no extensions yet \u{2014} sources \u{203a} a adds a git URL, a folder or an archive${itemGap.GAP}docs/EXTENSIONS.md explains how to make one`)
+    screen.print(`no extensions yet \u{2014} sources \u{203a} a adds a git URL, a folder or an archive${itemGap.GAP}in a chat, ask Mercury how to make one`)
     return 0
   }
   for (const entry of set.roster.entries) {

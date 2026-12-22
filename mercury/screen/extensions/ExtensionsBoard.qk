@@ -140,7 +140,7 @@ function boardProps(s: State, cols: int, t: mercuryTokens.Tokens): navigablePane
   const srcRows = srcRowsOf(s)
   const filtered = s.filterText.trim() != ""
   const sections: NavigablePanes.SectionDef<extensionBoardShapes.BoardRow>[] = [
-    { id: "installed", label: "installed", count: extRows.length, rows: extRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no extensions yet\nsources \u{203a} a adds a git URL, a folder or an archive\ndocs/EXTENSIONS.md explains how to make one" },
+    { id: "installed", label: "installed", count: extRows.length, rows: extRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no extensions yet\nsources \u{203a} a adds a git URL, a folder or an archive\nin a chat, ask Mercury how to make one" },
     { id: "sources", label: "sources", count: srcRows.length, rows: srcRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no sources\na adds a git URL, a folder or an archive" }
   ]
   const columns = extensionBoardColumns.boardColumns(cols, t, s.facts.blocked, s.facts.now)
