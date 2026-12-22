@@ -182,7 +182,7 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
   crewmateWatch.closed(crewmate)
   providerUsage.recordRateHeaders(road.kind, stream.headers, stream.fault == null, clock.now())
   const settled = driver.finish(stream)
-  const reply = { ...settled, sentOn: sentOn ?? settled.sentOn }
+  const reply: dialog.Reply = chanted ? { ...settled, sentOn: sentOn ?? settled.sentOn, stop: "end_turn", fault: null } : { ...settled, sentOn: sentOn ?? settled.sentOn }
   const post = stream.cachePost
   if (hosted && post != null && !chanted && modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
     idleRefresh.offered(post, request.model, reply, credentialEpoch)
