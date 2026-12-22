@@ -373,6 +373,16 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   let called: string[] = []
   for (let at = 0; at < history.length; at += 1) {
     const turn = history[at]
+    const answers = turn.role == "user" && turn.parts.some(part => part.kind == "result")
+    if (answers) {
+      for (const part of turn.parts) {
+        const call = part.kind == "result" ? calls.get(part.id) : null
+        if (call != null) turnReceipt.countResult(tally, call, part)
+        const hung = attachedRow(part)
+        if (hung == null) continue
+        w.rows.push(hung)
+      }
+    }
     while (noticed < notices.length && notices[noticed].at <= at) {
       const pending = notices[noticed].pending
       if (pending != null) showThrough(w, posts, sent, pending.sentAt)
@@ -464,8 +474,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
                 w.rows[i] = { ...row, drained: true }
               }
             }
-          } else if (part.attachment != null && fields != null && !AttachmentMessage.isNullRendering(part.attachment)) {
-            attached.push({ row: { kind: "attachment", attachment: part.attachment, fields }, at: part.rowAt ?? null })
+          } else {
+            const hung = answers ? null : attachedRow(part)
+            if (hung != null) attached.push({ row: hung, at: part.rowAt ?? null })
           }
           continue
         }
@@ -502,12 +513,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
         if (part.kind == "image" && !turn.parts.some(word => word.kind == "text" && word.meta != true && word.text.includes("[Image #"))) {
           w.rows.push({ kind: "image" })
-        }
-        if (part.kind == "result") {
-          const call = calls.get(part.id)
-          if (call != null) {
-            turnReceipt.countResult(tally, call, part)
-          }
         }
       }
       for (const row of [...attached.map(each => each.row), ...advised]) {
@@ -1113,6 +1118,14 @@ function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
 
 function typedPrompt(said: string): bool {
   return said.trim() != "" && turnCut.turnCutOfText(said) == null && !said.startsWith(prompts.TURNOVER_INTRO) && !said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) && !said.startsWith("<system-reminder>") && !said.startsWith("<task-notification>")
+}
+
+function attachedRow(part: dialog.Part): Row | null {
+  if (part.kind != "text" || part.meta != true || part.level != null) return null
+  const attachment = part.attachment
+  const fields = part.fields
+  if (attachment == null || fields == null || AttachmentMessage.isNullRendering(attachment)) return null
+  return { kind: "attachment", attachment, fields }
 }
 
 function levelRow(part: dialog.Part, at: int | null): Row | null {
