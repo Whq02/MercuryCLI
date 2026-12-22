@@ -930,7 +930,7 @@ src/screen/extensions/ApprovalCardView.tsx -> mercury/screen/extensions/Approval
 src/screen/extensions/useExtensions.ts -> mercury/screen/extensions/useExtensions.qk (the boot load runs as a kept job; extensionsStateFrom folds to the board's facts)
 src/screen/extensions/board/slot.tsx -> mercury/screen/extensions/board/extensionBoardSlot.qk
 src/screen/extensions/board/actions.ts -> mercury/screen/extensions/board/extensionBoardActions.qk (install, update, add, refresh, fetch and reload run as kept jobs; their progress lines reach the board at its next tick)
-src/screen/concourse/route/Assembling.tsx -> mercury/screen/concourse/ConcourseScreen.qk (the board paints its snapshot directly)
+src/screen/concourse/route/Assembling.tsx -> mercury/screen/concourse/route/Assembling.qk
 src/screen/workbench/contracts.ts -> mercury/screen/workbench/workbenchContracts.qk
 src/screen/workbench/selectors.ts -> mercury/screen/workbench/workbenchSelectors.qk
 src/screen/workbench/projection.ts -> mercury/screen/workbench/workbenchProjection.qk (the window's tick drives the engine: a gather in a kept job every 20 s and when the main owner's executions move; the crew's agents are the rich tasks and their seat meta, read from crew; the live attention is read into the snapshot when it is handed out)

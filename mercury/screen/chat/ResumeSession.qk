@@ -6,13 +6,21 @@ const IDLE = 500
 
 const HELD = 30
 
+const LOADING_AFTER_MS = 100
+
 const PASTE = 1048576
 
 const PR_ADDRESS = regex.compile("github\\.com/([\\w.-]+/[\\w.-]+)/pull/(\\d+)", "")
 
 type PrAsked = { number: int, repository: string }
 
+type Listed = { worktreePaths: string[], logs: transcriptEntries.SessionListing[], allStatLogs: transcriptEntries.SessionListing[], nextIndex: int, readFailures: sessionListings.SessionReadFailures | null }
+
 type Resume = {
+  reading: int,
+  readingFrom: int,
+  ahead: keys.Key[],
+  motion: motionGovernor.Motion,
   browser: SessionBrowser.Browser | null,
   allStatLogs: transcriptEntries.SessionListing[],
   nextIndex: int,
@@ -61,19 +69,51 @@ function nothingFound(pr: PrAsked | null): string {
   return `${found} Press ctrl+c to exit and start fresh.`
 }
 
-function load(mut r: Resume, nowMs: int) uses files, shell, screen, clock {
-  const page = r.showAllProjects ? sessionListings.listSessionsAcrossProjectsProgressive(nowMs) : sessionListings.listRepoSessionsProgressive(r.worktreePaths, nowMs)
-  r.allStatLogs = page.allStatLogs
-  r.nextIndex = page.nextIndex
-  r.readFailures = page.readFailures
-  let logs = resumable(page.logs, r.pr)
-  if (r.pr != null) {
-    const rest = sessionListings.enrichSessionListings(r.allStatLogs, r.nextIndex, r.allStatLogs.length, nowMs)
-    r.nextIndex = rest.nextIndex
-    r.readFailures = sessionListings.mergeSessionReadFailures(r.readFailures, rest.readFailures)
-    logs = transcriptEntries.sortSessionListings(logs.concat(resumable(rest.logs, r.pr)))
+function listed(showAllProjects: bool, pr: PrAsked | null, nowMs: int): Listed uses files, shell, clock {
+  const trees = worktreePaths.getWorktreePaths(processState.getOriginalCwd())
+  const page = showAllProjects ? sessionListings.listSessionsAcrossProjectsProgressive(nowMs) : sessionListings.listRepoSessionsProgressive(trees, nowMs)
+  const logs = resumable(page.logs, pr)
+  if (pr == null) {
+    return { worktreePaths: trees, logs, allStatLogs: page.allStatLogs, nextIndex: page.nextIndex, readFailures: page.readFailures }
   }
-  r.browser = logs.length == 0 ? null : SessionBrowser.start(logs, screen.rows(), r.showAllProjects, true, r.initialQuery)
+  const rest = sessionListings.enrichSessionListings(page.allStatLogs, page.nextIndex, page.allStatLogs.length, nowMs)
+  return { worktreePaths: trees, logs: transcriptEntries.sortSessionListings(logs.concat(resumable(rest.logs, pr))), allStatLogs: page.allStatLogs, nextIndex: rest.nextIndex, readFailures: sessionListings.mergeSessionReadFailures(page.readFailures, rest.readFailures) }
+}
+
+door function listBegun(showAllProjects: bool, pr: PrAsked | null, nowMs: int): int uses files, shell, clock {
+  return jobs.kept(spawn listed(showAllProjects, pr, nowMs))
+}
+
+door function listLeft(token: int) {
+  jobs.cancel(token)
+}
+
+door function listRead(token: int): Listed | null uses files, shell, clock {
+  if (!jobs.ended(token)) {
+    return null
+  }
+  const job: Job<Listed> | null = jobs.taken(token)
+  return job == null ? null : await job
+}
+
+function landed(mut r: Resume) uses files, shell, screen, clock, random {
+  const read = r.reading == 0 ? null : listRead(r.reading)
+  if (read == null) {
+    return
+  }
+  r.reading = 0
+  r.worktreePaths = read.worktreePaths
+  r.allStatLogs = read.allStatLogs
+  r.nextIndex = read.nextIndex
+  r.readFailures = read.readFailures
+  r.browser = read.logs.length == 0 ? null : SessionBrowser.start(read.logs, screen.rows(), r.showAllProjects, true, r.initialQuery)
+  const ahead = r.ahead
+  r.ahead = []
+  for (const key of ahead) {
+    if (!r.done) {
+      press(r, key, clock.now())
+    }
+  }
 }
 
 function loadMore(mut r: Resume, count: int, nowMs: int) uses files, clock {
@@ -114,6 +154,15 @@ function selectListing(mut r: Resume, log: transcriptEntries.SessionListing) use
 }
 
 function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, screen, clock, random {
+  if (r.reading != 0) {
+    if (key.name == "escape" || (key.name == "text" && key.ctrl && key.text == "c")) {
+      listLeft(r.reading)
+      r.done = true
+    } else {
+      r.ahead.push(key)
+    }
+    return
+  }
   const preview = r.preview
   if (preview != null) {
     if (key.name == "enter" || (key.name == "text" && key.text == "y" && !key.ctrl)) {
@@ -141,7 +190,8 @@ function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, scre
     r.done = true
   } else if (outcome.kind == "toggle-all") {
     r.showAllProjects = !r.showAllProjects
-    load(r, nowMs)
+    r.reading = listBegun(r.showAllProjects, r.pr, nowMs)
+    r.readingFrom = nowMs
   } else if (outcome.kind == "renamed" && listing != null) {
     r.allStatLogs = r.allStatLogs.map(log => log.sessionId == listing.sessionId ? { ...log, customTitle: outcome.title } : log)
   }
@@ -164,7 +214,7 @@ function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, scre
 function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
   const cols = screen.columns()
   const termRows = screen.rows()
-  if (cols < 1 || termRows < 1) {
+  if (cols < 1 || termRows < 1 || r.reading != 0 && nowMs - r.readingFrom < LOADING_AFTER_MS) {
     return
   }
   const t = useMercuryTokens.tokens()
@@ -172,7 +222,10 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
   const preview = r.preview
   const browser = r.browser
   const notice = readNotice(r)
-  if (preview != null) {
+  if (r.reading != 0) {
+    const glyph = LiveGlyphs.WorkingGlyph(useMercuryTokens.theme().systemSpinner, true, { level: motionGovernor.idleMotionLevel(r.motion, "glyphs", true), reducedMotion: r.motion.reducedMotionSetting, typing: false, now: nowMs })
+    lines = [`${glyph}  Loading conversations\u{2026}`, `  ${ThemedText.dimColor("esc or ctrl+c quits")}`]
+  } else if (preview != null) {
     lines = SessionPreview.SessionPreview(preview, cols, termRows, localtime.load(), nowMs)
   } else if (browser == null) {
     if (notice != null) {
@@ -218,15 +271,18 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   const now = clock.now()
   const depth = colorize.paintDepth(colorize.depth())
-  const cwd = processState.getOriginalCwd()
   let r: Resume = {
+    reading: listBegun(false, pr, now),
+    readingFrom: now,
+    ahead: [],
+    motion: motionGovernor.readMotion(),
     browser: null,
     allStatLogs: [],
     nextIndex: 0,
     readFailures: null,
     worktreeFailure: null,
     showAllProjects: false,
-    worktreePaths: worktreePaths.getWorktreePaths(cwd),
+    worktreePaths: [],
     initialQuery,
     pr,
     notice: null,
@@ -240,12 +296,11 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
     picked: null,
     done: false
   }
-  load(r, now)
   paint(r, clock.now())
   while (!r.done) {
     const browser = r.browser
     const exitPending = browser != null && browser.exitUntil > clock.now()
-    const bytes = screen.keys(r.reader.pending != "" ? HELD : exitPending ? TICK : IDLE)
+    const bytes = screen.keys(r.reader.pending != "" || r.reading != 0 ? HELD : exitPending ? TICK : IDLE)
     if (bytes == null) {
       break
     }
@@ -268,6 +323,9 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
       if (r.done) {
         break
       }
+    }
+    if (!r.done) {
+      landed(r)
     }
     if (!r.done) {
       paint(r, clock.now())

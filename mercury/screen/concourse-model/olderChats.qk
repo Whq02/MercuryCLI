@@ -202,7 +202,9 @@ function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowM
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
   let total = 0
   let ranked: Ranked[] = []
-  for (const c of candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    if (i % 8 == 0) clock.sleep(0)
+    const c = candidates[i]
     if (excludedSessionIds.includes(c.sessionId)) {
       continue
     }

@@ -6,6 +6,8 @@ const HELD = 30
 
 const PASTE = 1048576
 
+const ASSEMBLING_AFTER_MS = 100
+
 const SNAPSHOT_EVERY_MS = 15000
 
 const STAMP_EVERY_MS = 1000
@@ -2435,7 +2437,7 @@ function prefetch(version: int, host: string, chatPresent: bool, last: BoardVisi
   const stamp = stampOf()
   const theme = useMercuryTokens.themeName()
   const snapshot = concourseSnapshot.buildConcourseSnapshot(host, host, localtime.load(), files.system(), clock.now())
-  let board = start(clock.now(), host, last, snapshot, chatPresent)
+  let board = start(clock.now(), host, last, snapshot, false, chatPresent)
   const image = splitView.splitViewOn() ? "" : boardImage(board, clock.now())
   putPreview(version, { board, image, stamp, theme, project })
   return 0
@@ -2452,14 +2454,15 @@ function matches(ready: Preview, host: string, chatPresent: bool): bool uses fil
   return frame != null && ready.image != "" && ready.board.hostSessionId == host && ready.board.chatPresent == chatPresent && ready.project == processState.getOriginalCwd() && !splitView.splitViewOn() && frame.frame.width == screen.columns() && frame.frame.height == screen.rows() && frame.depth == colorize.paintDepth(colorize.depth()) && frame.joiner == wrap.joinerCells() && ready.theme == useMercuryTokens.themeName() && ready.board.registryChanges == workerModels.heldRegistryChanges() && ready.stamp == stampOf()
 }
 
-function start(now: int, hostSessionId: string, last: BoardVisit | null, preview: contracts.ConcourseSnapshotV1 | null, chatPresent: bool): Board uses files, shell, clock, random, secrets, screen {
+function heldSnapshot(last: BoardVisit | null, hostSessionId: string): contracts.ConcourseSnapshotV1 | null {
+  const held = last?.snapshot ?? null
+  return held != null && (!focusedConnector.hasFocusedSession() || sessionRowsOf(held.groups).find(r => r.sessionId == hostSessionId) != null) ? held : null
+}
+
+function start(now: int, hostSessionId: string, last: BoardVisit | null, snapshot: contracts.ConcourseSnapshotV1, fresh: bool, chatPresent: bool): Board uses files, shell, clock, random, secrets, screen {
   const zone = localtime.load()
   const system = files.system()
   const depth = colorize.paintDepth(colorize.depth())
-  const held = last?.snapshot ?? null
-  const previous = held != null && (!focusedConnector.hasFocusedSession() || sessionRowsOf(held.groups).find(r => r.sessionId == hostSessionId) != null) ? held : null
-  const known = preview ?? previous
-  const snapshot = known ?? concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
   const rows = sessionRowsOf(snapshot.groups)
   const first = rows.length > 0 ? rows[0].sessionId : null
   const carried = last?.capsule ?? null
@@ -2468,10 +2471,10 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, preview
     doorNoteAt: 0,
     doorCtx: "",
     snapshot,
-    builtAt: known == null ? now : 0,
+    builtAt: fresh ? now : 0,
     reading: 0,
     stamp: "",
-    stampAt: known == null ? now : 0,
+    stampAt: fresh ? now : 0,
     failing: false,
     peek: "",
     region: carriedRegion(carried),
@@ -2637,12 +2640,80 @@ function boardKeys(wait: int): string | null uses files, screen, clock {
   return screen.keys(max(0, left))
 }
 
+door function assemblyBegun(host: string, now: int): int uses files, shell, clock, random, screen, secrets {
+  return jobs.kept(spawn concourseSnapshot.buildConcourseSnapshot("", host, localtime.load(), files.system(), now))
+}
+
+door function assemblyLeft(token: int) {
+  jobs.cancel(token)
+}
+
+door function assemblyRead(token: int): contracts.ConcourseSnapshotV1 | null uses files, shell, clock, random, screen, secrets {
+  if (!jobs.ended(token)) {
+    return null
+  }
+  const job: Job<contracts.ConcourseSnapshotV1> | null = jobs.taken(token)
+  return job == null ? null : await job
+}
+
+function assembled(host: string, chatPresent: bool): contracts.ConcourseSnapshotV1 | null uses files, shell, screen, clock, random, secrets {
+  const began = clock.now()
+  const token = assemblyBegun(host, began)
+  const t = useMercuryTokens.tokens()
+  const depth = colorize.paintDepth(colorize.depth())
+  const ground = mercuryTokens.estateGroundBg(t, depth)
+  let previous = compositor.start()
+  let reader = keys.start(PASTE)
+  let fed = began
+  let found = keyCarry.take()
+  let typed: keys.Key[] = []
+  while (true) {
+    for (const key of found) {
+      if (key.name == "escape") {
+        assemblyLeft(token)
+        return null
+      }
+      typed.push(key)
+    }
+    const snapshot = assemblyRead(token)
+    if (snapshot != null) {
+      keyCarry.keep(typed)
+      keyCarry.finish(reader)
+      return snapshot
+    }
+    const width = screen.columns()
+    const height = screen.rows()
+    if (clock.now() - began >= ASSEMBLING_AFTER_MS && width > 0 && height > 0) {
+      const next = compositor.frame(Assembling.ConcourseAssemblingShell(chatPresent, width, height, t), width, height, -1, 0, ground, depth)
+      showImage(terminalBidiFrame.drawn(previous, next))
+      previous = next
+    }
+    const bytes = drawPace.heard(screen.keys(drawPace.listening(HELD))).bytes
+    if (bytes == null) {
+      assemblyLeft(token)
+      return null
+    }
+    found = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      fed = clock.now()
+    } else if (clock.now() - fed >= HELD) {
+      found = keyCarry.expire(reader)
+    }
+  }
+}
+
 function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses files, shell, screen, network, clock, random, secrets {
   const entry = takeEntry()
   const host = processState.getSessionId()
   const ready = entry.preview
   const hit = ready != null && matches(ready, host, chatPresent) ? ready : null
-  let b = hit == null ? start(clock.now(), host, entry.last, null, chatPresent) : hit.board
+  const held = hit == null ? heldSnapshot(entry.last, host) : hit.board.snapshot
+  const snapshot = held ?? assembled(host, chatPresent)
+  if (snapshot == null) {
+    return { kind: chatPresent ? "chat" : "face", record: "", dir: "" }
+  }
+  let b = hit == null ? start(clock.now(), host, entry.last, snapshot, held == null, chatPresent) : hit.board
   if (refused != "") {
     noteControl(b, "board:open", { state: "refused", reason: refused })
   }

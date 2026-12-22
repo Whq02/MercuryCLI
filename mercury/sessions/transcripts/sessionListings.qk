@@ -166,6 +166,7 @@ function enrichSessionListings(allLogs: transcriptEntries.SessionListing[], star
   let readFailures: SessionReadFailures | null = null
   let nextIndex = startIndex
   while (nextIndex < allLogs.length && logs.length < count) {
+    if (nextIndex % 8 == 0) clock.sleep(0)
     const log = allLogs[nextIndex]
     nextIndex += 1
     const readable = catch files.stat(log.fullPath)
