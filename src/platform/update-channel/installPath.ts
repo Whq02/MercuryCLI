@@ -584,7 +584,7 @@ export function realPathEntryIo(opts: { powershell?: () => string | null } = {})
     isSymlink(path) {
       return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true
     },
-    resolveCommand: name => whichSync(name),
+    resolveCommand: name => resolveExecutable(name),
     zshDotDir() {
       lastZshDotDirError = null
       const zsh = whichSync('zsh')

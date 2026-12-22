@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { hostEnv } from '../environment/hostEnv.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { registerCleanup } from '../processes/cleanupRegistry.js'
-import { holdShutdown } from '../processes/gracefulShutdown.js'
+import { holdShutdown, isShuttingDown } from '../processes/gracefulShutdown.js'
 import { endProcessGroupOnly, win32TaskkillCommand } from '../processes/processGroup.js'
 import { shellBinarySpec } from '../host-os/spawn.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
@@ -742,9 +742,16 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
     if (there !== null) await Promise.all(there.settled.homes.map(home => daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: DAEMONS_END_WITHIN_MS, daemonDir: join(home, 'daemon') }).catch(passedOver)))
     return goesOn
   }
+  const removeStaging = (): void => {
+    try {
+      rmSync(staging, { recursive: true, force: true })
+    } catch (error) {
+      passedOver(error)
+    }
+  }
   const cutShort = registerCleanup(async () => {
     if (await installerGoesOn()) await move.installing
-    rmSync(staging, { recursive: true, force: true })
+    removeStaging()
   })
   const endsItself = holdShutdown(async () => {
     if (move.at !== 'install') return
@@ -799,6 +806,7 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
     if (extracted.state !== 'ok') return refused('unpack', extracted.note, 'nothing was installed; `mercury update` tries again')
     const launcher = join(unpacked, 'mercury', roots.isWindows ? 'mercury.cmd' : 'mercury')
     if (!existsSync(launcher)) return refused('unpack', `the archive has no launcher at mercury/${roots.isWindows ? 'mercury.cmd' : 'mercury'}`, 'nothing was installed')
+    if (isShuttingDown()) return refused('install', `Mercury ${from} was told to end before the installer started`, 'nothing was installed; `mercury update` tries again')
     move.at = 'install'
     sink.step(`installing Mercury ${pick.version}`, 'changing')
     const said: string[] = []
@@ -844,7 +852,7 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
   } finally {
     endsItself()
     cutShort()
-    rmSync(staging, { recursive: true, force: true })
     over.resolve()
+    removeStaging()
   }
 }
