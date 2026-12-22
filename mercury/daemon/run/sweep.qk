@@ -64,6 +64,15 @@ function reconcile(force: bool, afterDeath: bool): string[] uses files, shell, s
   return []
 }
 
+function witnessedDeath(): bool uses files, shell {
+  const before = controlSocket.readDaemonState()
+  if (before == null || !daemonHome.diedUnasked(before)) {
+    return false
+  }
+  const owner = before.ownerPid
+  return owner != null && concourseWindowHold.openWindows(null).some(window => window.pid == owner)
+}
+
 function runAgain(sessionId: string) uses files, shell, screen, network, clock, random, secrets {
   try {
     const back = revive.reviveConcourseWorker(sessionId, "daemon:return", { ...revive.plainRevive(false), restartReason: "live-crash" })
@@ -72,7 +81,7 @@ function runAgain(sessionId: string) uses files, shell, screen, network, clock, 
       return
     }
     seatRows.onSeatSpawned(back.runnerId)
-    daemonLogStamp.say(`[daemon] ${back.runnerId} (pid ${back.pid ?? 0}) runs session ${sessionId} again: the daemon before this one ended while the session ran`)
+    daemonLogStamp.say(`[daemon] ${back.runnerId} runs session ${sessionId} again: the daemon before this one ended and its window is open`)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] session ${sessionId} does not run again after the daemon before this one ended: ${e.words}`)
   }

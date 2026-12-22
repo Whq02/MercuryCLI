@@ -57,6 +57,7 @@ type AnswerSent = { id: string, askId: string, answer: connectorTypes.AskAnswerV
 growing(seats, seats[].tail.landings) with connectedSessions let seats: Map<string, Seat> = new Map()
 let latestHop = -1
 let latestHopSession = ""
+let seenDaemon = 0
 let deadDaemon = 0
 let returnedFor = 0
 let returning = false
@@ -816,14 +817,16 @@ function saysLast(seat: Seat, words: string): bool {
     return false
   }
   const last = rows[rows.length - 1]
-  return last.anchor == seat.transcript.history.length && last.row.content == words
+  return last.row.content == words && !seat.transcript.history.some(turn => turn.role == "assistant" && (turn.at ?? 0) > last.row.atMs)
 }
 
-door function verdictTaken(sessionId: string, verdict: carrier.Verdict, now: int) {
-  deadDaemon = verdict.kind == "died" ? verdict.pid : 0
-  if (verdict.kind == "alive") {
+door function verdictTaken(sessionId: string, probe: carrier.Verdict, now: int) {
+  if (probe.kind == "alive") {
+    seenDaemon = probe.pid
     returnFailed = false
   }
+  const verdict = carrier.witnessed(probe, seenDaemon)
+  deadDaemon = verdict.kind == "died" ? verdict.pid : 0
   const found = seats.get(sessionId)
   if (found == null) {
     return
@@ -866,7 +869,7 @@ door function returnDaemon() uses files, shell, network, clock, random, secrets,
 
 function returned(): int uses files, shell, network, clock, random, secrets, screen {
   const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
-  returnEnded(ensured.ok ? null : ensured.reason, clock.now())
+  returnEnded(ensured, clock.now())
   if (!ensured.ok) {
     return 0
   }
@@ -877,11 +880,13 @@ function returned(): int uses files, shell, network, clock, random, secrets, scr
   return 0
 }
 
-door function returnEnded(refusal: string | null, now: int) {
+door function returnEnded(ensured: ensureDaemon.EnsureDaemonOutcome, now: int) {
   returning = false
-  if (refusal == null) {
+  if (ensured.ok) {
+    seenDaemon = ensured.pid ?? seenDaemon
     return
   }
+  const refusal = ensured.reason
   returnFailed = true
   let shown: string[] = []
   for (const [id, seat] of seats) {
@@ -1061,8 +1066,7 @@ function beat(sessionId: string, now: int, readHistory: bool = true): bool uses 
 
 function probeCarrier(sessionId: string, now: int) uses files, shell {
   if (livenessDue(sessionId, now)) {
-    let probe = carrierSeen(sessionId)
-    verdictTaken(sessionId, carrier.carrierVerdict(probe), now)
+    verdictTaken(sessionId, carrier.carrierVerdict(carrierSeen(sessionId)), now)
   }
 }
 

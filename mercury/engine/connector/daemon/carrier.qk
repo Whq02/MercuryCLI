@@ -3,7 +3,7 @@ const CARRIER_GONE_MS = 2000
 const CARRIER_GONE_WORDS = "the background daemon ended \u{2014} the next prompt starts a new one"
 const CARRIER_DIED_WORDS = "the background daemon ended \u{2014} Mercury starts it again"
 
-type Verdict = { kind: "alive" } | { kind: "gone" } | { kind: "died", pid: int } | { kind: "unknown" }
+type Verdict = { kind: "alive", pid: int } | { kind: "gone" } | { kind: "died", pid: int } | { kind: "unknown" }
 
 type State = {
   busyStallSinceMs: int | null,
@@ -38,7 +38,7 @@ function busyStalled(s: State, now: int): bool {
   return since != null && now - since >= BUSY_STALL_MS
 }
 
-function carrierVerdict(mut s: State): Verdict uses files, shell {
+function carrierVerdict(s: State): Verdict uses files, shell {
   const observation = daemonHome.observeState(daemonHome.daemonDir())
   if (observation.kind == "refused") return { kind: "unknown" }
   if (observation.kind == "absent") return s.seen ? { kind: "gone" } : { kind: "unknown" }
@@ -49,8 +49,11 @@ function carrierVerdict(mut s: State): Verdict uses files, shell {
   if (state.state == "stopping") {
     return { kind: "gone" }
   }
-  s.seen = true
-  return { kind: "alive" }
+  return { kind: "alive", pid: state.pid }
+}
+
+function witnessed(verdict: Verdict, seenAlive: int): Verdict {
+  return verdict.kind == "died" && verdict.pid != seenAlive ? { kind: "unknown" } : verdict
 }
 
 function probed(mut s: State, verdict: Verdict, inFlight: bool, factsAtMs: int, now: int): bool {
