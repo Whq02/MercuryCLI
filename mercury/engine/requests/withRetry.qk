@@ -85,9 +85,6 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     target = nousOauth.nousTarget(target)
   }
   let noted = admitted.notes ?? []
-  if (unlisted != null) {
-    noted.push(unlisted)
-  }
   let conversation = ""
   let prior4xx: string | null = null
   if (target.family == "openai") {
@@ -162,6 +159,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     } else {
       geminiUsageState.recordGeminiRateHeaders(fault.headers ?? reply.headers ?? new Map(), clock.now())
     }
+  }
+  if (unlisted != null && fault == null && catalogueAdmission.firstNote(unlisted)) {
+    noted.push(unlisted)
   }
   if (noted.length > 0) {
     reply.notes = noted
