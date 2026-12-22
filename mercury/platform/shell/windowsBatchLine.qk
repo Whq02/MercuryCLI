@@ -58,11 +58,17 @@ function barePercentRun(run: string): string {
   return `${run.slice(0, lead)}^${run.slice(lead)}`
 }
 
-function windowsBatchTail(words: string[]): string | null {
+const PLAIN_NAME = regex.compile("^[A-Za-z0-9_.-]+$", "")
+
+function cmdLineOf(words: string[]): string | null {
   let emitted: string[] = []
   for (const word of words) {
     if (word.includes("\"")) {
       return null
+    }
+    if (emitted.length == 0 && regex.test(PLAIN_NAME, word)) {
+      emitted.push(word)
+      continue
     }
     if (!word.includes("%")) {
       emitted.push(quotedSegment(word))
@@ -99,5 +105,5 @@ function windowsBatchTail(words: string[]): string | null {
     }
     emitted.push(piece)
   }
-  return `"${emitted.join(" ")}"`
+  return emitted.join(" ")
 }

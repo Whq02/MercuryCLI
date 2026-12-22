@@ -1,5 +1,5 @@
-function multiOptions(serverNames: string[]): optionMap.SelectOption[] {
-  return serverNames.map(name => optionMap.textOption(name, name, ""))
+function multiProps(serverNames: string[]): SelectMulti.Props {
+  return { ...SelectMulti.props(serverNames.map(name => optionMap.textOption(name, name, ""))), submits: true }
 }
 
 function multiCard(select: SelectMulti.State, serverNames: string[], columns: int): string[] {
@@ -14,7 +14,7 @@ function multiCard(select: SelectMulti.State, serverNames: string[], columns: in
     content.push(line)
   }
   content.push("")
-  for (const line of SelectMulti.view(select, SelectMulti.props(multiOptions(serverNames)), columns, body)) {
+  for (const line of SelectMulti.view(select, multiProps(serverNames), columns, body)) {
     content.push(line)
   }
   content.push("")
@@ -35,7 +35,7 @@ function commit(enabled: string[], disabled: string[], configs: Map<string, mcpS
 }
 
 function MCPServerMultiselectDialog(serverNames: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock, random {
-  const p = SelectMulti.props(multiOptions(serverNames))
+  const p = multiProps(serverNames)
   let select = SelectMulti.start(p.options, 5, serverNames, null)
   let reader = keys.start(1048576)
   let previous = setupScreens.paintCard(multiCard(select, serverNames, screen.columns()), compositor.start())

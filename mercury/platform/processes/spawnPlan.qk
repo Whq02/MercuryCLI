@@ -18,11 +18,11 @@ function spawnPlanOf(argv: string[]): SpawnPlan uses files, shell {
   }
   let unsafe: string | null = null
   for (const word of words) {
-    if (unsafe == null && (regex.test(LINE_BREAK, word) || windowsBatchLine.windowsBatchTail([word]) == null)) {
+    if (unsafe == null && (regex.test(LINE_BREAK, word) || windowsBatchLine.cmdLineOf([word]) == null)) {
       unsafe = word
     }
   }
-  const line = unsafe == null ? windowsBatchLine.windowsBatchTail(words) : null
+  const line = unsafe == null ? windowsBatchLine.cmdLineOf(words) : null
   if (line == null) {
     return { line: "", refused: `${resolved} is a batch file and the word ${json.stringify(unsafe ?? resolved)} carries a character cmd.exe would rewrite (a quote, a line break, or a percent pattern it could expand) \u{2014} run the command by hand`, missing: "" }
   }
@@ -30,7 +30,7 @@ function spawnPlanOf(argv: string[]): SpawnPlan uses files, shell {
 }
 
 function commandLineOf(words: string[]): string uses files {
-  return files.system() == "windows" ? windowsBatchLine.windowsBatchTail(words) ?? words.join(" ") : shellQuote.quote(words)
+  return files.system() == "windows" ? windowsBatchLine.cmdLineOf(words) ?? words.join(" ") : shellQuote.quote(words)
 }
 
 function runInherited(line: string): int | null uses shell {

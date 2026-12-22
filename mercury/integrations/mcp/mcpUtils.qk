@@ -43,6 +43,12 @@ function urlTarget(url: string): string[] {
   return [host.toLowerCase(), `${host.toLowerCase()}:${port}`, port]
 }
 
+const NOT_CARRIED = "which cannot carry the word"
+
+function wordNotCarried(command: string, word: string): string {
+  return `${command} starts through cmd.exe, ${NOT_CARRIED} ${json.stringify(word)} unchanged (a double quote, or a percent pattern it would expand) — start the server by its .exe (node, python), or take that character out of the word`
+}
+
 function describeMcpConnectFailure(message: string, transport: string, command: string, url: string, stderrTail: string): string {
   if (transport == "stdio") {
     const named = command == "" ? "the command" : command
@@ -53,6 +59,9 @@ function describeMcpConnectFailure(message: string, transport: string, command: 
       if (message.includes(code)) {
         return `command not executable: ${named} (${code}) — check its permissions, then retry from /mcp`
       }
+    }
+    if (message.includes(NOT_CARRIED)) {
+      return message
     }
     const tail = stderrTail.trim()
     return tail.length > 0 ? `${message} — server stderr: ${tail}` : `${message} — the server wrote nothing to stderr before closing (run the command by hand to see why it exits)`

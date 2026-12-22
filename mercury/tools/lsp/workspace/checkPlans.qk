@@ -54,9 +54,7 @@ function cargoDiagnosticRoot(cwd: string, mut scope: workspaceScope.ReadScope): 
 function commandLine(plan: ProjectCheck): string uses files {
   if (files.system() == "windows" && paths.isAbsolute("windows", plan.argv[0])) {
     const words = plan.argv.map(word => word.split("\\").join("/"))
-    const batch = windowsBatchLine.windowsBatchTail(words)
-    if (batch != null) return batch.slice(1, batch.length - 1)
-    return shellQuote.quote(words)
+    return windowsBatchLine.cmdLineOf(words) ?? shellQuote.quote(words)
   }
   return shellQuote.quote(plan.argv)
 }

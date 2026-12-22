@@ -41,6 +41,8 @@ type CrewCall = { call: dialog.Part, result: dialog.Part }
 
 type Enlist = { text: string, at: int | null, launching: bool, posted: bool, agent: string, seat: string }
 
+type Attached = { row: Row, at: int | null }
+
 type Piece = { index: int, rows: string[] }
 
 type Walk = {
@@ -400,7 +402,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.anchored = true
       }
       let advised: Row[] = []
-      let attached: Row[] = []
+      let attached: Attached[] = []
       for (let index = 0; index < turn.parts.length; index += 1) {
         const part = turn.parts[index]
         if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
@@ -463,7 +465,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
               }
             }
           } else if (part.attachment != null && fields != null && !AttachmentMessage.isNullRendering(part.attachment)) {
-            attached.push({ kind: "attachment", attachment: part.attachment, fields })
+            attached.push({ row: { kind: "attachment", attachment: part.attachment, fields }, at: part.rowAt ?? null })
           }
           continue
         }
@@ -472,6 +474,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
+        const drawn = w.rows.length
         if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false, operatorTurns.fromMain(turn))) {
           w.rows.push({ kind: "fold", text: part.text })
           if (at == 0 && fold != null) {
@@ -484,6 +487,19 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
           break
         }
+        if (part.kind == "text" && w.rows.length > drawn && w.rows[drawn].kind == "command") {
+          const printed = part.rowAt
+          let later: Attached[] = []
+          for (const each of attached) {
+            const at = each.at
+            if (printed != null && at != null && at < printed) {
+              w.rows.push(each.row)
+            } else {
+              later.push(each)
+            }
+          }
+          attached = later
+        }
         if (part.kind == "image" && !turn.parts.some(word => word.kind == "text" && word.meta != true && word.text.includes("[Image #"))) {
           w.rows.push({ kind: "image" })
         }
@@ -494,7 +510,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
         }
       }
-      for (const row of [...attached, ...advised]) {
+      for (const row of [...attached.map(each => each.row), ...advised]) {
         w.rows.push(row)
       }
     } else {

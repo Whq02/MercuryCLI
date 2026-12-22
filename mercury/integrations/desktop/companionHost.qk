@@ -64,6 +64,10 @@ door function preparationCancelled(): After uses shell, clock {
   return after
 }
 
+door function companionComing(): bool {
+  return hosts.get("host")?.live != null
+}
+
 door function holdSet(active: bool): After uses files, shell, clock, random, screen {
   const found = hosts.get("host")
   if (found == null || found.disposed || active == found.held) {

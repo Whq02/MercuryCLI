@@ -115,6 +115,25 @@ function ok(): Map<string, json.Value> {
   return fields
 }
 
+function childEnv(given: json.Value): Map<string, string> uses shell {
+  let env = shell.environ()
+  if (given == null || given.kind != "map") {
+    return env
+  }
+  for (const [key, value] of given.map) {
+    if (value == null || value.kind != "string") {
+      continue
+    }
+    for (const name of [...env.keys()]) {
+      if (name.toLowerCase() == key.toLowerCase()) {
+        env.delete(name)
+      }
+    }
+    env.set(key, value.string)
+  }
+  return env
+}
+
 function handle(mut world: Map<string, Live>, letter: rpcMail.Letter) uses files, network, shell, clock {
   const body = wirecore.parse(letter.body)
   const op = wirecore.text(body, "op")
@@ -125,8 +144,16 @@ function handle(mut world: Map<string, Live>, letter: rpcMail.Letter) uses files
       let old = found.channel
       rpcChild.close(old)
     }
+    let argv: string[] = []
+    for (const word of wirecore.list(body, "argv")) {
+      if (word == null || word.kind != "string") {
+        continue
+      }
+      argv.push(word.string)
+    }
     try {
-      const channel = rpcChild.start(wirecore.text(body, "line"), "line", shell.environ(), false)
+      const env = childEnv(wirecore.at(body, "env"))
+      const channel = argv.length > 0 ? rpcChild.startProgram(argv, wirecore.text(body, "cwd"), "line", env, false) : rpcChild.start(wirecore.text(body, "line"), "line", env, false)
       world.set(server, { channel, pending: new Map(), max: wirecore.number(body, "max"), first: "", recent: [], partial: "", oversized: 0 })
       revived(server)
       reply(letter.serial, ok())
