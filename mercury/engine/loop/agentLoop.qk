@@ -243,10 +243,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         if (halted) {
           return cut(request, session)
         }
-        const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused)
+        const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused, target.wire)
         if (settled.kind == "end") {
           if (settled.status == 0 && reply.stop == "max_tokens" && session.crew.name == crew.LEAD) {
-            turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(request.maxOutput > 0 ? request.maxOutput : wireParams.getMaxOutputTokensForModel(request.model)), "output_limit")
+            turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(noToolReply.sentOutputCap(request, target.wire), target.wire == "anthropic"), "output_limit")
             runnerPorts.recordFailure(turn.error)
             return 1
           }
