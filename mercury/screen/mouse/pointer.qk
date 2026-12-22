@@ -23,6 +23,11 @@ function open(p: Pointer, key: string): bool {
   return p.opened.includes(key)
 }
 
+function lettered(key: keys.Key, frame: compositor.Frame): keys.Key uses files, shell {
+  const m = key.mouse
+  return m == null ? key : { ...key, mouse: { ...m, column: terminalBidiFrame.ownColumn(frame, m.row, m.column) } }
+}
+
 function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.Key, now: int): Heard {
   let out: Heard = { action: "", copy: false, tapped: false, again: false, gesture: null }
   const m = key.mouse

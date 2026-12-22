@@ -2296,7 +2296,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     ExitChordNotice.armed()
     return
   }
-  const m = key.mouse
+  const m = pointer.lettered(key, b.previous?.frame ?? compositor.start()).mouse
   const owner = modalOwner(b)
   if (owner != "") {
     if (PopupGutter.dragged(key)) {

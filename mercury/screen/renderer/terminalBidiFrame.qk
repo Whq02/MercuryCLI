@@ -1,5 +1,7 @@
 type Split = { lead: string, cells: bidi.BidiChar[], caret: int }
 
+type Laid = { lead: string, cells: bidi.BidiChar[], moved: bool }
+
 const BIDI_EXPLICIT = "\x1b[8l"
 
 const KEEP_CURSOR = "\x1b7"
@@ -38,23 +40,33 @@ function terminalBidiFrame(frame: compositor.Frame): compositor.Frame uses files
       rows.push(frame.rows[y])
       continue
     }
-    const split = cellsOf(frame.rows[y], frame.row == y ? frame.column : -1)
-    let cells = split.cells
-    let moved = false
-    const reordered = bidi.reorderBidi(cells)
-    if (reordered != null) {
-      cells = reordered
-      moved = true
-    }
-    const paint = profile.shapeRtl ? bidi.shapeBidiForTerminal(cells, profile.isolates, split.caret) : null
-    if (paint != null) {
-      cells = paint
-      moved = true
-    }
-    rows.push(moved ? rowOf(split.lead, cells) : frame.rows[y])
-    changed = changed || moved
+    const laid = laidRow(frame, y, profile)
+    rows.push(laid.moved ? rowOf(laid.lead, laid.cells) : frame.rows[y])
+    changed = changed || laid.moved
   }
   return changed ? { ...frame, rows } : frame
+}
+
+function laidRow(frame: compositor.Frame, y: int, profile: terminalTextCells.TextCellProfile): Laid uses files, shell {
+  const split = cellsOf(frame.rows[y], frame.row == y ? frame.column : -1)
+  const reordered = bidi.reorderBidi(split.cells)
+  const cells = reordered ?? split.cells
+  const shaped = profile.shapeRtl ? bidi.shapeBidiForTerminal(cells, profile.isolates, split.caret) : null
+  return { lead: split.lead, cells: shaped ?? cells, moved: reordered != null || shaped != null }
+}
+
+function ownColumn(frame: compositor.Frame, y: int, column: int): int uses files, shell {
+  if (!rowHoldsRtl(frame, y)) {
+    return column
+  }
+  let x = 0
+  for (const cell of laidRow(frame, y, terminalTextCells.terminalTextCells()).cells) {
+    if (column < x + cell.width) {
+      return cell.at + column - x
+    }
+    x += cell.width
+  }
+  return column
 }
 
 function unorderedByTerminal(out: string, before: compositor.Frame, after: compositor.Frame): string uses shell {
@@ -110,7 +122,7 @@ function cellsOf(row: string, column: int): Split {
       if (x == column) {
         caret = cells.length
       }
-      cells.push({ value: row.slice(at, end), width, held, link })
+      cells.push({ value: row.slice(at, end), width, held, link, at: x })
       x += width
     }
     at = end
