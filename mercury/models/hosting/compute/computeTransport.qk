@@ -62,16 +62,23 @@ function cloudChildEnv(): Map<string, string> uses files, shell {
   return child
 }
 
+function cloudGitEnv(): Map<string, string> uses files, shell {
+  const absent = paths.join(filesPath.style(), mercuryTempDir.getMercuryTempDir(), "git-no-settings")
+  files.remove(absent) catch { }
+  let env = cloudChildEnv()
+  env.set("GIT_CONFIG_NOSYSTEM", "1")
+  env.set("GIT_CONFIG_GLOBAL", absent)
+  env.set("GIT_TERMINAL_PROMPT", "0")
+  env.set("LC_ALL", "C")
+  return env
+}
+
 function kept(text: string): string {
   return text.length > KEPT_CHARS ? text.slice(text.length - KEPT_CHARS) : text
 }
 
 function begin(bin: string, args: string[], input: RunInput): Running uses files, shell fails ComputeFailed {
-  let env = cloudChildEnv()
-  env.set("GIT_CONFIG_NOSYSTEM", "1")
-  env.set("GIT_CONFIG_GLOBAL", "/dev/null")
-  env.set("GIT_TERMINAL_PROMPT", "0")
-  env.set("LC_ALL", "C")
+  const env = cloudGitEnv()
   const windows = files.system() == "windows"
   const program = hostSsh.sshProgram(bin) catch (e: hostStore.HostFailed) {
     fail ComputeFailed { message: e.message }

@@ -95,12 +95,7 @@ function isSteeringPath(path: string, referenced: string[], hooksDir: string | n
 }
 
 function gitRaw(repo: string, args: string[]): string uses files, shell fails Uninspectable {
-  let env = computeTransport.cloudChildEnv()
-  env.set("GIT_CONFIG_NOSYSTEM", "1")
-  env.set("GIT_CONFIG_GLOBAL", "/dev/null")
-  env.set("GIT_TERMINAL_PROMPT", "0")
-  env.set("LC_ALL", "C")
-  const ran = shell.run(["git", ...args], { timeout: GIT_MS, env, cwd: repo }) catch {
+  const ran = shell.run(["git", ...args], { timeout: GIT_MS, env: computeTransport.cloudGitEnv(), cwd: repo }) catch {
     fail Uninspectable { message: "git failed" }
   }
   if (ran.stdout.length > MAX_INSPECT_BYTES) {
