@@ -92,12 +92,7 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
     return closed
   }
   const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
-  try {
-    files.mkdir(temporary)
-    files.privateDir(temporary)
-    files.write(paths.join(style, temporary, MADE_HERE), identityOf(files.lstat(temporary)))
-  } catch {
-    folders.remove(temporary) catch {}
+  if (!opened(temporary)) {
     return diskRoom.full(diskRoom.refusal(named)) ? `The disk is full: Mercury can write neither in ${named} nor in ${paths.dirname(style, temporary)}. Make room on it, then start again.` : `Mercury cannot write in ${named} or open a private temporary folder at ${temporary}.`
   }
   let left = [MIRROR_ENTRIES]
@@ -105,6 +100,20 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
   shell.setenv(settings.WRITES_HOME, temporary)
   syncExit.registerSyncExit(_code => discard(temporary))
   return null
+}
+
+function opened(temporary: string): bool uses files {
+  files.mkdir(temporary) catch {
+    return false
+  }
+  try {
+    files.privateDir(temporary)
+    files.writeNew(paths.join(filesPath.style(), temporary, MADE_HERE), identityOf(files.lstat(temporary)), 0o600)
+    return true
+  } catch {
+    files.remove(temporary) catch {}
+    return false
+  }
 }
 
 function makerOf(temporary: string): int uses files {
