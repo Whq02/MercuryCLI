@@ -874,7 +874,8 @@ function census(h: block, r: block, now: int) {
     }
   }
   const packed = rt_os.usage(h, rt_os.self(h))
-  const counted = packed == 0 ? 0 : load(packed + layout.TEXT + 8)
+  const own = packed == 0 ? 0 : load(packed + layout.TEXT + 8)
+  const resident = packed == 0 ? 0 : load(packed + layout.TEXT)
   if (packed != 0) {
     rt_heap.free(h, packed)
   }
@@ -896,8 +897,10 @@ function census(h: block, r: block, now: int) {
   out = said(out, literal(" MB of it live; "))
   out = figure(out, load(totals + 16) >> 20)
   out = said(out, literal(" MB in arenas; the system counts "))
-  out = figure(out, counted >> 20)
-  out = said(out, literal(" MB"))
+  out = figure(out, own >> 20)
+  out = said(out, literal(" MB of its own, "))
+  out = figure(out, resident >> 20)
+  out = said(out, literal(" MB resident with its files"))
   if (load(r + C_LOST) > 0) {
     out = said(out, literal("; "))
     out = figure(out, load(r + C_LOST))
