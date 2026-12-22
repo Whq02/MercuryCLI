@@ -377,6 +377,19 @@ function releaseRunnerRecord(id: string, reason: Reason) uses files, shell, netw
   }
 }
 
+function ageMs(id: string): int uses clock {
+  const held = live(id)
+  return held == null ? 0 : clock.mark() - held.chargeStart
+}
+
+function lifeMs(startedAt: string, expiresAt: string): int {
+  try {
+    return dates.parse(expiresAt) - dates.parse(startedAt)
+  } catch (e: dates.BadDate) {
+    return 0
+  }
+}
+
 function released(id: string): bool uses files, shell {
   const record = readRunnerRecord(id) catch {
     return true
