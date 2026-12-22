@@ -1,6 +1,5 @@
 const PREFIX_LEDGER_FILE = "prefix-ledger.json"
 const PREFIX_RECORD_RETENTION_DAYS_DEFAULT = 30
-const DAY_MS = 86400000
 const RECORD_HEAD_BYTES = 4096
 
 type PrefixRecordRemoval = { record: bool, folder: bool }
@@ -109,11 +108,11 @@ door function sweepAtBoot(): int uses files, shell, clock, random, screen {
 }
 
 function bootSweep(): int uses files, shell, clock, random, screen {
-  sweepPrefixRecords(concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null).map(rec => rec.sessionId), clock.now())
+  sweepPrefixRecords(concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null).map(rec => rec.sessionId))
   return 0
 }
 
-function sweepPrefixRecords(liveSessionIds: string[], now: int): PrefixRecordSweepReceipt uses files, shell, clock, random, screen {
+function sweepPrefixRecords(liveSessionIds: string[]): PrefixRecordSweepReceipt uses files, shell, clock, random, screen {
   const root = sessionRecordsRoot()
   let receipt: PrefixRecordSweepReceipt = { seen: 0, kept: 0, live: 0, expired: [], orphaned: [] }
   const entries = files.list(root) catch {
@@ -155,6 +154,7 @@ function sweepPrefixRecords(liveSessionIds: string[], now: int): PrefixRecordSwe
     live.push(sessionSegment(sessionId.string))
   }
   const retentionDays = prefixRecordRetentionDays()
+  const cutoff = retentionRule.cutoffMs(retentionDays)
   for (const entry of entries) {
     if (entry.kind != "folder") {
       continue
@@ -174,7 +174,7 @@ function sweepPrefixRecords(liveSessionIds: string[], now: int): PrefixRecordSwe
       receipt.kept += 1
       continue
     }
-    if (now - facts.modified / 1000000 > retentionDays * DAY_MS) {
+    if (facts.modified / 1000000 < cutoff) {
       removePrefixRecordIn(folder)
       receipt.expired.push(entry.name)
       continue
