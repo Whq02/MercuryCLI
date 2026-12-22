@@ -45,7 +45,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part {
   const schema = json.parse(required != null ? json.stringify(required) : contract.schema) catch {
     return dialog.result(use.id, prompts.STRUCTURED_OUTPUT_PROVIDED, false)
   }
-  const conformed = schemaConform.conformToSchema(schema, given)
+  const conformed = schemaConform.conformToSchema(schema, nullOptionals.withoutNullOptionals(given, schema))
   const issues = jsonSchemaEngine.check(jsonSchemaEngine.compileJsonSchema(schema), conformed)
   if (issues.length > 0) {
     return dialog.result(use.id, prompts.toolUseError(prompts.structuredSchemaMismatch(jsonSchemaEngine.formatSchemaIssues(issues))), true)
