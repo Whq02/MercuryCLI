@@ -403,10 +403,13 @@ function broadcast(event: Event): bool {
 }
 
 function matchesWait(event: Event, wait: Wait, agent: string): bool {
-  if (event.seq <= wait.seq || !wakeEligible(event, agent) || broadcast(event)) {
+  return event.seq > wait.seq && holds(event, wait.predicate, agent)
+}
+
+function holds(event: Event, p: Predicate, agent: string): bool {
+  if (!wakeEligible(event, agent) || broadcast(event)) {
     return false
   }
-  const p = wait.predicate
   if (p.kind == "seat") {
     return event.agent == p.agent
   }
@@ -533,25 +536,50 @@ function reachNote(reach: Reach, size: int, seq: int): resultText.Pair {
   return crewResult.join(notes, " ")
 }
 
+function wakeFor(b: Board, event: Event, seat: Seat): int | null {
+  const ws = wakeSeat(b, seat.agent)
+  if (ws != null && ws.outcome == "failed" && event.agent != LEAD && event.authorRole != "owner") {
+    return null
+  }
+  const parked = seatState(b, seat.agent) == "parked"
+  const current = b.waits.get(seat.agent)
+  if (current != null && (current.standing ? parked && holds(event, current.predicate, seat.agent) : matchesWait(event, current, seat.agent))) {
+    return current.version
+  }
+  return parked && namesSeat(event, seat) ? 0 : null
+}
+
 function wakeTargets(mut b: Board, event: Event, seats: Seat[]): string[] {
   let woken: string[] = []
   for (const seat of seats) {
-    const ws = wakeSeat(b, seat.agent)
-    if (ws != null && ws.outcome == "failed" && event.agent != LEAD && event.authorRole != "owner") {
-      continue
-    }
-    const current = b.waits.get(seat.agent)
-    const matches = current != null && (!current.standing || seatState(b, seat.agent) == "parked") && matchesWait(event, current, seat.agent)
-    const named = seatState(b, seat.agent) == "parked" && namesSeat(event, seat)
-    if (!matches && !named) {
+    const version = wakeFor(b, event, seat)
+    if (version == null) {
       continue
     }
     if (b.wakeEvents.filter(one => one.agent == seat.agent && one.event == event.eventId).length == 0) {
-      b.wakeEvents.push({ agent: seat.agent, event: event.eventId, seq: event.seq, version: matches && current != null ? current.version : 0 })
+      b.wakeEvents.push({ agent: seat.agent, event: event.eventId, seq: event.seq, version })
     }
     woken.push(seat.agent)
   }
   return woken
+}
+
+function wakeUnread(mut b: Board, agent: string, pending: int[]) {
+  const seat = seatsOf(b).find(one => one.agent == agent)
+  if (seat == null || seat.cloud != null) {
+    return
+  }
+  for (const i of pending) {
+    const event = unread(b, agent, [], i)
+    if (event == null) {
+      continue
+    }
+    const version = wakeFor(b, event, seat)
+    if (version == null || b.wakeEvents.some(one => one.agent == agent && one.event == event.eventId)) {
+      continue
+    }
+    b.wakeEvents.push({ agent, event: event.eventId, seq: event.seq, version })
+  }
 }
 
 function pendingWakes(b: Board): Wake[] {
@@ -962,7 +990,60 @@ function cutPost(text: string, seq: int): string {
   return cutOutput.cut(text, { maxChars: BOARD_POST_CAP_CHARS, headShare: 100, maxLineChars: 0, noun: "post", path: "", road: prompts.boardReadRoad(seq - 1 > 0 ? seq - 1 : 0, seq), note: "", totalBytes: -1 }).text
 }
 
-function boundaryOf(b: Board, agent: string, seen: string[], pending: int[]): Boundary | null {
+function unread(b: Board, agent: string, seen: string[], i: int): Event | null {
+  const delivery = b.deliveries[i]
+  if (delivery.recipient != agent || delivery.state != "pending" || delivery.mode == "mention-held" || b.seen.has(seenKey(agent, delivery.event)) || seen.includes(delivery.event)) {
+    return null
+  }
+  const matching = b.events[delivery.seq - 1] ?? null
+  return matching != null && matching.eventId == delivery.event ? matching : eventById(b, delivery.event)
+}
+
+function packetEntry(e: Event): string {
+  return `${EVENT_HEAD}${e.eventId}\n${packetText(e)}`
+}
+
+type Owed = { texts: Map<int, string>, chars: int }
+
+function owe(mut owed: Owed, i: int, event: Event) {
+  if (owed.texts.has(i)) {
+    return
+  }
+  const rendered = packetEntry(event)
+  if (owed.texts.size > 0 && owed.chars + rendered.length > BOARD_BATCH_CAP_CHARS) {
+    return
+  }
+  owed.texts.set(i, rendered)
+  owed.chars += rendered.length
+}
+
+function owedFirst(b: Board, agent: string, seen: string[], pending: int[], trigger: string): Owed {
+  let waking: Set<string> = new Set()
+  for (const one of b.wakeEvents) {
+    if (one.agent == agent) waking.add(one.event)
+  }
+  let owed: Owed = { texts: new Map(), chars: 0 }
+  for (const i of pending) {
+    if (b.deliveries[i].event != trigger) {
+      continue
+    }
+    const event = unread(b, agent, seen, i)
+    if (event == null) {
+      continue
+    }
+    owe(owed, i, event)
+  }
+  for (const i of pending) {
+    const event = unread(b, agent, seen, i)
+    if (event == null || !(b.deliveries[i].mode == "mention-wake-body" || waking.has(event.eventId) || namesAgent(event, agent))) {
+      continue
+    }
+    owe(owed, i, event)
+  }
+  return owed
+}
+
+function boundaryOf(b: Board, agent: string, seen: string[], pending: int[], trigger: string): Boundary | null {
   if (pending.length == 0 && b.notices.length == 0 && (b.cloud?.joinNotices.length ?? 0) == 0 && (agent != LEAD || b.waits.size == 0)) {
     return null
   }
@@ -999,47 +1080,44 @@ function boundaryOf(b: Board, agent: string, seen: string[], pending: int[]): Bo
       ids.push(notice.id)
     }
   }
+  const owed = owedFirst(b, agent, seen, pending, trigger)
   let named = false
   let lead = false
   let hasCloud = false
   let from: string[] = []
-  let chars = 0
+  let chars = owed.chars
   let delivered = 0
-  let last = 0
+  let left = 0
   let unseen = 0
   for (const i of pending) {
-    const delivery = b.deliveries[i]
-    if (delivery.recipient != agent || delivery.state != "pending" || delivery.mode == "mention-held" || b.seen.has(seenKey(agent, delivery.event)) || seen.includes(delivery.event)) {
-      continue
-    }
-    const matching = b.events[delivery.seq - 1] ?? null
-    const event = matching != null && matching.eventId == delivery.event ? matching : eventById(b, delivery.event)
+    const event = unread(b, agent, seen, i)
     if (event == null) {
       continue
     }
     unseen += 1
-    const rendered = `${EVENT_HEAD}${event.eventId}\n${packetText(event)}`
-    if (delivered > 0 && chars + rendered.length > BOARD_BATCH_CAP_CHARS) {
+    const first = owed.texts.get(i)
+    const rendered = first ?? packetEntry(event)
+    if (first == null && (delivered > 0 || owed.texts.size > 0) && chars + rendered.length > BOARD_BATCH_CAP_CHARS) {
+      left = left == 0 ? event.seq : left
       continue
     }
     hasCloud = hasCloud || event.authorRole == "cloud"
     parts.push(rendered)
     ids.push(event.eventId)
-    chars += rendered.length
+    chars += first == null ? rendered.length : 0
     delivered += 1
-    last = event.seq
     const addressed = namesAgent(event, agent)
     if (addressed) {
       named = true
       lead = lead || agent == LEAD
     }
-    if (event.authorRole != "owner" && (agent == LEAD ? delivery.mode.startsWith("mention-") : addressed)) {
+    if (event.authorRole != "owner" && (agent == LEAD ? b.deliveries[i].mode.startsWith("mention-") : addressed)) {
       from.push(event.agent)
     }
   }
   if (unseen > delivered) {
     const remaining = unseen - delivered
-    parts.push(cutOutput.formatCutMarker(`${remaining} more ${remaining == 1 ? "post" : "posts"}`, `${delivered}`, `${unseen}`, "backlog", prompts.boardBacklogRoad(last), ""))
+    parts.push(cutOutput.formatCutMarker(`${remaining} more ${remaining == 1 ? "post" : "posts"}`, `${delivered}`, `${unseen}`, "backlog", prompts.boardBacklogRoad(left - 1), ""))
   }
   if (parts.length == 0) {
     return null
@@ -1467,7 +1545,14 @@ door function read(p: Principal, input: Read, packetId: string): Packet fails to
 door function boundary(agent: string, seen: string[]): Boundary | null {
   joinsMissed(board, inboxes, agent)
   indexDeliveries(board, inboxes)
-  return boundaryOf(board, agent, seen, inboxes.pending.get(agent) ?? [])
+  return boundaryOf(board, agent, seen, inboxes.pending.get(agent) ?? [], "")
+}
+
+door function wakePacket(wake: Wake): Boundary | null {
+  joinsMissed(board, inboxes, wake.agent)
+  indexDeliveries(board, inboxes)
+  const packet = boundaryOf(board, wake.agent, [], inboxes.pending.get(wake.agent) ?? [], wake.eventId)
+  return packet != null && packet.eventIds.includes(wake.eventId) ? packet : null
 }
 
 door function presented(agent: string, ids: string[]) {
@@ -1548,6 +1633,8 @@ door function settle(agent: string, outcome: string) {
   if (team != "" && captainOf(board, team) == agent && (current == null || current.standing)) {
     arm(board, agent, `standing:${agent}:${latest(board)}`, latest(board), { kind: "team", agent: "", name: "", subject: "", value: "", team }, true)
   }
+  indexDeliveries(board, inboxes)
+  wakeUnread(board, agent, inboxes.pending.get(agent) ?? [])
 }
 
 door function running(agent: string) {
