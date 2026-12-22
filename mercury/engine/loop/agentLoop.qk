@@ -16,6 +16,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   skillTurn.begin(seat, request.history)
   let turn = leadTurn ?? end.open(true)
   let status = answered(target, request, session, allowed, ended, turn)
+  earlyStarts.closeRound(seat)
   skillTurn.end(seat)
   requestGauge.released(seat)
   if (seat == "" && status == 0) {
@@ -214,7 +215,6 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const halted = crew.halted(request.seat ?? "")
       const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.configOf(request.seat ?? "")?.maxTurns, turnCount, clock.awake(), processState.getTotalCostUSD())
       if (over != null) {
-        earlyStarts.closeRound(request.seat ?? "")
         let cutOff: dialog.Part[] = []
         for (const part of reply.parts) {
           if (part.kind == "call") {
