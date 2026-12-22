@@ -239,10 +239,14 @@ function rateWords(record: boxService.BoxServiceRecord): string {
   return rate == null ? "tokens/s not reported yet" : `${spendSpelling.fixed(rate, 1)} tokens/s${itemGap.GAP}last ${record.rateKind == "whole-turn" ? "whole turn" : "generation"}`
 }
 
+function noServiceWords(name: string): string {
+  return `box ${name}${itemGap.GAP}no service installed`
+}
+
 function boxEngineStatus(box: hostBoxes.HostBox): BoxStatus uses files, shell, clock, random fails hostStore.HostFailed {
   const found = boxService.readBoxService(box.name)
   if (found == null || found.state == "uninstalled") {
-    return { record: found, words: `box ${box.name}${itemGap.GAP}no service installed` }
+    return { record: found, words: noServiceWords(box.name) }
   }
   let record = found
   if (!boxService.boxServiceRunning(box, box.name)) {
@@ -287,16 +291,17 @@ function boxEngineStatus(box: hostBoxes.HostBox): BoxStatus uses files, shell, c
   return { record, words: `box ${box.name}${itemGap.GAP}Ollama${itemGap.GAP}${record.model}${itemGap.GAP}slots not reported by Ollama${itemGap.GAP}${rateWords(record)}` }
 }
 
-function stopBoxEngine(box: hostBoxes.HostBox, uninstall: bool) uses files, shell, clock, random fails hostStore.HostFailed {
+function stopBoxEngine(box: hostBoxes.HostBox, uninstall: bool): bool uses files, shell, clock, random fails hostStore.HostFailed {
   const record = boxService.readBoxService(box.name)
   if (record == null || record.state == "uninstalled") {
-    return
+    return false
   }
   boxService.controlBoxService(box, uninstall ? "uninstall" : "stop", box.name)
   if (boxService.boxServiceRunning(box, box.name)) {
     fail hostStore.HostFailed { message: "The service manager still reports the engine running." }
   }
   boxService.writeBoxService({ ...record, state: uninstall ? "uninstalled" : "stopped" })
+  return true
 }
 
 function restartBoxEngine(box: hostBoxes.HostBox): boxService.BoxServiceRecord uses files, shell, clock, random fails hostStore.HostFailed {
@@ -320,6 +325,9 @@ function restartBoxEngine(box: hostBoxes.HostBox): boxService.BoxServiceRecord u
 }
 
 function boxEngineLogs(box: hostBoxes.HostBox): string uses files, shell fails hostStore.HostFailed {
+  if (boxService.readBoxService(box.name) == null) {
+    fail hostStore.HostFailed { message: noServiceWords(box.name) }
+  }
   const log = boxService.boxServiceFiles(box, box.name).log
   return boxExecution.runBoxScript(box, box.os == "windows" ? `Get-Content -LiteralPath ${ps(log)} -Tail 100` : `tail -n 100 ${sh(log)}`, 30000, null)
 }

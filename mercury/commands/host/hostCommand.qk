@@ -190,9 +190,9 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
     }
     boxEngine.startBoxEngine(box, recipe, { port: null, destination, bank: bank != "", confirmed: true }, words => screen.print(`${box.name}${itemGap.GAP}${words}`))
   } else if (action == "stop" || action == "uninstall") {
-    boxEngine.stopBoxEngine(box, action == "uninstall")
+    const held = boxEngine.stopBoxEngine(box, action == "uninstall")
     boxRegistration.stopBoxTunnel(box, action == "uninstall")
-    screen.print(action == "uninstall" ? "Service uninstalled; weights kept." : "Engine stopped.")
+    screen.print(!held ? boxEngine.noServiceWords(box.name) : action == "uninstall" ? "Service uninstalled; weights kept." : "Engine stopped.")
     return 0
   } else if (action == "restart") {
     boxEngine.restartBoxEngine(box)
