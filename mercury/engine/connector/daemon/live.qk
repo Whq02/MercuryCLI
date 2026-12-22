@@ -1,4 +1,4 @@
-const LIVENESS_TICK_MS = 1000
+const LIVENESS_TICK_MS = 250
 
 type ToolBudget = { budgetMs: int, elapsedMs: int, atMs: int }
 
@@ -279,7 +279,7 @@ function undoInterrupt(mut s: State, hard: bool) {
 }
 
 function livenessDue(mut s: State, now: int): bool {
-  if (!s.effective.inFlight || now - s.livenessAtMs < LIVENESS_TICK_MS) {
+  if (now - s.livenessAtMs < LIVENESS_TICK_MS) {
     return false
   }
   s.livenessAtMs = now

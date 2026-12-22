@@ -1,18 +1,20 @@
 const BUSY_STALL_MS = 45000
-const CARRIER_GONE_TICKS = 3
+const CARRIER_GONE_MS = 2000
 const CARRIER_GONE_WORDS = "the background daemon ended \u{2014} the next prompt starts a new one"
+const CARRIER_DIED_WORDS = "the background daemon ended \u{2014} Mercury starts it again"
 
-type Verdict = "alive" | "gone" | "unknown"
+type Verdict = { kind: "alive" } | { kind: "gone" } | { kind: "died", pid: int } | { kind: "unknown" }
 
 type State = {
   busyStallSinceMs: int | null,
-  goneTicks: int,
+  goneSinceMs: int | null,
   goneAtFactsMs: int | null,
+  toldOfPid: int | null,
   seen: bool
 }
 
 function fresh(): State {
-  return { busyStallSinceMs: null, goneTicks: 0, goneAtFactsMs: null, seen: false }
+  return { busyStallSinceMs: null, goneSinceMs: null, goneAtFactsMs: null, toldOfPid: null, seen: false }
 }
 
 function gone(s: State): bool {
@@ -38,31 +40,48 @@ function busyStalled(s: State, now: int): bool {
 
 function carrierVerdict(mut s: State): Verdict uses files, shell {
   const observation = daemonHome.observeState(daemonHome.daemonDir())
-  if (observation.kind == "refused") return "unknown"
-  if (observation.kind == "absent") return s.seen ? "gone" : "unknown"
+  if (observation.kind == "refused") return { kind: "unknown" }
+  if (observation.kind == "absent") return s.seen ? { kind: "gone" } : { kind: "unknown" }
   const state = observation.state
-  if (state.state == "stopping" || !ownerWatch.isProcessAlive(state.pid)) {
-    return "gone"
+  if (daemonHome.diedUnasked(state)) {
+    return { kind: "died", pid: state.pid }
+  }
+  if (state.state == "stopping") {
+    return { kind: "gone" }
   }
   s.seen = true
-  return "alive"
+  return { kind: "alive" }
 }
 
-function probed(mut s: State, verdict: Verdict, factsAtMs: int): bool {
+function probed(mut s: State, verdict: Verdict, inFlight: bool, factsAtMs: int, now: int): bool {
   if (s.goneAtFactsMs != null) {
     return false
   }
-  if (verdict != "gone") {
-    s.goneTicks = 0
-    return false
-  }
-  s.goneTicks += 1
-  if (s.goneTicks < CARRIER_GONE_TICKS) {
-    return false
+  if (verdict.kind != "died") {
+    if (verdict.kind != "gone" || !inFlight) {
+      s.goneSinceMs = null
+      return false
+    }
+    const since = s.goneSinceMs ?? now
+    s.goneSinceMs = since
+    if (now - since < CARRIER_GONE_MS) {
+      return false
+    }
   }
   s.goneAtFactsMs = factsAtMs
   s.busyStallSinceMs = null
   return true
+}
+
+function goneWords(mut s: State, verdict: Verdict, startsAgain: bool): string | null {
+  if (verdict.kind != "died") {
+    return CARRIER_GONE_WORDS
+  }
+  if (!startsAgain || s.toldOfPid == verdict.pid) {
+    return null
+  }
+  s.toldOfPid = verdict.pid
+  return CARRIER_DIED_WORDS
 }
 
 function factsFromCarrier(mut s: State, next: seatProjections.SessionFactsV1): seatProjections.SessionFactsV1 {
@@ -72,7 +91,7 @@ function factsFromCarrier(mut s: State, next: seatProjections.SessionFactsV1): s
   }
   if (next.atMs != goneAt) {
     s.goneAtFactsMs = null
-    s.goneTicks = 0
+    s.goneSinceMs = null
     return next
   }
   return daemonFacts.stripped(next)

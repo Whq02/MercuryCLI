@@ -190,6 +190,10 @@ function readDaemonStateIn(dir: string): DaemonState | null uses files, shell {
   return observation.kind == "present" ? observation.state : null
 }
 
+function diedUnasked(state: DaemonState): bool uses shell {
+  return state.state != "stopping" && !ownerWatch.isProcessAlive(state.pid)
+}
+
 function removed(path: string) uses files {
   try {
     files.remove(path)

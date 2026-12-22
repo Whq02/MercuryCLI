@@ -13,7 +13,7 @@ type ReviveOptions = {
   permissionModeTyped: bool,
   bypassConsent: bool | null,
   kind: sessionKind.SessionKind | null,
-  restartReason: "update" | null,
+  restartReason: "update" | "live-crash" | null,
 }
 
 function plainRevive(allowStopped: bool): ReviveOptions {
@@ -147,7 +147,7 @@ function detachRespawnConcourseSession(sessionId: string, mintedAtMs: int | null
   return { outcome: "applied", runnerId: rec.runnerId, pid: reg.pid, reason: "", detail: "" }
 }
 
-function runnerRestartReasonOf(rec: concourseRecord.ConcourseWorkerRecordV1, override: "update" | null): string {
+function runnerRestartReasonOf(rec: concourseRecord.ConcourseWorkerRecordV1, override: "update" | "live-crash" | null): string {
   if (override != null) {
     return override
   }
