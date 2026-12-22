@@ -270,6 +270,7 @@ function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, sinc
       if (stat.kind != "file" || stat.modified <= since) continue
       const id = entry.name.slice(0, chatCarry.ID_LENGTH)
       const before = inspect(joined(target, entry.name))
+      if (before != null && before.kind == "file" && stat.size == before.size && sameSide(joined(source, entry.name), joined(target, entry.name), 0)) continue
       const resumeSide = work.interrupted.has(id) && kind(joined(source, id)) == "folder"
       if (before != null || (!resumeSide && kind(joined(target, id)) != "")) {
         work.kept += 1
@@ -582,6 +583,48 @@ function isPrefix(shorter: string, longer: string, boundary: int): bool uses fil
   return true
 }
 
+function addSides(roots: Roots, stage: string, owned: files.Stat, chat: Continuation, source: string, target: string) uses files fails files.NotFound | files.Denied | Changed | Unverified {
+  let only: Set<string> = new Set()
+  const id = chat.item.name.slice(0, chatCarry.ID_LENGTH)
+  only.add(id)
+  const selected = inputs(source, only) catch (e: Linked) { fail Unverified }
+  for (const side of selected) {
+    if (side.name == chat.item.name) continue
+    verifyRoots(roots)
+    if (!sameNode(owned, files.lstat(stage)) || !sameNode(chat.source, files.lstat(source)) || !sameNode(chat.target, files.lstat(target))) fail Unverified
+    let dir = target
+    const parts = side.name.split("/")
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      dir = joined(dir, parts[i])
+      if (kind(dir) == "") files.privateDir(dir)
+      if (kind(dir) != "folder") fail Unverified
+    }
+    const dest = joined(target, side.name)
+    const before = inspect(dest)
+    if (before != null && (side.name != id + chatCarry.RECEIPTS || before.kind != "file" || before.links != 1 || before.owner != chat.before.owner || before.size >= side.stat.size)) continue
+    const dirs = parents(target, side.name)
+    if (side.stat.owner != chat.item.stat.owner || side.stat.links != 1) fail Unverified
+    const need = side.stat.size + 4096
+    if (files.free(dir) < need + min(SPARE_BYTES, need)) fail Unverified
+    copyFile(source, stage, side)
+    verifyRoots(roots)
+    if (!sameNode(owned, files.lstat(stage)) || !sameNode(chat.source, files.lstat(source)) || !sameNode(chat.target, files.lstat(target))) fail Unverified
+    verifyParents(dirs, parents(target, side.name))
+    verifyParents(side.parents, parents(source, side.name))
+    if (!unchanged(side.stat, files.lstat(joined(source, side.name)))) fail Changed
+    const ready = joined(stage, side.name)
+    if (before == null) {
+      addFile(ready, dest) catch (e: Occupied) { fail Changed }
+    } else {
+      if (before.size > 0 && files.part(dest, before.size - 1, 1) != "\n") continue
+      if (files.part(ready, side.stat.size - 1, 1) != "\n" || !isPrefix(dest, ready, before.size)) continue
+      if (!unchanged(before, files.lstat(dest))) fail Changed
+      files.rename(ready, dest)
+    }
+    files.sync(dir)
+  }
+}
+
 function extendLocked(roots: Roots, stage: string, chat: Continuation, source: string, target: string) uses files fails files.NotFound | files.Denied | Changed | Unverified {
   const old = joined(source, chat.item.name)
   const record = joined(target, chat.item.name)
@@ -599,6 +642,7 @@ function extendLocked(roots: Roots, stage: string, chat: Continuation, source: s
     const copied = files.lstat(ready)
     if (copied.size != chat.item.stat.size || files.part(ready, copied.size - 1, 1) != "\n") fail Changed
     if (!isPrefix(record, ready, chat.before.size)) fail Changed
+    addSides(roots, stage, owned, chat, source, target)
     verifyRoots(roots)
     if (!sameNode(owned, files.lstat(stage)) || !sameNode(chat.source, files.lstat(source)) || !sameNode(chat.target, files.lstat(target))) fail Unverified
     if (!unchanged(copied, files.lstat(ready)) || !unchanged(chat.item.stat, files.lstat(old)) || !unchanged(chat.before, files.lstat(record))) fail Changed
@@ -667,8 +711,27 @@ function laterMove(theirs: string, stamp: files.Stat): bool uses files, shell fa
   return false
 }
 
+function finishMove(ours: string, receipt: string, started: int) uses files, shell, clock, random fails files.NotFound | files.Denied | Unverified {
+  const temp = durablePublish.durableTempName(receipt)
+  files.writeNew(temp, DONE, 0o600) catch (e: files.Exists) { fail Unverified }
+  let published = false
+  try {
+    files.setTimes(temp, started, started)
+    files.sync(temp)
+    if (!profileCarry.current()) fail Unverified
+    durablePublish.renameWithWin32RetrySync(temp, receipt)
+    published = true
+    files.sync(ours)
+  } finally {
+    if (!published && profileCarry.current()) {
+      files.remove(temp) catch {}
+    }
+  }
+}
+
 function carry(theirs: string, ours: string, expected: Homes, receipt: string): string | null uses files, shell, clock, random, screen fails files.NotFound | files.Denied | durablePublish.DurablePublishError | Changed | Unverified {
   if (!sameHomes(theirs, ours, expected)) fail Changed
+  const started = clock.now() * 1000000
   const found = inspect(receipt)
   if (found != null && (found.kind != "file" || found.links != 1 || found.size > 1048576)) fail Unverified
   const prior = found == null ? "" : files.read(receipt)
@@ -683,7 +746,7 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   const kept = again && laterProfileChange(theirs, since) ? laterProfile(theirs, ours, since) : 0
   if (kind(from) != "folder") {
     stayed(kept)
-    if (again || (found == null && runningCarry.moved(theirs))) durablePublish.durableAtomicPublishSync(receipt, DONE, { mode: 0o600, parent: "must-stand" })
+    if (again || (found == null && runningCarry.moved(theirs))) finishMove(ours, receipt, started)
     return null
   }
   if (kind(to) == "") files.privateDir(to)
@@ -741,7 +804,11 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   verifyRoots(roots)
   const next = work.retry.length == 0 ? DONE : [resume, ...work.retry].join("\n")
   if (next.length > 1048576) fail Unverified
-  if (again || next != prior) durablePublish.durableAtomicPublishSync(receipt, next, { mode: 0o600, parent: "must-stand" })
+  if (next == DONE) {
+    finishMove(ours, receipt, started)
+  } else if (next != prior) {
+    durablePublish.durableAtomicPublishSync(receipt, next, { mode: 0o600, parent: "must-stand" })
+  }
   stayed(kept + work.kept)
   const count = work.left + work.retry.length
   if (count == 0) return null
