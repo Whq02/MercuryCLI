@@ -106,7 +106,8 @@ function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shel
       return browserValidationText.secretGrammar("emulation.credentials.secret", ref)
     }
   }
-  if (input.op == "viewport" && !input.emulationGiven && (input.width == null || input.height == null)) {
+  const sizes = (input.width == null ? 0 : 1) + (input.height == null ? 0 : 1)
+  if (input.op == "viewport" && !input.emulationGiven && sizes < 2 || input.op == "open" && sizes == 1) {
     return browserValidationResultWords.VIEWPORT_NEEDS
   }
   return webResultText.raw("")

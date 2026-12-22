@@ -51,6 +51,8 @@ function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.O
     target = owners.originOf(url)
   }
   const held = target == null ? run.sessionAtEntry : -1
+  const entry = run.sessionAtEntry < 0 ? "" : w.tabs[run.sessionAtEntry].target
+  const before = entry == "" ? null : browserEmulation.plainSize(w, entry)
   let s = held
   if (held < 0) {
     const agent = owners.agentOf(w)
@@ -72,7 +74,13 @@ function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.O
   }
   const lease = persist == null ? webResultText.raw("") : browserActionText.lease(run.tab, persist)
   sessionNavigation.bringTabToFront(w, s)
-  const environment = carriedEmulation(w, s, run)
+  let environment = carriedEmulation(w, s, run)
+  const size = input.width != null ? browserEmulation.sizeOf(input.width, input.height, input.deviceScaleFactor) : w.tabs[s].target == entry ? null : before
+  if (size != null) {
+    const sized = browserOps.viewportOn(w, s, { ...run, input: { ...input, width: size.width, height: size.height, deviceScaleFactor: size.scale } })
+    if (sized.outcome == "failed") return sized
+    if (input.width != null) environment = webResultText.join([environment, webResultText.raw(`\n  ${page.viewportWords(w, s)}`)], "")
+  }
   const h = owners.holdOf(w, s)
   const resolution = w.holds[h].resolution
   if (url == null) {

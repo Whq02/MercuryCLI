@@ -34,6 +34,10 @@ const PROTOCOL_PREFIX = regex.compile("^Protocol error \\([A-Za-z.]+\\): ", "")
 
 type Spot = { h: int, p: int }
 
+function sizeOf(width: float | null, height: float | null, scale: float | null): Size {
+  return { width, height, scale }
+}
+
 function locate(w: sessionShapes.World, target: string): Spot {
   for (let h = 0; h < w.holds.length; h += 1) {
     for (let p = 0; p < w.holds[h].pages.length; p += 1) {
@@ -1476,6 +1480,13 @@ function notePlainSize(mut w: sessionShapes.World, h: int, p: int, width: int, h
     state.environment = e
   }
   w.holds[h].pages[p].emulation = state
+}
+
+function plainSize(w: sessionShapes.World, target: string): Size | null {
+  const at = locate(w, target)
+  if (at.h < 0 || at.p < 0 || emulationActive(w, at.h, at.p)) return null
+  const fields = w.holds[at.h].pages[at.p].emulation?.fields
+  return fields?.width == null ? null : sizeOf(fields.width, fields.height, fields.scale)
 }
 
 function heldDevice(w: sessionShapes.World, h: int, p: int): Held | null

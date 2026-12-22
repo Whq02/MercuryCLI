@@ -20,10 +20,6 @@ function viewportSizeOp(mut w: sessionShapes.World, s: int, width: int, height: 
   return { result: browserActionText.viewportSet(width, height, shown, page.pageWhere(w, s)), outcome: "succeeded" }
 }
 
-function size(width: float | null, height: float | null, scale: float | null): browserEmulation.Size {
-  return { width, height, scale }
-}
-
 function viewportHeldOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, held: browserEmulation.Held | null): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const input = run.input
   const width = Math.floor(input.width ?? 0.0)
@@ -34,14 +30,14 @@ function viewportHeldOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRu
     scale = asked < 1.0 ? 1.0 : asked > 3.0 ? 3.0 : asked
   }
   const at = page.where(w, s)
-  const applied = browserEmulation.applyEmulation(w, at.h, at.p, null, size(0.0 + (width < 320 ? 320 : width > 3840 ? 3840 : width), 0.0 + (height < 240 ? 240 : height > 2160 ? 2160 : height), scale), "", owners.sessionAttached(w, s))
+  const applied = browserEmulation.applyEmulation(w, at.h, at.p, null, browserEmulation.sizeOf(0.0 + (width < 320 ? 320 : width > 3840 ? 3840 : width), 0.0 + (height < 240 ? 240 : height > 2160 ? 2160 : height), scale), "", owners.sessionAttached(w, s))
   return viewportAnswer(w, s, run, held, applied)
 }
 
 function viewportEmulationOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, held: browserEmulation.Held | null, request: json.Value, answers: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const input = run.input
   const at = page.where(w, s)
-  const applied = browserEmulation.applyEmulation(w, at.h, at.p, request, size(input.width, input.height, input.deviceScaleFactor), answers, owners.sessionAttached(w, s))
+  const applied = browserEmulation.applyEmulation(w, at.h, at.p, request, browserEmulation.sizeOf(input.width, input.height, input.deviceScaleFactor), answers, owners.sessionAttached(w, s))
   const paired = cdp.maybe(cdp.field(request, "credentials"), "secret")
   let failedCredentials = false
   for (const line of applied.failures) {
