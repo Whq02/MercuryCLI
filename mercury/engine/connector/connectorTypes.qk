@@ -267,7 +267,7 @@ type WorkRowV1 = {
   transcriptAgentId?: string,
   idle?: bool,
   stopReason?: string,
-  phase?: json.Value,
+  phase?: crewmateWait.CrewmateWaitV1,
   paused?: json.Value,
   unreadNotices?: int,
   command?: string,

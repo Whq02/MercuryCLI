@@ -58,11 +58,11 @@ function headed(prev: CrewmateWaitV1 | null, nowMs: int): CrewmateWaitV1 {
   return prev != null && (prev.phase == "reasoning" || prev.phase == "streaming") ? prev : entered(prev, "replying", nowMs)
 }
 
-function retrying(prev: CrewmateWaitV1 | null, fault: dialog.Fault | null, waitMs: int, attempt: int, nowMs: int): CrewmateWaitV1 | null {
-  if (waitMs <= 0) {
+function retrying(prev: CrewmateWaitV1 | null, fault: dialog.Fault | null, retry: dialog.Retry | null, nowMs: int): CrewmateWaitV1 | null {
+  if (retry == null || retry.waitMs <= 0) {
     return prev
   }
-  return { phase: "retry", sinceMs: nowMs, budgetMs: waitMs, reason: retryReasonOf(fault), attempt }
+  return { phase: "retry", sinceMs: nowMs, budgetMs: retry.waitMs, reason: retryReasonOf(fault), attempt: retry.attempt, of: retry.total }
 }
 
 function flowed(prev: CrewmateWaitV1 | null, phase: "reasoning" | "streaming", streamed: int, nowMs: int): CrewmateWaitV1 | null {
@@ -81,7 +81,7 @@ function foldCrewmateWaitEvent(prev: CrewmateWaitV1 | null, event: dialog.Event,
     case "text", "arguments":
       return flowed(prev, "streaming", event.text.length, nowMs)
     case "retry":
-      return retrying(prev, event.fault, event.retry?.waitMs ?? 0, event.retry?.attempt ?? 0, nowMs)
+      return retrying(prev, event.fault, event.retry, nowMs)
   }
   return prev
 }
@@ -140,7 +140,7 @@ function crewmateWaitWords(wait: CrewmateWaitV1 | null, nowMs: int | null): stri
       return `waiting for the first byte${counter != null ? `${itemGap.GAP}${counter}` : ""}, limit ${crewmateWaitBudget(wait.budgetMs ?? 0)}`
     case "retry": {
       const ladder = wait.attempt != null ? ` (retry ${wait.attempt}${wait.of != null ? ` of ${wait.of}` : ""})` : ""
-      return `retrying in ${crewmateWaitBudget(wait.budgetMs ?? 0)} \u{2014} ${wait.reason ?? "a provider fault"}${ladder}`
+      return `retrying in ${crewmateWaitBudget((wait.budgetMs ?? 0) - (nowMs == null ? 0 : nowMs - wait.sinceMs))} \u{2014} ${wait.reason ?? "a provider fault"}${ladder}`
     }
     case "replying":
       return "first byte in, no tokens yet"

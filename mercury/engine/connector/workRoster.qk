@@ -50,6 +50,9 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   if (seat.wait != "") {
     row.wait = seat.wait
   }
+  if (seat.state == "running") {
+    row.phase = seat.phase
+  }
   if (seat.tokens > 0) {
     row.contextTokens = seat.tokens
     row.contextWindow = seat.window

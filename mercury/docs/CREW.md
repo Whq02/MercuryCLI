@@ -89,7 +89,8 @@ You see the state in the chat, in the card `crew` and in `/crewmates`.
 
 | State | What it means | What you can do |
 | --- | --- | --- |
-| `running` | It works. The chat shows its last step. | |
+| `running` | It works. The chat shows its current step, for example `reasoning` or `streaming`. | |
+| `retrying` | The provider did not answer, or it sent an error. The row shows when the next try starts and why. | It continues automatically. |
 | `initialising…` | It has not sent a request. | |
 | `waiting for an answer` | It needs your approval. | Select an answer on the card. See [Permissions](#permissions). |
 | `waiting its turn`, `waiting for a seat` | The maximum number of crewmates or of requests is in use. In `/crewmates` you see only `waiting`. | It continues automatically. See [How many crewmates can work at once](#how-many-crewmates-can-work-at-once). |

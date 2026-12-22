@@ -84,8 +84,9 @@ function armedOf(state: AppStateStore.AppState, agents: crewFacts.CrewmateFacts[
   return agents.find(a => a.id == stopArm.id)
 }
 
-function rowHeight(facts: crewFacts.CrewmateFacts, width: int): int {
-  return 1 + (facts.state == "paused" ? wrap.lines(crewFacts.crewStatusWords(facts), max(1, width - 4)).length : 0)
+function rowNote(facts: crewFacts.CrewmateFacts, width: int, now: int): string[] {
+  const words = facts.state == "paused" ? crewFacts.crewStatusWords(facts, now) : crewFacts.crewRetrying(facts) ? crewFacts.crewPhaseWords(facts, now) : null
+  return words == null ? [] : wrap.lines(words, max(1, width - 4))
 }
 
 function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid {
@@ -125,7 +126,7 @@ function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid 
   const win = paneWindow.fitMeasuredWindow(rows.length, visible, span => paneWindow.paneWindow(rows.length, sel, span), window => {
     let height = 0
     for (let i = window.start; i < window.end; i += 1) {
-      height += rowHeight(rows[i].facts, width)
+      height += 1 + rowNote(rows[i].facts, width, state.now).length
     }
     return height
   })
@@ -165,10 +166,8 @@ function CrewmateRow(facts: crewFacts.CrewmateFacts, boardSeat: boardStore.Seat 
     line += color.paint(`${itemGap.GAP}${unread}`, tokens.warning)
   }
   let out = [wrap.clip(line, width, "\u{2026}")]
-  if (paused) {
-    for (const row of wrap.lines(crewFacts.crewStatusWords(facts, now), max(1, width - 4))) {
-      out.push(`    ${color.paint(row, tone)}`)
-    }
+  for (const row of rowNote(facts, width, now)) {
+    out.push(`    ${color.paint(row, tokens.warning)}`)
   }
   return out
 }
