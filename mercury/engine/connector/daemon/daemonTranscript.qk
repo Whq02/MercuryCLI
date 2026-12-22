@@ -317,7 +317,7 @@ function displayRowsAfterFold(rows: DisplayRow[], was: dialog.Turn[], now: dialo
   let out: DisplayRow[] = []
   for (const d of rows) {
     const before = min(d.anchor, was.length)
-    const anchor = before == 0 ? 0 : anchorAfter(now, was[before - 1])
+    const anchor = before > 0 ? anchorAfter(now, was[before - 1]) : was.length > 0 ? anchorAfter(now, was[0]) - 1 : 0
     if (anchor >= 0) {
       out.push({ ...d, anchor })
     }
