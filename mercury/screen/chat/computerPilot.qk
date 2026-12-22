@@ -163,6 +163,7 @@ function connect() uses files, shell, network, clock, random, screen, secrets {
       sendWords: (text, clientMessageId) => sent(text, clientMessageId),
       tookSentLine: clientMessageId => daemonConnector.tookSentLine(session, clientMessageId),
       interrupt: () => interruptKeys.interruptFocusedTurn(clock.now()),
+      otherStop: "press esc in the terminal",
       notice: text => say(text, "warning"),
       rest: () => companionData.companionRest(id),
       shortcut: () => companionData.companionShortcut(id),
@@ -195,8 +196,8 @@ function prepare(p: Pilot) uses files, shell, network, clock, random, screen, se
   companionHost.prepareCompanion()
 }
 
-function expected(p: Pilot): bool uses files, shell {
-  return p.session != "" && companionData.companionOn(p.id) && companionScreen.companionScreen().state == "ok" && companionHost.companionExpected()
+function comes(p: Pilot): bool uses files, shell {
+  return companionData.companionOn(p.id) && companionScreen.companionScreen().state == "ok" && companionHost.companionExpected()
 }
 
 function settle() uses files, shell, network, clock, random, screen, secrets {

@@ -39,7 +39,7 @@ function feedback(answer: connectorTypes.AskAnswerV1): Input from daemonConnecto
   return prompt(daemonAsks.feedbackOf(answer))
 }
 
-function gesture(text: string): Input from dispatch, computerPilot, CopyeditPanel, copyeditCommand {
+function gesture(text: string): Input from dispatch, computerPilot, claimPilot, CopyeditPanel, copyeditCommand {
   return prompt(text)
 }
 

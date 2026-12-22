@@ -568,7 +568,7 @@ function treeRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   call.run.outcome = "succeeded"
 }
 
-function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: desktopSession.DesktopCheckedAct | null): ComputerAnswer uses files, shell, clock, random, screen, secrets {
+function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: desktopSession.DesktopCheckedAct | null): ComputerAnswer uses files, shell, network, clock, random, screen, secrets {
   const input = call.input
   const find = driver.findApplication
   const activate = driver.activateApplication

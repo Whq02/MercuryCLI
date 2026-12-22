@@ -4,6 +4,7 @@ type CompanionHostNeeds = {
   sendWords: ((text: string, clientMessageId: string) => connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets),
   tookSentLine: ((clientMessageId: string) => bool),
   interrupt: (() => bool uses files, shell, network, clock, random, screen),
+  otherStop: string,
   notice: ((text: string) => void uses clock),
   rest: (() => companionWire.CompanionRest uses files, shell),
   shortcut: (() => string | null uses files, shell),
@@ -31,7 +32,6 @@ const COMPANION_RECEIPTS = 2
 const COMPANION_GLANCE_MS = 0
 const COMPANION_STARTS = 3
 const STARTED_AGAIN = "Computer Pilot stopped. Mercury started it again."
-const NOT_STARTED = "Computer Pilot did not start this time. To stop Mercury, press esc in the terminal. Computer Pilot starts again the next time Mercury uses your screen."
 
 let hosts: Map<string, Host> = new Map()
 
@@ -69,6 +69,10 @@ door function preparationCancelled(): After uses shell, clock {
 door function companionExpected(): bool {
   const host = hosts.get("host")
   return host == null || !host.held || host.live != null
+}
+
+door function companionComing(): bool {
+  return hosts.get("host")?.live != null
 }
 
 door function holdSet(active: bool): After uses files, shell, clock, random, screen {
@@ -358,7 +362,7 @@ function notStarted(mut host: Host, mut after: After) uses shell, clock {
     return
   }
   host.saidNotStarted = true
-  after.notices.push(NOT_STARTED)
+  after.notices.push(`Computer Pilot did not start this time. To stop Mercury, ${host.needs.otherStop}. Computer Pilot starts again the next time Mercury uses your screen.`)
 }
 
 function prepare(mut host: Host) uses files, shell, clock, random, screen {

@@ -39,7 +39,7 @@ function left() uses files, shell, network, clock, random, screen {
   keepHooked(null)
   computerPilot.dropHost()
   computerPilot.keepPilot(null)
-  desktopClaim.expectPilot("")
+  desktopClaim.servePilot("", false)
 }
 
 function tick() uses files, shell, network, clock, random, screen, secrets {
@@ -69,7 +69,7 @@ function tick() uses files, shell, network, clock, random, screen, secrets {
     companionHost.companionPump()
   }
   const now = computerPilot.pilotNow()
-  desktopClaim.expectPilot(now != null && computerPilot.expected(now) ? now.session : "")
+  desktopClaim.servePilot(now == null ? "" : now.session, now != null && computerPilot.comes(now))
   for (const said of computerPilot.takeSaid()) {
     chat.noticed(said.level, said.text)
   }
