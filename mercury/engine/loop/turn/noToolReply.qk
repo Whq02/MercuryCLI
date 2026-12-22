@@ -264,7 +264,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       state.announcedStepNudges += 1
       noted(request, session, "warning", ANNOUNCED_STEP_NOTICE)
       runnerRows.recovered("announced_step")
-      pushed(request, session, [recovery(providerResultWords.ANNOUNCED_STEP_NUDGE)])
+      pushed(request, session, [recovery(seat == "" ? providerResultWords.ANNOUNCED_STEP_NUDGE : providerResultWords.ANNOUNCED_STEP_NUDGE_SEAT)])
       state.stopHookActive = false
       return AGAIN
     }

@@ -272,7 +272,7 @@ function outcomeOf(data: json.Value): Outcome | null {
 }
 
 function asksToGoOn(turn: dialog.Turn): bool {
-  return turn.parts.some(part => part.kind == "text" && (part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today || apiErrorRows.isStreamFaultRecoveryNudgeText(part.text) || chantGuard.isChantNudgeText(part.text)))
+  return turn.parts.some(part => part.kind == "text" && (part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today || part.text == providerResultWords.ANNOUNCED_STEP_NUDGE_SEAT.today || apiErrorRows.isStreamFaultRecoveryNudgeText(part.text) || chantGuard.isChantNudgeText(part.text)))
 }
 
 function lastReply(turns: dialog.Turn[]): string[] {
