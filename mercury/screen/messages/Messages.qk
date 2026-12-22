@@ -500,6 +500,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
+        if (part.kind == "text" && typedPrompt(part.text)) {
+          attached = hangEarlier(w, attached, part.rowAt)
+        }
         const drawn = w.rows.length
         if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, stamp(w, part.rowAt ?? turn.at ?? null, null), part.id, part.system ?? false, operatorTurns.fromMain(turn))) {
           w.rows.push({ kind: "fold", text: part.text })
@@ -514,17 +517,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           break
         }
         if (part.kind == "text" && w.rows.length > drawn && w.rows[drawn].kind == "command") {
-          const printed = part.rowAt
-          let later: Attached[] = []
-          for (const each of attached) {
-            const at = each.at
-            if (printed != null && at != null && at < printed) {
-              w.rows.push(each.row)
-            } else {
-              later.push(each)
-            }
-          }
-          attached = later
+          attached = hangEarlier(w, attached, part.rowAt)
         }
         if (part.kind == "image" && !turn.parts.some(word => word.kind == "text" && word.meta != true && word.text.includes("[Image #"))) {
           w.rows.push({ kind: "image" })
@@ -1224,6 +1217,19 @@ function reportRows(tok: mercuryTokens.Tokens, reports: json.Value[] | null, ver
     rows = rows.concat(AttachmentMessage.AttachmentMessage(tok, "diagnostics", fields, verbose, verbose, max(1, width - 2)).map(line => `  ${line}`))
   }
   return rows
+}
+
+function hangEarlier(mut w: Walk, attached: Attached[], until: int | null): Attached[] {
+  let later: Attached[] = []
+  for (const each of attached) {
+    const at = each.at
+    if (until != null && at != null && at < until) {
+      w.rows.push(each.row)
+    } else {
+      later.push(each)
+    }
+  }
+  return later
 }
 
 function attachedRow(part: dialog.Part): Row | null {
