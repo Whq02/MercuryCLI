@@ -26,8 +26,7 @@ function clear(name: string) uses files, clock {
   }
 }
 
-function restore(record: string, name: string) uses files {
-  const bytes = files.read(path(record, name)) catch { return }
-  const saved = json.parse<Record>(bytes) catch { return }
-  chat.crewed(crew.change(name, { state: "failed", pause: saved.pause, last: saved.pause.words, doing: "", wait: "", ended: saved.armedAt }))
+function read(record: string, name: string): Record | null uses files {
+  const bytes = files.read(path(record, name)) catch { return null }
+  return json.parse<Record>(bytes) catch { return null }
 }

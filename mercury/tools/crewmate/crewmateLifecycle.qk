@@ -1,3 +1,5 @@
+const RESET_LOOK_MS = 5000
+
 type Registration = { generation: int, record: pauseCarry.Record }
 
 let interrupted: Map<string, crewmatePause.Pause> = new Map()
@@ -122,7 +124,10 @@ function probeProviderAnswers(name: string): bool uses files, shell, screen, net
 function timer(name: string, generation: int, saved: pauseCarry.Record): int uses files, shell, screen, network, clock, random, secrets {
   const until = saved.pause.resumesAtMs
   if (until != null) {
-    clock.sleep(crewmatePause.windowPauseResumeDelayMs(until, clock.now()))
+    const end = clock.mark() + crewmatePause.windowPauseResumeDelayMs(until, clock.now())
+    while (clock.mark() < end && registered(name, generation)) {
+      clock.sleep(min(end - clock.mark(), RESET_LOOK_MS))
+    }
     resume(name, generation, false)
     return 0
   }
@@ -167,6 +172,14 @@ function arm(name: string, saved: pauseCarry.Record) uses files, shell, screen, 
     pauseCarry.write(name, saved)
     schedule(name, generation, saved)
   }
+}
+
+function restore(record: string, name: string) uses files, shell, screen, network, clock, random, secrets {
+  const saved = pauseCarry.read(record, name)
+  if (saved == null) {
+    return
+  }
+  arm(name, saved)
 }
 
 function waitIsWindow(pause: crewmatePause.Pause, now: int): bool uses files, shell {
