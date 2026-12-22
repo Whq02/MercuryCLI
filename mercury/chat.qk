@@ -7,7 +7,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], extensionLines?: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, reviving: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], extensionLines?: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, reviving: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int, renewing: bool }
 
 type Completing = { input: string, at: int }
 
@@ -59,7 +59,7 @@ let unshown = ""
 type RootWindow = { window: Screen, draw: renderer.Draw | null, modes: string }
 
 function makeWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): Screen {
-  return { state, previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, reviving: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "", commanding: 0 }
+  return { state, previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, reviving: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "", commanding: 0, renewing: false }
 }
 
 function prepareRootWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): RootWindow uses screen, shell, files, clock {
@@ -282,6 +282,13 @@ door function hold(on: bool): bool {
   }
   app.away = on
   return true
+}
+
+door function renewing(on: bool) {
+  if (app == null) {
+    return
+  }
+  app.renewing = on
 }
 
 door function clipboardHintDue(now: int): bool {

@@ -96,7 +96,7 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   const began = clock.ticks()
   let visible = s.state
   for (const line of s.lines) {
-    if (line.landingId == null) {
+    if (line.landingId == null && !s.renewing) {
       continue
     }
     visible.queued.push(operatorInput.line(line.input))

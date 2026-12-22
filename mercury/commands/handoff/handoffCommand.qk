@@ -6,7 +6,7 @@ const NONE_GIVEN = "No note was kept: the model gave none."
 const NOT_WRITTEN = "No note was kept: it could not be written to the record of this project."
 const MID_TURN = "this session is mid-turn \u{2014} esc to interrupt it, then /handoff"
 const HANDOFF_TURNS = 2
-const NOTE_WAIT_MS = 180000
+const NOTE_WAIT_MS = 120000
 const TURN_END_WAIT_MS = 15000
 const POLL_MS = 100
 
@@ -43,15 +43,16 @@ function noteAt(key: string | null, sessionId: string): string uses files, shell
   return ledger.ledgerEntryOf(ledger.readLedger(path), sessionId)?.handoff?.at ?? ""
 }
 
-function answered(rowsBefore: int): bool {
+function answered(since: int): bool {
   const marks = [`<${messageTags.LOCAL_COMMAND_STDOUT_TAG}>`, `<${messageTags.LOCAL_COMMAND_STDERR_TAG}>`, prompts.INTERRUPT_MESSAGE]
-  const since = focusedConnector.records()
-  for (let i = max(0, rowsBefore); i < since.length; i += 1) {
-    for (const part of since[i].parts) {
-      const text = dialog.textOf(part)
-      for (const mark of marks) {
-        if (text.includes(mark)) {
-          return true
+  for (const row of focusedConnector.records()) {
+    for (const part of row.parts) {
+      if (part.kind == "text" && (part.rowAt ?? 0) >= since) {
+        const text = part.text
+        for (const mark of marks) {
+          if (text.includes(mark)) {
+            return true
+          }
         }
       }
     }
@@ -66,15 +67,25 @@ function fromTheWindow(mut chatting: chat.Chatting): processSlashCommand.Answer 
   const sessionId = focusedConnector.focusedSessionId()
   const key = mnemePaths.mnemeProjectKeyFor(focusedConnector.workspace().projectRoot)
   const before = noteAt(key, sessionId)
-  const rowsBefore = focusedConnector.records().length
-  const sent = daemonConnector.dispatchSlash(sessionId, operatorInput.confirmed("/handoff"), clock.now())
+  const asked = clock.now()
+  const sent = daemonConnector.dispatchSlash(sessionId, operatorInput.confirmed("/handoff"), asked)
   if (sent.state == "refused") {
     return processSlashCommand.said("handoff", "", `No note was kept: ${sent.detail}`, false, chatting)
   }
   chat.working(WRITING_THE_NOTE, clock.now())
+  chat.renewing(true)
+  const answer = renewed(chatting, sessionId, key, before, asked)
+  chat.renewing(false)
+  return answer
+}
+
+function renewed(mut chatting: chat.Chatting, sessionId: string, key: string | null, before: string, asked: int): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const began = clock.awake()
-  while (!answered(rowsBefore) && clock.awake() - began < NOTE_WAIT_MS) {
+  while (!answered(asked) && clock.awake() - began < NOTE_WAIT_MS) {
     clock.sleep(POLL_MS)
+  }
+  if (!answered(asked)) {
+    focusedConnector.interrupt(sessionId, clock.now())
   }
   const settling = clock.awake()
   while (focusedConnector.turnActive() && clock.awake() - settling < TURN_END_WAIT_MS) {

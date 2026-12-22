@@ -72,7 +72,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   }
   const sentAt = submittedAt ?? s.state.now
   const input = operatorInput.submitted(forward, entryMode ?? "prompt", sentAt)
-  if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
+  if (s.state.busy && !s.renewing && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
     commandQueue.enqueue({ value: input, sentAt, pastedContents }, s.state.now)
     s.state.queued.push(input.text)
     if (!commandQueue.queuedWordsWaitForTurnEnd()) {
