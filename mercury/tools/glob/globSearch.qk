@@ -141,19 +141,10 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
   const matchAnswer = answerOf(matched)
   const universeAnswer = answerOf(universe)
   const denial = filesystem.readDenial(rules ?? permissionDoor.toolPermissionContext(), searchDir)
-  let readableUniverse: Map<string, bool> = new Map()
-  for (const file of universeAnswer.lines) {
-    if (!filesystem.readDeniedBy(denial, file)) {
-      readableUniverse.set(file, true)
-    }
-  }
-  let readableMatches: string[] = []
-  for (const file of matchAnswer.lines) {
-    if (!filesystem.readDeniedBy(denial, file)) {
-      readableMatches.push(file)
-    }
-  }
-  const visible = newestFirst(readableMatches.filter(file => readableUniverse.has(file)))
+  const readableMatches = matchAnswer.lines.filter(file => !filesystem.readDeniedBy(denial, file))
+  const wanted = new Set(readableMatches)
+  const seen = new Set(universeAnswer.lines.filter(file => wanted.has(file)))
+  const visible = newestFirst(readableMatches.filter(file => seen.has(file)))
   const complete = matchAnswer.complete && universeAnswer.complete
   const truncated = visible.length > offset + limit
   return {
