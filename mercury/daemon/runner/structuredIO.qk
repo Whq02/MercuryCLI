@@ -223,7 +223,7 @@ function writeText(last: json.Value, status: string) uses screen {
     screen.write(`${caretEscape.caretEscape(answer)}${answer.endsWith("\n") ? "" : "\n"}`)
     return
   }
-  if ((status == "blocked" || status == "turn_limit") && answer != "") {
+  if ((status == "blocked" || status == "turn_limit" || status == "failed") && answer != "") {
     screen.write(`${caretEscape.caretEscape(answer)}${answer.endsWith("\n") ? "" : "\n"}`)
   }
   screen.error(endedSentence(last, status))

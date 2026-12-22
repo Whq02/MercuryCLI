@@ -1,6 +1,8 @@
 type OutcomeHold = "waiting" | "released" | "draining"
 
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, goesOn: bool, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stood: string, goesOn: bool, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
+
+type Standing = { answer: string, stood: string }
 
 let armed = false
 let partial = false
@@ -320,7 +322,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", goesOn: false, stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stood: "", goesOn: false, stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -382,7 +384,8 @@ door function continuing(parts: dialog.Part[], now: int) {
     emitRow(rows, project.stamp(row, now))
   }
   const said = lastText(parts)
-  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "", answer: said == "" ? f.answer : f.goesOn ? f.answer + said : said, goesOn: said != "" || f.goesOn }
+  const stands = standingWith(f, said)
+  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "", answer: stands.answer, stood: stands.stood, goesOn: said != "" || f.goesOn }
 }
 
 door function answerGoesOn() {
@@ -391,6 +394,19 @@ door function answerGoesOn() {
     return
   }
   flight = { ...f, goesOn: true }
+}
+
+function standingWith(f: Flight, said: string): Standing {
+  if (said == "") {
+    return { answer: f.answer, stood: f.stood }
+  }
+  if (!f.goesOn) {
+    return { answer: said, stood: "" }
+  }
+  if (said.startsWith(f.answer.slice(f.stood.length))) {
+    return { answer: f.stood + said, stood: f.stood }
+  }
+  return { answer: f.answer + said, stood: f.answer }
 }
 
 function lastText(parts: dialog.Part[]): string {
@@ -433,9 +449,9 @@ door function replied(parent: string, named: string, model: string, parts: dialo
   }
   g.early = []
   const said = lastText(parts)
-  if (said != "") {
-    g.answer = g.goesOn ? g.answer + said : said
-  }
+  const stands = standingWith(g, said)
+  g.answer = stands.answer
+  g.stood = stands.stood
   g.goesOn = g.goesOn && said == "" && !parts.some(part => part.kind == "call")
   g.stop = stop
   g.steps += 1
@@ -642,7 +658,7 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   }
   lastOutcome = status
   const billed = project.modelUsageRows(f.atStart, f.usage.reasoning)
-  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: status == "turn_limit" && f.answer == "" ? null : f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices, recoveries: f.recoveries }), now)
+  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: status == "failed" ? (f.goesOn && f.answer != "" ? f.answer : null) : status == "turn_limit" && f.answer == "" ? null : f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices, recoveries: f.recoveries }), now)
   if (!canRelease(hold, agents == 0)) {
     held.push(outcome)
   } else {

@@ -173,6 +173,9 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
 
   if (reply.stop == "max_tokens" && chant == null && reasoningOnly == null && refused.length == 0) {
     const began = state.recoveryBegan ?? clock.awake()
+    if (seat == "") {
+      runnerRows.answerGoesOn()
+    }
     if (!continuationAdded(state.lastOutputLimitReply, said)) {
       noted(request, session, "warning", OUTPUT_LIMIT_STOP_REPEAT)
     } else if (crew.halted(seat)) {
@@ -183,9 +186,6 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       noted(request, session, "warning", OUTPUT_LIMIT_STOP_CLOCK)
     } else {
       pushed(request, session, [recovery(providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT)])
-      if (seat == "") {
-        runnerRows.answerGoesOn()
-      }
       state.recoveryBegan = began
       state.maxOutputTokensRecoveryCount += 1
       state.lastOutputLimitReply = said

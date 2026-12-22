@@ -213,7 +213,7 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
     fields.set("stop", jsonvalue.text(stop))
   }
   const answer = facts.answer
-  if ((facts.status == "completed" || facts.status == "blocked" || facts.status == "turn_limit") && answer != null) {
+  if ((facts.status == "completed" || facts.status == "blocked" || facts.status == "turn_limit" || facts.status == "failed") && answer != null) {
     fields.set("answer", jsonvalue.text(answer))
   }
   const structured = facts.structured
