@@ -55,6 +55,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_sequence", "join", 3)
     case builtin.INDEX:
       search(t, b, p, id, "find", "findFrom")
+    case builtin.NEEDS:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_search", "window", 4)
     case builtin.POP:
       pop(t, b, p, id, typekey.scalar(typekey.element(t, held(t, id))))
     case builtin.STRING:

@@ -252,22 +252,33 @@ function holds(sieve: block, from: block, size: number): bool {
   if (size > 1 && (load8(from) == 0xff && load8(from + 1) == 0xfe || load8(from) == 0xfe && load8(from + 1) == 0xff)) {
     return true
   }
+  return opening(sieve, from, size, 0) >= 0
+}
+
+function window(h: block, text: text, needs: text, index: number): int {
+  const sieve = sieve(h, needs)
+  const at = opening(sieve, text + layout.TEXT, load(text + layout.LENGTH), index > 0 ? index : 0)
+  rt_heap.free(h, sieve)
+  return at
+}
+
+function opening(sieve: block, from: block, size: number, start: number): int {
   const word = load(sieve + WORD)
   if (word != 0) {
-    return findIn(from, size, word, 0) >= 0
+    return findIn(from, size, word, start)
   }
   const reach = load(sieve + LEAST) - 1
   const jumps = sieve + JUMPS
   const end = from + size
-  let at = from + reach
+  let at = from + start + reach
   while (at < end) {
     const jump = load8(jumps + load8(at))
     if (jump == 0 && opens(sieve, at - reach, reach)) {
-      return true
+      return at - reach - from
     }
     at += jump == 0 ? 1 : jump
   }
-  return false
+  return -1
 }
 
 function opens(sieve: block, at: block, reach: number): bool {

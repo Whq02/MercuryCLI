@@ -145,6 +145,7 @@ function quiet(target: string): bool {
     case builtin.STARTS:
     case builtin.ENDS:
     case builtin.INDEX:
+    case builtin.NEEDS:
     case builtin.INCLUDES:
     case builtin.SLICE:
     case builtin.SPLIT:

@@ -679,6 +679,8 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "charCodeAt":
       case "codePointAt":
         return apply(t, b, s, id, name, [typekey.INT], "#" + name, name == "charAt" ? typekey.STRING : typekey.INT)
+      case "indexOfNeeds":
+        return apply(t, b, s, id, name, [typekey.STRING, typekey.INT], builtin.NEEDS, typekey.INT)
       case "endsWith":
         return apply(t, b, s, id, name, [typekey.STRING], builtin.ENDS, typekey.BOOL)
       case "toLower":
