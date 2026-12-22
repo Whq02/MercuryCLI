@@ -1304,6 +1304,11 @@ function tunePod(api: hostVendors.HostVendor, record: hostStore.HostRecord, ask:
   hostTune.runTune(hostDoor.modelTitle(recipe), listed, [], null, record, ask, emit)
 }
 
+function gone(run: RoadRun, pod: runpod.HostPod, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, clock, screen {
+  emit({ title: llmhostWords.word("manage"), words: "", host: { id: pod.id, price: 0.0, startedAt: pod.createdAt, status: "TERMINATED" } })
+  return { ok: false, words: run.record?.error ?? "Instance terminated." }
+}
+
 function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
   let run = start
   const api = run.api
@@ -1320,7 +1325,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     }
     const record = run.record
     if (record?.status == "TERMINATED") {
-      return { ok: false, words: record?.error ?? "Instance terminated." }
+      return gone(run, pod, emit)
     }
     mark(run, emit)
     const generation = watchingRecord()
@@ -1336,7 +1341,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     shown = null
     run = refreshed(run)
     if (run.record?.status == "TERMINATED") {
-      return { ok: false, words: run.record?.error ?? "Instance terminated." }
+      return gone(run, pod, emit)
     }
     if (action == null || action == "close") {
       return closed(run, pod)
