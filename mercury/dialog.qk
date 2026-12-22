@@ -38,7 +38,7 @@ type Part =
     level?: "info" | "warning" | "error" | "suggestion" | "recovery",
   }
   | { kind: "thinking", id: string, binding: string, text: string }
-  | { kind: "call", id: string, name: string, text: string, searchItem?: string, callNamespace?: string, extraContent?: string, providerText?: string, providerBinding?: string }
+  | { kind: "call", id: string, name: string, text: string, providerId?: string, searchItem?: string, callNamespace?: string, extraContent?: string, providerText?: string, providerBinding?: string }
   | { kind: "server", id: string, name: string, block: string }
   | {
     kind: "result",

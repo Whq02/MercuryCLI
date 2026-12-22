@@ -102,8 +102,9 @@ function local(r: dialog.Request, target: route.Target, limitMs: int): Stream us
   return localWith(r, target, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs })
 }
 
-function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream uses clock {
+function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream uses clock, random {
   const now = clock.mark()
+  const ids = wirecore.callIds(r.history, uuid.randomUUID().slice(0, 8))
   return {
     done: false,
     target: target,
@@ -123,10 +124,10 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     frames: awsevents.start(),
     anthropic: anthropic.start(),
     responses: responses.start(),
-    completions: completions.start(),
+    completions: completions.start(ids),
     generatecontent: generatecontent.start(),
     interactions: interactions.startFor(r.maxOutput, wirecore.number(wirecore.parse(r.extra ?? ""), "promptTokens")),
-    ollamachat: ollamachat.start(),
+    ollamachat: ollamachat.start(ids),
     connectwire: connectwire.start(),
     kirowire: kirowire.start(),
     duowire: duowire.start(),
@@ -148,7 +149,7 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
   }
 }
 
-function relayed(r: dialog.Request, target: route.Target, link: relayArm.RelayLink, build: string | null, wait: Windows): Stream uses clock, network {
+function relayed(r: dialog.Request, target: route.Target, link: relayArm.RelayLink, build: string | null, wait: Windows): Stream uses clock, network, random {
   let s = blank(r, target, wait)
   s.relay = relayStream.open(link, { build, target, request: r })
   return s

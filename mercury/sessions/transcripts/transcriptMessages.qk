@@ -195,6 +195,7 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
         const input = inputOf(part.text)
         block.set("input", input)
         if (json.stringify(input) != part.text) block.set("inputText", part.text)
+        if (part.providerId != null) block.set("providerId", part.providerId)
         if (part.searchItem != null) block.set("searchItem", part.searchItem)
         if (part.callNamespace != null) block.set("callNamespace", part.callNamespace)
         if (part.providerText != null && part.providerBinding != null) {
@@ -716,7 +717,7 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
       const text = entryCodec.string(b.get("inputText")) ?? (input == null ? "{}" : json.stringify(input))
       const searchItem = rowGraph.str(b.get("searchItem"))
       const callNamespace = rowGraph.str(b.get("callNamespace"))
-      parts.push({ kind: "call", id: rowGraph.str(b.get("id")), name: rowGraph.str(b.get("name")), text, searchItem: searchItem == "" ? null : searchItem, callNamespace: callNamespace == "" ? null : callNamespace, providerText: entryCodec.string(b.get("providerText")), providerBinding: entryCodec.string(b.get("providerBinding")) })
+      parts.push({ kind: "call", id: rowGraph.str(b.get("id")), name: rowGraph.str(b.get("name")), text, providerId: entryCodec.string(b.get("providerId")), searchItem: searchItem == "" ? null : searchItem, callNamespace: callNamespace == "" ? null : callNamespace, providerText: entryCodec.string(b.get("providerText")), providerBinding: entryCodec.string(b.get("providerBinding")) })
     } else if (kind == "tool_result") {
       const body = b.get("content")
       const images = pictures(body)
