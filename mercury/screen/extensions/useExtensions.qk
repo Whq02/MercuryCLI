@@ -1,4 +1,4 @@
-type Loaded = { broken: int, undecided: int }
+type Loaded = { broken: int, undecided: int, changed: int }
 
 type LoadOutcome = { loaded: Loaded | null, detail: string }
 
@@ -58,7 +58,7 @@ function loaded(): Loaded uses files, shell, clock, random, secrets {
     }
     broken += 1
   }
-  return { broken, undecided: set.roster.entries.filter(e => extensionRoster.trustStateOf(e) == "found").length }
+  return { broken, undecided: set.roster.entries.filter(e => extensionRoster.trustStateOf(e) == "found").length, changed: set.roster.entries.filter(e => e.changedSinceApproval && e.switchedOn && e.blockedBy == null).length }
 }
 
 door function loadEnded(): int {
@@ -144,6 +144,10 @@ function tick(now: int) uses files, shell, clock, random, screen, secrets {
   if (loaded.broken > 0) {
     const words = notificationQueue.splitWayOut(`${loaded.broken} extension${loaded.broken == 1 ? " is" : "s are"} broken \u{2014} /extensions`)
     chat.toast({ key: "extensions-broken", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
+  }
+  if (loaded.changed > 0) {
+    const words = notificationQueue.splitWayOut(`${loaded.changed} extension${loaded.changed == 1 ? " changed and is" : "s changed and are"} off until you approve ${loaded.changed == 1 ? "it" : "them"} \u{2014} /extensions`)
+    chat.toast({ key: "extensions-changed", text: words.text, wayOut: words.wayOut, color: "warning", priority: "medium" }, now)
   }
   if (loaded.undecided > 0) {
     const words = notificationQueue.splitWayOut(`this project proposes ${loaded.undecided} extension${loaded.undecided == 1 ? "" : "s"} \u{2014} /extensions`)
