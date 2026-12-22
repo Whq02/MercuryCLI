@@ -151,10 +151,13 @@ function isSilentCommand(command: string): bool {
   return sawReal
 }
 
-function failedValue(code: int, stderr: string, interrupted: bool, path?: string): json.Value {
+function failedValue(code: int, stderr: string, interrupted: bool, path?: string, capture?: string): json.Value {
   let out: Map<string, json.Value> = { stdout: "", stderr, code, interrupted }
   if (path != null && path != "") {
     out.set("persistedOutputPath", path)
+  }
+  if (capture != null) {
+    out.set("capture", capture)
   }
   return out
 }

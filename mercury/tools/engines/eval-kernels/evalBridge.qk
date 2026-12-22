@@ -126,8 +126,9 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool, n
     const code = exit != null && exit.kind == "int" ? exit.int : null
     const path = wirecore.text(data, "persistedOutputPath")
     const moved = wirecore.text(data, "backgroundTaskId") != ""
-    let stdout = failed ? wirecore.text(data, "stderr") : (result.images ?? []).length > 0 ? IMAGE_NOTE : moved ? text : shellTask.clean(wirecore.text(data, "stdout"))
-    if (path != "") {
+    const held = data.map.has("capture")
+    let stdout = held ? shellTask.clean(wirecore.text(data, "capture")) : failed ? wirecore.text(data, "stderr") : (result.images ?? []).length > 0 ? IMAGE_NOTE : moved ? text : shellTask.clean(wirecore.text(data, "stdout"))
+    if (path != "" && !held) {
       stdout = files.read(path) catch {
         return { answer: { ...refused(`${path} could not be read`, "error"), target }, call }
       }

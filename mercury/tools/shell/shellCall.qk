@@ -344,7 +344,8 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     const thrown = resultBlock.failedOutput(settledOutput, p.budget, windowed, persistedPath, persistedSize)
     const text = resultBlock.join([{ today: p.web + thrown.today, text: p.web + thrown.text }, clause, copyNotice], "\n")
     const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : "")
-    return { ...part, shellRan: !interrupted, toolUseResult: BashTool.failedValue(code, text.today, interrupted, persistedPath) }
+    const data = spilled ? BashTool.failedValue(code, text.today, interrupted, persistedPath) : BashTool.failedValue(code, text.today, interrupted, persistedPath, p.web + shellOutput.stripEmptyLines(redactSecrets.redactShellResult(redactor, first)))
+    return { ...part, shellRan: !interrupted, toolUseResult: data }
   }
   let result = BashTool.blank()
   result.isImage = image != null
