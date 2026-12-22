@@ -74,7 +74,7 @@ type CommitLog = { id: string, subject: string }
 
 type CommitLink = { path: string, target: string }
 
-type Row = { type: string, runner?: string, vendor?: string, expiresAt?: string, pricePerHour?: float, hostKeySaved?: HostKeySaved, shards?: int, completed?: int, passed?: int, running?: int, mode?: string, commit?: string, parallel?: int, text?: string, shard?: int, wallMs?: int, code?: int, words?: string, waitMs?: int, step?: string, reason?: string, elapsedMs?: int, estimatedComputeUsd?: float, estimatedSeconds?: int, offset?: int, calls?: int, spentUsd?: float, budgetUsd?: float, heldUsd?: float, waiting?: int, uploaded?: string[], uploadedBytes?: int, models?: string[], modelBudgetUsd?: float, maxCalls?: int, ref?: string, row?: json.Value, kind?: string, about?: string, head?: string, commits?: int, failed?: string, uninspected?: string, log?: CommitLog[], steers?: string[], links?: CommitLink[], collides?: string[][], controlChars?: string[] }
+type Row = { type: string, runner?: string, vendor?: string, expiresAt?: string, pricePerHour?: float, hostKeySaved?: HostKeySaved, shards?: int, completed?: int, passed?: int, running?: int, mode?: string, image?: string, commit?: string, parallel?: int, text?: string, shard?: int, wallMs?: int, code?: int, words?: string, waitMs?: int, step?: string, reason?: string, elapsedMs?: int, estimatedComputeUsd?: float, estimatedSeconds?: int, offset?: int, calls?: int, spentUsd?: float, budgetUsd?: float, heldUsd?: float, waiting?: int, uploaded?: string[], uploadedBytes?: int, models?: string[], modelBudgetUsd?: float, maxCalls?: int, ref?: string, row?: json.Value, kind?: string, about?: string, head?: string, commits?: int, failed?: string, uninspected?: string, log?: CommitLog[], steers?: string[], links?: CommitLink[], collides?: string[][], controlChars?: string[] }
 
 type ReplaySeed = { target: string, vendor: string, id: string, expires: string, rate: float | null }
 
@@ -777,8 +777,9 @@ function ciWrite(mut v: CiView, line: string) uses screen, files, shell, clock f
     case "runtime": {
       const shards = r.shards ?? 1
       v.parts = shards
-      const image = flagOf(v.flags, "--image")
-      const runtime = r.mode == "bare-ssh" ? "runs on the machine itself" : r.mode == "dockerfile" ? "runs in an image built from its Dockerfile" : r.mode == "devcontainer" ? "runs in the repository\u{2019}s devcontainer" : image != null && image != "" ? `runs in the image ${image}` : "runs in a container"
+      const image = r.image ?? ""
+      const chosen = flagOf(v.flags, "--image") != null
+      const runtime = r.mode == "bare-ssh" ? "runs on the machine itself" : r.mode == "dockerfile" ? "runs in an image built from its Dockerfile" : r.mode == "devcontainer" ? "runs in the repository\u{2019}s devcontainer" : chosen ? `runs in the image ${image}` : `runs in the image ${image}${itemGap.GAP}--runtime bare-ssh runs it on the machine itself`
       ciSay(v, joined([`commit ${(r.commit ?? "").slice(0, 7)} sent with your tracked changes`, runtime, shards > 1 ? `${shards} parts, ${r.parallel ?? 0} at a time` : ""]))
       if (r.mode == "dockerfile") {
         ciPhase(v, "building the image\u{2026}", ciDefaultCtrl(v, false))

@@ -515,6 +515,17 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
   return 0
 }
 
+function runtimeRow(mode: computeRuntime.Runtime, image: string, commit: string, parsed: ParsedCi): string {
+  let fields: Fields = new Map()
+  fields.set("type", jsonText("runtime"))
+  fields.set("mode", jsonText(mode))
+  if (mode == "image") fields.set("image", jsonText(image))
+  fields.set("commit", jsonText(commit))
+  fields.set("shards", jsonInt(parsed.shards))
+  fields.set("parallel", jsonInt(parsed.parallel))
+  return json.stringify(fields)
+}
+
 function leaseRow(lease: runnerLease.RunnerLease): string {
   let fields: Fields = new Map()
   fields.set("type", jsonText("lease"))
@@ -555,8 +566,8 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   const said = parsed.requested == "bare-ssh" || lease.vendor == "vast" ? "bare-ssh" : computeTransport.remote(lease.target, computeRuntime.detectRuntime(synced.worktree, parsed.image ?? ""), { cwd: null, inputFile: null, outputFile: null }, stopped)
   if (!(said is computeRuntime.Runtime)) fail failed(`Unknown runner runtime: ${said}`)
   const mode: computeRuntime.Runtime = said
-  emit(sink, json.stringify({ type: "runtime", mode, commit: synced.commit, shards: parsed.shards, parallel: parsed.parallel }))
   let selected = parsed.image ?? "debian:bookworm-slim"
+  emit(sink, runtimeRow(mode, selected, synced.commit, parsed))
   if (mode != "bare-ssh") {
     operatorStopped(id)
     computeTransport.remote(lease.target, `touch ${q(`${lease.workdir}/docker`)}`, { cwd: null, inputFile: null, outputFile: null }, stopped)
