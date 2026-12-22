@@ -86,20 +86,14 @@ function decodeZaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
   return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
 }
 
-function refusalWords(status: int, refused: bool, where: string, said: string | null): string {
-  return `${refused ? `Z.AI models endpoint refused the credential (HTTP ${status})` : `Z.AI models endpoint returned HTTP ${status}`}${where}${said != null ? ` \u{2014} ${said}` : ""}`
-}
-
 function fetchZaiLiveModels(baseUrl: string, typed: string | null): Read uses files, shell, network, secrets {
   const got = typed == null ? compatRoadCatalogue.answered("zai", `${baseUrl}/models`) : compatRoadCatalogue.answeredWith("zai", `${baseUrl}/models`, typed)
   if (got.status == 0) {
     return { listed: { models: [], tally: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error), status: 0 } }
   }
   if (got.status < 200 || got.status > 299) {
-    const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
-    const refused = got.status == 401 || got.status == 403 || (got.status == 400 && catalogueBody.wordsNameTheKey(words))
-    const said = words.message ?? words.code
-    return { listed: { models: [], tally: 0, error: refusalWords(got.status, refused, "", said), status: refused ? 401 : got.status }, said, http: got.status }
+    const refused = catalogueBody.refusedList("Z.AI", got.status, got.body)
+    return { listed: { models: [], tally: 0, error: refused.error, status: refused.status == 403 ? 401 : refused.status }, said: refused.said, http: got.status }
   }
   const parsed = wirecore.parse(got.body)
   if (parsed == null) {
@@ -142,7 +136,7 @@ function zaiList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalo
   if (second.listed.error == "" || second.listed.status != 401) {
     return listedOn("coding", second)
   }
-  return { models: [], tally: 0, error: refusalWords(401, true, " on the general base and on the Coding Plan base", first.said), status: 401 }
+  return { models: [], tally: 0, error: catalogueBody.listRefusal("Z.AI", 401, true, " on the general base and on the Coding Plan base", first.said), status: 401 }
 }
 
 function zaiRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {

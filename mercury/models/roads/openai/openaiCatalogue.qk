@@ -165,7 +165,7 @@ function modelsFrom(answered: fetchDeadline.Answered): Listed {
     return { models: [], error: answered.error }
   }
   if (answered.status != 200) {
-    return { models: [], error: `http-${answered.status}` }
+    return { models: [], error: catalogueBody.refusedList("OpenAI", answered.status, answered.body).error }
   }
   const body = wirecore.parse(answered.body)
   const data = wirecore.at(body, "data")
@@ -340,6 +340,15 @@ function qualifiedGptCandidates(sourceKind: OpenaiAccountSourceKind): GptCandida
     out.push(candidate)
   }
   return out.sorted((a, b) => a.unparsed != b.unparsed ? (a.unparsed ? 1 : -1) : (a.live.priority ?? 2147483647) - (b.live.priority ?? 2147483647))
+}
+
+function headGptCandidate(sourceKind: OpenaiAccountSourceKind): GptCandidate | null {
+  const candidates = qualifiedGptCandidates(sourceKind)
+  if (candidates.length == 0 || candidates[0].live.priority != null) {
+    return candidates.at(0)
+  }
+  const newest = providerFrontier.openaiSessionDefault(candidates.map(each => each.canonicalId))?.modelId
+  return candidates.find(each => each.canonicalId == newest) ?? candidates[0]
 }
 
 function disabled(why: GptSeatDisabledWhy, reason: string): GptSeatAvailability {

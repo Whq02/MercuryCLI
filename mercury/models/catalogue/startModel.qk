@@ -11,7 +11,7 @@ function read(typed: string): StartModel uses files, shell, network, clock, rand
   return { model, said: matched != null && matched.kind == "match" ? matched.said : "", refusal: refusalOf(model) }
 }
 
-function refusalOf(model: string): string uses files, shell, secrets {
+function refusalOf(model: string): string uses files, shell, secrets, clock, random, screen {
   if (relayArm.armedRelay() != null || agyModel.isAgyModel(model)) {
     return ""
   }

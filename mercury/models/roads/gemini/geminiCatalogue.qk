@@ -19,7 +19,7 @@ type GeminiPlanRosterKin = { disabled: GeminiLiveModel[], siblings: GeminiLiveMo
 
 type GeminiCatalogueSnapshot = { models: GeminiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int, lastSaid?: string }
 
-type GeminiKey = { key: string, source: "env-google" | "env-gemini" | "stored" }
+type GeminiKey = { key: string, source: "env-google" | "env-gemini" | "command" | "stored" }
 
 type Seen = { identity: string, label: string, keySource: string, off: string }
 
@@ -90,6 +90,10 @@ door function resolveGeminiApiKey(): GeminiKey | null uses secrets, files, shell
   if (gemini != "") {
     return { key: gemini, source: "env-gemini" }
   }
+  const command = providerKeyCommand.kept("gemini", signInLedger.signInLedgerEpoch())?.key
+  if (command != null) {
+    return { key: command, source: "command" }
+  }
   try {
     const stored = (secureStorage.get("gemini") ?? "").trim()
     return stored == "" ? null : { key: stored, source: "stored" }
@@ -99,7 +103,7 @@ door function resolveGeminiApiKey(): GeminiKey | null uses secrets, files, shell
 }
 
 function keyLabel(source: string): string {
-  return source == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : source == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
+  return source == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : source == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : source == "command" ? "Gemini API key (credentials.keyCommands.gemini)" : "Gemini API key (stored)"
 }
 
 door function keyLabelNow(): string | null uses secrets, files, shell {

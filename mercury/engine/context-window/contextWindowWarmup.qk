@@ -208,18 +208,17 @@ function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses fi
 
 door function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock, random, screen {
   const keyed = routeLaw.declaredRouteOf(model) ?? ""
-  if ((keyed == "huggingface" || keyed == "nous") && compatRoadAccounts.envKey(keyed) == null && providerKeyCommand.configuredProviderKeyCommand(keyed) != null) {
-    providerKeyCommand.resolveProviderKeyCommand(keyed)
+  if (keyed != "") {
+    signin.runKeyCommand(keyed)
   }
   if (contextWindowSourceReady(model)) {
     return true
   }
-  const lane = routeLaw.declaredRouteOf(model) ?? ""
-  if (lane == "local") {
+  if (keyed == "local") {
     return awaitLocalWindow(model, estTokens, now)
   }
-  if (lane == "openrouter" || lane == "gemini" || lane == "huggingface" || lane == "nous" || lane == "openai") {
-    settledWithin(sourceBehind(lane, now), SOURCE_WAIT_MS)
+  if (keyed == "openrouter" || keyed == "gemini" || keyed == "huggingface" || keyed == "nous" || keyed == "openai") {
+    settledWithin(sourceBehind(keyed, now), SOURCE_WAIT_MS)
   }
   return true
 }

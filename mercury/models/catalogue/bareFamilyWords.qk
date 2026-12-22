@@ -248,7 +248,7 @@ function heldHeadId(word: string): string | null {
   const lowered = word.trim().toLowerCase()
   if (lowered == "gpt") {
     const account = openaiCatalogue.resolveOpenaiAccount()
-    return account == null ? null : openaiCatalogue.qualifiedGptCandidates(account.kind).at(0)?.canonicalId
+    return account == null ? null : openaiCatalogue.headGptCandidate(account.kind)?.canonicalId
   }
   const entry = BARE_FAMILY_WORDS.find(item => item.word == lowered)
   if (entry == null) {

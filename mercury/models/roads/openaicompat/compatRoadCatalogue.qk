@@ -14,10 +14,6 @@ type Refreshed = "idle" | "read" | "changed"
 
 let readings: Map<string, Reading> = new Map()
 
-function refusalWords(name: string, status: int): string {
-  return status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${status})` : `${name} models endpoint returned HTTP ${status}`
-}
-
 door function answered(lane: string, url: string): fetchDeadline.Answered uses files, shell, network, secrets {
   const key = signin.credential(lane) catch {
     return { status: 0, body: "", error: "no credential attached", headers: new Map() }
@@ -34,28 +30,23 @@ function fetchRoadModelsBody(lane: string, name: string, url: string): Body uses
 }
 
 function fetchRoadModelsBodyWith(lane: string, name: string, url: string, typed: string | null): Body uses files, shell, network, secrets {
-  return bodyOf(lane, name, typed == null ? answered(lane, url) : answeredWith(lane, url, typed))
+  return bodyOf(name, typed == null ? answered(lane, url) : answeredWith(lane, url, typed))
 }
 
 function fetchRoadModelsBodyOn(lane: string, name: string, own: ListRoad): Body uses shell, network {
   let headers = own.headers
   headers.set("accept", "application/json")
   headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
-  return bodyOf(lane, name, fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", own.url, headers, ""))
+  return bodyOf(name, fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", own.url, headers, ""))
 }
 
-function bodyOf(lane: string, name: string, got: fetchDeadline.Answered): Body {
+function bodyOf(name: string, got: fetchDeadline.Answered): Body {
   if (got.status == 0) {
     return { parsed: null, status: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
   }
   if (got.status < 200 || got.status > 299) {
-    if (!(route.lane(lane)?.serviceWords ?? false)) {
-      return { parsed: null, status: got.status, error: refusalWords(name, got.status) }
-    }
-    const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
-    const status = got.status == 400 && catalogueBody.wordsNameTheKey(words) ? 401 : got.status
-    const said = words.message ?? words.code
-    return { parsed: null, status, error: `${status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${got.status})` : refusalWords(name, got.status)}${said != null ? ` \u{2014} ${said}` : ""}`, said }
+    const refused = catalogueBody.refusedList(name, got.status, got.body)
+    return { parsed: null, status: refused.status, error: refused.error, said: refused.said }
   }
   const parsed = wirecore.parse(got.body)
   if (parsed == null) {
@@ -156,7 +147,7 @@ function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null)
   const refusing = road.refusedBody
   const refusedWith = refusing == null ? 0 : refusing(got.parsed)
   if (refusedWith != 0) {
-    return { models: [], tally: 0, error: refusalWords(label, refusedWith), status: refusedWith }
+    return { models: [], tally: 0, error: catalogueBody.listRefusal(label, refusedWith, refusedWith == 401 || refusedWith == 403, "", null), status: refusedWith }
   }
   const bare = road.bareList ?? false
   const parsed = got.parsed

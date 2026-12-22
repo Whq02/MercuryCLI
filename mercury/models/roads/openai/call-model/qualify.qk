@@ -5,9 +5,9 @@ function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.Ope
   openaiCatalogue.refreshOpenaiCatalogue(sourceKind, false, now)
   const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(sourceKind)
   if (requestedId == "gpt") {
-    const candidates = openaiCatalogue.qualifiedGptCandidates(sourceKind)
-    if (candidates.length > 0) {
-      return { kind: "ok", modelId: candidates[0].canonicalId, candidate: candidates[0], note: "", message: "" }
+    const head = openaiCatalogue.headGptCandidate(sourceKind)
+    if (head != null) {
+      return { kind: "ok", modelId: head.canonicalId, candidate: head, note: "", message: "" }
     }
     const failed = snapshot?.lastError
     return {

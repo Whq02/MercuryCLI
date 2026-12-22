@@ -130,7 +130,7 @@ function modelNameHeadlessRefusal(match: modelNameMatcher.ModelNameMatch, flag: 
 
 type ProviderAsk = { typed: string, family: string, words: string }
 
-function providerAsk(typed: string): ProviderAsk | null uses files, shell, secrets {
+function providerAsk(typed: string): ProviderAsk | null uses files, shell, secrets, clock, random, screen {
   const family = modelFamilies.routeOfFamilyWord(typed.trim().toLowerCase())
   if (family == null || family == "local" || family == "openai-compat") {
     return null
@@ -142,13 +142,18 @@ function providerAsk(typed: string): ProviderAsk | null uses files, shell, secre
   return { typed, family, words: `'${typed.trim()}' opens no model: ${whyNoModel(family)}` }
 }
 
-function whyNoModel(family: string): string uses files, shell, secrets {
+function whyNoModel(family: string): string uses files, shell, secrets, clock, random, screen {
   const name = routeLaw.providerDisplayName(family)
   if (!providerUsage.familyPresence(family).credentialed && providerKeyCommand.configuredProviderKeyCommand(family) == null) {
     return route.lane(family)?.credentialHint ?? `no ${name} sign-in is saved \u{2014} /logins ${family} connects one.`
   }
   const newest = computedDefault.laneRow(family, modelOptions.getModelOptions())
-  return newest.usable ? `it names a provider \u{2014} name one of its models, such as ${newest.row}.` : `${newest.why}. /logins ${family} checks the sign-in.`
+  if (newest.usable) {
+    return `it names a provider \u{2014} name one of its models, such as ${newest.row}.`
+  }
+  const word = newest.why.includes("refused the credential") ? null : bareFamilyWords.bareFamilyWordOfRoute(family)
+  const known = word == null ? null : bareFamilyWords.pinnedDefault(word)
+  return `${newest.why}. ${known == null ? `/logins ${family} checks the sign-in.` : `${known.id} runs without the list.`}`
 }
 
 type VendorNamed = { family: string | null, model: string }

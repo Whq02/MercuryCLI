@@ -59,8 +59,7 @@ const ALIASES: fallbackPins.Observation<Map<string, string>> = {
     opus5: "claude-opus-5",
     opus55: "claude-opus-5-5",
     opus56: "claude-opus-5-6",
-    best: "claude-fable-5-2",
-    gpt: "gpt-6.3-astra"
+    best: "claude-fable-5-2"
   }
 }
 

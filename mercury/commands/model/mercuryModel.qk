@@ -221,7 +221,7 @@ function leadOf(models: modelPickerChoice.ModelChoice[], ask: Ask | null): strin
   return family == "anthropic" ? modelOptions.ANTHROPIC_MODEL_GROUP : models.find(row => (modelOptions.signInFamilyOfRow(row.id) ?? routeLaw.declaredRouteOf(row.id)) == family)?.group
 }
 
-function askWords(ask: Ask | null, standing: string | null): string | null uses files, shell, secrets {
+function askWords(ask: Ask | null, standing: string | null): string | null uses files, shell, secrets, clock, random, screen {
   const provider = ask?.provider
   return provider == null ? standing : modelNameRoad.providerAsk(provider.typed)?.words
 }

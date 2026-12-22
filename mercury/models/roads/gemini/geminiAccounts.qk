@@ -387,13 +387,9 @@ function writePreferredGeminiSource(kind: string | null): string uses files, she
   return writeAuthFile({ ...readAuthFile(), preferredSource: kind })
 }
 
-function keyLabel(source: string): string {
-  return source == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : source == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
-}
-
 function activeGeminiSource(): Active | null uses files, shell, secrets {
   const key = geminiCatalogue.resolveGeminiApiKey()
-  const keyRef: Active | null = key == null ? null : { kind: "api-key", label: keyLabel(key.source), keySource: key.source }
+  const keyRef: Active | null = key == null ? null : { kind: "api-key", label: geminiCatalogue.keyLabel(key.source), keySource: key.source }
   const oauth: Active | null = geminiOauthConnected() ? { kind: "oauth", label: GEMINI_OAUTH_LABEL } : null
   const standing = planStanding()
   const plan: Active | null = standing == "absent" ? null : standing == "ended" ? { kind: "ended-plan", label: "" } : { kind: "plan", label: geminiPlanLabel(geminiPlanFacts()) }
@@ -666,7 +662,7 @@ function resolveGeminiRequestAuth(sourceKind: string | null, forceRefresh: bool)
     if (key == null) {
       return null
     }
-    return { account: { provider: "gemini", kind: "api-key", label: keyLabel(key.source), keySource: key.source }, baseUrl: geminiApiBase(), headers: { "x-goog-api-key": key.key } }
+    return { account: { provider: "gemini", kind: "api-key", label: geminiCatalogue.keyLabel(key.source), keySource: key.source }, baseUrl: geminiApiBase(), headers: { "x-goog-api-key": key.key } }
   }
   if (kind != "oauth") {
     return null
