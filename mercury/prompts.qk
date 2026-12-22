@@ -206,6 +206,8 @@ function readFileCall(quoted: string, offset: int, limit: int, lossless: bool, s
 const TOOL_USE_ERROR_OPEN = "<tool_use_error>"
 const TOOL_USE_ERROR_CLOSE = "</tool_use_error>"
 
+const STORED_KEY_NOT_WRITTEN = "The text has the mark `[stored key]`. Mercury shows this mark and not the stored key, so the file would lose its key. Change only the other lines, or ask the user."
+
 function toolUseError(message: string): string { return `${TOOL_USE_ERROR_OPEN}${message}${TOOL_USE_ERROR_CLOSE}` }
 
 function pageWord(appliedOffset: int): string { return appliedOffset > 0 ? "This page" : "First page" }
