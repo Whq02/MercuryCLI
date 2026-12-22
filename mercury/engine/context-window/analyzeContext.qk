@@ -410,7 +410,7 @@ function getCurrentUsage(history: dialog.Turn[]): ApiUsage | null {
   return null
 }
 
-function servedContextWindow(model: string, now: int): int | null uses shell, network, clock, files, random, screen, secrets {
+function servedContextWindow(model: string, now: int): int | null uses shell, network, clock, files, random, screen {
   let record = localCatalogue.localRecordFor(model)
   if (record == null || record.contextWindow == null || record.factsUnread == true) {
     localDiscovery.refreshLocalDiscovery(false, now)

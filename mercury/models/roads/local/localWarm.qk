@@ -253,7 +253,7 @@ function conversationServedBy(history: dialog.Turn[], model: string): bool {
   return history.some(turn => turn.role == "assistant" && turn.model == model)
 }
 
-function resolveRecord(model: string): localDiscovery.LocalModelRecord | null uses shell, network, clock, files, random, screen, secrets {
+function resolveRecord(model: string): localDiscovery.LocalModelRecord | null uses shell, network, clock, files, random, screen {
   if (!localCatalogue.isLocalModelId(model)) {
     return null
   }
