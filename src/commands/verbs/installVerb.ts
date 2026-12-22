@@ -121,8 +121,13 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
   }
 
   const progress: Progress = options.json ? () => {} : progressToStderr
-  const daemonEnded = options.force === true && (await endDaemonOfNewMercury())
-  const result = await performInstall(roots, progress, { force: options.force, allowUnsigned: options.allowUnsigned })
+  const told = { daemonEnded: false }
+  const result = await performInstall(roots, progress, {
+    force: options.force,
+    allowUnsigned: options.allowUnsigned,
+    ...(options.force === true ? { beforeCommand: async () => void (told.daemonEnded = await endDaemonOfNewMercury()) } : {}),
+  })
+  const { daemonEnded } = told
   const setAside = result.state === 'installed' && (result.shim.state === 'written' || result.shim.state === 'current') ? backOnThisLine(roots) : []
   if (options.json) return result.state === 'installed' ? emitJson({ mode: 'install', ...result, setAside, daemonEnded }) : failJson({ mode: 'install', ...result })
   if (result.state === 'dry-run') return cliError('install produced an unexpected dry-run result')

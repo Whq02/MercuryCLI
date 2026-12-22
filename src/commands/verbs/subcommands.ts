@@ -501,7 +501,7 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
     .option('--check', 'Only check for updates')
     .option('--status', 'Show update status')
     .option('--rollback', 'Roll back to the previous version')
-    .option('--yes', "Inside an install made by Homebrew or npm, run that package manager's own upgrade without asking first")
+    .option('--yes', 'When a newer Mercury 1.1 is listed and Homebrew or npm made this install, run its own upgrade without asking first')
     .option('--json', 'JSON output')
     .action(async options => {
       const { update } = await import('./update.js')

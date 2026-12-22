@@ -11,7 +11,7 @@ import { PermissionDialog } from '../../permissions/cards/PermissionDialog.js'
 import { useFirstRunCardsCentred } from './MercurySetupFrame.js'
 import { startImmediate, startInterval, startTimeout, stopImmediate, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { errorMessage } from '../../platform/errors/errors.js'
-import { answerNo, anotherWindowWorks, movedWords, portOver, schedulesThatStay, staysWords, takenOver, type MoveStop, type NewMercuryAsked, type PortOverOutcome } from '../../platform/update-channel/portOver.js'
+import { answerNo, anotherWindowWorks, movedWords, portOver, schedulesThatStay, staysWords, takenOver, versionOnTheList, type MoveStop, type NewMercuryAsked, type PortOverOutcome } from '../../platform/update-channel/portOver.js'
 
 type Choice = 'yes' | 'later' | 'no'
 
@@ -37,7 +37,7 @@ function sentence(words: string): string {
 
 function stopped(outcome: Exclude<PortOverOutcome, { state: 'ported' }>): Stage {
   if (outcome.state === 'this-line') return { kind: 'stopped', title: 'Update first', words: [`Mercury ${outcome.version} is out: type \`mercury update\`.`] }
-  if (outcome.state === 'refused') return { kind: 'stopped', title: STOPPED, words: [`The move stopped at ${outcome.stage}: ${outcome.reason}`, `${sentence(outcome.holds)}. The next start asks again.`] }
+  if (outcome.state === 'refused') return { kind: 'stopped', title: STOPPED, words: [`At ${outcome.stage}: ${outcome.reason}`, `${sentence(outcome.holds)}. The next start asks again.`] }
   return { kind: 'stopped', title: STOPPED, words: [sentence(outcome.note), `Mercury ${MACRO.VERSION} stays as it was. The next start asks again.`] }
 }
 
@@ -106,6 +106,7 @@ export function PortOverDialog({ asked, onDone }: { asked: NewMercuryAsked; onDo
   const [stage, setStage] = React.useState<Stage>({ kind: 'asking' })
   const [stays, setStays] = React.useState<string | null>(null)
   const [working, setWorking] = React.useState(false)
+  const [version, setVersion] = React.useState(asked.version)
   const asking = stage.kind === 'asking'
   const guard = useGuard(asking)
   const stops = stage.kind === 'moving' && stage.stop === 'open'
@@ -114,6 +115,10 @@ export function PortOverDialog({ asked, onDone }: { asked: NewMercuryAsked; onDo
   React.useEffect(() => {
     void schedulesThatStay().then(waiting => setStays(staysWords(waiting)))
   }, [])
+
+  React.useEffect(() => {
+    if (!asked.installed) void versionOnTheList().then(listed => setVersion(now => listed ?? now))
+  }, [asked.installed])
 
   React.useEffect(() => {
     if (!asking) return
@@ -136,7 +141,7 @@ export function PortOverDialog({ asked, onDone }: { asked: NewMercuryAsked; onDo
       progress: (got, of) => setStage(now => (now.kind === 'moving' ? { ...now, download: { got, of } } : now)),
     }).then(
       outcome => (outcome.state === 'ported' ? onDone(movedWords(outcome)) : setStage(stopped(outcome))),
-      error => setStage({ kind: 'stopped', title: STOPPED, words: [`The move stopped: ${errorMessage(error)}`, 'The next start asks again.'] }),
+      error => setStage({ kind: 'stopped', title: STOPPED, words: [sentence(errorMessage(error)), 'The next start asks again.'] }),
     )
   }
 
@@ -172,12 +177,12 @@ export function PortOverDialog({ asked, onDone }: { asked: NewMercuryAsked; onDo
     )
   }
 
-  const yes = asked.installed ? `Start this profile in Mercury ${asked.version} from now on.` : `Download Mercury ${asked.version} and install it. This window then closes.`
+  const yes = asked.installed ? `Start this profile in Mercury ${version} from now on.` : `Download Mercury ${version} and install it. This window then closes.`
   return (
     <PermissionDialog title="Move to the new Mercury?" color={tone} titleColor={tone}>
       <Box flexDirection="column" gap={1} paddingTop={1}>
         <Text>
-          Mercury {MACRO.VERSION} is the last version of this line. The new Mercury ({asked.version}) takes over {takenOver(asked.chats)}.
+          Mercury {MACRO.VERSION} is the last version of this line. The new Mercury ({version}) takes over {takenOver(asked.chats)}.
         </Text>
         {stays === null && !working ? null : (
           <Box flexDirection="column">

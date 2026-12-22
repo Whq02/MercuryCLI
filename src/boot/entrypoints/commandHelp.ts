@@ -12,8 +12,8 @@ export async function showCommandHelp(args: string[]): Promise<boolean> {
   const target = helpTarget(program, words)
   if (!target) return false
   if (target.name() === 'update') {
-    const { wayBack } = await import('../../platform/update-channel/portOver.js')
-    target.addHelpText('after', `\nTo go back to Mercury ${MACRO.VERSION} after the move: ${wayBack()}`)
+    const { portOverRoad, wayBack } = await import('../../platform/update-channel/portOver.js')
+    if (portOverRoad() !== 'nix') target.addHelpText('after', `\nTo go back to Mercury ${MACRO.VERSION} after the move: ${wayBack()}`)
   }
   registerProcessOutputErrorHandlers()
   target.outputHelp()

@@ -303,6 +303,16 @@ export function holdConsoleBreak(onBreak: () => void): () => void {
   }
 }
 
+let interruptHold: { readonly onInterrupt: () => void } | undefined
+
+export function holdInterrupt(onInterrupt: () => void): () => void {
+  const hold = { onInterrupt }
+  interruptHold = hold
+  return () => {
+    if (interruptHold === hold) interruptHold = undefined
+  }
+}
+
 function isDaemonSubcommand(): boolean {
   return process.argv[2] === 'daemon'
 }
@@ -378,6 +388,10 @@ function installSignalHandlers(): void {
       if (signal === 'SIGHUP') markTerminalGone()
       if ((signal === 'SIGINT' || signal === 'SIGBREAK') && isConsoleLent()) return
       if (runModeOwnsSignals() || splashHoldsTheTerminal()) return
+      if ((signal === 'SIGINT' || signal === 'SIGBREAK') && interruptHold !== undefined) {
+        interruptHold.onInterrupt()
+        return
+      }
       if (signal === 'SIGBREAK' && consoleBreakHold !== undefined) {
         consoleBreakHold.onBreak()
         return

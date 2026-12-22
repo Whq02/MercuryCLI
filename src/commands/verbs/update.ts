@@ -26,7 +26,8 @@ import {
   type Progress,
 } from 'src/platform/update-channel/updateService.js'
 import { channelListWords, describeChannelRoad } from 'src/platform/update-channel/channelTransport.js'
-import { checkNewLine, heldWords, portOver, portOverRoad, portsOver, schedulesThatStay, staysWords, takenOver, wayBack } from 'src/platform/update-channel/portOver.js'
+import { checkNewLine, heldWords, portOver, portOverRoad, portsOver, schedulesThatStay, staysOnThisLine, staysWords, takenOver, wayBack } from 'src/platform/update-channel/portOver.js'
+import { holdInterrupt } from 'src/platform/processes/gracefulShutdown.js'
 import { updateReinstallCommand } from 'src/platform/update-channel/updateRemedy.js'
 import { formatBootResidueWarning, readBootAttemptResidue } from 'src/platform/substrate/bootBeacon.js'
 import { machineJsonText } from 'src/platform/text/machineJson.js'
@@ -211,11 +212,13 @@ async function installerRoad(
 
 const shellCommandWords = (lines: [fact: string, fix: string] | null): string => (lines ? `\n  ${lines[0]}\n  ${lines[1]}` : '')
 
-async function followNewLine(options: UpdateCliOptions, refusal: ReturnType<typeof refusalExits>): Promise<void> {
+async function followNewLine(options: UpdateCliOptions): Promise<void> {
   if (options.check) {
     const check = await checkNewLine()
     if (check.state === 'this-line') return
-    if (options.json) return check.state === 'access-unavailable' ? refusal.failJson({ mode: 'check', ...check }) : emitJson({ mode: 'check', installed: MACRO.VERSION, ...check })
+    const held = check.state === 'update-available' ? await staysOnThisLine() : null
+    if (held !== null) return options.json ? emitJson({ mode: 'check', installed: MACRO.VERSION, state: 'stays', note: held }) : cliOk(held)
+    if (options.json) return check.state === 'access-unavailable' ? failJson({ mode: 'check', ...check }) : emitJson({ mode: 'check', installed: MACRO.VERSION, ...check })
     switch (check.state) {
       case 'update-available':
         return cliOk(
@@ -228,27 +231,34 @@ async function followNewLine(options: UpdateCliOptions, refusal: ReturnType<type
       case 'current':
         return cliOk(`the new Mercury is not on ${channelListWords(check.channelRepo)} yet (${describeChannelRoad(check.road)}); installed: ${MACRO.VERSION}`)
       case 'access-unavailable':
-        return refusal.cliError(`update check unavailable: ${check.access.note}\n  ${check.access.remedy}`)
+        return cliError(`update check unavailable: ${check.access.note}\n  ${check.access.remedy}`)
     }
   }
   const { hostedCallerOf } = await import('../../daemon/control/hostedCaller.js')
   const { helperPidsOfHome } = await import('../../daemon/control/status.js')
-  if ((await hostedCallerOf(await helperPidsOfHome())).hosted) return refusal.cliError('run `mercury update` from a plain shell, not inside a session')
+  if ((await hostedCallerOf(await helperPidsOfHome())).hosted) {
+    const reason = 'run `mercury update` from a plain shell, not inside a session'
+    return options.json ? failJson({ mode: 'update', state: 'refused', stage: 'session', reason }) : cliError(reason)
+  }
   const waiting = await schedulesThatStay()
   const stays = staysWords(waiting)
+  let release: (() => void) | undefined
   const outcome = await portOver(
     {
       step: (words, stop) => {
-        if (stop === 'changing' && stays !== null) console.error(stays)
+        if (stop === 'changing') {
+          if (stays !== null) console.error(stays)
+          release ??= holdInterrupt(() => console.error('finishing the install'))
+        }
         console.error(words)
       },
-      output: line => void process.stderr.write(`${line}\n`),
-      wordsAbove: true,
+      output: () => {},
+      failed: said => void process.stderr.write(said.map(line => `${line}\n`).join('')),
     },
     { allowUnsigned: options.allowUnsigned },
-  )
+  ).finally(() => release?.())
   if (outcome.state === 'this-line') return
-  if (options.json) return outcome.state === 'refused' ? refusal.failJson({ mode: 'update', ...outcome }) : emitJson({ mode: 'update', ...outcome, ...(outcome.state === 'ported' ? { schedulesLeft: waiting, wayBack: wayBack() } : {}) })
+  if (options.json) return outcome.state === 'refused' ? failJson({ mode: 'update', ...outcome }) : emitJson({ mode: 'update', ...outcome, ...(outcome.state === 'ported' ? { schedulesLeft: waiting, wayBack: wayBack() } : {}) })
   switch (outcome.state) {
     case 'ported':
       return cliOk(
@@ -263,7 +273,7 @@ async function followNewLine(options: UpdateCliOptions, refusal: ReturnType<type
     case 'by-hand':
       return cliOk(outcome.note)
     case 'refused':
-      return refusal.cliError(`the move stopped at ${outcome.stage}: ${outcome.reason}\n  ${outcome.remedy}`)
+      return cliError(`the move stopped at ${outcome.stage}: ${outcome.reason}\n  ${outcome.remedy}`)
   }
 }
 
@@ -283,7 +293,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
     console.error(`mercury update: --check, --status and --rollback are mutually exclusive\n${reinstallCommand}`)
     process.exit(2)
   }
-  if (portsOver() && !options.status && !options.rollback) await followNewLine(options, { cliError, failJson })
+  if (portsOver() && !options.status && !options.rollback) await followNewLine(options)
   const provenanceRecord = {
     kind: provenance.kind,
     activeRoot: provenance.activeRoot,

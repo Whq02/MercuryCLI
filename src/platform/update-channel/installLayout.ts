@@ -670,7 +670,7 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
 }
 
 
-const SHIM_MARKER_FAMILY = 'mercury-managed-shim'
+export const SHIM_MARKER_FAMILY = 'mercury-managed-shim'
 const SHIM_MARKER = `${SHIM_MARKER_FAMILY} v4`
 const GIT_BASH_MARKER_FAMILY = 'mercury-managed-command'
 const GIT_BASH_MARKER = `${GIT_BASH_MARKER_FAMILY} v1`

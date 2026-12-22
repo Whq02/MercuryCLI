@@ -801,14 +801,16 @@ export function describeInstall(roots: LayoutRoots): InstallVerbOutcome {
   }
 }
 
-export async function performInstall(roots: LayoutRoots, progress: Progress, opts: { force?: boolean; allowUnsigned?: boolean } = {}): Promise<InstallVerbOutcome> {
+type InstallOptions = { force?: boolean; allowUnsigned?: boolean; beforeCommand?: () => Promise<void> }
+
+export async function performInstall(roots: LayoutRoots, progress: Progress, opts: InstallOptions = {}): Promise<InstallVerbOutcome> {
   const startedAt = new Date().toISOString()
   const outcome = await performInstallTransaction(roots, progress, opts)
   const receiptPath = writeUpdateReceipt(roots, startedAt, outcome, 'install', opts.allowUnsigned === true)
   return receiptPath ? { ...outcome, receiptPath } : outcome
 }
 
-async function performInstallTransaction(roots: LayoutRoots, progress: Progress, opts: { force?: boolean; allowUnsigned?: boolean }): Promise<Exclude<InstallVerbOutcome, { state: 'dry-run' }>> {
+async function performInstallTransaction(roots: LayoutRoots, progress: Progress, opts: InstallOptions): Promise<Exclude<InstallVerbOutcome, { state: 'dry-run' }>> {
   const payloadDir = runningPayloadDir()
   const payload = validatePayloadDir(payloadDir)
   if (payload.state !== 'ok') {
@@ -862,6 +864,7 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
       restoreCurrent(roots, switched)
       return { state: 'refused', reason: `post-activation smoke failed: ${post.note}`, remedy: 'the previous pointer was restored' }
     }
+    await opts.beforeCommand?.()
     const { shim, native } = await settleShimSet(roots, { lock: 'held', force: opts.force, beforeRetire: () => refreshProfileCommands(roots) })
     const { removed: pruned, left } = await pruneAfterActivation(roots)
     const binDirOnPath = (hostEnv().PATH ?? '')
