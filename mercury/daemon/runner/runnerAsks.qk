@@ -7,7 +7,7 @@ function armed(): bool {
   return live.peer > 0 && live.capabilities.holds_asks
 }
 
-function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decided: permissions.PermissionResult, seat: string): AskAnswer uses files, shell, clock, random {
+function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decided: permissions.PermissionResult, seat: string, freed: () => bool): AskAnswer uses files, shell, clock, random {
   const toolName = t.name
   const live = runnerPorts.state()
   if (live.peer == 0 || !live.capabilities.holds_asks) {
@@ -55,7 +55,7 @@ function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decid
   if (seat != "") {
     params.set("agent_id", { kind: "string", string: crew.agentOf(seat) })
   }
-  return askHost(live, key, toolUseId, toolName, seat, params)
+  return askHost(live, key, toolUseId, toolName, seat, params, freed)
 }
 
 function askProjectMcp(name: string, target: string): AskAnswer uses files, shell, clock, random {
@@ -70,15 +70,15 @@ function askProjectMcp(name: string, target: string): AskAnswer uses files, shel
   params.set("title", `Trust new project MCP server ${name}`)
   params.set("input", entryCodec.value({ server: name, target, scope: "project" }))
   params.set("reason", "MCP servers may execute code or access external systems. Use this project server?")
-  return askHost(live, key, toolUseId, "MCP", "", params)
+  return askHost(live, key, toolUseId, "MCP", "", params, () => false)
 }
 
-function askHost(live: runnerPorts.Live, key: string, toolUseId: string, toolName: string, seat: string, mut params: Map<string, json.Value>): AskAnswer uses files, shell, clock, random {
+function askHost(live: runnerPorts.Live, key: string, toolUseId: string, toolName: string, seat: string, mut params: Map<string, json.Value>, freed: () => bool): AskAnswer uses files, shell, clock, random {
   params.set("mode", { kind: "string", string: live.mode })
   params.set("request_id", { kind: "string", string: key })
   const recorded = seat == "" && live.record != "" && transcriptsWriter.askRaised(live.record, key, toolUseId, toolName, null)
   hostAskLiveness.noteParked()
-  const answer = asked(live.peer, params, toolName, seat)
+  const answer = asked(live.peer, params, toolName, seat, freed)
   hostAskLiveness.noteSettled()
   if (recorded) {
     transcriptsWriter.askLeft(live.record, key, toolUseId, leftHow(answer), answer.outcome == "allow", answer.by == "" || answer.unanswered ? null : answer.by)
@@ -130,9 +130,9 @@ function leftHow(answer: AskAnswer): string {
   return answer.by == sessionVerbs.ASK_LEFT_BY_NOBODY || answer.unanswered || answer.failed ? "withdrawn" : "answered"
 }
 
-function asked(peerId: int, params: Map<string, json.Value>, toolName: string, seat: string): AskAnswer uses clock {
+function asked(peerId: int, params: Map<string, json.Value>, toolName: string, seat: string, freed: () => bool): AskAnswer uses clock {
   try {
-    const answer = peer.requestUnless(peerId, "permission/request", { kind: "map", map: params }, () => seat == "" && runnerPorts.interrupted())
+    const answer = peer.requestUnless(peerId, "permission/request", { kind: "map", map: params }, () => freed() || (seat == "" && runnerPorts.interrupted()))
     const by = wirecore.text(answer, "by")
     const stop = wirecore.at(answer, "stop")
     if (wirecore.text(answer, "outcome") == "allow") {
