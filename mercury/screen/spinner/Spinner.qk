@@ -4,8 +4,7 @@ const LONG_TURN_TIP = "This turn has been running a while \u{2014} esc interrupt
 const WORK_TICK_MS = liveGlyphs.WORK_TICK_MS
 const SLOW_TICK_MS = 320
 const PI = 3.141592653589793
-const SHIMMER_FRAME_MS = 48
-const SHIMMER_ROLL_DURATION_MS = 1920
+const SHIMMER_ROLL_FRAMES = 40
 const SHIMMER_ROLL_INTERVAL_MS = 19200
 const SHIMMER_BAND_RADIUS = 4
 const QUICKSILVER_SWING = [0, 0, 1, 2, 2, 3, 4, 5]
@@ -13,25 +12,31 @@ const MID_STREAM_STILL_WAITING_MS = 10000
 const STILL_WAITING_MAX_INTENSITY = 50
 const VERB_CLICK = "berth"
 
+type Glow = { frameMs: int, pulseMs: int, stepMs: int }
+
+const LEAD_GLOW: Glow = { frameMs: 46, pulseMs: 1920, stepMs: liveGlyphs.FOCAL_TICK_MS }
+const CREWMATE_GLOW: Glow = { frameMs: 48, pulseMs: 2000, stepMs: SLOW_TICK_MS }
+
 function glyphAt(frame: int, quicksilver: bool): string {
   const index = quicksilver ? (frame / QUICKSILVER_SWING.length) * 6 + QUICKSILVER_SWING[frame % QUICKSILVER_SWING.length] : frame
   return glyphs.ORBIT[index % glyphs.ORBIT.length]
 }
 
-function shimmerRollDurationMs(width: int): int {
+function shimmerRollDurationMs(width: int, frameMs: int): int {
+  const shortest = SHIMMER_ROLL_FRAMES * frameMs
   if (width <= 0) {
-    return SHIMMER_ROLL_DURATION_MS
+    return shortest
   }
   const travel = width - 1 + SHIMMER_BAND_RADIUS * 2
-  const least = (travel * 157 * SHIMMER_FRAME_MS + 89) / 90
-  const raw = max(SHIMMER_ROLL_DURATION_MS, least)
-  const pair = SHIMMER_FRAME_MS * 2
+  const least = (travel * 157 * frameMs + 89) / 90
+  const raw = max(shortest, least)
+  const pair = frameMs * 2
   const aligned = ((raw + pair - 1) / pair) * pair
-  return min(SHIMMER_ROLL_INTERVAL_MS - SHIMMER_FRAME_MS, aligned)
+  return min(SHIMMER_ROLL_INTERVAL_MS - frameMs, aligned)
 }
 
-function shimmerIndex(elapsedMs: int, width: int, requesting: bool): float {
-  const duration = shimmerRollDurationMs(width)
+function shimmerIndex(elapsedMs: int, width: int, requesting: bool, frameMs: int): float {
+  const duration = shimmerRollDurationMs(width, frameMs)
   if (elapsedMs < SHIMMER_ROLL_INTERVAL_MS) {
     return -10000.0
   }
@@ -135,7 +140,7 @@ function quietFrameWait(l: streamToScreen.Live, now: int, smooth: int): int {
   if (l.mode != "requesting" || l.retry != null) return smooth
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
   const cycle = elapsedMs % SHIMMER_ROLL_INTERVAL_MS
-  if (elapsedMs >= SHIMMER_ROLL_INTERVAL_MS && cycle < shimmerRollDurationMs(wrap.width(messageFor(l, elapsedMs)))) {
+  if (elapsedMs >= SHIMMER_ROLL_INTERVAL_MS && cycle < shimmerRollDurationMs(wrap.width(messageFor(l, elapsedMs)), LEAD_GLOW.frameMs)) {
     return smooth
   }
   return min(tick, SHIMMER_ROLL_INTERVAL_MS - cycle)
@@ -169,7 +174,8 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   const attention = attentionIntensity(l, now, reduced)
   const tinted = attention > 0 ? themeTheme.lerpHex(messageColor, theme.warning, attention) : messageColor
   const glyph = color.paint(`${mark} `, reduced ? messageColor : tinted)
-  const painted = still ? color.paint(message, messageColor) : attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
+  const glow = tail == null ? CREWMATE_GLOW : LEAD_GLOW
+  const painted = still ? color.paint(message, messageColor) : attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, pulse(now, glow))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting", glow.frameMs))
   let figures = ""
   if (plan.metaVisible) {
     const shown = itemGap.marked(plan.ordered.map(segment => segment.text))
@@ -207,10 +213,9 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   return rows
 }
 
-function flash(now: int): int {
-  const slow = (now / SLOW_TICK_MS) * SLOW_TICK_MS
-  const turn: float = slow % 2000
-  return Math.round((1.0 + Math.sin(turn / 2000.0 * 2.0 * PI)) / 2.0 * 100.0)
+function pulse(now: int, glow: Glow): int {
+  const turn: float = now / glow.stepMs * glow.stepMs % glow.pulseMs
+  return Math.round((1.0 + Math.sin(turn / glow.pulseMs * 2.0 * PI)) / 2.0 * 100.0)
 }
 
 function textActive(l: streamToScreen.Live): bool {
