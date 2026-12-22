@@ -12,14 +12,14 @@ door function cancelLoad() {
   }
 }
 
-door function gathered(): panelParts.Facts uses files, shell, random {
+door function gathered(): panelParts.Facts uses files, shell, random, clock {
   if (checking != 0) jobs.cancel(checking)
   const at = project()
   checking = jobs.kept(spawn savedPromptsStore.loadSavedPrompts(at))
   return withDrafts(null)
 }
 
-function withDrafts(loaded: savedPromptsStore.Loaded | null): panelParts.Facts uses files, shell, random {
+function withDrafts(loaded: savedPromptsStore.Loaded | null): panelParts.Facts uses files, shell, random, clock {
   const records = chat.history()
   const focused = focusedConnector.focusedSessionId()
   const ws = focusedConnector.workspace()
@@ -38,6 +38,7 @@ function withDrafts(loaded: savedPromptsStore.Loaded | null): panelParts.Facts u
     problem: loaded?.problem ?? null,
     limits: promptsPanelRows.recordLimits(records, startupProfiler.startedAt(), chat.folded()),
     zone: localtime.load(),
+    now: clock.now(),
     folder: folder != "" ? folder : ws.cwd,
     session: focused != "" ? focused : processState.getSessionId(),
     board: chat.boardRows(),
@@ -45,7 +46,7 @@ function withDrafts(loaded: savedPromptsStore.Loaded | null): panelParts.Facts u
   }
 }
 
-function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, random {
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, random, clock {
   if (!chat.modal({ kind: "workbench", workbench: PromptsPanel.opened(gathered(), "prompts") })) {
     processSlashCommand.refuseUnavailable(command)
   }
@@ -60,7 +61,7 @@ door function loadState(): int {
   return token
 }
 
-door function tick() uses files, shell, random {
+door function tick() uses files, shell, random, clock {
   const open = chat.openModal()
   if (open == null || open.kind != "workbench") {
     cancelLoad()
