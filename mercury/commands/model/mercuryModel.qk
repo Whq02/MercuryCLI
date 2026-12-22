@@ -26,6 +26,7 @@ type Held = {
   seat: string,
   address: string,
   served: string,
+  moved: bool,
   ask: modelNameRoad.NameAsk | null,
   confirm?: Confirm,
   answer: string
@@ -237,16 +238,32 @@ function engineOf(facts: Facts): engineModelFacts.ModelEngine | null uses files,
   return facts.seated ? null : engineModelFacts.useModelEngineFacts()
 }
 
+function hostedFacts(seated: bool): connectorTypes.ModelFactsV1 | null uses files, shell, clock, random, screen, secrets {
+  return !seated && focusedConnector.focusedSessionId() != "" ? focusedConnector.modelFacts() : null
+}
+
+function pendingRow(hosted: connectorTypes.ModelFactsV1 | null, models: modelPickerChoice.ModelChoice[], no1m: bool): string | null uses files, shell, secrets {
+  const pending = hosted?.pendingSwitch
+  return pending == null ? null : pickerRows.resolveCurrentRowId(models, engineModel.parseUserSpecifiedModel(pending.setting ?? engineModel.getDefaultEngineModel()), no1m)
+}
+
 door function refit(notice: string | null) uses files, shell, clock, random, screen, secrets {
   if (held == null) {
     return
   }
-  const engine = engineOf(held.facts)
-  const fresh = listing(held.facts, engine?.ownPorts ?? [])
+  const hosted = hostedFacts(held.facts.seated)
+  const served = hosted?.effective ?? held.served
+  const known: Facts = { ...held.facts, served }
+  const engine = engineOf(known)
+  const fresh = listing(known, engine?.ownPorts ?? [])
+  const pendingNext = pendingRow(hosted, fresh.models, known.no1m)
+  held.moved = held.moved || served != held.served || pendingNext != held.props.pendingNext
+  held.served = served
+  held.facts = known
   const ask = held.ask
   const again = ask == null ? null : modelNameRoad.askOf(ask.typed, modelNameRoad.matchReachableModelName(ask.typed, "ask"))
   const place = placeOf(fresh.models, ask)
-  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, held.facts), current: fresh.current, headings: fresh.headings, topGroup: leadOf(fresh.models, ask) ?? fresh.topGroup, engine: engine?.picker, gpt: fresh.gpt, notice: notice ?? (ask == null ? held.props.notice : again?.notice), initialFilter: place.filter, startsAt: place.startsAt }
+  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, known), current: fresh.current, pendingNext, headings: fresh.headings, topGroup: leadOf(fresh.models, ask) ?? fresh.topGroup, engine: engine?.picker, gpt: fresh.gpt, notice: notice ?? (ask == null ? held.props.notice : again?.notice), initialFilter: place.filter, startsAt: place.startsAt }
   held.state = MercuryModelPicker.refreshed(held.state, held.props, after, held.slot)
   held.props = after
   held.options = fresh.options
@@ -254,7 +271,7 @@ door function refit(notice: string | null) uses files, shell, clock, random, scr
 
 function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: modelNameRoad.NameAsk | null): Held uses files, shell, screen, secrets, clock, random {
   facts()
-  const hosted = seat == null && focusedConnector.focusedSessionId() != "" ? focusedConnector.modelFacts() : null
+  const hosted = hostedFacts(seat != null)
   const served = seat != null ? seat.model : hosted != null ? hosted.effective : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector
   const known: Facts = { served, seated: seat != null, no1m: factsCapabilities.is1mContextDisabled(), identityShown: identityShown(), ledger: modelUseLedger.readModelUseLedger() }
   const target = seat != null || hosted != null ? route.pick(served) : chatting.target
@@ -264,7 +281,6 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     efforts = modelEffort.selectableEffortLevels(target)
     effort = modelEffort.resolveEffortTruth(target, seat != null ? seat.effort : hosted?.effort ?? chatting.effort).label
   }
-  const pending = hosted?.pendingSwitch ?? null
   const engine = engineOf(known)
   const fresh = listing(known, engine?.ownPorts ?? [])
   const place = placeOf(fresh.models, ask)
@@ -276,7 +292,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     effort,
     selects: true,
     notice: ask?.notice,
-    pendingNext: pending == null ? null : pickerRows.resolveCurrentRowId(fresh.models, engineModel.parseUserSpecifiedModel(pending.setting ?? engineModel.getDefaultEngineModel()), known.no1m),
+    pendingNext: pendingRow(hosted, fresh.models, known.no1m),
     headings: fresh.headings,
     topGroup: leadOf(fresh.models, ask) ?? fresh.topGroup,
     expand: pickerRows.expandedDoors(fresh.models, known.no1m),
@@ -290,7 +306,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     no1m: known.no1m
   }
   const slot: MercuryModelPicker.Slot = { rows: max(ModelPickerPopupSlot.MODEL_PICKER_POPUP_MIN_ROWS, screen.rows() - ModelPickerPopupSlot.MODEL_PICKER_POPUP_SPARE_ROWS), columns: screen.columns(), width: null }
-  return { props, state: MercuryModelPicker.open(props, slot), slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, ask, answer: "" }
+  return { props, state: MercuryModelPicker.open(props, slot), slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, moved: false, ask, answer: "" }
 }
 
 door function refresh(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
@@ -605,7 +621,7 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   for (const event of taken()) {
     switch (event.kind) {
       case "close":
-        done(chooseAModel.isChooseAModel(now.served) ? `No model is chosen yet${itemGap.GAP}/model picks one` : `Kept model as ${engineModel.renderModelName(now.served)}`)
+        done(now.moved ? "" : chooseAModel.isChooseAModel(now.served) ? `No model is chosen yet${itemGap.GAP}/model picks one` : `Kept model as ${engineModel.renderModelName(now.served)}`)
         return "done"
       case "select":
         const answer = handleSelect(now, chatting, event.id, event.door)
