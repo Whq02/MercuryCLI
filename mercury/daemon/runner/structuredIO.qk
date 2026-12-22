@@ -219,7 +219,8 @@ function endedSentence(last: json.Value, status: string): string {
 }
 
 function writeText(last: json.Value, status: string) uses screen {
-  const answer = wirecore.text(last, "answer")
+  const value = wirecore.at(last, "structured")
+  const answer = status == "completed" && value != null ? json.stringify(value) : wirecore.text(last, "answer")
   if (status == "completed") {
     screen.write(`${caretEscape.caretEscape(answer)}${answer.endsWith("\n") ? "" : "\n"}`)
     return
