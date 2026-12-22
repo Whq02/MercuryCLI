@@ -1725,6 +1725,10 @@ function threadApi(h: block, group: block): bool {
   return true
 }
 
+function matrixSpan(): number {
+  return 1048576
+}
+
 function matrixCores(h: block, group: block): int {
   store(group + 16, 0)
   const first = load(h + rt_heap.MATRIX_TEAM)

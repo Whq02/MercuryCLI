@@ -10,7 +10,7 @@ function arity(name: string): int {
 
 function arm(mut a: schema.Code, name: string): bool {
   if (name == "rt_vector.gemmQ8") {
-    for (const step of [0xd2800000, 0xd2800001, 0xd65f03c0]) { arm64.word(a, step) }
+    packedQ8.arm(a)
     return true
   }
   if (name == "rt_vector.gcm") {
