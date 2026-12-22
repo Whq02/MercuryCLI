@@ -393,6 +393,9 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
       const waited = waitForSeatMs > 0 && r.code == "runtime-ceiling" ? ` \u{2014} no seat freed in ${Math.round(waitForSeatMs / 1000)} s` : ""
       fields = protocol.refusalFields("EUNKNOWN", `${r.error ?? ""}${waited}`)
       fields.set("refusal", { kind: "string", string: r.code ?? "" })
+      if (r.code == "runtime-ceiling") {
+        fields.set("ceiling", { kind: "int", int: concourseAdmission.effectiveSeatCeiling() })
+      }
       const moves = r.moves
       if (moves != null) {
         fields.set("moves", json.parse(json.stringify(moves)))

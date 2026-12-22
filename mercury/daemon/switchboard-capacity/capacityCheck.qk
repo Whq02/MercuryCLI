@@ -1,12 +1,8 @@
-type SeatKind = "agent" | "runner"
-
-type SeatCosts = { agent: int, runner: int }
-
 type MemorySample = { availableBytes: int, totalBytes: int, read: processes.AvailableMemoryReader }
 
 type HeldMemorySample = { sample: MemorySample, sampledAt: int }
 
-type SeatReadingSample = { cores: int, availableBytes: int, read: processes.AvailableMemoryReader, sampledAt: int }
+type SeatReadingSample = { cores: int, availableBytes: int, seatBytes: int, read: processes.AvailableMemoryReader, sampledAt: int }
 
 type HeldReading = { seats: int, sample: SeatReadingSample | null }
 
@@ -31,7 +27,9 @@ const MB = 1048576
 
 const GB = 1073741824
 
-const SEAT_COST_BYTES: SeatCosts = { agent: 33554432, runner: 402653184 }
+const SEAT_COST_BYTES = 67108864
+
+const SEAT_MEMORY_PART = 10
 
 const SEATS_PER_CORE = 2
 
@@ -145,10 +143,12 @@ function lastMemorySample(now: int): HeldMemorySample | null uses files, shell, 
   return memo
 }
 
-function machineSeatReading(cores: int, availableBytes: int): int {
-  const byCores = cores * SEATS_PER_CORE
-  const byMemory = availableBytes / SEAT_COST_BYTES.runner
-  return max(SEAT_FLOOR, min(byCores, byMemory))
+function seatMemory(availableBytes: int, totalBytes: int): int {
+  return max(availableBytes, totalBytes / SEAT_MEMORY_PART)
+}
+
+function machineSeatReading(cores: int, seatBytes: int): int {
+  return max(SEAT_FLOOR, min(cores * SEATS_PER_CORE, seatBytes / SEAT_COST_BYTES))
 }
 
 door function holdReading(seats: int, sample: SeatReadingSample) {
@@ -168,9 +168,8 @@ door function readingAge(now: int): int {
 }
 
 function refreshHeldReading(): int uses files, shell, clock {
-  const memory = refreshMemorySample()
-  const sample: SeatReadingSample = { cores: availableCores.availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: clock.now() }
-  holdReading(machineSeatReading(sample.cores, sample.availableBytes), sample)
+  const sample = freshSample()
+  holdReading(machineSeatReading(sample.cores, sample.seatBytes), sample)
   refreshDone()
   return 0
 }
@@ -184,7 +183,7 @@ function seatCeilingFactsAsync(): SeatCeilingFacts uses files, shell, clock {
 
 function freshSample(): SeatReadingSample uses files, shell, clock {
   const memory = sampleAvailableMemory()
-  return { cores: availableCores.availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: clock.now() }
+  return { cores: availableCores.availableCores(), availableBytes: memory.availableBytes, seatBytes: seatMemory(memory.availableBytes, memory.totalBytes), read: memory.read, sampledAt: clock.now() }
 }
 
 function heldMachineSeatReading(): int uses files, shell, clock {
@@ -195,7 +194,7 @@ function heldMachineSeatFacts(): HeldReading uses files, shell, clock {
   const standing = heldReading()
   if (standing == null) {
     const sample = freshSample()
-    holdReading(machineSeatReading(sample.cores, sample.availableBytes), sample)
+    holdReading(machineSeatReading(sample.cores, sample.seatBytes), sample)
     return heldReading() ?? { seats: SEAT_FLOOR, sample: null }
   }
   if (readingAge(clock.now()) >= SAMPLE_TTL_MS && claimRefresh()) {
@@ -220,7 +219,7 @@ function gbWords(bytes: int): string {
 }
 
 function seatReadingInputsWords(sample: SeatReadingSample): string {
-  return `${numerals.plural(sample.cores, "core")}, ${gbWords(sample.availableBytes)} GB available, ${SEAT_COST_BYTES.runner / MB} MB a seat`
+  return `${numerals.plural(sample.cores, "core")}, ${gbWords(sample.seatBytes)} GB for sessions, ${SEAT_COST_BYTES / MB} MB a seat`
 }
 
 function capacityBlock(): json.Value uses files, shell {
@@ -347,7 +346,7 @@ function probeCapacity(): CapacityProbe uses files, shell, clock, random, screen
 }
 
 function recommendSeats(probe: CapacityProbe): int {
-  const reading = machineSeatReading(probe.cores, probe.availableMemBytes)
+  const reading = machineSeatReading(probe.cores, seatMemory(probe.availableMemBytes, probe.totalMemBytes))
   return max(SEAT_FLOOR, probe.otherAgentClis >= OTHER_AGENT_CLIS_HOLDING_A_SEAT ? reading - 1 : reading)
 }
 
@@ -398,10 +397,10 @@ function seatCeilingFacts(): SeatCeilingFacts uses files, shell, clock {
   const operator = operatorSeatsOf(block)
   const consented = consentedOf(block)
   const reading = stampedSeats() ?? heldMachineSeatReading()
-  const seats = operator ?? consented ?? reading
+  const seats = operator ?? max(consented ?? 0, reading)
   return {
     seats,
-    source: operator != null ? "operator" : consented != null ? "consented" : "machine",
+    source: operator != null ? "operator" : seats > reading ? "consented" : "machine",
     sentence: describeSeatReading(seats),
     lever: seatCeilingLever(),
     reading,
@@ -436,7 +435,7 @@ function seatCostWarning(facts: SeatCeilingFacts): string | null {
   if (facts.seats <= facts.reading) {
     return null
   }
-  return `above ${facts.readingSentence} \u{2014} each seat is a model call and, in the Session Manager, a runner process of about ${SEAT_COST_BYTES.runner / MB} MB; past the reading the machine may swap`
+  return `above ${facts.readingSentence} \u{2014} each seat is a model call and, in the Session Manager, a runner process of about ${SEAT_COST_BYTES / MB} MB; past the reading the machine may swap`
 }
 
 function seatCeilingDetailLines(facts: SeatCeilingFacts): string[] uses shell {
@@ -444,9 +443,9 @@ function seatCeilingDetailLines(facts: SeatCeilingFacts): string[] uses shell {
   let lines: string[] = [`reading: ${numerals.plural(facts.reading, "seat")} (${stamped ? "the daemon's, at spawn" : "this machine"})`]
   const sample = facts.sample
   if (sample != null) {
-    lines.push(`${numerals.plural(sample.cores, "core")}${itemGap.GAP}${gbWords(sample.availableBytes)} GB available`)
+    lines.push(`${numerals.plural(sample.cores, "core")}${itemGap.GAP}${gbWords(sample.seatBytes)} GB for sessions`)
   }
-  lines.push(`${SEAT_COST_BYTES.runner / MB} MB a seat (a session runner)`)
+  lines.push(`${SEAT_COST_BYTES / MB} MB a seat (a session runner)`)
   const consented = facts.consented
   if (consented != null) {
     lines.push(`first-boot probe: ${numerals.plural(consented, "seat")}`)

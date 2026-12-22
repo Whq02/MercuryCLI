@@ -5,7 +5,6 @@ type BirthFlight = { token: int, flips: bool }
 type BirthRequest = { workspaceDir: string, model: string | null, titleGiven: bool, title: string | null, vacatingSessionId: string | null, permissionMode: string | null }
 
 const SEAT_WAIT_MS = 20000
-const SEAT_LEVERS = "stop or park a session in the Session Manager, or /seats N raises the ceiling"
 const ASK_THE_OPERATOR = regex.compile("\\bask the operator to ", "g")
 const NEWEST_ROW = regex.compile("leave the model out for its newest row \\(([^)]+)\\), or name '[a-z-]+' to pick that family", "g")
 
@@ -19,26 +18,17 @@ function refusedBirth(reason: string): BirthOutcome {
   return { ok: false, sessionId: "", title: "", reason }
 }
 
-function seatReasonHead(reply: protocol.DaemonReply): string {
-  const reason = reply.error == "" ? "every seat is taken" : reply.error
-  const cut = reason.indexOf(" \u{2014} ")
-  return cut < 0 ? reason : reason.slice(0, cut)
-}
-
-function seatReasonTail(reply: protocol.DaemonReply): string {
-  const reason = reply.error == "" ? "every seat is taken" : reply.error
-  const cut = reason.indexOf(" \u{2014} ")
-  return cut < 0 ? "" : reason.slice(cut + " \u{2014} ".length)
+function raisedSeats(reply: protocol.DaemonReply): string {
+  const ceiling = protocol.number(reply.fields, "ceiling")
+  return `/seats ${ceiling == null ? "N" : `${ceiling + 1}`}`
 }
 
 function seatRefusalWords(reply: protocol.DaemonReply): string {
-  const tail = seatReasonTail(reply)
-  return `${SEAT_LEVERS} \u{2014} ${seatReasonHead(reply)}${tail == "" ? "" : ` \u{2014} ${tail}`}${itemGap.GAP}\u{21b5} waits for a seat again`
+  return `every seat is taken: stop a chat, or ${raisedSeats(reply)}`
 }
 
 function seatWaitWords(reply: protocol.DaemonReply): string {
-  const tail = seatReasonTail(reply)
-  return `${seatReasonHead(reply)} \u{2014} waiting up to ${(SEAT_WAIT_MS + 500) / 1000} s for one to free \u{2014} ${SEAT_LEVERS}${tail == "" ? "" : ` \u{2014} ${tail}`}`
+  return `every seat is taken. This chat waits ${SEAT_WAIT_MS / 1000} s. Stop a chat, or ${raisedSeats(reply)}`
 }
 
 function operatorFacingBirthReason(reason: string): string {

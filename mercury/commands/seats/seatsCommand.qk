@@ -29,7 +29,7 @@ function seatsStatus(): string uses files, shell, clock {
     lines.push(`Note: ${warning}.`)
   }
   lines.push("Sessions and crewmates share this ceiling. A seat is held only while a model call is in flight; calls past the ceiling wait and show their state on the row.")
-  lines.push(`/seats N sets the ceiling (a whole number, no upper clamp; above the reading each seat may cost a runner process of about ${Math.round(capacityCheck.SEAT_COST_BYTES.runner / 1048576)} MB)${itemGap.GAP}/seats auto returns to the machine's reading${itemGap.GAP}the same setting is the Seats row of /config.`)
+  lines.push(`/seats N sets the ceiling (a whole number, no upper clamp; above the reading each seat may cost a runner process of about ${capacityCheck.SEAT_COST_BYTES / capacityCheck.MB} MB)${itemGap.GAP}/seats auto returns to the machine's reading${itemGap.GAP}the same setting is the Seats row of /config.`)
   return lines.join("\n")
 }
 
