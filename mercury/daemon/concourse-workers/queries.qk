@@ -20,10 +20,15 @@ function boardHomedSessionIds(): string[] uses files, shell {
   return out
 }
 
+function standsOpen(stamp: string): bool uses shell {
+  const window = concourseRecord.stampedTerminalPid(stamp)
+  return window == null || ownerWatch.isProcessAlive(window)
+}
+
 function sessionsHeldByWindows(): string[] uses files, shell {
   let out: string[] = []
   for (const rec of concourseStore.readSessionWorkers().values()) {
-    if (rec.endedAt == null && concourseRecord.terminalStampsOf(rec).length > 0 && !out.includes(rec.sessionId)) {
+    if (rec.endedAt == null && concourseRecord.terminalStampsOf(rec).some(standsOpen) && !out.includes(rec.sessionId)) {
       out.push(rec.sessionId)
     }
   }
