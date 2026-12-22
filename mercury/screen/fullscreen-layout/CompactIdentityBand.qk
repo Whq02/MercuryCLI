@@ -28,7 +28,7 @@ function placeFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): s
 }
 
 function identityLine(state: AppStateStore.AppState, crew: useCrewmateModel.CrewmateIdentity | null, tok: mercuryTokens.Tokens, tail: string, columns: int): string {
-  const idle = crew == null && !state.busy
+  const idle = crew == null && !state.busy && state.seat?.status.runner?.state != "degraded"
   const head = color.paint(`${glyphs.GLYPH.spark} `, tok.accent) + assets.Wordmark("") + (idle ? color.paint(itemGap.GAP, tok.textMuted) : "")
   const address = crew == null ? "" : color.paint(`${itemGap.GAP}${crew.address}`, tok.textSecondary)
   const rest = (idle ? color.paint("ready", tok.success) : "") + address + tail

@@ -49,7 +49,8 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const acting = Messages.actionsBar(a.state, a.columns)
   const below = a.state.messages.expanded && !composer.covered(a.state.composer) ? useChatSearch.view(a.state, a.columns) : acting.length > 0 ? { rows: [...(facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, a.columns)]), ...acting], row: -1, column: 0, overlay: [], raised: null } : composer.view(a.state.composer, facts, a.columns, a.rows)
   const shown = CrewmateTranscript.TranscriptSwap(a.state)
-  const working: string[] = a.cockpit ? [] : Messages.working(shown, a.columns)
+  const ended = facts.seat?.status.runner?.state == "degraded"
+  const working: string[] = a.cockpit ? [] : ended ? [color.paint(wrap.clip(`${glyphs.GLYPH.warn} ${SwitchboardTagBar.statusLine(facts)}`, a.columns, "\u{2026}"), useMercuryTokens.tokens().warning)] : Messages.working(shown, a.columns)
   const foot = a.state.composer.permission != null ? [...below.rows, ...band, ...(a.isCompact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, a.columns)])] : [...below.overlay, ...working, ...band, ...below.rows]
   const height = max(0, a.rows - foot.length)
   const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0
