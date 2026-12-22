@@ -514,12 +514,11 @@ function evaluateReadiness(cwd: string, record: serviceContracts.ServiceRecord):
 }
 
 function waitForReady(cwd: string, name: string, timeoutMs: int): Ready uses files, shell, network, clock, random {
-  const deadline = clock.now() + timeoutMs
-  const grace = min(timeoutMs, WAIT_REGISTRATION_GRACE_MS)
-  const graceEnds = clock.now() + grace
+  const deadline = clock.awake() + timeoutMs
+  const graceEnds = clock.awake() + min(timeoutMs, WAIT_REGISTRATION_GRACE_MS)
   let loaded = reconcileRecordStrict(cwd, name)
-  while (loaded.ok && loaded.record == null && clock.now() < graceEnds) {
-    clock.sleep(min(100, max(1, graceEnds - clock.now())))
+  while (loaded.ok && loaded.record == null && clock.awake() < graceEnds) {
+    clock.sleep(min(100, max(1, graceEnds - clock.awake())))
     loaded = reconcileRecordStrict(cwd, name)
   }
   const found = loaded.record
@@ -557,7 +556,7 @@ function waitForReady(cwd: string, name: string, timeoutMs: int): Ready uses fil
       }
       return { ready: true, statuses: verdict.statuses, record, error: "" }
     }
-    const left = deadline - clock.now()
+    const left = deadline - clock.awake()
     if (left <= 0) {
       lastRecord.readiness = lastStatuses
       lastRecord.updatedAt = clock.now()
@@ -877,8 +876,8 @@ function cleared(cwd: string, marked: serviceContracts.ServiceRecord, note: stri
 }
 
 function pollDead(pid: int, startToken: string | null, limitMs: int) uses shell, clock {
-  const until = clock.now() + limitMs
-  while (processAlive(pid, startToken) && clock.now() < until) {
+  const until = clock.awake() + limitMs
+  while (processAlive(pid, startToken) && clock.awake() < until) {
     clock.sleep(100)
   }
 }
@@ -1027,8 +1026,8 @@ function logEnd(cwd: string, name: string): int uses files, shell {
 }
 
 function awaitOutput(cwd: string, name: string, cursor: int, timeoutMs: int): Output uses files, shell, clock, random {
-  const deadline = clock.now() + timeoutMs
-  let lastGrowth = -1
+  const deadline = clock.awake() + timeoutMs
+  let grown: clock.Awake | null = null
   let seen = cursor
   let lastRecord: serviceContracts.ServiceRecord | null = null
   while (true) {
@@ -1037,15 +1036,15 @@ function awaitOutput(cwd: string, name: string, cursor: int, timeoutMs: int): Ou
     const size = logEnd(cwd, name)
     if (size > seen) {
       seen = size
-      lastGrowth = clock.now()
+      grown = clock.awake()
     }
     if (record == null || record.pid == null) {
       return { record, grew: seen > cursor }
     }
-    if (lastGrowth >= 0 && clock.now() - lastGrowth >= OUTPUT_QUIET_MS) {
+    if (grown != null && clock.awake() - grown >= OUTPUT_QUIET_MS) {
       return { record, grew: true }
     }
-    const left = deadline - clock.now()
+    const left = deadline - clock.awake()
     if (left <= 0) {
       return { record: lastRecord, grew: seen > cursor }
     }
