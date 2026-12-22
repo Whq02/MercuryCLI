@@ -1,4 +1,4 @@
-const SLOT_HINT = "the OpenAI-compatible endpoint slot is not configured \u{2014} set MERCURY_COMPAT_BASE_URL (and MERCURY_COMPAT_API_KEY if the endpoint needs one)."
+const SLOT_HINT = "no server is registered for this model: when a rental ends or a server is removed, its models go with it. Pick another model with /model, connect a server in /llmhost, or set MERCURY_COMPAT_BASE_URL (and MERCURY_COMPAT_API_KEY if the server needs a key)."
 const SLOT_AUTH_REMEDY = "set MERCURY_COMPAT_API_KEY to the key this endpoint expects; a keyless endpoint needs neither."
 
 type Road = { endpoint: compatEndpoints.CompatEndpoint, wireId: string, dialect: string, baseUrl: string, signIn: signInList.SignIn | null, bearer: bool }
