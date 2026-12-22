@@ -1445,6 +1445,11 @@ function divide(mut a: schema.Code, mut s: Stack, remainder: bool) {
 }
 
 function compare(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: int): int {
+  let shifts = 0
+  for (let i = 0; i < s.cells.length; i += 1) {
+    if (s.cells[i].kind == HIGH) { shifts = i + 1 }
+  }
+  flush(a, s, shifts)
   const low = left.kind == HIGH || right.kind == HIGH ? halves(a, s, left, right, cc) : -1
   if (low >= 0) {
     return low
