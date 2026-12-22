@@ -407,8 +407,8 @@ function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shel
 function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], faultText: string): string uses files, shell, screen, clock {
   const said = noToolReply.replyTextOf(partial)
   const now = clock.now()
-  const startedAt = state.streamFaultStartedAtMs ?? now
-  state.streamFaultStartedAtMs = startedAt
+  const startedAt = state.recoveryStartedAtMs ?? now
+  state.recoveryStartedAtMs = startedAt
   const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : said.trim().length > 0 ? 0 : state.streamFaultNoProgressCount + 1
   const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt), recoveryBudget.recoveryBudgetMs())
   if (decision.kind == "continue") {
