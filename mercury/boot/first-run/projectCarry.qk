@@ -558,15 +558,24 @@ function stayed(count: int) uses screen {
   if (count > 0) screen.error(count == 1 ? "1 change stayed in 1.1." : `${count} changes stayed in 1.1.`)
 }
 
+function heldRules(value: json.Value, here: json.Value): bool {
+  if (value == null || value.kind != "map") return false
+  for (const [key, rule] of value.map) {
+    if (key == "deny") continue
+    if ((key == "disableSovereignMode" || key == "disableFlowMode") && rule != null && rule.kind == "bool" && rule.bool) continue
+    if (here == null || here.kind != "map" || !here.map.has(key) || projectConsent.canon(here.map.get(key)) != projectConsent.canon(rule)) return true
+  }
+  return false
+}
+
 function laterSettings(theirs: string, ours: string, since: int): int uses files, shell, clock, random fails files.Denied | Unverified | durablePublish.DurablePublishError {
   const source = joined(theirs, "settings.json")
   const found = inspect(source)
   if (found == null || found.modified <= since) return 0
   const input = runningCarry.ownFile(source)
   if (input == null) fail Unverified
-  let data = settings.settingsWriteBase(input)
+  const data = settings.settingsWriteBase(input)
   if (data == null) fail Unverified
-  data.delete("guardrails")
   const checked = validation.checkSettings({ kind: "map", map: data }, source)
   let known = checked.settings
   for (const error of checked.errors) {
@@ -584,7 +593,16 @@ function laterSettings(theirs: string, ours: string, since: int): int uses files
   let base = settings.settingsWriteBase(raw)
   if (base == null) fail Unverified
   const original = json.stringify({ kind: "map", map: base })
-  const kept = fillSettings(base, known.map)
+  let allowed: Map<string, json.Value> = new Map()
+  let kept = 0
+  for (const [key, value] of known.map) {
+    if (projectConsent.APPLIES_FREELY.includes(key)) {
+      allowed.set(key, value)
+    } else if (key == "guardrails" ? heldRules(value, base.get(key)) : !base.has(key) || projectConsent.canon(base.get(key)) != projectConsent.canon(value)) {
+      kept += 1
+    }
+  }
+  kept += fillSettings(base, allowed)
   if (json.stringify({ kind: "map", map: base }) != original) {
     const last = inspect(path)
     if (!profileCarry.current() || (before == null ? last != null : last == null || !unchanged(last, before))) fail Unverified
@@ -857,7 +875,7 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   const left = work.left.concat(work.retry)
   const count = left.length
   if (count == 0) return null
-  const labels = left.slice(0, 2).map(name => name.length > 20 ? `...${name.slice(name.length - 17)}` : name)
+  const labels = left.slice(0, 2)
   const more = count > 2 ? ` and ${count - 2} more` : ""
   const why = full ? " The disk is full." : ""
   return `Chats and memory for ${count} ${count == 1 ? "project" : "projects"} stayed in 1.1: ${labels.join(", ")}${more}.${why}`
