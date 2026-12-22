@@ -94,11 +94,11 @@ function providerLimitWarning(model: string, now: int): LimitWarningView | null 
   return providerLimitWarningFacts(model, now)?.view
 }
 
-function preferSessionLimitWarning(fromSession: LimitWarningView | null, local: LimitWarningView | null): LimitWarningView | null {
+function preferSessionLimitWarning(fromSession: LimitWarningView | null, local: LimitWarningView | null, now: int): LimitWarningView | null {
   if (fromSession?.provider == "openai" && openaiLimitState.openaiWindowsRead(openaiLimitState.openaiObservedUsage())) {
     return local
   }
-  if (fromSession?.provider == "anthropic" && anthropicLimits.anthropicWarningWithdrawn(fromSession.claim ?? null, fromSession.observedAtMs ?? null)) {
+  if (fromSession?.provider == "anthropic" && anthropicLimits.anthropicWarningWithdrawn(fromSession.claim ?? null, fromSession.observedAtMs ?? null, now)) {
     return local
   }
   return fromSession ?? local

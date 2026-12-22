@@ -510,10 +510,10 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   seat.carrier = carrierPart342
   let factsPart343 = seat.facts
   const taken = daemonFacts.take(factsPart343, next, held)
-  if (openaiLimitState.adoptRunnerUsage(held.usage?.openaiObserved ?? null)) {
+  if (openaiLimitState.adoptRunnerUsage(held.usage?.openaiObserved ?? null, now)) {
     anthropicUsageState.recordMoved()
   }
-  openaiLimitState.adoptOpenaiWindowFact(held.usage?.openaiWindow ?? null)
+  openaiLimitState.adoptOpenaiWindowFact(held.usage?.openaiWindow ?? null, now)
   seat.facts = factsPart343
   let admissionPart344 = seat.admission
   daemonAdmission.runnerReported(admissionPart344, held.runner)
@@ -1163,14 +1163,18 @@ function transcriptFile(id: string): string {
   return recordPathOf(id)
 }
 
+function usageTaken(id: string, now: int) uses files, shell, secrets {
+  const observed = seatOf(id)?.facts?.facts?.usage
+  if (observed == null || !anthropicLimits.adoptRunnerUsage(observed.anthropicWindow, observed.anthropicObserved, now)) {
+    return
+  }
+  anthropicUsageState.recordMoved()
+}
+
 function modelFacts(id: string): connectorTypes.ModelFactsV1 uses files, shell, secrets {
   const seat = seatOf(id)
   if (seat == null) {
     return noSessionConnector.modelFacts()
-  }
-  const observed = seat.facts.facts?.usage
-  if (observed != null && anthropicLimits.adoptRunnerUsage(observed.anthropicWindow, observed.anthropicObserved)) {
-    anthropicUsageState.recordMoved()
   }
   return daemonFacts.modelFacts(seat.facts, seat.admission.awaitingRunnerFacts, seat.record.modelKey, seat.record.effort, engineModel.getEngineModel())
 }

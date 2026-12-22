@@ -233,6 +233,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     }
     if (version != shown) {
       shown = version
+      daemonConnector.usageTaken(id, clock.now())
       const facts = daemonConnector.modelFacts(id)
       const effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session())
       const words = effortCommand.adjustedWords(facts, effort)

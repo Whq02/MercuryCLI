@@ -258,14 +258,14 @@ type Merged = { moved: bool, windows: Map<string, RawWindow> }
 
 const HEADER_WINDOWS = [["five_hour", "5h"], ["seven_day", "7d"], ["seven_day_fable", "7d_oi"]]
 
-function mergeUsageWindows(held: Map<string, RawWindow>, previous: int, stated: Map<string, RawWindow>, fullAtMs: int): Merged {
+function mergeUsageWindows(held: Map<string, RawWindow>, previous: int, stated: Map<string, RawWindow>, fullAtMs: int, now: int): Merged {
   let windows: Map<string, RawWindow> = new Map()
-  let moved = fullAtMs > previous
+  let moved = stampOrder.newer(fullAtMs, previous, now)
   for (const key of WINDOW_CLAIMS) {
     const incoming = stated.get(key)
     const kept = held.get(key)
     const at = incoming == null ? fullAtMs : incoming.observedAtMs ?? fullAtMs
-    if (at < 0 || at <= max(previous, kept == null ? -1 : kept.observedAtMs ?? -1)) {
+    if (!stampOrder.newer(at, previous, now) || !stampOrder.newer(at, kept?.observedAtMs ?? -1, now)) {
       if (kept != null) {
         windows.set(key, kept)
       }
@@ -281,16 +281,14 @@ function mergeUsageWindows(held: Map<string, RawWindow>, previous: int, stated: 
 
 door function foldUtilizationFromHeaders(headers: Map<string, string>, observedAtMs: int): bool {
   const stated = recomputeRawUtilization(headers, observedAtMs)
-  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated ?? new Map(), -1)
+  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated ?? new Map(), -1, observedAtMs)
   if (merged.moved) {
     rawUtilization = merged.windows
   }
   if (merged.moved || VERDICT_HEADERS.some(name => unified(headers, name) != null)) {
     verdict = computeNewLimitsFromHeaders(headers, observedAtMs)
-    if (verdictObservedAtMs < 0 || observedAtMs >= verdictObservedAtMs) {
-      currentLimits = limitsFromHeaders(headers, observedAtMs)
-      verdictObservedAtMs = observedAtMs
-    }
+    currentLimits = limitsFromHeaders(headers, observedAtMs)
+    verdictObservedAtMs = observedAtMs
   }
   return merged.moved
 }
@@ -333,13 +331,15 @@ function endpointReading(text: string, observedAtMs: int): EndpointReading | nul
   return { windows: next, extra, omitted }
 }
 
-door function foldUtilizationFromEndpoint(reading: EndpointReading) {
+door function foldUtilizationFromEndpoint(reading: EndpointReading, now: int) {
   const observedAtMs = reading.extra.observedAtMs
-  if (endpointExtraUsage != null && observedAtMs <= endpointExtraUsage.observedAtMs) return
-  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, reading.windows, observedAtMs)
+  if (!stampOrder.newer(observedAtMs, endpointExtraUsage?.observedAtMs ?? -1, now)) return
+  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, reading.windows, observedAtMs, now)
   if (merged.moved) {
     rawUtilization = merged.windows
-    windowsAtMs = max(windowsAtMs, observedAtMs)
+  }
+  if (stampOrder.newer(observedAtMs, windowsAtMs, now)) {
+    windowsAtMs = observedAtMs
   }
   endpointExtraUsage = reading.extra
   for (const claim of reading.omitted) {
@@ -347,12 +347,12 @@ door function foldUtilizationFromEndpoint(reading: EndpointReading) {
   }
 }
 
-door function anthropicWarningWithdrawn(claim: string | null, observedAtMs: int | null): bool {
+door function anthropicWarningWithdrawn(claim: string | null, observedAtMs: int | null, now: int): bool {
   if (claim == null || observedAtMs == null) {
     return false
   }
   const omittedAtMs = localOmissions.get(claim)
-  return omittedAtMs != null && omittedAtMs > observedAtMs
+  return omittedAtMs != null && stampOrder.newer(omittedAtMs, observedAtMs, now)
 }
 
 door function isUsingOverage(): bool {
@@ -492,9 +492,6 @@ door function getCurrentLimits(): AnthropicLimits {
 }
 
 door function noteLimits(limits: AnthropicLimits, observedAtMs: int) {
-  if (verdictObservedAtMs >= 0 && observedAtMs < verdictObservedAtMs) {
-    return
-  }
   currentLimits = limits
   verdictObservedAtMs = observedAtMs
 }
@@ -566,8 +563,8 @@ function anthropicWindowClosedUntil(fact: AnthropicClosedFact | null, nowMs: int
   return until > nowMs ? until : null
 }
 
-door function adoptAnthropicWindowFact(fact: connectorTypes.AnthropicWindowFactV1 | null, owner: string): bool {
-  if (fact == null || owner == "none" || fact.owner != owner || fact.observedAtMs <= 0 || fact.observedAtMs <= verdictObservedAtMs) {
+door function adoptAnthropicWindowFact(fact: connectorTypes.AnthropicWindowFactV1 | null, owner: string, now: int): bool {
+  if (fact == null || owner == "none" || fact.owner != owner || fact.observedAtMs <= 0 || !stampOrder.newer(fact.observedAtMs, verdictObservedAtMs, now)) {
     return false
   }
   const resets = fact.resetsAtMs
@@ -578,7 +575,7 @@ door function adoptAnthropicWindowFact(fact: connectorTypes.AnthropicWindowFactV
   return true
 }
 
-door function adoptAnthropicObservedUsage(fact: connectorTypes.AnthropicObservedUsageV1 | null, owner: string): bool {
+door function adoptAnthropicObservedUsage(fact: connectorTypes.AnthropicObservedUsageV1 | null, owner: string, now: int): bool {
   if (fact == null || owner == "none" || fact.owner != owner) {
     return false
   }
@@ -592,25 +589,27 @@ door function adoptAnthropicObservedUsage(fact: connectorTypes.AnthropicObserved
     }
     stated.set(WINDOW_CLAIMS[i], { utilization: band.utilization, resets_at: band.resetsAt * 1.0, observedAtMs: band.observedAtMs, source: band.source })
   }
-  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated, full)
+  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated, full, now)
   if (!merged.moved) {
     return false
   }
   rawUtilization = merged.windows
-  windowsAtMs = max(windowsAtMs, full)
+  if (stampOrder.newer(full, windowsAtMs, now)) {
+    windowsAtMs = full
+  }
   return true
 }
 
-door function runnerUsageIsNew(window: connectorTypes.AnthropicWindowFactV1 | null, observed: connectorTypes.AnthropicObservedUsageV1 | null): bool {
-  return (window != null && window.observedAtMs > verdictObservedAtMs) || (observed != null && (observed.windowsAtMs ?? -1) > windowsAtMs)
+door function runnerUsageIsNew(window: connectorTypes.AnthropicWindowFactV1 | null, observed: connectorTypes.AnthropicObservedUsageV1 | null, now: int): bool {
+  return (window != null && stampOrder.newer(window.observedAtMs, verdictObservedAtMs, now)) || (observed != null && stampOrder.newer(observed.windowsAtMs ?? -1, windowsAtMs, now))
 }
 
-function adoptRunnerUsage(window: connectorTypes.AnthropicWindowFactV1 | null, observed: connectorTypes.AnthropicObservedUsageV1 | null): bool uses files, shell, secrets {
-  if (!runnerUsageIsNew(window, observed)) {
+function adoptRunnerUsage(window: connectorTypes.AnthropicWindowFactV1 | null, observed: connectorTypes.AnthropicObservedUsageV1 | null, now: int): bool uses files, shell, secrets {
+  if (!runnerUsageIsNew(window, observed, now)) {
     return false
   }
   const owner = anthropicUsageOwner()
-  const verdictMoved = adoptAnthropicWindowFact(window, owner)
-  const windowsMoved = adoptAnthropicObservedUsage(observed, owner)
+  const verdictMoved = adoptAnthropicWindowFact(window, owner, now)
+  const windowsMoved = adoptAnthropicObservedUsage(observed, owner, now)
   return verdictMoved || windowsMoved
 }

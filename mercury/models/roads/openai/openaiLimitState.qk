@@ -75,13 +75,13 @@ function endpointBand(raw: json.Value, observedAtMs: int): Band {
   return { stated: true, valid: true, window: { usedPct: used, windowMinutes, resetsAtMs, observedAtMs, source: "endpoint" } }
 }
 
-function adoptedBand(held: OpenaiObservedWindow | null, incoming: OpenaiObservedWindow | null, stamp: int | null, previous: int): Band {
-  const latest = max(previous, held == null ? -1 : held.observedAtMs)
+function adoptedBand(held: OpenaiObservedWindow | null, incoming: OpenaiObservedWindow | null, stamp: int | null, previous: int, now: int): Band {
+  const last = held?.observedAtMs ?? -1
   if (incoming == null) {
-    return stamp != null && stamp > latest ? { stated: true, valid: true, window: null } : { stated: false, valid: true, window: held }
+    return stamp != null && stampOrder.newer(stamp, previous, now) && stampOrder.newer(stamp, last, now) ? { stated: true, valid: true, window: null } : { stated: false, valid: true, window: held }
   }
   const at = incoming.observedAtMs
-  if (at <= latest) {
+  if (!stampOrder.newer(at, previous, now) || !stampOrder.newer(at, last, now)) {
     return { stated: false, valid: true, window: held }
   }
   const used = incoming.usedPct
@@ -98,19 +98,19 @@ function adoptedBand(held: OpenaiObservedWindow | null, incoming: OpenaiObserved
   return { stated: true, valid: true, window: { usedPct: used, windowMinutes: minutes, resetsAtMs: reset, observedAtMs: at, source: incoming.source } }
 }
 
-door function adoptOpenaiObservedUsage(record: OpenaiObservedUsage): bool {
+door function adoptOpenaiObservedUsage(record: OpenaiObservedUsage, now: int): bool {
   const stamp = record.windowsAtMs
   const previous = observedUsage.windowsAtMs ?? -1
-  const newerSet = stamp != null && stamp > previous
-  const primary = adoptedBand(observedUsage.primary, record.primary, stamp, previous)
-  const secondary = adoptedBand(observedUsage.secondary, record.secondary, stamp, previous)
+  const newerSet = stamp != null && stampOrder.newer(stamp, previous, now)
+  const primary = adoptedBand(observedUsage.primary, record.primary, stamp, previous, now)
+  const secondary = adoptedBand(observedUsage.secondary, record.secondary, stamp, previous, now)
   if (!primary.valid || !secondary.valid) {
     return false
   }
   let credits = observedUsage.credits
   let moved = newerSet || primary.stated || secondary.stated
   const credit = record.credits
-  if (credit != null && (credits == null || credits.observedAtMs < credit.observedAtMs)) {
+  if (credit != null && stampOrder.newer(credit.observedAtMs, credits?.observedAtMs ?? -1, now)) {
     credits = credit
     moved = true
   }
@@ -139,7 +139,7 @@ function recordOpenaiUsageResponse(text: string, observedAtMs: int): bool {
     return false
   }
   const windowsAtMs: int | null = stated ? observedAtMs : null
-  adoptOpenaiObservedUsage({ windowsAtMs, primary: primary.window, secondary: secondary.window, credits })
+  adoptOpenaiObservedUsage({ windowsAtMs, primary: primary.window, secondary: secondary.window, credits }, observedAtMs)
   return true
 }
 
@@ -193,7 +193,7 @@ function recordOpenaiRateHeaders(headers: Map<string, string>, observedAtMs: int
   }
   const credits = decodeOpenaiCredits(headerFlag(headers, "x-codex-credits-has-credits"), headerFlag(headers, "x-codex-credits-unlimited"), headers.get("x-codex-credits-balance"), observedAtMs, "headers")
   const windowsAtMs: int | null = primary.window != null && secondary.window != null ? observedAtMs : null
-  return adoptOpenaiObservedUsage({ windowsAtMs, primary: primary.window, secondary: secondary.window, credits })
+  return adoptOpenaiObservedUsage({ windowsAtMs, primary: primary.window, secondary: secondary.window, credits }, observedAtMs)
 }
 
 door function openaiObservedUsage(): OpenaiObservedUsage {
@@ -223,8 +223,7 @@ door function recordOpenaiUsageLimit(resetsAtMs: int | null, source: string, now
 }
 
 door function clearOpenaiUsageLimit(source: string, nowMs: int) {
-  const held = wallBySource.get(source)
-  wallBySource.set(source, { resetsAtMs: 0, observedAtMs: max(nowMs, (held?.observedAtMs ?? 0) + 1), stated: false })
+  wallBySource.set(source, { resetsAtMs: 0, observedAtMs: nowMs, stated: false })
 }
 
 door function openaiLimitWindow(source: string, nowMs: int): OpenaiLimitWindow {
@@ -252,12 +251,11 @@ door function noteOpenaiSourceIdentity(source: string, identity: string): bool {
   return true
 }
 
-door function adoptOpenaiWindowFact(record: connectorTypes.OpenaiWindowFactV1 | null): bool {
+door function adoptOpenaiWindowFact(record: connectorTypes.OpenaiWindowFactV1 | null, now: int): bool {
   if (record == null || record.observedAtMs <= 0 || record.resetsAtMs < 0 || (record.state != "clear" && record.resetsAtMs == 0)) {
     return false
   }
-  const prior = wallBySource.get(record.source)
-  if (prior != null && prior.observedAtMs >= record.observedAtMs) {
+  if (!stampOrder.newer(record.observedAtMs, wallBySource.get(record.source)?.observedAtMs ?? -1, now)) {
     return false
   }
   wallBySource.set(record.source, { resetsAtMs: record.state == "clear" ? 0 : record.resetsAtMs, observedAtMs: record.observedAtMs, stated: record.state != "clear" })
@@ -271,10 +269,10 @@ function runnerBand(band: connectorTypes.OpenaiObservedBandV1 | null): OpenaiObs
   return { source: band.source, usedPct: band.usedPct, windowMinutes: band.windowMinutes == null ? null : band.windowMinutes * 1.0, resetsAtMs: band.resetsAtMs, observedAtMs: band.observedAtMs }
 }
 
-function adoptRunnerUsage(record: connectorTypes.OpenaiObservedUsageV1 | null): bool {
+function adoptRunnerUsage(record: connectorTypes.OpenaiObservedUsageV1 | null, now: int): bool {
   if (record == null) {
     return false
   }
   const credits = record.credits
-  return adoptOpenaiObservedUsage({ windowsAtMs: record.windowsAtMs, primary: runnerBand(record.primary), secondary: runnerBand(record.secondary), credits: credits == null ? null : { hasCredits: credits.hasCredits, unlimited: credits.unlimited, balance: credits.balance, observedAtMs: credits.observedAtMs, source: credits.source } })
+  return adoptOpenaiObservedUsage({ windowsAtMs: record.windowsAtMs, primary: runnerBand(record.primary), secondary: runnerBand(record.secondary), credits: credits == null ? null : { hasCredits: credits.hasCredits, unlimited: credits.unlimited, balance: credits.balance, observedAtMs: credits.observedAtMs, source: credits.source } }, now)
 }

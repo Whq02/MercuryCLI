@@ -22,10 +22,10 @@ function usageFreshHorizonMs(source: UsageFeed | null): int {
 
 function usageFreshness(facts: UsageFreshnessFacts, now: int): UsageFreshness {
   const observed = facts.observedAtMs
-  if (observed == null) {
+  if (observed == null || observed > now) {
     return { state: "unstamped" }
   }
-  const ageMs = max(0, now - observed)
+  const ageMs = now - observed
   const horizon = facts.freshForMs ?? usageFreshHorizonMs(facts.source)
   if (ageMs > horizon) {
     return { state: "stale", ageMs }

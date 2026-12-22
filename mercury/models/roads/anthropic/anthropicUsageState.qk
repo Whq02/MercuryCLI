@@ -155,10 +155,10 @@ door function useAccount(owner: string, signedIn: bool) {
   }
 }
 
-door function applyRecord(record: UsageReaderRecord) {
+door function applyRecord(record: UsageReaderRecord, now: int) {
   known.set(activeOwner, record)
   const reading = record.reading
-  if (reading != null) anthropicLimits.foldUtilizationFromEndpoint(reading)
+  if (reading != null) anthropicLimits.foldUtilizationFromEndpoint(reading, now)
   lastAttemptAtMs = record.attemptedAtMs ?? -1
   const episode = record.families.anthropic
   failure = episode != null && episode.recoveredAtMs == null ? episode : null
@@ -169,8 +169,12 @@ door function applyRecord(record: UsageReaderRecord) {
   plan = record.plan ?? ""
 }
 
+function paused(episode: UsageReaderEpisode, now: int): bool {
+  return stampOrder.fresh(episode.failedAtMs, delay(episode), now)
+}
+
 door function admitted(at: int): bool {
-  if (inFlight || at < retryAtMs || (lastAttemptAtMs >= 0 && at - lastAttemptAtMs < usageFreshness.USAGE_POLL_TTL_MS)) return false
+  if (inFlight || (failure != null && paused(failure, at)) || stampOrder.fresh(lastAttemptAtMs, usageFreshness.USAGE_POLL_TTL_MS, at)) return false
   lastAttemptAtMs = at
   inFlight = true
   return true
@@ -229,12 +233,12 @@ function readRecords(path: string, owner: string): Map<string, UsageReaderRecord
 
 type MergedRecords = { records: Map<string, UsageReaderRecord>, restored: bool }
 
-door function restoreKnown(disk: Map<string, UsageReaderRecord>): MergedRecords {
+door function restoreKnown(disk: Map<string, UsageReaderRecord>, now: int): MergedRecords {
   let records = disk
   let restored = false
   for (const [owner, held] of known) {
     const saved = disk.get(owner)
-    if (saved == null || (saved.attemptedAtMs ?? -1) < (held.attemptedAtMs ?? -1)) {
+    if (saved == null || stampOrder.newer(held.attemptedAtMs ?? -1, saved.attemptedAtMs ?? -1, now)) {
       records.set(owner, held)
       restored = true
     }
@@ -293,14 +297,14 @@ door function savedRecord(prior: UsageReaderRecord, owner: string, read: anthrop
 
 function refreshLocked(path: string, owner: string, signedIn: bool) uses network, secrets, clock, files, shell, random, screen {
   useAccount(owner, signedIn)
-  const merged = restoreKnown(readRecords(path, owner))
-  let records = merged.records
   const at = clock.now()
+  const merged = restoreKnown(readRecords(path, owner), at)
+  let records = merged.records
   const saved = records.get(owner)
   const episode = saved?.families.anthropic
-  const waiting = episode != null && episode.recoveredAtMs == null && serverWait(episode) && at < episode.failedAtMs + delay(episode)
+  const waiting = episode != null && episode.recoveredAtMs == null && serverWait(episode) && paused(episode, at)
   const prior = saved != null && (!signedIn || waiting) ? saved : { version: 1, families: {}, owner }
-  applyRecord(prior)
+  applyRecord(prior, at)
   if (!admitted(at)) {
     if (merged.restored) writeRecords(path, records)
     return
@@ -309,7 +313,7 @@ function refreshLocked(path: string, owner: string, signedIn: bool) uses network
   writeRecords(path, records)
   const read = anthropicUsageFetch.fetchUtilization(clock.now())
   const data = savedRecord(prior, owner, read, clock.now())
-  applyRecord(data)
+  applyRecord(data, clock.now())
   records.set(owner, data)
   writeRecords(path, records)
   if (read.kind == "ok" && wantsProfile()) {
