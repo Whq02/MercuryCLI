@@ -43,6 +43,39 @@ function legacyBase(): string | null uses files, shell {
   return user + (windows ? "\\.mercury" : "/.mercury")
 }
 
+cache(8) let homesListed: Map<string, string[]> = new Map()
+
+door function keptHomes(print: string): string[] | null {
+  return homesListed.get(print)
+}
+
+door function keepHomes(print: string, homes: string[]) {
+  homesListed.set(print, homes)
+}
+
+function homesBeside(base: string | null): string[] uses files {
+  if (base == null) return []
+  const windows = files.system() == "windows"
+  const style: paths.Style = windows ? "windows" : "posix"
+  const folder = paths.dirname(style, base)
+  const facts = files.stat(folder) catch {
+    return [base]
+  }
+  const print = `${base}\u{0}${facts.device}:${facts.inode}:${facts.modified}:${facts.changed}`
+  const kept = keptHomes(print)
+  if (kept != null) return kept
+  const entries = files.list(folder) catch {
+    return [base]
+  }
+  let homes = [base]
+  for (const entry of entries) {
+    const path = paths.join(style, folder, entry.name)
+    if ((suffix(base, path, windows) ?? "") != "") homes.push(path)
+  }
+  keepHomes(print, homes)
+  return homes
+}
+
 function childPin(): Map<string, string> uses files, shell {
   const env: Map<string, string> = { QUICKSILVER_CONFIG_DIR: settings.homePin() ?? settings.primaryHome() ?? "" }
   return env

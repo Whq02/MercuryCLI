@@ -19,13 +19,25 @@ function getMercuryHome(): string | null uses files, shell {
 }
 
 function homesGuarded(): string[] uses files, shell {
-  const guarded = [settings.home() ?? "", profileCarry.legacyBase() ?? ""].filter(home => home != "")
-  const source = profileCarry.sourceHome()
-  return source != null && !guarded.includes(source) ? [...guarded, source] : guarded
+  let guarded: string[] = []
+  for (const home of [settings.home() ?? "", profileCarry.sourceHome() ?? "", ...profileCarry.homesBeside(settings.primaryHome()), ...profileCarry.homesBeside(profileCarry.legacyBase())]) {
+    if (home != "" && !guarded.includes(home)) guarded.push(home)
+  }
+  return guarded
 }
 
 function guardedHomeNames(): string[] uses files, shell {
   return homesGuarded().map(home => paths.basename("posix", home.split("\\").join("/")))
+}
+
+let secretsFolder: string | null = null
+
+door function namedSecretsFolder(): string | null {
+  return secretsFolder
+}
+
+door function nameSecretsFolder(dir: string | null) {
+  secretsFolder = dir
 }
 
 let authScope = ""

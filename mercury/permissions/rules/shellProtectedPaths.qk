@@ -72,6 +72,10 @@ function evalCodePermission(code: string, cwd: string): permissions.PermissionRe
     }
     return denyVerdict(mercurySecretRefusal(target, secret))
   }
+  const built = storeHomes.builtPath(literals, code)
+  if (built != null) {
+    return denyVerdict(`Using ${built} is refused: this code builds the path of a file that holds Mercury's own credentials; use the product's sign-in and account surfaces instead.`)
+  }
   const homes = storeHomes.mercuryHomes()
   for (const literal of literals) {
     for (const word of regex.split(SPACE_RUNS, literal)) {

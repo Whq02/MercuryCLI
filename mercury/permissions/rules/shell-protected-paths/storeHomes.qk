@@ -11,6 +11,12 @@ const PATH_BREAK = regex.compile("[\\\\/]", "")
 const FILE_URL = regex.compile("^file:(?:\\/\\/(?:(?:localhost|127\\.0\\.0\\.1)(?=\\/))?|(?=\\/(?!\\/)))([\\s\\S]*)\$", "i")
 const DOT_LED_BRACE = regex.compile("^\\{(?:[^}]*,)?\\.", "")
 const UPLOADERS = ["curl", "wget"]
+const HOME_PIECE = "(?:^|/)%quicksilver(?:[0-9]+|-[a-z0-9][a-z0-9_-]*)?"
+const SECRETS_PIECE = regex.compile("^(?:\\./+)?secrets(?:/|\$)", "")
+const LEADS_THERE = regex.compile("appdata|LocalApplicationData|GetFolderPath|USERPROFILE|HOMEPATH|\\bTE?MP\\b|\\bHOME\\b|~", "i")
+const JOINS = regex.compile("Join-Path|Combine|-join\\b|-f\\s|\\+", "i")
+const TAKES_ALL = regex.compile("-r(?:ecurse)?\\b|\\b(?:copy|cpi|compress|robocopy|xcopy|tar|zip|7z)", "i")
+const STORED_NAME = regex.compile("^(?:[a-z0-9_*?-]|\\[[^\\]]*\\]|\\{[^}]*\\})+\$", "")
 
 function currentUser(): string | null uses shell {
   for (const name of ["USER", "LOGNAME", "USERNAME"]) {
@@ -44,7 +50,7 @@ function readForFloors(command: string, powershell: bool, cwd: string, returnsTo
 
 function mercuryHomes(): string[] uses files, shell {
   let found: string[] = []
-  for (const path of envUtils.homesGuarded().concat([envUtils.getAuthScope() ?? ""])) {
+  for (const path of envUtils.homesGuarded().concat([envUtils.getAuthScope() ?? "", envUtils.namedSecretsFolder() ?? ""])) {
     if (path == null || path == "") {
       continue
     }
@@ -283,6 +289,26 @@ function globNamesStore(word: string, cwd: string, homes: string[], hidden: bool
     }
   }
   return false
+}
+
+function builtPath(words: string[], command: string): string | null uses files {
+  const windows = files.system() == "windows"
+  const lead = HOME_PIECE.split("%").join(windows ? "" : "\\.")
+  const store = regex.built(`${lead}/+secrets(?:/|\$)`, "")
+  const home = regex.built(`${lead}/*\$`, "")
+  if (store.kind != "made" || home.kind != "made" || (windows && !regex.test(LEADS_THERE, command))) {
+    return null
+  }
+  const spelled = words.map(word => word.split("\\").join("/").toLowerCase())
+  const whole = spelled.findIndex(word => regex.test(store.regex, word))
+  if (whole >= 0) {
+    return words[whole]
+  }
+  const named = spelled.findIndex(word => regex.test(home.regex, word))
+  if (named < 0 || (windows && !regex.test(JOINS, command))) {
+    return null
+  }
+  return spelled.some(word => regex.test(SECRETS_PIECE, word)) || (windows && regex.test(TAKES_ALL, command)) ? words[named] : null
 }
 
 function secretNameBehindUnread(word: string, homes: string[]): bool uses files, shell {

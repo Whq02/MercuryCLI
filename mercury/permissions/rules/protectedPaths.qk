@@ -320,24 +320,26 @@ function mercurySecretPath(path: string, cwd: string): string | null uses files,
     target = decodedPercent(raw)
   }
   const plain = withoutLineSuffix(target)
+  const folder = envUtils.namedSecretsFolder()
+  const stores = folder == null ? [] : protectedPathForms(folder, cwd)
   let homes: string[] | null = null
   for (const candidate of protectedPathForms(plain, cwd)) {
-    if (regex.test(STORE_IN_ANY_HOME, candidate)) {
+    if (regex.test(STORE_IN_ANY_HOME, candidate) || stores.some(store => inside(candidate, store))) {
       return candidate
     }
-    const named = secretName(paths.basename("posix", candidate))
-    if (!named && !candidate.includes("/secrets")) {
+    const secret = secretName(paths.basename("posix", candidate))
+    if (!secret && !candidate.includes("/secrets")) {
       continue
     }
     const parent = paths.dirname("posix", candidate)
     const home = conventionalHome(parent)
-    if (named && home != null && parent == `${home}/.mercury`) {
+    if (secret && home != null && parent == `${home}/.mercury`) {
       return candidate
     }
     if (homes == null) {
       homes = mercurySecretReadIgnores().map(entry => comparable(entry.home))
     }
-    if (named && homes.includes(parent) || homes.some(own => inside(candidate, `${own}/secrets`))) {
+    if (secret && homes.includes(parent) || homes.some(own => inside(candidate, `${own}/secrets`))) {
       return candidate
     }
   }

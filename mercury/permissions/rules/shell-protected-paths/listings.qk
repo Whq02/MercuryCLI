@@ -40,7 +40,7 @@ const CURL_SENDS_ASSIGNED = regex.compile("^--(?:form|data|data-binary)=", "")
 const GIT_VALUED_BEFORE = regex.compile("^(?:-C|-c|--git-dir|--work-tree|--namespace)\$", "")
 const DUMPS_SECRETS = regex.compile("^-[A-Za-z]*d", "")
 const OWN_SERVICE = regex.compile("^mercury(?:-[a-z]+)*-[0-9a-f]{8}\$", "i")
-const TREE_COPIERS = ["cp", "scp", "copy-item", "cpi", "rsync", "ditto", "rclone"]
+const TREE_COPIERS = ["cp", "scp", "copy-item", "cpi", "rsync", "ditto", "rclone", "compress-archive"]
 const FILE_READERS = ["cp", "scp", "copy-item", "cpi", "rsync", "ditto", "rclone", "mv", "move-item", "mi", "install", "ln", "dd", "tar", "bsdtar", "gtar", "zip", "7z", "7za", "gzip", "gunzip", "zcat", "bzip2", "bzcat", "xz", "xzcat", "zstd", "zstdcat", "cat", "tac", "nl", "head", "tail", "less", "more", "most", "bat", "view", "strings", "xxd", "od", "hexdump", "base64", "base32", "openssl", "jq", "yq", "awk", "gawk", "sed", "cut", "sort", "uniq", "paste", "column", "fold", "rev", "diff", "cmp", "comm", "grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack", "source", ".", "get-content", "gc", "type", "select-string", "sls", "findstr"]
 const TREE_SEARCHERS = ["rg", "ag", "ack", "grep", "egrep", "fgrep", "zgrep", "findstr"]
 const POWERSHELL_LISTERS = ["get-childitem", "gci", "dir", "ls"]
@@ -128,8 +128,11 @@ function flagged(argv: string[], letters: string, long: string[]): bool {
 function readsWholeTree(layer: reading.Layer): bool {
   const argv = layer.argv
   const program = layer.program
-  if (["rg", "ag", "ack", "ditto", "rclone"].includes(program)) {
+  if (["rg", "ag", "ack", "ditto", "rclone", "compress-archive"].includes(program)) {
     return true
+  }
+  if (["robocopy", "xcopy"].includes(program)) {
+    return argv.slice(1).some(word => ["/e", "/s", "/mir"].includes(word.toLowerCase()))
   }
   if (["grep", "egrep", "fgrep", "zgrep"].includes(program)) {
     return flagged(argv, "rR", ["--recursive", "--dereference-recursive"])
@@ -601,7 +604,7 @@ function findNamesASecret(argv: string[], homes: string[]): bool uses files, she
       names.push(index + 1 < argv.length ? argv[index + 1] : "")
     }
   }
-  if (names.length == 0) {
+  if (names.length == 0 || names.every(name => regex.test(storeHomes.STORED_NAME, name.toLowerCase()))) {
     return true
   }
   let secrets: string[] = storeHomes.SECRET_NAME_SAMPLES.slice(0)

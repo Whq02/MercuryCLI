@@ -309,14 +309,7 @@ function powershellCopyTargets(args: string[]): string[] {
   return destined || loose.length < 2 ? valued : valued.concat(loose.slice(loose.length - 1))
 }
 
-function unreadWords(read: reading.ShellRead, command: string, powershell: bool): string[] {
-  const unread = read.unread
-  if (unread == null) {
-    return []
-  }
-  const outside = powershell ? command : textReader.shellTextOutsideFileHeredocs(command)
-  const nested = unread.text == command ? "" : unread.text
-  const text = `${outside} ${nested}`
+function wordsOf(text: string, powershell: bool): string[] {
   let found: string[] = []
   for (const match of regex.all(UNREAD_WORD, text)) {
     const word = text.slice(match.start, match.end)
@@ -326,6 +319,16 @@ function unreadWords(read: reading.ShellRead, command: string, powershell: bool)
     }
   }
   return found
+}
+
+function unreadWords(read: reading.ShellRead, command: string, powershell: bool): string[] {
+  const unread = read.unread
+  if (unread == null) {
+    return []
+  }
+  const outside = powershell ? command : textReader.shellTextOutsideFileHeredocs(command)
+  const nested = unread.text == command ? "" : unread.text
+  return wordsOf(`${outside} ${nested}`, powershell)
 }
 
 function pathLike(word: string): bool {
