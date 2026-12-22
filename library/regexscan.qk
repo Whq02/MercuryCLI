@@ -41,6 +41,11 @@ type Scanner = {
   fold: bool,
   lead: bool,
   shift: string,
+  ways: string,
+  jumps: string,
+  marks: int[],
+  begins: int,
+  whole: bool,
   mask: int,
   bound: bool,
   anchored: bool,
@@ -116,6 +121,11 @@ function configured(re: regex.Regex, crlf: bool): Scanner {
     fold: false,
     lead: false,
     shift: "",
+    ways: "",
+    jumps: "",
+    marks: [],
+    begins: 0,
+    whole: false,
     mask: 0,
     bound: false,
     anchored: false,
@@ -168,7 +178,6 @@ function arm(mut s: Scanner, p: regexprog.Program) {
   if (!narrow) {
     heads = prefixes(p)
   }
-  const skipping = narrow || heads.length > 0
   const rooted = pinned(p, regexprog.LINE_START)
   s.temp = filled(p.slots, -1)
   s.seen = filled(count, 0)
@@ -195,8 +204,15 @@ function arm(mut s: Scanner, p: regexprog.Program) {
   s.inset = span[0]
   s.heads = heads
   s.fold = p.fold
-  s.lead = p.lead || heads.length > 0
+  s.whole = narrow && p.fold
   s.shift = p.fold ? shifts(needle) : ""
+  if (s.whole) {
+    s.ways = needle.length >= 3 && needle.length <= FEW && rare(needle, needle.length - 1) > 0 ? spelled(needle) : ""
+  } else if (!narrow && heads.length == 0) {
+    aim(s, tight(opening(s)))
+  }
+  const skipping = narrow || heads.length > 0 || s.ways != ""
+  s.lead = p.lead || heads.length > 0 || (s.ways != "" && !s.whole)
   s.mask = mask
   s.bound = bound
   s.anchored = pinned(p, regexprog.TEXT_START)
@@ -601,7 +617,10 @@ function locate(mut re: Scanner, text: string, from: int): int {
     }
     return best
   }
-  if (!re.fold) {
+  if (!re.whole && re.ways != "") {
+    return opened(re, text, from)
+  }
+  if (!re.whole) {
     let at = from + re.inset
     while (true) {
       const hit = text.indexOf(re.core, at)
@@ -616,8 +635,9 @@ function locate(mut re: Scanner, text: string, from: int): int {
   const m = needle.length
   const last = needle.charCodeAt(m - 1)
   const n = text.length
+  const near = re.ways != "" && from + NEAR < n ? from + NEAR : n
   let i = from + m - 1
-  while (i < n) {
+  while (i < near) {
     let c = text.charCodeAt(i)
     if (c >= 65 && c <= 90) {
       c += 32
@@ -627,7 +647,31 @@ function locate(mut re: Scanner, text: string, from: int): int {
     }
     i += shift.charCodeAt(c)
   }
-  return -1
+  return i < n ? text.indexOfNeeds(re.ways, i + 1 - m) : -1
+}
+
+function opened(re: Scanner, text: string, from: int): int {
+  const jumps = re.jumps
+  const reach = re.ways.charCodeAt(1) - 1
+  const n = text.length
+  const near = from + NEAR < n ? from + NEAR : n
+  let i = from + reach
+  while (i < near) {
+    const jump = jumps.charCodeAt(text.charCodeAt(i))
+    if (jump >= LAST && fitted(re, text, i - reach, reach)) {
+      return i - reach
+    }
+    i += jump & (LAST - 1)
+  }
+  return i < n ? text.indexOfNeeds(re.ways, i - reach) : -1
+}
+
+function fitted(re: Scanner, text: string, at: int, reach: int): bool {
+  let state = re.begins
+  for (let k = 0; k < reach && state != 0; k += 1) {
+    state = (state & re.marks[text.charCodeAt(at + k)]) << 1
+  }
+  return (state & re.marks[text.charCodeAt(at + reach)]) != 0
 }
 
 function folded(needle: string, text: string, at: int): bool {
@@ -900,6 +944,10 @@ type Lane = { steps: string[], at: int, done: bool }
 const LANES = 8
 const STEPS = 8
 const BROAD = 64
+const NEAR = 4096
+const FEW = 6
+const LEAST = 3
+const LAST = 16
 
 function needs(re: Scanner): string {
   if (!re.fast) {
@@ -909,16 +957,82 @@ function needs(re: Scanner): string {
     return "e" + re.core
   }
   const lanes = opening(re)
+  const least = shortest(lanes)
+  if (least >= 2 && least >= (re.needle.length < 4 ? re.needle.length : 4)) {
+    return laid(lanes, least)
+  }
+  return re.needle.length < 2 ? "" : spelled(re.needle)
+}
+
+function shortest(lanes: Lane[]): int {
   let least = STEPS
   for (const lane of lanes) {
     if (lane.steps.length < least) {
       least = lane.steps.length
     }
   }
-  if (least >= 2 && least >= (re.needle.length < 4 ? re.needle.length : 4)) {
-    return "m" + String.fromCharCode(least) + lanes.map(lane => lane.steps.slice(0, least).join("")).join("")
+  return least
+}
+
+function laid(lanes: Lane[], least: int): string {
+  return "m" + String.fromCharCode(least) + lanes.map(lane => lane.steps.slice(0, least).join("")).join("")
+}
+
+function tight(lanes: Lane[]): string {
+  const least = shortest(lanes)
+  if (least < LEAST) {
+    return ""
   }
-  return re.needle.length < 2 ? "" : spelled(re.needle)
+  for (const lane of lanes) {
+    for (let k = 0; k < least; k += 1) {
+      if (lane.steps[k].length > 3) {
+        return ""
+      }
+    }
+  }
+  return laid(lanes, least)
+}
+
+function aim(mut s: Scanner, ways: string) {
+  if (ways != "") {
+    const least = ways.charCodeAt(1)
+    let jumps = filled(256, least)
+    let marks = filled(256, 0)
+    let begins = 0
+    let place = 0
+    let i = 2
+    while (i < ways.length) {
+      const jump = least - 1 - place % least
+      const end = i + ways.charCodeAt(i)
+      if (jump == least - 1) {
+        begins = begins | (1 << place)
+      }
+      i += 1
+      while (i <= end) {
+        const c = ways.charCodeAt(i)
+        marks[c] = marks[c] | (1 << place)
+        if (jump == 0) {
+          jumps[c] = jumps[c] | LAST
+        } else if (jump < (jumps[c] & (LAST - 1))) {
+          jumps[c] = (jumps[c] & LAST) | jump
+        }
+        i += 1
+      }
+      place += 1
+    }
+    s.ways = ways
+    s.jumps = packed(jumps)
+    s.marks = marks
+    s.begins = begins
+  }
+}
+
+function packed(values: int[]): string {
+  let parts: string[] = []
+  for (const value of values) {
+    parts.push(String.fromCharCode(value))
+  }
+  return parts.join("")
 }
 
 function spelled(needle: string): string {
