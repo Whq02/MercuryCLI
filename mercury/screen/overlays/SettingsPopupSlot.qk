@@ -1,6 +1,6 @@
 type SettingsPopupPlacement = { width: int, inner: int, rowBudget: int, compact: bool, left: int, top: int, rows: int }
 
-type Raised = { rows: string[], popup: PopupGutter.PopupGeometry, seen: PopupGutter.PopupGeometry, cursor: settingsPopup.Spot | null }
+type Raised = { rows: string[], popup: PopupGutter.PopupGeometry, slot: PopupGutter.PopupGeometry, cursor: settingsPopup.Spot | null }
 
 function centredTop(height: int, terminalRows: int): int {
   return max(0, (terminalRows - min(height, terminalRows) + 1) / 2)
@@ -32,7 +32,7 @@ function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopup
   }
   const drawn = Settings.Settings(request, sized(settingsPopupGeometry(request, host, terminalRows)), state, plain)
   const slot = settingsPopupGeometry(request, host, terminalRows)
-  const seen = PopupGutter.shown(drawn.rows, slot)
+  const popup = PopupGutter.shown(drawn.rows, slot)
   const spot = drawn.cursor
-  return { rows: PopupGutter.PopupGutter(under, drawn.rows, seen), popup: { ...slot, top: seen.top }, seen, cursor: spot != null ? { row: seen.top + spot.row, column: seen.left + spot.column } : null }
+  return { rows: PopupGutter.PopupGutter(under, drawn.rows, popup), popup, slot, cursor: spot != null ? { row: popup.top + spot.row, column: popup.left + spot.column } : null }
 }

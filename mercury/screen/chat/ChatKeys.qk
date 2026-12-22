@@ -452,7 +452,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
           CrewView.press(state, key, slot.width - CrewViewSlot.CREW_VIEW_CHROME, slot.rows)
           s.state = state
         } else {
-          const line = Settings.press(state, key, s.popup, beyond)
+          const line = Settings.press(state, key, slot ?? s.popup, beyond)
           s.state = state
           if (line != "") {
             queued(s, line, true)
