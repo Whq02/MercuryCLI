@@ -54,11 +54,21 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   const store = card?.store
   const storePlan = card?.storePlan
   const outcome: compatRoadLogin.Stored = name == "xai" && plan == "management" ? xaiLogin.storeXaiManagementKeyLogin(key.trim()) : store != null ? store(key.trim()) : storePlan != null ? storePlan(key.trim(), plan) : { ok: false, stored: false, receipt: "" }
+  if (outcome.ok) {
+    readFirstDefault()
+  }
   SignInFlow.stored(outcome, accounts())
   openWantedPage()
   legs()
   chat.repaint(clock.now())
   return outcome.ok ? 0 : 1
+}
+
+function readFirstDefault() uses files, shell, screen, network, random, clock, secrets {
+  const seat = focusedConnector.focusedSessionId()
+  if (seat != "" && chooseAModel.isChooseAModel(daemonConnector.modelFacts(seat).effective) && computedDefault.computedDefault().provider == null) {
+    computedDefault.readComputedDefaultCatalogue()
+  }
 }
 
 function openWantedPage() uses files, shell {
@@ -174,6 +184,9 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
   let status = 1
   while (way != "") {
     status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : (way == "plan" || way == "google") && id == "gemini" ? geminiAccounts.runGeminiConnect(way) : (way == "browser" || way == "headless") && id == "devin" ? devinAccounts.runDevinConnect(way) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
+    if (status == 0) {
+      readFirstDefault()
+    }
     way = SignInFlow.ended(status, accounts())
     mouseHandedBack()
     legs()
