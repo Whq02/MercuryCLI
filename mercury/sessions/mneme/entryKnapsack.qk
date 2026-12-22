@@ -14,6 +14,7 @@ const MEMORY_AT_START_HEADING = "# Memory at start"
 const EARLIER_NOTE_HEADING = "## An earlier note left"
 const FUSE_K = 60
 const SEMANTIC_CHUNKS = 4
+const FOLD_SOURCE = "fold s:"
 const ZERO: float = 0
 const ONE: float = 1
 
@@ -71,6 +72,14 @@ function pinnedNow(dirs: string[]): PinnedNow uses files {
   return { count, chars, excluded }
 }
 
+function foldWrote(source: string): bool {
+  return source.startsWith(FOLD_SOURCE)
+}
+
+function pendingAtStart(dir: string): mnemeBuffer.MnemeObservation[] uses files {
+  return mnemeBuffer.pendingRows(dir).filter(row => (row.pin ?? false) || !foldWrote(row.source))
+}
+
 function libraryCandidates(dir: string, excluded: int[], pending: mnemeBuffer.MnemeObservation[]): StartCandidate[] uses files {
   const usage = mnemeUsage.readUsage(dir)
   const docs = mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))
@@ -80,7 +89,7 @@ function libraryCandidates(dir: string, excluded: int[], pending: mnemeBuffer.Mn
     for (const section of doc.sections) {
       for (const entry of section.entries) {
         texts.push(entry.text)
-        if (!excluded.includes(entry.seq)) {
+        if (!excluded.includes(entry.seq) && !foldWrote(entry.source)) {
           out.push(factCandidate(entry, doc, dir, usage))
         }
       }
@@ -301,7 +310,7 @@ function composeMemoryAtStart(prompt: string, sessionId: string, root: string, n
   let facts: StartCandidate[] = []
   let pending = 0
   for (const dir of dirs) {
-    const rows = mnemeBuffer.pendingRows(dir)
+    const rows = pendingAtStart(dir)
     facts = facts.concat(libraryCandidates(dir, pinned.excluded, rows))
     pending += rows.length
   }
