@@ -305,14 +305,14 @@ function evaluateGptCandidate(modelId: string, sourceKind: OpenaiAccountSourceKi
   if (snapshot != null) {
     live = snapshot.models.find(m => m.id.toLowerCase() == canonicalId)
   }
-  if (identity == null && live == null) {
-    return { why: { reason: canonicalId.startsWith("gpt") ? "unparseable-id" : "not-gpt-family" } }
+  if (identity == null && live == null && !canonicalId.startsWith("gpt")) {
+    return { why: { reason: "not-gpt-family" } }
   }
   if (snapshot == null || (live == null && snapshot.lastError != null)) {
     return { why: { reason: "catalogue-unavailable", detail: snapshot?.lastError } }
   }
   if (live == null) {
-    return { why: { reason: "not-in-live-catalogue" } }
+    return { why: { reason: identity == null ? "unparseable-id" : "not-in-live-catalogue" } }
   }
   const otherEndpoint = gptPins.gptOtherEndpointOf(canonicalId)
   if (otherEndpoint != null) {

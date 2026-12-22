@@ -92,10 +92,8 @@ function validateOpenaiModel(trimmed: string): validateModelResult.ValidateModel
   }
   const detail = why.detail ?? ""
   switch (why.reason) {
-    case "catalogue-unavailable":
+    case "catalogue-unavailable", "not-in-live-catalogue", "unparseable-id":
       return validateModelResult.valid()
-    case "not-in-live-catalogue":
-      return validateModelResult.refused(catalogueAdmission.modelNotOfferedByCatalogue(trimmed, account.label, openaiCatalogue.qualifiedGptCandidates(account.kind).map(candidate => candidate.canonicalId)))
     case "hidden-or-retired":
       return validateModelResult.refused(`Model "${trimmed}" is hidden/retired in the live catalogue (${detail}).`)
     case "other-endpoint":
