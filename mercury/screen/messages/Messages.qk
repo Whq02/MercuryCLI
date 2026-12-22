@@ -12,7 +12,7 @@ type Row =
   | { kind: "fold", text: string }
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
   | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool, model: string, replyTo: json.Value }
-  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, hook?: hookWait.HookWait, withheld: bool }
+  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, hook?: hookWait.HookWait, withheld: bool, reports?: json.Value[] }
   | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
   | { kind: "output", text: string }
@@ -59,6 +59,9 @@ type Walk = {
   joined: Map<string, int>,
   slots: Map<string, int>,
   posted: Set<string>,
+  placed: Map<string, int>,
+  changed: Map<string, int>,
+  called: int,
   thoughts: int,
   launchedAt: int
 }
@@ -367,22 +370,27 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     const foldedAt = history[0].at ?? 0
     while (sent < posts.length && posts[sent].at < foldedAt) sent += 1
   }
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots, posted: new Set(), thoughts: 0, launchedAt }
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots, posted: new Set(), placed: new Map(), changed: new Map(), called: -1, thoughts: 0, launchedAt }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
   let called: string[] = []
+  let enlists: Enlist[] = []
   for (let at = 0; at < history.length; at += 1) {
     const turn = history[at]
-    const answers = turn.role == "user" && turn.parts.some(part => part.kind == "result")
+    const answers = bringsResults(turn)
     if (answers) {
       for (const part of turn.parts) {
         const call = part.kind == "result" ? calls.get(part.id) : null
-        if (call != null) turnReceipt.countResult(tally, call, part)
-        const hung = attachedRow(part)
+        if (call != null) {
+          turnReceipt.countResult(tally, call, part)
+          changedBy(w, part)
+        }
+        const hung = reported(w, part) ? null : attachedRow(part)
         if (hung == null) continue
         w.rows.push(hung)
       }
     }
+    enlistAll(w, board ?? [], enlists)
     while (noticed < notices.length && notices[noticed].at <= at) {
       const pending = notices[noticed].pending
       if (pending != null) showThrough(w, posts, sent, pending.sentAt)
@@ -475,7 +483,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
               }
             }
           } else {
-            const hung = answers ? null : attachedRow(part)
+            const hung = answers || reported(w, part) ? null : attachedRow(part)
             if (hung != null) attached.push({ row: hung, at: part.rowAt ?? null })
           }
           continue
@@ -530,7 +538,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
       }
       const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(turn.parts.filter(part => part.kind == "call"), results)
-      let enlists: Enlist[] = []
       let replyTo: json.Value = turn.inReplyTo ?? null
       for (const part of turn.parts) {
         if (part.kind == "thinking") {
@@ -554,6 +561,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == part.id)) {
             w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id) && (result == null || live.hooks.has(part.id)), started: streamToScreen.since(live, part.id), hook: live.hooks.get(part.id), withheld: false })
             w.work = w.rows.length - 1
+            w.called = w.work
+            w.placed.set(part.id, w.work)
           } else if (dialog.idOf(grouped[0].call) == part.id) {
             w.rows.push({ kind: "crewgroup", at: turn.at, members: grouped, withheld: false })
             w.work = w.rows.length - 1
@@ -566,15 +575,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
         }
       }
-      for (const enlist of enlists) {
-        if (enlist.posted) {
-          leadPosted(w, board ?? [], enlist.text)
-        } else {
-          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent, enlist.seat)
-        }
-      }
     }
-    if (turn.role == "assistant") showThrough(w, posts, sent, turn.at ?? 0)
+    if (turn.role == "assistant" && !(at + 1 < history.length && bringsResults(history[at + 1]))) {
+      enlistAll(w, board ?? [], enlists)
+      showThrough(w, posts, sent, turn.at ?? 0)
+    }
     if (recoveryLine == null || turn.stop != "stream_cut") {
       continue
     }
@@ -594,14 +599,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   let enlistRound = -1
   for (const block of live.blocks) {
     if (block.round != enlistRound) {
-      for (const enlist of liveEnlists) {
-        if (enlist.posted) {
-          leadPosted(w, board ?? [], enlist.text)
-        } else {
-          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent, enlist.seat)
-        }
-      }
-      liveEnlists = []
+      enlistAll(w, board ?? [], liveEnlists)
       enlistRound = block.round
     }
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
@@ -638,13 +636,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
     }
   }
-  for (const enlist of liveEnlists) {
-    if (enlist.posted) {
-      leadPosted(w, board ?? [], enlist.text)
-    } else {
-      enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent, enlist.seat)
-    }
-  }
+  enlistAll(w, board ?? [], liveEnlists)
   const retry = live.retry
   const status = retry?.status
   if (retry != null && status != null) {
@@ -966,6 +958,21 @@ function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part
   return members.length >= 2 ? members : []
 }
 
+function bringsResults(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.some(part => part.kind == "result")
+}
+
+function enlistAll(mut w: Walk, board: crew.Line[], mut enlists: Enlist[]) {
+  for (const enlist of enlists) {
+    if (enlist.posted) {
+      leadPosted(w, board, enlist.text)
+    } else {
+      enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent, enlist.seat)
+    }
+  }
+  enlists = []
+}
+
 function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
   const given = toolViewsRegistry.parsed(input)
   const text = toolViewsRegistry.field(given, "text") != "" ? toolViewsRegistry.field(given, "text") : toolViewsRegistry.field(given, "message")
@@ -1118,6 +1125,48 @@ function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
 
 function typedPrompt(said: string): bool {
   return said.trim() != "" && turnCut.turnCutOfText(said) == null && !said.startsWith(prompts.TURNOVER_INTRO) && !said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) && !said.startsWith("<system-reminder>") && !said.startsWith("<task-notification>")
+}
+
+function lastName(path: string): string {
+  return path.slice(max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
+}
+
+function changedBy(mut w: Walk, result: dialog.Part) {
+  const at = result.kind == "result" ? w.placed.get(result.id) : null
+  if (at == null || result.kind != "result") return
+  const given = result.toolUseResult ?? null
+  const path = wirecore.text(given, "filePath")
+  if (path != "") w.changed.set(path, at)
+  for (const file of wirecore.list(wirecore.at(given, "changeView"), "files")) {
+    const name = wirecore.text(file, "file")
+    w.changed.set(name, at)
+    w.changed.set(lastName(name), at)
+  }
+}
+
+function reported(mut w: Walk, part: dialog.Part): bool {
+  if (part.kind != "text" || part.attachment != "diagnostics") return false
+  const fields = part.fields
+  if (fields == null) return false
+  let at = -1
+  for (const file of wirecore.list(fields, "files")) {
+    const path = DiagnosticsDisplay.splitUri(wirecore.text(file, "uri")).path
+    at = max(at, w.changed.get(path) ?? w.changed.get(lastName(path)) ?? -1)
+  }
+  at = at < 0 ? w.called : at
+  if (at < 0) return false
+  const row = w.rows[at]
+  if (row.kind != "call") return false
+  w.rows[at] = { ...row, reports: [...(row.reports ?? []), fields] }
+  return true
+}
+
+function reportRows(tok: mercuryTokens.Tokens, reports: json.Value[] | null, verbose: bool, width: int): string[] {
+  let rows: string[] = []
+  for (const fields of reports ?? []) {
+    rows = rows.concat(AttachmentMessage.AttachmentMessage(tok, "diagnostics", fields, verbose, verbose, max(1, width - 2)).map(line => `  ${line}`))
+  }
+  return rows
 }
 
 function attachedRow(part: dialog.Part): Row | null {
@@ -1300,6 +1349,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
         under = under.concat(AttachmentMessage.resultHookRows(tok, result, expanded, verbose, max(1, width - 2)).map(line => `  ${line}`))
         underClickable = !verbose && UserToolResultMessage.isResultTruncated(row.call, result) && (opened || UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, true, verbose, max(1, width - 2)).map(line => `  ${line}`) != under)
       }
+      under = under.concat(reportRows(tok, row.reports, verbose, width))
     }
     case "crewgroup": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
@@ -1313,7 +1363,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       clickable = !verbose
       skip = wrap.width(plate) + 2
       for (const member of row.group.members) {
-        under = under.concat(AttachmentMessage.resultHookRows(tok, member.result, expanded, verbose, max(1, width - 2)).map(line => `  ${line}`))
+        under = under.concat(AttachmentMessage.resultHookRows(tok, member.result, expanded, verbose, max(1, width - 2)).map(line => `  ${line}`), reportRows(tok, member.reports, verbose, width))
       }
     }
     case "receipt":
