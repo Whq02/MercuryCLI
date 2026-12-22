@@ -76,7 +76,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
-    shell.run([local(host, app), "install", "--packs", carriedFrom()], { inherit: true, env: shell.environ() })
+    shell.run([local(host, app), "install", "--packs", carriedFrom()], { inherit: true, env: noHome() })
     folders("quicksilver/references")
     for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
       files.write(`quicksilver/references/${name}`, files.read(name))
@@ -97,11 +97,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
   }
   files.write(`${out}/LANGUAGE.md`, [files.read("LANGUAGE.md"), files.read("LIBRARY.md"), files.read("MEMORY.md")].join("\n"))
-  const packs = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --collect-packs ${quote(host, local(host, `${out}/packs`))}`, { env: shell.environ() }))
+  const packs = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --collect-packs ${quote(host, local(host, `${out}/packs`))}`, { env: noHome() }))
   if (packs != 0) {
     return packs
   }
-  const archives = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --release-archives ${quote(host, local(host, out))}`, { env: shell.environ() }))
+  const archives = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --release-archives ${quote(host, local(host, out))}`, { env: noHome() }))
   if (archives != 0) {
     return archives
   }
@@ -872,6 +872,14 @@ function folders(path: string) uses files {
       }
     }
   }
+}
+
+function noHome(): Map<string, string> uses shell {
+  let env = shell.environ()
+  for (const name of ["QUICKSILVER_CONFIG_DIR", "MERCURY_CONFIG_DIR", "MERCURY_HOME", "MERCURY_VERSIONS_DIR"]) {
+    env.delete(name)
+  }
+  return env
 }
 
 function carriedFrom(): string uses files {
