@@ -177,7 +177,7 @@ function modelsFrom(answered: fetchDeadline.Answered): Listed {
     }
     models.push(decoded)
   }
-  return { models, error: "" }
+  return { models, error: models.length == 0 ? "empty-list" : "" }
 }
 
 door function getCachedOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind): OpenaiCatalogueSnapshot | null {
@@ -308,7 +308,7 @@ function evaluateGptCandidate(modelId: string, sourceKind: OpenaiAccountSourceKi
   if (identity == null && live == null) {
     return { why: { reason: canonicalId.startsWith("gpt") ? "unparseable-id" : "not-gpt-family" } }
   }
-  if (snapshot == null || (snapshot.models.length == 0 && snapshot.lastError != null)) {
+  if (snapshot == null || (live == null && snapshot.lastError != null)) {
     return { why: { reason: "catalogue-unavailable", detail: snapshot?.lastError } }
   }
   if (live == null) {
