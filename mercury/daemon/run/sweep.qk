@@ -1,4 +1,5 @@
 const RECONCILE_TICK_MS = 60000
+const CENSUS_WAIT_MS = 60000
 
 let reconcileRosterSig = ""
 let reconcileRecordsStamp = ""
@@ -253,6 +254,7 @@ door function startCensus() uses files, shell, screen, network, clock, random {
 }
 
 function recordCensusAtBoot(): int uses files, shell, screen, network, clock, random {
+  clock.sleep(CENSUS_WAIT_MS)
   const census = processSweepRun.recordProcessCensusAtBoot(false)
   debugLog.logForDebugging(`[daemon] boot process census: ${census.entries.length} Mercury process(es) read, ${census.entries.filter(entry => entry.classification == "stale").length} stale \u{2014} nothing ended at boot`, "debug")
   return 0
