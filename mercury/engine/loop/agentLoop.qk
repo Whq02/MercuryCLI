@@ -154,8 +154,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         if (crew.halted(request.seat ?? "")) {
           return cut(request, session)
         }
-        const stopped = partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) ? streamFaultStopped(request, session, state, partial, fault.message) : null
+        const stopped = partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) ? streamFaultStopped(request, session, state, partial, fault, received.headers ?? null) : null
         if (stopped == "") {
+          if (crew.halted(request.seat ?? "")) {
+            return cut(request, session)
+          }
           continue
         }
         let comesBack = false
@@ -404,12 +407,26 @@ function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shel
   return tools.catalogue(request.model, "")
 }
 
-function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], faultText: string): string uses files, shell, screen, clock {
+function continuationWaitMs(fault: dialog.Fault, headers: Map<string, string> | null, attempt: int, nowMs: int): int {
+  return recoveryBudget.providerAskedWaitMs(fault, nowMs) ?? retryAfter.askedRetryMs(headers, nowMs) ?? retryAfter.namedWaitMs(fault.said ?? fault.message, nowMs) ?? streamFaultPolicy.cutRungMs(streamFaultPolicy.openAfterHeadersCutLadder(), attempt)
+}
+
+function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], fault: dialog.Fault, headers: Map<string, string> | null): string uses files, shell, screen, network, clock {
+  const faultText = fault.message
   const said = noToolReply.replyTextOf(partial)
+<<<<<<< Updated upstream
   const began = state.recoveryBegan ?? clock.awake()
   state.recoveryBegan = began
   const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : said.trim().length > 0 ? 0 : state.streamFaultNoProgressCount + 1
   const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, clock.awake() - began, recoveryBudget.recoveryBudgetMs())
+=======
+  const now = clock.now()
+  const startedAt = state.recoveryStartedAtMs ?? now
+  state.recoveryStartedAtMs = startedAt
+  const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : noToolReply.continuationAdded(state.lastStreamFaultReply, said) ? 0 : state.streamFaultNoProgressCount + 1
+  const waitMs = continuationWaitMs(fault, headers, state.streamFaultRecoveryCount + 1, now)
+  const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt) + waitMs, recoveryBudget.recoveryBudgetMs())
+>>>>>>> Stashed changes
   if (decision.kind == "continue") {
     const cut = request.history.length - 1
     request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"}${itemGap.GAP}context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
@@ -420,11 +437,16 @@ function streamFaultStopped(mut request: dialog.Request, session: chat.Session, 
     noToolReply.pushed(request, session, parts)
     state.streamFaultRecoveryCount += 1
     state.streamFaultNoProgressCount = noProgressStreak
+    state.lastStreamFaultReply = said
     state.stopHookActive = false
+    if (waitMs > 0) {
+      withRetry.notice(fault, waitMs, decision.attempt, judgements.STREAM_FAULT_CONTINUATION_LIMIT, session.crew.name == crew.LEAD, request)
+      withRetry.paused(waitMs, request)
+    }
     return ""
   }
   const count = state.streamFaultRecoveryCount
-  const why = decision.why == "budget" ? " (patience budget spent)" : decision.why == "limit" ? " (the most for one reply)" : ""
+  const why = decision.why == "budget" ? waitMs > 0 ? ` (a wait of ${recoveryBudget.providerWaitWords(waitMs)} before the next request does not fit in the patience budget)` : " (patience budget spent)" : decision.why == "limit" ? " (the most for one reply)" : ""
   return apiErrorRows.streamFaultNoticeLine(faultText, `stopped after ${count} continuation${count == 1 ? "" : "s"}${why}; the reply so far stands`)
 }
 

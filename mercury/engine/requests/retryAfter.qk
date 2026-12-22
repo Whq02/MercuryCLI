@@ -2,6 +2,7 @@ const NUMERIC = regex.compile("^\\+?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?$
 const DATE_CEILING_MS = 8640000000000000.0
 const RESET_SPAN = regex.compile("^(?:\\d+(?:\\.\\d+)?(?:ms|s|m|h|d))+$", "")
 const RESET_PART = regex.compile("(\\d+(?:\\.\\d+)?)(ms|s|m|h|d)", "")
+const NAMED_WAIT = regex.compile("\\b(?:try again|retry) in ((?:\\d+(?:\\.\\d+)?(?:ms|s|m|h))+)", "i")
 
 function headerValue(headers: Map<string, string> | null, name: string): string | null {
   if (headers == null) {
@@ -140,6 +141,11 @@ function rateLimitResetDelayMs(value: string | null, nowMs: int): int | null {
     ms += amount * (unit == "ms" ? 1.0 : unit == "s" ? 1000.0 : unit == "m" ? 60000.0 : unit == "h" ? 3600000.0 : 86400000.0)
   }
   return ms > 0.0 ? Math.round(ms) : null
+}
+
+function namedWaitMs(said: string, nowMs: int): int | null {
+  const found = regex.find(NAMED_WAIT, said, 0)
+  return found == null ? null : rateLimitResetDelayMs(regex.group(found, said, 1), nowMs)
 }
 
 function compatRetryHeaderMs(headers: Map<string, string> | null, includeResets: bool, nowMs: int): int | null {

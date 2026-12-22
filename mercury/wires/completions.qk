@@ -964,7 +964,7 @@ function reportedFault(fault: dialog.Fault, error: json.Value): dialog.Fault {
     return fault
   }
   const code = number > 0 ? `api-${number}` : word != "" ? `api-${word}` : "api-error"
-  return { ...fault, code, said }
+  return { ...fault, code, said, inStream: true, retryable: temporaryStreamError.isTemporaryStreamError([word, wirecore.text(error, "type")], said, number) }
 }
 
 type MinimaxVendorFailure = { code: int, message: string }

@@ -10,7 +10,12 @@ type TurnState = {
   checkpointSettleWarned: bool,
   streamFaultRecoveryCount: int,
   streamFaultNoProgressCount: int,
+<<<<<<< Updated upstream
   recoveryBegan: clock.Awake | null,
+=======
+  lastStreamFaultReply: string | null,
+  recoveryStartedAtMs: int | null,
+>>>>>>> Stashed changes
   maxOutputTokensOverride: int | null,
   cutToolCallRecoveryCount: int,
   toolCallRefusalRecoveryCount: int,
@@ -29,7 +34,12 @@ function fresh(): TurnState {
     checkpointSettleWarned: false,
     streamFaultRecoveryCount: 0,
     streamFaultNoProgressCount: 0,
+<<<<<<< Updated upstream
     recoveryBegan: null,
+=======
+    lastStreamFaultReply: null,
+    recoveryStartedAtMs: null,
+>>>>>>> Stashed changes
     maxOutputTokensOverride: null,
     cutToolCallRecoveryCount: 0,
     toolCallRefusalRecoveryCount: 0,
