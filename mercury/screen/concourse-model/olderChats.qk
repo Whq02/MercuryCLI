@@ -57,8 +57,8 @@ function collapseSpace(text: string): string {
   return gap ? out + " " : out
 }
 
-function transcriptWindowLines(sessionId: string, workspaceId: string, span: int, fromHead: bool): string[] | null uses files, shell {
-  const extent = historyParts.historyHead(workerTranscript.workerTranscriptPath(sessionId, workspaceId))
+function transcriptWindowLines(transcript: string, span: int, fromHead: bool): string[] | null uses files {
+  const extent = historyParts.historyHead(transcript)
   const size = extent.before + extent.end - extent.start
   if (size == 0) {
     return null
@@ -69,11 +69,15 @@ function transcriptWindowLines(sessionId: string, workspaceId: string, span: int
 }
 
 function headBriefLabel(sessionId: string, workspaceId: string, maxChars: int, promptsOnly: bool): string | null uses files, shell {
-  const lines = transcriptWindowLines(sessionId, workspaceId, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
+  return transcriptBriefLabel(workerTranscript.workerTranscriptPath(sessionId, workspaceId), maxChars, promptsOnly)
+}
+
+function transcriptBriefLabel(transcript: string, maxChars: int, promptsOnly: bool): string | null uses files, shell {
+  const lines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
   if (lines == null) {
     return null
   }
-  const goal = missionCard.missionGoalBeside(workerTranscript.workerTranscriptPath(sessionId, workspaceId))
+  const goal = missionCard.missionGoalBeside(transcript)
   const raw = goal ?? sessionStoragePortable.extractFirstPromptFromHead(lines.join("\n"), promptsOnly)
   const flat = collapseSpace(raw).trim()
   if (flat.length == 0) {
@@ -84,7 +88,8 @@ function headBriefLabel(sessionId: string, workspaceId: string, maxChars: int, p
 
 function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail uses files, shell {
   let custom: string | null = null
-  const tailLines = transcriptWindowLines(sessionId, workspaceId, sessionStoragePortable.LITE_READ_BUF_SIZE, false)
+  const transcript = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
+  const tailLines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, false)
   let tailRaw: string | null = null
   let tailHit = ""
   if (tailLines != null) {
@@ -95,13 +100,13 @@ function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail 
   if (tailHit.length > 0) {
     custom = tailHit
   } else {
-    const headLines = transcriptWindowLines(sessionId, workspaceId, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
+    const headLines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
     const headHit = headLines == null ? "" : (sessionStoragePortable.extractLastJsonStringField(headLines.join("\n"), "customTitle") ?? "").trim()
     if (headHit.length > 0) {
       custom = headHit
     }
   }
-  const brief = headBriefLabel(sessionId, workspaceId, 48, true)
+  const brief = transcriptBriefLabel(transcript, 48, true)
   if (brief == null && custom == null) {
     return { title: null, tailRaw }
   }

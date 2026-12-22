@@ -389,7 +389,11 @@ function activityOf(chat: Listed): json.Value {
 }
 
 function chatTitleOf(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell {
-  return sessionNaming.sessionTitleOf(rec.title ?? null, rec.workspaceId, olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, TITLE_CHARS, false))
+  return titleFrom(rec, workerTranscript.workerTranscriptPath(rec.sessionId, rec.workspaceId))
+}
+
+function titleFrom(rec: concourseRecord.ConcourseWorkerRecordV1, transcript: string): string uses files, shell {
+  return sessionNaming.sessionTitleOf(rec.title ?? null, rec.workspaceId, olderChats.transcriptBriefLabel(transcript, TITLE_CHARS, false))
 }
 
 function apiAmounts(rows: crewBilling.Source[]): json.Value {
@@ -477,7 +481,7 @@ function chatOf(chat: Listed, offered: logins.Offered): json.Value uses files, s
   const log = chatWatch.facts(chat.chat)
   let m: Map<string, json.Value> = new Map()
   m.set("id", jsonvalue.text(chat.chat))
-  m.set("title", jsonvalue.text(chatTitleOf(chat.record)))
+  m.set("title", jsonvalue.text(titleFrom(chat.record, chat.place.transcript)))
   m.set("face", jsonvalue.text(chat.face))
   const recorded = chat.record.permissionMode
   const stated = facts?.permissionMode ?? null

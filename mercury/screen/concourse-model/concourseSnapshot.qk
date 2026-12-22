@@ -80,7 +80,7 @@ function cut56(text: string): string {
 }
 
 function tailActivity(sessionId: string, workspaceId: string): TailActivity | null uses files, shell {
-  const lines = olderChats.transcriptWindowLines(sessionId, workspaceId, 8192, false)
+  const lines = olderChats.transcriptWindowLines(workerTranscript.workerTranscriptPath(sessionId, workspaceId), 8192, false)
   if (lines == null) {
     return null
   }
