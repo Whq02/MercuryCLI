@@ -385,81 +385,14 @@ const STEALTH_INIT = `function pageStealthInit(langs) {
 }`
 
 function resolveHostLanguages(): Languages uses shell {
-  let raw = "en-US"
-  const resolved = hostLocale()
-  if (resolved != "" && localeShaped(resolved)) {
-    const parts = resolved.split("-")
-    const lang = parts[0].toLowerCase()
-    raw = parts.length >= 2 ? `${lang}-${parts[1].toUpperCase()}` : lang == "en" ? "en-US" : lang
-  }
-  const base = raw.split("-")[0] == "" ? "en" : raw.split("-")[0]
-  let languages: string[] = []
-  if (raw.includes("-") && base != raw) {
-    languages = [raw, base]
-  } else {
-    languages = [raw]
-    if (raw != "en") {
-      languages.push("en")
-    }
-  }
-  return { primary: languages[0], languages, acceptLanguage: languages.join(",") }
+  const tag = intl.tag()
+  const primary = tag == "und" || tag == "en" ? "en-US" : tag
+  const base = primary.split("-")[0]
+  const languages = [primary, base == primary ? "en" : base]
+  return { primary, languages, acceptLanguage: languages.join(",") }
 }
 
 type Languages = { primary: string, languages: string[], acceptLanguage: string }
-
-function hostLocale(): string uses shell {
-  for (const name of ["LC_ALL", "LC_MESSAGES", "LANG"]) {
-    const value = shell.env(name)
-    if (value == null || value == "") {
-      continue
-    }
-    let id = value
-    const dot = id.indexOf(".")
-    if (dot >= 0) {
-      id = id.slice(0, dot)
-    }
-    const at = id.indexOf("@")
-    if (at >= 0) {
-      id = id.slice(0, at)
-    }
-    if (id == "C" || id == "POSIX") {
-      return "en-US"
-    }
-    return id.split("_").join("-")
-  }
-  return "en-US"
-}
-
-function localeShaped(text: string): bool {
-  const parts = text.split("-")
-  if (parts[0].length < 2 || parts[0].length > 3 || !letters(parts[0])) {
-    return false
-  }
-  for (const part of parts.slice(1)) {
-    if (part.length < 2 || part.length > 8 || !alphanumeric(part)) {
-      return false
-    }
-  }
-  return true
-}
-
-function letters(text: string): bool {
-  for (const c of text.bytes()) {
-    if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122)) {
-      return false
-    }
-  }
-  return true
-}
-
-function alphanumeric(text: string): bool {
-  for (const c of text.bytes()) {
-    if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57)) {
-      return false
-    }
-  }
-  return true
-}
 
 function resolveNavigatorPlatform(cleanUa: string): string uses files {
   const system = files.system()

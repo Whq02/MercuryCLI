@@ -17,7 +17,7 @@ type Named = { language: string, script: string, region: string }
 function tag(): string uses shell {
   for (const name of ["LC_ALL", "LC_MESSAGES", "LANG"]) {
     const named = shell.env(name)
-    if (named == null) {
+    if (named == null || named == "") {
       continue
     }
     return spelled(named)
