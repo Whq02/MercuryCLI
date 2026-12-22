@@ -25,7 +25,7 @@ const ZAI_CANCELLED = "GLM (Z.AI) key entry cancelled \u{2014} nothing stored."
 
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
-  lines: string[], offered: string, receipt: string, field: string, line: string, pending: string, note: string,
+  lines: string[], offered: string, receipt: string, field: string, refusedKey: string, line: string, pending: string, note: string,
   cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, accounts: Map<string, AccountView>, armed: string, armedAt: int, regionLine: string, regionHeld: string, wait: RunWait
 }
 
@@ -118,7 +118,7 @@ function xaiKept(receipt: string): string {
 
 door function keyRefused(receipt: string, needsWorkspace: bool, key: string) {
   anthropicHeld = needsWorkspace ? key : ""
-  flow = { ...flow, running: false, level: "key", note: receipt, field: needsWorkspace ? "" : key }
+  flow = { ...flow, running: false, level: "key", note: receipt, field: needsWorkspace ? "" : key, refusedKey: needsWorkspace ? "" : key }
 }
 
 door function geminiClientId(clientId: string) {
@@ -153,7 +153,7 @@ door function legged(name: string, rows: string[][]) {
 
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
-  lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
+  lines: [], offered: "", receipt: "", field: "", refusedKey: "", line: "", pending: "", note: "",
   cancel: false, running: false, status: -1, changed: "", page: "", opened: "", accounts: new Map(), armed: "", armedAt: 0, regionLine: "", regionHeld: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
 }
 
@@ -493,7 +493,7 @@ door function stored(outcome: compatRoadLogin.Stored, accounts: Map<string, Acco
     return
   }
   if (!outcome.stored) {
-    flow = { ...flow, running: false, note: outcome.receipt, accounts }
+    flow = { ...flow, running: false, note: outcome.receipt, refusedKey: flow.field, accounts }
     return
   }
   flow = { ...flow, running: false, level: "receipt", receipt: outcome.receipt, changed: outcome.receipt, field: "", note: "", accounts }
@@ -615,6 +615,17 @@ function hostMoveOf(f: Flow, move: compatCardWords.HostCardMove): HostPress {
   return { flow: step.flow, card: step.card, pressed: pageRun(step.flow.page) }
 }
 
+function keyStandsRefused(f: Flow): bool {
+  return f.field != "" && f.field == f.refusedKey
+}
+
+function edited(f: Flow, typed: string, erase: bool): Flow {
+  if (keyStandsRefused(f)) {
+    return { ...f, field: typed, refusedKey: "", note: "" }
+  }
+  return { ...f, field: erase ? f.field.slice(0, grapheme.previous(f.field, f.field.length)) : f.field + typed, refusedKey: "" }
+}
+
 function hostPress(f: Flow, card: compatCardWords.HostCardState | null, key: keys.Key, typed: string, erase: bool): HostPress {
   const still: HostPress = { flow: f, card, pressed: { position: 0 } }
   if (card == null || f.pending != "" || f.running) {
@@ -637,12 +648,12 @@ function hostPress(f: Flow, card: compatCardWords.HostCardState | null, key: key
   if (key.name == "enter") {
     const guard = card.step == "key" ? keyPasteGuards.keyPasteGuardNote(f.field, `the key for ${card.host.label}`, null) : null
     if (guard != null) {
-      return { ...still, card: { ...card, note: guard } }
+      return { ...still, flow: { ...f, refusedKey: f.field }, card: { ...card, note: guard } }
     }
     return { flow: { ...f, pending: "host-submit" }, card, pressed: { position: 0, run: START_LINE } }
   }
   if (erase || typed != "") {
-    return { ...still, flow: { ...f, field: erase ? f.field.slice(0, grapheme.previous(f.field, f.field.length)) : f.field + typed } }
+    return { ...still, flow: edited(f, typed, erase), card: keyStandsRefused(f) ? { ...card, note: "" } : card }
   }
   return still
 }
@@ -663,12 +674,12 @@ function endpointPress(f: Flow, step: string, key: keys.Key, typed: string, eras
       }
       const guard = keyPasteGuards.keyPasteGuardNote(f.field, `the key for endpoint ${name}`, null)
       if (guard != null) {
-        return { ...still, flow: { ...f, note: guard } }
+        return { ...still, flow: { ...f, note: guard, refusedKey: f.field } }
       }
       return { flow: { ...f, pending: "endpoint-key", note: "" }, step, pressed: { position: 0, run: START_LINE } }
     }
     if (erase || typed != "") {
-      return { ...still, flow: { ...f, field: erase ? f.field.slice(0, grapheme.previous(f.field, f.field.length)) : f.field + typed } }
+      return { ...still, flow: edited(f, typed, erase) }
     }
     return still
   }
@@ -915,7 +926,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       }
       const guard = flow.name == "anthropic" ? null : keyPasteGuards.keyPasteGuardNote(flow.field, storesOf(flow.name, flow.way), loginFamilyRows.cardOf(flow.name)?.looksLike ?? null)
       if (guard != null) {
-        flow.note = guard
+        flow = { ...flow, note: guard, refusedKey: flow.field }
         return { position: 0 }
       }
       const card = loginFamilyRows.cardOf(flow.name)
@@ -923,7 +934,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       return { position: 0, run: START_LINE }
     }
     if (erase || typed != "") {
-      flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+      flow = edited(flow, typed, erase)
     }
     return { position: 0 }
   }
@@ -973,7 +984,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       return { position: 0, run: START_LINE }
     }
     if (erase || typed != "") {
-      flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+      flow = edited(flow, typed, erase)
     }
     return { position: 0 }
   }
@@ -1013,7 +1024,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
         return { position: 0, run: START_LINE }
       }
       if (erase || typed != "") {
-        flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+        flow = edited(flow, typed, erase)
       }
       return { position: 0 }
     }
@@ -1081,7 +1092,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
         return { position: 0 }
       }
       if (erase || typed != "") {
-        flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+        flow = edited(flow, typed, erase)
       }
     }
     return { position: 0 }
@@ -1145,7 +1156,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
     return { position: 0 }
   }
   if (erase || typed != "") {
-    flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+    flow = edited(flow, typed, erase)
   }
   return { position: 0 }
 }

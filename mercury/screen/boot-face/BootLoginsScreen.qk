@@ -351,10 +351,10 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
         keyEscape(l, flow.leg)
       } else if (key.name == "enter") {
         submitKey(l, flow.leg, now)
-      } else if (key.name == "backspace" || key.name == "delete") {
-        l.draft = l.draft.slice(0, grapheme.previous(l.draft, l.draft.length))
-      } else if (typed != "") {
-        l.draft += typed
+      } else if (key.name == "backspace" || key.name == "delete" || typed != "") {
+        const kept = flow.note == null ? l.draft : ""
+        l.draft = typed != "" ? kept + typed : kept.slice(0, grapheme.previous(kept, kept.length))
+        l.flow = { ...flow, note: null }
       }
     case "signin":
       const view = slotCard.current()
