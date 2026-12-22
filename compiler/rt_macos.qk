@@ -275,8 +275,16 @@ function chmod(h: block, path: block, bits: number): int {
 }
 
 function realpath(h: block, path: block): int {
-  const fd = retry(5, path, 0x1008000, 0)
-  return fd == -13 ? walked(h, path) : resolved(h, fd)
+  const cell = stackBytes(1064)
+  store(cell, 5 | 0x08000000 << 32)
+  store(cell + 8, 0)
+  store(cell + 16, 0)
+  let got = -4
+  while (got == -4) {
+    got = syscall(220, path, cell, cell + 24, 1040, 0, 0)
+  }
+  const size = got == 0 ? (load(cell + 32) & 0xffffffff) - 1 : 0
+  return got == -2 ? got : size < 1 ? walked(h, path) : rt_text.from(h, cell + 28 + (load(cell + 28) & 0xffffffff), size)
 }
 
 function resolved(h: block, fd: handle): int {

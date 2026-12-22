@@ -759,6 +759,9 @@ function retry(n: number, a: int, b: int, c: int, d: int, e: int): int {
 
 
 function reading(h: block, linux: number, path: text, size: slot, stop: block): int {
+  if (linux == 0 && seen(h, 0, path + layout.TEXT, true) == MISSING) {
+    return MISSING
+  }
   const nonblock = stop == 0 ? 0 : linux == 0 ? 4 : 0x800
   const cut = base(path)
   const block = guard(h)
@@ -911,10 +914,10 @@ function cleared(h: block, linux: number, there: block, path: block, size: numbe
 }
 
 function settled(h: block, linux: number, there: block, dir: handle): bool {
-  if (sealed(h, linux, there)) {
-    return false
-  }
-  const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
+  return !sealed(h, linux, there) && placed(h, linux, there, whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096))
+}
+
+function placed(h: block, linux: number, there: block, where: int): bool {
   if (where < 0) {
     return false
   }
@@ -962,6 +965,9 @@ function abroad(h: block, linux: number, path: text, whole: bool): bool {
       return true
     }
   }
+  if (linux == 0) {
+    return unopened(h, folder)
+  }
   const dir = rooted(h, linux, folder)
   if (dir < 0) {
     return dir == MISSING || dir == NOT_FOLDER
@@ -970,6 +976,18 @@ function abroad(h: block, linux: number, path: text, whole: bool): bool {
   const clear = there >= 0 && settled(h, linux, there, dir)
   rt_os.close(dir)
   return clear
+}
+
+function unopened(h: block, folder: block): bool {
+  const there = seen(h, 0, folder, true)
+  if (there < 0 || mark(0, there) != FOLDER) {
+    return there >= 0 || there == MISSING || there == NOT_FOLDER
+  }
+  if (sealed(h, 0, there)) {
+    return false
+  }
+  const where = rt_os.realpath(h, folder)
+  return where > 0 && placed(h, 0, there, rt_heap.noted(h, where))
 }
 
 function homeless(h: block, linux: number, there: block, path: block, size: number): bool {
