@@ -437,6 +437,7 @@ const RESULTS: [string, int][] = [
   ["readResult.READ_VIEW_MORE", 60],
   ["shellResult.EMPTY_COMMAND", 39],
   ["shellResult.NO_OUTPUT", 33],
+  ["shellResult.OUTPUT_REMOVED", 85],
   ["shellResult.FAILED", 21],
   ["shellResult.EXIT", 40],
   ["shellResult.NOT_STARTED", 24],

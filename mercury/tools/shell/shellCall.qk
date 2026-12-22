@@ -280,6 +280,9 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   } catch (e: NotFound | Denied) {
   }
   const explainExit = own.length == 0 && task.killedBy != "interrupt"
+  if (!folders.exists(p.output)) {
+    own.push(shellResultWords.OUTPUT_REMOVED)
+  }
   const login = shellRecord.loginFilesLineOnce(p.seat == "" ? "main" : p.seat)
   if (login != null) {
     own.push(resultBlock.same(login))

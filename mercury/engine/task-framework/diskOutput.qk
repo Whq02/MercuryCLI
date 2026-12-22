@@ -18,7 +18,7 @@ door function keep(session: string, path: string) {
 function getTaskOutputDir(): string uses files, shell, random {
   const run = processState.getSessionId()
   const had = known(run)
-  if (had != "") {
+  if (had != "" && folders.folder(had)) {
     return had
   }
   const windows = files.system() == "windows"

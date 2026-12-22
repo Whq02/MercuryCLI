@@ -21,7 +21,7 @@ door function remember(dir: string) {
 
 function getMercuryTempDir(): string uses files, shell {
   const known = remembered()
-  if (known != "") {
+  if (known != "" && folders.folder(known)) {
     return known
   }
   const sep = files.system() == "windows" ? "\\" : "/"

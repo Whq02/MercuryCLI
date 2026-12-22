@@ -2,6 +2,8 @@ const EMPTY_COMMAND: resultText.Pair = { today: "Nothing to run: the command is 
 
 const NO_OUTPUT: resultText.Pair = { today: "(The {tool} tool completed successfully with no output)", text: "({tool} finished with no output.)" }
 
+const OUTPUT_REMOVED: resultText.Pair = { today: "The output of this command is not available: its file was removed during the command.", text: "The output of this command is not available: its file was removed during the command." }
+
 const FAILED: resultText.Pair = { today: "Shell command failed", text: "Shell command failed." }
 
 const EXIT: resultText.Pair = { today: "Shell command failed (exit code {code})", text: "Shell command failed. Exit code: {code}." }
