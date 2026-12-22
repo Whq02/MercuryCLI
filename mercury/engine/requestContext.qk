@@ -99,12 +99,12 @@ door function clearContexts() {
   userContexts = cwdMemo.empty()
 }
 
-function prepare() uses files, shell, clock {
+function prepare() uses files, shell {
   getUserContext()
   getSystemContext()
 }
 
-door function startPreparing() uses files, shell, clock {
+door function startPreparing() uses files, shell {
   jobs.kept(spawn prepare())
 }
 
@@ -127,15 +127,15 @@ function getSystemContext(seat: string = ""): string[][] uses files, shell {
   return result
 }
 
-function localIsoDate(): string uses files, shell, clock {
-  const civil = localtime.civil(localtime.load(), clock.now())
+function localIsoDate(at: int): string uses files, shell {
+  const civil = localtime.civil(localtime.load(), at)
   if (civil == null) {
     return ""
   }
   return `${civil.year}-${civil.month < 10 ? "0" : ""}${civil.month}-${civil.day < 10 ? "0" : ""}${civil.day}`
 }
 
-function getUserContext(): string[][] uses files, shell, clock {
+function getUserContext(): string[][] uses files, shell {
   const key = filesCwd.getCwd("")
   const known = knownUser(key)
   if (known != null) {
@@ -144,7 +144,6 @@ function getUserContext(): string[][] uses files, shell, clock {
   const instructions = loadSkillsDir.isBareMode() ? "" : instructionFiles.composeInstructionPrompt(instructionFiles.filterInjectedInstructionFiles(instructionFiles.getInstructionFiles()))
   let result: string[][] = instructions == "" ? [] : [["instructions", instructions]]
   result.push(["environment", prompts.isGitRepositoryLine(getIsGit())])
-  result.push(["currentDate", prompts.currentDateLine(localIsoDate())])
   rememberUser(key, result)
   return result
 }

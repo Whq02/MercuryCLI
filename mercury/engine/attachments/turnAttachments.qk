@@ -111,9 +111,14 @@ function firstUserPrompt(history: dialog.Turn[]): string {
   return ""
 }
 
-function firstTurnUserContext(request: dialog.Request, input: string | null): string[][] uses files, shell, clock, screen, random {
+function openedAt(history: dialog.Turn[]): int uses clock {
+  return history.length == 0 ? clock.now() : history[0].at ?? clock.now()
+}
+
+function firstTurnUserContext(request: dialog.Request, input: string | null, at: int): string[][] uses files, shell, clock, screen, random {
   const seat = request.seat ?? ""
-  const base = seat == "" ? requestContext.getUserContext() : requestContext.getUserContext().map(pair => pair[0] == "environment" ? ["environment", prompts.isGitRepositoryLine(gitRoot.findGitRoot(filesCwd.getCwd(seat)) != null)] : pair)
+  const kept = seat == "" ? requestContext.getUserContext() : requestContext.getUserContext().map(pair => pair[0] == "environment" ? ["environment", prompts.isGitRepositoryLine(gitRoot.findGitRoot(filesCwd.getCwd(seat)) != null)] : pair)
+  const base = [...kept, ["currentDate", prompts.currentDateLine(requestContext.localIsoDate(at))]]
   if (!localPromptProfile.localPromptProfileApplies(request.model)) {
     return base
   }
@@ -128,14 +133,14 @@ function firstTurnUserContext(request: dialog.Request, input: string | null): st
 }
 
 function firstTurnContext(request: dialog.Request): dialog.Part[] uses files, shell, clock, screen, random {
-  return request.history.length > 0 ? [] : userContext.getUserContextAttachment([], firstTurnUserContext(request, null), true)
+  return request.history.length > 0 ? [] : userContext.getUserContextAttachment([], firstTurnUserContext(request, null, clock.now()), true)
 }
 
 function withFirstTurnContext(request: dialog.Request): dialog.Request uses files, shell, clock, screen, random {
   if (request.history.length == 0 || userContext.latestUserContextBody(request.history) != null) {
     return request
   }
-  const body = userContextReminder.userContextReminderBody(firstTurnUserContext(request, null))
+  const body = userContextReminder.userContextReminderBody(firstTurnUserContext(request, null, openedAt(request.history)))
   return body == null ? request : { ...request, history: [{ role: "user", parts: [{ kind: "text", id: "", text: body, meta: true }] }, ...request.history] }
 }
 
@@ -151,7 +156,7 @@ function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[]
   if (!opening(request.history)) {
     return []
   }
-  const today = requestContext.localIsoDate()
+  const today = requestContext.localIsoDate(clock.now())
   const last = capsuleState.dateSeen(seat, capsuleState.capsuleGeneration(request.history), today)
   if (last == "" || last == today) {
     return []
@@ -294,7 +299,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
   const opens = opening(request.history)
   let context: contextCapsule.Raw[] = []
   if (seat == "") {
-    for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opens)) {
+    for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input, openedAt(request.history)), opens)) {
       if (part.kind == "text") {
         context.push({ type: "user_context", text: part.text, fields: part.fields })
       }
