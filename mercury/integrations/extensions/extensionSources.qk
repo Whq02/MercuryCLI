@@ -410,7 +410,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
     if (input.kind != "folder") {
       folders.remove(staging) catch {}
     }
-    return failed("label", `label "${chosen}" is taken \u{2014} add with --label <another>`)
+    return failed("label", `label "${chosen}" is taken \u{2014} mercury extensions add ${raw.trim()} --label <another>`)
   }
   if (input.kind != "folder") {
     const cache = extensionPaths.getSourceCacheDir(chosen)
