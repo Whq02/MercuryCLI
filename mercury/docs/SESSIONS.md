@@ -64,7 +64,7 @@ These options apply to the home screen also:
 
 The chat continues where it stopped, on its own model. If the card in it says `✓ resumed clean`, no tool call failed and no crash cut a command off. The card says this also after the window closed while a command ran. `The window closed` is then below that turn, and the command does not start again by itself. If crewmates worked in the chat, the chat and its crewmates continue by themselves. If not, write `continue`.
 
-If the card says `resumed — 1 tool call cut off (Bash)`, Mercury closed while a command ran. The command does not start again by itself. Write `continue`. The agent then reads which command stopped.
+If the card says `▲ resumed — 1 tool call failed (Bash)`, a command failed, or a crash stopped Mercury while the command ran. The command does not start again by itself. Write `continue`. The agent then reads which command stopped.
 
 If the chat is open in a different window, both windows show it and you can type in both.
 
