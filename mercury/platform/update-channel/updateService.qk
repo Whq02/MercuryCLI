@@ -125,7 +125,7 @@ function sweepCut(roots: installLayout.LayoutRoots) uses files {
   if (lock.state != "acquired") {
     return
   }
-  blobStore.sweepCut(roots.versionsDir)
+  blobStore.sweepCut(roots)
   installLayout.releaseUpdateLock(lock.lock)
 }
 
@@ -137,7 +137,7 @@ function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress
   if (lock.state == "held") {
     return refused("lock", "another update is already running", `wait for it to finish, then rerun \`${rerun()}\``, false)
   }
-  blobStore.sweepCut(roots.versionsDir)
+  blobStore.sweepCut(roots)
   const staging = paths.join(filesPath.style(), roots.versionsDir, `.download-${shell.self()}`)
   try {
     return activate(roots, progress, check, allowUnsigned, staging)
