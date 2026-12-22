@@ -59,6 +59,11 @@ function report(host: schema.Target): int uses files, screen, clock, shell fails
   const answer = asked(tree, texts, host)
   names(pages, stems, tree, answer.namers, found)
   spellings(tree, spelled, written, found)
+  for (const [word, path] of parserWords(host)) {
+    if (!spelled.has(word) && !tree.read.has(word)) {
+      found.push(`LANGUAGE.md lacks ${word}: ${path} reads it`)
+    }
+  }
   for (let i = 0; i < texts.length; i += 1) {
     if (!answer.given.includes(i)) {
       found.push(`${texts[i].file}:${texts[i].line}: no text of the tree reads: ${texts[i].text}`)
