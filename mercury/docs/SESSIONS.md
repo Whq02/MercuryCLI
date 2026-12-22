@@ -62,7 +62,7 @@ These options apply to the home screen also:
 - **In the Session Manager:** select the chat below `parked`. Then press `Enter`.
 - **By its id:** type `mercury -r <id>`. `mercury sessions` shows the ids.
 
-The chat continues where it stopped, on its own model. If the card in it says `resumed clean`, the chat is complete.
+The chat continues where it stopped, on its own model. If the card in it says `✓ resumed clean`, no tool call failed and no crash cut a command off. The card says this also after the window closed while a command ran. `The window closed` is then below that turn, and the command does not start again by itself. If crewmates worked in the chat, the chat and its crewmates continue by themselves. If not, write `continue`.
 
 If the card says `resumed — 1 tool call cut off (Bash)`, Mercury closed while a command ran. The command does not start again by itself. Write `continue`. The agent then reads which command stopped.
 
