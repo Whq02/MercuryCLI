@@ -296,14 +296,13 @@ function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, meth
   const ref = json.stringify(id)
   if (method == "client/registerCapability" || method == "client/unregisterCapability") {
     const on = method == "client/registerCapability"
-    const entries = wirecore.list(wirecore.at(m, "params"), on ? "registrations" : "unregisterations")
-    if (entries.length > 0 && entries.every(entry => wirecore.text(entry, "method") == "textDocument/diagnostic")) {
-      for (const entry of entries) {
+    for (const entry of wirecore.list(wirecore.at(m, "params"), on ? "registrations" : "unregisterations")) {
+      if (wirecore.text(entry, "method") == "textDocument/diagnostic") {
         publishedDiagnostics.registered(w, i, wirecore.text(entry, "id"), on)
       }
-      send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":null}`)
-      return
     }
+    send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":null}`)
+    return
   }
   if (method == "workspace/diagnostic/refresh" && publishedDiagnostics.pullPublishes(w.servers[i])) {
     publishedDiagnostics.refreshed(w, i)
