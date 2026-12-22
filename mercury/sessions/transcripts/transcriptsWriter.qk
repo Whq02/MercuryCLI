@@ -464,7 +464,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       }
       let fields: Map<string, json.Value> = new Map()
       fields.set("sessionId", tail.sessionId)
-      tail.turnId = transcriptMessages.mint()
+      tail.turnId = note.turnId ?? transcriptMessages.mint()
       tail.setting = note.setting
       tail.line = note.line
       fields.set("turnId", tail.turnId)

@@ -34,6 +34,10 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   if (id != "") {
     transcriptsWriter.text("id", id, out)
   }
+  const turnId = runnerPorts.currentTurnId()
+  if (turnId != "") {
+    transcriptsWriter.text("turnId", turnId, out)
+  }
   if (hookMatching.hooksFor("turn.start", hookFire.scopeOf("")).length > 0) {
     out.push(",\"unasked\":true")
   }
