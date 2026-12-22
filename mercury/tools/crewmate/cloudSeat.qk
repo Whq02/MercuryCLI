@@ -139,11 +139,12 @@ function used(agentId: string, name: string, report: relayServer.RelayUsage) {
   chat.crewed(crew.spent(name, { tokens: input }, told.input_tokens, told.output_tokens, source))
 }
 
-function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report: string, error: string, notice: string, began: int) uses files, shell, screen, network, clock, random, secrets {
+function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report: string, error: string, notice: string, began: clock.Mark) uses files, shell, screen, network, clock, random, secrets {
   const name = run.name
   const now = clock.now()
+  const durationMs = clock.mark() - began
   const p = progressOf(run.agentId)
-  const outcome: crew.Outcome = { status, report, error, billingSources: crew.seatFacts(name)?.billingSources, tokens: p.tokens, costUSD: p.costUSD, unpriced: p.unpriced, context: p.context, toolUses: p.toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: status == "stopped" ? "stopped" : "" }
+  const outcome: crew.Outcome = { status, report, error, billingSources: crew.seatFacts(name)?.billingSources, tokens: p.tokens, costUSD: p.costUSD, unpriced: p.unpriced, context: p.context, toolUses: p.toolUses, durationMs, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: status == "stopped" ? "stopped" : "" }
   chat.crewed(crew.change(name, status == "completed" ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now, wait: "" } : status == "stopped" ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: "stopped", wait: "" } : { state: "failed", doing: "", last: crew.brief(error), ended: now, wait: "" }))
   crew.ended(name, status)
   crew.writeSeatMeta(name, false, status)
@@ -151,16 +152,16 @@ function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report
   crew.settled(run.agentId, outcome)
   const label = `${name} on ${run.target}`
   if (!run.background) {
-    runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, now - began, label, status, crew.outputFile(name), now)
+    runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, durationMs, label, status, crew.outputFile(name), now)
     return
   }
-  const told: crewmateTask.Notification = { taskId: run.agentId, description: label, status, error, finalMessage: notice, usage: { totalTokens: p.tokens, toolUses: p.toolUses, durationMs: now - began }, toolUseId: run.callId, outputFile: crew.outputFile(name), worktreePath: "", worktreeBranch: "", envelopeBlock: "", structuredBlock: "", stopReason: status == "stopped" ? "stopped" : "", statusWord: "", lastCalls: [] }
+  const told: crewmateTask.Notification = { taskId: run.agentId, description: label, status, error, finalMessage: notice, usage: { totalTokens: p.tokens, toolUses: p.toolUses, durationMs }, toolUseId: run.callId, outputFile: crew.outputFile(name), worktreePath: "", worktreeBranch: "", envelopeBlock: "", structuredBlock: "", stopReason: status == "stopped" ? "stopped" : "", statusWord: "", lastCalls: [] }
   crew.landOutput(run.agentId)
-  runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, now - began, crewmateTask.summaryOf(told), status, crew.outputFile(name), now)
+  runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, durationMs, crewmateTask.summaryOf(told), status, crew.outputFile(name), now)
   restartCarry.rememberCompletion(systemNotice.task(crewmateTask.crewmateNotification(told)), now)
 }
 
-function following(run: SeatRun, live: Live, began: int): int uses files, shell, screen, network, clock, random, secrets {
+function following(run: SeatRun, live: Live, began: clock.Mark): int uses files, shell, screen, network, clock, random, secrets {
   const id = live.lease.id
   const agentId = run.agentId
   const name = run.name
@@ -243,7 +244,7 @@ function following(run: SeatRun, live: Live, began: int): int uses files, shell,
   const p = progressOf(agentId)
   const lastText = p.lastText != "" || aborted || lost != null ? p.lastText : broken
   const price = p.reported ? spendSpelling.formatSessionCost(p.costUSD, p.unpriced) : "spend not reported"
-  const costLine = `${run.target}${itemGap.GAP}${textFormat.formatDuration(clock.now() - began, false)}${itemGap.GAP}${calls} model calls, ${price}${machineWords}`
+  const costLine = `${run.target}${itemGap.GAP}${textFormat.formatDuration(clock.mark() - began, false)}${itemGap.GAP}${calls} model calls, ${price}${machineWords}`
   keepRecord({ agentId, name, team: run.team, target: run.target, model: run.on.selector, description: run.description, repo: run.repo, room: run.room, machine: run.machine, lastRef: p.ref == "" ? null : p.ref, lastHead: p.head == "" ? null : p.head, commits: p.commits, lost: lost != null && !aborted ? true : null })
   const refLine = p.ref != "" ? `${p.commits} commit(s) at ${p.ref}${p.head != "" ? ` (${p.head.slice(0, 10)})` : ""} \u{2014} read before merging.` : "No commits were produced on the runner."
   const gone = lost ?? (ended != "" && !aborted ? ended : null)
@@ -335,7 +336,7 @@ function placed(run: SeatRun, on: sharedMachine.Up, scratch: string): Live uses 
 
 function working(run: SeatRun): int uses files, shell, screen, network, clock, random, secrets {
   const name = run.name
-  const began = clock.now()
+  const began = clock.mark()
   const scratch = paths.join(filesPath.style(), filesPath.tmpdir(), `cloud-seat-launch-${hash.hexOf(random.bytes(6))}`)
   let why = ""
   let live: Live | null = null

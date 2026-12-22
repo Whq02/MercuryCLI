@@ -109,7 +109,7 @@ function machineName(ask: sharedMachine.MachineAsk): string {
   return ask.vendor == "box" ? ask.box : hostVendor.vendorInfo(ask.vendor).label
 }
 
-function machinesFact(): connectorTypes.MachinesFactV1 | null {
+function machinesFact(): connectorTypes.MachinesFactV1 | null uses clock {
   const running = sharedMachine.machinesHere().filter(machine => !machine.over || machine.unended)
   if (running.length == 0) {
     return null
@@ -122,11 +122,11 @@ function machinesFact(): connectorTypes.MachinesFactV1 | null {
     fact.cores += ask.vendor == "box" ? 0 : record?.shared?.cores ?? ask.need.cores
     fact.agents += machine.seats.size
     fact.doing = fact.doing == "" ? machine.doing : fact.doing
-    fact.spentUsd += machine.replacedUsd + (record?.networkUsd ?? 0.0)
+    fact.spentUsd += sharedMachine.spentUsd(machine)
     fact.limitUsd += ask.mostUsd
     const rate = record?.pricePerHour
     if (rate != null && rate > 0.0) {
-      fact.rates.push({ perHourUsd: rate, fromMs: runnerLease.live(machine.lease)?.startedMs ?? 0 })
+      fact.rates.push({ perHourUsd: rate, fromMs: clock.now() })
     }
     for (const [group, usd] of machine.purses) {
       if (groups.includes(group)) {
