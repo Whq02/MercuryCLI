@@ -114,7 +114,7 @@ Then add the hook to the settings file:
 { "events": { "hooks": { "turn.answer": [ { "name": "tests", "run": "./scripts/test-hook.sh", "timeout": 300 } ] } } }
 ```
 
-CAUTION: Keep the line with `"again":true`. Without it, a test that always fails keeps the model at work, and the turn does not end. Each new try uses your quota.
+CAUTION: Keep the line with `"again":true`. Without it, a test that always fails keeps the model at work again and again. Each new try uses your quota.
 
 Keep the words of a hook short. The model reads all of them, and a long text uses many tokens. In this example `tail -n 40` keeps the last 40 lines.
 

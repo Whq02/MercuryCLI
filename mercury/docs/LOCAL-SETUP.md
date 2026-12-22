@@ -200,6 +200,7 @@ If your network has a proxy, set `HTTPS_PROXY`. Mercury uses it to download file
 | --- | --- |
 | `API Error: no local server lists this model` | Type `/model`. Select the model again. It does not run, or it has a different name. |
 | `Nothing answered at <address>: check the address and that its server is up` | Open the address in a browser. If the server is on a different computer, tell it to accept connections from the network. Many servers accept only `127.0.0.1`. |
+| `llama.cpp did not install` | If your computer cannot connect to GitHub, Mercury cannot download llama.cpp. Check your network. Then type `/model` and select the model again. |
 | `Hugging Face is unreachable, trying again` | Mercury tries for 5 minutes. After that, select the file again. The download continues. |
 | `does not fit   needs 18.4 GiB of 10.5 GiB` | Select a smaller file or a smaller model. |
 | `needs 15.4 GiB   1.3 GiB of the card is free` | Close the other program that uses the graphics card, or stop the other local model. |
