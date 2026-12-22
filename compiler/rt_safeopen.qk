@@ -14,6 +14,7 @@ const MAC_FILE = 0x1000104
 const MAC_READ = 0x1000100
 const MAC_WRITE = 0x1000105
 const MAC_THROUGH = 0x1020105
+const MAC_LED = 0x1020005
 const MAC_ADD = 0x1000309
 const MAC_LOOK = 470
 const MAC_LISTING = 344
@@ -44,6 +45,7 @@ const LINUX_LOOK = 0x100
 const LINUX_LISTING = 0x3d00d9
 const LINUX_WRITE = 0xa8801
 const LINUX_THROUGH = 0xa8901
+const LINUX_LED = 0x80901
 const LINUX_CONTROL = 0x190048
 const LINUX_ADD = 0xa8441
 const LINUX_NEW = 0xa80c1
@@ -1088,11 +1090,45 @@ function lend(from: block, to: block) {
 }
 
 function through(h: block, linux: number, path: block): int {
-  if (special(h, linux, path) <= 0) {
+  const there = seen(h, linux, path, false)
+  const kind = there < 0 ? 0 : mark(linux, there)
+  if (kind == 10) {
+    return led(h, linux, path)
+  }
+  if (kind == 6) {
+    return rt_files.SPECIAL
+  }
+  return kind == 1 || kind == 2 || kind == 12 ? into(h, linux, path, linux == 0 ? MAC_THROUGH : LINUX_THROUGH, there) : rt_files.ORDINARY
+}
+
+function led(h: block, linux: number, path: block): int {
+  const end = seen(h, linux, path, true)
+  if (end < 0) {
     return rt_files.ORDINARY
   }
-  const fd = spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, linux == 0 ? -2 : LINUX_HERE, path, linux == 0 ? MAC_THROUGH : LINUX_THROUGH, 0, 0))
-  const flags = fd < 0 ? fd : retry(linux == 0 ? MAC_CONTROL : LINUX_CONTROL, fd, 3, 0, 0, 0)
+  for (let own = 1; own < 3; own += 1) {
+    const held = describe(h, linux, own)
+    if (held >= 0 && device(linux, held) == device(linux, end) && inode(linux, held) == inode(linux, end)) {
+      return retry(linux == 0 ? MAC_CONTROL : LINUX_CONTROL, own, linux == 0 ? 67 : 1030, 3, 0, 0)
+    }
+  }
+  const kind = mark(linux, end)
+  if (kind != 1 && kind != 2 && kind != 6 && kind != 12) {
+    return rt_files.ORDINARY
+  }
+  return kind == 2 && (bits(linux, end) & 2) != 0 ? into(h, linux, path, linux == 0 ? MAC_LED : LINUX_LED, end) : rt_files.SPECIAL
+}
+
+function into(h: block, linux: number, path: block, how: number, looked: block): int {
+  const fd = spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, linux == 0 ? -2 : LINUX_HERE, path, how, 0, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const opened = describe(h, linux, fd)
+  if (opened < 0 || device(linux, opened) != device(linux, looked) || inode(linux, opened) != inode(linux, looked)) {
+    return shut(fd, REFUSED)
+  }
+  const flags = retry(linux == 0 ? MAC_CONTROL : LINUX_CONTROL, fd, 3, 0, 0, 0)
   if (flags >= 0) {
     retry(linux == 0 ? MAC_CONTROL : LINUX_CONTROL, fd, 4, flags & (linux == 0 ? -5 : -0x801), 0, 0)
   }
