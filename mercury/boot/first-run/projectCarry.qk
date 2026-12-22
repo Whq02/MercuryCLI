@@ -452,14 +452,18 @@ function size(bytes: int): string {
   return `${(bytes / 1000000000.0).toFixed(2)} GB`
 }
 
-function protections(theirs: string, ours: string) uses files, shell, clock, random, screen fails files.Denied | Unverified | durablePublish.DurablePublishError {
+function protections(theirs: string, ours: string, since: int) uses files, shell, clock, random, screen fails files.Denied | Unverified | durablePublish.DurablePublishError {
   let closed: string[] = []
   const suffix = profileCarry.suffix(settings.primaryHome(), ours, false) ?? ""
-  if ((suffix == "" || suffix.startsWith("-")) && record.keepOff(record.doorFolderIn(theirs), record.familyDoorFolder())) closed.push("turned off the phone's door")
+  const door = record.doorFolderIn(theirs)
+  if (since > 0 && (suffix == "" || suffix.startsWith("-")) && runningCarry.ownFolder(door) && newer(record.doorRecordPath(door), since) && record.keepOff(door, record.familyDoorFolder())) {
+    closed.push("turned off the phone's door")
+  }
   const path = joined(ours, "settings.json")
   const before = inspect(path)
   const raw = before == null ? "{}" : runningCarry.ownFile(path)
-  const input = runningCarry.ownFile(joined(theirs, "settings.json"))
+  const source = joined(theirs, "settings.json")
+  const input = since == 0 || newer(source, since) ? runningCarry.ownFile(source) : null
   const old = wirecore.at(wirecore.parse(input ?? ""), "guardrails")
   if (old != null && old.kind == "map") {
     if (raw == null) fail Unverified
@@ -560,7 +564,7 @@ function laterSettings(theirs: string, ours: string, since: int): int uses files
 }
 
 function laterProfile(theirs: string, ours: string, since: int): int uses files, shell, clock, random, screen fails files.Denied | Unverified | durablePublish.DurablePublishError {
-  protections(theirs, ours)
+  protections(theirs, ours, since)
   let kept = laterSettings(theirs, ours, since) catch { 1 }
   const suffix = profileCarry.suffix(settings.primaryHome(), ours, false) ?? ""
   if (suffix == "" || suffix.startsWith("-")) {
@@ -743,6 +747,7 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   if (found != null && !again && (!regex.test(TICKET, head[0]) || head.length > 2 || (head.length == 2 && since <= 0))) fail Unverified
   const from = joined(theirs, "projects")
   const to = joined(ours, "projects")
+  if (found == null && (kind(from) == "folder" || runningCarry.moved(theirs))) protections(theirs, ours, 0)
   const kept = again && laterProfileChange(theirs, since) ? laterProfile(theirs, ours, since) : 0
   if (kind(from) != "folder") {
     stayed(kept)
