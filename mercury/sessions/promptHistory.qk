@@ -29,7 +29,7 @@ let unstored: Unstored[] = []
 let disk: HistoryRecord[] = []
 let readTo = 0
 let flushFailureStreak = 0
-let retryAt = 0
+let retryAt: clock.Awake | null = null
 let everFlushed = false
 let lastFailure: HistoryFlushFailure | null = null
 
@@ -85,7 +85,7 @@ door function addToHistory(command: configSchema.HistoryEntry, now: int) {
   }
   pendingEntries.push({ display: command.display, pastedContents, timestamp: now, project, sessionId: session })
   flushFailureStreak = 0
-  retryAt = 0
+  retryAt = null
 }
 
 door function keepPaste(hash: string, content: string) {
@@ -179,7 +179,8 @@ door function settle(now: int): bool uses files {
   }
   unstored = []
   let compacted = false
-  if (pendingEntries.length > 0 && flushFailureStreak <= FLUSH_MAX_RETRIES && now >= retryAt) {
+  const again = retryAt
+  if (pendingEntries.length > 0 && flushFailureStreak <= FLUSH_MAX_RETRIES && (again == null || clock.awake() >= again)) {
     let text = ""
     for (const record of pendingEntries) {
       text += recordLine(record)
@@ -202,7 +203,7 @@ door function settle(now: int): bool uses files {
     } catch (e) {
       lastFailure = { at: now, message: `${e}` }
       flushFailureStreak += 1
-      retryAt = now + FLUSH_RETRY_DELAY_MS
+      retryAt = clock.awake() + FLUSH_RETRY_DELAY_MS
     }
   }
   const size = files.stat(path).size catch {

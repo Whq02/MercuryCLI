@@ -12,6 +12,7 @@ type NoticeRecord = {
   kind: connectorTypes.NoticeKind,
   words: string,
   deliveredAtMs: int,
+  delivered: clock.Awake,
   state: connectorTypes.NoticeState,
   consumedAtMs?: int,
   nudgedAtMs?: int,
@@ -99,8 +100,8 @@ function openWithKey(list: NoticeRecord[], key: string | null): NoticeRecord | n
   return null
 }
 
-function minted(id: int, noticed: Noticed, key: string | null, altKey: string | null, now: int): NoticeRecord {
-  let record: NoticeRecord = { id: `n${id}`, agentId: noticed.agentId, kind: noticed.kind, words: strings.collapseAndClip(noticed.words, MAX_WORDS), key: key ?? `n${id}`, deliveredAtMs: now, state: "unread" }
+function minted(id: int, noticed: Noticed, key: string | null, altKey: string | null, now: int, delivered: clock.Awake): NoticeRecord {
+  let record: NoticeRecord = { id: `n${id}`, agentId: noticed.agentId, kind: noticed.kind, words: strings.collapseAndClip(noticed.words, MAX_WORDS), key: key ?? `n${id}`, deliveredAtMs: now, delivered, state: "unread" }
   if (altKey != null) {
     record.altKey = altKey
   }
@@ -117,7 +118,7 @@ door function recordQueuedNotice(command: QueuedLike, now: int): NoticeRecord | 
     return existing
   }
   seq += 1
-  const record = minted(seq, noticed, command.queueId, command.uuid, now)
+  const record = minted(seq, noticed, command.queueId, command.uuid, now, clock.awake())
   records.push(record)
   return record
 }
@@ -140,7 +141,7 @@ function queuedNoticeKeys(commands: QueuedLike[]): string[] {
 
 door function recordAgentMessage(agentId: string, message: string, now: int): NoticeRecord {
   seq += 1
-  const record = minted(seq, { agentId, kind: "message", words: noticeWordsOf(message) }, null, null, now)
+  const record = minted(seq, { agentId, kind: "message", words: noticeWordsOf(message) }, null, null, now, clock.awake())
   records.push(record)
   return record
 }

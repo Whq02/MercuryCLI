@@ -1,13 +1,14 @@
 const QUIET_SWEEP_MS = 1000
 
-let nextSweepAt = 0
+let nextSweep: clock.Awake | null = null
 
-door function due(now: int): bool {
-  return now >= nextSweepAt
+door function due(): bool {
+  const at = nextSweep
+  return at == null || clock.awake() >= at
 }
 
-door function after(at: int) {
-  nextSweepAt = at
+door function after(ms: int) {
+  nextSweep = clock.awake() + ms
 }
 
 function recipientOf(agentId: string): idleNudge.NoticeRecipientState {
@@ -29,11 +30,12 @@ function wakeOf(agentId: string, notices: unreadLedger.NoticeRecord[]): bool use
   if (agentId != unreadLedger.MAIN_THREAD_AGENT) {
     return false
   }
-  let first = clock.now()
+  const at = clock.awake()
+  let waited = 0
   for (const notice of notices) {
-    first = min(first, notice.deliveredAtMs)
+    waited = max(waited, at - notice.delivered)
   }
-  const words = idleNudge.nudgeWords(notices, clock.now() - first, null)
+  const words = idleNudge.nudgeWords(notices, waited, null)
   const now = clock.now()
   const parts = attachmentDrain.queuedParts({ value: systemNotice.reminder(words), sentAt: now }, now)
   runnerPorts.enqueueNotice({ id: "", kind: "notification", notices: [systemNotice.reminder(words)], parts, priority: "later", at: now })
@@ -45,10 +47,9 @@ function discardOf(notices: unreadLedger.NoticeRecord[]) {
 }
 
 function nudgeWhenIdle() uses files, shell, clock, random, screen {
-  const now = clock.now()
-  if (!due(now)) {
+  if (!due()) {
     return
   }
   const receipt = idleNudge.sweep({ recipient: recipientOf, wake: wakeOf, discard: discardOf })
-  after(clock.now() + (receipt.nextInMs ?? QUIET_SWEEP_MS))
+  after(receipt.nextInMs ?? QUIET_SWEEP_MS)
 }

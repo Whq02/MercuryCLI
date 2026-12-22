@@ -5,19 +5,21 @@ const FOREVER = 0x3fffffffffffffff
 
 type GitFactsRead = { facts: projectIntelContracts.GitFacts, headSha: string | null, branch: string | null }
 
-let cache: Map<string, projectIntelContracts.ProjectIntelSnapshot> = new Map()
+type Held = { snapshot: projectIntelContracts.ProjectIntelSnapshot, seen: clock.Mark }
 
-door function held(owner: string): projectIntelContracts.ProjectIntelSnapshot | null {
+let cache: Map<string, Held> = new Map()
+
+door function held(owner: string): Held | null {
   return cache.get(owner)
 }
 
 door function validatedAt(owner: string, digest: string, at: int): projectIntelContracts.ProjectIntelSnapshot | null {
-  let snapshot = cache.get(owner)
+  let snapshot = cache.get(owner)?.snapshot
   if (snapshot == null || snapshot.generation.treeDigest != digest) {
     return null
   }
   snapshot.generation.validatedAtMs = at
-  cache.set(owner, snapshot)
+  cache.set(owner, { snapshot, seen: clock.mark() })
   return snapshot
 }
 
@@ -26,7 +28,7 @@ door function keep(owner: string, snapshot: projectIntelContracts.ProjectIntelSn
   if (cache.size >= SNAPSHOTS_KEPT) {
     cache.delete(cache.keys()[0])
   }
-  cache.set(owner, snapshot)
+  cache.set(owner, { snapshot, seen: clock.mark() })
 }
 
 function join(base: string, parts: string[]): string uses files {
@@ -92,24 +94,23 @@ function getProjectSnapshot(workspace: string, maxStaleMs: int | null): projectI
     return null
   }
   const owner = executionOwner.projectOwner(workspace)
-  let kept = held(owner)
+  const kept = held(owner)
   if (kept != null) {
-    const gen = kept.generation
-    const validated = gen.validatedAtMs ?? 0
-    const currentAsOf = gen.scannedAtMs > validated ? gen.scannedAtMs : validated
-    if (maxStaleMs != null && clock.now() - currentAsOf < (maxStaleMs > 0 ? maxStaleMs : 0)) {
-      return { snapshot: kept, from: "cache-ttl" }
+    const digest = kept.snapshot.generation.treeDigest
+    const age = clock.mark() - kept.seen
+    if (maxStaleMs != null && age < maxStaleMs) {
+      return { snapshot: kept.snapshot, from: "cache-ttl" }
     }
-    if (gen.treeDigest != null) {
+    if (digest != null) {
       const current = verificationState.computeWorkingTreeDigest(workspace, false)
-      if (current != null && current == gen.treeDigest) {
+      if (current != null && current == digest) {
         const validated = validatedAt(owner, current, clock.now())
         if (validated != null) {
           return { snapshot: validated, from: "cache-validated" }
         }
       }
-    } else if (clock.now() - currentAsOf < NO_DIGEST_TTL_MS) {
-      return { snapshot: kept, from: "cache-ttl" }
+    } else if (age < NO_DIGEST_TTL_MS) {
+      return { snapshot: kept.snapshot, from: "cache-ttl" }
     }
   }
   const snapshot = buildSnapshot(workspace)

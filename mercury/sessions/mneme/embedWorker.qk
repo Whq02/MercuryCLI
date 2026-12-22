@@ -7,17 +7,18 @@ type Loaded = { path: string, model: ggufBert.Model }
 type Response = { dimension: int, rows: float[][] }
 
 let current: Loaded | null = null
-let deadline = 0
-let gpuDeadline = 0
+let deadline: clock.Awake | null = null
+let gpuDeadline: clock.Awake | null = null
 
 door function expire(): int uses clock, shell {
-  const now = clock.now()
+  const now = clock.awake()
   const held = current
-  if (held != null && gpuDeadline > 0 && now >= gpuDeadline) {
+  const rest = gpuDeadline
+  if (held != null && rest != null && now >= rest) {
     bertCompute.rest(held.model)
-    gpuDeadline = 0
+    gpuDeadline = null
   }
-  const wait = deadline - now
+  const wait = (deadline ?? now) - now
   if (wait > 0) {
     return wait
   }
@@ -41,8 +42,8 @@ door function encode(path: string, texts: string[], query: bool): Response uses 
   const previous = current
   if (previous != null && previous.path == path) {
     const rows = bertEncoder.encode(previous.model, texts, query)
-    deadline = clock.now() + IDLE_MS
-    gpuDeadline = clock.now() + GPU_IDLE_MS
+    deadline = clock.awake() + IDLE_MS
+    gpuDeadline = clock.awake() + GPU_IDLE_MS
     return { dimension: previous.model.meta.dim, rows }
   }
   const model = ggufBert.open(path) catch (e: ggufBert.Malformed) {
@@ -55,7 +56,7 @@ door function encode(path: string, texts: string[], query: bool): Response uses 
   }
   current = { path, model }
   const rows = bertEncoder.encode(model, texts, query)
-  deadline = clock.now() + IDLE_MS
-  gpuDeadline = clock.now() + GPU_IDLE_MS
+  deadline = clock.awake() + IDLE_MS
+  gpuDeadline = clock.awake() + GPU_IDLE_MS
   return { dimension: model.meta.dim, rows }
 }

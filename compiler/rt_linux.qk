@@ -2369,7 +2369,7 @@ function watchMade(h: block, path: block, recursive: int): int {
   store(state + 40, rt_heap.alloc(h, 1024))
   store(state + 56, 1024)
   store(state + 64, -1)
-  store(state + 128, now(h))
+  store(state + 128, steady(h) / 1000000)
   store(state + 168, high(syscall(PICKER_MAKE, 0x80000, 0, 0, 0, 0, 0)))
   store(state + 176, high(syscall(WAKER_MAKE, 0, 0x80800, 0, 0, 0, 0)))
   if (load(state + 168) < 0 || load(state + 176) < 0 || watchPick(state, load(state + 176), 1) < 0) {
@@ -2807,7 +2807,7 @@ function watchWake(h: block, state: block) {
   watchDropPrints(h, state)
   close(load(state + 64))
   store(state + 64, -1)
-  store(state + 128, now(h))
+  store(state + 128, steady(h) / 1000000)
   if (watchAdd(h, state, load(state + 32), 0, 0) < 0) {
     watchLetGo(h, state)
     watchLeave(h, state)
@@ -3003,11 +3003,11 @@ function watchRead(h: block, state: block, _limit: number): int {
     }
     if (ticked) {
       watchPoll(h, state)
-    } else if (load(state + 48) == 0 && load(state + 64) < 0 && now(h) - load(state + 128) > QUIET_MS) {
+    } else if (load(state + 48) == 0 && load(state + 64) < 0 && steady(h) / 1000000 - load(state + 128) > QUIET_MS) {
       watchRest(h, state)
     }
     if (load(state + 48) != 0) {
-      store(state + 128, now(h))
+      store(state + 128, steady(h) / 1000000)
     }
   }
   if (load(state + 192) != 0) {
