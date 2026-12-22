@@ -75,6 +75,11 @@ function openQuestion(id: string): string | null uses files, shell {
   return null
 }
 
+function processRuns(id: string): bool uses files, shell {
+  const rec = concourseStore.readSessionWorkers().values().find(each => each.sessionId == id && each.endedAt == null)
+  return rec != null && workerIdentity.workerPidAlive(rec)
+}
+
 function deliver(id: string, input: operatorInput.Input, opts: Options, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), input.text, opts.pastes ?? new Map())
   if (resolved.missing.length > 0) {
@@ -90,7 +95,7 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
   const mode = input.mode
   const draftKey = draftKeyOf(input, opts)
   const meta = opts.meta != null
-  const begun = daemonConnector.sendBegun(id, draftKey, opts.named, prepared, input, pastes, meta, boardSeam.uuid(), now)
+  const begun = daemonConnector.sendBegun(id, draftKey, opts.named, prepared, input, pastes, meta, boardSeam.uuid(), processRuns(id), now)
   const answering: string | null = meta || opts.named != null || begun.clientMessageId != begun.provisionalId ? null : openQuestion(id)
   if (diskRoom.full(diskRoom.refusal(settings.home() ?? ""))) {
     return settle(id, begun, draftKey, "failed", `${diskRoom.FULL}, so the session cannot be saved \u{2014} make room on it, then \u{21b5} again retries`, opts.notes, clock.now())

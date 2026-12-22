@@ -1429,7 +1429,7 @@ door function addDisplayRow(id: string, row: daemonShared.DisplayRowV1) {
   seats.set(id, seat)
 }
 
-door function sendBegun(id: string, draftKey: string, named: string | null, prepared: operatorInput.Input, input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, meta: bool, fresh: string, now: int): Begun {
+door function sendBegun(id: string, draftKey: string, named: string | null, prepared: operatorInput.Input, input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, meta: bool, fresh: string, processRuns: bool, now: int): Begun {
   const found = seats.get(id)
   if (found == null) {
     return { clientMessageId: "", provisionalId: "", sentAtMs: now }
@@ -1453,7 +1453,7 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
   }
   let tailPart848 = seat.tail
   let sendsPart848 = seat.sends
-  sends.enlist(sendsPart848, tailPart848, send, seat.facts.facts?.runner == null)
+  sends.enlist(sendsPart848, tailPart848, send, processRuns && seat.facts.facts?.runner == null)
   seat.tail = tailPart848
   seat.sends = sendsPart848
   paintSeat(seat)
