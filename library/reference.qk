@@ -18,6 +18,7 @@ const PAGES = ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]
 const WINDOW = 8
 const PROGRAMS = ["quick", "quickls", "quicksilver", "mercury"]
 const STARTS = ["const", "let", "function", "fn", "type", "failure", "error", "interface", "door", "if", "for", "while", "do", "switch", "match", "try", "return", "fail", "spawn", "await", "arena"]
+const COMPILERS_OWN = ["render", "lose"]
 
 function report(host: schema.Target): int uses files, screen, clock fails NotFound | Denied {
   let pages: Page[] = []
@@ -495,7 +496,7 @@ function spellings(tree: Tree, spelled: Map<string, bool>, written: string, mut 
     }
   }
   for (const [word, path] of tree.read) {
-    if (!spelled.has(word)) {
+    if (!spelled.has(word) && !word.startsWith("rt_") && !COMPILERS_OWN.includes(word)) {
       found.push(`LANGUAGE.md lacks ${word}: ${path} reads it`)
     }
   }
