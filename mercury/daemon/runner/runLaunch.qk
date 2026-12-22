@@ -1,14 +1,25 @@
 type Chosen = { target: route.Target, selector: string }
 
+function askedModel(named: string | null): string uses files, shell, screen, network, clock, random, secrets {
+  if (named != null && named != "default") {
+    return named
+  }
+  const held = named == null ? engineModel.getEngineModel() : engineModel.getDefaultEngineModelSetting()
+  if (!chooseAModel.isChooseAModel(held) || watchBuildBehind.concourseWorker()) {
+    return held
+  }
+  computedDefault.readDefaultCatalogue()
+  return engineModel.getDefaultEngineModelSetting()
+}
+
 function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
   budgetGuard.armedBy(given, clock.now())
   bootFlags.armSession(given)
-  const named = commandLine.text(given, "model")
-  const asked = named == "default" ? engineModel.getDefaultEngineModelSetting() : named ?? engineModel.getEngineModel()
+  const asked = chosen == null ? askedModel(commandLine.text(given, "model")) : chosen.selector
   const effortWord = effortLadder.requestedLevel(commandLine.text(given, "effort") ?? "") ?? effortCommand.session()
-  let selector = chosen == null ? asked : chosen.selector
+  let selector = asked
   let target: route.Target | null = chosen == null ? null : chosen.target
   if (chosen == null) {
     try {

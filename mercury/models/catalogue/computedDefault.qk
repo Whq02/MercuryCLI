@@ -261,6 +261,10 @@ function readComputedDefaultCatalogue() uses files, screen, shell, network, cloc
   if (engineModel.getUserSpecifiedModelSetting() != null) {
     return
   }
+  readDefaultCatalogue()
+}
+
+function readDefaultCatalogue() uses files, screen, shell, network, clock, random, secrets {
   const family = mostRecentSignInFamily()
   if (family == null || !catalogueOnDemand.isKeyedCatalogueFamily(family)) {
     return
