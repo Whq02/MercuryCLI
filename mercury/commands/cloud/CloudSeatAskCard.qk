@@ -12,6 +12,7 @@ const KEY_WORD = "key "
 const SMALL = `Enlarge the terminal to read the whole question${itemGap.GAP}esc says no`
 const WHERE = "Where do you rent?"
 const NO = 1
+const KEY_LEAST_CHARS = 16
 const KEY_HINT = `\u{21b5} keep the key${itemGap.GAP}esc back`
 
 let typedKeys: Map<string, string> = new Map()
@@ -82,6 +83,10 @@ function still(s: State): Pressed {
   return { state: s, order: "" }
 }
 
+function isKey(vendor: string, typed: string): bool {
+  return hostVendor.vendorInfo(vendor).joinsKey || (typed.length >= KEY_LEAST_CHARS && typed.split("").every(c => c > " "))
+}
+
 function typedOn(s: State, text: string): Pressed {
   const row = text.length == 1 ? int(text) : null
   if (row != null && row >= 1 && row <= options(s).length) {
@@ -101,6 +106,10 @@ function keyPressed(s: State, key: keys.Key, columns: int): Pressed {
   if (typed == "") {
     return still(s)
   }
+  if (!isKey(s.vendor, typed)) {
+    const info = hostVendor.vendorInfo(s.vendor)
+    return still(refused(s, `That is not a ${info.label} ${info.keyWord}. Mercury sent nothing.`))
+  }
   giveKey(s.id, typed)
   return { state: busy(s, `Checking the key with ${hostVendor.vendorInfo(s.vendor).label}`), order: told(s, `${KEY_WORD}${s.vendor}`) }
 }
@@ -109,11 +118,11 @@ function press(s: State, key: keys.Key, columns: int, rows: int): Pressed {
   if (key.ctrl && key.name == "text" && key.text == "c") {
     return decided(s, false)
   }
-  if (s.stage == "key") {
-    return keyPressed(s, key, columns)
-  }
   if (cardArrival.heldPastFirstPaint(s.quietFrom, key)) {
     return still({ ...s, quietFrom: cardArrival.arrived() })
+  }
+  if (s.stage == "key") {
+    return keyPressed(s, key, columns)
   }
   if (key.name == "escape") {
     return decided(s, false)
