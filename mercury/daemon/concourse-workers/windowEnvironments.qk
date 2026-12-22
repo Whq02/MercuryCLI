@@ -30,9 +30,9 @@ function heard(sessionId: string, ask: Map<string, json.Value>) uses files, shel
 }
 
 function accountNames(): string[] {
-  let names = credentialEnvSpellings.allProviderCredentialEnvVars().concat(keyHost.keyHostEnvNames(), ADDRESSES)
+  let names = credentialEnvSpellings.keyNames().concat(ADDRESSES)
   for (const signIn of signInList.SIGN_INS) {
-    names.push(...(signIn.env ?? []), ...(signIn.sharedEnv ?? []), ...(signIn.plainEnv ?? []))
+    names.push(...(signIn.plainEnv ?? []))
   }
   return names
 }

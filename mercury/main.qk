@@ -153,6 +153,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
 function launched(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   const relayStamps = relayArm.stampsOf(flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_FD"))
   hostEnv.began(shell.environ())
+  storedKeys.guardKeysOf(shell.environ())
   envUtils.nameSecretsFolder(theirStore.namedFolder())
   product.startedAs(shell.program(), files.system() == "windows")
   if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
