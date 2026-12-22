@@ -26,7 +26,9 @@ function storeOpenaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses file
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
   signInLedger.recordSignIn("openai", "api-key")
-  openaiCatalogue.acceptRead("api-key", openaiCatalogue.modelsFrom(answer), now)
+  if (!signin.environmentKeyed("openai")) {
+    openaiCatalogue.acceptRead("api-key", openaiCatalogue.modelsFrom(answer), now)
+  }
   const snapshot = openaiCatalogue.getCachedOpenaiCatalogue("api-key")
   const failed = snapshot?.lastError ?? ""
   const listed = snapshot == null ? 0 : snapshot.models.length
