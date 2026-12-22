@@ -218,7 +218,8 @@ function refresh(lane: string, force: bool, now: int): Refreshed uses clock, fil
   }
   const before = reading(lane)
   const signedRoad = compatChatCallModel.road(lane)?.listRoad
-  const listed = fetchLiveOn(lane, null, signedRoad == null ? null : signedRoad(now))
+  const read = fetchLiveOn(lane, null, signedRoad == null ? null : signedRoad(now))
+  const listed: Listed = read.error == "" && read.models.length == 0 ? { ...read, error: `${route.lane(lane)?.label ?? lane} models endpoint listed no model` } : read
   let changed = false
   if (listed.error == "") {
     changed = keep(lane, listed.models) && before != null && before.fetchedAtMs > 0
