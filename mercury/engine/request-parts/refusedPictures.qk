@@ -4,29 +4,31 @@ const PLACE = regex.compile("\\bmessages\\.(\\d+)\\.content\\.(\\d+)", "")
 const KEY_CHARS = 64
 const PROVIDER_WORDS_MOST = 100
 
+type Refused = { turn: string, parts: dialog.Part[] }
+
 cache(256) let refused: Map<string, bool> = new Map()
 
-function keyOf(data: string): string {
-  return `${data.length} ${data.slice(0, KEY_CHARS)} ${data.slice(max(0, data.length - KEY_CHARS))}`
+function keyOf(family: string, turn: string, data: string): string {
+  return `${family} ${turn} ${data.length} ${data.slice(0, KEY_CHARS)} ${data.slice(max(0, data.length - KEY_CHARS))}`
 }
 
 door function any(): bool {
   return refused.size > 0
 }
 
-door function isOut(data: string): bool {
-  return refused.has(keyOf(data))
+door function isOut(family: string, turn: string, data: string): bool {
+  return refused.has(keyOf(family, "", data)) || refused.has(keyOf(family, turn, data))
 }
 
-door function takeOut(data: string) {
-  refused.set(keyOf(data), true)
+door function takeOut(family: string, turn: string, data: string) {
+  refused.set(keyOf(family, turn, data), true)
 }
 
-function without(history: dialog.Turn[]): dialog.Turn[] {
+function without(family: string, history: dialog.Turn[]): dialog.Turn[] {
   if (!any()) {
     return history
   }
-  return history.map(turn => ({ ...turn, parts: turn.parts.map(part => apiPlan.withoutImages(part, isOut, attachmentWords.REFUSED.text)) }))
+  return history.map(turn => ({ ...turn, parts: turn.parts.map(part => apiPlan.withoutImages(part, data => isOut(family, turn.id ?? "", data), attachmentWords.REFUSED.text)) }))
 }
 
 function picturesOf(part: dialog.Part): string[] {
@@ -45,8 +47,8 @@ function picturesOf(part: dialog.Part): string[] {
   return pictures
 }
 
-function standing(part: dialog.Part): bool {
-  return picturesOf(part).some(data => !isOut(data))
+function standing(family: string, turn: string, part: dialog.Part): string[] {
+  return picturesOf(part).filter(data => !isOut(family, turn, data))
 }
 
 function placed(target: route.Target, request: dialog.Request, wire: string): dialog.Part | null uses files, shell {
@@ -62,22 +64,25 @@ function placed(target: route.Target, request: dialog.Request, wire: string): di
     return null
   }
   const part = sent[message].parts[content]
-  return standing(part) ? part : null
+  return standing(target.family, "", part).length > 0 ? part : null
 }
 
-function refusedParts(target: route.Target, request: dialog.Request, wire: string): dialog.Part[] uses files, shell {
+function refusedParts(target: route.Target, request: dialog.Request, wire: string): Refused uses files, shell {
   const part = placed(target, request, wire)
   if (part != null) {
-    return [part]
+    return { turn: "", parts: [part] }
   }
-  const history = request.history
-  for (let at = history.length - 1; at >= 0; at -= 1) {
-    const holding = history[at].parts.filter(standing)
+  let last: Refused = { turn: "", parts: [] }
+  let pictures = 0
+  for (const turn of request.history) {
+    const id = turn.id ?? ""
+    const holding = turn.parts.filter(part => standing(target.family, id, part).length > 0)
     if (holding.length > 0) {
-      return holding
+      last = { turn: id, parts: holding }
+      pictures += holding.flatMap(part => standing(target.family, id, part)).length
     }
   }
-  return []
+  return pictures == 1 ? { ...last, turn: "" } : last
 }
 
 function sourceOf(history: dialog.Turn[], part: dialog.Part): string {
@@ -103,14 +108,14 @@ function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fa
   }
   const answer = fault.wire ?? fault.said ?? fault.message
   const words = apiErrorRows.extractProviderDetail(fault.status, answer)?.text ?? fault.message
-  const parts = regex.test(UNREADABLE, words) ? refusedParts(target, request, answer) : []
-  if (parts.length == 0) {
+  const gone = regex.test(UNREADABLE, words) ? refusedParts(target, request, answer) : { turn: "", parts: [] }
+  if (gone.parts.length == 0) {
     return false
   }
   let sources: string[] = []
-  for (const part of parts) {
+  for (const part of gone.parts) {
     for (const data of picturesOf(part)) {
-      takeOut(data)
+      takeOut(target.family, gone.turn, data)
     }
     const source = sourceOf(request.history, part)
     if (source != "") {
@@ -118,7 +123,8 @@ function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fa
     }
   }
   const provider = routeLaw.providerDisplayName(target.family)
-  const lost = sources.length > 0 ? sources.join(", ") : "a picture of this chat"
-  refusedTools.tell(request.seat ?? "", `${provider} cannot read ${lost}. The chat goes on without it. ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
+  const several = sources.length > 1
+  const lost = several ? `one of these pictures: ${sources.join(", ")}` : sources.at(0) ?? "a picture of this chat"
+  refusedTools.tell(request.seat ?? "", `${provider} cannot read ${lost}. The chat goes on without ${several ? "them" : "it"}. ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
   return true
 }
