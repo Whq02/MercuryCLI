@@ -34,13 +34,13 @@ function windowRowWords(plan: modelTransition.TransitionPlan, fromLabel: string,
   return `the conversation is about ${fmtTokens(fact.count)} tokens by Mercury's count (${counted}); ${toLabel}'s window is ${fmtTokens(fact.window)} tokens (${windowSourceWords(plan)})${room} \u{2014} confirm folds the conversation on ${fromLabel} before the first request on ${toLabel}`
 }
 
-function TransitionPreviewCard(plan: modelTransition.TransitionPlan, fromLabel: string, toLabel: string, refreshed: bool, targetUsability: providerUsability.ProviderUsability | null, width: int, t: mercuryTokens.Tokens): string[] {
+function TransitionPreviewCard(plan: modelTransition.TransitionPlan, fromLabel: string, toLabel: string, staled: "" | "stale-source" | "stale-capability", targetUsability: providerUsability.ProviderUsability | null, width: int, t: mercuryTokens.Tokens): string[] {
   const inner = max(1, width - 3)
   const amber = mercuryPalette.AMBER
   const faint = mercuryPalette.FAINT
   let rows: string[] = []
-  if (refreshed) {
-    rows.push(color.paint(`${glyphs.GLYPH.warn} the conversation changed while this preview was open \u{2014} the counts below were worked out again`, amber))
+  if (staled != "") {
+    rows.push(color.paint(`${glyphs.GLYPH.warn} ${staled == "stale-source" ? "the conversation changed" : "the model list arrived"} while this preview was open \u{2014} the counts below were worked out again`, amber))
   }
   if (targetUsability != null && !targetUsability.usable) {
     rows.push(`${color.paint(glyphs.GLYPH.warn, amber)} the ${targetUsability.provider} lane is not usable right now: ${targetUsability.blockers.join(itemGap.GAP)}`)
