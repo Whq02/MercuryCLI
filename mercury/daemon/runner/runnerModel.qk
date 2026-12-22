@@ -45,6 +45,7 @@ function savedDefaultModel(): string | null uses files, shell {
 }
 
 function switchBreadcrumbs(record: string, toModel: string, fromModel: string, words: string | null, replacedDefault: string | null) uses files, shell, screen, clock, random {
+  settings.resetSettingsCache()
   const saved = savedDefaultModel() == toModel
   let facts: factories.ModelSwitchFacts = { previousModel: fromModel, previousDisplay: engineModel.renderModelName(fromModel), savedAsDefault: saved, model: toModel, at: factories.switchClockWords(clock.now()) }
   if (saved && replacedDefault != null && replacedDefault != fromModel && replacedDefault != toModel) {
