@@ -413,12 +413,25 @@ function warmSessionRunner(workspaceDir: string): bool uses files, shell, networ
 }
 
 let warming: { workspace: string, token: int } | null = null
+let warmed = ""
+
+door function warmedFor(workspace: string) {
+  warmed = workspace
+}
+
+function warmAtBoot(workspace: string): bool uses files, shell, network, clock, random, secrets, screen {
+  const warm = warmSessionRunner(workspace)
+  if (warm) {
+    warmedFor(workspace)
+  }
+  return warm
+}
 
 door function ensureAtBoot() uses files, shell, network, clock, random, secrets, screen {
   const workspace = filesCwd.getCwd("")
   const prior = warming
-  if (prior != null && prior.workspace == workspace && !jobs.ended(prior.token)) {
+  if (warmed == workspace || prior != null && prior.workspace == workspace && !jobs.ended(prior.token)) {
     return
   }
-  warming = { workspace, token: jobs.kept(spawn warmSessionRunner(workspace)) }
+  warming = { workspace, token: jobs.kept(spawn warmAtBoot(workspace)) }
 }

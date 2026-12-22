@@ -209,6 +209,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   windowEnvironments.heard(sessionId, raw)
   sweep.windowTold(sessionId)
   if (action == sessionVerbs.daemonAction("typing")) {
+    admitWarm.typed(rec.runnerId)
     runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })
     return { outcome: "applied", detail: "" }
   }

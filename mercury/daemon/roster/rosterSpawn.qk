@@ -230,6 +230,9 @@ function agentsOf(row: json.Value): int {
 }
 
 function classifyRow(short: string, generation: int, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  if (read.requestLeft(row) || read.isOutcome(row)) {
+    admitWarm.left(short)
+  }
   let contextPct: int | null = null
   const usage = longLivedRespawn.occupancyOfRow(row)
   const ll = roster.seatOf(short)

@@ -272,14 +272,14 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       }
       daemonRunState.markHosted()
       seatRows.onSeatSpawned(claimed.short)
-      admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
+      admitWarm.rewarmAfterFirstLine(claimed.short, workspaceId, kit, req.bypassConsent, admission.spareDefault)
       return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: claimEffort, kitSource, pid: claimed.pid }
     }
     if (claimed.recordRefused) {
       return refused("record", claimed.reason)
     }
     debugLog.logForDebugging(`[daemon] warm claim declined (${claimed.reason}) \u{2014} spawning cold`, "debug")
-    admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
+    admitWarm.rewarmAfterFirstLine("", workspaceId, kit, req.bypassConsent, admission.spareDefault)
   }
   const runnerId = coldRunnerIdOf(records)
   if (runnerId == null) {

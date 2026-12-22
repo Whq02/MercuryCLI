@@ -224,6 +224,10 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     if (boardFor != id) {
       saved = savedSeats(daemonConnector.recordPathOf(id))
       shown = -1
+      const draft = chat.readAppState(state => state.composer.input.text) ?? ""
+      if (draft != "" && !draft.startsWith("/")) {
+        typingNotice.edited(true, now)
+      }
       MercuryHome.homeFacts(chat.readAppState(state => state.model) ?? "", filesCwd.getCwd(""))
     }
     const previousBoard = boardStamp

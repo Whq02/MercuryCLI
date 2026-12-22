@@ -38,6 +38,10 @@ function turnOpened(row: json.Value): bool {
   return wirecore.text(row, "type") == "turn" && wirecore.text(row, "state") == "started"
 }
 
+function requestLeft(row: json.Value): bool {
+  return wirecore.text(row, "type") == "wait" && wirecore.text(row, "state") != "first_byte"
+}
+
 function turnWaiting(row: json.Value): bool {
   return wirecore.text(row, "type") == "turn" && wirecore.text(row, "state") == "waiting"
 }

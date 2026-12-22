@@ -72,6 +72,7 @@ function handleExit(short: string, generation: int, exitCode: int) uses files, s
   if (plan.kind == "none") {
     return
   }
+  admitWarm.left(short)
   runnerConnection.close(short, "the runner exited")
   if (plan.kind == "stopped") {
     daemonLogStamp.say(`[daemon] ${short} ended as asked (code=${code == null ? "null" : statusWords(code)} sig=${signal == null ? "null" : `SIG${signal}`})${plan.keptText != "" ? ` \u{2014} ${plan.keptText}` : ""}`)
