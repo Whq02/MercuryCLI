@@ -194,8 +194,6 @@ function connectFailedConn(name: string, config: mcpServerRecords.ServerConfig, 
   return conn
 }
 
-const STARTS_ITSELF = regex.compile("\\.(exe|com)$", "i")
-
 function shellQuote(word: string): string {
   return `'${word.split("'").join("'\\''")}'`
 }
@@ -443,19 +441,11 @@ function ownProgram(config: mcpServerRecords.ServerConfig): string | null uses f
     return null
   }
   const program = programs.resolveProgramInPath(config.command, childPath(config), "windows")
-  return program != null && regex.test(STARTS_ITSELF, program) ? program : null
+  return program != null && programs.startsItself(program) ? program : null
 }
 
 function uncarried(config: mcpServerRecords.ServerConfig): string | null uses files, shell {
-  if (!plainWindowsStart()) {
-    return null
-  }
-  for (const word of [config.command, ...config.args]) {
-    if (windowsBatchLine.cmdLineOf([word]) == null) {
-      return word
-    }
-  }
-  return null
+  return plainWindowsStart() ? windowsBatchLine.uncarried([config.command, ...config.args]) : null
 }
 
 function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: clock.Awake) uses files, network, shell, clock, random, screen fails Failed {

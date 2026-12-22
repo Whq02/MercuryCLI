@@ -10,6 +10,8 @@ const PLAIN_NAME = regex.compile("^[A-Za-z0-9_.-]+$", "")
 
 const NEVER_CARRIED = regex.compile("[\"\\r\\n\\x00]|%[^%:\\p{L}\\p{N}_.-]+[%:]", "u")
 
+const NOT_CARRIED = "starts through cmd.exe, which cannot carry"
+
 const FIRST_OF_VARIABLE_NAME = regex.compile("(?<=%[^%:\\p{L}\\p{N}_.-]*)[\\p{L}\\p{N}_.-](?=[^%:]*[%:])", "u")
 
 function quotedWord(word: string): string {
@@ -22,8 +24,17 @@ function quotedWord(word: string): string {
   return `${quoted}${quotedSegment(word.slice(from))}`
 }
 
+function uncarried(words: string[]): string | null {
+  return words.find(word => regex.test(NEVER_CARRIED, word))
+}
+
+function notCarried(program: string, word: string): string {
+  const what = word.includes("\"") ? "a double quote" : word.includes("\n") || word.includes("\r") ? "a line break" : "two percent signs with no letter or digit between them"
+  return `${program} ${NOT_CARRIED} ${what}`
+}
+
 function cmdLineOf(words: string[]): string | null {
-  if (words.some(word => regex.test(NEVER_CARRIED, word))) {
+  if (uncarried(words) != null) {
     return null
   }
   return words.map((word, i) => i == 0 && regex.test(PLAIN_NAME, word) ? word : quotedWord(word)).join(" ")

@@ -160,21 +160,17 @@ function promptEditorSpawnSpec(editorExe: string, args: string[], filePath: stri
   return { shell: true, file: "", args: [], commandLine: editorShellCommandLine(editorExe, args, filePath, files.system()), extraEnv }
 }
 
-function quoteForWindowsShell(value: string): string {
-  return `"${value}"`
-}
-
 function guiEditorSpawnSpec(editor: string, executable: string, args: string[], targetArgs: string[]): ExternalEditorSpawnSpec uses files {
   if (files.system() == "windows") {
     const exists = editor.includes(" ") && programs.isExecutableFile(editor)
-    let parts = [quoteForWindowsShell(exists ? editor : executable)]
+    let parts = [windowsBatchLine.quotedWord(exists ? editor : executable)]
     if (!exists) {
       for (const arg of args) {
-        parts.push(quoteForWindowsShell(arg))
+        parts.push(windowsBatchLine.quotedWord(arg))
       }
     }
     for (const arg of targetArgs) {
-      parts.push(quoteForWindowsShell(arg))
+      parts.push(windowsBatchLine.quotedWord(arg))
     }
     return { shell: true, command: parts.join(" "), file: "", args: [] }
   }
@@ -191,7 +187,7 @@ function terminalEditorSpawnSpec(editor: string, executable: string, args: strin
     for (const arg of lineArgs) {
       parts.push(arg)
     }
-    parts.push(quoteForWindowsShell(filePath))
+    parts.push(windowsBatchLine.quotedWord(filePath))
     return { shell: true, command: parts.join(" "), file: "", args: [] }
   }
   let all = args.slice()

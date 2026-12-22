@@ -17,11 +17,12 @@ function located(program: string, env: Map<string, string>): string | null uses 
   return programs.resolveProgramInPath(program, env.get("PATH") ?? env.get("Path") ?? "", platform)
 }
 
-function commandLine(argv: string[], cwd: string): string uses files {
-  if (files.system() == "windows") {
-    return `cd /d ${hostSpawn.quoteForWindowsShell(cwd)} && ${argv.map(hostSpawn.quoteForWindowsShell).join(" ")} <NUL`
+function startedChild(spec: ChildSpec, words: string[]): int uses files, shell fails shell.NotStarted {
+  if (files.system() != "windows") {
+    return shell.start(`cd ${shellRecord.quoted(spec.cwd)} && exec ${spec.argv.map(shellRecord.quoted).join(" ")} </dev/null`, { env: spec.env })
   }
-  return `cd ${shellRecord.quoted(cwd)} && exec ${argv.map(shellRecord.quoted).join(" ")} </dev/null`
+  const line = windowsBatchLine.cmdLineOf(words)
+  return line != null ? shell.start(`${line} <NUL`, { cwd: spec.cwd, env: spec.env }) : shell.start(words, { cwd: spec.cwd, env: spec.env })
 }
 
 function lineEnds(text: string): int {
@@ -36,16 +37,30 @@ function lineEnds(text: string): int {
 
 function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
   let run: ChildRun = { code: null, signal: null, timedOut: false, aborted: false, spawnError: null, head: "", tail: "", dropped: 0, lines: 0, stdout: "", stderr: "" }
-  if (spec.argv.length == 0 || located(spec.argv[0], spec.env) == null) {
+  const program = spec.argv.length == 0 ? null : located(spec.argv[0], spec.env)
+  if (program == null) {
     run.spawnError = `spawn ${spec.argv[0] ?? ""} ENOENT`
+    return run
+  }
+  const words = [program, ...spec.argv.slice(1)]
+  const uncarried = files.system() == "windows" ? windowsBatchLine.uncarried(words) : null
+  if (uncarried != null && !programs.startsItself(program)) {
+    run.spawnError = `${windowsBatchLine.notCarried(program, uncarried)} \u{2014} change the word ${json.stringify(uncarried)}`
     return run
   }
   let child = -1
   try {
-    child = shell.start(commandLine(spec.argv, spec.cwd), { env: spec.env })
+    child = startedChild(spec, words)
   } catch (e: shell.NotStarted) {
     run.spawnError = `spawn ${spec.argv[0]} failed (exit ${e.code})`
     return run
+  }
+  let first: shell.Output | null = null
+  if (uncarried != null) {
+    const all = shell.wait(child, 1)
+    if (all != null) {
+      first = all
+    }
   }
   let tails: string[] = []
   let tailBytes = 0
@@ -63,17 +78,13 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
       run.aborted = true
       break
     }
-    const piece = shell.read(child, seat == null ? left : min(left, HALT_POLL_MS)) catch {
+    const piece = first ?? shell.read(child, seat == null ? left : min(left, HALT_POLL_MS)) catch {
       TimedOut => {
         continue
       }
       Closed => {
         break
       }
-    }
-    if (piece.code != -1) {
-      run.code = piece.code
-      break
     }
     for (const part of [piece.stdout, piece.stderr]) {
       if (part == "") {
@@ -99,6 +110,10 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
     if (spec.apart) {
       run.stdout += piece.stdout
       run.stderr += piece.stderr
+    }
+    if (piece.code != -1) {
+      run.code = piece.code
+      break
     }
   }
   const ended = shell.signal(child)

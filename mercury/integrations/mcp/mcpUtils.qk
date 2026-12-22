@@ -43,11 +43,8 @@ function urlTarget(url: string): string[] {
   return [host.toLowerCase(), `${host.toLowerCase()}:${port}`, port]
 }
 
-const NOT_CARRIED = "starts through cmd.exe, which cannot carry"
-
 function wordNotCarried(command: string, word: string): string {
-  const what = word.includes("\"") ? "a double quote" : word.includes("\n") || word.includes("\r") ? "a line break" : "two percent signs with no letter or digit between them"
-  return `${command} ${NOT_CARRIED} ${what} — start the server by its .exe (node, python), or change the word ${json.stringify(word)}`
+  return `${windowsBatchLine.notCarried(command, word)} — start the server by its .exe (node, python), or change the word ${json.stringify(word)}`
 }
 
 function describeMcpConnectFailure(message: string, transport: string, command: string, url: string, stderrTail: string): string {
@@ -61,7 +58,7 @@ function describeMcpConnectFailure(message: string, transport: string, command: 
         return `command not executable: ${named} (${code}) — check its permissions, then retry from /mcp`
       }
     }
-    if (message.includes(NOT_CARRIED)) {
+    if (message.includes(windowsBatchLine.NOT_CARRIED)) {
       return message
     }
     const tail = stderrTail.trim()

@@ -14,15 +14,9 @@ function spawnPlanOf(argv: string[]): SpawnPlan uses files, shell {
   if (world.platform != "windows") {
     return { line: commandLineOf(words), refused: "", missing: "" }
   }
-  let unsafe: string | null = null
-  for (const word of words) {
-    if (unsafe == null && windowsBatchLine.cmdLineOf([word]) == null) {
-      unsafe = word
-    }
-  }
-  const line = unsafe == null ? windowsBatchLine.cmdLineOf(words) : null
+  const line = windowsBatchLine.cmdLineOf(words)
   if (line == null) {
-    return { line: "", refused: `${resolved} is a batch file and the word ${json.stringify(unsafe ?? resolved)} carries a character cmd.exe would rewrite (a quote, a line break, or a percent pattern it could expand) \u{2014} run the command by hand`, missing: "" }
+    return { line: "", refused: `${resolved} is a batch file and the word ${json.stringify(windowsBatchLine.uncarried(words) ?? resolved)} carries a character cmd.exe would rewrite (a quote, a line break, or a percent pattern it could expand) \u{2014} run the command by hand`, missing: "" }
   }
   return { line, refused: "", missing: "" }
 }

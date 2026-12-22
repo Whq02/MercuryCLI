@@ -43,8 +43,8 @@ function realpathOf(path: string): string | null uses files {
 
 function detachedArgv(file: string, args: string[], logPath: string): string[] uses files {
   if (localEngineIdentity.nodePlatform() == "win32") {
-    const line = [file, ...args].map(part => hostSpawn.quoteForWindowsShell(part)).join(" ")
-    return ["cmd.exe", "/d", "/s", "/c", `"${line} >> ${hostSpawn.quoteForWindowsShell(logPath)} 2>&1"`]
+    const line = [file, ...args].map(windowsBatchLine.quotedWord).join(" ")
+    return ["cmd.exe", "/d", "/s", "/c", `"${line} >> ${windowsBatchLine.quotedWord(logPath)} 2>&1"`]
   }
   return ["/bin/sh", "-c", "exec \"$@\" >>\"$0\" 2>&1", logPath, file, ...args]
 }
