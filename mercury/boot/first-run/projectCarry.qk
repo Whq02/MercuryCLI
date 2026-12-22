@@ -824,7 +824,11 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
     }
     verifyRoots(roots)
     if (found == null || again) durablePublish.durableAtomicPublishSync(receipt, resume, { mode: 0o600, parent: "must-stand" })
-    if (since == 0) screen.error(`Copying 1.1 chats and memory (${size(work.bytes)}).`)
+    if (since == 0) {
+      screen.error(`Copying 1.1 chats and memory (${size(work.bytes)}).`)
+    } else if (work.count > 0) {
+      screen.error(`Copying new chats and memory from 1.1 (${size(work.bytes)}).`)
+    }
   }
   let full = false
   for (const project of work.projects) {
