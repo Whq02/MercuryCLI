@@ -1335,7 +1335,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     launchRecordWatch(pod.id, generation, snapshotOf(pod.id))
     const wake = llmHost.wakeCount()
     const control = shown ?? (api.modal != null ? modal.controlWords(pod) : null)
-    const action = ask({ step: "pod-controls", title: llmhostWords.word("manage"), found: `${label}${itemGap.GAP}${pod.name}${itemGap.GAP}${pod.id}${itemGap.GAP}${price(pod.cost)}`, willRun: pod.family != null ? "Cluster nodes and disks bill until Terminate." : "", rows: controlRows(run, api, pod, control), wake })
+    const action = ask({ step: "pod-controls", title: llmhostWords.word("manage"), found: `${label}${itemGap.GAP}${pod.name}${itemGap.GAP}${pod.id}${itemGap.GAP}${price(pod.cost)}`, willRun: pod.family != null ? "Cluster nodes and disks bill until Terminate." : "", initial: "close", rows: controlRows(run, api, pod, control), wake })
     watchingRecord()
     if (action == llmHost.WOKEN) {
       shown = control
@@ -1403,7 +1403,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       continue
     }
     const managed = managedOf(api)
-    const confirm = ask({ step: "pod-confirm", title: managed ? `${action == "stop" ? "Pause " : "Terminate "}${hostVendors.vendorResourceWord(run.vendor)}` : action == "stop" ? llmhostWords.word("stopPod") : llmhostWords.word("terminatePod"), found: `${pod.name}${itemGap.GAP}${pod.id}`, willRun: confirmWords(run.vendor, api, pod, action, control), rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+    const confirm = ask({ step: "pod-confirm", title: managed ? `${action == "stop" ? "Pause " : "Terminate "}${hostVendors.vendorResourceWord(run.vendor)}` : action == "stop" ? llmhostWords.word("stopPod") : llmhostWords.word("terminatePod"), found: `${pod.name}${itemGap.GAP}${pod.id}`, willRun: confirmWords(run.vendor, api, pod, action, control), initial: "cancel", rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: llmhostWords.word("cancel") }] })
     if (confirm != action) {
       continue
     }
