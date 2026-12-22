@@ -88,11 +88,10 @@ function firstPartyPricing(asked: Asked): ResolvedModelPricing | null uses files
   if (tier != null) {
     return { costs: tier, basis: "recorded" }
   }
-  const head = builtInModelTable.familyHeadOf(asked.model)
-  let estimateFrom = asked.firstPartyDefault
-  if (head != null) {
-    estimateFrom = builtInModelTable.firstPartyOf(head)
+  if (!builtInModelTable.declares(factsCapabilities.normalizeForEnginePins(asked.model))) {
+    return null
   }
+  const estimateFrom = asked.firstPartyDefault
   if (estimateFrom != null) {
     const fallback = firstPartyCosts(modelNames.getCanonicalName(estimateFrom), asked.promptTokens)
     if (fallback != null) {
@@ -364,7 +363,7 @@ function resolveModelPricing(model: string, promptTokens: int | null, startedAtM
   const resolved = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model), current.pins)
   const canonical = modelNames.getCanonicalName(resolved, current.pins)
   let firstPartyDefault: string | null = null
-  if (route == "anthropic" && firstPartyCosts(canonical, promptTokens) == null && builtInModelTable.familyHeadOf(model) == null) {
+  if (route == "anthropic" && firstPartyCosts(canonical, promptTokens) == null && builtInModelTable.declares(factsCapabilities.normalizeForEnginePins(model))) {
     const byDefault = firstPartyDefaultSetting()
     if (byDefault != null) {
       firstPartyDefault = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(byDefault), current.pins)

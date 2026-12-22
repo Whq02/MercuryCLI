@@ -243,6 +243,11 @@ function parseFirstPartyGeneration(id: string): FirstPartyGeneration | null {
   return { family, generation, stem: `claude-${family}-${generation}`, spelled: `claude-${word}-${generation}` }
 }
 
+function declares(id: string): bool {
+  const lowered = id.trim().toLowerCase()
+  return canonicalIdToKey(lowered) != null || declaredStem(lowered) != null
+}
+
 function familyHeadOf(id: string): string | null {
   const parsed = parseFirstPartyGeneration(id)
   if (parsed == null) {
