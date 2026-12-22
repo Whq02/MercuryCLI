@@ -22,7 +22,7 @@ const FOLD_TRANSCRIPT_MAX_CHARS = 60000
 cache(32) let contexts: Map<string, AdvisorContext> = new Map()
 
 function advisorContextPath(agentId: string): string uses files, shell, random {
-  const projectDir = processState.getSessionProjectDir() ?? transcriptsPaths.activeProjectDir()
+  const projectDir = transcriptsPaths.activeProjectDir()
   if (projectDir == null) {
     return ""
   }
