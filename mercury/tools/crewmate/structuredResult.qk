@@ -83,7 +83,7 @@ function texts(turn: dialog.Turn): string[] {
     return out
   }
   for (const part of turn.parts) {
-    if (part.kind == "text" && part.text.trim() != "") {
+    if (part.kind == "text" && part.roadNote != true && part.text.trim() != "") {
       out.push(part.text)
     }
   }
