@@ -44,7 +44,9 @@ If a chat is open in the same folder on the computer, a new chat from the phone 
 
 The phone can be on a different network, for example on mobile data. Tailscale must be on, on both devices. Without Tailscale there is no connection, also not on the same Wi-Fi.
 
-You can close all Mercury windows. While a phone is paired and `/phone` is on, Mercury continues in the background, and the phone can start new work. After the computer starts again, start Mercury once. The phone needs no new code.
+While a phone is paired and `/phone` is on, the phone can start new work when no Mercury window is open. This work continues. But a task that you typed on the computer stops when you close its window. To prevent this, first send a message to this chat from the phone.
+
+After the computer starts again, start Mercury once. The phone needs no new code.
 
 ## Who else can open it
 
