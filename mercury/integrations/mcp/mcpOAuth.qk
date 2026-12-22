@@ -56,7 +56,7 @@ type ClientConfig = { clientSecret?: string }
 
 type Provider = { serverName: string, config: mcpServerRecords.ServerConfig, serverKey: string, redirectUri: string, state: string, fetcher: mcpOAuthSdk.Fetcher }
 
-type Pending = { provider: Provider, port: int, authorizationServerUrl: string, metadata: json.Value, client: mcpOAuthSdk.ClientInformation, codeVerifier: string, resource: string | null, issuer: string, authorizationUrl: string }
+type Pending = { provider: Provider, authorizationServerUrl: string, metadata: json.Value, client: mcpOAuthSdk.ClientInformation, codeVerifier: string, resource: string | null, issuer: string, authorizationUrl: string }
 
 type Begun = { url: string, error: string }
 
@@ -522,7 +522,7 @@ door function renewed(serverName: string, config: mcpServerRecords.ServerConfig,
   return refreshed == null ? "" : `Bearer ${refreshed}`
 }
 
-function prepared(p: Provider, port: int, stepUpScope: string | null, resourceMetadataUrl: string | null): Pending uses network, random, secrets, shell, files fails mcpOAuthSdk.AuthFailed | mcpOAuthSdk.OAuthError {
+function prepared(p: Provider, stepUpScope: string | null, resourceMetadataUrl: string | null): Pending uses network, random, secrets, shell, files fails mcpOAuthSdk.AuthFailed | mcpOAuthSdk.OAuthError {
   let hinted: json.Value = null
   try {
     hinted = discoverMetadata(p.config.url, p.config, p.fetcher)
@@ -580,7 +580,7 @@ function prepared(p: Provider, port: int, stepUpScope: string | null, resourceMe
   if (!started.authorizationUrl.startsWith("http://") && !started.authorizationUrl.startsWith("https://")) {
     fail mcpOAuthSdk.AuthFailed { message: `Refusing to open authorization URL with scheme ${started.authorizationUrl.split("/")[0]}` }
   }
-  return { provider: p, port, authorizationServerUrl, metadata, client, codeVerifier: started.codeVerifier, resource, issuer, authorizationUrl: started.authorizationUrl }
+  return { provider: p, authorizationServerUrl, metadata, client, codeVerifier: started.codeVerifier, resource, issuer, authorizationUrl: started.authorizationUrl }
 }
 
 function hostBadge(url: string): string | null {
@@ -594,13 +594,8 @@ function finished(mut slot: signInResultSlot.Slot, fd: int) uses network, clock,
   network.close(fd)
 }
 
-function awaited(pending: Pending): int uses files, shell, network, clock, random, secrets, screen {
+function awaited(pending: Pending, listener: authCodeListener.Listener): int uses files, shell, network, clock, random, secrets, screen {
   const p = pending.provider
-  const listener = authCodeListener.listen(pending.port)
-  if (listener.fd < 0) {
-    log(p.serverName, `Port ${pending.port} is already in use — another process may be holding it.`)
-    return 1
-  }
   let slot = signInResultSlot.open({ roadKind: "mcp-oauth", look: signInPageLook.signInPageLook(), providerName: p.serverName, hostBadge: hostBadge(p.config.url), keyExchange: false, callbackPath: CALLBACK_PATH, checksState: true, expectedState: p.state })
   const until = clock.awake() + FLOW_TIMEOUT_MS
   while (true) {
@@ -674,7 +669,7 @@ door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.S
     const resourceMetadataUrl = previous?.discoveryState?.resourceMetadataUrl ?? null
     let pending: Pending | null = null
     try {
-      pending = prepared(p, port, stepUpScope, resourceMetadataUrl)
+      pending = prepared(p, stepUpScope, resourceMetadataUrl)
     } catch (e: mcpOAuthSdk.OAuthError) {
       if (e.code != "invalid_client" && e.code != "unauthorized_client" && e.code != "invalid_grant") {
         fail e
@@ -683,12 +678,16 @@ door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.S
         invalidateCredentials(p, "client")
       }
       invalidateCredentials(p, "tokens")
-      pending = prepared(p, port, stepUpScope, resourceMetadataUrl)
+      pending = prepared(p, stepUpScope, resourceMetadataUrl)
     }
+    const listener = authCodeListener.listen(port)
+    if (listener.fd < 0) {
+      return { url: "", error: `Port ${port} is already in use — another process may be holding it.` }
+    }
+    keepSignIn(serverName, jobs.kept(spawn awaited(pending, listener)))
     if (!skipBrowserOpen) {
       authCodeListener.openBrowser(pending.authorizationUrl)
     }
-    keepSignIn(serverName, jobs.kept(spawn awaited(pending)))
     return { url: pending.authorizationUrl, error: "" }
   } catch (e: mcpOAuthSdk.OAuthError) {
     return { url: "", error: `OAuth authorization failed: ${e.message}` }
