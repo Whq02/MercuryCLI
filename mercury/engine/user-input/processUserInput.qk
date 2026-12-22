@@ -4,13 +4,13 @@ const UNHOOKED: TurnStart = { block: null, stopped: false, rows: [], shown: [] }
 
 function turnStartHooks(prompt: string, mut turn: end.Turn, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
   if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) return UNHOOKED
-  const settings = hooksConfigSnapshot.hooksSnapshot()
+  const settings = hooksConfigSnapshot.hooksSnapshotForCall()
   turn.watched = hookMatching.hooksFor("turn.end", hookFire.scopeOf(seat), settings).length > 0
   return promptAsked(prompt, turn.id, seat, settings)
 }
 
 function lineHooks(prompt: string, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
-  const settings = hooksConfigSnapshot.hooksSnapshot()
+  const settings = hooksConfigSnapshot.hooksSnapshotForCall()
   if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE")) || hookMatching.hooksFor("turn.start", hookFire.scopeOf(seat), settings).length == 0) return UNHOOKED
   return promptAsked(prompt, runnerPorts.currentTurnId(), seat, settings)
 }

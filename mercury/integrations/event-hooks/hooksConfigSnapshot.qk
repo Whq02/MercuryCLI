@@ -12,6 +12,7 @@ type HooksSnapshot = { hooks: LayeredHook[], disabled: bool, managedOnly: bool, 
 
 let snapshot: HooksSnapshot | null = null
 let stamp = ""
+let filesSeen = ""
 
 function layerOfSource(source: settingSources.SettingSource): string {
   return match (source) {
@@ -23,13 +24,9 @@ function layerOfSource(source: settingSources.SettingSource): string {
   }
 }
 
-function stampNow(): string uses files, shell {
-  const generation = settings.watchedGeneration()
-  if (generation >= 0) {
-    return `settings\u{0}${generation}\n${trust.untrustedWorkspaceHeadless() ? "untrusted" : "trusted"}`
-  }
+function filesNow(): string uses files, shell {
   let parts: string[] = []
-  let watched: string[] = [managedPath.getManagedSettingsDropInDir()]
+  let watched: string[] = [managedPath.getManagedSettingsDropInDir(), projectConsent.consentFolder()]
   for (const source of settingSources.getLaunchSettingSources()) {
     const path = settings.getSettingsFilePathForSource(source)
     if (path == null) {
@@ -45,8 +42,16 @@ function stampNow(): string uses files, shell {
       parts.push(path)
     }
   }
-  parts.push(trust.untrustedWorkspaceHeadless() ? "untrusted" : "trusted")
   return parts.join("\n")
+}
+
+function stampNow(): string uses files, shell {
+  const trusted = trust.untrustedWorkspaceHeadless() ? "untrusted" : "trusted"
+  const generation = settings.watchedGeneration()
+  if (generation >= 0) {
+    return `settings\u{0}${generation}\n${trusted}`
+  }
+  return `${filesNow()}\n${trusted}`
 }
 
 function readErrorOf(errors: validation.ValidationError[], fallbackPath: string): HookSettingsReadError | null {
@@ -152,6 +157,14 @@ door function keep(at: string, fresh: HooksSnapshot) {
   snapshot = fresh
 }
 
+door function filesMoved(now: string): bool {
+  if (filesSeen == now) {
+    return false
+  }
+  filesSeen = now
+  return true
+}
+
 function hooksSnapshot(): HooksSnapshot uses files, shell {
   const at = stampNow()
   const had = held(at)
@@ -161,6 +174,13 @@ function hooksSnapshot(): HooksSnapshot uses files, shell {
   const fresh = computeSnapshot()
   keep(at, fresh)
   return fresh
+}
+
+function hooksSnapshotForCall(): HooksSnapshot uses files, shell {
+  if (filesMoved(filesNow())) {
+    settings.resetSettingsCache()
+  }
+  return hooksSnapshot()
 }
 
 function captureHooksSnapshot() uses files, shell {
