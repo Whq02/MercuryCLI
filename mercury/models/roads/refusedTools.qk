@@ -1,10 +1,10 @@
 const SERVER_TOOL = "mcp__"
 const REFUSED_STATUSES = [400, 422]
-const SCHEMA_WORDS = regex.compile("\\bschema|\\bparameters\\b", "i")
+const MESSAGE_PLACE = regex.compile("\\b(?:messages|contents|input)(?:\\.|\\[)\\d+", "")
 const TOOL_NAMES = regex.compile("mcp__[A-Za-z0-9_-]+", "")
 const TOOL_INDEX = regex.compile("\\btools(?:\\.|\\[)(\\d+)\\]?\\.(?:custom\\.|function\\.)?(?:input_schema|parameters|name|description)\\b", "")
 const DECLARATION_INDEX = regex.compile("\\bfunction_declarations\\[(\\d+)\\]", "")
-const ADDITION_INDEX = regex.compile("\\bmessages\\.\\d+\\.content\\.(\\d+)\\.[a-z_.]*tool", "")
+const ADDITION_INDEX = regex.compile("\\bmessages\\.\\d+\\.content\\.(\\d+)\\.tool\\.definition\\.", "")
 const SCHEMA_PATH = regex.compile("(?:^|[\\s'\"`.])((?:properties|items|prefixItems|anyOf|oneOf|allOf)(?:\\.[^\\s.,:;'\"`()]+)+)", "")
 const SERVER_REFUSALS_MOST = 8
 const PROVIDER_WORDS_MOST = 100
@@ -60,10 +60,6 @@ function holds(schema: json.Value, path: string): bool {
 }
 
 function namesRefused(request: dialog.Request, words: string): string[] uses files, shell, clock, random, screen {
-  const named = regex.test(SCHEMA_WORDS, words) ? regex.all(TOOL_NAMES, words).map(found => words.slice(found.start, found.end)) : []
-  if (named.length > 0) {
-    return named
-  }
   const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
   const index = indexIn(DECLARATION_INDEX, words) ?? indexIn(TOOL_INDEX, words)
   if (index != null) {
@@ -74,6 +70,13 @@ function namesRefused(request: dialog.Request, words: string): string[] uses fil
   if (change != null && added != null) {
     const at = added - change.removals.length
     return at >= 0 && at < change.additions.length ? [change.additions[at].name] : []
+  }
+  if (regex.test(MESSAGE_PLACE, words) || !words.toLowerCase().includes("schema")) {
+    return []
+  }
+  const named = regex.all(TOOL_NAMES, words).map(found => words.slice(found.start, found.end))
+  if (named.length > 0) {
+    return named
   }
   const path = regex.find(SCHEMA_PATH, words, 0)
   if (path == null) {
@@ -87,8 +90,8 @@ function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fa
   if (fault.inStream != true && !REFUSED_STATUSES.includes(fault.status ?? 0)) {
     return false
   }
-  const answer = fault.wire ?? fault.said ?? fault.message
-  const names = namesRefused(request, answer)
+  const words = apiErrorRows.extractProviderDetail(fault.status, fault.wire ?? fault.said ?? fault.message)?.text ?? fault.message
+  const names = namesRefused(request, words)
   const name = names.find(each => each.startsWith(SERVER_TOOL))
   const tool = offered(request.model, request.tools).find(each => each.name == name)
   if (tool == null) {
@@ -105,7 +108,6 @@ function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fa
     }
   }
   const provider = routeLaw.providerDisplayName(target.family)
-  const words = apiErrorRows.extractProviderDetail(fault.status, answer)?.text ?? answer
   const lost = whole ? `more than ${SERVER_REFUSALS_MOST - 1} tools of the MCP server ${server}. The chat goes on without this server.` : `the tool ${info?.toolName ?? tool.name} of the MCP server ${server}. The chat goes on without this tool.`
   tell(request.seat ?? "", `${provider} refuses ${lost} ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
   return true
