@@ -135,9 +135,6 @@ function parseMcpConfig(configObject: json.Value, expandVars: bool, scope: strin
       read.errors.push(problem(filePath, `mcpServers.${serverName}`, refusal, scope, serverName, "warning", ""))
       continue
     }
-    if (files.system() == "windows" && mcpServerRecords.transportOf(effective) == "stdio" && (effective.command == "npx" || effective.command.endsWith("/npx") || effective.command.endsWith("\\npx"))) {
-      read.errors.push(problem(filePath, serverName, `MCP server "${serverName}" invokes "npx" directly — on some Windows setups this fails to start without a shell wrapper`, scope, serverName, "warning", `If the server fails to start, change the command to "cmd" and prepend ["/c", "${effective.command}"] to the arguments`))
-    }
     read.servers.set(serverName, effective)
   }
   return read
