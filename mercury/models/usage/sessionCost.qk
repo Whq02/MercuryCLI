@@ -31,6 +31,10 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
     if (credential != null) {
       processState.recordCredentialUnpricedTurn(credential, workload, model)
     }
+    const ceiling = catch modelCost.ceilingUSD(model, usage, current)
+    if (credential != "sign-in" && ceiling.ok && ceiling.value > recordedCost) {
+      processState.addUnpricedCeiling(model, ceiling.value - recordedCost)
+    }
   }
   if (workload != null) {
     processState.addToWorkloadUsageState(workload, spent, model)
@@ -201,6 +205,7 @@ function restoreCostStateForSession(sessionId: string, transcriptPath: string | 
     restore.totalCostUSD = rebuilt.totalCostUSD
     restore.modelUsage = withDerivedLimits(rebuilt.modelUsage)
     restore.unpricedTurns = rebuilt.unpricedTurns
+    restore.unpricedCeilingUSD = rebuilt.unpricedCeilingUSD
     restore.workloadUsage = rebuilt.workloadUsage
     restore.workloadUnpricedTurns = rebuilt.workloadUnpricedTurns
     restore.credentialUsage = rebuilt.credentialUsage

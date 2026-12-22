@@ -67,6 +67,60 @@ function recorded(costs: ModelCosts | null): ResolvedModelPricing | null {
   return costs == null ? null : { costs, basis: "recorded" }
 }
 
+function listedIds(lane: string): string[] {
+  return (compatRoadCatalogue.held(lane)?.models ?? []).map(row => row.id)
+}
+
+function knownIds(route: string): string[] {
+  switch (route) {
+    case "anthropic":
+      return MODEL_COSTS.keys()
+    case "openai":
+      return gptPins.GPT_DISPLAY_PINS.map(pin => pin.id)
+    case "zai":
+      return glmPins.GLM_PRICE_PINS.map(pin => pin.id)
+    case "moonshot":
+      return kimiPins.KIMI_DISPLAY_PINS.map(pin => pin.id)
+    case "deepseek":
+      return deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => pin.id)
+    case "xai":
+      return xaiPins.XAI_DISPLAY_PINS.map(pin => pin.id)
+    case "meta":
+      return metaPins.META_DISPLAY_PINS.map(pin => pin.id)
+    case "gemini":
+      return geminiPins.GEMINI_PRICE_PINS.map(pin => pin.id)
+    case "openrouter":
+      return openrouterCatalogue.getOpenrouterFullModelOptions().map(option => option.value)
+    case "huggingface":
+      return huggingfacePins.HUGGINGFACE_DISPLAY_PINS.map(pin => pin.id)
+    case "mistral":
+      return mistralPins.MISTRAL_DISPLAY_PINS.map(pin => pin.id)
+    case "nous":
+      return listedIds("nous").map(id => `${nousCatalogue.NOUS_MODEL_PREFIX}${id}`)
+    case "zen":
+      return zenPins.ZEN_DISPLAY_PINS.map(pin => pin.id).concat(listedIds("zen"))
+    case "minimax":
+      return minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => pin.id)
+    case "together":
+      return togetherPins.TOGETHER_DISPLAY_PINS.map(pin => pin.id)
+    case "cohere":
+      return coherePins.COHERE_DISPLAY_PINS.map(pin => pin.id)
+    case "groq":
+      return groqPins.GROQ_DISPLAY_PINS.map(pin => pin.id)
+    case "orcarouter":
+      return listedIds("orcarouter")
+    case "cerebras":
+      return cerebrasPins.CEREBRAS_DISPLAY_PINS.map(pin => pin.id)
+    case "fireworks":
+      return fireworksPins.FIREWORKS_DISPLAY_PINS.map(pin => pin.id)
+    case "qwen":
+      return qwenPins.QWEN_DISPLAY_PINS.map(pin => pin.id)
+    case "bedrock":
+      return bedrockPins.BEDROCK_DISPLAY_PINS.map(pin => pin.id)
+  }
+  return []
+}
+
 function over(promptTokens: int | null, threshold: int | null): bool {
   return promptTokens != null && threshold != null && promptTokens > threshold
 }
@@ -385,6 +439,84 @@ function resolveModelPricing(model: string, promptTokens: int | null, startedAtM
   return { costs, basis: missing != null || (prices.input != null && prices.output != null) ? "recorded" : base.basis }
 }
 
+function knownCosts(route: string, asked: Asked): ModelCosts[] uses files, shell {
+  let rows: ModelCosts[] = []
+  for (const id of knownIds(route)) {
+    const priced = catch owned(route, { ...asked, model: id, canonical: id })
+    const row = priced.ok ? priced.value : null
+    if (row == null || (row.basis == "unpriced" && row.missingCache == null)) {
+      continue
+    }
+    rows.push(row.costs)
+  }
+  return rows
+}
+
+function firstPartyFamilyCosts(canonical: string): ModelCosts[] {
+  const word = builtInModelTable.familyWordOf(canonical)
+  let rows: ModelCosts[] = []
+  if (word == null) {
+    return rows
+  }
+  for (const id of MODEL_COSTS.keys()) {
+    const costs = MODEL_COSTS.get(id)
+    if (costs == null || builtInModelTable.familyWordOf(id) != word) {
+      continue
+    }
+    rows.push(costs)
+  }
+  return rows
+}
+
+function longWriteOf(costs: ModelCosts): float {
+  return (costs.longWritePerInput ?? 2.0) * costs.inputTokens
+}
+
+function dearestOf(rows: ModelCosts[]): ModelCosts {
+  let top: ModelCosts = { inputTokens: 0.0, outputTokens: 0.0, promptCacheWriteTokens: 0.0, promptCacheReadTokens: 0.0, webSearchRequests: 0.0 }
+  let long = 0.0
+  let fast = 1.0
+  for (const row of rows) {
+    top.inputTokens = Math.max(top.inputTokens, row.inputTokens)
+    top.outputTokens = Math.max(top.outputTokens, row.outputTokens)
+    top.promptCacheWriteTokens = Math.max(top.promptCacheWriteTokens, row.promptCacheWriteTokens)
+    top.promptCacheReadTokens = Math.max(top.promptCacheReadTokens, row.promptCacheReadTokens)
+    top.webSearchRequests = Math.max(top.webSearchRequests, row.webSearchRequests)
+    long = Math.max(long, longWriteOf(row))
+    fast = Math.max(fast, row.fastMultiplier ?? 1.0)
+  }
+  if (top.inputTokens > 0.0) {
+    top.longWritePerInput = long / top.inputTokens
+  }
+  top.fastMultiplier = fast
+  return top
+}
+
+function dearestKnown(model: string, promptTokens: int | null, startedAtMs: int | null, given: modelOverrides.Snapshot | null = null): ModelCosts uses files, shell, clock, random, screen, secrets fails NotYet {
+  const route = routeLaw.declaredRouteOf(model)
+  const current = given ?? modelOverrides.snapshot()
+  const resolved = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model), current.pins)
+  const canonical = modelNames.getCanonicalName(resolved, current.pins)
+  const asked: Asked = { model, promptTokens, startedAtMs, canonical, today: utcDayOf(startedAtMs ?? clock.now()), firstPartyDefault: null, qwenRegion: route == "qwen" ? qwenAccounts.qwenPricingRegion() : null }
+  if (route == "anthropic") {
+    const family = firstPartyFamilyCosts(canonical)
+    if (family.length > 0) {
+      return dearestOf(family)
+    }
+  }
+  if (route != null) {
+    const provider = knownCosts(route, asked)
+    if (provider.length > 0) {
+      return dearestOf(provider)
+    }
+  }
+  let all: ModelCosts[] = []
+  for (const owner of PRICING_OWNERS) {
+    all = all.concat(knownCosts(owner.route, asked))
+  }
+  return dearestOf(all)
+}
+
 function modelPricingBasis(model: string, given: modelOverrides.Snapshot | null = null): PricingBasis uses files, shell, screen, clock, random, secrets fails NotYet {
   return resolveModelPricing(model, null, null, given).basis
 }
@@ -397,17 +529,27 @@ function statedChargeUSD(value: float | null): float | null {
   return value != null && finite(value) && value >= 0.0 ? value : null
 }
 
-function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null, given: modelOverrides.Snapshot | null = null): Priced uses files, shell, screen, clock, random, secrets fails NotYet {
-  const charge = statedChargeUSD(stated)
-  if (charge != null) {
-    return { costUSD: charge, basis: "wire-stated" }
-  }
+function charged(costs: ModelCosts, usage: UsageLike, longWritePrice: float): float {
   const input = emptyUsage.usageCount(usage.input_tokens)
   const output = emptyUsage.usageCount(usage.output_tokens)
   const reads = emptyUsage.usageCount(usage.cache_read_input_tokens)
   const writes = emptyUsage.usageCount(usage.cache_creation_input_tokens)
   const longWrites = min(writes, emptyUsage.usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
   const searches = emptyUsage.usageCount(usage.server_tool_use?.web_search_requests)
+  const tokens = input * costs.inputTokens / 1000000.0 + output * costs.outputTokens / 1000000.0 + reads * costs.promptCacheReadTokens / 1000000.0 + (writes - longWrites) * costs.promptCacheWriteTokens / 1000000.0 + longWrites * longWritePrice / 1000000.0
+  const multiplier = usage.service_tier == "priority" ? costs.fastMultiplier ?? 1.0 : 1.0
+  return tokens * multiplier + searches * costs.webSearchRequests
+}
+
+function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null, given: modelOverrides.Snapshot | null = null): Priced uses files, shell, screen, clock, random, secrets fails NotYet {
+  const charge = statedChargeUSD(stated)
+  if (charge != null) {
+    return { costUSD: charge, basis: "wire-stated" }
+  }
+  const input = emptyUsage.usageCount(usage.input_tokens)
+  const reads = emptyUsage.usageCount(usage.cache_read_input_tokens)
+  const writes = emptyUsage.usageCount(usage.cache_creation_input_tokens)
+  const longWrites = min(writes, emptyUsage.usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
   const current = given ?? modelOverrides.snapshot()
   const pricing = resolveModelPricing(resolvedModel, input + reads + writes, usage.request_started_at_ms, current)
   const costs = pricing.costs
@@ -416,10 +558,14 @@ function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | n
   if (basis != "recorded") {
     processState.setHasUnknownModelCost()
   }
-  const longWritePrice = longWrites == 0 || (missing != null && missing.write) ? 0.0 : modelOverrides.operatorModelFacts(resolvedModel, {}, current)?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2.0) * costs.inputTokens
-  const tokens = input * costs.inputTokens / 1000000.0 + output * costs.outputTokens / 1000000.0 + reads * costs.promptCacheReadTokens / 1000000.0 + (writes - longWrites) * costs.promptCacheWriteTokens / 1000000.0 + longWrites * longWritePrice / 1000000.0
-  const multiplier = usage.service_tier == "priority" ? costs.fastMultiplier ?? 1.0 : 1.0
-  return { costUSD: tokens * multiplier + searches * costs.webSearchRequests, basis }
+  const longWritePrice = longWrites == 0 || (missing != null && missing.write) ? 0.0 : modelOverrides.operatorModelFacts(resolvedModel, {}, current)?.prices?.cacheWrite ?? longWriteOf(costs)
+  return { costUSD: charged(costs, usage, longWritePrice), basis }
+}
+
+function ceilingUSD(resolvedModel: string, usage: UsageLike, given: modelOverrides.Snapshot | null = null): float uses files, shell, clock, random, screen, secrets fails NotYet {
+  const prompt = emptyUsage.usageCount(usage.input_tokens) + emptyUsage.usageCount(usage.cache_read_input_tokens) + emptyUsage.usageCount(usage.cache_creation_input_tokens)
+  const costs = dearestKnown(resolvedModel, prompt, usage.request_started_at_ms, given)
+  return charged(costs, usage, longWriteOf(costs))
 }
 
 function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet {

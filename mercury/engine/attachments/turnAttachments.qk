@@ -308,7 +308,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
   let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat, route.pick(request.model)), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
   collected = collected.concat(toolManuals.getToolManualAttachments(request))
   if (seat == "") {
-    collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getTotalCostUSD()))
+    collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getBudgetSpendUSD()))
     collected = collected.concat(sessionNotices.getUsageLimitNoticeAttachment(request.model, request.history))
     collected = collected.concat(missionStatus(request.history, input != null))
     if (input != null) {

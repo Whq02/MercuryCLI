@@ -3,6 +3,7 @@ const SYNTHETIC_MODEL = "<synthetic>"
 type TranscriptUsageRollup = {
   modelUsage: Map<string, processState.ModelUsage>,
   unpricedTurns: Map<string, int>,
+  unpricedCeilingUSD: Map<string, float>,
   workloadUsage: Map<string, Map<string, processState.ModelUsage>>,
   workloadUnpricedTurns: Map<string, Map<string, int>>,
   credentialUsage: Map<string, Map<string, Map<string, processState.ModelUsage>>>,
@@ -149,6 +150,10 @@ function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow, curren
   rollup.responses += 1
   if (unpriced) {
     rollup.unpricedTurns.set(row.model, (rollup.unpricedTurns.get(row.model) ?? 0) + 1)
+    const ceiling = catch modelCost.ceilingUSD(row.model, row.usage, current)
+    if (row.credential != "sign-in" && ceiling.ok && ceiling.value > cost) {
+      rollup.unpricedCeilingUSD.set(row.model, (rollup.unpricedCeilingUSD.get(row.model) ?? 0.0) + ceiling.value - cost)
+    }
   }
   const credential = row.credential
   const workload = row.workload
@@ -207,7 +212,7 @@ function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, path: string):
 }
 
 function emptyUsageRollup(): TranscriptUsageRollup {
-  return { modelUsage: new Map(), unpricedTurns: new Map(), workloadUsage: new Map(), workloadUnpricedTurns: new Map(), credentialUsage: new Map(), credentialUnpricedTurns: new Map(), totalCostUSD: 0.0, responses: 0, files: 0 }
+  return { modelUsage: new Map(), unpricedTurns: new Map(), unpricedCeilingUSD: new Map(), workloadUsage: new Map(), workloadUnpricedTurns: new Map(), credentialUsage: new Map(), credentialUnpricedTurns: new Map(), totalCostUSD: 0.0, responses: 0, files: 0 }
 }
 
 function crewmatePaths(dir: string, depth: int): string[] uses files {

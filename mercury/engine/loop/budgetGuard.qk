@@ -52,7 +52,9 @@ function turnLimitSentence(maxTurns: int): string {
 }
 
 function budgetLimitSentence(maxBudgetUsd: string): string {
-  return `Reached the maximum budget of \$${parseNumber(maxBudgetUsd) ?? 0.0}`
+  const reached = `Reached the maximum budget of \$${parseNumber(maxBudgetUsd) ?? 0.0}`
+  const unpriced = processState.getUnpricedCeilingUSD().keys().map(model => `'${model}'`)
+  return unpriced.length == 0 ? reached : `${reached}. Mercury has no price for ${unpriced.join(", ")}: the budget counted the tokens at the highest price that Mercury knows.`
 }
 
 function timeLimitSentence(maxTimeMs: int): string {
