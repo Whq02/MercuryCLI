@@ -184,9 +184,9 @@ function connectAs(host: string, port: int, message: string, limitMs: int, proto
       c.fd = socket.handle
       c.read = socket.read
       c.write = socket.write
-      c.retry = { host: name, port, direct, addresses, message }
+      if (httpagent.safeReplay(message)) c.retry = { host: name, port, direct, addresses, message }
       emit(c, message, 0, c.began + c.silence)
-      if (c.done) { restart(c) }
+      if (c.done && c.retry != null) { restart(c) }
       return c
     }
   }

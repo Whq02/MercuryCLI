@@ -47,7 +47,8 @@ function verifyApiKey(apiKey: string, isNonInteractiveSession: bool): bool uses 
   const probeEffort = utilityModel.utilityCallFor(model, false).effortValue ?? ""
   const effort = FIRST_PARTY_WIRE_EFFORTS.includes(probeEffort) && modelEffort.modelSupportsEffort(target) ? probeEffort : ""
   const request: dialog.Request = { model: target.model, systemPrompt: [], history: [{ role: "user", parts: [dialog.text("test")] }], tools: [], maxOutput: 1, effort, querySource: "verify_api_key", enablePromptCaching: false, thinking: "", maxRetries: 2 }
-  const fault = withRetry.retried(target, request, false, route.account(target) ?? "", apiKey, anthropicClient.keyRoad()).fault
+  let sends = recoveryBudget.replySends()
+  const fault = withRetry.retried(target, request, false, route.account(target) ?? "", apiKey, anthropicClient.keyRoad(), sends).fault
   if (fault == null) {
     return true
   }

@@ -27,7 +27,10 @@ type Replay = { payload: string, words: string }
 
 sealed type CachePost = { startedAt: int, open: (ms: int) => Http uses clock, network }
 
+type PendingPost = { at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int, raw: bool }
+
 type Stream = {
+  pendingPost?: PendingPost,
   cachePost?: CachePost,
   done: bool,
   target: route.Target,
@@ -418,7 +421,12 @@ function redirected(mut s: Stream, p: Pull): bool uses clock, network, random {
     s.http.deadline = clock.mark() + TOTAL_TIMEOUT_MS
   }
   const live = s.liveness
-  sendAs(s.http, at, step.method, step.headers, payload, live == null ? (s.silence == null ? follow.limitMs : TOTAL_TIMEOUT_MS) : live.capMs + LIVENESS_CAP_SLACK_MS)
+  const limitMs = live == null ? (s.silence == null ? follow.limitMs : TOTAL_TIMEOUT_MS) : live.capMs + LIVENESS_CAP_SLACK_MS
+  if (step.method == "POST") {
+    s.pendingPost = { at, headers: step.headers, payload, limitMs, raw: true }
+  } else {
+    sendAs(s.http, at, step.method, step.headers, payload, limitMs)
+  }
   return true
 }
 
@@ -437,7 +445,7 @@ function failsOver(mut s: Stream, code: int) : bool uses clock, network, random 
   s.again = { ...again, rest: again.rest.slice(1) }
   s.via += 1
   s.head = false
-  post(s.http, at, again.headers, again.payload, again.limitMs)
+  s.pendingPost = { at, headers: again.headers, payload: again.payload, limitMs: again.limitMs, raw: false }
   return true
 }
 
@@ -492,7 +500,19 @@ function accepts(wire: string, format: string): bool {
   return false
 }
 
+function dispatchPending(mut s: Stream) uses clock, network {
+  const pending = s.pendingPost
+  if (pending == null) return
+  s.pendingPost = null
+  if (pending.raw) {
+    sendAs(s.http, pending.at, "POST", pending.headers, pending.payload, pending.limitMs)
+  } else {
+    post(s.http, pending.at, pending.headers, pending.payload, pending.limitMs)
+  }
+}
+
 function next(mut s: Stream): dialog.Event[] uses clock, network, random, secrets {
+  dispatchPending(s)
   return within(s, 0)
 }
 
@@ -564,7 +584,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
           s.http.loop = null
           s.head = false
           s.tally = streamCutForensics.opened(clock.mark(), next.payload.length)
-          post(s.http, replay.at, replay.headers, next.payload, replay.limitMs)
+          s.pendingPost = { at: replay.at, headers: replay.headers, payload: next.payload, limitMs: replay.limitMs, raw: false }
           return [{ kind: "retry", index: 1, id: "", name: "", text: "", usage: null, fault: { ...refused, message: next.words, said: next.words }, retry: { attempt: 1, total: 1, waitMs: 0 } }]
         }
       }

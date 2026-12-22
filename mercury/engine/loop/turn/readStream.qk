@@ -32,7 +32,22 @@ function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned):
   return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message, retryMs: -1, error: "authentication_failed" } }
 }
 
-door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  const stop = recoveryBudget.startSend(sends, request)
+  if (stop != "") {
+    return withRetry.problem("bad_request", stop)
+  }
+  const reply = read(target, request, show, account, typed, road, tries, sends)
+  const fault = reply.fault
+  if (fault != null && reply.parts.length == 0 && (reply.headers?.size ?? 0) == 0 && reconnectLadder.outageCauseOf(fault) != null) {
+    sends.count -= 1
+    return reply
+  }
+  recoveryBudget.settledSend(sends, reply.fault == null && reply.stop == "pause_turn" && reply.parts.length > 0)
+  return reply
+}
+
+function read(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const hosted = show && runnerRows.isArmed()
   let signals = sourceRows.start(request.model, tries)
   if (hosted) {
@@ -77,6 +92,13 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     if (crewmateWatch.resendOwed(crewmate)) {
       debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
       closeStream(stream)
+      recoveryBudget.settledSend(sends)
+      const stop = recoveryBudget.startSend(sends, request)
+      if (stop != "") {
+        crewmateWatch.closed(crewmate)
+        messageStarts.release(crewmate)
+        return withRetry.problem("bad_request", stop)
+      }
       crewmateWatch.opened(crewmate, true)
       const reopened = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
         if (hosted) runnerRows.waited(clock.now())
@@ -92,6 +114,15 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     if (probeUntil > 0 && clock.now() >= probeUntil) {
       closeStream(stream)
       return withRetry.problem("timeout", "timeout")
+    }
+    if (stream.pendingPost != null) {
+      recoveryBudget.settledSend(sends)
+      const stopped = recoveryBudget.startSend(sends, request)
+      if (stopped != "") {
+        stream.fault = { kind: "bad_request", message: stopped, retryMs: -1, retryable: false }
+        break
+      }
+      driver.dispatchPending(stream)
     }
     const batch = driver.within(stream, GLANCE)
     if (crewmate != "" && !openingSettled && (stream.anthropic.started || stream.done || stream.fault != null)) {

@@ -1,4 +1,5 @@
 type TurnState = {
+  sends: recoveryBudget.ReplySends,
   stopHookActive: bool,
   pauseTurnContinuations: int,
   reasoningOnlyRecoveryCount: int,
@@ -19,6 +20,7 @@ type TurnState = {
 
 function fresh(): TurnState {
   return {
+    sends: recoveryBudget.replySends(),
     stopHookActive: false,
     pauseTurnContinuations: 0,
     reasoningOnlyRecoveryCount: 0,

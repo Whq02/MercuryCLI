@@ -1,9 +1,9 @@
-function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+function receive(target: route.Target, request: dialog.Request, show: bool, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const serial = relayStream.nextRelayed()
   let ladder: reconnectLadder.ReconnectLadder | null = null
   let attempt = 1
   while (true) {
-    const reply = readStream.attempt(target, { ...request, relayCall: serial }, show, "", null, anthropicClient.keyRoad(), attempt)
+    const reply = readStream.attempt(target, { ...request, relayCall: serial }, show, "", null, anthropicClient.keyRoad(), attempt, sends)
     for (const row of relayStream.takeSpend(serial)) {
       const usage: modelCost.UsageLike = { input_tokens: row.inputTokens, output_tokens: row.outputTokens, cache_read_input_tokens: row.cacheReadInputTokens, cache_creation_input_tokens: row.cacheCreationInputTokens, server_tool_use: { web_search_requests: row.webSearchRequests } }
       sessionCost.addToTotalSessionCost(row.costUSD, usage, row.model, null, null, request.workload ?? null) catch {

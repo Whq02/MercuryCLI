@@ -76,7 +76,7 @@ function reach(host: string, port: int, method: string, path: string, headers: M
     const socket = turn.socket
     if (socket != null) {
       c.fd = socket.handle
-      c.retry = sent
+      if (httpagent.safeReplay(message)) c.retry = sent
     }
   }
   send(c, sent)

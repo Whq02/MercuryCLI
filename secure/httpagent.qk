@@ -4,6 +4,10 @@ type Turn = { ticket: int, socket: Socket | null }
 type Alarm = { signal: int, wait: int }
 type Sent = { host: string, port: int, direct: bool, addresses?: string[], message: string }
 
+function safeReplay(message: string): bool {
+  return message.startsWith("GET ") || message.startsWith("HEAD ") || message.startsWith("OPTIONS ")
+}
+
 const IDLE = 30000
 const THRESHOLD = 2000
 const LONGEST = 600000
@@ -83,7 +87,7 @@ door function reserve(key: string): Turn uses network {
     const socket = lane.idle[lane.idle.length - 1]
     lane.idle.pop()
     const fd = network.taken(socket.handle)
-    if (fd >= 0 && socket.until > now) {
+    if (fd >= 0 && socket.until > now && open(fd)) {
       lanes.set(key, lane)
       return { ticket: 0, socket: { ...socket, handle: fd } }
     }
@@ -91,6 +95,16 @@ door function reserve(key: string): Turn uses network {
   }
   lanes.set(key, lane)
   return { ticket: 0, socket: null }
+}
+
+function open(fd: int): bool uses network {
+  try {
+    network.receive(fd, 1, 1)
+  } catch (e: network.TimedOut) {
+    return true
+  } catch (e: network.Closed | network.Unreachable) {
+  }
+  return false
 }
 
 door function withdraw(key: string, ticket: int) {

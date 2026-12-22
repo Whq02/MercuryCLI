@@ -1,3 +1,40 @@
+const REPLY_SEND_GAP_MS = 1000
+
+type ReplySends = { count: int, began: clock.Awake | null, settled: clock.Awake | null }
+
+function replySendLimit(): int uses shell {
+  return max(11, withRetry.getDefaultMaxRetries() + 1)
+}
+
+function replySends(): ReplySends {
+  return { count: 0, began: null, settled: null }
+}
+
+function settledSend(mut sends: ReplySends, working: bool = false) uses clock {
+  const now = clock.awake()
+  sends.began = working ? null : sends.began ?? now
+  sends.settled = now
+}
+
+function startSend(mut sends: ReplySends, request: dialog.Request): string uses files, shell, screen, clock {
+  const limit = replySendLimit()
+  if (sends.count >= limit) {
+    return `The model was asked ${limit} times for one reply. The turn ends here.`
+  }
+  const now = clock.awake()
+  const settled = sends.settled
+  const waitMs = settled == null ? 0 : max(0, REPLY_SEND_GAP_MS - (now - settled))
+  const began = sends.began
+  if (began != null && now - began + waitMs >= recoveryBudgetMs()) {
+    return "The patience budget for this reply is spent. The turn ends here."
+  }
+  if (waitMs > 0 && !withRetry.paused(waitMs, request)) {
+    return "The turn was interrupted."
+  }
+  sends.count += 1
+  return ""
+}
+
 const UNBOUNDED = 9007199254740991
 const OVERLOADED_MARKER = "\"type\":\"overloaded_error\""
 const EMPTY_STREAM_END_MARKER = "ended the stream before its first event"

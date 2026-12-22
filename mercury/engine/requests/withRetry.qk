@@ -22,17 +22,22 @@ function problem(kind: string, message: string): dialog.Reply {
   return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: kind, message: message, retryMs: -1 } }
 }
 
-door function ask(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+function ask(target: route.Target, request: dialog.Request, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const started = clock.ticks()
-  const reply = receive(target, request, true)
+  const reply = received(target, request, true, sends)
   runnerRows.apiElapsed((clock.ticks() - started) / 1000000)
   return reply
 }
 
 door function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  let sends = recoveryBudget.replySends()
+  return received(target, request, show, sends)
+}
+
+function received(target: route.Target, request: dialog.Request, show: bool, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const relay = relayArm.armedRelay()
   if (relay != null) {
-    return relayClient.receive(target, request, show)
+    return relayClient.receive(target, request, show, sends)
   }
   if (chooseAModel.isChooseAModel(target.model)) {
     return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: chooseAModel.CHOOSE_A_MODEL_DOOR, retryMs: -1, error: "authentication_failed" } }
@@ -110,20 +115,20 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       relayNote(note)
     }
   }
-  let reply = retried(target, request, show, account, null, road)
+  let reply = retried(target, request, show, account, null, road, sends)
   let recovery = ""
   if (compatChatCallModel.credentialRefused(target, reply)) {
     const recovered = compatChatCallModel.recoverCredential(target, clock.now())
     if (recovered.attempted) {
       recovery = recovered.fresh ? "retried" : "no-new-credential"
       if (recovered.fresh && !stopped(request)) {
-        reply = retried(target, request, show, account, null, road)
+        reply = retried(target, request, show, account, null, road, sends)
       }
     }
   }
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {
-    const again = retried(other, request, show, account, null, road)
+    const again = retried(other, request, show, account, null, road, sends)
     if (compatChatCallModel.elsewhere(other, again) == null) {
       reply = again
       target = other
@@ -141,7 +146,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
         relayNote(trimmed.note)
       }
       noted.push(trimmed.note)
-      const again = retried(target, { ...request, history: trimmed.history }, show, account, null, road)
+      const again = retried(target, { ...request, history: trimmed.history }, show, account, null, road, sends)
       reply = again.fault == null ? again : { ...again, parts: [{ kind: "text", id: "", text: trimmed.note, roadNote: true }, ...again.parts] }
     }
     resumeTrim.settleConversation(conversation, reply.fault, request.querySource ?? "", carriedImage)
@@ -176,7 +181,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     const held = signedWith(way)
     const why = way.refused(clock.now())
     if (why == "" || signedWith(way) != held) {
-      reply = retried(target, request, show, account, null, way.fresh ? signin.road(account, request.seat ?? "") : road)
+      reply = retried(target, request, show, account, null, way.fresh ? signin.road(account, request.seat ?? "") : road, sends)
       fault = reply.fault
     }
     if (fault != null && fault.kind == "auth" && target.family == "openai") {
@@ -297,26 +302,26 @@ function overflowed(target: route.Target, fault: dialog.Fault): bool {
   return overflowSignal.providerFault(target.family, fault, null) != null
 }
 
-function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   if (target.family == "anthropic" && target.wire == "anthropic" && (tries > 1 || anthropicLimits.anthropicLimitVerdict(clock.now()).status == "rejected")) {
     anthropicUsageState.refreshAnthropicUsage("operator")
   }
   const sent = wireParams.wireParamsFor(target, request, road, true, false)
   const started = clock.now()
   const asked = compatChatCallModel.prepared(target, sent.request)
-  let reply = { ...compatChatCallModel.observed(target, readStream.attempt(target, asked, show, account, typed, road, tries), clock.now(), asked.tools), thinkingPrefix: sent.thinkingPrefix }
+  let reply = { ...compatChatCallModel.observed(target, readStream.attempt(target, asked, show, account, typed, road, tries, sends), clock.now(), asked.tools), thinkingPrefix: sent.thinkingPrefix }
   const refusedEffort = reply.fault
   if (refusedEffort != null && reply.parts.length == 0 && messageEffort.noteMessageEffortRefusal(target.model, sent.request.effortSteps ?? [], refusedEffort)) {
     debugLog.logForDebugging(`per-message effort: the provider refused the field (${refusedEffort.said ?? refusedEffort.message}); this model is sent it no more in this process and the request goes out again without it`, "warn")
-    return passed(target, request, show, account, typed, road, tries)
+    return passed(target, request, show, account, typed, road, tries, sends)
   }
   if (compatChatCallModel.cacheFieldRefused(target, asked, reply) || bedrockCallModel.usageOptionRefused(target, asked, reply)) {
-    reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries), clock.now(), asked.tools)
+    reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries, sends), clock.now(), asked.tools)
   }
   if (target.family == "gemini") {
     let step = geminiCallModel.planStep(target, sent.request, reply, geminiCallModel.planBegun(started))
     while (step.again) {
-      const again = compatChatCallModel.observed(target, readStream.attempt(target, geminiCallModel.preparedWith(target, sent.request, step.state.plainTools), show, account, typed, road, tries), clock.now(), asked.tools)
+      const again = compatChatCallModel.observed(target, readStream.attempt(target, geminiCallModel.preparedWith(target, sent.request, step.state.plainTools), show, account, typed, road, tries, sends), clock.now(), asked.tools)
       step = geminiCallModel.planStep(target, sent.request, again, step.state)
     }
     reply = step.reply
@@ -346,7 +351,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
       debugLog.logForDebugging(`strict tool arguments: the request that carried the flag was refused (${refused.message}); it goes out once more without the flag and its header`, "warn")
       const plainWire = wireParams.wireParamsFor(target, request, road, true, true)
       const resent = clock.now()
-      const second = readStream.attempt(target, plainWire.request, show, account, typed, road, tries)
+      const second = readStream.attempt(target, plainWire.request, show, account, typed, road, tries, sends)
       const secondCharge = sessionCost.recordReply(request.model, second, resent, request.workload ?? null)
       strictTools.noteStrictResend(ask, seat, request.model, refused, second.fault)
       return { ...second, thinkingPrefix: plainWire.thinkingPrefix, sentOn: secondCharge.sentOn, settledPrice: secondCharge.price }
@@ -357,7 +362,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   }
   const again = wireParams.wireParamsFor(target, request, road, false, false)
   const restarted = clock.now()
-  const plain = readStream.attempt(target, again.request, show, account, typed, road, tries)
+  const plain = readStream.attempt(target, again.request, show, account, typed, road, tries, sends)
   const plainCharge = sessionCost.recordReply(request.model, plain, restarted, request.workload ?? null)
   thinkingDisplay.noteThinkingSummariesRefused(road)
   return { ...plain, thinkingPrefix: again.thinkingPrefix, sentOn: plainCharge.sentOn, settledPrice: plainCharge.price }
@@ -507,7 +512,7 @@ function signedWith(way: roadList.Way): string uses files, shell, secrets {
   return rows.join("\n")
 }
 
-function retried(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, given: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+function retried(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, given: anthropicClient.Road, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   let road = given
   const maxRetries = request.maxRetries ?? getDefaultMaxRetries()
   if (maxRetries < 0) {
@@ -529,7 +534,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let attempt = 1
   while (true) {
     const attemptStartedAtMs = clock.now()
-    let reply = passed(target, asking, show, account, typed, road, attempt)
+    let reply = passed(target, asking, show, account, typed, road, attempt, sends)
     apiCallLogging.logAPIDuration(attemptStartedAtMs, startedAtMs)
     let fault = reply.fault
     if (fault != null && fault.kind == "transport" && fault.status == null) {
@@ -543,7 +548,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (fault == null && servedAfter != null && waitedFor != null && servedAfter.waitsMs.length > 0) {
       return busyRetry.recovered(reply, servedAfter, waitedFor, retryRoad.busyProvider(target), clock.now())
     }
-    if (fault == null || reply.parts.length > 0 || stopped(request)) {
+    if (fault == null || reply.parts.length > 0 || stopped(request) || sends.count >= recoveryBudget.replySendLimit()) {
       return reply
     }
     if (request.querySource == "overload_probe") {
