@@ -27,6 +27,7 @@ type SessionFactsV1 = {
   schema: int,
   sessionId: string,
   atMs: int,
+  daemonPid?: int,
   model: { effective: string, setting: string | null },
   usage: connectorTypes.UsageFactsV1,
   identity: connectorTypes.SeatIdentityV1,
