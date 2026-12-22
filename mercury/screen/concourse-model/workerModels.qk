@@ -12,7 +12,7 @@ type WorkerModelEntryV1 = { modelId: string, displayName: string, session: Worke
 
 type WorkerModelRegistryV1 = { schema: int, entries: WorkerModelEntryV1[] }
 
-type ModelAsker = "agent" | "person" | "kept"
+type ModelAsker = "agent" | "person" | "kept" | "other-accounts"
 
 type WorkerModelValidation = { ok: bool, entry?: WorkerModelEntryV1, keyless?: bool, spareDefault?: string, note?: string, reason?: string, detail?: string, action?: string }
 
@@ -420,8 +420,11 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
     }
     return { ok: false, reason: crew.refusal, detail: crew.detail }
   }
-  if (arm == "session" && chooseAModel.isChooseAModel(idOrKey)) {
+  if (arm == "session" && (chooseAModel.isChooseAModel(idOrKey) || (idOrKey == null && asker == "other-accounts"))) {
     return { ok: true, entry: { modelId: chooseAModel.CHOOSE_A_MODEL_ID, displayName: chooseAModel.CHOOSE_A_MODEL_WORDS, session: { availability: "available" }, crew: { availability: "refused", refusal: NO_ACCOUNT_REFUSAL } }, keyless: true }
+  }
+  if (idOrKey != null && asker == "other-accounts" && modelAllowlist.isModelAllowed(idOrKey)) {
+    return { ok: true, entry: entryOf(idOrKey, engineModel.getMarketingNameForModel(idOrKey) ?? idOrKey, both({ availability: "available" })) }
   }
   if (idOrKey != null) {
     const family = admissionNamesKeyedFamily(idOrKey)

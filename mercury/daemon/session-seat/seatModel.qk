@@ -90,7 +90,7 @@ function liveSwitchReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, model: 
 
 function respawnOnModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   const row = roster.list().find(j => j.short == rec.runnerId)
-  const validated = workerModels.validateWorkerModelChoice(model, "session", "agent")
+  const validated = workerModels.validateWorkerModelChoice(model, "session", windowEnvironments.runnerEnvironment(rec.sessionId) == null ? "agent" : "other-accounts")
   if (!validated.ok) {
     return { outcome: "refused", detail: `${goneRunnerWords(rec, row?.outcome)} and cannot restart on ${model}: ${admit.modelRefusalWords(validated)}`, respawned: false }
   }

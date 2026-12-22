@@ -13,6 +13,7 @@ type ReactivateArgs = {
   kind: sessionKind.SessionKind | null,
   restartReason: "update" | null,
   atRest: bool,
+  environment: Map<string, string> | null,
 }
 
 function stampTakenBackAtRest(rec: concourseRecord.ConcourseWorkerRecordV1, now: int): concourseRecord.ConcourseWorkerRecordV1 {
@@ -64,6 +65,10 @@ function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1
       }
     }
     return { ok: true, runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelId: rec.modelKey, effort: rec.effort, modelDisplayName: args.modelDisplayName, pid: rec.pid, liveHop: true }
+  }
+  const environment = args.environment
+  if (environment != null) {
+    windowEnvironments.keep(rec.sessionId, args.by, environment)
   }
   const claimIsolation: concourseAdmission.WorkspaceIsolation = rec.isolation == "exclusive" && rec.worktreePath == null ? "shared" : rec.isolation
   const decision = concourseAdmission.evaluateConcourseAdmission(live, { workspaceId: rec.workspaceId, isolation: claimIsolation }, concourseAdmission.effectiveSeatCeiling())

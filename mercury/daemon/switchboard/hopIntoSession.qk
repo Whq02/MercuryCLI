@@ -108,9 +108,10 @@ function workspaceOfTranscript(transcriptPath: string | null): string uses files
   return processState.getOriginalCwd()
 }
 
-function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: ResumeOptions): Map<string, json.Value> {
+function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: ResumeOptions): Map<string, json.Value> uses files, shell {
   const facts = bootBirthFacts.bootBirthFacts()
   let asked = controlSocket.request("sessionAdmit")
+  asked.set("environment", windowEnvironments.sent(windowEnvironments.ofThisWindow()))
   asked.set("workspaceDir", { kind: "string", string: workspaceDir })
   asked.set("resumeSessionId", { kind: "string", string: sessionId })
   asked.set("isolation", { kind: "string", string: "shared" })
