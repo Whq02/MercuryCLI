@@ -517,6 +517,10 @@ function execute(op: string, raw: Map<string, json.Value>, phone: keeperDispatch
     }
     try {
       const withdrawn: Withdrawn = { ok: true, op, withdrawn: concourseDispatch.withdrawConcourseDispatch(clientMessageId) }
+      const folder = withdrawn.withdrawn ? concourseDispatch.readConcourseDispatches().get(clientMessageId)?.workspaceId : null
+      if (folder != null && concourseDispatch.heldGitLaunchesFor(folder).length == 0) {
+        permissionAsks.withdrawGitOffer(folder)
+      }
       return json.stringify(withdrawn)
     } catch (e: storeLock.LockBusy) {
       return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.words}`)

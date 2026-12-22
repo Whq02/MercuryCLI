@@ -540,7 +540,7 @@ function mintGitInitAsk(folder: string): GitInitMint uses files, shell, clock, r
       return { requestId: a.requestId, refused: null }
     }
   }
-  const requestId = `git-init:${numerals.hex(shaone.digest(folder.bytes())).slice(0, 12)}`
+  const requestId = gitOfferIdOf(folder)
   const sidecar = readGitInitAsksToRewrite()
   if (sidecar != null) {
     let next = sidecar
@@ -558,6 +558,20 @@ function mintGitInitAsk(folder: string): GitInitMint uses files, shell, clock, r
     debugLog.logForDebugging(`[daemon] git-init ask obligation write failed: ${e.words}`, "debug")
   }
   return { requestId, refused: null }
+}
+
+function gitOfferIdOf(folder: string): string {
+  return `git-init:${numerals.hex(shaone.digest(folder.bytes())).slice(0, 12)}`
+}
+
+function withdrawGitOffer(folder: string) uses files, shell, clock, random, screen {
+  const requestId = gitOfferIdOf(folder)
+  const offer = dropped(requestId)
+  if (offer == null && !readGitInitAsks().has(requestId)) {
+    return
+  }
+  dropSidecar(requestId)
+  settleGitOffer(requestId, "withdrawn", "operator", offer)
 }
 
 function gitOfferOf(requestId: string, folder: string): PendingAsk {

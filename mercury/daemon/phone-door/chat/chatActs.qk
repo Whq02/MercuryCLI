@@ -3,6 +3,7 @@ const LISTED_LOOK_MS = 25
 const REFUSED_BEFORE_READ = ["ETOOLARGE", "EPROTO", "ESTARTING", "EAUTH", "EOPERATOR"]
 const NOT_DELIVERED = "Not delivered."
 const NOT_STARTED = "Chat not started."
+const NEEDS_ITS_OWN_COPY = "A chat is open in this folder on the computer. A second chat works in its own copy of the project. For this, the folder must be a git repository with one commit or more. Continue the first chat, or close its window on the computer."
 
 type Reply = { frameWritten?: bool, ok: bool, code: string, error: string, fields: Map<string, json.Value> }
 
@@ -287,7 +288,8 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
     debugLog.logForDebugging(`[phone-door] a chat begun in ${placed.workspace} was not confirmed: ${reply.ok ? "no session was named" : reply.error}`, "debug")
     return
   }
-  if (reply.fields.has("heldReason")) {
+  const held = text(reply, "heldReason")
+  if (held != "") {
     const back = rpc(own.id, sessionVerbs.daemonOp("concourseWithdraw"), { op: jsonvalue.text(sessionVerbs.daemonOp("concourseWithdraw")), clientMessageId: jsonvalue.text(id) })
     const withdrawn = back.fields.get("withdrawn") ?? null
     if (!back.ok || withdrawn == null || withdrawn.kind != "bool" || !withdrawn.bool) {
@@ -295,7 +297,7 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
       return
     }
   }
-  receipt(from, op, notDelivered(reply.error))
+  receipt(from, op, notDelivered(held == "no-repository" || held == "unborn-head" ? NEEDS_ITS_OWN_COPY : reply.error))
 }
 
 function shown(from: machine.Conn, op: string, profile: int, session: string) uses files, shell, screen, clock, random {
