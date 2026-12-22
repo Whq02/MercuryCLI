@@ -1,3 +1,4 @@
+const PROVIDER_ENDING_TRIES = 4
 const BASE_DELAY_MS = 500
 const MAX_DELAY_MS = 32000
 const MAX_RETRY_AFTER_MS = 21600000
@@ -789,7 +790,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       attempt += 1
       continue
     }
-    if (attempt > maxRetries || policy.disposition != "retry") {
+    if (attempt > maxRetries || policy.disposition != "retry" || (fault.kind == "provider-termination" && attempt >= PROVIDER_ENDING_TRIES)) {
       return reply
     }
     const overflow = parseMaxTokensContextOverflowError(fault)
