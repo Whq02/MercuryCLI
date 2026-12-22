@@ -4,17 +4,19 @@ type Disk = { size: int, modified: int, text: string }
 
 type Program = { edition: int, paths: string[] }
 
-type Tree = { root: string, target: schema.Target, walked: int, took: int, edition: int, named: Map<string, string[]>, open: Map<string, string>, disk: Map<string, Disk>, read: Map<string, Reading>, programs: Map<string, Program> }
+type Tree = { root: string, target: schema.Target, walked: int, took: int, whole: bool, edition: int, named: Map<string, string[]>, open: Map<string, string>, disk: Map<string, Disk>, read: Map<string, Reading>, programs: Map<string, Program> }
 
 type Due = { path: string, text: string }
 
 type Scope = { names: string[], held: Map<string, int> }
 
-const PATIENCE = 3000000000
+const MOST = 2000000
 const REST = 20
 
+type Walk = { named: Map<string, string[]>, whole: bool }
+
 function tree(root: string, target: schema.Target): Tree {
-  return { root, target, walked: -1, took: 0, edition: 0, named: new Map(), open: new Map(), disk: new Map(), read: new Map(), programs: new Map() }
+  return { root, target, walked: -1, took: 0, whole: true, edition: 0, named: new Map(), open: new Map(), disk: new Map(), read: new Map(), programs: new Map() }
 }
 
 function open(mut w: Tree, texts: Map<string, string>) uses files, clock {
@@ -23,7 +25,9 @@ function open(mut w: Tree, texts: Map<string, string>) uses files, clock {
   if (w.walked >= 0 && began - w.walked < w.took * REST) {
     return
   }
-  let named = walk(w.root)
+  const seen = walk(w.root)
+  let named = seen.named
+  w.whole = seen.whole
   for (const path of texts.keys()) {
     const alike = named.get(inputs.stem(path)) ?? []
     if (inside(path, w.root) && !alike.includes(path)) {
@@ -42,15 +46,19 @@ function inside(path: string, root: string): bool {
   return root == "." || path.startsWith(root.endsWith("/") ? root : `${root}/`)
 }
 
-function walk(root: string): Map<string, string[]> uses files, clock {
-  const until = clock.ticks() + PATIENCE
+function walk(root: string): Walk uses files {
   let named: Map<string, string[]> = new Map()
   let folders = [root]
-  for (let i = 0; i < folders.length && clock.ticks() < until; i += 1) {
+  let seen = 0
+  for (let i = 0; i < folders.length; i += 1) {
+    if (seen >= MOST) {
+      return { named, whole: false }
+    }
     const folder = folders[i] == "." ? "" : folders[i].endsWith("/") ? folders[i] : `${folders[i]}/`
     const entries = files.list(folders[i]) catch {
       continue
     }
+    seen += entries.length
     for (const entry of entries) {
       const name = inputs.stem(entry.name)
       if (entry.name.startsWith(".") || entry.name == "node_modules") {
@@ -63,7 +71,7 @@ function walk(root: string): Map<string, string[]> uses files, clock {
       }
     }
   }
-  return named
+  return { named, whole: true }
 }
 
 function text(mut w: Tree, path: string): string uses files {

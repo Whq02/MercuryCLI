@@ -20,7 +20,7 @@ type Question = { id: json.Value, hover: bool, path: string, spot: Spot }
 
 type Image = { size: int, modified: int }
 
-type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: clock.Awake, waiting: Question[], asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, Sent> | null, began: clock.Awake, fallen: string }
+type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: clock.Awake, waiting: Question[], asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, Sent> | null, began: clock.Awake, fallen: string, noted: string }
 
 const CAPABILITIES = `{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"definitionProvider":true,"hoverProvider":true,"semanticTokensProvider":{"legend":${colours.legend()},"full":true}},"serverInfo":{"name":"quickls"}}`
 const QUIET = 150
@@ -29,7 +29,7 @@ const IDLE = 3600000
 const ENDLESS = 300000
 
 function serve(target: schema.Target): int uses files, screen, shell, clock {
-  let s: Server = { target, program: shell.program(), root: "", ending: false, code: -1, docs: new Map(), order: [], due: new Set(), touched: clock.awake(), waiting: [], asks: [], shown: new Set(), child: -1, image: { size: 0, modified: 0 }, inbox: "", said: "", asked: "", sent: null, began: clock.awake(), fallen: "" }
+  let s: Server = { target, program: shell.program(), root: "", ending: false, code: -1, docs: new Map(), order: [], due: new Set(), touched: clock.awake(), waiting: [], asks: [], shown: new Set(), child: -1, image: { size: 0, modified: 0 }, inbox: "", said: "", asked: "", sent: null, began: clock.awake(), fallen: "", noted: "" }
   let input = ""
   while (s.code < 0) {
     const got = frames.next(input)
@@ -258,6 +258,10 @@ function tell(mut s: Server, answer: checker.Answer) uses files, screen {
   s.fallen = ""
   if (s.order.every(path => sent.get(path)?.text == s.docs.get(path)?.text)) {
     s.asks = s.asks.filter(path => !answer.told.some(each => each.path == path))
+  }
+  if (answer.note != "" && answer.note != s.noted) {
+    s.noted = answer.note
+    send(json.stringify({ jsonrpc: "2.0", method: "window/showMessage", params: { type: 2, message: answer.note } }))
   }
   for (const each of answer.told) {
     publish(s, each.path, each.refusals, sent.get(each.path) ?? { text: stored(each.path), version: -1 })

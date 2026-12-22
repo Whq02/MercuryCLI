@@ -122,6 +122,7 @@ class Server {
       return
     }
     if (message.method === 'window/logMessage') this.log.appendLine(message.params.message)
+    if (message.method === 'window/showMessage') vscode.window.showWarningMessage(message.params.message)
     const asked = this.waiting.get(message.id)
     this.waiting.delete(message.id)
     if (message.error) asked?.reject(new Error(message.error.message))

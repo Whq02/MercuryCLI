@@ -4,7 +4,7 @@ type Told = { path: string, refusals: Refusal[] }
 
 type Request = { root: string, path: string, texts: Map<string, string>, shown: string[], tables: string[] }
 
-type Answer = { told: Told[], uses: probe.Uses[] }
+type Answer = { told: Told[], uses: probe.Uses[], note: string }
 
 type Known = { paths: string[], runtime: int, receipt: freshcheck.Receipt }
 
@@ -83,7 +83,8 @@ function answer(mut c: Checker, request: Request): Answer uses files, clock {
       told.push({ path, refusals: [] })
     }
   }
-  return { told, uses: judged.uses }
+  const note = w.whole ? "" : `${home} holds more than ${sourceset.MOST} files, and quickls did not look at all of them. Open the folder of your program, or make it a git repository.`
+  return { told, uses: judged.uses, note }
 }
 
 function root(path: string, workspace: string): string uses files {
