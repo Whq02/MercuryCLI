@@ -573,6 +573,14 @@ function budgetUSD(resolvedModel: string, usage: UsageLike): float uses files, s
   return priced.basis == "unpriced" ? Math.max(priced.costUSD, ceilingUSD(resolvedModel, usage)) : priced.costUSD
 }
 
+function inputFloorUSD(resolvedModel: string, tokens: int): float | null uses files, shell, screen, clock, random, secrets fails NotYet {
+  const pricing = resolveModelPricing(resolvedModel, null, clock.now())
+  if (pricing.basis != "recorded" && pricing.basis != "floor") {
+    return null
+  }
+  return tokens * Math.min(pricing.costs.promptCacheReadTokens, pricing.costs.inputTokens) / 1000000.0
+}
+
 function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet {
   return priceRequest(resolvedModel, usage, null).costUSD
 }

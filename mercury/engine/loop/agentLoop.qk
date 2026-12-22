@@ -92,6 +92,13 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         return cut(request, session)
       }
       makeRequest.flush(request, session, request.history.length)
+      const unpaid = session.crew.name == crew.LEAD ? budgetGuard.unpaid(processState.getBudgetSpendUSD(), leastInputUSD(request)) : null
+      if (unpaid != null) {
+        noToolReply.noted(request, session, "warning", unpaid.sentence)
+        ended.reason = unpaid.status
+        budgetGuard.reach(unpaid.status, unpaid.sentence)
+        return 1
+      }
       const prepared = requestForRound(request, session.rules, state.maxOutputTokensOverride, pruning)
       const asking = prepared.asking
       const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
@@ -384,6 +391,25 @@ function schemaGivenUp(parts: dialog.Part[]): bool uses shell {
 }
 
 type RoundRequest = { asking: dialog.Request, receipt: dialog.Part | null, notice: string }
+
+function leastInputUSD(request: dialog.Request): float | null uses files, shell, screen, clock, random, secrets {
+  if (budgetGuard.runLimits().maxBudgetUsd == null || messageContextFill.messageContextFillFor(request.history, request.model).source != "usage") {
+    return null
+  }
+  for (let index = request.history.length - 1; index >= 0; index -= 1) {
+    const turn = request.history[index]
+    const usage = messageContextFill.getTokenUsage(turn)
+    if (usage == null) {
+      continue
+    }
+    if (turn.sentOn == "sign-in") {
+      return null
+    }
+    const least = catch modelCost.inputFloorUSD(request.model, dialog.inputTokens(usage))
+    return least.ok ? least.value : null
+  }
+  return null
+}
 
 function cut(mut request: dialog.Request, session: chat.Session): int uses files, clock {
   request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })

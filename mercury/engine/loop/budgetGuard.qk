@@ -52,9 +52,12 @@ function turnLimitSentence(maxTurns: int): string {
 }
 
 function budgetLimitSentence(maxBudgetUsd: string): string {
-  const reached = `Reached the maximum budget of \$${parseNumber(maxBudgetUsd) ?? 0.0}; start Mercury again with a larger --budget to go on`
+  return unpricedNoted(`Reached the maximum budget of \$${parseNumber(maxBudgetUsd) ?? 0.0}; start Mercury again with a larger --budget to go on`)
+}
+
+function unpricedNoted(sentence: string): string {
   const unpriced = processState.getUnpricedCeilingUSD().keys().map(model => `'${model}'`)
-  return unpriced.length == 0 ? reached : `${reached}. Mercury has no price for ${unpriced.join(", ")}: the budget counted the tokens at the highest price that Mercury knows.`
+  return unpriced.length == 0 ? sentence : `${sentence}. Mercury has no price for ${unpriced.join(", ")}: the budget counted the tokens at the highest price that Mercury knows.`
 }
 
 function timeLimitSentence(maxTimeMs: int): string {
@@ -79,6 +82,16 @@ function spent(spentUsd: float): Closing | null {
     return null
   }
   const sentence = budgetLimitSentence(budget)
+  return { status: "budget_limit", sentence, cut: sentence }
+}
+
+function unpaid(spentUsd: float, leastUsd: float | null): Closing | null {
+  const budget = runLimits().maxBudgetUsd
+  const most = budget == null ? null : parseNumber(budget)
+  if (most == null || leastUsd == null || spentUsd + leastUsd <= most) {
+    return null
+  }
+  const sentence = unpricedNoted(`Stopped before a model call the budget of \$${most} could not pay: ${spendSpelling.formatCost(spentUsd, 4)} spent, and the call's input alone would cost at least ${spendSpelling.formatCost(leastUsd, 4)}; start Mercury again with a larger --budget to go on`)
   return { status: "budget_limit", sentence, cut: sentence }
 }
 

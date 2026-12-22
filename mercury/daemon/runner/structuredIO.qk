@@ -209,7 +209,7 @@ function endedSentence(last: json.Value, status: string): string {
     "blocked" => message != "" ? message : "Blocked on the operator",
     "interrupted" => "Interrupted",
     "turn_limit" => turns == null ? "Reached the maximum number of turns (configured limit)" : budgetGuard.turnLimitSentence(turns),
-    "budget_limit" => budget == null ? "Reached the maximum budget of $the configured amount" : budgetGuard.budgetLimitSentence(budget),
+    "budget_limit" => message != "" ? message : budget == null ? "Reached the maximum budget of $the configured amount" : budgetGuard.budgetLimitSentence(budget),
     "time_limit" => span == null ? "Reached the maximum run time (the configured limit)" : budgetGuard.timeLimitSentence(span),
     "schema_unmet" => "Valid structured output was not produced within the retry limit",
     "loop_stopped" => message != "" ? message : "The loop guard ended the turn: a cycle of tool calls repeated with identical arguments and results",
