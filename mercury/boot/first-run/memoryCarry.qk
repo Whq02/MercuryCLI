@@ -25,14 +25,16 @@ function missing(source: string, target: string, since: int, mut fresh: Set<stri
     const kind = projectCarry.kind(at)
     if (kind != "" && kind != "folder") fail projectCarry.Linked
   }
+  const existing = projectCarry.kind(at) == "folder"
   let kept = 0
   for (const name of names) {
     const old = projectCarry.joined(source, name)
+    if (existing && files.lstat(old).modified <= since) continue
     const here = projectCarry.joined(target, name)
     const prior = projectCarry.inspect(here)
     if (prior == null) {
       fresh.add(name)
-    } else if (name.endsWith(".md") && files.lstat(old).modified > since) {
+    } else if (name.endsWith(".md")) {
       if (prior.kind != "file" || prior.links != 1 || files.digest(old) != files.digest(here)) kept += 1
     }
   }

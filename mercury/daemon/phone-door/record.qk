@@ -276,6 +276,7 @@ function publishRows(path: string, before: json.Value[], rows: json.Value[]) use
 }
 
 function pairedAfter(theirs: string, ours: string, since: int): int uses files, shell, clock, random fails projectCarry.Unverified | files.Denied | durablePublish.DurablePublishError {
+  if (!runningCarry.ownFolder(ours) || runningCarry.ownFile(doorRecordPath(ours)) == null) return 0
   const from = joined(theirs, AWAY)
   if (!runningCarry.ownFolder(theirs) || !runningCarry.ownFolder(from) || runningCarry.ownFile(doorRecordPath(theirs)) == null) return 0
   const previous = readDoorRecord(theirs) catch { fail projectCarry.Unverified }
@@ -283,7 +284,6 @@ function pairedAfter(theirs: string, ours: string, since: int): int uses files, 
   const old = awayRows(joined(from, pairing.PHONES_FILE))
   const marks = awayRows(joined(from, siblingPairing.UNPAIRED_FILE))
   if (old.length == 0 && marks.length == 0) return 0
-  if (!runningCarry.prepare(ours)) fail projectCarry.Unverified
   const held = familyDoorLock(ours)
   if (held == null) fail projectCarry.Unverified
   try {
@@ -331,10 +331,6 @@ function pairedAfter(theirs: string, ours: string, since: int): int uses files, 
     if (!profileCarry.current()) fail projectCarry.Unverified
     publishRows(unpaired, prior, removals.values())
     publishRows(devices, here, next)
-    if (next.length > 0 && projectCarry.inspect(doorRecordPath(ours)) == null) {
-      const closed = recordJson({ ...previous, on: false, offRequested: false, appTakenAt: null, app: null, host: null })
-      if (!runningCarry.publish(ours, RECORD, closed + "\n")) fail projectCarry.Unverified
-    }
     return kept
   } finally {
     releaseDoorLock(held)
@@ -344,7 +340,7 @@ function pairedAfter(theirs: string, ours: string, since: int): int uses files, 
 function takenOver(theirs: string, ours: string) uses files, shell, network, clock, random {
   if (folders.exists(doorRecordPath(ours)) || !folders.exists(doorRecordPath(theirs))) return
   const home = settings.home()
-  if (home != null && folders.exists(joined(home, projectCarry.RECEIPT))) return
+  const later = home != null && folders.exists(joined(home, projectCarry.RECEIPT))
   const held = familyDoorLock(ours)
   if (held == null) return
   let written: DoorCopy[] = []
@@ -356,7 +352,7 @@ function takenOver(theirs: string, ours: string) uses files, shell, network, clo
         fileStore.publishAtomicSync(copy.path, copy.text, { mode: 0o600, parent: "must-stand" })
         written.push(copy)
       }
-      fileStore.publishAtomicSync(doorRecordPath(ours), `${recordJson({ ...read, appTakenAt: null, app: null, host: null })}\n`, { mode: 0o600 })
+      fileStore.publishAtomicSync(doorRecordPath(ours), `${recordJson({ ...read, on: read.on && !later, appTakenAt: null, app: null, host: null })}\n`, { mode: 0o600 })
     }
   } catch (e: NotFound | Denied | json.BadJson | Unreadable | durablePublish.DurablePublishError) {
     for (const copy of written) {

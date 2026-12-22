@@ -632,9 +632,39 @@ function extendChat(roots: Roots, stage: string, chat: Continuation): bool uses 
   }
 }
 
-function laterMove(theirs: string, stamp: files.Stat): bool uses files, shell fails files.Denied {
+function newer(path: string, since: int): bool uses files fails files.Denied {
+  const found = inspect(path)
+  return found != null && found.kind == "file" && found.modified > since
+}
+
+function laterProfileChange(theirs: string, since: int): bool uses files, shell fails files.Denied {
   const note = inspect(joined(theirs, runningCarry.MOVE))
-  return note != null && note.kind == "file" && note.links == 1 && note.modified > stamp.modified && runningCarry.moved(theirs)
+  if (note != null && note.kind == "file" && note.links == 1 && note.modified > since && runningCarry.moved(theirs)) return true
+  if (newer(joined(theirs, "settings.json"), since)) return true
+  const door = record.doorFolderIn(theirs)
+  if (kind(door) != "folder") return false
+  if (newer(record.doorRecordPath(door), since)) return true
+  const away = joined(door, record.AWAY)
+  return kind(away) == "folder" && (newer(joined(away, pairing.PHONES_FILE), since) || newer(joined(away, siblingPairing.UNPAIRED_FILE), since))
+}
+
+function laterMove(theirs: string, stamp: files.Stat): bool uses files, shell fails files.NotFound | files.Denied {
+  const since = stamp.modified
+  if (laterProfileChange(theirs, since)) return true
+  const projects = joined(theirs, "projects")
+  if (kind(projects) != "folder") return false
+  for (const entry of files.listUnsorted(projects)) {
+    if (entry.kind != "folder" || !regex.test(PROJECT, entry.name)) continue
+    const folder = joined(projects, entry.name)
+    if (kind(folder) != "folder") continue
+    for (const file of files.listUnsorted(folder)) {
+      if (file.kind == "file" && bootCardFacts.isSessionFileName(file.name) && newer(joined(folder, file.name), since)) return true
+    }
+    for (const name of memoryCarry.selected(folder)) {
+      if (newer(joined(folder, name), since)) return true
+    }
+  }
+  return false
 }
 
 function carry(theirs: string, ours: string, expected: Homes, receipt: string): string | null uses files, shell, clock, random, screen fails files.NotFound | files.Denied | durablePublish.DurablePublishError | Changed | Unverified {
@@ -650,7 +680,7 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   if (found != null && !again && (!regex.test(TICKET, head[0]) || head.length > 2 || (head.length == 2 && since <= 0))) fail Unverified
   const from = joined(theirs, "projects")
   const to = joined(ours, "projects")
-  const kept = again ? laterProfile(theirs, ours, since) : 0
+  const kept = again && laterProfileChange(theirs, since) ? laterProfile(theirs, ours, since) : 0
   if (kind(from) != "folder") {
     stayed(kept)
     if (again || (found == null && runningCarry.moved(theirs))) durablePublish.durableAtomicPublishSync(receipt, DONE, { mode: 0o600, parent: "must-stand" })
