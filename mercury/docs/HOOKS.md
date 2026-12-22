@@ -1,275 +1,227 @@
 # Hooks
 
-A hook is something you ask Mercury to run at a moment it has: a shell
-command, a question a model answers, or a crewmate that checks something.
-Hooks live in settings files (user, project, local, the `--config` file and
-managed policy) under `events.hooks`; a skill, an agent or an extension may
-bring its own. A hook sees the moment's facts on its input and answers with
-one small JSON object; the answer may block the moment, change what the model
-sees, add words for the model, or say nothing. `/hooks` lists every hook the
-session carries.
+<!-- answers: how to run your own command when something occurs in Mercury: stop a tool call or ask about it, format a file after an edit, run the tests before the model finishes, add words to each prompt, get a notification when Mercury waits for you, and why a hook does not run -->
 
-## Declaring hooks
+A hook is a shell command of your own that Mercury runs at an event, for example before a tool call or after an edit. The command reads the facts of the event. It can stop the action, add words for the model, or only do its own work.
+
+To permit or refuse a command without a program, use a rule: [Trust and permissions](TRUST.md#permit-ask-or-refuse-with-a-rule).
+
+## Make a hook
+
+You can ask Mercury to write a hook for you. To write one yourself, follow this example. It refuses `git push origin main`.
+
+1. Write the command in the project, in the file `scripts/no-push.sh`:
+
+   ```sh
+   #!/bin/sh
+   case "$(cat)" in
+     *"git push origin main"*)
+       echo "Do not push to main. Push a branch and open a pull request." >&2
+       exit 2 ;;
+   esac
+   ```
+
+2. On macOS and Linux, permit the file to run: `chmod +x scripts/no-push.sh`.
+3. Write the hook in the file `.mercury/settings.json` of the project:
+
+   ```json
+   {
+     "events": {
+       "hooks": {
+         "tool.before": [
+           { "name": "no push to main", "match": "Bash(git push *)", "run": "./scripts/no-push.sh" }
+         ]
+       }
+     }
+   }
+   ```
+
+4. Approve the hook in a terminal, in the project folder: `mercury trust --yes`. As an alternative, start `mercury` in the folder and select `Use these settings`.
+
+If the model tries `git push origin main`, the command does not run. The chat shows `hook no push to main blocked tool.before: Do not push to main. Push a branch and open a pull request.` The model reads the same words and continues the turn.
+
+## Select the settings file
+
+| File | Where the hook runs | Approval |
+| --- | --- | --- |
+| `settings.json` in Mercury's home folder: `~/.quicksilver`, on Windows `%LOCALAPPDATA%\Quicksilver` | In all your projects. | Not necessary. |
+| `.mercury/settings.json` in the project | In this project, for each user who has the file. | Each user approves it, and approves each change to it. |
+| `.mercury/settings.local.json` in the project | In this project, only for you. | The same. |
+
+The hooks of all these files run. A change applies immediately, also in a chat that you opened before. Hooks of the same event start together. If one of them stops the action, the action stops.
+
+## Examples
+
+These hooks are for the `settings.json` in Mercury's home folder. The first one needs `black` and `jq` on your computer.
 
 ```json
 {
   "events": {
     "hooks": {
-      "tool.before": [
-        { "match": "Bash", "run": "./scripts/check-command.sh", "timeout": 30 },
-        { "match": "Edit|Write", "question": "Does this edit keep the file's own style? $EVENT" }
+      "tool.after": [
+        { "name": "format", "match": "Edit|Write", "run": "black -q \"$(jq -r .input.file_path)\"" }
       ],
-      "turn.answer": [
-        { "name": "tests ran", "crewmate": "Check that the tests the answer claims to have run were really run." }
+      "turn.start": [
+        { "name": "branch", "run": "echo \"The git branch is $(git branch --show-current).\"" }
       ],
       "session.state": [
-        { "match": "needs-you|stalled", "run": "~/bin/ping-me.sh", "background": true }
+        { "name": "ping", "match": "needs-you", "run": "notify-send 'Mercury waits for you'" }
       ]
     }
   }
 }
 ```
 
-Each event names a list of entries, and one entry is one hook. An entry
-names exactly one of:
+- `format` runs your formatter on each file that Mercury writes.
+- `branch` adds a sentence to each prompt. The model reads it, and the chat does not show it.
+- `ping` runs when a chat waits for your answer. `notify-send` is a command of Linux. On macOS and Windows, use one of these entries:
 
-- `run`: a shell command. The moment's facts arrive on stdin as one JSON
-  line; the answer is the exit code and stdout.
-- `question`: a question a model answers. `$EVENT` in the text is replaced
-  by the facts as JSON; without it, the facts are appended. The model answers
-  the shape below as structured output.
-- `crewmate`: a brief a crewmate with the session's read tools checks, with no
-  permission prompts and at most 50 turns inside its timeout; `$EVENT` works as above. It answers
-  the shape below through its verdict tool.
+```json
+{ "name": "ping", "match": "needs-you", "run": "osascript -e 'display notification \"Mercury waits for you\"'" }
+```
 
-and may carry:
+```json
+{ "name": "ping", "match": "needs-you", "shell": "powershell", "run": "[console]::beep(880, 400)" }
+```
 
-- `name`: the words every line about the hook uses, and the status row
-  while it runs; without it, the first line of the command or question.
-  While a `tool.before` or `tool.after` hook holds a call, the working strip
-  and the call's own row read `waiting on hook <name> · 12 s of 30` (the
-  seconds elapsed against the hook's timeout) until the hook answers or is
-  ended.
-- `match`: names (`Bash`, `Read|Edit`) or a regular expression, matched
-  against the event's match field. Absent, or `*`, matches
-  everything. On a tool event (`tool.before`, `tool.after`, `permission.ask`,
-  `permission.decided`) a permission rule reads the call's arguments as well:
-  `Bash(git *)` and `PowerShell(…)` the command, `Read(…)`, `Edit(…)`,
-  `Write(…)`, `NotebookEdit(…)`, `NotebookRead(…)`, `Glob(…)` and `Grep(…)`
-  the path, with the patterns a permission rule takes (`Edit(*.ts)`);
-  clauses join with `|` (`Edit(*.rs)|Write(*.rs)`). A command rule also matches
-  any subcommand: `Bash(git push *)` matches `cd x && git push`.
-  `WebFetch(domain:example.com)` matches the URL's hostname; `domain:*.example.com`
-  matches its subdomains.
-  `mcp__files` or `mcp__files__*` matches every tool on the `files` MCP server.
-  An entry whose match is not a valid regular expression is a named fault and
-  does not load; so is a match on an event that has no match field, a rule with
-  arguments on an event that is not a tool event, and one reading arguments
-  the permission rules cannot match. A
-  `run` hook that cares about something a rule cannot say reads its stdin and
-  exits 0 at once when the call is not its business:
-  ```sh
-  #!/bin/sh
-  input=$(cat)
-  case "$(printf '%s' "$input" | jq -r .input.command)" in
-    "git commit"*) ;;
-    *) exit 0 ;;
-  esac
-  ```
+## Run the tests before the model finishes
 
-- `shell`: `bash` (the default) or `powershell`; `run` only.
-- `model`: the model a `question` or `crewmate` hook runs on; without it,
-  the session's own model answers a question and runs a crewmate, at `low`
-  effort; a named model runs at the same `low` floor,
-  after a bounded read of its road's model list (when the list cannot be read
-  in time, a question rides the road's default effort and a crewmate the
-  session's dial).
-- `timeout`: seconds; 600 for a `run`, 30 for a `question`, 60 for a
-  `crewmate`; at most 2147483.
-- `background`: `run` only; the hook does not hold the moment, and its answer
-  arrives at the start of the next turn.
-- `wake`: `run` only, implies `background`; a block from the hook wakes the
-  model with the words.
-- `once`: the hook runs once in a session, then stands down for the rest of
-  it. Mercury never edits a settings file.
-- `failClosed`: a hook that could not run, timed out, exited with any other
-  code or answered outside the shape blocks the moment, its failure line as
-  the words; only on an event an answer may `block`, never with `background`
-  or `wake`. Without it the moment proceeds.
-- `watch`: `file.changed` only; the files to watch, relative to the project.
+A `turn.answer` hook runs when the model wants to finish. With exit code 2, the model reads the words of the hook and continues its work. Write this script in `scripts/test-hook.sh`. On macOS and Linux, permit the file to run.
 
-An entry with a fault (an unknown field, a wrong type, a field that belongs
-to another kind, or a match on an event without one) is named where settings
-faults are reported ([SETTINGS.md](SETTINGS.md): the health check's Settings
-row, once in the chat, and the headless run's stderr) and dropped whole; the rest
-of the file applies. Every faulty entry is named, each with its path and its
-fault. An unknown event name is a fault like any other. A settings file that
-stops parsing while a session is open keeps its last good hooks in force and
-the chat says so once.
+```sh
+#!/bin/sh
+case "$(cat)" in *'"again":true'*) exit 0 ;; esac
+result=$(make test 2>&1) && exit 0
+echo "$result" | tail -n 40 >&2
+exit 2
+```
 
-### Layers
+Then add the hook to the settings file:
 
-user → project → local → `--config` → managed. Entries from every layer
-run; an entry identical in kind, text and match across layers runs once.
-`events.disabled` in any layer turns off every hook that is not managed; in
-the managed layer it turns off every hook. `events.managedOnly` in the
-managed layer runs only the managed layer's hooks. `extensions.exclusive`
-naming `hooks` runs only managed and extension hooks. An untrusted workspace
-runs no checkout hook: a headless run loads the user, `--config` and
-managed layers only, and the terminal UI runs nothing until the workspace is
-trusted ([TRUST.md](TRUST.md)); a headless run in an untrusted folder says
-on stderr, once at the start, how many project and local hooks it left
-unloaded and how to trust the folder.
+```json
+{ "events": { "hooks": { "turn.answer": [ { "name": "tests", "run": "./scripts/test-hook.sh", "timeout": 300 } ] } } }
+```
 
-### Skills, agents and extensions
+CAUTION: Keep the line with `"again":true`. Without it, a test that always fails keeps the model at work, and the turn does not end. Each new try uses your quota.
 
-A skill's `hooks:` frontmatter is the same map, registered while the skill is
-in the session and removed when it leaves; its hooks are named
-`skill:<name>`. An agent's `hooks:` frontmatter is the same map, registered
-for that crewmate's own turns only (its `turn.*`, `tool.*` and `permission.*`
-hooks fire for its calls and nothing else), named `agent:<type>`. An
-extension's `contributes.hooks` is the same map with `run` entries only,
-named `extension:<name>` ([EXTENSIONS.md](EXTENSIONS.md)). A faulty entry in
-any of them is named and dropped; the rest loads.
-
-### The worktree command
-
-`workspace.worktree.prepare` is a plain setting (separate from `events.hooks`): a shell command
-Mercury runs inside every new worktree after git creates it and before any
-session or crewmate uses it (a crewmate's isolation worktree, `--worktree`, or `EnterWorktree`).
-It has no input and no answer; a failure is named on the row that created the
-worktree, and the worktree is used anyway.
+Keep the words of a hook short. The model reads all of them, and a long text uses many tokens. In this example `tail -n 40` keeps the last 40 lines.
 
 ## Events
 
-Every input carries `event`, `session_id`, `transcript_path`, `cwd`,
-`permission_mode` (when a turn is running), and `crewmate_id`
-when the moment happened inside a crewmate, so a monitor
-tells a crewmate's tool call from the main agent's by the presence of `crewmate_id`,
-and a stalled call by `wall_ms` on `tool.after`. `turn_id` is one
-id wherever it appears: the turn row's id on the main thread, or the crewmate's
-own run key inside a crewmate. The event adds its own fields:
+| Event | When Mercury runs the hook | Values of `match` |
+| --- | --- | --- |
+| `session.start` | When a chat or a run starts. | `new`, `resumed` |
+| `turn.start` | When you send a prompt, before the model reads it. | |
+| `tool.before` | Before a tool call. | The name of the tool. |
+| `tool.after` | After a tool call. | The name of the tool. |
+| `turn.answer` | When the model wants to finish. | |
+| `turn.end` | When the turn is complete. | `completed`, `failed`, `interrupted` |
+| `crewmate.start`, `crewmate.end` | When a crewmate starts or finishes. | For `crewmate.end`: `finished`, `failed`, `stopped` |
+| `session.state` | When a chat needs your answer or has a new result. | `needs-you`, `ready-to-review` |
+| `file.changed` | When a file changes. The entry names the files: `"watch": ["notes.txt"]`. | |
+| `session.end` | When the chat or the run closes. | |
 
-| Event | Fires | Fields | Match field | An answer may |
-| --- | --- | --- | --- | --- |
-| `turn.start` | the operator's prompt is in and the model is about to be asked | `turn_id`, `prompt` | none | `block`, `stop`, `context` |
-| `turn.answer` | the model has answered and would end its turn (inside a crewmate too) | `turn_id`, `answer`, `again` (true when this fire follows the hook's own send-back) | none | `block` (the model is sent back with the words and keeps working), `stop`, `context` |
-| `turn.end` | a turn is over, however it ended; a cut turn carries its cut and that fire runs under a 1.5 s budget | `turn_id`, `status` (`completed`, `blocked`, `refused`, `interrupted`, `turn_limit`, `budget_limit`, `time_limit`, `schema_unmet`, `loop_stopped`, `failed`), `stop`, `error` (`{message, class}`), `cut` (`{reason, detail, tools}`: `operator`, `idle-timeout`, `parent-stop` or `cut`, its words, the calls it ended), `steps`, `wall_ms`, `cost_usd`, `usage`, `answer` | `status` | nothing |
-| `tool.before` | a tool call is about to run, after its input was validated and before the permission decision | `tool`, `input`, `call_id` | `tool` | `block`, `permission` (`allow` or `ask`), `input`, `context`, `stop` |
-| `tool.after` | a tool call ended: it returned, returned an error, or threw; a call a cut ended fires under a 1.5 s budget | `tool`, `input`, `output`, `call_id`, `ok` (false when it returned an error or threw), `error`, `cut` (true when a cut caused the failure), `wall_ms` (the call's wall time in milliseconds) | `tool` | `block` (the model reads the words beside the result), `output`, `context`, `stop` |
-| `permission.ask` | a permission ask is about to reach the operator, or a crewmate that cannot ask would be denied | `tool`, `input`, `call_id`, `suggestions` | `tool` | `permission: "allow"` (with `input` and `rules`), `block` (a deny), `stop`; silence lets the ask go on |
-| `permission.decided` | a tool call's permission was decided without the hook's own answer | `tool`, `input`, `call_id`, `decision` (`allowed`, `denied`), `by` (`rule`, `mode`, `hook`, `operator`, `safety`, `other`), `reason` | `tool` | nothing |
-| `crewmate.start` | a crewmate is launched; the crewmate fields name it | `name`, `prompt`, `model`, `directory` | none | `context` (words the crewmate reads before its first turn) |
-| `crewmate.end` | a crewmate ended | `name`, `status` (`finished`, `failed`, `stopped`), `reason`, `answer`, `worktree_path`, `crewmate_transcript_path`, `usage` | `status` | nothing |
-| `compaction.before` | the conversation is about to be summarised; it cannot be blocked | `trigger` (`manual`, `auto`, `overflow`), `instructions`, `tokens` | `trigger` | `instructions` (guidance appended to the summariser's) |
-| `compaction.after` | a compaction rung landed: the summary, the memory notes, or the digest that cleared old tool results | `method` (`summary`, `notes`, `digest`), `trigger`, `tokens_before`, `tokens_after`, `summary` | `method` | `context` (words re-added after the cut) |
-| `session.start` | a session's runner came up | `reason` (`new`, `resumed`), `model` | `reason` | `context`, `prompt` (the session's first prompt, new sessions only), `watch`; and the environment file |
-| `session.end` | the runner is leaving; a crash fires nothing; `run` hooks only, 1.5 s for the batch | `reason` (`quit`, `logout`, `closed`) | `reason` | nothing |
-| `session.state` | a hosted session moved to a board state worth acting on; fired by the daemon with the hooks of the session's workspace (its project and local layers when the workspace is trusted); `run` hooks only | `state` (`needs-you`, `stalled`, `ready-to-review`, `paused`, `completed`, `failed`, `cancelled`), `from`, `detail`, `title`, `workspace`, `model` | `state` | nothing |
-| `file.changed` | a watched file changed; the entry's `watch` names the files | `path` (relative to the project), `change` (`changed`, `added`, `removed`) | `path` | `watch` (replaces the list); and the environment file |
+`/hooks` lists all events and your hooks. To see the `match` values of an event and the source of each hook, select the event. Then press `↵`.
 
-A side question Mercury asks the model on its own account, such as the note
-for the next session, fires no turn hook.
+For a tool event, `match` can have these forms. Without `match`, the hook runs each time.
 
-A `by` of `mode` includes a posture that answered an ask on its own; `safety`
-is one of Mercury's own built-in guards (command safety rules or the path-safety
-check).
+- `Bash`: all shell commands.
+- `Edit|Write`: the tools `Edit` and `Write`.
+- `Bash(git push *)`: each command that starts with `git push`, also after `&&` or `;`.
+- `Edit(src/**)|Write(src/**)`: edits and new files below `src`.
+- `mcp__github`: all tools of the MCP server `github`.
 
-For crewmates, `turn.answer`, `turn.end` and `crewmate.end` follow the settled
-report rules:
+## What the command reads
 
-- `crewmate.end` reports `failed` for a run that ended on a provider error or a
-  loop stop.
-- `answer` is the crewmate's report: the words handed to the caller for that
-  stretch, with a provider road's own notes left out (the model list is
-  unavailable, the provider cut or filtered the response, or a tool call the
-  road refused). A reply holding only such a note asks `turn.answer` with no
-  `answer`; the caller still reads the note.
-- `turn.answer` is asked once for a stretch. A wordless ending that is owed a
-  repair turn does not ask; the repair turn's accepted call asks once, with the
-  outcome's summary (or no `answer` under a caller's schema). A repair turn
-  never asks again where the report already stands. An image-refusal retry or an
-  active `Checkpoint` settle warning can still ask twice in one stretch.
-- When a stretch ends on a provider's error row, `turn.answer` is not asked,
-  and `turn.end` and `crewmate.end` carry that row's words as `answer`.
+The command gets one line of JSON on standard input. For example, before a tool call:
 
-## What a hook answers
+```json
+{"session_id":"7d44853c-4eec-41b6-80c4-e0ed53198cce","transcript_path":"/home/me/.quicksilver/projects/repo/7d44853c.jsonl","cwd":"/home/me/repo","permission_mode":"flow","event":"tool.before","tool":"Bash","input":{"command":"git push origin main","description":"Push the branch"},"call_id":"toolu_01"}
+```
 
-One shape, every kind, read against the event. A field the event does not
-read is a named failure (`"'input' is not an answer 'tool.after' reads"`), never
-a silent merge:
+- `jq -r .input.command` prints the shell command, and `jq -r .input.file_path` prints the file of an edit.
+- `turn.start` has your text in `prompt`. `turn.answer` has the answer of the model in `answer`.
+- `tool.after` also has `output`, `ok` and `wall_ms`.
+- An event in a crewmate also has `crewmate_id`.
 
-- `block`: the moment is blocked with these words (a refused tool call, a
-  refused prompt, the model sent back on `turn.answer`, or a deny on
-  `permission.ask`). The model reads the words.
-- `stop`: the whole turn ends now; you read the words, and the model
-  reads nothing more.
-- `context`: words the model reads at this moment.
-- `notice`: one line you read, saved in the session.
-- `permission`: `allow` (no ask, though a deny rule still denies) or `ask`
-  (you are asked); a deny is `block`.
-- `input`: the input the tool runs with instead; `output`: what the model
-  sees as the result instead; `rules`: permission updates applied with an
-  allow; `instructions`: guidance for the summariser; `prompt`: the
-  session's first prompt; `watch`: the files to watch.
+The command runs in the folder of the chat. The variable `MERCURY_PROJECT_DIR` holds the folder where you started Mercury.
 
-A `run` hook answers with its exit code and its stdout:
+On Windows, `run` uses the bash of Git for Windows, or the bash that Mercury installs. For a PowerShell command, add `"shell": "powershell"` to the entry.
 
-- exit 0: stdout is the answer (empty, one JSON object as above, or plain
-  text, which you see in transcript mode; on `session.start`,
-  `turn.start`, `crewmate.start` and `compaction.after` plain text becomes
-  `context` the model reads);
-- exit 2: the moment is blocked and stderr is the words; stdout is not read;
-- any other exit, a timeout, a kill or a command that could not run: the
-  hook failed, the moment proceeds (a `failClosed` hook blocks it instead,
-  the line below as the words), and you see one line naming
-  the hook, the event and what happened. Invalid JSON that does not match the answer shape
-  is treated as a failure. A hook need not read its input.
+## What the command can answer
 
-Every kind is ended at its `timeout` (the command killed, the model call
-abandoned, the crewmate stopped), and the line reads `hook <name> (<event>)
-timed out after <n>s and was killed; the <event> it guarded proceeded`.
-`session.end`, a cut `turn.end` and a cut `tool.after` run under a 1.5 s
-budget, or the hook's own timeout when shorter.
+| The command ends with | Effect |
+| --- | --- |
+| Exit code 0 and no output | Mercury continues. |
+| Exit code 2 | Mercury stops the action. The words on standard error tell the reason. |
+| Exit code 0 and text, for `turn.start` or `session.start` | The model reads the text. |
+| Exit code 0 and one JSON object | The object tells Mercury what to do. |
+| A different exit code | The hook failed. Mercury shows one line and continues. |
 
-A `background` hook keeps its clock. Of its answer only `context` and
-`notice` are read, at the start of the next turn; `block` is read only on a
-`wake` hook, where it wakes the model with the words. Anything else in a
-background answer is a named failure. At session end the running background
-hooks are ended.
+What exit code 2 does:
 
-Several hooks on one moment run at once. Any block blocks, and the words of
-every block are joined in order; every `context` is added in order; for
-`permission`, deny beats ask beats allow; for a field only one hook may set
-(`input`, `output`, `prompt`, `instructions`) the last entry in layer order
-wins and you see a notice naming both.
+- `tool.before`: the tool call does not run, and the model reads the words.
+- `tool.after`: the model reads the words together with the result.
+- `turn.start`: the prompt does not go to the model. The chat shows the words.
+- `turn.answer`: the model reads the words and continues its work.
 
-What each outcome shows: a hook that ran with nothing to say shows nothing
-(`/hooks` lists what is wired); `context` reaches the model and the
-transcript; a `block` is a red line, `hook <name> blocked <event>: <words>`,
-and the model reads the words; a `stop` ends the turn with its words; a
-`notice` is one line; a failure is one line. Every line is saved with the
-session, survives a resume, and is painted by a daemon-hosted terminal UI from
-the session file.
-A `run` hook inherits your shell environment by default, the variables you
-exported, without provider keys other than `AWS_BEARER_TOKEN_BEDROCK`, a
-variable other AWS tools read; credentials in Mercury's own store are
-not added, and what a hook prints is not redacted. Mercury removes the other
-provider keys, its own session stamps, session tokens, OpenTelemetry
-variables and browser-secret variables, then adds
-`MERCURY_PROJECT_DIR`, `MERCURY_SESSION_ID` and `MERCURY_HOOK_EVENT`; on
-`session.start` and `file.changed` also `MERCURY_ENV_FILE`, a file where
-lines of `NAME=value` reach every later shell command of the session (on
-Windows the commands a bash runs: not the PowerShell tool, a batch file
-run through cmd.exe, or the bundled engine); an
-extension's hooks also get `MERCURY_EXTENSION_ROOT`, `MERCURY_EXTENSION_DATA`
-and `MERCURY_EXTENSION_OPTION_<KEY>`. stdout and stderr are each bounded at
-10 MB.
+The JSON object can have these fields:
 
-## Policy
+| Field | Event | Effect |
+| --- | --- | --- |
+| `block` | Each of these four events | The same as exit code 2, with these words. |
+| `permission` | `tool.before` | With `"ask"`, Mercury asks you first. With `"allow"`, it does not ask. Your deny rules and ask rules still apply. |
+| `input` | `tool.before` | The tool runs with this input. |
+| `output` | `tool.after` | The model reads this text and not the result. |
+| `context` | Each of these four events | The model reads these words. For `turn.answer`, it reads them with your next prompt. |
+| `notice` | Each of these four events | You read these words, the model does not. |
+| `stop` | Each of these four events | The turn ends. A tool call that waits does not run. |
 
-Managed policy settings can tighten the hook surface: `events.disabled`
-turns off every hook, managed ones included, and `events.managedOnly`
-restricts execution to the hooks the managed settings define. The trust gate
-that keeps a project's hooks from running before the workspace is trusted is
-in [TRUST.md](TRUST.md).
+For example, `echo '{"permission":"ask"}'` asks you before each call that the hook matches. In `mercury run`, where no user can answer, Mercury refuses the tool call. In Sovereign mode, `ask` has no effect. To refuse a tool call in all modes, use exit code 2.
+
+## Set variables for the shell
+
+A `session.start` hook can set variables for all shell commands of the chat. Write them into the file that `MERCURY_ENV_FILE` names:
+
+```json
+{ "run": "echo NODE_ENV=test >> \"$MERCURY_ENV_FILE\"" }
+```
+
+## Let a model decide
+
+An entry can have `question` and not `run`. A model reads your question and the facts of the event. Its answer can stop the action, with a reason:
+
+```json
+{ "match": "Bash", "question": "Does this command change a database? If it does, block it." }
+```
+
+Each question is a request to your provider and uses your quota. After 30 seconds without an answer, the action continues.
+
+## A hook takes too long or fails
+
+While a hook runs, the chat shows `waiting on hook slow check   3 s of 600`. To stop it and the turn, press `ctrl+c`.
+
+After 10 minutes Mercury stops the command and continues. `"timeout": 30` in the entry sets 30 seconds. The chat then shows `hook slow check (tool.before) timed out after 30s and was killed; the tool.before it guarded proceeded`.
+
+A hook that fails does not stop the action. To stop the action also after a failure or a time limit, add `"failClosed": true`.
+
+If Mercury must not wait, add `"background": true`. The answer of this hook cannot stop an action. With `"wake": true`, the hook also runs in the background, and its exit code 2 starts a new turn with its words. `mercury run` does not wait for a background hook at its end.
+
+## Switch hooks off
+
+- One hook: remove its entry from the settings file.
+- All hooks: write `"events": { "disabled": true }` in the settings file. The entries can stay beside it: `"events": { "disabled": true, "hooks": { … } }`.
+
+## A hook does not run
+
+Open `/hooks` first. If the hook is not in the list, Mercury did not load it.
+
+| Message | What to do |
+| --- | --- |
+| `Project settings changed` | Read the change. Then select `Use these settings`, or run `mercury trust --yes`. |
+| `this folder is not trusted, so its 1 project or local hook was not loaded` | Start `mercury` in the folder one time and answer `Trust this folder?`. |
+| `befor: Invalid key in record` | Correct the name of the event. |
+| `Unrecognized key: "colour"` | Remove or correct the field. |
+| `The settings file contains malformed JSON (or is empty)` | Repair the JSON. Mercury does not read the file until then. |
+| `failed with exit 127: /bin/sh: 1: ./nothere.sh: not found` | Correct the path. The command starts in the folder of the chat. |
+| No message | Compare `match` with the tool names in `/hooks`. Large and small letters are different: `bash` does not match `Bash`. |
