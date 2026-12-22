@@ -37,6 +37,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   files.chdir(made.worktreePath)
   filesCwd.keep(made.worktreePath)
   filesCwd.settle("")
+  settings.resetSettingsCache()
   instructionFiles.clearInstructionFileCaches()
   const message = gitResult.worktreeEntered(made.worktreePath, made.worktreeBranch ?? "", made.prepareFailure ?? "")
   let out: Map<string, json.Value> = { worktreePath: made.worktreePath }
