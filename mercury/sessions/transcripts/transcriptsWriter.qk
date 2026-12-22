@@ -15,23 +15,27 @@ let tails: Map<string, TailAt> = new Map()
 let unlanded: Map<string, string[]> = new Map()
 
 function keep(record: string, line: string, fold?: foldResult.FoldResult): bool uses files, shell, screen, clock, random {
-  const fault = fault(record, line, fold)
-  if (fault != "") {
-    const sentence = storeHealth.describeTranscriptStoreFailure(record, fault)
+  const receipt = fault(record, line, fold)
+  if (receipt.fault != "") {
+    const sentence = storeHealth.describeTranscriptStoreFailure(record, receipt.fault)
     storeHealth.setStoreHealth({ failing: true, sentence })
     chat.say(sentence)
-    return false
+    return receipt.held && partOfTurn(line)
   }
   storeHealth.setStoreHealth({ failing: false, sentence: null })
   return true
 }
 
 function kept(record: string, line: string): bool uses files, shell, clock, random {
-  return fault(record, line) == ""
+  return fault(record, line).fault == ""
+}
+
+function partOfTurn(note: string): bool {
+  return note.startsWith(`{"kind":"part",`)
 }
 
 function appendOnly(note: string): bool {
-  return note.startsWith(`{"kind":"part",`) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`)
+  return partOfTurn(note) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`)
 }
 
 let writers: Map<string, int[]> = new Map()
@@ -137,8 +141,8 @@ function landed(record: string, rows: string[]): bool uses files, clock {
   return true
 }
 
-function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
-  if (processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff()) return heldNotes(record, line, fold)
+function fault(record: string, line: string, fold?: foldResult.FoldResult): AppendReceipt uses files, shell, clock, random {
+  if (processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff()) return unheld(heldNotes(record, line, fold))
   let ticket = claimWriter(record)
   while (ticket != 0) {
     clock.wait(ticket, clock.NO_DEADLINE)
@@ -164,7 +168,7 @@ function heldNotes(record: string, line: string, fold?: foldResult.FoldResult): 
   return ""
 }
 
-function writeNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
+function writeNotes(record: string, line: string, fold?: foldResult.FoldResult): AppendReceipt uses files, shell, clock, random {
   const notes = line.split("\n")
   const multiple = notes.length > 1
   const part = !notes.some(note => !appendOnly(note))
@@ -177,7 +181,7 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
     if (current == null) {
       const previous = standingText(record)
       if (previous.fault != "") {
-        return previous.fault
+        return unheld(previous.fault)
       }
       prior = previous.text
     }
@@ -185,19 +189,19 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
     let written: string[] = []
     for (const note of notes) {
       const rows = recordsOf(tail, "", note) catch {
-        return "the record is damaged"
+        return unheld("the record is damaged")
       }
       written = written.concat(rows)
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
       const receipt = appended(record, written, true)
       keepTail(record, receipt.at, tail)
-      return receipt.fault
+      return receipt
     }
   }
   const had = standingText(record)
   if (had.fault != "") {
-    return had.fault
+    return unheld(had.fault)
   }
   let text = had.text
   let tail = current ?? tailOf(record, text)
@@ -211,7 +215,7 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
     }
     first = false
     const written = recordsOf(tail, text, note, fold) catch {
-      return "the record is damaged"
+      return unheld("the record is damaged")
     }
     let batch: string[] = []
     let at = 0
@@ -220,9 +224,9 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
       at += 1
       const boundary = sealPart.isFoldBoundary(each)
       if (boundary != null) {
-        const refused = appended(record, batch, false).fault
-        if (refused != "") {
-          return refused
+        const before = appended(record, batch, false)
+        if (before.fault != "") {
+          return before
         }
         text += batch.map(row => `${row}\n`).join("")
         batch = []
@@ -231,7 +235,7 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
           after.push(written[at + after.length])
         }
         const sealed = sealPart.sealHistoryPart(record, text, each, after, boundary, fold?.preparedSeal) catch (e) {
-          return e.message
+          return unheld(e.message)
         }
         if (sealed != null) {
           text = sealed
@@ -243,14 +247,14 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
     }
     const receipt = appended(record, batch, part || closing)
     if (receipt.fault != "") {
-      return receipt.fault
+      return receipt
     }
     if (multiple && batch.length > 0) {
       text += batch.join("\n") + "\n"
     }
     keepTail(record, receipt.at, tail)
   }
-  return ""
+  return unheld("")
 }
 
 function standing(record: string): string uses files {
@@ -260,13 +264,17 @@ function standing(record: string): string uses files {
   return `${stat.device}:${stat.inode}:${stat.size}:${stat.modified}`
 }
 
-type AppendReceipt = { fault: string, at: string }
+type AppendReceipt = { fault: string, held: bool, at: string }
+
+function unheld(fault: string): AppendReceipt {
+  return { fault, held: false, at: "" }
+}
 
 function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files, clock {
   const waiting = heldRows(record)
   const all = waiting.length == 0 ? rows : waiting.concat(rows)
   if (all.length == 0) {
-    return { fault: "", at: trackTail ? standing(record) : "" }
+    return { fault: "", held: false, at: trackTail ? standing(record) : "" }
   }
   cutTail.look(record)
   diskFlush.note(record, all.join("\n")) catch (e) {
@@ -276,12 +284,12 @@ function appended(record: string, rows: string[], trackTail: bool): AppendReceip
     landedRows(record)
   }
   const at = trackTail ? standing(record) : ""
-  return { fault: "", at }
+  return { fault: "", held: false, at }
 }
 
 function queued(record: string, rows: string[], fault: string): AppendReceipt uses files, clock {
   holdRows(record, rows)
-  return { fault, at: "" }
+  return { fault, held: heldRows(record).length > 0, at: "" }
 }
 
 function migrated(record: string, notes: string): string | null uses files, shell, screen, clock, random {
