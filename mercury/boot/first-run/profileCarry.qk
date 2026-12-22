@@ -137,7 +137,7 @@ function prepare(given: string[]): int | null uses files, shell, screen, secrets
     const first = given.at(0) ?? ""
     const child = first.startsWith("--mercury-")
     const reviewer = previous == shell.env("HOME") && (first == "--version" || first == "--help")
-    if (child || reviewer) {
+    if (child || reviewer || first == "install") {
       shell.setenv("MERCURY_CONFIG_DIR", null)
       shell.setenv("MERCURY_HOME", null)
       shell.setenv("MERCURY_VERSIONS_DIR", null)
