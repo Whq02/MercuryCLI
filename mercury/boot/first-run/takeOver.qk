@@ -436,7 +436,10 @@ function compatibleKeys(held: json.Value, config: string, from: string, to: stri
       continue
     }
     const address = compatibleAddress(source, name)
-    if (address != "" && address == compatibleAddress(target, name)) {
+    if (address == "" && name == "default") {
+      confirmRoots()
+      compatAccounts.keepUnboundDefault(key)
+    } else if (address != "" && address == compatibleAddress(target, name)) {
       confirmRoots()
       signin.keptInStore(`compat-${name}`, key)
     }

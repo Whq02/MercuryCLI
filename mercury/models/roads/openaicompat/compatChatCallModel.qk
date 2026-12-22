@@ -443,6 +443,9 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
   if (target.family == "openai-compat") {
     const own = compatCallModel.roadOf(target)
     const endpoint = own?.endpoint
+    if (fault.status == 401 && endpoint != null && compatAccounts.firstUnboundRefusal(endpoint)) {
+      return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Mercury kept your 1.1 key without an address. Check MERCURY_COMPAT_BASE_URL before you set MERCURY_COMPAT_API_KEY for this server.` }
+    }
     return compatWorded(target, fault, remedy, compatCallModel.label(target), own?.dialect, endpoint != null && endpoint.named ? `/logins compat/${endpoint.name}` : null, recovery, asked)
   }
   if (target.family == "local") {

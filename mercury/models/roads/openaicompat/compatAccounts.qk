@@ -17,6 +17,30 @@ door function envValue(name: string): string | null uses secrets {
   return value == "" ? null : value
 }
 
+const UNBOUND_DEFAULT = "legacy-compat-unbound"
+cache(64) let unboundNotices: Set<string> = new Set()
+
+door function keepUnboundDefault(key: string) uses files, shell, secrets {
+  try {
+    if (secureStorage.get("compat-default") != null || secureStorage.get(UNBOUND_DEFAULT) != null) return
+    if (profileCarry.current()) secureStorage.set(UNBOUND_DEFAULT, key)
+  } catch {
+    return
+  }
+}
+
+door function firstUnboundRefusal(endpoint: compatEndpoints.CompatEndpoint): bool uses files, shell, secrets {
+  if (endpoint.name != "default" || unboundNotices.has(endpoint.baseUrl)) return false
+  const shellAddress = (flagRegistry.flagEnv("MERCURY_COMPAT_BASE_URL") ?? "").trim()
+  if (shellAddress == "" || compatEndpoints.trimSlashes(shellAddress) != endpoint.baseUrl) return false
+  const bound = heldCompatApiKey("default") catch { return false }
+  if (bound != null) return false
+  const saved = secureStorage.marked(UNBOUND_DEFAULT) catch { return false }
+  if (!saved) return false
+  unboundNotices.add(endpoint.baseUrl)
+  return true
+}
+
 door function readStoredCompatApiKey(name: string): string | null uses secrets, files, shell {
   try {
     const key = (secureStorage.get(`compat-${name}`) ?? "").trim()
