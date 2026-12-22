@@ -151,9 +151,7 @@ To see the Session Manager first when you start Mercury, open `/config` and set 
 
 1. In the project folder, type `mercury sessions`. It lists the chats with their ids.
 2. Type `mercury sessions delete` and the full id.
-3. Type `y`. Mercury deletes the chat and its records. You cannot undo this.
-
-The prompts that you typed stay in the file `history.jsonl` in Mercury's home folder. `↑` and `ctrl+r` still show them. To delete them also, close Mercury and delete that file. This deletes the typed prompts of all chats.
+3. Type `y`. Mercury deletes the chat, the prompts that you typed in it, its samples and the file copies for `/rewind`. You cannot undo this.
 
 `--yes` deletes without a question. If the terminal says that the session `is live`, stop it in the Session Manager first.
 
