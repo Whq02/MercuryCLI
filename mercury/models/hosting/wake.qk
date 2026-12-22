@@ -59,7 +59,7 @@ function hostWaking(endpoint: compatEndpoints.CompatEndpoint, key: string | null
     return null
   }
   const last = lastTurnAt(endpoint)
-  if (last != null && clock.now() - last < rental.idleMs - MARGIN_MS) {
+  if (last != null && stampOrder.fresh(last, rental.idleMs - MARGIN_MS, clock.now())) {
     return null
   }
   if (answerOf(endpoint, key) != 503) {

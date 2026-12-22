@@ -123,5 +123,5 @@ function clampNoteLines(text: string): string {
 }
 
 function advisorNoteDue(context: advisorContext.AdvisorContext, minutes: int, now: int): bool {
-  return now - advisorContext.advisorClockStart(context) >= max(advisorSettings.ADVISOR_MINUTES_FLOOR, minutes) * 60000
+  return Math.abs(now - advisorContext.advisorClockStart(context)) >= max(advisorSettings.ADVISOR_MINUTES_FLOOR, minutes) * 60000
 }

@@ -96,7 +96,7 @@ function written(mut file: Map<string, json.Value>, next: StoredWireEffortVocabu
 }
 
 door function load(now: int) uses files, shell {
-  live = storedIn(readFile()).filter(entry => now - entry.observedAtMs < WIRE_EFFORT_MEMORY_PROBE_MS)
+  live = storedIn(readFile()).filter(entry => stampOrder.fresh(entry.observedAtMs, WIRE_EFFORT_MEMORY_PROBE_MS, now))
 }
 
 door function wireEffortVocabularyOf(modelId: string, sourceKind: string): StoredWireEffortVocabulary | null {

@@ -61,7 +61,7 @@ function readGatewayProbeVerdict(host: string): string uses files, shell, clock 
   const at = dates.parse(record.probedAt) catch {
     return record.verdict == "block" || record.verdict == "text" ? record.verdict : ""
   }
-  if (clock.now() - at > REPROBE_AFTER_MS) {
+  if (!stampOrder.fresh(at, REPROBE_AFTER_MS, clock.now())) {
     return ""
   }
   return record.verdict == "block" || record.verdict == "text" ? record.verdict : ""

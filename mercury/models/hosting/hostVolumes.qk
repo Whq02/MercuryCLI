@@ -151,7 +151,7 @@ function forgotten(record: KeptVolume): KeptVolume {
 
 function createdLongAgo(record: KeptVolume, now: int): bool {
   const at = catch dates.parse(record.createdAt)
-  return at.ok && now - at.value >= PENDING_GRACE_MS
+  return at.ok && Math.abs(now - at.value) >= PENDING_GRACE_MS
 }
 
 function reconcileVolumes(client: runpod.RunpodClient): runpod.HostVolume[] uses files, shell, clock, network, random fails hostVendors.VendorFailure {

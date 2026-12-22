@@ -3,11 +3,11 @@ const LIVE_MS = 3600000
 const FOLDER = "model-lists"
 
 function due(readAtMs: int, now: int): bool {
-  return now - readAtMs >= KEPT_MS
+  return !stampOrder.fresh(readAtMs, KEPT_MS, now)
 }
 
 function aged(readAtMs: int, now: int): bool {
-  return now - readAtMs >= LIVE_MS
+  return !stampOrder.fresh(readAtMs, LIVE_MS, now)
 }
 
 function path(name: string): string | null uses files, shell {
