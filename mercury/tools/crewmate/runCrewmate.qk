@@ -78,7 +78,7 @@ function forkedTurn(name: string, text: string): string uses files, shell, scree
   }
   const began = clock.now()
   const opening = crewmateStart.fireCrewmateStart(name, agent, text, first.on.selector, filesCwd.getCwd(name))
-  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs(), began))
+  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs()))
   boardSeam.running(agent.id, agent.agentType)
   const parent = agent.toolUseId == "" ? forkedAgent.getLastCacheSafeParams(processState.getSessionId()) : null
   let request = parent == null ? crew.asked(first.on.selector, name, first.on.effort) : forkedAgent.requestForFork(parent, name, first.on.selector, first.on.effort)
@@ -188,7 +188,7 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
     settle(name, agent, 1, first.history, began, 0, 0, 0.0, 0)
     return 1
   }
-  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs(), began))
+  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs()))
   let request = crew.asked(first.on.selector, name, first.on.effort)
   request.history = first.history
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }

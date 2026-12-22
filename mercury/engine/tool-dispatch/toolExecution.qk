@@ -281,17 +281,17 @@ function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: perm
   }
   if (runnerAsks.armed()) {
     const began = clock.now()
-    crewmateWatch.asking(use.seat, 1, began)
+    crewmateWatch.asking(use.seat, 1)
     const answer = answeredByHost(t, given, use, decided)
-    crewmateWatch.asking(use.seat, -1, clock.now())
+    crewmateWatch.asking(use.seat, -1)
     waited(use.seat, clock.now() - began)
     return answer
   }
   if (chat.alive()) {
     const began = clock.now()
-    crewmateWatch.asking(use.seat, 1, began)
+    crewmateWatch.asking(use.seat, 1)
     const answer = answeredOnCard(t, given, use, decided)
-    crewmateWatch.asking(use.seat, -1, clock.now())
+    crewmateWatch.asking(use.seat, -1)
     waited(use.seat, clock.now() - began)
     return answer
   }

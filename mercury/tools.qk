@@ -289,14 +289,14 @@ function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPa
   if (use.program == null && !processBashCommand.isOperatorCall(use.id)) {
     runnerRows.running(crew.parentCall(use.seat), use.id, clock.now(), earlyStarts.wasStarted(use.seat, use.id))
   }
-  crewmateWatch.toolBegan(use.seat, t.name, clock.now())
+  crewmateWatch.toolBegan(use.seat, t.name)
   try {
     const input = offeredInput.callInput(final, path)
     const answer = review == null ? t.call(input, use) : reviewerPolicy.call(t, input, use, review.receipt, review.worktree)
-    crewmateWatch.toolEnded(use.seat, t.name, clock.now())
+    crewmateWatch.toolEnded(use.seat, t.name)
     return answer
   } catch (e: Refused) {
-    crewmateWatch.toolEnded(use.seat, t.name, clock.now())
+    crewmateWatch.toolEnded(use.seat, t.name)
     const modelText = e.modelWhy == null ? null : cut(prompts.toolUseError(errorWords(e.modelWhy)))
     return dialog.result(use.id, cut(prompts.toolUseError(errorWords(e.why))), true, modelText)
   }
