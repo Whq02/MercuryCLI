@@ -66,17 +66,33 @@ function capsule(markdown: string, digest: string, delta: string, workingSet: Wo
   return capsuleBlocks(markdown, digest, delta, workingSet, sections).map(block => block.kind == "text" ? block.text : "").join("")
 }
 
+function lastNamed(words: string, workingSet: WorkingRef[]): string | null {
+  let named: string | null = null
+  let latest = -1
+  for (const item of workingSet) {
+    const at = words.lastIndexOf(json.stringify(item.path))
+    if (at > latest) {
+      named = item.path
+      latest = at
+    }
+  }
+  return named
+}
+
 function expandCapsule(part: dialog.Part): dialog.Part[] {
   if (part.kind != "text" || part.attachment != "context_capsule" || part.fields == null) return [part]
   const fields = part.fields
   const sections = sectionsOf(fields)
   if (!sections.some(section => section.content.some(block => block.kind == "image"))) return [part]
+  const workingSet = workingSetOf(fields)
   let parts: dialog.Part[] = []
-  for (const block of capsuleBlocks(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sections)) {
+  let sourcePath: string | null = null
+  for (const block of capsuleBlocks(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSet, sections)) {
     if (block.kind == "text") {
       parts.push({ ...part, text: block.text })
+      sourcePath = lastNamed(block.text, workingSet)
     } else {
-      parts.push({ kind: "image", media: block.media, data: block.data })
+      parts.push({ kind: "image", media: block.media, data: block.data, sourcePath })
     }
   }
   return parts

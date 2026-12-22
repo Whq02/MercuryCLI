@@ -49,14 +49,15 @@ function standing(part: dialog.Part): bool {
   return picturesOf(part).some(data => !isOut(data))
 }
 
-function placed(target: route.Target, history: dialog.Turn[], wire: string): dialog.Part | null uses files, shell {
+function placed(target: route.Target, request: dialog.Request, wire: string): dialog.Part | null uses files, shell {
   const found = target.wire == "anthropic" ? regex.find(PLACE, wire, 0) : null
   if (found == null) {
     return null
   }
   const message = parseInt(regex.group(found, wire, 1) ?? "") ?? -1
   const content = parseInt(regex.group(found, wire, 2) ?? "") ?? -1
-  const sent = apiPlan.requestConversationPlan(history)
+  const system = cacheAndUsage.buildTurnSystemBlocks("", request.systemPrompt, false, null)
+  const sent = headFirst.lay(system, apiPlan.requestConversationPlan(request.history)).history
   if (message < 0 || message >= sent.length || content < 0 || content >= sent[message].parts.length) {
     return null
   }
@@ -64,11 +65,12 @@ function placed(target: route.Target, history: dialog.Turn[], wire: string): dia
   return standing(part) ? part : null
 }
 
-function refusedParts(target: route.Target, history: dialog.Turn[], wire: string): dialog.Part[] uses files, shell {
-  const part = placed(target, history, wire)
+function refusedParts(target: route.Target, request: dialog.Request, wire: string): dialog.Part[] uses files, shell {
+  const part = placed(target, request, wire)
   if (part != null) {
     return [part]
   }
+  const history = request.history
   for (let at = history.length - 1; at >= 0; at -= 1) {
     const holding = history[at].parts.filter(standing)
     if (holding.length > 0) {
@@ -101,7 +103,7 @@ function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fa
   }
   const answer = fault.wire ?? fault.said ?? fault.message
   const words = apiErrorRows.extractProviderDetail(fault.status, answer)?.text ?? fault.message
-  const parts = regex.test(UNREADABLE, words) ? refusedParts(target, request.history, answer) : []
+  const parts = regex.test(UNREADABLE, words) ? refusedParts(target, request, answer) : []
   if (parts.length == 0) {
     return false
   }
