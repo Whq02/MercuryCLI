@@ -61,31 +61,36 @@
  @n q builtin #0 arguments P mtrt #0
 ;
 
+:step !t D #3e > [ #28 fail ] #2 < @t ~ ;
+:receiver D #1 = [ P mtload R ] mtlit site &rtreceiver mtrt ;
+:fetch D #1 = [ P P mtdup mtload R ] mtlit siteat &rtpeek mtrt ;
+:store D #1 = [ P P mtstore R ] mtlit siteat &rtput mtrt ;
+
 :trail
  !r
  (
   #5b take [
-   G #68 + q !i expr #5d expect @i siteat @r [ op #3d = [ &rtindexput | &rtindexref ] | &rtindex ] mtrt
+   G #68 + q !i expr #5d expect
+   @r [ @r op #3d = step !r | @i siteat &rtindex mtrt ]
   | #2e take [
    name !n @n q !k
    op #28 = [
-    @r [ mtload #0 !r ] G #68 + q !i #0 arguments !c @i siteat @k method @c = #0 = [ #26 fail ] mtrt
-   | @k #6874676e656c = @k #657a6973 = ~ [
-    @n G - mtlit site @r [ &rtsizeref | &rtsize ] mtrt
+    @r [ @r receiver #0 !r ] G #68 + q !i #0 arguments !c @i siteat @k method @c = #0 = [ #26 fail ] mtrt
    |
-    @n G - mtlit site @r [ &rtfieldref | &rtfield ] mtrt
-   ] ]
+    @n G - mtlit @k #6874676e656c = @k #657a6973 = ~ !t
+    @r [ @r @t #2 ~ step !r | site @t [ &rtsize | &rtfield ] mtrt ]
+   ]
   | @r R ] ] #1
  )
 ;
 
 :action
- named trail #0 = [ mtdrop R ]
- #3d take [ expr &rtshare mtrt mtstore R ]
- mtdup mtload
- #2b2b take [ #1 mtint &rtadd mtrt mtstore R ]
+ pos !a named trail !r @r #0 = [ mtdrop R ]
+ #3d take [ expr &rtshare mtrt @a @r store R ]
+ @a @r fetch
+ #2b2b take [ #1 mtint &rtadd mtrt @a @r store R ]
  #3d2b take [ &rtadd | #3d2d take [ &rtsub | #3d2a expect &rtmul ] ]
- expr mtrt mtstore
+ expr mtrt @a @r store
 ;
 
 :arraylit
@@ -122,7 +127,7 @@
 
 :readplace
  op #2e = op #5b = ~ [
-  pos !p mutating !m @p rewind @m [ #1 trail [ mtload ] R ]
+  pos !p mutating !m @p rewind @m [ #1 trail P R ]
  ]
  mtload
 ;

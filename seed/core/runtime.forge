@@ -326,6 +326,20 @@
  #8 rtstop
 ;
 
+:rtstep
+ !t
+ @t #0 = [ rtindexref R ]
+ @t #1 = [ rtindexput R ]
+ @t #2 = [ rtfieldref R ]
+ rtsizeref
+;
+
+:rtreach !m @m #1 = [ R ] !k @m #2 > rtreach @k @m #3 & rtstep ;
+:rtlook !m @m #1 = [ D R ] !k @m #2 > rtlook !p @k @p @k @m #3 & rtstep ;
+:rtreceiver rtreach q ;
+:rtpeek rtlook q ;
+:rtput !m !v @m rtreach @v X s ;
+
 :rtfind
  !k !m @m rtvalue #0 = [ #0 R ] @m @k rtbucket q
 ;
