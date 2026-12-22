@@ -111,8 +111,10 @@ door function dragged(key: keys.Key): bool {
   return m.action == "release"
 }
 
-function shown(popup: string[], geometry: PopupGeometry): PopupGeometry {
-  return { ...geometry, rows: min(popup.length, geometry.rows) }
+door function shown(popup: string[], geometry: PopupGeometry): PopupGeometry {
+  const rows = min(popup.length, geometry.rows)
+  const from = home
+  return from == null || room.rows <= 0 ? { ...geometry, rows } : { ...geometry, top: max(0, min(room.rows - rows, from.top + moved.dy)), rows }
 }
 
 function outside(key: keys.Key, popup: PopupGeometry | null): bool {

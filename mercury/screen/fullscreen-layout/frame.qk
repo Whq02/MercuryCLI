@@ -89,16 +89,16 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     const slot = CrewViewSlot.crewPopupGeometry(host, a.rows, McpPopup.WIDTH)
     const view = panes.ModalPaneBody(box, facts, slot.width, slot.rows, slot.rows, notice)
     raised = PopupGutter.shown(view.rows, slot)
-    rows = PopupGutter.PopupGutter(rows, view.rows, slot)
+    rows = PopupGutter.PopupGutter(rows, view.rows, raised)
     if (view.row >= 0 && view.row < raised.rows) {
-      caret = { row: slot.top + view.row, column: slot.left + view.column }
+      caret = { row: raised.top + view.row, column: raised.left + view.column }
     }
   } else if (door != null) {
     const f = useComposerState.facts(a.state)
     const slot = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDE)
     const drawn = PromptsPanel.PromptsPanel(door, slot.width, slot.rows, false, { level: f.motion, reducedMotion: f.motionState.reducedMotionSetting, typing: false, now: f.now })
     raised = PopupGutter.shown(drawn, slot)
-    rows = PopupGutter.PopupGutter(rows, drawn, slot)
+    rows = PopupGutter.PopupGutter(rows, drawn, raised)
   } else if (crewView.isCrewViewOpen(a.state)) {
     const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
     rows = slot.rows

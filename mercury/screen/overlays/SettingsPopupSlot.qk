@@ -31,7 +31,8 @@ function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopup
     return FilesMenuSlot.FilesMenuSlot(under, host, plain)
   }
   const drawn = Settings.Settings(request, sized(settingsPopupGeometry(request, host, terminalRows)), state, plain)
-  const popup = settingsPopupGeometry(request, host, terminalRows)
+  const slot = settingsPopupGeometry(request, host, terminalRows)
+  const seen = PopupGutter.shown(drawn.rows, slot)
   const spot = drawn.cursor
-  return { rows: PopupGutter.PopupGutter(under, drawn.rows, popup), popup, seen: { ...popup, rows: min(drawn.rows.length, popup.rows) }, cursor: spot != null ? { row: popup.top + spot.row, column: popup.left + spot.column } : null }
+  return { rows: PopupGutter.PopupGutter(under, drawn.rows, seen), popup: { ...slot, top: seen.top }, seen, cursor: spot != null ? { row: seen.top + spot.row, column: seen.left + spot.column } : null }
 }

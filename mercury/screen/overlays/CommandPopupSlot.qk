@@ -29,7 +29,8 @@ function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, termin
   if (drawn.length == 0) {
     return null
   }
-  return { rows: PopupGutter.PopupGutter(under, drawn, placed), popup: PopupGutter.shown(drawn, placed) }
+  const popup = PopupGutter.shown(drawn, placed)
+  return { rows: PopupGutter.PopupGutter(under, drawn, popup), popup }
 }
 
 function pressed(key: keys.Key, raised: PopupGutter.PopupGeometry | null, outside: bool): string {

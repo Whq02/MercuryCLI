@@ -23,6 +23,6 @@ function ModelPickerPopupSlot(under: string[], host: PopupGutter.PopupBounds, te
   if (drawn == null) {
     return null
   }
-  const placed = modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
-  return { rows: PopupGutter.PopupGutter(under, drawn.rows, placed), popup: PopupGutter.shown(drawn.rows, placed) }
+  const popup = PopupGutter.shown(drawn.rows, modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred()))
+  return { rows: PopupGutter.PopupGutter(under, drawn.rows, popup), popup }
 }
