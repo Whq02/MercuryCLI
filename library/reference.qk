@@ -26,10 +26,12 @@ function report(host: schema.Target): int uses files, screen, clock fails NotFou
   }
   let spelled: Map<string, bool> = new Map()
   let written = ""
+  let shelved = ""
   for (const each of pages) {
     for (const span of each.spans.concat(each.blocks)) {
       words(span.text, spelled)
       written += span.text + "\n"
+      shelved += each.name == "LIBRARY.md" ? span.text + "\n" : ""
     }
   }
   const tools = mercurySources.compiler()
@@ -44,7 +46,7 @@ function report(host: schema.Target): int uses files, screen, clock fails NotFou
   let stems: Map<string, string> = new Map()
   for (const path of shelves) {
     stems.set(inputs.stem(path), path)
-    if (!written.includes(path + "\n")) {
+    if (!shelved.includes(path + "\n")) {
       found.push(`LIBRARY.md lacks ${path}`)
     }
   }
