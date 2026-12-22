@@ -281,14 +281,6 @@ function scanBackwardActivitySync(filePath: string): int | null uses files, cloc
   return found
 }
 
-function resolveLastUsedFromTailOrBackward(filePath: string, fileSize: int, tail: string): int | null uses files, clock {
-  const fromTail = scanTailActivity(tail)
-  if (fromTail == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || historyParts.historyHead(filePath).before > 0)) {
-    return scanBackwardActivitySync(filePath)
-  }
-  return fromTail
-}
-
 door function heldLastUsed(filePath: string): LastUsed | null {
   return lastUsedCache.get(filePath)
 }
@@ -305,8 +297,11 @@ function readSessionLastUsedMsCachedSync(filePath: string, mtimeMs: int, fileSiz
   if (held != null && held.mtimeMs == mtimeMs && held.size == fileSize) {
     return clampAcceptedMs(held.rawLastUsedMs, nowMs)
   }
-  const tail = preReadText ?? transcriptReader.readTranscriptTailSync(filePath, sessionStoragePortable.LITE_READ_BUF_SIZE)
-  const rawLastUsedMs = resolveLastUsedFromTailOrBackward(filePath, fileSize, tail)
+  return keptLastUsed(filePath, mtimeMs, fileSize, scanTailActivity(preReadText ?? transcriptReader.readTranscriptTailSync(filePath, sessionStoragePortable.LITE_READ_BUF_SIZE)), nowMs)
+}
+
+function keptLastUsed(filePath: string, mtimeMs: int, fileSize: int, fromTail: int | null, nowMs: int): int | null uses files, clock {
+  const rawLastUsedMs = fromTail == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || historyParts.historyHead(filePath).before > 0) ? scanBackwardActivitySync(filePath) : fromTail
   keepLastUsed(filePath, { mtimeMs, size: fileSize, rawLastUsedMs })
   return clampAcceptedMs(rawLastUsedMs, nowMs)
 }
