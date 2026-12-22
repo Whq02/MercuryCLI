@@ -102,6 +102,7 @@ function plainConsole(): bool uses files, shell {
 function fitTerminal() uses files, shell {
   const console = capabilities.isLinuxConsole()
   keys.readLinuxConsole(console)
+  keys.readWindowsConsole(hostTerminal.isLegacyWindowsConsole())
   compositor.plainMarks(console ? [...glyphs.PLAIN, ...glyphs.CONSOLE] : plainConsole() ? glyphs.PLAIN : [])
 }
 

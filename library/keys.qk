@@ -11,7 +11,7 @@ type Action = "press" | "release" | "move" | "wheelup" | "wheeldown" | "wheellef
 
 type Button = "left" | "middle" | "right" | "back" | "forward" | "none"
 
-type Reader = { pending: string, flushedHead?: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool, extended: bool }
+type Reader = { pending: string, flushedHead?: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool, extended: bool, held: bool }
 
 const PASTE_OPEN = "\x1b[200~"
 const PASTED = "\x1b[201~"
@@ -36,8 +36,18 @@ door function readsLinuxConsole(): bool {
   return linuxConsole
 }
 
+let windowsConsole = false
+
+door function readWindowsConsole(on: bool) {
+  windowsConsole = on
+}
+
+door function readsWindowsConsole(): bool {
+  return windowsConsole
+}
+
 function start(limit: int): Reader {
-  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit, cursor: false, extended: false }
+  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit, cursor: false, extended: false, held: false }
 }
 
 function asking(mut r: Reader, on: bool) {
@@ -110,7 +120,19 @@ function flush(mut r: Reader): Key[] {
 function run(mut r: Reader, s: string, ended: bool): Key[] {
   let out: Key[] = []
   let at = 0
+  let plain = false
+  if (r.held) {
+    if (s.length < 2 && !ended) {
+      return out
+    }
+    r.held = false
+    if (s.length < 2 || s.charCodeAt(1) != 10) {
+      out.push(key("enter", "", false, false, false))
+    }
+    at = 1
+  }
   while (at < s.length) {
+    const b = s.charCodeAt(at)
     if (r.pasting) {
       const close = s.indexOf(PASTED, at)
       const stop = close < 0 ? s.length - held(s, at) : close
@@ -124,12 +146,24 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
       r.pasted = []
       r.size = 0
       at = close + 6
+      plain = false
     } else if (orphaned(s, at) > 0) {
       const size = orphaned(s, at)
       if (s.charCodeAt(at) == 91 && s.charCodeAt(at + 1) == 60) {
         out.push(sgr("\x1b" + s.slice(at, at + size), 0, size + 1))
       }
       at += size
+      plain = false
+    } else if (b == 13 && at + 1 == s.length && plain && !ended) {
+      r.held = true
+      break
+    } else if (b == 13 && at + 1 < s.length && s.charCodeAt(at + 1) == 10) {
+      at += 1
+      plain = false
+    } else if (b == 13 && at + 1 < s.length && s.charCodeAt(at + 1) != 13 && s.charCodeAt(at + 1) != 27 && readsWindowsConsole()) {
+      out.push(key("text", "j", true, false, false))
+      at += 1
+      plain = false
     } else {
       let size = span(s, at)
       if (size == 0) {
@@ -140,6 +174,7 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
       }
       const k = r.cursor && position(s, at, size) ? key("reply", s.slice(at, at + size), false, false, false) : decode(s, at, size, r.extended)
       at += size
+      plain = size == 1 ? b >= 32 && b != 127 : b >= 128
       if (k != null) {
         if (k.name == "paste") {
           r.pasting = true
