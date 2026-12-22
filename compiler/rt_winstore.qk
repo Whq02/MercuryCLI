@@ -31,7 +31,7 @@ const LONGEST_WAIT = 1000
 function secret(h: block, op: number, dir: text, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
-      return root(h)
+      return home(h)
     case rt_secrets.READ:
       return read(h, dir, name)
     case rt_secrets.WRITE:
@@ -40,6 +40,20 @@ function secret(h: block, op: number, dir: text, name: text, value: int): int {
       return remove(h, dir, name)
   }
   return env(h, name)
+}
+
+function home(h: block): text {
+  const local = variable(h, literal("LOCALAPPDATA"), false)
+  const full = local != 0 && rt_secrets.absolute(local, 92)
+  const dir = full ? rt_text.join(h, local, literal("\\Quicksilver\\Secrets")) : 0
+  rt_share.lose(h, local)
+  return full ? dir : root(h)
+}
+
+function settle(h: block) {
+  if (load(h + rt_secrets.STORE) == 0) {
+    store(h + rt_secrets.STORE, home(h))
+  }
 }
 
 function root(h: block): text {

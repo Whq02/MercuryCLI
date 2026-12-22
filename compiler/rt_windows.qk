@@ -1418,6 +1418,7 @@ function outer(h: block, system: text, size: number): int {
 }
 
 function confine(h: block): int {
+  rt_winstore.settle(h)
   const given = load(h + rt_secrets.STORE)
   const home = rt_winstore.root(h)
   const done = fenced(h, given, home)

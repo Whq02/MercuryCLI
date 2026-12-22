@@ -348,6 +348,7 @@ function guard(h: block): int {
     const kept = rt_heap.alloc(h, HELD)
     store(kept + MARKS, rt_list.make(h, 0, 4))
     store(h + layout.WORKSPACE, kept)
+    rt_winstore.settle(h)
   }
   return load(h + layout.WORKSPACE)
 }
@@ -387,8 +388,8 @@ function spelt(a: text, b: text): bool {
 }
 
 function vault(h: block): int {
-  const named = load(h + rt_secrets.STORE)
-  return named == 0 ? rt_winstore.root(h) : rt_share.gain(named)
+  rt_winstore.settle(h)
+  return rt_share.gain(load(h + rt_secrets.STORE))
 }
 
 function outside(h: block, block: block, fd: handle): bool {
