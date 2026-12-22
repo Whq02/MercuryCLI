@@ -68,17 +68,12 @@ function markOnce(sessionId: string, now: int, path: string): ClearedMarkResult 
   if (map == null) {
     return { ok: false, kind: read.kind, error: read.error }
   }
-  let entries: string[] = map.keys().filter(k => k != sessionId)
-  let marked: Map<string, int> = new Map()
-  marked.set(sessionId, now)
-  for (const k of entries) {
-    marked.set(k, map.get(k) ?? 0)
-  }
-  let keys = marked.keys()
-  keys.sort((a, b) => (marked.get(b) ?? 0) - (marked.get(a) ?? 0))
   let kept: Map<string, json.Value> = new Map()
-  for (const k of keys.slice(0, CACHE_MAX)) {
-    kept.set(k, marked.get(k) ?? 0)
+  kept.set(sessionId, now)
+  for (const [id, at] of map) {
+    if (id != sessionId && kept.size < CACHE_MAX) {
+      kept.set(id, at)
+    }
   }
   durablePublish.durableAtomicPublishSync(path, `${json.stringify(entryCodec.value(kept), null, 2)}\n`, {}) catch (e) {
     return { ok: false, kind: e.phase == "rename" && durablePublish.isHeldFileErrnoCode(e.fsCode) ? "held" : "write-failed", error: e.message }

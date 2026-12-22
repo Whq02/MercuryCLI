@@ -18,7 +18,7 @@ type ManifestRow = { seq: int, h: string, pin?: bool, asked?: bool, applicabilit
 
 type Consumed = { files: string[], rows: mnemeBuffer.MnemeObservation[], staleManifests: string[], landedCount: int, landedPins: ManifestRow[] }
 
-type Candidate = { seq: int, time: string, text: string, drafted: bool }
+type Candidate = { seq: int, text: string, drafted: bool }
 
 const CONSOLIDATE_TOKENS = 5000
 const CONSOLIDATE_AGE_MS = 86400000
@@ -419,29 +419,24 @@ function mergeRestatements(mut draft: MnemeDraft, rows: AssignedRow[], docs: mne
   for (const e of entries) {
     claimed = claimed.concat(mnemeTopicDocs.expandSeqRange(e.supersedes ?? ""))
   }
-  let candidates: Candidate[] = entries.map(e => ({ seq: e.seq, time: e.time, text: e.text, drafted: true }))
+  let candidates: Candidate[] = entries.map(e => ({ seq: e.seq, text: e.text, drafted: true }))
   for (const d of docs) {
     for (const s of d.sections) {
       for (const e of s.entries) {
-        candidates.push({ seq: e.seq, time: e.time, text: e.text, drafted: false })
+        candidates.push({ seq: e.seq, text: e.text, drafted: false })
       }
     }
   }
   let profiles: Map<string, mnemeSimilarity.MergeProfile> = new Map()
   let ordered = entries
-  ordered.sort((a, b) => a.time != b.time ? (b.time < a.time ? -1 : 1) : b.seq - a.seq)
+  ordered.sort((a, b) => b.seq - a.seq)
   for (const newer of ordered) {
     if (claimed.includes(newer.seq) || draftedSupersedes(draft, newer.seq) != "") {
       continue
     }
     let targets: int[] = []
     for (const older of candidates) {
-      if (older.seq == newer.seq || protectedSeqs.includes(older.seq) || claimed.includes(older.seq) || (older.drafted && draftedSupersedes(draft, older.seq) != "")) {
-        continue
-      }
-      const oldTime = msOf(older.time)
-      const newTime = msOf(newer.time)
-      if (oldTime == null || newTime == null || oldTime > newTime || (oldTime == newTime && older.seq > newer.seq)) {
+      if (older.seq >= newer.seq || protectedSeqs.includes(older.seq) || claimed.includes(older.seq) || (older.drafted && draftedSupersedes(draft, older.seq) != "")) {
         continue
       }
       const olderKey = `${older.drafted ? "d" : "l"}${older.seq}`

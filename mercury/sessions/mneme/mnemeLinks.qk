@@ -90,7 +90,7 @@ function currentRuling(ctx: mnemeFootnotes.FootnoteContext, sessionId: string): 
   }
   let best: mnemeFootnotes.RulingRecord | null = null
   for (const r of ctx.rulings) {
-    if (r.ordinal == ordinal && (best == null || r.time > best.time || (r.time == best.time && r.seq > best.seq))) {
+    if (r.ordinal == ordinal && (best == null || r.seq > best.seq)) {
       best = r
     }
   }

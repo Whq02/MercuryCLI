@@ -44,7 +44,7 @@ function expandSeqRange(spec: string): int[] {
   return out
 }
 
-type RulingRecord = { seq: int, time: string, session: string | null, ordinal: int | null }
+type RulingRecord = { seq: int, session: string | null, ordinal: int | null }
 
 type FootnoteContext = { sessions: ledger.Entry[], rulings: RulingRecord[] }
 
@@ -93,7 +93,7 @@ function rulingRecords(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.Pi
       return
     }
     const session = sessionOfSource(entry.source)
-    out.set(entry.seq, { seq: entry.seq, time: entry.time, session, ordinal: ordinal ?? sessionOrdinal(session, sessions) })
+    out.set(entry.seq, { seq: entry.seq, session, ordinal: ordinal ?? sessionOrdinal(session, sessions) })
   }
   let queue = pins.map(pin => pin.seq)
   let walked: int[] = []
@@ -137,14 +137,8 @@ function footnoteContext(dir: string, sessions: ledger.Entry[]): FootnoteContext
 function rulingFor(entry: mnemeTopicDocs.MnemeEntry, session: string | null, ordinal: int | null, ctx: FootnoteContext): int | null {
   let best: RulingRecord | null = null
   for (const r of ctx.rulings) {
-    if (r.seq == entry.seq) {
-      continue
-    }
     const sameSession = (session != null && r.session == session) || (ordinal != null && r.ordinal == ordinal)
-    if (!sameSession || r.time > entry.time) {
-      continue
-    }
-    if (best == null || r.time > best.time || (r.time == best.time && r.seq > best.seq)) {
+    if (sameSession && (entry.seq == 0 || r.seq < entry.seq) && (best == null || r.seq > best.seq)) {
       best = r
     }
   }

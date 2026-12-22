@@ -126,7 +126,7 @@ function storeArtifact(input: StoreArtifactInput): StoreArtifactResult uses file
     }
     return { id: null, path: null }
   }
-  pruneArtifacts(scope, envInt("MERCURY_ARTIFACT_KEEP", 200))
+  pruneArtifacts(scope, envInt("MERCURY_ARTIFACT_KEEP", 200), id)
   return { id, path: blobPath }
 }
 
@@ -177,7 +177,7 @@ function getArtifact(scope: string, id: string): RetrievedArtifact | null uses f
   return { meta, content }
 }
 
-function pruneArtifacts(scope: string, keepN: int) uses files, shell, clock {
+function pruneArtifacts(scope: string, keepN: int, made: string) uses files, shell, clock {
   const keep = keepN > 0 ? keepN : 200
   const dir = getArtifactScopeDir(scope)
   const names = files.list(dir) catch {
@@ -218,7 +218,7 @@ function pruneArtifacts(scope: string, keepN: int) uses files, shell, clock {
   if (complete.length <= keep) {
     return
   }
-  complete.sort((a, b) => b.mtime - a.mtime)
+  complete.sort((a, b) => a.id == made ? -1 : b.id == made ? 1 : b.mtime - a.mtime)
   for (const gone of complete.slice(keep)) {
     removeArtifact(dir, gone.id)
   }

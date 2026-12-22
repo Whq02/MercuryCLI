@@ -99,13 +99,7 @@ function readJournal(projectKey: string | null): JournalEntry[] uses files, shel
 }
 
 function lastJournalEntry(projectKey: string | null): JournalEntry | null uses files, shell {
-  let newest: JournalEntry | null = null
-  for (const entry of readJournal(projectKey)) {
-    if (newest == null || entry.at >= newest.at) {
-      newest = entry
-    }
-  }
-  return newest
+  return readJournal(projectKey).at(-1)
 }
 
 function appendJournalEntry(projectKey: string, text: string): JournalEntry | null uses files, shell, clock {
