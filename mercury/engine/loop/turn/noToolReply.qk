@@ -153,6 +153,9 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       noted(request, session, "warning", OUTPUT_LIMIT_STOP_BUDGET)
     } else {
       pushed(request, session, [recovery(providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT)])
+      if (seat == "") {
+        runnerRows.answerGoesOn()
+      }
       state.maxOutputTokensRecoveryCount += 1
       state.lastOutputLimitReply = said
       state.stopHookActive = false

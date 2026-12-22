@@ -1,6 +1,6 @@
 type OutcomeHold = "waiting" | "released" | "draining"
 
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, goesOn: bool, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
 
 let armed = false
 let partial = false
@@ -319,7 +319,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", goesOn: false, stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -380,7 +380,26 @@ door function continuing(parts: dialog.Part[], now: int) {
   for (const row of project.itemRowsOf(scope, message, parts, 0)) {
     emitRow(rows, project.stamp(row, now))
   }
-  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "" }
+  const said = lastText(parts)
+  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "", answer: said == "" ? f.answer : f.goesOn ? f.answer + said : said, goesOn: said != "" || f.goesOn }
+}
+
+door function answerGoesOn() {
+  const f = flight
+  if (f == null) {
+    return
+  }
+  flight = { ...f, goesOn: true }
+}
+
+function lastText(parts: dialog.Part[]): string {
+  let said = ""
+  for (const part of parts) {
+    if (part.kind == "text") {
+      said = part.text == prompts.NO_CONTENT_MESSAGE ? "" : part.text
+    }
+  }
+  return said
 }
 
 door function replied(parent: string, named: string, model: string, parts: dialog.Part[], usage: dialog.Usage, stop: string, now: int) {
@@ -412,15 +431,11 @@ door function replied(parent: string, named: string, model: string, parts: dialo
     }
   }
   g.early = []
-  let said = ""
-  for (const part of parts) {
-    if (part.kind == "text") {
-      said = part.text == prompts.NO_CONTENT_MESSAGE ? "" : part.text
-    }
-  }
+  const said = lastText(parts)
   if (said != "") {
-    g.answer = said
+    g.answer = g.goesOn ? g.answer + said : said
   }
+  g.goesOn = g.goesOn && said == "" && !parts.some(part => part.kind == "call")
   g.stop = stop
   g.steps += 1
   g.usage = dialog.addUsage(g.usage, usage)
