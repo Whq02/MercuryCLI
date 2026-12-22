@@ -227,6 +227,7 @@ function direct(): string[] {
     "0 secrets.store(): string call rt_secrets.folder",
     "0 secrets.explicitStore(): bool call rt_secrets.explicit",
     "0 secrets.veil(string, string): string call rt_secrets.veil",
+    "0 secrets.guard(string, string): void call rt_secrets.guard",
     "0 secrets.redact(string, string, string): string raise rt_secrets.fault call rt_secrets.redact",
     "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll",
     "0 network.system(): string own",
