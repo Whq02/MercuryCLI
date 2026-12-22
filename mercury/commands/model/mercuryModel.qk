@@ -2,7 +2,7 @@ const ORDER = "model"
 
 const HOST_RUN = "host-run:"
 
-type Confirm = { direct?: modelCommand.Direct, value: string, id: string, plan: modelTransition.TransitionPlan, refreshed: bool, door?: string, usability?: providerUsability.ProviderUsability }
+type Confirm = { direct?: modelCommand.Direct, value: string, id: string, plan: modelTransition.TransitionPlan, staled: "" | "stale-source" | "stale-capability", door?: string, usability?: providerUsability.ProviderUsability }
 
 type Facts = { served: string, seated: bool, no1m: bool, identityShown: bool, ledger: Map<string, modelUseLedger.ModelUseRecord> }
 
@@ -75,7 +75,7 @@ door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens)
   const confirm = held.confirm
   if (confirm != null) {
     const width = slot.width ?? slot.columns
-    return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.refreshed, confirm.usability, width, tokens), width }
+    return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.staled, confirm.usability, width, tokens), width }
   }
   return MercuryModelPicker.draw(held.props, held.state, slot, tokens)
 }
@@ -162,12 +162,12 @@ door function confirming(confirm: Confirm | null) {
   held.answer = ""
 }
 
-door function replanned(plan: modelTransition.TransitionPlan, usability: providerUsability.ProviderUsability) {
+door function replanned(plan: modelTransition.TransitionPlan, usability: providerUsability.ProviderUsability, staled: "" | "stale-source" | "stale-capability") {
   const current = held?.confirm
   if (held == null || current == null) {
     return
   }
-  held.confirm = { ...current, plan, refreshed: true, usability }
+  held.confirm = { ...current, plan, staled, usability }
   held.answer = ""
 }
 
@@ -509,9 +509,10 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   const from = pickerApply.seatOf(chatting)
   const probe = modelTransition.settleModelSelection(from, id, false, "idle")
   if (probe.kind == "applied") {
-    const plan = transitionPreview.previewForSelection(history(chatting), now.served, id, clock.now())
+    const plan = transitionPreview.previewForSelection(historyOf(chatting.kept.record), now.served, id, clock.now())
     if (plan.needsChoice) {
-      confirming({ value: id, id, plan, refreshed: false, door, usability: providerUsability.usabilityForRoute(plan.targetRoute) })
+      confirming({ value: id, id, plan, staled: "", door, usability: providerUsability.usabilityForRoute(plan.targetRoute) })
+      windowRead(plan, chatting.kept.record)
       return "done"
     }
   }
@@ -549,30 +550,49 @@ function settlingEffort(session: string, level: string, standing: string, before
   return 0
 }
 
-function history(chatting: chat.Chatting): dialog.Turn[] uses files, shell, clock {
-  return focusedConnector.hasFocusedSession() ? focusedConnector.records() : transcriptReader.history(chatting.kept.record)
+function historyOf(record: string): dialog.Turn[] uses files, shell, clock {
+  return focusedConnector.hasFocusedSession() ? focusedConnector.records() : transcriptReader.history(record)
 }
 
 function previewCommand(chatting: chat.Chatting, from: string, direct: modelCommand.Direct): bool uses files, shell, screen, network, clock, secrets, random {
   const id = direct.opened.selector
-  const plan = transitionPreview.previewForSelection(history(chatting), from, id, clock.now())
+  const plan = transitionPreview.previewForSelection(historyOf(chatting.kept.record), from, id, clock.now())
   if (!plan.needsChoice) {
     return false
   }
   const base = built(chatting, null, null)
-  raise({ ...base, served: from, confirm: { value: id, id, plan, direct, refreshed: false } })
+  raise({ ...base, served: from, confirm: { value: id, id, plan, direct, staled: "" } })
   if (!chat.modelled(true)) {
     lower()
     return false
   }
+  windowRead(plan, chatting.kept.record)
   return true
 }
 
-function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, history(chatting), clock.now())
+door function windowRead(plan: modelTransition.TransitionPlan, record: string) uses files, shell, screen, network, clock, secrets, random {
+  jobs.kept(spawn planning(plan, record))
+}
+
+function planning(plan: modelTransition.TransitionPlan, record: string): int uses files, shell, screen, network, clock, secrets, random {
+  contextWindowWarmup.settledWithin(contextWindowWarmup.sourceBehind(plan.targetRoute, clock.now()), modelNameRoad.LISTS_WAIT_MS)
+  if (view()?.confirm?.plan != plan) {
+    return 0
+  }
+  const verdict = transitionPreview.reconfirmTransitionPlan(plan, historyOf(record), clock.now())
   const fresh = verdict.freshPlan
   if (!verdict.ok && fresh != null) {
-    replanned(fresh, providerUsability.usabilityForRoute(fresh.targetRoute))
+    replanned(fresh, providerUsability.usabilityForRoute(fresh.targetRoute), "")
+    chat.repaint(clock.now())
+  }
+  return 0
+}
+
+function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, historyOf(chatting.kept.record), clock.now())
+  const fresh = verdict.freshPlan
+  if (!verdict.ok && fresh != null) {
+    replanned(fresh, providerUsability.usabilityForRoute(fresh.targetRoute), verdict.reason)
     return "done"
   }
   confirming(null)
