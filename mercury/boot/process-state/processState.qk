@@ -158,7 +158,7 @@ const EVERY_WORKLOAD = ""
 
 type ModelUsage = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, contextWindow?: int, maxOutputTokens?: int, lastUsedAtMs?: int }
 
-type CostStateRestore = { totalCostUSD: float, totalAPIDuration: int, totalAPIDurationWithoutRetries: int, totalToolDuration: int, totalLinesAdded: int, totalLinesRemoved: int, lastDuration?: int, modelUsage?: Map<string, ModelUsage>, unpricedTurns?: Map<string, int>, workloadUsage?: Map<string, Map<string, ModelUsage>>, workloadUnpricedTurns?: Map<string, Map<string, int>>, credentialUsage: Map<string, Map<string, Map<string, ModelUsage>>>, credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>> }
+type CostStateRestore = { totalCostUSD: float, totalAPIDuration: int, totalAPIDurationWithoutRetries: int, totalToolDuration: int, totalLinesAdded: int, totalLinesRemoved: int, lastDuration?: int, modelUsage?: Map<string, ModelUsage>, unpricedTurns?: Map<string, int>, unpricedCeilingUSD?: Map<string, float>, workloadUsage?: Map<string, Map<string, ModelUsage>>, workloadUnpricedTurns?: Map<string, Map<string, int>>, credentialUsage: Map<string, Map<string, Map<string, ModelUsage>>>, credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>> }
 
 let totalCostUSD = 0.0
 let totalAPIDuration = 0
@@ -170,6 +170,7 @@ let totalLinesRemoved = 0
 let unknownModelCost = false
 let modelUsage: Map<string, ModelUsage> = new Map()
 let unpricedTurns: Map<string, int> = new Map()
+let unpricedCeilingUSD: Map<string, float> = new Map()
 let workloadUsage: Map<string, Map<string, ModelUsage>> = new Map()
 let workloadUnpricedTurns: Map<string, Map<string, int>> = new Map()
 let credentialUsage: Map<string, Map<string, Map<string, ModelUsage>>> = new Map()
@@ -223,6 +224,22 @@ door function addToTotalCostState(modelName: string, delta: ModelUsage) {
 
 door function getTotalCostUSD(): float {
   return totalCostUSD
+}
+
+door function addUnpricedCeiling(modelName: string, usd: float) {
+  unpricedCeilingUSD.set(modelName, (unpricedCeilingUSD.get(modelName) ?? 0.0) + usd)
+}
+
+door function getUnpricedCeilingUSD(): Map<string, float> {
+  return unpricedCeilingUSD
+}
+
+door function getBudgetSpendUSD(): float {
+  let sum = totalCostUSD
+  for (const usd of unpricedCeilingUSD.values()) {
+    sum += usd
+  }
+  return sum
 }
 
 door function getTotalAPIDuration(): int {
@@ -378,6 +395,7 @@ door function resetCostState() {
   unknownModelCost = false
   modelUsage = new Map()
   unpricedTurns = new Map()
+  unpricedCeilingUSD = new Map()
   workloadUsage = new Map()
   workloadUnpricedTurns = new Map()
   credentialUsage = new Map()
@@ -397,6 +415,7 @@ door function setCostStateForRestore(restore: CostStateRestore) {
   }
   modelUsage = restore.modelUsage ?? modelUsage
   unpricedTurns = restore.unpricedTurns ?? unpricedTurns
+  unpricedCeilingUSD = restore.unpricedCeilingUSD ?? unpricedCeilingUSD
   workloadUsage = restore.workloadUsage ?? workloadUsage
   workloadUnpricedTurns = restore.workloadUnpricedTurns ?? workloadUnpricedTurns
   credentialUsage = restore.credentialUsage
