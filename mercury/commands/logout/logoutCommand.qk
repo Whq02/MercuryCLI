@@ -13,9 +13,11 @@ door function signOutEveryEngineCredential(): string[] uses files, shell, clock,
   modelRegistry.buildProviderSnapshot()
   for (const group of accountSlots.deriveFamilySlotGroups()) {
     for (const slot of group.slots) {
-      if (slot.signedIn && !slot.envPinned) {
+      if ((slot.signedIn || slot.expired == true) && !slot.envPinned) {
         const signIn = accountSlotsCompat.signInOfSlot(slot.id)
-        const outcome = signIn != null ? accountSlotsCompat.forgetSlotSignIn(signIn) : signin.forgot(slot.kind == "api-key" ? route.login(slot.family) ?? slot.family : slot.family, slot.kind)
+        const removal = slot.removal
+        const store = removal.kind == "compat-stored-key" ? removal.store : slot.kind == "api-key" ? route.login(slot.family) ?? slot.family : slot.family
+        const outcome = signIn != null ? accountSlotsCompat.forgetSlotSignIn(signIn) : signin.forgot(store, slot.kind)
         if (!outcome.mutated && !refused.includes(outcome.note)) {
           refused.push(outcome.note)
         }
