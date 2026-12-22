@@ -227,7 +227,7 @@ function followShownMode() uses files, shell, clock, random, screen {
 }
 
 function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null = null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const decided = askedCall(t, given, use, permissionAfterHooks(t, given, use, said)) catch {
+  const decided = askedCall(t, given, use, permissionAfterHooks(t, given, use, said), { tool: t, given, use, said, freed: null }) catch {
     return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
   }
   noteDecision(t, given, use, decided)
@@ -258,7 +258,7 @@ function permissionAfterHooks(t: tool.Tool, given: json.Value, use: tool.Use, sa
 }
 
 function canUseToolDecided(t: tool.Tool, given: json.Value, use: tool.Use, forced: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const decided = askedCall(t, given, use, forced)
+  const decided = askedCall(t, given, use, forced, null)
   noteDecision(t, given, use, decided)
   return decided
 }
@@ -275,14 +275,14 @@ function noteDecision(t: tool.Tool, given: json.Value, use: tool.Use, decided: p
   }
 }
 
-function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, open: OpenAsk | null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   if (decided.behavior != "ask") {
     return decided
   }
   if (runnerAsks.armed()) {
     const began = clock.awake()
     crewmateWatch.asking(use.seat, 1)
-    const answer = answeredByHost(t, given, use, decided)
+    const answer = answeredByHost(t, given, use, decided, open)
     crewmateWatch.asking(use.seat, -1)
     waited(use.seat, clock.awake() - began)
     return answer
@@ -307,7 +307,48 @@ door function askedMs(seat: string): int {
   return askWaits.get(seat) ?? 0
 }
 
-function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clock, random, screen {
+type OpenAsk = { tool: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null, freed: permissions.PermissionResult | null }
+
+let openAsks: Map<string, OpenAsk> = new Map()
+
+door function opened(ask: OpenAsk) {
+  openAsks.set(ask.use.id, ask)
+}
+
+door function standing(): OpenAsk[] {
+  return [...openAsks.values()]
+}
+
+door function free(id: string, decided: permissions.PermissionResult) {
+  const ask = openAsks.get(id)
+  if (ask == null) {
+    return
+  }
+  openAsks.set(id, { ...ask, freed: decided })
+}
+
+door function freed(id: string): bool {
+  return openAsks.get(id)?.freed != null
+}
+
+door function closed(id: string): permissions.PermissionResult | null {
+  const ask = openAsks.get(id)
+  openAsks.delete(id)
+  return ask == null ? null : ask.freed
+}
+
+function decideOpenAsks() uses files, shell, screen, clock, random, secrets, network {
+  for (const ask of standing()) {
+    const decided = permissionAfterHooks(ask.tool, ask.given, ask.use, ask.said) catch {
+      continue
+    }
+    if (decided.behavior == "allow") {
+      free(ask.use.id, decided)
+    }
+  }
+}
+
+function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clock, random, screen, secrets, network {
   if (updates.length == 0) {
     return
   }
@@ -324,6 +365,7 @@ function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clo
       runnerRows.moded(update.mode, clock.now())
     }
   }
+  decideOpenAsks()
 }
 
 function answerWire(outcome: string, message: string): json.Value {
@@ -335,8 +377,15 @@ function answerWire(outcome: string, message: string): json.Value {
   return fields
 }
 
-function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock, random, screen {
-  const answer = runnerAsks.askPermission(t, use.id, given, decided, use.seat)
+function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, open: OpenAsk | null): permissions.PermissionResult uses files, shell, clock, random, screen, secrets, network {
+  if (open != null) {
+    opened(open)
+  }
+  const answer = runnerAsks.askPermission(t, use.id, given, decided, use.seat, () => freed(use.id))
+  const allowed = closed(use.id)
+  if (allowed != null && answer.failed) {
+    return allowed
+  }
   if (answer.outcome == "allow") {
     const rules = json.parse<permissions.PermissionUpdate[]>(json.stringify({ kind: "list", list: answer.rules })) catch {
       return { behavior: "deny", message: "Tool permission request failed: the host's rules could not be read", decisionReason: { type: "other", reason: "permission request failed" } }
@@ -352,7 +401,7 @@ function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided:
   return answer.unanswered ? { ...denied, unanswered: true } : denied
 }
 
-function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random {
+function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   const answer = QuestionPermissionRequest.settle(useChatAsks.wait(PermissionRequest.askFor(t, given, use, decided)), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
