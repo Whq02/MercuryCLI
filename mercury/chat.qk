@@ -165,7 +165,7 @@ door function dressed(state: AppStateStore.AppState, now: int): bool uses screen
     const composer = { ...current.composer, effortBaseline: null, nextPasteId: max(current.composer.nextPasteId, state.composer.nextPasteId) }
     app.state = { ...state, composer, order: current.order, permissionMode: current.permissionMode, expandedView: current.expandedView, pointer: current.pointer, messages: current.messages, helm: current.helm, chrome: current.chrome }
   } else {
-    app.state = state
+    app.state = { ...state, composer: { ...state.composer, notifications: app.state.composer.notifications } }
   }
   inputStage = "session"
   const print = pendingInput.fingerprint(state.composer)
