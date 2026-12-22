@@ -108,6 +108,10 @@ function pinnedDefault(word: BareFamilyWord): BareFamilyWordRow | null uses file
   return null
 }
 
+function runsFromPin(word: BareFamilyWord): bool {
+  return word.route == "zai" || word.route == "deepseek"
+}
+
 function listState(word: BareFamilyWord): BareFamilyListState uses files, shell, clock, random, screen, secrets {
   if (word.route == "qwen") {
     const snapshot = qwenCatalogue.getCachedQwenCatalogue()
@@ -131,7 +135,7 @@ function listState(word: BareFamilyWord): BareFamilyListState uses files, shell,
     return { kind: "unread", count: 0, fetchedAtMs: 0, error: snapshot?.lastError }
   }
   const error = gateError(word.route) ?? snapshot?.lastError
-  if (word.route == "zai" || word.route == "deepseek") {
+  if (runsFromPin(word)) {
     return error == null ? { kind: "pin", count: 0, fetchedAtMs: 0 } : { kind: "unread", count: 0, fetchedAtMs: 0, error }
   }
   return { kind: "unread", count: 0, fetchedAtMs: 0, error }

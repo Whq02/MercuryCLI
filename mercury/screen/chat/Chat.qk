@@ -159,7 +159,7 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
   useChatBoot.useChatBootNotices(clock.now())
   useChatBoot.useChatBootStart()
   useChatBoot.useChatBootLines()
-  const question = startModel.takeQuestion()
+  const question = startModel.takeQuestion(focusedConnector.focusedSessionId())
   chat.queue(question == "" ? "" : `/model ${question}`)
   chat.queue(first)
   if (!focusedConnector.landingInFlight()) {

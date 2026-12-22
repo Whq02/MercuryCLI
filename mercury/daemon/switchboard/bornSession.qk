@@ -179,19 +179,21 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   if (screenRoad) {
     computedDefault.readComputedDefaultCatalogue()
   }
-  const shown = bootBirthFacts.screenBirthModel()
+  const shown = (screenRoad ? startModel.born() : null) ?? bootBirthFacts.screenBirthModel()
   const resolved = shown == null && !agyModel.isAgyModel(req.model ?? "") ? null : bootBirthFacts.birthModelOf(facts, req.model, shown)
   const effort = modelEffort.birthEffort(facts.effort)
   bootBirthFacts.armLandingWords({ model: resolved, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
   focusedConnector.emitFocusedSessionConnectorChanged()
   const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
   if (!ensured.ok) {
+    startModel.bornIn("")
     bootBirthFacts.settleLandingWords()
     return refusedBirth(`${ensured.reason} \u{2014} \u{21b5} retries`)
   }
   const given = (req.title ?? "").trim()
   const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
   const outcome = admitAndEnter(req, resolved, title, effort, facts)
+  startModel.bornIn(outcome.ok ? outcome.sessionId : "")
   bootBirthFacts.settleLandingWords()
   return outcome
 }

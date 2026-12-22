@@ -1,6 +1,13 @@
 type StartModel = { model: string, said: string, refusal: string }
 
+type Standing = { typed: string, pinned: string | null }
+
+type BornQuestion = { typed: string, session: string }
+
+const BIRTH_LISTS_WAIT_MS = 2000
+
 let question = ""
+let bornQuestion: BornQuestion | null = null
 
 function read(typed: string, waitMs: int): StartModel uses files, shell, network, clock, random, screen, secrets {
   mercuryModel.facts()
@@ -39,18 +46,52 @@ function refusalOf(model: string): string uses files, shell, secrets, clock, ran
   return family == "" ? "" : callModelRouter.words({ kind: "signin", model: opened.selector, effort: "", login: family })
 }
 
-function standing(headless: bool) uses files, shell, network, clock, random, screen, secrets {
+function standingName(waitMs: int): Standing | null uses files, shell, network, clock, random, screen, secrets {
   const typed = settings.text("engine", "model").trim()
-  if (!headless || typed == "" || engineModel.pinnedModelSetting() != null || engineModel.parseStandingModel(typed) != typed) {
-    return
+  if (typed == "" || engineModel.pinnedModelSetting() != null || engineModel.parseStandingModel(typed) != typed) {
+    return null
   }
   const word = bareFamilyWords.BARE_FAMILY_WORDS.find(item => item.word == typed.toLowerCase())
   const known = idSpaces.recognizeModelId(typed)
   if (word == null && known.kind != "unrecognised" && !modelSpellingFold.isSpelling(typed)) {
-    return
+    return null
   }
   mercuryModel.facts()
-  modelNameRoad.readLists(word != null ? [word.route] : known.kind == "declared" ? [known.route] : catalogueOnDemand.unreadFamilies(), modelNameRoad.LISTS_WAIT_MS, clock.now())
+  modelNameRoad.readLists(word != null ? [word.route] : known.kind == "declared" ? [known.route] : catalogueOnDemand.unreadFamilies(), waitMs, clock.now())
+  if (word == null || !bareFamilyWords.runsFromPin(word) || bareFamilyWords.heldHeadId(typed) != null || !(providerUsage.familyPresence(word.route).credentialed || providerKeyCommand.configuredProviderKeyCommand(word.route) != null)) {
+    return { typed, pinned: null }
+  }
+  return { typed, pinned: bareFamilyWords.pinnedDefault(word)?.id }
+}
+
+function standing(headless: bool) uses files, shell, network, clock, random, screen, secrets {
+  const pinned = headless ? standingName(modelNameRoad.LISTS_WAIT_MS)?.pinned : null
+  if (pinned == null) {
+    return
+  }
+  processState.setEngineModelOverride(pinned)
+}
+
+function born(): string | null uses files, shell, network, clock, random, screen, secrets {
+  const name = standingName(BIRTH_LISTS_WAIT_MS)
+  if (name == null || name.pinned != null) {
+    return name?.pinned
+  }
+  if (engineModel.parseStandingModel(name.typed) != name.typed) {
+    return null
+  }
+  const matched = modelNameRoad.matchReachableModelName(name.typed, "ask")
+  if (matched == null) {
+    return null
+  }
+  if (matched.kind == "match" || matched.kind == "exact") {
+    return matched.id
+  }
+  if (catalogueOnDemand.unreadFamilies().some(family => family != "openai-compat")) {
+    return null
+  }
+  askBorn(name.typed)
+  return chooseAModel.CHOOSE_A_MODEL_ID
 }
 
 function namesNone(model: string, selector: string): string uses shell {
@@ -72,14 +113,32 @@ door function ask(typed: string) {
   processState.setEngineModelOverride(chooseAModel.CHOOSE_A_MODEL_ID)
 }
 
-door function takeQuestion(): string {
+door function askBorn(typed: string) {
+  bornQuestion = { typed, session: "" }
+}
+
+door function bornIn(session: string) {
+  const asked = bornQuestion
+  if (asked == null || asked.session != "") {
+    return
+  }
+  bornQuestion = session == "" ? null : { typed: asked.typed, session }
+}
+
+door function takeQuestion(session: string): string {
   const typed = question
   question = ""
-  return typed
+  const asked = bornQuestion
+  if (typed != "" || asked == null || session == "" || asked.session != session) {
+    return typed
+  }
+  bornQuestion = null
+  return asked.typed
 }
 
 door function answered() {
   question = ""
+  bornQuestion = null
   if (chooseAModel.isChooseAModel(processState.getEngineModelOverride())) {
     processState.setEngineModelOverride(null)
   }
