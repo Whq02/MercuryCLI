@@ -227,11 +227,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   }
   debugLog.noteLaunchArgs(argv)
   if (takesOver(parsed, argv)) {
-    const failed = takeOver.takeOver()
-    if (failed != null) {
-      screen.error(failed)
-      return 1
-    }
+    takeOver.takeOver()
   }
   mdmSettings.loadMdmSettingsAtBoot()
   const desktopReader = files.system() == "windows" && argv.length == 2 && argv[0] == "desktop-host" && argv[1] == "stream"
