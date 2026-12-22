@@ -1,3 +1,6 @@
+const WHOLE_ENDINGS = ["STOP", "MAX_TOKENS", "FINISH_REASON_UNSPECIFIED"]
+const BROKEN_ENDINGS = ["MALFORMED_FUNCTION_CALL", "MALFORMED_RESPONSE", "UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS", "MISSING_THOUGHT_SIGNATURE", "OTHER"]
+
 type Block = { kind: string, id: string, name: string, seal: string, native: string, pieces: string[] }
 
 type Stream = { blocks: Block[], response: string, requestId?: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
@@ -230,9 +233,16 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (reason != "") {
     state.stop = reason
     state.done = true
-    out.push(wirecore.event("stop", -1, "", "", reason))
+    out.push(candidates.length > 0 && WHOLE_ENDINGS.includes(reason) ? wirecore.event("stop", -1, "", "", reason) : failed(state, stoppedBy(reason, candidate)))
   }
   return out
+}
+
+function stoppedBy(reason: string, candidate: json.Value): dialog.Fault {
+  const words = wirecore.text(candidate, "finishMessage")
+  const said = words == "" ? `stream terminated by the provider: ${reason}` : words
+  const broken = candidate != null && BROKEN_ENDINGS.includes(reason)
+  return { kind: "provider-termination", code: broken ? `finish:${reason}` : "finish:content_filter", message: said, said, retryMs: -1, retryable: broken }
 }
 
 function take(mut state: Stream, part: json.Value, mut out: dialog.Event[]) {
