@@ -23,7 +23,8 @@ function concourseRecordState(rec: concourseRecord.ConcourseWorkerRecordV1, live
     return "needs-you"
   }
   if (liveness.alive) {
-    return turnSettled || admittedAtRest ? "ready-to-review" : "working"
+    const crewWorks = rec.activity != null && rec.activity.state == "waiting"
+    return (turnSettled || admittedAtRest) && !crewWorks ? "ready-to-review" : "working"
   }
   return rec.pid != null ? "needs-you" : "starting"
 }
