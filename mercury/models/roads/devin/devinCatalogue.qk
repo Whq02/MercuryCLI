@@ -104,13 +104,44 @@ function primed() uses files, shell, clock, random, screen, secrets {
   if (text == null || credential == null) {
     return
   }
+  taken(text, devinCatalogueIdentity(credential))
+}
+
+function taken(text: string, identity: string): bool {
   try {
     const shot: Held = json.parse(text)
-    if (shot.identity == devinCatalogueIdentity(credential)) {
-      keep(shot.identity, shot.snapshot)
+    if (shot.identity != identity || shot.snapshot.fetchedAtMs <= (heldFor(identity)?.fetchedAtMs ?? 0)) {
+      return false
     }
+    keep(shot.identity, shot.snapshot)
+    return true
   } catch {
+    return false
   }
+}
+
+function stale(shot: DevinCatalogueSnapshot | null, now: int): bool {
+  return shot == null || catalogueKeep.due(shot.lastAttemptAtMs ?? shot.fetchedAtMs, now)
+}
+
+function readForRefusal(now: int): DevinCatalogueSnapshot | null uses files, shell, network, clock, random, screen, secrets {
+  const credential = devinAccounts.resolveDevinCredential()
+  if (credential == null) {
+    return null
+  }
+  const identity = devinCatalogueIdentity(credential)
+  const text = catalogueKeep.kept("devin")
+  if (text != null) {
+    taken(text, identity)
+  }
+  if (stale(heldFor(identity), now)) {
+    refreshDevinCatalogue(true)
+  }
+  const shot = heldFor(identity)
+  if (shot == null || stale(shot, now) || (shot.lastError != null && !(shot.credentialRefused ?? false))) {
+    return null
+  }
+  return shot
 }
 
 function devinCatalogueRows(): DevinCatalogueRows {

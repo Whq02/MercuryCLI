@@ -114,6 +114,9 @@ function readCatalogueForRefusal(family: string, now: int): bool uses files, she
   if (family == "qwen") {
     return qwenAccounts.resolveQwenAccount() == null || qwenCatalogue.readForRefusal(now) != null
   }
+  if (family == "devin") {
+    return devinAccounts.resolveDevinAccount() == null || devinCatalogue.readForRefusal(now) != null
+  }
   if (compatChatCallModel.road(family) == null || !compatChatCallModel.credentialed(family)) {
     return true
   }
