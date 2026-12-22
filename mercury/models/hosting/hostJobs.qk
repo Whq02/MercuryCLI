@@ -219,7 +219,8 @@ function sweepHostJobs(records: hostStore.HostRecord[], progress: Map<string, Pr
       hostNotices.hostNotice(current, "failed", `${current.name}${itemGap.GAP}${words}`)
       continue
     }
-    if ((moving && (!alive || standsStill(record, progress))) || (state == "ready" && !alive)) {
+    const tunnelled = hostVendor.vendorInfo(record.vendor ?? "runpod").sleepsAfterMinutes == null
+    if ((moving && (!alive || standsStill(record, progress))) || (state == "ready" && !alive && tunnelled)) {
       const dropped = state == "ready"
       if (!alive) {
         setState(record.id, "failed", dropped ? "The tunnel to the machine closed." : "Setup stopped before finishing.")
