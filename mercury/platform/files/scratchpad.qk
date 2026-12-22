@@ -4,6 +4,7 @@ const OWNERS_SEGMENT = "scratchpad-owners"
 type ScratchpadOwner = { home: string, dir: string, pid: int, procStart?: string }
 
 let ownerRecordedFor = ""
+let endSweepSet = false
 
 function scratchpadOwnersDir(): string uses files, shell {
   return filesystem.joinWithSep(mercuryTempDir.getMercuryTempDir(), OWNERS_SEGMENT)
@@ -28,6 +29,12 @@ door function noteRecorded(dir: string) {
   ownerRecordedFor = dir
 }
 
+door function firstRecord(): bool {
+  const first = !endSweepSet
+  endSweepSet = true
+  return first
+}
+
 function writeOwnerRecord(scratchpadDir: string) uses files, shell {
   folders.make(scratchpadOwnersDir()) catch {}
   const procStart = ownerWatch.getProcessStartInstant(shell.self()) ?? ""
@@ -42,25 +49,35 @@ function ownerGone(owner: ScratchpadOwner): bool uses shell {
   return owner.pid <= 1 || !shell.alive(owner.pid)
 }
 
-function heldByAnother(scratchpadDir: string): bool uses files, shell {
+function heldFrom(scratchpadDir: string, asker: int): bool uses files, shell {
   const text = files.read(scratchpadOwnerRecord(scratchpadDir)) catch {
     return false
   }
   const owner = json.parse<ScratchpadOwner>(text) catch {
     return false
   }
-  return owner.pid != shell.self() && !ownerGone(owner)
+  return owner.pid != asker && !ownerGone(owner)
 }
 
 function ensureScratchpadDir(agentId: string | null): string uses files, shell, random {
   const dir = filesystem.getScratchpadDir(agentId)
   folders.make(dir) catch {}
   const session = agentId == null ? dir : filesystem.getScratchpadDir(null)
-  if (recorded() != session && !heldByAnother(session)) {
+  if (recorded() != session && !heldFrom(session, shell.self())) {
     noteRecorded(session)
     writeOwnerRecord(session)
+    if (firstRecord() && processState.getIsNonInteractiveSession() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
+      syncExit.registerSyncExit(_code => sweepRecorded())
+    }
   }
   return dir
+}
+
+function sweepRecorded() uses files, shell {
+  const dir = recorded()
+  if (dir != "") {
+    sweepScratchpadDir(dir, shell.self())
+  }
 }
 
 function scratchpadSegments(dir: string): string[] | null uses files, shell {
@@ -105,6 +122,14 @@ function removeEmptyAncestors(scratchpadDir: string) uses files, shell {
   }
   const style = filesPath.style()
   const sessionDir = paths.dirname(style, scratchpadDir)
+  try {
+    for (const entry of files.list(sessionDir)) {
+      if (entry.kind == "folder") {
+        removeEmptyDirectory(paths.join(style, sessionDir, entry.name))
+      }
+    }
+  } catch (e: NotFound | Denied) {
+  }
   removeEmptyDirectory(sessionDir)
   removeEmptyDirectory(paths.dirname(style, sessionDir))
 }
@@ -121,16 +146,14 @@ function forgetSweptScratchpad(dir: string) uses files, shell {
   removeEmptyAncestors(dir)
 }
 
-type ScratchpadSweep = { swept: bool, dir: string, refusal: string }
-
-function sweepScratchpadDir(dir: string): ScratchpadSweep uses files, shell {
-  const root = mercuryTempDir.getMercuryTempDir()
-  if (!dir.startsWith(root) || dir.length <= root.length) {
-    return { swept: false, dir, refusal: `${dir} is outside the temp root ${root} \u{2014} nothing swept` }
-  }
-  if (!dir.endsWith("/scratchpad")) {
-    return { swept: false, dir, refusal: `${dir} is not a scratchpad directory \u{2014} nothing swept` }
+function sweepScratchpadDir(dir: string, leaving: int): bool uses files, shell {
+  if (!isSessionScratchpad(dir) || heldFrom(dir, leaving)) {
+    return false
   }
   folders.remove(dir) catch {}
-  return { swept: true, dir, refusal: "" }
+  files.lstat(dir) catch {
+    forgetSweptScratchpad(dir)
+    return true
+  }
+  return false
 }
