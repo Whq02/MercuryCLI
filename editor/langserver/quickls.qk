@@ -18,6 +18,9 @@ function main(args: string[]): int uses files, screen, shell, clock fails files.
   if (args.length == 3 && args[0] == "--debug") {
     return checker.image(files.catalog(), target, args[1], args[2])
   }
-  screen.error("usage: quickls | quickls --check FILE.qk | quickls --debug OUTPUT FILE.qk")
+  if (args.length == 1 && args[0] == "--install") {
+    return installer.install()
+  }
+  screen.error("usage: quickls | quickls --install | quickls --check FILE.qk | quickls --debug OUTPUT FILE.qk")
   return 2
 }

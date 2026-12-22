@@ -1,11 +1,18 @@
 {
   "name": "quicksilver",
   "displayName": "Quicksilver",
-  "description": "Colours for .qk files, and quick's own errors on save.",
+  "description": "Colours, refusals as you type, definitions and types for .qk files.",
   "publisher": "quicksilver",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": { "vscode": "^1.77.0" },
   "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode the language server that you installed checks the files, not the one of the workspace."
+    }
+  },
   "contributes": {
     "languages": [
       {
@@ -27,6 +34,7 @@
         "name": "quick",
         "owner": "quick",
         "source": "quick",
+        "applyTo": "closedDocuments",
         "fileLocation": ["autoDetect", "${workspaceFolder}"],
         "severity": "error",
         "pattern": {
@@ -41,6 +49,7 @@
         "name": "quick-file",
         "owner": "quick",
         "source": "quick",
+        "applyTo": "closedDocuments",
         "fileLocation": ["autoDetect", "${workspaceFolder}"],
         "severity": "error",
         "pattern": {
@@ -51,18 +60,11 @@
         }
       }
     ],
-    "keybindings": [
+    "commands": [
       {
-        "key": "ctrl+s",
-        "mac": "cmd+s",
-        "when": "editorLangId == quicksilver",
-        "command": "runCommands",
-        "args": {
-          "commands": [
-            "workbench.action.files.save",
-            { "command": "workbench.action.tasks.runTask", "args": "quickls --check" }
-          ]
-        }
+        "command": "quicksilver.restart",
+        "category": "Quicksilver",
+        "title": "Start the Language Server Again"
       }
     ]
   }

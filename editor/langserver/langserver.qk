@@ -75,8 +75,11 @@ function handle(mut s: Server, body: string) uses files, screen, clock {
   try {
     take(s, m)
   } catch (e: json.Mismatch) {
+    const why = "Invalid params: a field is missing or has another type"
     if (m.id != null) {
-      refuse(m.id, -32602, "Invalid params: a field is missing or has another type")
+      refuse(m.id, -32602, why)
+    } else {
+      send(json.stringify({ jsonrpc: "2.0", method: "window/logMessage", params: { type: 1, message: `${m.method}: ${why}` } }))
     }
   }
 }

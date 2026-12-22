@@ -567,14 +567,15 @@ function contents(paths: string[]): Map<string, string> uses files fails NotFoun
   return given
 }
 
-function identity(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target): string {
+function identity(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target): string uses files {
   let parts: string[] = [target.name, runtime]
   for (const path of paths) {
     const text = given[path]
-    if (text.includes("carried(\"")) {
-      return ""
-    }
     parts.push(path, text)
+    for (const named of text.split("carried(\"").slice(1)) {
+      const held = named.slice(0, named.indexOf("\"")).split("{target}").join(target.name)
+      parts.push(held, kept(held))
+    }
   }
   let packed: string[] = []
   for (const part of parts) {

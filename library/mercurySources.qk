@@ -15,8 +15,10 @@ function application(): string[] uses files fails NotFound | Denied {
   return found.concat(tools())
 }
 
+const INSTALLER = ["library/paths.qk", "library/regex.qk", "library/regexback.qk", "library/regexparse.qk", "library/regexprog.qk", "library/regexscan.qk", "library/regexunicode.qk", "mercury/platform/environment/hostEnv.qk", "mercury/platform/host-os/programs.qk", "mercury/platform/host-os/vendors.qk", "mercury/platform/processes/spawnPlan.qk", "mercury/platform/processes/which.qk", "mercury/platform/shell/bash/shellQuote.qk", "mercury/platform/shell/windowsBatchLine.qk", "mercury/transport/wirecrc.qk"]
+
 function server(): string[] uses files fails NotFound | Denied {
-  return listed("editor/langserver", "").concat(tools())
+  return listed("editor/langserver", "").concat(INSTALLER, tools())
 }
 
 function tools(): string[] uses files fails NotFound | Denied {
