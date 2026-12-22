@@ -297,6 +297,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   crew.attach(live.record)
   if (live.resumeOf != "" && crew.firstTurnOf(live.record)) {
     resumeHydration.hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
+    restartCarry.restoreCrew(live, new Map(), clock.now())
   }
   joinSession(live)
   const first = item.parts.at(0)
