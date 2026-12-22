@@ -122,6 +122,10 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
       return refused(`${providerUsage.withdrawnChoiceWords(model, model)}: /model or /defaultprovider ${defaultProviderRung.defaultProviderWord(withdrawn)} picks it again (--model on a headless run).`, "bad_request", target)
     }
     compatCatalogue.refreshCompatCatalogues(false, resolved.endpoint.name, now)
+    const unlisted = compatAccounts.compatModelUnlisted(resolved, model, now)
+    if (unlisted != null) {
+      return refused(unlisted, "bad_request", target)
+    }
     road = roadNamed(resolved.endpoint.name, resolved.wireId)
     if (road == null) {
       return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)

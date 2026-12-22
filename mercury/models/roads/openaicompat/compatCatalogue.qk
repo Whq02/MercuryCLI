@@ -203,6 +203,10 @@ function refreshCompatCatalogues(force: bool, name: string | null, now: int) use
     if (!force && held != null && !catalogueKeep.due(held.attemptedAtMs, now)) {
       continue
     }
+    if (!force && taken(endpoint, id) && !catalogueKeep.due(cached(id)?.attemptedAtMs ?? 0, now)) {
+      catalogueEpoch.bumpCatalogueEpoch()
+      continue
+    }
     const key = keyText(endpoint.name)
     const host = keyHostOf(endpoint)
     try {
@@ -224,18 +228,58 @@ function primed() uses files, shell, clock, random, screen, secrets {
   }
   for (const endpoint of endpoints) {
     const id = endpoint.named ? identity(endpoint) : ""
-    const text = id == "" || cached(id) != null ? null : catalogueKeep.kept(`compat-${endpoint.name}`)
-    if (text == null) {
-      continue
-    }
-    try {
-      const shot: Kept = json.parse(text)
-      if (shot.id == id) {
-        remember(id, shot.catalogue)
-      }
-    } catch {
+    if (id != "" && cached(id) == null) {
+      taken(endpoint, id)
     }
   }
+}
+
+function taken(endpoint: compatEndpoints.CompatEndpoint, id: string): bool uses files, shell {
+  const text = catalogueKeep.kept(`compat-${endpoint.name}`)
+  if (text == null) {
+    return false
+  }
+  try {
+    const shot: Kept = json.parse(text)
+    if (shot.id != id || shot.catalogue.fetchedAtMs <= (cached(id)?.fetchedAtMs ?? 0)) {
+      return false
+    }
+    remember(id, shot.catalogue)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function lacks(endpoint: compatEndpoints.CompatEndpoint, wireId: string, now: int): bool uses files, shell, clock, random, screen, secrets {
+  if (endpoint.models.length > 0) {
+    return !endpoint.models.includes(wireId)
+  }
+  const id = identity(endpoint)
+  if (cached(id)?.models.includes(wireId) ?? false) {
+    return false
+  }
+  if (taken(endpoint, id)) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  const held = cached(id)
+  if (held == null || held.fetchedAtMs <= 0 || held.models.includes(wireId)) {
+    return false
+  }
+  return !catalogueKeep.due(held.attemptedAtMs, now) || wake.sleepingHostReading(endpoint) != null
+}
+
+function refusalAfterRead(model: string, now: int): string | null uses files, shell, network, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
+  const refusal = compatAccounts.compatModelRefusal(model)
+  if (refusal != null) {
+    return refusal
+  }
+  const resolved = compatAccounts.compatModelEndpoint(model)
+  if (resolved == null || compatEndpointModelIds(resolved.endpoint).includes(resolved.wireId)) {
+    return null
+  }
+  refreshCompatCatalogues(false, resolved.endpoint.name, now)
+  return compatAccounts.compatModelUnlisted(resolved, model, now)
 }
 
 function wiredSignIn(name: string): signInList.SignIn | null {
