@@ -291,7 +291,7 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
     nowLabel: nowLabel ?? "",
     nowLive: nowWordsAreLive(activity, nowLabel),
     newborn: rec.bornBlankAt != null && rec.lastDeliveryAt == null,
-    finishedUnseen: state == "ready-to-review" && settledAt != null && settledAt > (seenAt.get(rec.sessionId) ?? 0),
+    finishedUnseen: state == "ready-to-review" && settledAt != null && settledAt != seenAt.get(rec.sessionId),
     kind: rec.kind,
     scheduleNextFireMs: next,
     workspaceDir: rec.workspaceId,
@@ -594,7 +594,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
   }
 }
 
-function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses files, shell, clock {
+function markDraftMap(field: string, sessionId: string, mark: int, now: int, cap: int) uses files, shell, clock {
   const path = draftPath()
   if (path == null) {
     return
@@ -612,8 +612,7 @@ function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses
       entries.push([id, at.int])
     }
   }
-  entries.push([sessionId, now])
-  entries.sort((a, b) => a[1] - b[1])
+  entries.push([sessionId, mark])
   let kept: Map<string, json.Value> = new Map()
   for (const [id, at] of entries.slice(max(0, entries.length - cap))) {
     kept.set(id, at)
@@ -625,11 +624,15 @@ function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses
 }
 
 function markParkedCleared(sessionId: string, now: int) uses files, shell, clock {
-  markDraftMap("parkedCleared", sessionId, now, PARKED_CLEARED_CAP)
+  markDraftMap("parkedCleared", sessionId, now, now, PARKED_CLEARED_CAP)
 }
 
 function markSessionSeen(sessionId: string, now: int) uses files, shell, clock {
-  markDraftMap("sessionSeenAt", sessionId, now, PARKED_CLEARED_CAP)
+  const settled = concourseStore.readSessionWorkers().values().find(rec => rec.sessionId == sessionId && rec.endedAt == null)?.lastTurnSettledAt
+  if (settled == null) {
+    return
+  }
+  markDraftMap("sessionSeenAt", sessionId, settled, now, PARKED_CLEARED_CAP)
 }
 
 type HeldDispatch = { clientMessageId: string, envelopeKey: string, prompt: string | null, op: Map<string, json.Value> }
