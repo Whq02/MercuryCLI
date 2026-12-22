@@ -367,7 +367,8 @@ function framed(card: Card, scroll: int, cols: int, termRows: int, t: mercuryTok
 function headerRow(subtitle: string, right: string, inner: int, plain: bool, t: mercuryTokens.Tokens): string {
   const room = max(0, inner - wrap.width(right) - 1)
   const lockup = widgetsComponents.ProductLockup("extensions", subtitle, " \u{2014} ", plain, t)
-  return compositor.fit(wrap.lines(lockup, max(1, room))[0] ?? "", room) + " " + right
+  const title = wrap.width(lockup) <= room ? lockup : color.bold(subtitle, t.textPrimary)
+  return compositor.fit(wrap.clip(title, room, "\u{2026}"), room) + " " + right
 }
 
 function cardOf(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, facts: Facts, kb: extensionBindings.ExtensionsBindings, inner: int, compact: bool, t: mercuryTokens.Tokens): Card {
