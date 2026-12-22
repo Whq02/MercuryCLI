@@ -34,7 +34,7 @@ function firstSentOf(stored: string): FirstSent {
 function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, clock, random, screen {
   const native = toolTimeline.inlineChanges(request.model, deferralWire.deferralWireFormFor(request.model))
   const key = conversationKey(request)
-  const recorded = toolSchemaCache.getConversationToolSchemas(key)
+  const recorded = recordedDefinitions(request.history, key)
   const rendered = toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model)).map(tool => tool.name)
   let sent: dialog.Tool[] = []
   for (const tool of request.tools) {
