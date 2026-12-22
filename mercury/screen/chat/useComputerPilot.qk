@@ -42,6 +42,16 @@ function left() uses files, shell, network, clock, random, screen {
   desktopClaim.servePilot("", false)
 }
 
+function handOver() uses files, shell, network, clock, random, screen {
+  const p = computerPilot.pilotNow()
+  if (p == null) {
+    return
+  }
+  computerPilot.dropHost()
+  computerPilot.keepPilot({ id: p.id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
+  desktopClaim.servePilot("", false)
+}
+
 function tick() uses files, shell, network, clock, random, screen, secrets {
   const p = computerPilot.pilotNow()
   if (p == null) {

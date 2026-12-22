@@ -338,6 +338,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     }
     const route = chat.routed()
     if (route != "") {
+      useComputerPilot.handOver()
       wait = overChat(route) ? 0 : -1
       continue
     }
