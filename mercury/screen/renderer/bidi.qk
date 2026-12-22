@@ -119,13 +119,24 @@ function reorderStretch(characters: BidiChar[]): BidiChar[] | null {
     return null
   }
   const embedding = unicodeBidi.levels(text, "auto")
+  let cells: BidiChar[] = []
   let levels: int[] = []
   let offset = 0
   for (const ch of characters) {
-    levels.push(embedding[offset] ?? 0)
-    offset += pointsOf(ch.value).length
+    const level = embedding[offset] ?? 0
+    const points = pointsOf(ch.value)
+    let cell = ch
+    if (level % 2 == 1 && points.length == 1 && unicodeBidi.mirrored(points[0]) != points[0]) {
+      const value = utf8.char(unicodeBidi.mirrored(points[0])) catch (e: utf8.BadScalar) {
+        return null
+      }
+      cell = { ...ch, value }
+    }
+    cells.push(cell)
+    levels.push(level)
+    offset += points.length
   }
-  return ordered(characters, levels)
+  return ordered(cells, levels)
 }
 
 function ordered(items: BidiChar[], levels: int[]): BidiChar[] {
