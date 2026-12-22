@@ -97,9 +97,8 @@ function interruptSession(sessionId: string, zone: localtime.Zone): contracts.Co
 function redirectSession(sessionId: string, instruction: string, clientMessageId: string): contracts.ControlNote uses files, shell, network, clock, random {
   const receipt = boardControl.executeBoardControl({ verb: "session.redirect", sessionId, clientMessageId, instruction, by: "operator" })
   boardControl.noteBoardControl(receipt, null)
-  const detail = receipt.detail ?? ""
-  if (detail.startsWith("session-paused") || receipt.outcome == "failed") {
-    return { state: "held", reason: detail, next: "\u{21b5} again replays after resume" }
+  if (receipt.outcome == "queued") {
+    return { state: "held", reason: receipt.detail }
   }
   return noteOf(receipt.outcome, receipt.detail)
 }

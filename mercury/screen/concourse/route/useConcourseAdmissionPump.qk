@@ -11,40 +11,6 @@ function handedBack(): int uses files, shell, screen, network, clock, random, se
   return count + attachedSession.healStaleAttachRecords()
 }
 
-function deliverHeld(now: int): bool uses files, shell, network, clock {
-  const deliveries = concourseSnapshot.readConcourseHeldDeliveries()
-  if (deliveries.size == 0) {
-    return false
-  }
-  let refreshed = false
-  const workers = [...concourseStore.readSessionWorkers().values()]
-  const ledger = concourseDispatch.readConcourseDispatches()
-  for (const [sessionId, held] of deliveries) {
-    const drec = ledger.get(held.clientMessageId)
-    if (drec == null || drec.heldReason == null || drec.state != "queued") {
-      concourseSnapshot.writeConcourseHeldDelivery(sessionId, null, now)
-      continue
-    }
-    const w = workers.find(x => x.sessionId == sessionId && x.endedAt == null)
-    if (w == null || w.attachedAt != null || w.pausedAt != null || w.attachRequestedAt != null) {
-      continue
-    }
-    let asked: Map<string, json.Value> = new Map()
-    asked.set("op", jsonvalue.text("concourseDispatch"))
-    asked.set("clientMessageId", jsonvalue.text(held.clientMessageId))
-    asked.set("prompt", jsonvalue.text(held.text))
-    asked.set("workspaceDir", jsonvalue.text(""))
-    asked.set("targetSessionId", jsonvalue.text(sessionId))
-    asked.set("by", jsonvalue.text("operator"))
-    const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
-    if (reply.ok || protocol.text(reply.fields, "heldReason") == "") {
-      concourseSnapshot.writeConcourseHeldDelivery(sessionId, null, now)
-      refreshed = true
-    }
-  }
-  return refreshed
-}
-
 function sweepNeedsYou(snap: contracts.ConcourseSnapshotV1) uses files, shell, clock, random {
   if (snap.needsYou.length == 0) {
     return
@@ -142,9 +108,6 @@ function useConcourseAdmissionPump(snap: contracts.ConcourseSnapshotV1, now: int
   let out: Pumped = { note: null, refresh: false, drains: [] }
   if (handedBack() > 0) {
     out.note = { state: "applied", reason: "the session was handed back \u{2014} it lives on the board again" }
-    out.refresh = true
-  }
-  if (deliverHeld(now)) {
     out.refresh = true
   }
   sweepNeedsYou(snap)

@@ -37,6 +37,7 @@ type ConcourseDispatchRequest = {
   content: json.Value[] | null,
   sentAt: string | null,
   origin: json.Value,
+  holdWhilePaused?: bool,
   launch: admit.ConcourseAdmitRequest,
 }
 
@@ -392,7 +393,10 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
     return heldFor(rec, "session-with-you", targetRec.runnerId, target, "this session is with you in the terminal \u{2014} say it there, or leave it and this message delivers on its own", { verb: "queue", label: "it delivers on its own after you leave the session" })
   }
   if (!report && targetRec != null && targetRec.pausedAt != null) {
-    return heldFor(rec, "session-paused", targetRec.runnerId, target, `paused by ${targetRec.pausedBy ?? "operator"} \u{2014} resume the session and this message delivers on its own`, { verb: "retry", label: "resume the session \u{2014} the message delivers on its own" })
+    if (req.holdWhilePaused == true || rec.heldOp != null) {
+      return heldFor({ ...rec, heldOp: heldOpOf(req) }, "session-paused", targetRec.runnerId, target, "the session is paused \u{2014} resume it and this message delivers on its own", { verb: "retry", label: "resume the session \u{2014} the message delivers on its own" })
+    }
+    return heldFor(rec, "session-paused", targetRec.runnerId, target, "the session is paused \u{2014} press p on its row in the Session Manager, then send this again", { verb: "retry", label: "resume the session, then send this again" })
   }
   const parkWords = "the session is parking \u{2014} once its runner has left, a replay revives it and delivers into the same chat"
   const parkMove: concourseAdmission.ConcourseMoveV1 = { verb: "retry", label: "it delivers once the park has landed" }
@@ -741,15 +745,14 @@ function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest
 function resumeWaiting(short: string) uses files, shell, screen, network, clock, random, secrets {
   const seat = roster.seatOf(short)
   if (seat == null || seat.ready != true || !seat.connected || seat.intentionalStop) return
-  const pending = readConcourseDispatches().values().filter(rec => rec.workerId == short && rec.heldReason == WAITING_FOR_RUNNER && rec.state == "queued" && rec.deliveredAt == null)
-  if (pending.length == 0) return
+  const waiting = readConcourseDispatches().values().filter(rec => rec.state == "queued" && rec.deliveredAt == null && (rec.heldReason == WAITING_FOR_RUNNER ? rec.workerId == short : rec.heldReason == "session-paused" && rec.heldOp != null))
+  if (waiting.length == 0) return
   const worker = seatState.liveRecordByShort(short)
   if (worker == null || worker.stoppedAt != null || !workerIdentity.workerPidAlive(worker)) return
+  let pending = waiting.filter(rec => rec.sessionId == worker.sessionId && (rec.heldReason == WAITING_FOR_RUNNER || worker.pausedAt == null))
   pending.sort((left, right) => left.acceptedAt - right.acceptedAt)
   for (const item of pending) {
-    if (item.sessionId != worker.sessionId) continue
-    const replay = replayHeldRecord(item)
-    if (!replay.ok) break
+    if (!replayHeldRecord(item).ok) return
   }
 }
 

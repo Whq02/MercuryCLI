@@ -635,10 +635,6 @@ function markSessionSeen(sessionId: string, now: int) uses files, shell, clock {
 
 type HeldDispatch = { clientMessageId: string, envelopeKey: string, prompt: string | null, op: Map<string, json.Value> }
 
-type HeldDelivery = { clientMessageId: string, text: string }
-
-const SESSION_DRAFT_CAP = 24
-
 type QueuedEntry = { clientMessageId: string, text: string, mintedAtMs: int }
 
 function draftRaw(): Map<string, json.Value> uses files, shell {
@@ -721,45 +717,6 @@ function writeConcourseHeldDispatch(held: HeldDispatch | null, now: int) uses fi
     entry.set("op", { kind: "map", map: held.op })
     raw.set("heldDispatch", { kind: "map", map: entry })
   }
-  raw.set("updatedAtMs", { kind: "int", int: now })
-  writeDraftRaw(raw)
-}
-
-function readConcourseHeldDeliveries(): Map<string, HeldDelivery> uses files, shell {
-  let out: Map<string, HeldDelivery> = new Map()
-  const held = draftRaw().get("heldDeliveries")
-  if (held == null || held.kind != "map") {
-    return out
-  }
-  for (const [sessionId, value] of held.map) {
-    const id = wirecore.text(value, "clientMessageId")
-    const text = wirecore.at(value, "text")
-    if (id == "" || text == null || text.kind != "string") {
-      continue
-    }
-    out.set(sessionId, { clientMessageId: id, text: text.string })
-  }
-  return out
-}
-
-function writeConcourseHeldDelivery(sessionId: string, held: HeldDelivery | null, now: int) uses files, shell {
-  let raw = draftRaw()
-  const prior = raw.get("heldDeliveries")
-  let map: Map<string, json.Value> = prior != null && prior.kind == "map" ? prior.map : new Map()
-  map.delete(sessionId)
-  if (held != null) {
-    let entry: Map<string, json.Value> = new Map()
-    entry.set("clientMessageId", { kind: "string", string: held.clientMessageId })
-    entry.set("text", { kind: "string", string: held.text })
-    map.set(sessionId, { kind: "map", map: entry })
-    const keys = [...map.keys()]
-    if (keys.length > SESSION_DRAFT_CAP) {
-      for (const k of keys.slice(0, keys.length - SESSION_DRAFT_CAP)) {
-        map.delete(k)
-      }
-    }
-  }
-  raw.set("heldDeliveries", { kind: "map", map })
   raw.set("updatedAtMs", { kind: "int", int: now })
   writeDraftRaw(raw)
 }

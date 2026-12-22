@@ -233,6 +233,7 @@ function dispatched(raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEp
     content: content != null && content.kind == "list" && content.list.length > 0 ? content.list : null,
     sentAt: named(raw, "sentAt"),
     origin: report || screenCommand ? origin : null,
+    holdWhilePaused: protocol.flag(raw, "holdWhilePaused"),
     launch: {
       workspaceDir, isolation,
       modelKey: named(raw, "model") ?? named(raw, "modelKey"),

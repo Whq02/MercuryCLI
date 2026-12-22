@@ -57,6 +57,7 @@ function redirect(sessionId: string, clientMessageId: string, instruction: strin
   asked.set("workspaceDir", jsonvalue.text(""))
   asked.set("targetSessionId", jsonvalue.text(sessionId))
   asked.set("by", jsonvalue.text(by))
+  asked.set("holdWhilePaused", { kind: "bool", bool: true })
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
   const gone = !reply.ok && lost(reply)
   const heldReason = said(reply, "heldReason")
