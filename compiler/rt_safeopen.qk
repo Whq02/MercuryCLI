@@ -645,7 +645,7 @@ function same(h: block, linux: number, fd: handle, found: block): bool {
 
 function metadata(dir: handle, name: block, flags: number, mask: number, facts: block): number {
   const status = retry(LINUX_STATX, dir, name, flags, mask, facts)
-  if (status != -38) {
+  if (status != -38 && status != -1) {
     return status
   }
   const old = stackBytes(144)
