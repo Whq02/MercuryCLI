@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v1.0.0-beta.1) — must exist'
+        description: 'Release tag to stage as a draft (e.g. v1.0.0-beta.1) — must exist'
         required: true
       unsigned:
-        description: 'Publish WITHOUT the release key (no MERCURY_SIGNING_KEY secret): the archives carry no provenance signature, their names end in -unsigned, and mercury update in earlier installs does not pick them up'
+        description: 'Stage a draft WITHOUT the release key (no MERCURY_SIGNING_KEY secret): the archives carry no provenance signature, their names end in -unsigned, and mercury update in earlier installs does not pick them up'
         type: boolean
         required: false
         default: false
@@ -147,21 +147,76 @@ jobs:
         if: matrix.target == 'windows-x64'
         uses: ./.github/actions/windows-vulkan-sdk
       - name: Build the voice capture pack
-        continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack voice --target ${{ matrix.target }}
       - name: Build the on-device transcriber pack
         run: bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
       - name: Build the desktop driver pack
-        continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack desktop --target ${{ matrix.target }}
       - name: Build the semantic embedder pack
-        continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack embed --target ${{ matrix.target }}
       - name: Fetch the shipped embedding model (hash-verified)
-        continue-on-error: true
         run: bun run scripts/vendor/fetch-embed-models.ts --default
       - name: native build
         run: bun run build.ts --target ${{ matrix.target }}
+      - name: Check the packs shipped in 1.1.10
+        shell: bash
+        env:
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          bun -e '
+            import { createHash } from "node:crypto"
+            import { readFileSync, readdirSync, statSync } from "node:fs"
+            import { join } from "node:path"
+            import { buildPlatformOf } from "./src/platform/update-channel/releaseTarget.ts"
+            import { checkNativePackDir, nativePackDirFor, nativePlatform } from "./src/platform/native/pack.ts"
+            import { NATIVE_FILES, nativeFileName } from "./scripts/vendor/nativeFiles.ts"
+            const json = file => JSON.parse(readFileSync(file, "utf8"))
+            const need = (...parts) => {
+              const file = join("dist", ...parts)
+              const entry = statSync(file)
+              if (!entry.isFile() || !entry.size) throw new Error(`Missing or empty: ${file}`)
+            }
+            const m = json("dist/manifest.json")
+            if (m.target.release !== process.env.RELEASE_TARGET) throw new Error("Unexpected release target")
+            if (!Array.isArray(m.degraded) || m.degraded.length) throw new Error(`Degraded release: ${m.degraded}`)
+            need(m.search.path)
+            for (const pack of [m.runtime, m.pythonRuntime, m.shellEngine, m.bash]) need(pack.path, pack.binary)
+            for (const lib of m.runtime.libraries ?? []) need(m.runtime.path, lib.path)
+            need(m.pythonDebugger.path, m.pythonDebugger.adapterEntry, "__main__.py")
+            need(m.pyright.path, "pyright.pack")
+            need(m.pyright.path, "launch.cjs")
+            need(m.jsDebug.path, m.jsDebug.serverEntry)
+            need(m.typescript.path, m.typescript.compilerEntry)
+            if (readdirSync(join("dist", m.typescript.path)).filter(f => /^lib(\..*)?\.d\.ts$/.test(f)).length < 108) throw new Error("Missing TypeScript libraries")
+            for (const pkg of m.imageProcessing.packages) need(m.imageProcessing.path, "node_modules", pkg, "package.json")
+            for (const file of m.jsonQuery.files) need(m.jsonQuery.path, file.path)
+            need("vendor/pdfjs/pdfTextWorker.mjs")
+            need(m.documentLibraries.path, "document-libs.lock.json")
+            need(m.treeSitter.path, m.treeSitter.loaderEntry)
+            need(m.treeSitter.path, "tree-sitter.wasm")
+            const grammars = json(join("dist", m.treeSitter.path, "vendor.json")).grammars
+            if (new Set(grammars).size < 57) throw new Error("Missing grammars")
+            for (const wasm of grammars) need(m.treeSitter.path, wasm + ".zst")
+            const assets = m.runnerFiles.filter(f => f.name.startsWith("vendor/bundled-assets/"))
+            if (assets.length < 10) throw new Error("Missing bundled assets")
+            for (const asset of assets) need(asset.name)
+            const { platform, arch } = buildPlatformOf(process.env.RELEASE_TARGET)
+            const target = nativePlatform(platform, arch)
+            const check = checkNativePackDir(nativePackDirFor("dist", target), { platform: target, digest: true })
+            if (check.state !== "ok") throw new Error(check.note)
+            for (const spec of NATIVE_FILES) {
+              const file = nativeFileName(spec, target)
+              const entry = check.manifest.files.find(row => row.file === file)
+              for (const pack of spec.packs) {
+                if (!entry?.packs.includes(pack) || !check.manifest.packs[pack]) throw new Error(`Missing ${pack} in ${file}`)
+              }
+            }
+            const lock = json("vendor/embed-models.lock.json")
+            const model = lock.models.find(row => row.name === lock.default)
+            const bytes = readFileSync(join("dist/vendor/embed-models", model.file))
+            if (bytes.length !== model.bytes || createHash("sha256").update(bytes).digest("hex") !== model.sha256) throw new Error(`Missing or corrupt model: ${model.file}`)
+            console.log(`${m.target.release}: packs present; ${model.file} ${bytes.length} bytes and SHA-256 verified`)
+          '
       - name: signing key (the secret, or the unsigned decision)
         id: signing
         shell: bash
@@ -214,7 +269,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: publish to Releases
+    name: stage the release draft
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -252,13 +307,13 @@ jobs:
       - name: resolve tag
         id: tag
         run: echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
-      - name: create release (prerelease for -<label>.N)
+      - name: create release draft (prerelease for -<label>.N)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG='${{ steps.tag.outputs.tag }}'
           if gh release view "$TAG" --json tagName -q .tagName >/dev/null 2>&1; then
-            echo "release $TAG already published by the paired trigger — settling neutral (RL-01)"
+            echo "release $TAG already created by the paired trigger — settling neutral (RL-01)"
             exit 0
           fi
           PRERELEASE=''
@@ -273,14 +328,14 @@ jobs:
           done
           if node scripts/release/notesFromChangelog.mjs "$TAG" > release-notes.md; then
             { printf '%s\n\n' "$PROVENANCE_NOTE"; cat release-notes.md; } > release-notes-final.md
-            gh release create "$TAG" $PRERELEASE \
+            gh release create "$TAG" --draft $PRERELEASE \
               --title "Mercury $TAG" \
               --notes-file release-notes-final.md \
               assets/mercury-*.tar.gz assets/mercury-*.zip assets/SHA256SUMS.txt "${SIGNATURES[@]}"
           else
             RANGE="$(python3 -c 'import json;print(json.load(open("package.json"))["engines"]["node"])')"
             NOTES=$(printf '%s\n\nPrivate collaborator build of commit %s.\n\nInstall: download your OS archive, extract, run mercury/mercury (mercury\\mercury.exe on Windows). The archive carries its own Node 26 LTS runtime, so no Node install is needed; MERCURY_NODE or a PATH Node inside %s may stand in for it. See README-FIRST.md inside the archive.' "$PROVENANCE_NOTE" "$GITHUB_SHA" "$RANGE")
-            gh release create "$TAG" $PRERELEASE \
+            gh release create "$TAG" --draft $PRERELEASE \
               --title "Mercury $TAG" \
               --notes "$NOTES" \
               assets/mercury-*.tar.gz assets/mercury-*.zip assets/SHA256SUMS.txt "${SIGNATURES[@]}"
