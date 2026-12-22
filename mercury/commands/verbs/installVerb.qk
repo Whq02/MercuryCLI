@@ -78,7 +78,10 @@ function attemptInstall(roots: installLayout.LayoutRoots, command: string, progr
     return refusedInstall("verify", `signature verdict ${verdict.state}: ${artifactVerify.describeSignatureVerdict(verdict)}`, updateService.SIGNATURE_REMEDY)
   }
   const lock = installLayout.acquireUpdateLock(roots)
-  if (lock.state != "acquired") {
+  if (lock.state == "failed") {
+    return refusedInstall("lock", lock.note, `${lock.remedy}, then rerun the installer`)
+  }
+  if (lock.state == "held") {
     return refusedInstall("lock", "another install/update is already running", `wait for it to finish, then rerun \`${product.binaryName()} install\``)
   }
   blobStore.sweepCut(roots.versionsDir)

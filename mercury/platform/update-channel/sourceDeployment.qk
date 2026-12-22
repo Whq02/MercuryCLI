@@ -38,7 +38,7 @@ function deploy(): int uses files, shell, clock, random, screen {
   const r = roots(home)
   const lock = installLayout.acquireUpdateLock(r)
   if (lock.state != "acquired") {
-    screen.error("another source deployment is running")
+    screen.error(lock.state == "held" ? "another source deployment is running" : lock.note)
     return 1
   }
   let created = false

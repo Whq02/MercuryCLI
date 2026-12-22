@@ -4,7 +4,7 @@ type PointerState = { state: "ok", value: string } | { state: "absent" } | { sta
 
 type PointerSwitch = { previous: string | null, priorPrevious: string | null }
 
-type LockResult = { state: "acquired", lock: int } | { state: "held" }
+type LockResult = { state: "acquired", lock: int } | { state: "held" } | { state: "failed", note: string, remedy: string }
 
 type InstallOutcome = { state: "installed", previous: string | null } | { state: "failed", stage: string, note: string, held: string, previous: string | null, restored: bool }
 
@@ -264,11 +264,15 @@ function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files,
 }
 
 function acquireUpdateLock(roots: LayoutRoots): LockResult uses files {
-  folders.make(roots.versionsDir) catch {}
   try {
+    folders.make(roots.versionsDir)
     return { state: "acquired", lock: files.lock(join(roots.versionsDir, ".update.lock")) }
-  } catch {
+  } catch (e: files.Locked) {
     return { state: "held" }
+  } catch (e: files.NotFound | files.Denied) {
+    const code = e.kind == "Denied" ? e.code : ""
+    const remedy = code == "ENOSPC" || code == "EDQUOT" ? "free disk space" : `make sure you can write to ${roots.versionsDir}`
+    return { state: "failed", note: prompts.adapterNotWritten(e.path, code), remedy }
   }
 }
 
