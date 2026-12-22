@@ -1,4 +1,4 @@
-type Devices = { keyboards: int[], pointers: int[], masters: int[] }
+type Devices = { keyboards: int[], pointers: int[] }
 type Watch = { extension: int, root: int, devices: Devices, control: int, alt: int, editing: bool, selection: int, utf8: int, property: int }
 
 type Exposure = { x: int, y: int, stripe: string }
@@ -39,7 +39,6 @@ door function xi(name: string): int uses shell fails system.Missing {
 
 door function devices(server: int): Devices uses shell fails system.Missing {
   let keyboards: int[] = []
-  let masters: int[] = []
   let pointers: int[] = []
   const count = system.memory(8)
   const list = system.call(xi("XIQueryDevice"), "ppp>p", [server, 0, count])
@@ -50,14 +49,13 @@ door function devices(server: int): Devices uses shell fails system.Missing {
       const kind = system.word(at + 16, 4)
       const name = system.word(at + 8, 8)
       if (system.word(at + 24, 4) == 0 || name == 0 || system.text(name).includes("XTEST")) { continue }
-      if (kind == 1) { masters.push(id) }
       if (kind == 3) { pointers.push(id) }
       if (kind == 4) { keyboards.push(id) }
     }
     system.call(xi("XIFreeDeviceInfo"), "p>v", [list])
   }
   system.release(count)
-  return { keyboards, pointers, masters }
+  return { keyboards, pointers }
 }
 
 door function mask(device: int, events: int): int uses shell {
@@ -86,22 +84,25 @@ door function code(server: int, symbol: int): int uses shell fails system.Missin
   return system.call(windowX11.x("XKeysymToKeycode"), "pp>b", [server, symbol])
 }
 
-door function buttons(server: int, root: int, devices: int[], enable: bool): bool uses shell fails system.Missing {
-  const mods = system.memory(8)
-  system.setWord(mods, 4, 0x80000000)
-  let ok = true
-  for (const id of devices) {
-    if (enable) {
-      const m = mask(id, (1 << 4) | (1 << 5) | (1 << 6))
-      const n = system.call(xi("XIGrabButton"), "ppppppppppp>i", [server, id, 1, root, 0, 0, 1, 0, m, 1, mods])
-      system.release(m)
-      if (n != 0) { ok = false }
-    } else {
-      system.call(xi("XIUngrabButton"), "pppppp>i", [server, id, 1, root, 1, mods])
-    }
-  }
-  system.release(mods)
+door function select(server: int, target: int, events: int): bool uses shell fails system.Missing {
+  const m = mask(1, events)
+  const ok = system.call(xi("XISelectEvents"), "pppp>i", [server, target, m, 1]) == 0
+  system.release(m)
   return ok
+}
+
+door function input(pane: window.X11, rows: canvas.Rect[], origin: canvas.Point) uses shell fails system.Missing {
+  const list = system.memory(max(1, rows.length) * 8)
+  for (let i = 0; i < rows.length; i += 1) {
+    const at = list + i * 8
+    system.setWord(at, 2, max(0, Math.round(rows[i].x - origin.x)))
+    system.setWord(at + 2, 2, max(0, Math.round(rows[i].y - origin.y)))
+    system.setWord(at + 4, 2, Math.round(rows[i].width))
+    system.setWord(at + 6, 2, Math.round(rows[i].height))
+  }
+  system.call(windowNative.symbol("libXext.so.6", "XShapeCombineRectangles"), "ppppppppp>v", [pane.server, pane.handle, 2, 0, 0, list, rows.length, 0, 0])
+  system.release(list)
+  system.call(windowX11.x("XSync"), "pp>i", [pane.server, 0])
 }
 
 type Feed = { extension: int, root: int, devices: Devices }
@@ -111,11 +112,8 @@ door function listen(server: int): Feed | null uses shell fails system.Missing {
   if (extension == 0) { return null }
   const root = system.call(windowX11.x("XDefaultRootWindow"), "p>p", [server])
   const list = devices(server)
-  if (list.masters.length == 0 || list.pointers.length == 0 || list.keyboards.length == 0) { return null }
-  const m = mask(1, (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 17))
-  const ok = system.call(xi("XISelectEvents"), "pppp>i", [server, root, m, 1]) == 0
-  system.release(m)
-  if (!ok) { return null }
+  if (list.pointers.length == 0 || list.keyboards.length == 0) { return null }
+  if (!select(server, root, (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 17))) { return null }
   return { extension, root, devices: list }
 }
 
@@ -126,10 +124,7 @@ door function attach(pane: window.X11): Watch | null uses shell fails system.Mis
   const extension = feed.extension
   const root = feed.root
   const list = feed.devices
-  if (!buttons(server, root, list.pointers, true)) {
-    buttons(server, root, list.pointers, false)
-    return null
-  }
+  if (!select(server, pane.handle, (1 << 4) | (1 << 5) | (1 << 6))) { return null }
   system.call(windowX11.x("XSelectInput"), "ppp>i", [server, root, 0x20000])
   system.call(windowX11.x("XFlush"), "p>i", [server])
   return { extension, root, devices: list, control: code(server, 0xffe3), alt: code(server, 0xffe9), editing: false, selection: windowX11.atom(server, "CLIPBOARD"), utf8: windowX11.atom(server, "UTF8_STRING"), property: windowX11.atom(server, "_QUICKSILVER_PILOT_PASTE") }
@@ -153,8 +148,6 @@ door function keyboards(server: int, root: int, deviceIds: int[], capture: bool)
 
 door function detach(server: int, watch: Watch) uses shell fails system.Missing {
   if (watch.editing) { keyboards(server, watch.root, watch.devices.keyboards, false) }
-  buttons(server, watch.root, watch.devices.pointers, false)
-  system.call(windowX11.x("XFlush"), "p>i", [server])
 }
 
 door function textFor(pane: window.X11, watch: Watch, key: int, flags: int): pilotUi.Input uses shell fails system.Missing {
@@ -228,12 +221,12 @@ door function free(server: int, extension: int, event: int) uses shell fails sys
   system.release(event)
 }
 
-type Event = { kind: int, device: int, source: int, detail: int, time: int, x: float, y: float, mods: int, repeat: bool }
+type Event = { kind: int, source: int, detail: int, x: float, y: float, mods: int, repeat: bool }
 
 door function decode(event: int, extension: int, root: int, property: int): Event | null uses shell {
   const type = system.word(event, 4)
   if (type == 22 && system.word(event + 32, 8) == root || type == 31 && system.word(event + 56, 8) == property) {
-    return { kind: type, device: 0, source: 0, detail: 0, time: 0, x: 0.0, y: 0.0, mods: 0, repeat: false }
+    return { kind: type, source: 0, detail: 0, x: 0.0, y: 0.0, mods: 0, repeat: false }
   }
   if (type != 35 || system.word(event + 32, 4) != extension) { return null }
   const data = system.word(event + 48, 8)
@@ -241,12 +234,7 @@ door function decode(event: int, extension: int, root: int, property: int): Even
   const kind = system.word(data + 36, 4)
   const key = kind == 2 || kind == 3
   const pointer = kind >= 4 && kind <= 6
-  return { kind, time: system.word(data + 40, 8), device: system.word(data + 48, 4), source: system.word(data + 52, 4), detail: system.word(data + 56, 4), x: pointer ? system.real(data + 88, 8) : 0.0, y: pointer ? system.real(data + 96, 8) : 0.0, mods: key ? system.word(data + 180, 4) : 0, repeat: key && (system.word(data + 120, 4) & 65536) != 0 }
-}
-
-door function releasePointer(server: int, e: Event, taken: bool) uses shell fails system.Missing {
-  system.call(xi("XIAllowEvents"), "pppp>i", [server, e.device, taken ? 0 : 2, e.time])
-  system.call(windowX11.x("XFlush"), "p>i", [server])
+  return { kind, source: system.word(data + 52, 4), detail: system.word(data + 56, 4), x: pointer ? system.real(data + 88, 8) : 0.0, y: pointer ? system.real(data + 96, 8) : 0.0, mods: key ? system.word(data + 180, 4) : 0, repeat: key && (system.word(data + 120, 4) & 65536) != 0 }
 }
 
 door function cursor(server: int, root: int): canvas.Point uses shell fails system.Missing {
@@ -261,18 +249,19 @@ door function cursor(server: int, root: int): canvas.Point uses shell fails syst
 function handle(pane: window.X11, watch: Watch, mut s: pilotUi.Scene, e: Event) uses shell, clock fails system.Missing {
   const now = pilotInput.now()
   if (e.kind == 4 || e.kind == 5 || e.kind == 6) {
-    const taken = watch.devices.pointers.includes(e.source) && pilotUi.pointer(s, e.kind == 4 ? "down" : e.kind == 5 ? "up" : "move", e.x, e.y, now)
-    if (e.kind == 4) {
-      if (taken && s.press?.target == "stop") { pilotSignal.requestStop() }
-      releasePointer(pane.server, e, taken)
-    }
+    if (!watch.devices.pointers.includes(e.source) || e.kind != 6 && e.detail != 1) { return }
+    const taken = pilotUi.pointer(s, e.kind == 4 ? "down" : e.kind == 5 ? "up" : "move", e.x, e.y, now)
+    if (e.kind == 4 && taken && s.press?.target == "stop") { pilotSignal.requestStop() }
     return
   }
   if (e.kind == 17 && watch.devices.pointers.includes(e.source) && s.press == null) {
     const xy = cursor(pane.server, watch.root)
     pilotUi.pointer(s, "move", xy.x, xy.y, now)
   }
-  if (e.kind == 15 && e.detail != 1 && watch.devices.pointers.includes(e.source)) { pilotUi.leave(s) }
+  if (e.kind == 15 && watch.devices.pointers.includes(e.source)) {
+    const xy = cursor(pane.server, watch.root)
+    if (e.detail != 1 || !pilotUi.covers(s, xy.x, xy.y)) { pilotUi.leave(s) }
+  }
   if (e.kind == 31 && s.open) {
     pilotUi.edit(s.field, paste(pane, watch))
     s.changed = true

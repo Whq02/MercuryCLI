@@ -41,14 +41,8 @@ function offWords(command: Command): string | null uses files, shell {
   if (command.name != "computerpilot") {
     return null
   }
-  if (companionData.computerCompanionId() == null) {
-    return "Computer Pilot is offered on macOS and Windows only."
-  }
   const screen = companionScreen.companionScreen()
-  switch (screen.state) {
-    case "ok": return "Computer Pilot is offered on macOS and Windows only."
-    case "refused": return screen.why
-  }
+  return screen.state == "refused" ? screen.why : "This build does not have Computer Pilot."
 }
 
 function commandSeat(command: Command): CommandSeat {

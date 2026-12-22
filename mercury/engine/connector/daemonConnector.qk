@@ -1305,10 +1305,6 @@ function status(id: string, now: int): seatLive.SeatStatusV1 | null {
   return live.status(seat.live, base, floor, carrier.gone(seat.carrier) ? null : sends.deliveredSinceMs(seat.sends), daemonFacts.streamIdleTimeoutMs(seat.facts), now)
 }
 
-function tookFromHere(id: string, clientMessageId: string): bool {
-  return (seatOf(id)?.delivery?.taken ?? []).includes(clientMessageId)
-}
-
 door function tookSentLine(id: string, clientMessageId: string): bool {
   let seat = seats.get(id)
   if (seat == null) {

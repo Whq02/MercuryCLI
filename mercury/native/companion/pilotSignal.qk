@@ -1,6 +1,7 @@
 type View = { address: int, windows: bool }
 type Point = { x: float, y: float, serial: int }
-const SIZE = 56
+const CLEARED = 56
+const SIZE = CLEARED + 8
 let publisher: View | null = null
 
 door function kernel(name: string): int uses shell fails system.Missing {
@@ -83,16 +84,27 @@ function stop(path: string) uses files, shell {
   files.remove(path) catch {}
 }
 
-door function point(x: float, y: float) uses shell, clock {
+door function point(x: float, y: float): int uses shell, clock {
   const writer = publisher
-  if (writer == null) { return }
+  if (writer == null) { return 0 }
   const base = writer.address
   const next = (system.word(base, 1) + 1) & 255
   const slot = base + 8 + 24 * (next & 1)
+  const serial = clock.ticks()
   system.setReal(slot, 8, x)
   system.setReal(slot + 8, 8, y)
-  system.setWord(slot + 16, 8, clock.ticks())
+  system.setWord(slot + 16, 8, serial)
   system.setWord(base, 1, next)
+  return serial
+}
+
+door function cleared(view: View, serial: int) uses shell {
+  system.setWord(view.address + CLEARED, 8, serial)
+}
+
+door function clearedFor(serial: int): bool uses shell {
+  const view = publisher
+  return view == null || system.word(view.address + 2, 1) == 0 || system.word(view.address + CLEARED, 8) == serial
 }
 
 door function read(view: View, seen: int): Point | null uses shell, clock {
@@ -150,6 +162,13 @@ door function hidden(view: View, value: bool) uses shell {
 
 door function visible(view: View): bool uses shell {
   return system.word(view.address + 2, 1) != 0 && system.word(view.address + 4, 1) == 0
+}
+
+function waitForClear(serial: int, timeout: int) uses shell, clock {
+  const end = clock.now() + timeout
+  while (serial != 0 && !clearedFor(serial) && clock.now() < end) {
+    clock.sleep(1)
+  }
 }
 
 function waitForFrame(view: View, timeout: int): bool uses shell, clock {

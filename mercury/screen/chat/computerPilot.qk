@@ -59,33 +59,16 @@ function hisLine(turn: dialog.Turn): bool {
   return isHumanTurn(turn) && (kind == "" || kind == "human")
 }
 
-function barLines(turns: dialog.Turn[], session: string): companionWire.CompanionLine[] {
+function barLines(turns: dialog.Turn[]): companionWire.CompanionLine[] {
   let lines: companionWire.CompanionLine[] = []
-  let turn: companionWire.CompanionLine[] = []
   for (let i = turns.length - 1; i >= 0 && lines.length < BAR_LINES; i -= 1) {
     const t = turns[i]
     const text = t.role == "assistant" || hisLine(t) ? textOf(t).trim() : ""
     if (text != "") {
-      turn.push({ mine: t.role != "assistant", text })
-    }
-    if (!isHumanTurn(t)) {
-      continue
-    }
-    if (daemonConnector.tookFromHere(session, t.id ?? "")) {
-      lines.push(...turn)
-    }
-    turn = []
-  }
-  return lines.slice(0, BAR_LINES).reverse()
-}
-
-function turnStartedHere(turns: dialog.Turn[], session: string): bool {
-  for (let i = turns.length - 1; i >= 0; i -= 1) {
-    if (isHumanTurn(turns[i])) {
-      return daemonConnector.tookFromHere(session, turns[i].id ?? "")
+      lines.push({ mine: t.role != "assistant", text })
     }
   }
-  return false
+  return lines.reverse()
 }
 
 function actPoints(turns: dialog.Turn[], mut seen: string[]): companionWire.CompanionPoint[] {
@@ -117,10 +100,6 @@ function actPoints(turns: dialog.Turn[], mut seen: string[]): companionWire.Comp
     }
   }
   return points
-}
-
-function wanted(p: Pilot): bool {
-  return p.driving && turnStartedHere(daemonConnector.records(p.session), p.session)
 }
 
 function turnOff() uses files, shell, network, clock, random, screen, secrets {
@@ -163,7 +142,6 @@ function dropHost() uses files, shell, network, clock, random, screen {
     keepPilot({ ...p, open: false })
   }
   companionHost.disposeCompanionHost()
-  desktopClaim.expectPilot(false)
 }
 
 function connect() uses files, shell, network, clock, random, screen, secrets {
@@ -192,7 +170,7 @@ function connect() uses files, shell, network, clock, random, screen, secrets {
       keepRest: rest => companionData.keepCompanionRest(id, rest)
     })
     const rows = daemonConnector.records(session)
-    companionHost.companionSetLines(barLines(rows, session))
+    companionHost.companionSetLines(barLines(rows))
     let seen = p.pointsSeen
     actPoints(rows, seen)
     noteSeen(id, session, seen, true)
@@ -209,14 +187,16 @@ function prepare(p: Pilot) uses files, shell, network, clock, random, screen, se
   const live = daemonConnector.sessionLive(p.session)
   if (!live.inFlight) {
     companionHost.cancelPreparation()
-    desktopClaim.expectPilot(false)
     return
   }
   if (!live.inProgressToolUseIDs.some(id => live.calls.get(id)?.tool == namesComputer.COMPUTER_TOOL_NAME)) { return }
-  if (!turnStartedHere(daemonConnector.records(p.session), p.session) || !companionData.companionOn(p.id)) { return }
+  if (!companionData.companionOn(p.id)) { return }
   connect()
   companionHost.prepareCompanion()
-  desktopClaim.expectPilot(true)
+}
+
+function expected(p: Pilot): bool uses files, shell {
+  return p.session != "" && companionData.companionOn(p.id) && companionScreen.companionScreen().state == "ok" && companionHost.companionExpected()
 }
 
 function settle() uses files, shell, network, clock, random, screen, secrets {
@@ -224,12 +204,11 @@ function settle() uses files, shell, network, clock, random, screen, secrets {
   if (p == null) {
     return
   }
-  const want = wanted(p)
-  if (want == p.held) {
+  if (p.driving == p.held) {
     return
   }
-  keepPilot({ ...p, held: want })
-  if (!want) {
+  keepPilot({ ...p, held: p.driving })
+  if (!p.driving) {
     companionHost.companionHold(false)
     return
   }
@@ -256,7 +235,7 @@ function switched() uses files, shell, network, clock, random, screen, secrets {
     dropHost()
     return
   }
-  if (!p.open && wanted(p)) {
+  if (!p.open && p.driving) {
     open()
   }
 }
@@ -270,7 +249,7 @@ function saw() uses files, shell, network, clock, random, screen, secrets {
     return
   }
   const rows = daemonConnector.records(p.session)
-  companionHost.companionSetLines(barLines(rows, p.session))
+  companionHost.companionSetLines(barLines(rows))
   let seen = p.pointsSeen
   for (const point of actPoints(rows, seen)) {
     companionHost.companionWorkAt(point)

@@ -19,7 +19,9 @@ function receive(): companionWire.ToBar | null uses screen {
   return json.parse<companionWire.ToBar>(line) catch { return null }
 }
 
-type Feedback = { hidden: bool, exposure: pilotX11.Exposure | null, point: pilotSignal.View | null, serial: int, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
+type Feedback = { hidden: bool, exposure: pilotX11.Exposure | null, point: pilotSignal.View | null, serial: int, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null, origin: canvas.Point | null, way: pilotSignal.Point | null, shut: bool }
+
+const WAY_NS = 1000000000
 
 function avoid(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses shell, clock {
   const view = state.point
@@ -32,6 +34,22 @@ function avoid(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses s
   }
   state.serial = point.serial
   pilotUi.request(scene, { type: "avoid", x: point.x, y: point.y }, now)
+}
+
+function reach(pane: window.Pane, mut state: Feedback, scene: pilotUi.Scene, moved: bool) uses shell, clock fails system.Missing {
+  if (pane.platform != "linux") { return }
+  const view = state.point
+  const fresh = view == null ? null : pilotSignal.read(view, state.way?.serial ?? 0)
+  if (fresh != null) { state.way = fresh }
+  const way = state.way
+  const origin = state.origin
+  const shut = way != null && clock.ticks() - way.serial < WAY_NS && pilotUi.covers(scene, way.x, way.y)
+  if (origin != null && (moved || shut != state.shut)) {
+    pilotX11.input(pane, shut ? [] : pilotUi.region(scene), origin)
+    state.shut = shut
+  }
+  if (view == null || fresh == null) { return }
+  pilotSignal.cleared(view, fresh.serial)
 }
 
 function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scene): bool uses shell fails system.Missing {
@@ -88,6 +106,7 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
     }
     const hidden = capture(pane, state, scene)
     if (!hidden) { avoid(state, scene, now) }
+    let moved = false
     if (!hidden && (scene.changed || due != null && now >= due)) {
       scene.changed = false
       const p = pilotPaint.draw(pane, scene, now)
@@ -104,8 +123,11 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
         canvas.drop(p.frame)
         fail e
       }
+      state.origin = { x: p.x, y: p.y }
+      moved = true
       canvas.drop(p.frame)
     }
+    reach(pane, state, scene, moved)
     const wait = hidden || due == null ? 8 : Math.min(8, Math.max(0, Math.ceil((due - pilotInput.now()) * 1000.0)))
     pilotSignal.watch(state.point)
     const linux = state.linux
@@ -132,7 +154,7 @@ function run(hello: Hello, pointFile: string) uses files, shell, screen, clock f
     fail system.Missing { name: "the work area is too small for the bar" }
   }
   const monitor = pane.platform == "macos" ? pilotMonitor.mac() : null
-  let state: Feedback = { hidden: false, exposure: null, point: pilotSignal.open(pointFile, false), serial: 0, monitor, linux: null }
+  let state: Feedback = { hidden: false, exposure: null, point: pilotSignal.open(pointFile, false), serial: 0, monitor, linux: null, origin: null, way: null, shut: false }
   let mac: pilotMac.Watch | null = null
   let win: pilotWin.Watch | null = null
   if (pane.platform == "macos") { mac = pilotMac.attach() catch { null } }
