@@ -361,7 +361,8 @@ function computersGroup(facts: DoorListFacts): llmHost.LlmHostListGroup uses fil
   let entries: BoxEntry[] = []
   for (const box of facts.boxes) {
     const held = hostBoxOf(box)
-    for (const recipe of boxRecipes.BOX_RECIPES) {
+    for (const listed of boxRecipes.BOX_RECIPES) {
+      const recipe = boxRecipes.recipeOn(listed, held)
       const fits = boxRecipes.fitsBox(recipe, held)
       const service = boxService.readBoxService(box.name)
       const serving = service != null && service.recipe == recipe.id && service.state == "running" ? `serving${itemGap.GAP}port ${service.localPort ?? service.port}` : null

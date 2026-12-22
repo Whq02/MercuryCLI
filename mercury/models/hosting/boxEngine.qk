@@ -129,7 +129,8 @@ function boxContext(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, port: 
   return served
 }
 
-function startBoxEngine(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, options: BoxStart, step: (words: string) => void uses files, shell, clock, screen): boxService.BoxServiceRecord uses files, shell, clock, random, screen fails hostStore.HostFailed {
+function startBoxEngine(box: hostBoxes.HostBox, listed: boxRecipes.BoxRecipe, options: BoxStart, step: (words: string) => void uses files, shell, clock, screen): boxService.BoxServiceRecord uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const recipe = boxRecipes.recipeOn(listed, box)
   if (!options.confirmed) {
     fail hostStore.HostFailed { message: "Confirm the engine installation, download size and destination before starting." }
   }
