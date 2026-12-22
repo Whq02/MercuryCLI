@@ -765,6 +765,27 @@ function updateSettingsByOperator(source: settingSources.EditableSettingSource, 
   return saved.error
 }
 
+function linkTarget(path: string): string uses files {
+  const at = files.lstat(path) catch {
+    return path
+  }
+  if (at.kind != "link") {
+    return path
+  }
+  return files.realpath(path) catch {
+    return path
+  }
+}
+
+function written(path: string, text: string): bool uses files {
+  try {
+    files.write(path, text)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  return true
+}
+
 function writeSettingsPatch(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): SettingsWrite uses files, shell {
   const writePath = getSettingsWriteFilePathForSource(source)
   if (writePath == null) {
@@ -794,9 +815,8 @@ function writeSettingsPatch(source: settingSources.EditableSettingSource, patch:
     stored.set(key, value)
   }
   const text = `${slowOperations.jsonStringify({ kind: "map", map: stored }, 2)}\n`
-  try {
-    files.write(writePath, text)
-  } catch (e: Denied | NotFound) {
+  const target = source == "userSettings" ? linkTarget(writePath) : writePath
+  if (!written(target, text) && (target == writePath || !written(writePath, text))) {
     return { error: `Could not save settings: ${writePath} could not be written (EACCES); nothing was written. Close what holds the file, then try again.` }
   }
   resetSettingsCache()
@@ -827,6 +847,9 @@ function removeSettingsFileIfEmpty(source: settingSources.EditableSettingSource)
     if (key != "\$schema") {
       return
     }
+  }
+  if (source == "userSettings" && linkTarget(writePath) != writePath) {
+    return
   }
   try {
     files.remove(writePath)
