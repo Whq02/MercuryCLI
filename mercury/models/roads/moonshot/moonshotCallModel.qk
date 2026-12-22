@@ -56,5 +56,5 @@ function admitted(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
   if (unprefixed != "" && live.some(row => row.id == unprefixed)) {
     return { refusal: "", kind: "", model: unprefixed }
   }
-  return { refusal: compatChatCallModel.notOffered("moonshot", asked, live.map(row => row.id)), kind: "bad_request", model: asked }
+  return compatChatCallModel.unlisted(asked)
 }

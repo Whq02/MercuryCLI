@@ -40,13 +40,10 @@ function zenAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
   if (lastError.includes("refused the credential")) {
     return { refusal: `${lastError} \u{2014} /logins zen replaces the key.`, kind: "auth", model: asked }
   }
-  if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("zen", snapshot, asked) == null) {
-    return { refusal: compatChatCallModel.notOffered("zen", asked, snapshot.models.map(row => row.id.toLowerCase())), kind: "bad_request", model: asked }
-  }
   const base = zenAccounts.zenApiBase()
   const root = base.slice(base.indexOf("/", 8))
   const responses = zenPins.zenWireShapeOf(asked) == "responses"
-  return { refusal: "", kind: "", model: asked, path: `${root}${responses ? "/responses" : "/chat/completions"}`, wire: responses ? "responses" : null, notes: compatChatCallModel.namedNote("OpenCode Zen", asked, snapshot, true, "gateway") }
+  return { refusal: "", kind: "", model: asked, path: `${root}${responses ? "/responses" : "/chat/completions"}`, wire: responses ? "responses" : null, notes: compatChatCallModel.namedNote("OpenCode Zen", asked, snapshot, true, "gateway"), unlisted: snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("zen", snapshot, asked) == null }
 }
 
 function zenElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell {

@@ -36,9 +36,6 @@ function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
   const kind = refused ? "auth" : "bad_request"
-  if (compatChatCallModel.empty(snapshot)) {
-    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind, model: asked }
-  }
   if (refused) {
     return { refusal: `${lastError} \u{2014} /logins minimax replaces the key.`, kind, model: asked }
   }
@@ -48,8 +45,8 @@ function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
   if (!minimaxPins.isMinimaxTextModelId(model)) {
     return { refusal: `MiniMax model '${model}' is not on the text road; the video, speech, music and image lines are not supported here.`, kind, model }
   }
-  if (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("minimax", snapshot, model) == null) {
-    return { refusal: compatChatCallModel.notOffered("minimax", model, snapshot.models.map(row => row.id)), kind, model }
+  if (compatChatCallModel.empty(snapshot) || (snapshot != null && snapshot.models.length > 0 && compatRoadCatalogue.listedModel("minimax", snapshot, model) == null)) {
+    return compatChatCallModel.unlisted(model)
   }
   return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("MiniMax", model, snapshot, false, "provider") }
 }

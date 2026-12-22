@@ -70,7 +70,15 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     return { refusal: refused, kind: "bad_request", target }
   }
   const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model, request.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
-  const notes = verdict.notes
+  let notes = verdict.notes
+  if (verdict.unlisted == true) {
+    if (!compatRoadCatalogue.stale(target.family, now)) {
+      const note = unlistedNote(label, verdict.model)
+      notes = note == null ? notes : [...(notes ?? []), note]
+    } else if (beginBehind(target.family)) {
+      jobs.kept(spawn readBehind(target.family, now))
+    }
+  }
   if (lane.nativeResponses == true && admitted.path.endsWith("/chat/completions")) {
     const plan = toolEconomy.planToolPayload(request, request.model)
     if (plan.form == "openrouter-native" || (admitted.family == "meta" && metaCallModel.hostedSearch(request, plan))) {
@@ -80,7 +88,41 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   return { refusal: "", kind: "", target: admitted, notes }
 }
 
-type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string, notes?: string[] }
+type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string, notes?: string[], unlisted?: bool }
+
+cache(256) let noted: Map<string, bool> = new Map()
+cache(64) let behind: Map<string, bool> = new Map()
+
+door function firstNote(key: string): bool {
+  const first = !noted.has(key)
+  noted.set(key, true)
+  return first
+}
+
+door function beginBehind(key: string): bool {
+  if (behind.get(key) ?? false) {
+    return false
+  }
+  behind.set(key, true)
+  return true
+}
+
+door function endBehind(key: string) {
+  behind.set(key, false)
+}
+
+function unlisted(model: string): Verdict {
+  return { refusal: "", kind: "", model, unlisted: true }
+}
+
+function unlistedNote(label: string, model: string): string | null {
+  return firstNote(`${label}/${model}`) ? `${label} model list does not name '${model}' \u{2014} it is sent for the provider to decide.` : null
+}
+
+function readBehind(family: string, now: int) uses files, shell, network, clock, secrets {
+  compatRoadCatalogue.readForRefusal(family, now)
+  endBehind(family)
+}
 
 function textRefusal(family: string, lane: laneRoad.LaneRoad, label: string, id: string): string {
   const textModel = lane.textModel
@@ -121,11 +163,8 @@ function pinned(family: string, label: string, id: string, snapshot: compatRoadC
   if (lastError.includes("refused the credential")) {
     return { refusal: `${lastError} \u{2014} /logins ${family} replaces the key.`, kind: "auth", model: id }
   }
-  if (empty(snapshot)) {
-    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: id }
-  }
   if (snapshot != null && snapshot.fetchedAtMs > 0 && listed == null) {
-    return { refusal: notOffered(family, id, snapshot.models.map(row => row.id)), kind: "bad_request", model: id }
+    return unlisted(id)
   }
   const pin = compatRoadCatalogue.pinOf(family, id)
   if (snapshot != null && snapshot.models.length > 0) {
@@ -137,10 +176,6 @@ function pinned(family: string, label: string, id: string, snapshot: compatRoadC
 function namedNote(label: string, model: string, snapshot: compatRoadCatalogue.Snapshot | null, byFetch: bool, decider: string): string[] | null {
   const unread = snapshot == null || (snapshot.lastError ?? "") != "" || (byFetch ? snapshot.fetchedAtMs <= 0 : snapshot.models.length == 0)
   return unread ? [`${label} model list unavailable \u{2014} the named id '${model}' is sent for the ${decider} to decide.`] : null
-}
-
-function notOffered(lane: string, model: string, offered: string[]): string uses secrets {
-  return catalogueAdmission.modelNotOfferedByCatalogue(model, compatRoadAccounts.accountLabel(lane), offered)
 }
 
 function empty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
