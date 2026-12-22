@@ -191,9 +191,6 @@ function settingsFromRead(filePath: string, raw: string): Parsed uses files, she
 }
 
 function settingsFromText(filePath: string, raw: string): Parsed uses files, shell {
-  if (raw.trim() == "") {
-    return { settings: emptyMap(), errors: [] }
-  }
   let parsed: json.Value = null
   try {
     parsed = json.parse(utf8.unmarked(raw))
@@ -215,6 +212,10 @@ function parseSettingsFile(filePath: string): Parsed uses files, shell {
 }
 
 function missingSettingsFile(filePath: string): Parsed uses files, shell {
+  const link = catch files.lstat(filePath)
+  if (link.ok) {
+    return { settings: null, errors: [validation.fault(filePath, "", `settings file unreadable: ENOENT: no such file or directory, open '${filePath}'`)] }
+  }
   const kept = projectConsent.consentedText(filePath, null)
   if (kept != null) {
     return settingsFromText(filePath, kept)

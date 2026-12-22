@@ -147,6 +147,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     }
   }
   requestHeaders.setEntrypoint("headless")
+  if (settingsSkipped(given)) return 1
   const refused = booted(given, chosen)
   if (refused != 0) {
     return refused
@@ -236,6 +237,18 @@ function seatTaken(given: Map<string, string[]>, record: string, resuming: bool)
   return false
 }
 
+function settingsSkipped(given: Map<string, string[]>): bool uses files, shell, screen, clock, random {
+  const lines = faultNotices.currentSettingsFaults().filter(fault => fault.severity == null).map(validation.settingsFaultLine)
+  for (const line of lines) {
+    warnAtBoot.warn(line)
+  }
+  const format = commandLine.text(given, "format")
+  if (lines.length > 0 && (format == "rows" || format == "json")) {
+    sessionDoors.refuse(given, lines.join("\n"), "load")
+  }
+  return lines.length > 0
+}
+
 function titled(given: Map<string, string[]>, record: string): string uses files, shell, clock, random, screen {
   const title = (commandLine.text(given, "title") ?? "").trim()
   if (title != "" && !processState.isSessionPersistenceDisabled()) sessionListings.saveCustomTitle(record, title, clock.now())
@@ -269,6 +282,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     screen.error(mcpRefused.message)
     return mcpRefused.code
   }
+  if (sessionKind.consumeSessionKindPin().kind != "oculus" && settingsSkipped(given)) return 1
   const refused = booted(given, null)
   if (refused != 0) {
     return refused

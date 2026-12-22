@@ -234,7 +234,7 @@ Mercury starts also with an error in a settings file. A card shows the file, the
 | A key does not exist. | It ignores that key. `Remove these fields, then continue` deletes the key from the file. |
 | A permission rule is incorrect, for example `bash(ls)`. | It ignores that rule. The other rules apply. |
 
-`mercury run` writes the error on a line that starts with `▲ settings:` and continues. `mercury health` shows it in the row `Settings`.
+`mercury run` writes the error on a line that starts with `▲ settings:`. If it cannot read a settings file, it stops. If the error is in a value, a key or a rule, it continues. `mercury health` shows the error in the row `Settings`.
 
 If you make an error in the file while a chat is open, the chat keeps the last correct settings.
 
