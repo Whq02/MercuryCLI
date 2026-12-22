@@ -4,7 +4,7 @@ Agents write it. The compiler reads it. A tree of `.qk` files is one program.
 
 ## Core
 
-Core is the whole language until the compiler builds itself. The compiler is written in Core.
+Core is the part of the language that each program uses. The compiler is written in Quicksilver, and the seed makes the first compiler from its files. The seed reads only a part of Core: see `What the seed reads`.
 
 ```
 type Token = { kind: string, text: string, at: int }
@@ -182,6 +182,34 @@ function at(xs: int[], i: int): int
 - A tested condition counts when it compares names, fields, `.length`, whole numbers, text, `true`, `false` and `null`, a whole number added or taken away included, or is a `bool` name or field; whole numbers are reasoned through several tests together, so `n >= xs.length` and `i > n` refuse `at(xs, i - 1)`. It stops counting as soon as what it names may have changed: after an assignment to the variable or to anything inside it, after a method called on it or a call it is passed to, after a call of a local function that names it or calls one that does, across a loop or a `switch` that changes it, and always for a variable that an arrow or a local function handed on as a value also names and for a `let` outside every function. What the build cannot decide it leaves to the check below, so it refuses only a call that is certain to break its vow.
 - Every other vow is checked as the function runs. A broken `requires` stops as an index out of range does: a `Fault` of that one job whose `what` is the vow, `at(xs, i) requires i >= 0 && i < xs.length`, and whose `at` is the caller's file and line, as `tools/list.qk:41`. A broken `ensures` is the same `Fault` with the function's own file and line. Every other job carries on, and in `main` itself the program ends with `at(xs, i) requires i >= 0 && i < xs.length at tools/list.qk:41`, exit 70.
 - A function with vows is checked where it is called, so it is called by name, with `spawn` and `xs.map(f)` too. Handed on as a value it is refused with what to write: an arrow that calls it, `(x) => f(x)`, whose line is then the caller's.
+
+### What the seed reads
+
+The seed is the small compiler in `seed/`. When there is no `quick`, `./build` uses the seed to make the first one from `compiler/*.qk`. The seed does not read `rt_*.qk`, `json.qk`, `math.qk`, `shell.qk` and `spelt.qk`: these files can use the full language. In each other file of `compiler/`, use only the forms in this list.
+
+- A file has only `type`, `function` and `const` at its top level.
+- The seed does not read a `type`: it can have each form of the language. For a parameter, a result, a local or a `const`, write names, labels, `[]`, `|` and `Map<K, V>`. Give a record type, or a type in parentheses, its own `type`.
+- A function can have a result, `uses` and `fails`, but no vow. A parameter has a name and a type, and can have `mut`. The argument for a `mut` parameter is one name, not a field or an item.
+- The statements are `const`, `let`, `=`, `+=`, `-=`, `*=`, `++`, `if`, `else if`, `else`, `while`, `for (const x of xs)`, `for (let i = 0; i < n; i += 1)`, `switch`, `break`, `continue`, `return` and a call. Each body has braces. Each `case` has one value and no braces, and `default` is the last one.
+- The operators for numbers are `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<` and `>>`. The other operators are `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and `c ? a : b`.
+- The literals are `12`, `0xff`, `1_000`, `"text"`, `` `text ${expr}` ``, `true`, `false`, `null`, `[a, b]`, `{ field: value }` and `new Map()`. The escapes are `\n`, `\t`, `\r`, `\0`, `\xHH`, `\\`, `\"`, `\'`, `` \` `` and `\$`.
+- The methods are `get(k)`, `set(k, v)`, `has(k)`, `delete(k)`, `keys()`, `push(x)`, `pop()`, `slice(a, b)`, `charCodeAt(i)`, `startsWith(p)`, `endsWith(p)`, `indexOf(x)`, `split(sep)` and `join(sep)`, each with all its arguments. A list, a map or a string also has `.length` or `.size`.
+- The other calls are `String(x)`, `String.fromCharCode(n)`, `parseInt(s)`, `files.read`, `files.write`, `files.writeProgram`, `files.catalog`, `files.target`, `files.image`, `screen.print`, `screen.error`, `clock.ticks`, `clock.allocated` and `arena f(x)`. Do not give a function one of these names.
+
+The seed does not read the types. It accepts these lines, but the program that it makes gives a different result or stops. Do not write them:
+
+- `f(xs, grow(xs))`, `xs.push(grow(xs))` or `xs[grow(xs)]`, where one part changes a value that a different part uses. Put the value of `grow(xs)` in a `const` first.
+- `t.kids.push(t)`, where the item contains the list. Put a copy of `t` in a `const` first.
+- A change to the item of `for (const x of xs)`, or to a parameter that has no `mut`.
+- `==` between two lists, two maps or two records.
+- A list, a map or an `int` that can be `null` as a condition. Write `xs != null`.
+- `"n" + 5`, `screen.print(5)` or `join` on a list of numbers. Write `String(5)` or a template.
+- `parseInt(s)` with no test for `null`, or `parseInt(s, radix)`. The seed also accepts a number that is larger than an `int`.
+- `xs.length = n`, or the result of `delete`.
+- `for (const c of text)`, which gives each byte, or `String.fromCharCode(n)` with `n` larger than 255.
+- `files.read` for a file that is not there, which gives `null`. If `files.write` cannot write, the program stops with no message.
+- A `main` that gives a value other than an `int`, or that has a parameter other than `args: string[]`.
+- The escapes `\u`, `\b`, `\f` and `\v`, which give the letter.
 
 ## Refused
 
