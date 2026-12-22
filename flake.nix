@@ -1,5 +1,5 @@
 {
-  description = "Quicksilver releases for Nix";
+  description = "Mercury releases for Nix";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   inputs.nixpkgs-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
@@ -11,13 +11,13 @@
       pkgsFor = system: import (if system == "x86_64-darwin" then nixpkgs-darwin else nixpkgs) { inherit system; };
       release = if builtins.pathExists ./nix/release.json
         then builtins.fromJSON (builtins.readFile ./nix/release.json)
-        else throw "No signed release pins. Run quicksilver install --refresh-nix-release-pins FOLDER --release-base URL.";
+        else throw "No signed release pins. Run mercury install --refresh-nix-release-pins ARCHIVES --release-base URL.";
     in {
       packages = eachSystem (system:
         let mercury = (pkgsFor system).callPackage ./nix/package.nix { inherit release system; };
         in { inherit mercury; default = mercury; });
       apps = eachSystem (system:
-        let mercury = { type = "app"; program = "${self.packages.${system}.mercury}/bin/quicksilver"; };
+        let mercury = { type = "app"; program = "${self.packages.${system}.mercury}/bin/mercury"; };
         in { inherit mercury; default = mercury; });
       overlays.default = final: _: { mercury = self.packages.${final.stdenv.hostPlatform.system}.mercury; };
       homeManagerModules = rec { mercury = import ./nix/home-manager.nix self.packages; default = mercury; };

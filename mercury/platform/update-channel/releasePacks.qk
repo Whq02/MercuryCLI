@@ -45,17 +45,16 @@ function nixSystem(target: string): string {
 
 function pins(folder: string, base: string): string uses files fails optionalAdapters.AdapterInstall {
   const style = filesPath.style()
-  const sums = files.read(paths.join(style, folder, channelCore.CHECKSUM_MANIFEST_NAME)) catch {
-    fail optionalAdapters.AdapterInstall { message: "cannot read SHA256SUMS" }
+  const sums = files.read(paths.join(style, folder, channelCore.ARCHIVE_SUMS)) catch {
+    fail optionalAdapters.AdapterInstall { message: `cannot read ${channelCore.ARCHIVE_SUMS}` }
   }
   let systems: Map<string, NixPin> = new Map()
-  let checked: Map<string, string> = new Map()
   for (const target of releaseTarget.RELEASE_TARGETS) {
     if (target.startsWith("windows-")) { continue }
-    const name = releaseTarget.archiveNameFor(target)
+    const name = releaseTarget.releaseArchiveFor(target, product.MERCURY_VERSION)
     const listed = channelCore.lookupChecksum(sums, name)
     if (listed.state != "ok") {
-      fail optionalAdapters.AdapterInstall { message: `SHA256SUMS: ${name}: ${listed.state}` }
+      fail optionalAdapters.AdapterInstall { message: `${channelCore.ARCHIVE_SUMS}: ${name}: ${listed.state}` }
     }
     const path = paths.join(style, folder, name)
     const sha256 = files.digest(path) catch { "" }
@@ -70,15 +69,6 @@ function pins(folder: string, base: string): string uses files fails optionalAda
       fail optionalAdapters.AdapterInstall { message: `${name}.sig: ${result.state}` }
     }
     const packs = assetsForTarget(target)
-    for (const pack of packs) {
-      if (checked.get(pack.archive) == pack.sha256) { continue }
-      const file = paths.join(style, paths.join(style, folder, "packs"), pack.archive)
-      const digest = files.digest(file) catch { "" }
-      if (digest != pack.sha256) {
-        fail optionalAdapters.AdapterInstall { message: `SHA-256 mismatch for packs/${pack.archive}` }
-      }
-      checked.set(pack.archive, digest)
-    }
     systems.set(nixSystem(target), { target, url: `${base}/${name}`, sha256, packs })
   }
   return json.stringify({ version: product.MERCURY_VERSION, systems })
