@@ -47,11 +47,12 @@ function ggufGpuMemorySaid(service: StartedService): bool uses files, shell, clo
 
 function restartGgufServer(service: StartedService, root: string, died: bool, stopAsked: () => bool uses screen): GgufRestart uses files, shell, network, clock, random, screen {
   const gpuMemory = ggufGpuMemorySaid(service)
-  const spec = serviceManager.readRecord(service.cwd, service.name)?.spec ?? null
+  const kept = serviceManager.readRecord(service.cwd, service.name)?.spec ?? null
   const startNeed = service.startNeed
-  if (spec == null || startNeed == null) {
+  if (kept == null || startNeed == null) {
     return { ok: false, gpuMemory, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }
   }
+  const spec = service.engine == null ? { ...kept, args: ggufServer.ggufArgsNow(kept.args, startNeed) } : kept
   if (stopAsked()) {
     return { ok: true, gpuMemory, words: "" }
   }
