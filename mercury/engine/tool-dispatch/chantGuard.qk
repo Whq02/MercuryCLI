@@ -234,7 +234,8 @@ function trimChantedReplyParts(parts: dialog.Part[], detection: ChantDetection):
       continue
     }
     if (part.kind == "text" && remaining > 0) {
-      kept.push({ ...part, text: value.slice(0, remaining) })
+      kept.push({ ...part, text: `${value.slice(0, remaining).trimEnd()}\n${prompts.CHANT_OMITTED}` })
+      omitted = true
     }
     if (!omitted) {
       kept.push(dialog.text(prompts.CHANT_OMITTED))
@@ -260,6 +261,11 @@ function preview(detection: ChantDetection): string {
 
 function chantNudgeText(detection: ChantDetection): resultText.Pair {
   return resultText.format(providerResultWords.CHANT_NUDGE, [["repeats", `${detection.repeats}`], ["span", `${detection.span}`], ["said", preview(detection)]])
+}
+
+function isChantNudgeText(text: string): bool {
+  const words = providerResultWords.CHANT_NUDGE.today
+  return text.startsWith(words.slice(0, words.indexOf("{")))
 }
 
 function chantNoticeLine(detection: ChantDetection, tail: string): string {
