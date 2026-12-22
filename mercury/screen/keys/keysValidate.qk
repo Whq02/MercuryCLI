@@ -2,7 +2,7 @@ type KeybindingWarning = { type: "parse_error" | "duplicate" | "reserved" | "inv
 
 type Token = { value: string, end: int }
 
-const VALID_CONTEXTS = ["Global", "Chat", "Autocomplete", "Confirmation", "Help", "Transcript", "HistorySearch", "Task", "ThemePicker", "Settings", "Tabs", "Attachments", "Footer", "MessageSelector", "DiffDialog", "ModelPicker", "Select", "Extensions", "Atlas"]
+const VALID_CONTEXTS = ["Global", "Chat", "Autocomplete", "Confirmation", "Help", "Transcript", "HistorySearch", "Task", "ThemePicker", "Settings", "Tabs", "Attachments", "Footer", "MessageSelector", "DiffDialog", "ModelPicker", "Select", "Extensions", "Atlas", "Scroll"]
 
 const RECOGNISED_MODIFIERS = ["ctrl", "control", "alt", "opt", "option", "shift", "meta"]
 
