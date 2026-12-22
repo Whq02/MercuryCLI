@@ -51,7 +51,7 @@ function wordless(said: string): bool {
 }
 
 function endedWithoutWords(reply: dialog.Reply): bool {
-  if (reply.stop != "end_turn") {
+  if (reply.stop != "end_turn" && (reply.stop != "pause_turn" || reply.parts.length > 0)) {
     return false
   }
   for (const part of reply.parts) {
