@@ -23,8 +23,9 @@ function claudeWords(door: anthropicCatalogue.AnthropicDoor, now: int): string u
 
 const KEY_ROADS = [["huggingface", "Hugging Face"], ["orcarouter", "OrcaRouter"], ["nous", "Nous Portal"], ["moonshot", "Moonshot"], ["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"], ["xai", "xAI"], ["deepseek", "DeepSeek"], ["zai", "Z.AI"], ["zen", "OpenCode Zen"]]
 
-function keyRoadRefreshed(lane: string, force: bool, now: int): compatRoadCatalogue.Refreshed uses clock, files, shell, network, secrets {
+function keyRoadRefreshed(lane: string, force: bool, now: int): compatRoadCatalogue.Refreshed uses clock, files, shell, network, secrets, random, screen {
   if (compatChatCallModel.road(lane) != null) {
+    signin.runKeyCommand(lane)
     return compatRoadCatalogue.refresh(lane, force, now)
   }
   return "idle"
@@ -61,6 +62,7 @@ function refreshing(announce: bool, landed: Landed): int uses files, shell, scre
     const changed = before != null && before.models.length > 0 && after != null && after.lastError == null && before.models != after.models
     landed(announce || stale ? claudeWords(door, at) : changed ? `${anthropicCatalogue.doorLabel(door)} \u{2014} the live list changed; rows updated` : null)
   }
+  signin.runKeyCommand("openai")
   const account = openaiCatalogue.resolveOpenaiAccount()
   if (account != null) {
     const before = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
@@ -79,6 +81,7 @@ function refreshing(announce: bool, landed: Landed): int uses files, shell, scre
   if (catalogueGate.catalogueTrafficVerdict("devin").allowed && devinCatalogue.refreshDevinCatalogue(announce)?.fetchedAtMs != devinWas) {
     landed(null)
   }
+  signin.runKeyCommand("gemini")
   const google = geminiCatalogue.held()
   const read = geminiCatalogue.refreshGeminiCatalogue(announce, clock.now())
   if (read != null && (google == null || google.models != read.models || google.lastError != read.lastError)) {
@@ -87,6 +90,7 @@ function refreshing(announce: bool, landed: Landed): int uses files, shell, scre
   if (readCompatChoices()) {
     landed(null)
   }
+  signin.runKeyCommand("openrouter")
   const router = openrouterAccounts.resolveOpenrouterAccount()
   if (router != null) {
     const was = openrouterCatalogue.getCachedOpenrouterCatalogue(router.keySource)

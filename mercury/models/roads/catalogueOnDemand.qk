@@ -53,6 +53,7 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
   if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
     return false
   }
+  signin.runKeyCommand(family)
   const now = clock.now()
   if (family == "anthropic") {
     let read = false

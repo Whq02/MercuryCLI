@@ -242,7 +242,8 @@ function activeAccount(): Account | null {
   if (slot.kind == "oauth") {
     return { keySource: "oauth", label: openrouterAccounts.OAUTH_KEY_LABEL }
   }
-  return slot.envPinned ? { keySource: "env", label: "OpenRouter API key (env)" } : { keySource: "stored", label: "OpenRouter API key (stored)" }
+  const keySource: openrouterAccounts.KeySource = slot.envPinned ? "env" : slot.id == accountSlots.keyCommandId("openrouter") ? "command" : "stored"
+  return { keySource, label: openrouterAccounts.openrouterKeyLabel(keySource) }
 }
 
 function getOpenrouterAvailability(): Availability {

@@ -9,7 +9,9 @@ const MINTED_EXPIRED = "openrouter-oauth-expired"
 const OAUTH_KEY_LABEL = "OpenRouter (OAuth-minted key)"
 const OPENROUTER_AUTH_REMEDY = "/logins reconnects OpenRouter (the OAuth flow mints a fresh key), or set a valid OPENROUTER_API_KEY."
 
-type KeySource = "env" | "oauth" | "stored"
+const KEY_COMMAND_SETTING = "credentials.keyCommands.openrouter"
+
+type KeySource = "env" | "oauth" | "command" | "stored"
 
 type MintedFacts = { mintedAtMs: int, label?: string, expiredMessage?: string }
 
@@ -173,7 +175,7 @@ function takenOver(text: string, now: int): bool uses files, shell, secrets {
   const refused = wirecore.at(whole, "refused")
   const fingerprint = wirecore.text(refused, "fingerprint")
   const named = wirecore.text(refused, "source")
-  const source: KeySource | null = named == "env" ? "env" : named == "oauth" ? "oauth" : named == "stored" ? "stored" : null
+  const source: KeySource | null = named == "env" ? "env" : named == "oauth" ? "oauth" : named == "command" ? "command" : named == "stored" ? "stored" : null
   if (fingerprint != "" && source != null) {
     const seen = wirecore.number(refused, "observedAtMs")
     file.refused = { fingerprint, source, status: wirecore.number(refused, "status"), message: wirecore.text(refused, "message"), observedAtMs: seen > 0 ? seen : now }
@@ -182,7 +184,7 @@ function takenOver(text: string, now: int): bool uses files, shell, secrets {
 }
 
 function openrouterKeySourceWords(source: KeySource): string {
-  return source == "env" ? "the OPENROUTER_API_KEY key" : source == "oauth" ? "the OAuth-minted key" : "the stored key"
+  return source == "env" ? "the OPENROUTER_API_KEY key" : source == "oauth" ? "the OAuth-minted key" : source == "command" ? `the key from ${KEY_COMMAND_SETTING}` : "the stored key"
 }
 
 function openrouterRefusalNote(refusal: OpenrouterKeyRefusal): string {
@@ -233,8 +235,16 @@ function resolveOpenrouterApiKey(): ResolvedKey | null uses files, shell, secret
   if (minted != null && !mintedExpired()) {
     return { key: minted.key, source: "oauth" }
   }
+  const command = providerKeyCommand.kept("openrouter", signInLedger.signInLedgerEpoch())?.key
+  if (command != null) {
+    return { key: command, source: "command" }
+  }
   const stored = storedKey()
   return stored == null ? null : { key: stored, source: "stored" }
+}
+
+function openrouterKeyLabel(source: KeySource): string {
+  return `OpenRouter API key (${source == "command" ? KEY_COMMAND_SETTING : source})`
 }
 
 function resolveOpenrouterAccount(): OpenrouterAccountRef | null uses files, shell, secrets {
@@ -245,7 +255,7 @@ function resolveOpenrouterAccount(): OpenrouterAccountRef | null uses files, she
   if (key.source == "oauth") {
     return { kind: "oauth-key", label: OAUTH_KEY_LABEL, keySource: "oauth" }
   }
-  return { kind: "api-key", label: key.source == "env" ? "OpenRouter API key (env)" : "OpenRouter API key (stored)", keySource: key.source }
+  return { kind: "api-key", label: openrouterKeyLabel(key.source), keySource: key.source }
 }
 
 function openrouterKeyRefusal(): OpenrouterKeyRefusal | null uses files, shell, secrets {
