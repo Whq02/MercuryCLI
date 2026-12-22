@@ -66,7 +66,7 @@ door function opening(root: string) {
   menu = { root, children: new Map(), open: [], wanted: [""], cursor: 0, filter: "", filterFocus: false, git: null, gitWanted: true, reader: null, readWanted: "", readerTop: 0, readerTotal: 0, readHint: false, budget: 1 }
 }
 
-door function load() uses files, shell {
+door function load() uses files, shell, screen, clock {
   if (menu.root == "") {
     menu.root = filesCwd.getCwd("")
   }
@@ -77,8 +77,8 @@ door function load() uses files, shell {
   }
   menu.wanted = []
   if (menu.gitWanted) {
-    menu.git = fileTreeGit.readFileTreeGit(menu.root)
     menu.gitWanted = false
+    jobs.kept(spawn marking(menu.root))
   }
   if (menu.readWanted != "") {
     menu.reader = filesMenu.readFilesMenuMarkdown(menu.root, menu.readWanted)
@@ -87,11 +87,23 @@ door function load() uses files, shell {
   }
 }
 
+function marking(root: string): int uses files, shell, screen, clock {
+  marked(root, fileTreeGit.readFileTreeGit(root))
+  chat.repaint(clock.now())
+  return 0
+}
+
+door function marked(root: string, git: fileTreeGit.FileTreeGit | null) {
+  if (menu.root == root) {
+    menu.git = git
+  }
+}
+
 door function snapshot(): Menu {
   return menu
 }
 
-function obey(): processSlashCommand.Answer uses files, shell {
+function obey(): processSlashCommand.Answer uses files, shell, screen, clock {
   load()
   return "done"
 }

@@ -1,4 +1,4 @@
-function call(): processSlashCommand.Answer uses files, shell {
+function call(): processSlashCommand.Answer uses files, shell, screen, clock {
   chat.popup(filesMenu.openFilesMenu(""))
   MercuryFilesMenu.load()
   return "done"

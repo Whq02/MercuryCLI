@@ -178,9 +178,9 @@ function paint(mut f: Face, now: int) uses screen, files, shell, clock {
   } else {
     const sized = pickerGeometry()
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: sized.rows, columns, width: sized.width } }, useMercuryTokens.tokens())
-    const placed = pickerGeometry()
-    lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
-    f.pickerAt = PopupGutter.shown(drawn.rows, placed)
+    const popup = PopupGutter.shown(drawn.rows, pickerGeometry())
+    lines = PopupGutter.PopupGutter(lines, drawn.rows, popup)
+    f.pickerAt = popup
   }
   if (f.exitUntil > now && rows > 0) {
     lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice(f.exitKey)

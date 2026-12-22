@@ -1,12 +1,14 @@
 const VIEW = "diff"
 const ORDER = "diff:"
 const SUMMARY_SIDE_BY_SIDE_MIN_COLS = 100
+const WORKSPACE: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
 
 type Loaded = { key: string, data: useDiffData.DiffData }
 
 type Model = { here: string, turns: useTurnDiffs.TurnDiff[], loaded: Loaded[], extras: diffSources.WorkspaceDiffSource[], sourceIndex: int, selectedPath: string | null, lastIndex: int, viewMode: "list" | "detail", hunkIndex: int, note: string | null, editorConfigured: bool, composer: input.Input | null, comment: string }
 
 let held: Model | null = null
+let reading = 0
 
 door function keep(model: Model) {
   held = model
@@ -44,7 +46,7 @@ function turnDiffToDiffData(here: string, turn: useTurnDiffs.TurnDiff): useDiffD
 }
 
 function sourcesOf(model: Model): diffSources.WorkspaceDiffSource[] {
-  let sources: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
+  let sources = WORKSPACE
   const turns = model.turns
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     sources.push({ type: "turn", turn: turns[i] })
@@ -99,23 +101,61 @@ function reviewOf(now: Seen): Review uses files, shell {
   return { marks: reviewLayer.reviewMarksForFile(artifactId, files.length == 0 ? "" : files[now.selectedIndex].path), counts: reviewLayer.artifactReviewCounts(artifactId) }
 }
 
-function load(here: string, sources: diffSources.WorkspaceDiffSource[]): Loaded[] uses files, shell {
-  let loaded: Loaded[] = []
+door function found(entry: Loaded) {
+  if (held == null) {
+    return
+  }
+  held = { ...held, loaded: held.loaded.filter(l => l.key != entry.key).concat([entry]) }
+}
+
+door function enumerated(extras: diffSources.WorkspaceDiffSource[]) {
+  if (held == null) {
+    return
+  }
+  held = { ...held, extras }
+}
+
+function read(here: string, sources: diffSources.WorkspaceDiffSource[]) uses files, shell, screen, clock {
   for (const source of sources) {
     const spec = diffSources.sourceGitSpec(source)
     if (spec == null) {
       continue
     }
-    loaded.push({ key: diffSources.sourceKey(source), data: useDiffData.useDiffData(spec, here) })
+    let data = useDiffData.loading()
+    try {
+      data = await spawn useDiffData.useDiffData(spec, here)
+    } catch (e: Fault) {
+      data = { ...data, loading: false, error: e.what }
+    }
+    found({ key: diffSources.sourceKey(source), data })
+    chat.repaint(clock.now())
   }
-  return loaded
+}
+
+function workspaceRead(here: string): int uses files, shell, screen, clock {
+  read(here, WORKSPACE.slice(0, 1))
+  const extras = diffSources.enumerateExtraSources(here)
+  enumerated(extras)
+  chat.repaint(clock.now())
+  read(here, [...WORKSPACE.slice(1), ...extras])
+  return 0
+}
+
+door function load(here: string) uses files, shell, screen, clock {
+  reading = jobs.kept(spawn workspaceRead(here))
+}
+
+door function cancelLoad() {
+  if (reading != 0) {
+    jobs.cancel(reading)
+    reading = 0
+  }
 }
 
 function open(initialPath: string | null, history: dialog.Turn[]) uses files, shell {
   const here = filesCwd.getCwd("")
-  const extras = diffSources.enumerateExtraSources(here)
-  const fixed: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
-  keep({ here, turns: useTurnDiffs.useTurnDiffs(history), loaded: load(here, fixed.concat(extras)), extras, sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null, composer: null, comment: "" })
+  cancelLoad()
+  keep({ here, turns: useTurnDiffs.useTurnDiffs(history), loaded: [], extras: [], sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null, composer: null, comment: "" })
 }
 
 type Pressed = { open: bool, order: string }
@@ -133,14 +173,18 @@ function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsP
   const model = { ...held, turns: useTurnDiffs.useTurnDiffs(state.history) }
   keep(model)
   const now = seen(model)
-  const found = diffDialogViews.diffDialogViewOf(useMercuryTokens.tokens(), useMercuryTokens.theme(), model, now, reviewOf(now), bodyGeometry(slot))
-  return { rows: widgetsComponents.ElevatedCenter(found, VIEW, state.folder, slot, useMercuryTokens.tokens()) }
+  const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: false, now: state.now }
+  const view = diffDialogViews.diffDialogViewOf(useMercuryTokens.tokens(), useMercuryTokens.theme(), g, model, now, reviewOf(now), bodyGeometry(slot))
+  return { rows: widgetsComponents.ElevatedCenter(view, VIEW, state.folder, slot, useMercuryTokens.tokens()) }
 }
 
 function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed uses files, shell {
   const workspace = press(key, bodyGeometry(slot))
   if (workspace.order != "") {
     state.order = workspace.order
+  }
+  if (!workspace.open) {
+    cancelLoad()
   }
   return { position: request.position, close: !workspace.open }
 }
