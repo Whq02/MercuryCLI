@@ -1537,7 +1537,6 @@ const BROWSER_SIZE_UNKNOWN = "download size unknown (the archive did not answer 
 function browserInstallPlanLines(buildId: string, pinned: bool, size: string, cacheDir: string): string[] { return [`Chrome for Testing ${buildId} (${pinned ? "pinned build" : "current stable"}) \u{2014} ${size}`, `It unpacks to roughly twice that on disk, under ${cacheDir}`, `Remove any time with /browser remove ${buildId}`] }
 function browserInstallConsent(buildId: string, pinned: bool, size: string, cacheDir: string): string { return `Chrome for Testing ${buildId} (${pinned ? "pinned build" : "current stable"}): ${size}, unpacking to roughly twice that on disk under ${cacheDir}; remove any time with /browser remove ${buildId}` }
 const NO_CONTENT_MESSAGE = "(no content)"
-const REPEATED_529_ERROR_MESSAGE = "Repeated API overload errors (529). The provider is under sustained load; try again shortly."
 function maxRetriesUnreadable(raw: string): string { return `MERCURY_MAX_RETRIES=${raw} is not a non-negative integer — no request was attempted; unset it or set a number` }
 
 

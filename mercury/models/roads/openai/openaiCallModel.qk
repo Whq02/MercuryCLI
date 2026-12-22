@@ -1,6 +1,7 @@
 function busyPrefix(label: string, line: string, waits: int, busyMs: int): string {
-  const prefix = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: `
-  return `${prefix}${label} stayed busy through ${waits} ${waits == 1 ? "retry" : "retries"} over ${recoveryBudget.retrySeconds(busyMs, "wait")} \u{2014} ${line.startsWith(prefix) ? line.slice(prefix.length) : line}`
+  const prefix = apiErrorPrefix.API_ERROR_MESSAGE_PREFIX
+  const said = line.startsWith(prefix) ? line.slice(line.indexOf(": ") + 2) : line
+  return `${prefix}: ${label} stayed busy through ${waits} ${waits == 1 ? "retry" : "retries"} over ${recoveryBudget.retrySeconds(busyMs, "wait")} \u{2014} ${said}`
 }
 
 function refusalWords(fault: dialog.Fault, label: string, subscription: bool): string {

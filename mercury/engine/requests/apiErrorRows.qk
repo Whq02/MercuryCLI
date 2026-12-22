@@ -5,7 +5,6 @@ const PROMPT_TOO_LONG_ERROR_MESSAGE = "Prompt is too long"
 const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = "Credit balance is too low"
 const INVALID_API_KEY_ERROR_MESSAGE = `Not logged in${itemGap.GAP}Please run /logins`
 const INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL = `Invalid API key${itemGap.GAP}Fix external API key`
-const REPEATED_529_ERROR_MESSAGE = "Repeated API overload errors (529). The provider is under sustained load; try again shortly."
 const CUSTOM_OFF_SWITCH_MESSAGE = "The top-tier model is under high load. Switch to the mid-tier model with /model for faster replies."
 const API_TIMEOUT_ERROR_MESSAGE = "Request timed out. Check your internet connection and proxy settings."
 const ADJACENCY_PHRASE = "`tool_use` ids were found without `tool_result` blocks immediately after"
@@ -366,7 +365,7 @@ function composeAssistantMessageFromError(fault: dialog.Fault, model: string, no
   if (status == null && (fault.kind == "transport" || fault.kind == "unreachable")) {
     return { content: `${PREFIX}: ${apiErrorDetails.formatAPIError(fault)}`, error: "unknown" }
   }
-  if (status != null && status >= 400 && status <= 499) {
+  if (status != null && status >= 400) {
     const detail = extractProviderDetail(status, message)
     const family = providerNameOfModel(model)
     const words = detail == null ? `${family} sent no detail` : detail.providerSentence ? `${family} says: ${detail.text}` : detail.text
