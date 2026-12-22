@@ -49,7 +49,7 @@ function terminalBidiFrame(frame: compositor.Frame): compositor.Frame uses files
 
 function laidRow(frame: compositor.Frame, y: int, profile: terminalTextCells.TextCellProfile): Laid uses files, shell {
   const split = cellsOf(frame.rows[y], frame.row == y ? frame.column : -1)
-  const reordered = bidi.reorderBidi(split.cells)
+  const reordered = bidi.reorderBidi(split.cells, split.caret)
   const cells = reordered ?? split.cells
   const shaped = profile.shapeRtl ? bidi.shapeBidiForTerminal(cells, profile.isolates, split.caret) : null
   return { lead: split.lead, cells: shaped ?? cells, moved: reordered != null || shaped != null }

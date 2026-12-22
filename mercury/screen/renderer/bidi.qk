@@ -28,11 +28,11 @@ function needsSoftwareBidi(): bool uses files, shell {
   return hostTerminal.isWindowsTerminalHost() || shell.env("WT_SESSION") != null || shell.env("TERM_PROGRAM") == "vscode"
 }
 
-function reorderBidi(characters: BidiChar[]): BidiChar[] | null uses files, shell {
+function reorderBidi(characters: BidiChar[], caret: int): BidiChar[] | null uses files, shell {
   if (!needsSoftwareBidi()) {
     return null
   }
-  return eachStretch(characters, false, false, -1)
+  return eachStretch(characters, false, false, caret)
 }
 
 function shapeBidiForTerminal(characters: BidiChar[], marks: bool = true, caret: int = -1): BidiChar[] | null {
@@ -80,10 +80,14 @@ function divided(characters: BidiChar[], at: int, caret: int): int {
     return 1
   }
   let end = at
-  while (end < characters.length && end != caret && characters[end].value == " ") {
+  while (end < characters.length && characters[end].value == " ") {
     end += 1
   }
-  return end - at >= COLUMN_GAP ? end - at : 0
+  if (end == characters.length || border(characters[end].value)) {
+    return 0
+  }
+  const gap = (caret >= at && caret < end ? caret : end) - at
+  return gap >= COLUMN_GAP ? gap : 0
 }
 
 function border(value: string): bool {
@@ -166,6 +170,12 @@ function hang(value: string, marks: string, isolated: bool): string {
   return value.slice(0, close) + marks + value.slice(close)
 }
 
+function markLast(value: string): string {
+  const letter = value.indexOf("\u{2069}") + 3
+  const rest = value.indexOf("\u{2069}", letter) + 3
+  return rest > letter ? value.slice(letter, rest) + value.slice(0, letter) + value.slice(rest) : value
+}
+
 function carried(cells: BidiChar[], lit: int): BidiChar[] {
   let out: BidiChar[] = []
   let marked = false
@@ -177,6 +187,8 @@ function carried(cells: BidiChar[], lit: int): BidiChar[] {
       out.push({ ...cell, value: FULL_BLOCK.repeat(cell.width), held: { ...cell.held, inverse: false } })
     } else if (next != null && blank(cell.value) && !cell.held.inverse && !cell.held.underline && !cell.held.strike) {
       out.push({ ...cell, held: { ...cell.held, fg: next.held.fg, bold: next.held.bold, dim: next.held.dim, italic: next.held.italic } })
+    } else if (at == 0 && opensWithMark(cell.value)) {
+      out.push({ ...cell, value: markLast(cell.value) })
     } else {
       out.push(cell)
     }
