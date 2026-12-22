@@ -68,7 +68,18 @@ function askedOf(history: dialog.Turn[], cut: int, before: foldEntries.FoldAsked
   if (history[opener].role != "user" || !turnReceipt.isTurnBoundary(history[opener])) {
     return null
   }
-  return { at: history[opener].at ?? 0, text: turnReceipt.operatorWords(history[opener]), counts: turnReceipt.countedTurns(history.slice(opener + 1, cut)) }
+  return { at: history[opener].at ?? 0, text: promptWords(history[opener]), counts: turnReceipt.countedTurns(history.slice(opener + 1, cut)) }
+}
+
+function promptWords(turn: dialog.Turn): string {
+  for (let i = 0; i < turn.parts.length; i += 1) {
+    const part = turn.parts[i]
+    if (part.kind != "text" || part.row == null || part.row != turn.id) {
+      continue
+    }
+    return turnReceipt.operatorWords({ ...turn, parts: turn.parts.slice(i) })
+  }
+  return turnReceipt.operatorWords(turn)
 }
 
 function firstWorking(history: dialog.Turn[]): int {
