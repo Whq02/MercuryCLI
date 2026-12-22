@@ -6,8 +6,8 @@ const GIB = 1073741824
 const GB = 1000000000
 
 function oneDecimal(value: float): string {
-  const tenths = Math.round(value * 10)
-  return `${tenths / 10}.${tenths % 10}`
+  const tenths = Math.abs(Math.round(value * 10))
+  return `${value < 0 && tenths > 0 ? "-" : ""}${tenths / 10}.${tenths % 10}`
 }
 
 function gibWords(bytes: int): string {

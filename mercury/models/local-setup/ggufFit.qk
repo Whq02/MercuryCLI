@@ -10,7 +10,7 @@ type GgufFitOption = { window: int, cache: GgufCacheType, draft: bool, projector
 
 type GgufShort = { needBytes: int, freeBytes: int }
 
-type GgufFit = { trainedWindow: int, limitBytes: int, chosen?: GgufFitOption, next?: GgufFitOption, options: GgufFitOption[], drafted: GgufFitOption[], smallest?: GgufFitOption, short?: GgufShort }
+type GgufFit = { trainedWindow: int, limitBytes: int, freeBytes?: int, chosen?: GgufFitOption, next?: GgufFitOption, options: GgufFitOption[], drafted: GgufFitOption[], smallest?: GgufFitOption, short?: GgufShort }
 
 type GgufAsk = (line: GgufLine) => localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random, screen
 
@@ -159,7 +159,7 @@ function ggufProjectedFit(trainedWindow: int, head: bool, ask: GgufAsk, room: Gg
   const higher: int[] = chosen == null ? [] : windows.filter(window => window > chosen.window)
   const next = higher.length == 0 ? null : known.get(keyOf(higher[higher.length - 1], "q4_0", false))
   const first = known.values()
-  let fit: GgufFit = { trainedWindow, limitBytes: first.length > 0 ? first[0].limitBytes : 0, options, drafted: roomy ?? [] }
+  let fit: GgufFit = { trainedWindow, limitBytes: first.length > 0 ? first[0].limitBytes : 0, freeBytes, options, drafted: roomy ?? [] }
   if (chosen != null) {
     fit.chosen = chosen
   }
@@ -213,7 +213,8 @@ function ggufFitRowWords(fit: GgufFit): string {
   if (chosen.window == fit.trainedWindow || next == null) {
     return `fits${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
   }
-  return `fits at ${window} ${ggufCacheWords(chosen.cache)}${itemGap.GAP}${ggufWindowWords(next.window)} needs ${localServerMemory.gibWords(next.needBytes - fit.limitBytes)} more`
+  const more = next.fits ? `${localServerMemory.gibWords(next.takesBytes - (fit.freeBytes ?? next.takesBytes))} more free` : `${localServerMemory.gibWords(next.needBytes - fit.limitBytes)} more`
+  return `fits at ${window} ${ggufCacheWords(chosen.cache)}${itemGap.GAP}${ggufWindowWords(next.window)} needs ${more}`
 }
 
 function readGgufMachine(): GgufMachine uses files, shell, clock {
