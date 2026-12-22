@@ -7,14 +7,14 @@ type Outcome = {
   language: string, title?: string, status: Status, executionCount: int,
   stdout: evalContracts.EvalStreamCapture, stderr: evalContracts.EvalStreamCapture,
   displays: evalContracts.EvalDisplay[], samples: sampleContracts.SampleItem[], error?: Failure,
-  resultRepr?: string, spillPath?: string, annotations: string[], runtimeMs: int, bridgeMs: int,
+  resultRepr?: string, left?: string, spillPath?: string, annotations: string[], runtimeMs: int, bridgeMs: int,
   bridgeTools: { calls: int, elapsedMs: int, made: evalContracts.EvalBridgeCall[] }
 }
 
 function composeResultText(output: Outcome, modelNotes?: string[], errorText?: string): string {
   let parts: string[] = []
   if (output.status != "ok") {
-    parts.push(`[cell ${output.status}]`)
+    parts.push(output.left ?? `[cell ${output.status}]`)
   }
   if (output.stdout.text.trim() != "") {
     parts.push(output.stdout.text)

@@ -77,6 +77,16 @@ function isCutOffResultText(raw: string): bool {
   return turnCut.isCutResultText(unwrapToolUseError(raw))
 }
 
+function endedFromOutside(raw: string): bool {
+  const text = unwrapToolUseError(raw)
+  return turnCut.isHolderLeftResultText(text) || text == prompts.ENDED_RUN_TOOL_RESULT
+}
+
+function endedFromOutsideLine(raw: string): string {
+  const line = denialLineOf(raw)
+  return line.startsWith(prompts.CUT_OFF_WITH) ? strings.capitalize(line.slice(prompts.CUT_OFF_WITH.length)) : line
+}
+
 function isDenialResultText(raw: string): bool {
   const text = unwrapToolUseError(raw)
   return isUserInterruptText(text)

@@ -50,8 +50,9 @@ function watchSignals(): int uses files, shell, clock, random {
     if (asked != null) {
       const code = codeOf(asked)
       noteSignal(code)
-      if (code != 130 && watchBuildBehind.concourseWorker()) interruptArm.haltHostedCrew()
-      runnerPorts.interrupt(code == 143 ? hostCut.hostCutWords(flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") : null)
+      const left = code == 143 ? hostCut.hostCutWords(watchBuildBehind.concourseWorker()) : null
+      if (code != 130 && watchBuildBehind.concourseWorker()) interruptArm.haltHostedCrew(left)
+      runnerPorts.interrupt(left)
       return 0
     }
     const ticket = napTicket()

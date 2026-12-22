@@ -37,6 +37,7 @@ function reconcileBackgroundLaunchesOnResume(record: string) uses files, shell, 
     files.write(crew.seatMetaFile(record, meta.name), json.stringify(stopped)) catch {
       continue
     }
+    if (meta.left != null) continue
     const now = clock.now()
     runnerRows.taskEnded(meta.agentId, meta.toolUseId, 0, 0, -1, restartStopSummary(meta.description, reason), "stopped", "", now)
     const tool = meta.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", meta.toolUseId)}`

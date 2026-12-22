@@ -873,6 +873,7 @@ function deliveredTime(fields: json.Value, sent: int | null): int | null {
 
 function noticeText(mut w: Walk, board: crew.Line[] | null, notice: systemNotice.Notice, at: int | null, held: bool = false) {
   const said = notice.text
+  if (commandQueue.isRestartCarryText(said)) return
   const tasks = noticeRows.taskNoticeBlocks(said)
   if (tasks.length == 0 && crew.posted(said)) {
     heard(w, board ?? [], said, at)

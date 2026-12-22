@@ -387,7 +387,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   if (changedPaths.length > 0) {
     effectObserver.observeToolTerminal({ owner: resolveOwner.processMainOwner(), cwd: filesCwd.getCwd(""), toolName: crewmate.CREWMATE_TOOL_NAME, toolUseId: agent.toolUseId, input: null, ok: true, durationMs: now - began, effect: { operation: "crewmate", outcome: "succeeded", changedPaths, evidence: agent.description, startedAt: began, completedAt: now } })
   }
-  if (agent.worktreePath != "" && pause == null) {
+  if (agent.worktreePath != "" && pause == null && (status != 130 || crew.leftBy(name) == null)) {
     worktreeReadiness.worktreeReadyOf(agent.worktreePath)
     if (agent.gitRoot != "") {
       worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)

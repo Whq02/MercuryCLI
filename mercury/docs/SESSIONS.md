@@ -104,7 +104,7 @@ The Session Manager shows how many sessions are live, for example `2/5 seats`. W
 
 If a different chat works, the first `ctrl+c` shows `1 working session still running   ctrl+c again to quit`. After the window closes, the terminal says `1 working session stopped` or `Session saved`.
 
-The chat that stopped is then below `parked` in the Session Manager. When you select it, the last line of the screen says `stopped: window closed`. To continue, open it and write `continue`.
+The chat that stopped is then below `parked` in the Session Manager. When you select it, the last line of the screen says `stopped: window closed`, or `stopped: Mercury closed` after `/exit`. Open it to continue. If crewmates worked in it, the chat and its crewmates continue by themselves. If not, write `continue`.
 
 To let the agent continue, do not close the window that shows the chat. Press `shift+←` two times to go to the home screen: the chat continues there. A second window does not keep this chat.
 

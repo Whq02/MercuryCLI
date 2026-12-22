@@ -21,6 +21,7 @@ function liveWorkAtExit(): taskRegistry.LiveWorkCounts {
 
 function quit(): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const farewell = farewellAtThisClose()
+  windowLeaves.quits()
   chat.end()
   const said = testerDoor.farewellWithTesterDoor(farewell)
   if (said != "") chat.sayFarewell(said)
@@ -36,6 +37,7 @@ function farewell(message: string): string uses random {
 
 function leave(message: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const finalText = farewell(message)
+  windowLeaves.quits()
   chat.end()
   chat.sayFarewell(testerDoor.farewellWithTesterDoor(finalText))
   return "close"

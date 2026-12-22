@@ -12,7 +12,7 @@ Mercury saves a chat while the agent works: each prompt, each answer and each to
 | The network, for more than 20 minutes | `API Error: the network was unreachable through 23 reconnects over 20m`. The turn stops. | When the network is back, write `continue`. |
 | The provider, for a short time | `retrying`. Mercury sends the request again until the provider answers. | Nothing. |
 | The provider, because of your limit | `rate limited (3 h 0 min wait)`. The turn stops. | After the reset, write `continue`. See [A limit is reached](PROVIDERS.md#a-limit-is-reached). |
-| The window or the computer | At the next start, `resumed — 1 tool call cut off (Bash)`. | Type `mercury -c` in the project folder. Then write `continue`. |
+| The window or the computer | At the next start, the chat as it was. `The window closed` is below the turn. | Type `mercury -c` in the project folder. If crewmates worked, the chat and its crewmates continue. If not, write `continue`. |
 | A process of Mercury in the background | `the background daemon ended — Mercury starts it again`, or a row with `notice`. The turn continues. | Nothing. |
 | The disk is full, during a turn | `Mercury cannot save this session: the disk is full.` The agent continues. | Delete files that you do not need. Mercury then saves the chat. |
 | The disk is full, before a prompt | `the disk is full, so the session cannot be saved`. Your prompt is in the composer again. | Delete files that you do not need. Then press `Enter`. |
@@ -27,7 +27,7 @@ Go to the project folder and type `mercury -c`. Then you find:
 - **A command that did not finish:** it has no result, and it does not start again by itself. After you write `continue`, the agent reads which command stopped.
 - **A prompt that waited:** Mercury sends it when you open the chat.
 - **Words that you did not send:** they are in the composer.
-- **Crewmates:** they are `stopped`. You can [start them again](CREW.md#leave-the-chat-or-close-mercury).
+- **Crewmates:** those that worked continue from their last step. The chat says so: `2 background crewmates continue after a crash`. See [Leave the chat or close Mercury](CREW.md#leave-the-chat-or-close-mercury).
 - **Your files:** the changes of the agent stay. See [Undo what the agent did](CHAT.md#undo-what-the-agent-did).
 
 If the crash interrupted a write to the disk, the chat says `The last line of the record is not complete: the session goes on without its 476 bytes.` Only this line is missing. You do nothing.

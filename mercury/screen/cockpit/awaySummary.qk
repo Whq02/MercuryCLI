@@ -71,7 +71,7 @@ function toolNames(history: dialog.Turn[], cut: bool): foldEntries.ToolCount[] {
 }
 
 function picked(text: string, cut: bool): bool {
-  return cut ? turnCut.isCutResultText(rejectionText.unwrapToolUseError(text)) : !rejectionText.isDenialResultText(text)
+  return cut ? rejectionText.isCutOffResultText(text) && !rejectionText.endedFromOutside(text) : !rejectionText.isDenialResultText(text)
 }
 
 function namesOf(tools: foldEntries.ToolCount[]): string {

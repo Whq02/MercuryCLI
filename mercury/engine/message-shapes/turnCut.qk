@@ -9,9 +9,10 @@ const OPERATOR_CUT_REASONS = ["interrupt", "crew-stop", "operator-interrupt", "u
 type HolderThatLeft = { words: string, stopped: string }
 
 const WINDOW_CLOSED: HolderThatLeft = { words: "the window closed", stopped: "stopped: window closed" }
+const MERCURY_CLOSED: HolderThatLeft = { words: "Mercury was closed", stopped: "stopped: Mercury closed" }
 const PHONE_DOOR_CLOSED: HolderThatLeft = { words: "the phone\u{2019}s door closed", stopped: "stopped: phone\u{2019}s door closed" }
 const PHONE_UNPAIRED: HolderThatLeft = { words: "the phone was unpaired", stopped: "stopped: phone unpaired" }
-const HOLDERS_THAT_LEFT: HolderThatLeft[] = [WINDOW_CLOSED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
+const HOLDERS_THAT_LEFT: HolderThatLeft[] = [WINDOW_CLOSED, MERCURY_CLOSED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
 
 function interruptedToolsLine(toolNames: string[]): string {
   let names: string[] = []
@@ -100,6 +101,10 @@ function turnCutResultText(cut: TurnCut, toolName: string): string {
 
 function isCutResultText(text: string): bool {
   return text.startsWith(prompts.CUT_OFF_WITH) || text.startsWith(prompts.CUT_OFF_BY)
+}
+
+function isHolderLeftResultText(text: string): bool {
+  return HOLDERS_THAT_LEFT.some(left => text.startsWith(`${prompts.CUT_OFF_WITH}${left.words} before `))
 }
 
 function turnCutOfText(text: string): TurnCut | null {

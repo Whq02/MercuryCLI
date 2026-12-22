@@ -223,15 +223,15 @@ function cancelReasonNote(reason: string, limit: int): resultText.Pair {
   return reason == "wall" ? evalResultWords.WALL : evalResultWords.ABORT
 }
 
-function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initial: resultText.Pair[]): dialog.Part uses files, shell, random {
+function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initial: resultText.Pair[], left: string | null): dialog.Part uses files, shell, random {
   let notes = initial
   let status = cell.status
   if (cell.stopped != "" && cell.exit != -1) {
     status = "cancelled"
     notes.push(cell.escalated ? evalResultWords.STUCK : evalResultWords.EXIT_STOP)
-    notes.push(cancelReasonNote(cell.stopped, cell.limit))
+    if (left == null) notes.push(cancelReasonNote(cell.stopped, cell.limit))
   } else if (status == "cancelled") {
-    notes.push(cancelReasonNote(cell.stopped, cell.limit))
+    if (left == null) notes.push(cancelReasonNote(cell.stopped, cell.limit))
     notes.push(input.language == "js" ? evalResultWords.JS_STOP : evalResultWords.PY_OK)
   } else if (cell.stopped != "") {
     notes.push(evalResultWords.LATE)
@@ -267,7 +267,7 @@ function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initi
       made.push(call)
     }
   }
-  return EvalTool.cellResult(id, { screenshot: bridge.screenshot, language: input.language, title: input.title, status, executionCount: count, stdout, stderr, displays: cell.displays, resultRepr: cell.resultRepr, error: cell.error, samples: bridge.samples, annotations: notes.map(n => n.today), runtimeMs: cell.runtimeMs, bridgeMs: cell.bridgeMs, spillPath, bridgeTools: { calls: bridge.made.length, elapsedMs, made } }, bridge.use.model, notes.map(n => n.text), cell.modelError)
+  return EvalTool.cellResult(id, { screenshot: bridge.screenshot, language: input.language, title: input.title, status, executionCount: count, stdout, stderr, displays: cell.displays, resultRepr: cell.resultRepr, left: status == "cancelled" ? left : null, error: cell.error, samples: bridge.samples, annotations: notes.map(n => n.today), runtimeMs: cell.runtimeMs, bridgeMs: cell.bridgeMs, spillPath, bridgeTools: { calls: bridge.made.length, elapsedMs, made } }, bridge.use.model, notes.map(n => n.text), cell.modelError)
 }
 function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut notes: resultText.Pair[]): string uses files, shell, random {
   const dir = toolResultStorage.getToolResultsDir() ?? `${settings.home() ?? "."}/eval/spill`

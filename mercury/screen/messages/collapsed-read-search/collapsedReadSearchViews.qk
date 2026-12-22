@@ -5,7 +5,7 @@ function memberResultText(member: collapseReadSearch.Member): string {
 
 function isDenied(member: collapseReadSearch.Member): bool {
   const result = member.result
-  if (result == null || result.kind != "result" || !result.failed) {
+  if (result == null || result.kind != "result" || !result.failed || rejectionText.endedFromOutside(result.text)) {
     return false
   }
   return rejectionText.isDenialResultText(result.text) || result.text == prompts.REFUSED || result.text == prompts.NO_TERMINAL
@@ -52,6 +52,9 @@ function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, gr
 function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: dialog.Part, verbose: bool, width: int): string[] {
   if (call.kind != "call" || result.kind != "result") {
     return []
+  }
+  if (rejectionText.endedFromOutside(result.text)) {
+    return MessageResponse.MessageResponse(ThemedText.dimColor(rejectionText.endedFromOutsideLine(result.text)), width, 0)
   }
   const raw = result.toolUseResult
   if (raw == null) {

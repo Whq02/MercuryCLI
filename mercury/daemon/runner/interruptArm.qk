@@ -3,7 +3,12 @@ const INTERRUPT_DEDUPE_CAP = 200
 let outcomes: Map<string, bool> = new Map()
 let outcomeOrder: string[] = []
 
-door function haltHostedCrew() {
+door function haltHostedCrew(left: string | null = null) uses files {
+  if (left != null) {
+    crew.holderLeft(left)
+    for (const name of crew.names()) crew.writeSeatMeta(name, true, "running")
+    return
+  }
   for (const name of crew.names()) crew.halt(name)
 }
 
@@ -36,7 +41,7 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
     kernelManager.interruptLead()
   }
   if (stopTasks) {
-    if (closing) haltHostedCrew()
+    if (closing) haltHostedCrew(leaving)
     for (const task of shellTaskState.all()) {
       if (task.seat == "" && (closing || task.kind == "bash") && task.backgrounded && (task.status == "running" || task.status == "starting")) {
         shellTaskState.stopping(task.id, "operator")

@@ -250,5 +250,6 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
       cell.error = { name: "KernelDied", value: reasonWords.today, traceback: "" }
     }
   }
-  return evalCell.finish(cell, input, use.id, kernel.count, notes)
+  const left = aborting ? shellCall.holderLeftWords(use.seat) : ""
+  return evalCell.finish(cell, input, use.id, kernel.count, notes, left == "" ? null : left)
 }

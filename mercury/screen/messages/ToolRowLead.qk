@@ -1,7 +1,7 @@
 type ToolRowState = "pending" | "done" | "error" | "denied"
 
 function stopped(result: dialog.Part | null): bool {
-  if (result == null || result.kind != "result" || !result.failed) {
+  if (result == null || result.kind != "result" || !result.failed || rejectionText.endedFromOutside(result.text)) {
     return false
   }
   const code = wirecore.at(result.toolUseResult, "code")

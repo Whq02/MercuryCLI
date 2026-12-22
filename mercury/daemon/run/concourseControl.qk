@@ -158,7 +158,7 @@ function resumed(action: string, sessionId: string, by: string, rec: concourseRe
 
 function concourseControl(action: string, sessionId: string, by: string, raw: Map<string, json.Value>): ControlResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   if (action == sessionVerbs.daemonAction("windowLeaves")) {
-    owner.windowLeaves(by, protocol.text(raw, "showing"))
+    owner.windowLeaves(by, protocol.text(raw, "showing"), protocol.flag(raw, "quit"))
     return { outcome: "applied", detail: "" }
   }
   if (action == sessionVerbs.daemonAction("answerCloudSeatAsk")) {

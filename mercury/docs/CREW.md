@@ -98,7 +98,7 @@ You see the state in the chat, in the card `crew` and in `/crewmates`.
 | `parked` | It waits for a message. The chat row says which one: `waiting on seat main posts`. `main` is the chat. | Write to it to wake it. |
 | `paused` with a reason | The provider refused its request, usually because of a usage limit. | Wait, or use a different model. See [A crewmate reached a usage limit](#a-crewmate-reached-a-usage-limit). |
 | `paused by the operator` | You pressed `p` in `/crewmates`. | Press `p` again. |
-| `stopped`, `interrupted` | You or the chat stopped it, or Mercury closed. | Press `r` in `/crewmates`. |
+| `stopped`, `interrupted` | You or the chat stopped it. | Press `r` in `/crewmates`. |
 | `failed` | It had an error. | Open it to read the error. After you correct it, press `r`. |
 
 ## Read the report of a crewmate
@@ -172,7 +172,9 @@ Two rows of `/config` limit the number:
 
 If you go to the Session Manager or to another chat, the crewmates continue. The Session Manager shows `2 crewmates running` below the session.
 
-If you press `ctrl+c` to close Mercury, it tells you first: `2 crewmates still running   ctrl+c again to quit`. When the last Mercury window closes, all crewmates stop. To continue, open the chat again with `Continue Last` or `/sessions`. The state of each crewmate is then `stopped`, and `r` in `/crewmates` starts it again from its last step.
+If you press `ctrl+c` to close Mercury, it tells you first: `2 crewmates still running   ctrl+c again to quit`. When the last Mercury window closes, all crewmates stop.
+
+When you open the chat again with `Continue Last` or `/sessions`, they continue from their last step, and the chat says so: `2 background crewmates continue after the window closed`. A crewmate that you stopped stays `stopped`.
 
 Crewmates that finished keep their rows and reports in the saved chat.
 

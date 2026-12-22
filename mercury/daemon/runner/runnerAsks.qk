@@ -131,8 +131,9 @@ function leftHow(answer: AskAnswer): string {
 }
 
 function asked(peerId: int, params: Map<string, json.Value>, toolName: string, seat: string, freed: () => bool): AskAnswer uses clock {
+  const cut = () => seat == "" ? runnerPorts.interrupted() : crew.leftBy(seat) != null
   try {
-    const answer = peer.requestUnless(peerId, "permission/request", { kind: "map", map: params }, () => freed() || (seat == "" && runnerPorts.interrupted()))
+    const answer = peer.requestUnless(peerId, "permission/request", { kind: "map", map: params }, () => freed() || cut())
     const by = wirecore.text(answer, "by")
     const stop = wirecore.at(answer, "stop")
     if (wirecore.text(answer, "outcome") == "allow") {
@@ -142,7 +143,7 @@ function asked(peerId: int, params: Map<string, json.Value>, toolName: string, s
   } catch (e: peer.PeerClosed) {
     return unanswered(toolName, DOOR_CLOSED_CAUSE)
   } catch (e: wireErrors.RpcError) {
-    const left = seat == "" && runnerPorts.interrupted() ? turnCut.holderLeftOf(turnCut.turnCutOf(runnerPorts.cutWords())) : null
+    const left = cut() ? turnCut.holderLeftOf(turnCut.turnCutOf(crew.haltReason(seat))) : null
     if (left != null) {
       return { outcome: "deny", input: null, rules: [], message: turnCut.holderLeftUnanswered(left), stop: false, by: "", unanswered: true, failed: false }
     }

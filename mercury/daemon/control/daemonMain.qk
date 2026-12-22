@@ -431,7 +431,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     if (watch != null && mark >= nextOwner) {
       const why = ownerWatch.beat(watch)
       if (why != "") {
-        owner.settleAfterAWindow(watch.ownerPid, why, `daemon:${why}`, "")
+        owner.settleAfterAWindow(watch.ownerPid, why, `daemon:${why}`, "", turnCut.WINDOW_CLOSED)
       }
       nextOwner = mark + ownerWatch.OWNER_WATCH_INTERVAL_MS
     }
