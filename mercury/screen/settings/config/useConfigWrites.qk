@@ -47,6 +47,9 @@ function effect(write: Write) uses files, shell, screen, memory, clock, random {
   if (path.length == 1 && path[0] == "mouseCapture") {
     chat.capture(value != null && value.kind == "bool" && !value.bool ? "off" : "on")
   }
+  if (path.length == 1 && path[0] == "editorMode") {
+    chat.vimmed(value != null && value.kind == "string" && value.string == "vim")
+  }
   if (path.length == 1 && path[0] == "copyOnSelect") {
     derived.noteCopyOnSelect(value == null || value.kind != "bool" || value.bool)
   }
