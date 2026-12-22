@@ -1523,7 +1523,7 @@ function sendTo(mut b: Board, sessionId: string, text: string): contracts.Contro
   const id = minted != null && minted[0] == text ? minted[1] : `concourse-redirect-${obligations.hex(random.bytes(16))}`
   b.redirectIds.set(sessionId, [text, id])
   const note = rowControls.redirectSession(sessionId, text, id)
-  if (note.state != "held") {
+  if (note.state != "failed") {
     b.redirectIds.delete(sessionId)
   }
   return note
@@ -1578,8 +1578,11 @@ function sendLive(mut b: Board, rows: contracts.ConcourseRowV1[], now: int) uses
     b.liveNote = { tone: "muted", text: gate }
     return
   }
-  noteControl(b, "strip:composer", sendTo(b, sel.sessionId, text))
-  clearLiveDraft(b)
+  const note = sendTo(b, sel.sessionId, text)
+  noteControl(b, "strip:composer", note)
+  if (note.state == "applied" || note.state == "held") {
+    clearLiveDraft(b)
+  }
   rebuild(b, now)
 }
 
