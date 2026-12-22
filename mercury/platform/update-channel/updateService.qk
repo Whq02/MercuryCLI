@@ -233,8 +233,12 @@ function layTools(roots: installLayout.LayoutRoots, version: string, from: strin
   return laid.code == 0 ? "" : said[said.length - 1].trim()
 }
 
+function missingTools(roots: installLayout.LayoutRoots): int uses files, shell {
+  return product.MERCURY_VERSION != installLayout.readCurrentVersion(roots) ? 0 : optionalAdapters.missingPacks().length
+}
+
 function layMissingTools(roots: installLayout.LayoutRoots, quiet: bool): int uses files, shell, screen {
-  if (product.MERCURY_VERSION != installLayout.readCurrentVersion(roots) || optionalAdapters.missingPacks().length == 0) {
+  if (missingTools(roots) == 0) {
     return 0
   }
   const command = [installLayout.commandPathOf(roots, product.MERCURY_VERSION), "install", "--packs", "@origin"]

@@ -212,6 +212,18 @@ function updateInto(mut out: Map<string, json.Value>, result: updateService.Upda
   out.set("receiptPath", receipt)
 }
 
+function toolsInto(row: Map<string, json.Value>, missing: int): Map<string, json.Value> {
+  let out = row
+  if (missing > 0) {
+    out.set("toolsMissing", missing)
+  }
+  return out
+}
+
+function missingWords(missing: int): string {
+  return `${missing} of its tools ${missing == 1 ? "is" : "are"} missing: \`${cli()} update\` gets ${missing == 1 ? "it" : "them"}`
+}
+
 function daemonJson(moved: handshake.DaemonMoveReceipt): Map<string, json.Value> {
   const out: Map<string, json.Value> = { state: moved.state, line: moved.line }
   return out
@@ -301,8 +313,9 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
   const progress = asJson ? quietProgress : progressToStderr
   if (status) {
     const read = updateService.channelStatus(roots)
+    const missing = provenance.kind == "managed" ? updateService.missingTools(roots) : 0
     if (asJson) {
-      return emitUpdateJson(statusJson(read, provenance), read.installedPointer == "unreadable" ? 1 : 0, reinstall)
+      return emitUpdateJson(toolsInto(statusJson(read, provenance), missing), read.installedPointer == "unreadable" ? 1 : 0, reinstall)
     }
     const installedLine = read.installedPointer == "ok" ? read.installedVersion ?? "" : read.installedPointer == "absent" ? "(no managed install)" : read.installedPointer == "empty" ? "(pointer file empty \u{2014} edit <versions>/current.txt to the active version)" : "(pointer file unreadable \u{2014} fix permissions on <versions>/current.txt)"
     const lines = [
@@ -312,6 +325,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       `previous version:  ${read.previousVersion ?? "(none)"}`,
       `versions present:  ${read.versionsPresent.length > 0 ? read.versionsPresent.join(", ") : "(none)"}`,
       `versions dir:      ${read.versionsDir}`,
+      ...(missing == 0 ? [] : [`tools:             ${missingWords(missing)}`]),
       `stable command:    ${read.shimPath} (${read.shim})`,
       `channel:           ${read.channelRepo != null ? `${read.channelRepo} (GitHub releases \u{2014} read anonymously, or through gh when it is signed in)` : "(none)"}`,
       `channel access:    ${accessWords(read.access)}`,
@@ -347,8 +361,9 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
   if (check) {
     const found = updateService.checkForUpdate(roots, progress)
     const shellAtStart = provenance.kind == "managed" ? installPath.commandOnPath(roots) : null
+    const missing = provenance.kind == "managed" ? updateService.missingTools(roots) : 0
     if (asJson) {
-      let out: Map<string, json.Value> = { mode: "check" }
+      let out: Map<string, json.Value> = toolsInto({ mode: "check" }, missing)
       checkInto(out, found)
       out.set("provenance", provenanceJson(provenance))
       if (shellAtStart != null) {
@@ -364,7 +379,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
         return ok(`update available: ${found.tag} (installed: ${found.installed})\n  asset: ${found.assetName}\n  channel: ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)})${sourceCheckout ? "" : thisMercury}${shellWords}\n${next}`)
       }
       case "current":
-        return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${thisMercury}${shellWords}`)
+        return ok(`${missing == 0 ? `Mercury is current: ${found.installed}` : `Mercury ${found.installed} is the newest release. ${missingWords(missing)}`} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${thisMercury}${shellWords}`)
       case "no-releases":
         return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}${thisMercury}${shellWords}`)
       case "access-unavailable":
@@ -401,9 +416,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     if (result.state == "updated") {
       out.set("openWindows", OPEN_WINDOWS_LINE)
     }
-    if (lacking > 0) {
-      out.set("toolsMissing", lacking)
-    }
+    out = toolsInto(out, lacking)
     return emitUpdateJson(out, installCurrent && lacking == 0 || (result.state == "no-update" && result.check != null && result.check.state == "no-releases") ? 0 : 1, reinstall)
   }
   switch (result.state) {
