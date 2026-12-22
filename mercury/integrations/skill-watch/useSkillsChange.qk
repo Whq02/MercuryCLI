@@ -2,16 +2,16 @@ function refreshed(state: AppStateStore.AppState, list: commands.Command[]): App
   return { ...state, commands: list }
 }
 
-function watch(cwd: string, generation: int): int uses files, shell, clock, screen, secrets {
+function watch(cwd: string, mine: int): int uses files, shell, clock, screen, secrets {
   let detector = skillChangeDetector.open(cwd)
   let commandList = commands.menuCommands(cwd)
   let dynamic = loadSkillsDir.getDynamicSkills()
-  while (chat.alive() && chat.generation() == generation) {
+  while (chat.stays(mine)) {
     if (!chat.setAppState(state => refreshed(state, commandList))) {
       break
     }
     chat.repaint(clock.now())
-    while (chat.alive() && chat.generation() == generation) {
+    while (chat.stays(mine)) {
       const ticket = skillChangeDetector.listen(detector)
       if (ticket != 0) clock.wait(ticket, skillChangeDetector.waitFor(detector))
       if (skillChangeDetector.changed(detector) || dynamic != loadSkillsDir.getDynamicSkills()) {
@@ -25,6 +25,6 @@ function watch(cwd: string, generation: int): int uses files, shell, clock, scre
   return 0
 }
 
-door function start(cwd: string, generation: int): int uses files, shell, clock, screen, secrets {
-  return jobs.kept(spawn watch(cwd, generation))
+door function start(cwd: string, mine: int): int uses files, shell, clock, screen, secrets {
+  return jobs.kept(spawn watch(cwd, mine))
 }

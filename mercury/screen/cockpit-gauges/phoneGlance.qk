@@ -30,8 +30,8 @@ door function rouse() {
   }
 }
 
-function doorMoves(watch: int): int uses files, clock, screen {
-  while (chat.alive()) {
+function doorMoves(watch: int, mine: int): int uses files, clock, screen {
+  while (chat.stays(mine)) {
     const changed = files.changes(watch, STALE_MS) catch {
       return 0
     }
@@ -43,11 +43,11 @@ function doorMoves(watch: int): int uses files, clock, screen {
   return 0
 }
 
-door function watchDoor(folder: string) uses files, shell, clock, screen {
+door function watchDoor(folder: string, mine: int) uses files, shell, clock, screen {
   const root = folders.exists(folder) ? folder : paths.dirname(gitRoot.style(), folder)
   const watched = catch files.watch(root, false)
   if (watched.ok) {
-    jobs.kept(spawn doorMoves(watched.value))
+    jobs.kept(spawn doorMoves(watched.value, mine))
   }
 }
 
@@ -89,13 +89,13 @@ function source(path: string): string uses files {
   return `${stat.size}:${stat.modified}:${keeper?.state ?? "absent"}:${keeper?.daemon?.pid ?? 0}`
 }
 
-function following(): int uses files, shell, network, clock, screen {
+function following(mine: int): int uses files, shell, network, clock, screen {
   const folder = record.familyDoorFolder()
   const path = record.doorRecordPath(folder)
   let last = ""
   let due = 0
-  watchDoor(folder)
-  while (chat.alive()) {
+  watchDoor(folder, mine)
+  while (chat.stays(mine)) {
     const stamp = source(path)
     const now = clock.now()
     if (stamp != last || (wanted() && now >= due)) {
@@ -106,7 +106,7 @@ function following(): int uses files, shell, network, clock, screen {
       } else if (wanted()) {
         const reading = catch readPhoneGlance()
         const after = clock.now()
-        if (reading.ok && chat.alive() && wanted() && source(path) == stamp) {
+        if (reading.ok && chat.stays(mine) && wanted() && source(path) == stamp) {
           const seen = reading.value
           due = after + phoneDoorGlance.PHONE_GLANCE_MS
           if (seen == null) {
@@ -127,5 +127,6 @@ function following(): int uses files, shell, network, clock, screen {
 door function followPhoneGlance() uses files, shell, network, clock, screen {
   shown = null
   visible = true
-  jobs.kept(spawn following())
+  rouse()
+  jobs.kept(spawn following(chat.visit()))
 }

@@ -79,7 +79,7 @@ function KeybindingSetup() uses files, shell, screen, clock {
 }
 
 door function watch(path: string): int uses files, shell, screen, clock {
-  return jobs.kept(spawn watching(path))
+  return jobs.kept(spawn watching(path, chat.visit()))
 }
 
 function armed(folder: string): int | null uses files {
@@ -87,13 +87,13 @@ function armed(folder: string): int | null uses files {
   return watch.ok ? watch.value : null
 }
 
-function watching(path: string): int uses files, shell, screen, clock {
+function watching(path: string, mine: int): int uses files, shell, screen, clock {
   const style = filesPath.style()
   const folder = paths.dirname(style, path)
   const name = paths.basename(style, path)
   let last = loadUserBindings.modifiedOf(path)
   let watch = armed(folder)
-  while (chat.alive()) {
+  while (chat.stays(mine)) {
     const held = watch
     if (held != null) {
       const moved = catch files.changes(held, WATCH_REST_MS)
