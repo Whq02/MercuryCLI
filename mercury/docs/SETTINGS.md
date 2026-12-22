@@ -26,7 +26,9 @@ You can also ask for it in a chat, for example `never ask me before npm test, in
 | `.mercury/settings.json` in a project | Settings for all users of the project. Commit this file. |
 | `.mercury/settings.local.json` in a project | Your own settings for this project. Git ignores this file. |
 
-On Windows, `~/.quicksilver` is `%LOCALAPPDATA%\Quicksilver`. No variable changes this folder. For a second set of settings and sign-ins, make a [profile](SESSIONS.md#profiles).
+On Windows, `~/.quicksilver` is `%LOCALAPPDATA%\Quicksilver`. You cannot move this folder. Mercury ignores `MERCURY_CONFIG_DIR`. If the variable `QUICKSILVER_CONFIG_DIR` names a folder that is not a profile, Mercury does not start and says `Set QUICKSILVER_CONFIG_DIR to ..., or unset it.`
+
+For a second set of settings and sign-ins, make a [profile](SESSIONS.md#profiles).
 
 Two rows of `/config` apply only to the project that you are in: `Tips` and `Instruction profile`.
 

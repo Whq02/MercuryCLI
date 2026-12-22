@@ -7,11 +7,13 @@ A local model runs on your own computer. It needs no account and no key. After t
 ## Start a local model
 
 1. Start `mercury`. If you have no account, press `s` when it asks you to sign in.
-2. Open a new chat. Type `/model`. Go to the group `LOCAL MODELS`.
-3. If the group has the row `install llama.cpp`, press `Enter` on it. Mercury downloads the program that runs the models.
-4. Select a model from the [table below](#which-model-fits-my-computer). Press `Enter`.
+2. Open a new chat. Type `/model`. Go to the group `LOCAL MODELS`. If no local model is in use, it is the last group. Press `pgdn` to go there.
+3. Select a model from the [table below](#which-model-fits-my-computer). If you do not see it, press `Enter` on the row `↓ 2 more`.
+4. Press `Enter`.
 
-Mercury downloads the model, starts it and moves the chat to it. The chat then shows who answers, for example `Mercury's engine serves qwen3.5-2b`. The model also becomes the default for new chats.
+Mercury downloads llama.cpp, the program that runs the model (24 MB, or 678 MB for an NVIDIA card). Then it downloads the model, starts it and moves the chat to it. The chat shows who answers, for example `Mercury's engine serves qwen3.5-2b`. The model also becomes the default for new chats.
+
+You can close `/model` during the download. Mercury continues.
 
 ```
 ▾ LOCAL MODELS   llama.cpp b13082
@@ -23,6 +25,7 @@ Mercury downloads the model, starts it and moves the chat to it. The chat then s
 | On the row | What it tells you |
 | --- | --- |
 | `↓ 2.7 GB` | Size of the file to download |
+| `pulling 4%`, `starting` | Mercury downloads or starts the model now |
 | `on disk` | Downloaded, but not started |
 | `serving` | In memory. `current` is the model of this chat. |
 | `128k ctx` | Size of the context window |
@@ -47,15 +50,15 @@ For a different model, use [`/localsetup`](#run-any-gguf-model). If you have a m
 | Mac, 36 GB | `Qwen3.8 27B` | 16.6 GB | 128k |
 | Mac, 48 GB or more | `Qwen3.8 27B` | 16.6 GB | 256k |
 | Graphics card, 4 GB | `Qwen3.5 2B` | 1.3 GB | 128k |
-| Graphics card, 6 GB | `Qwen3.5 4B` | 2.7 GB | 64k |
-| Graphics card, 8 GB or 12 GB | `Qwen3.5 4B` | 2.7 GB | 128k |
+| Graphics card, 6 GB or 8 GB | `Qwen3.5 4B` | 2.7 GB | 64k |
+| Graphics card, 12 GB | `Qwen3.5 4B` | 2.7 GB | 128k |
 | Graphics card, 16 GB | `Qwen3.5 4B` | 2.7 GB | 256k |
 | Graphics card, 24 GB | `Qwen3.8 27B` | 16.6 GB | 128k |
 | Graphics card, 32 GB | `Qwen3.8 27B` | 16.6 GB | 256k |
 | No graphics card, 8 GB of memory | `Qwen3.5 2B` | 1.3 GB | 32k |
 | No graphics card, 16 GB or more | `Qwen3.5 4B` | 2.7 GB | 32k |
 
-A local model works without a graphics card, but each answer takes a long time. A small model makes more errors in long tasks than a large one.
+A local model works without a graphics card, but each answer takes a long time. The first answer of a chat can take several minutes. A small model makes more errors in long tasks than a large one.
 
 ## Use Ollama
 

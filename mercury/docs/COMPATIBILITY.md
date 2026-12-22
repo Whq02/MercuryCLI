@@ -77,10 +77,11 @@ CAUTION: Write each deny rule of `.claude/settings.json` in Mercury also. Mercur
 - your settings, with your permission rules and hooks, and the folders that you trust
 - your sign-ins and keys
 - your chats and the memory of your projects
-- your `MERCURY.md`, your skills and your key bindings
+- your `MERCURY.md`, your own rule files in `rules`, your skills and your key bindings
 - your MCP servers, and your extensions. Mercury asks for your approval of each extension again.
 - your selections for wards, Sovereign mode and computer use at the start of 1.1
 - your phone connections
+- each profile, for example `mercury2`, with its own settings, sign-ins and chats. A profile moves when you start it in 2.0 for the first time.
 
 The folder of a project does not change: 1.1 and 2.0 both use its `MERCURY.md` and its `.mercury` folder. The folder `~/.mercury` also stays as it is. If you start a chat in 2.0, version 1.1 does not see it.
 
@@ -89,8 +90,7 @@ The folder of a project does not change: 1.1 and 2.0 both use its `MERCURY.md` a
 | What | What to do |
 | --- | --- |
 | Schedules | Make them again with `/schedule`. A schedule of 1.1 does not run in 2.0, and Mercury does not tell you. |
-| Your own rule files in `~/.mercury/rules` | If `~/.quicksilver/rules` does not exist, copy the folder. |
-| The modes `Implement` and `Apollo` | They are not in 2.0. See [Trust and permissions](TRUST.md#select-when-mercury-asks). |
+| The permission modes `Implement` and `Apollo` | Mercury 2.0 starts in Flow in their place, and Flow also runs commands without a question. If Mercury must ask before each command, set the row `Default permission mode` of `/config` to `Default`. See [Trust and permissions](TRUST.md#select-when-mercury-asks). |
 | Agent definitions | They are not in 2.0. Tell a [crewmate](CREW.md) in your prompt what to do. |
 
 If you started 2.0 before and used it, the first start does not write over your 2.0 settings.

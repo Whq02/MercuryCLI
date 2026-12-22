@@ -37,9 +37,9 @@ If you do not set `Opening mission`, the new chat opens and waits for you. The r
 | Again and again | `every 5 minutes`, `every hour at :07`, `every day 09:00`, `weekdays 9am`, `every mon,fri 17:00` |
 | From a cron expression | `0 9 * * 1-5` |
 
-If a different chat is open in the same folder, the new chat works in its own git worktree. The files that it changes are then on the branch `mercury/<title>`, not in your folder. Commit them there. Then use `git merge mercury/morning-brief` in your folder. If the task changes your files, use a schedule in a chat. Its changes are in your folder.
+**A new chat does not always see your files.** If a different chat is open in the same folder, the new chat works in a git worktree: a separate copy of the last commit on `main`. It does not see changes without a commit. Its own changes are on the branch `mercury/<title>`, not in your folder. If the task needs the current files in your folder, [make the schedule in a chat](#make-a-schedule).
 
-A worktree needs a git repository with one commit or more. Without it, the run waits, and the Session Manager asks `Start a git repository`.
+If the project has no commit, the run waits, and the Session Manager asks `Start a git repository`. With `Yes`, Mercury makes a first commit without files, and the new chat sees an empty folder. Commit your files before that.
 
 ## See, run, pause or delete a schedule
 
@@ -88,7 +88,7 @@ A run in a chat uses the model and the permission mode of that chat. A new chat 
 
 ## Find the result
 
-In a chat, a run starts with a row like `09:00:00 [Saturn]   morning brief   every weekday at 09:00`. The answer is below it. A new chat is in the Session Manager, with the title that you gave.
+In a chat, a run starts with a row like `09:00:00 [Saturn]   morning brief   weekdays at 9:00 AM`. The answer is below it. A new chat is in the Session Manager, with the title that you gave.
 
 ## What a schedule costs
 

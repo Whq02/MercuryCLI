@@ -58,7 +58,7 @@ These options apply to the home screen also:
 
 - **The last one:** type `mercury -c`, or select `Continue Last` on the home screen.
 - **From a list:** type `mercury -r`. `/` searches and `Enter` opens the chat. `ctrl+v` shows it before you open it. `ctrl+a` adds the chats of all projects.
-- **From a chat:** type `/sessions` and a part of the name. Select the chat in the list that opens. Then press `Enter`.
+- **From a chat:** type `/sessions` and a part of the name. If the list that opens shows more than one chat, select one. Then press `Enter`.
 - **In the Session Manager:** select the chat below `parked`. Then press `Enter`.
 - **By its id:** type `mercury -r <id>`. `mercury sessions` shows the ids.
 
@@ -129,7 +129,7 @@ Press `shift+←` in a chat, or type `/sessions`. The list shows the sessions of
 | `n` | Start a new session in this project. |
 | `tab` | Go to the message box of the live view. You can write to the session from there. |
 | `i` | Interrupt the turn. |
-| `p` | Pause the session. The current turn continues, but the session takes no new prompt. Press `p` again to continue. |
+| `p` | Pause the session. The current turn continues, but the session takes no new prompt. A message that you send waits. Press `p` again to continue. |
 | `x` | Stop the session. |
 | `a` | Move the session to `parked`. |
 | `r` | Give the session a new name. |
@@ -140,6 +140,8 @@ Press `shift+←` in a chat, or type `/sessions`. The list shows the sessions of
 | `ctrl+g` | Select a different project. |
 | `?` | Show all keys. |
 | `esc` | Go back to the chat. |
+
+The first time, the Session Manager asks `may I run a one-time check of this machine`. The answer sets how many sessions can work at the same time. Press `y` to let it count the processor cores, the memory and other agent programs. Press `n` to use the estimate that it already has. It does not ask again.
 
 To see the Session Manager first when you start Mercury, open `/config` and set `Session Manager at start` to `always`. With `auto`, it opens first when more than one chat is live or a chat waits for you. The row `Session Manager` in `/config` turns it off.
 
@@ -193,7 +195,7 @@ If two chats change the same files, start one of them in a git worktree:
 mercury -w parser
 ```
 
-Mercury makes the folder `.mercury/worktrees/parser` and the branch `worktree-parser`. The agent works there, and your own files do not change. The `node_modules` of your project is also there. The project must be a git repository with one commit or more.
+Mercury makes the folder `.mercury/worktrees/parser` and the branch `worktree-parser`. The agent works there, and your own files do not change. The files that git ignores, for example `node_modules`, are also there. The project must be a git repository with one commit or more.
 
 When you type `/exit`, Mercury removes a worktree without changes. If something changed, it asks. With `Keep worktree`, the folder and the branch stay. With `Remove worktree`, Mercury deletes the folder, the branch and all changes in them. If you close Mercury with `ctrl+c`, the worktree stays.
 
