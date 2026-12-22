@@ -23,6 +23,7 @@ function setModel(id: string, setting: string | null, words: string | null, repl
   if (replacedDefault != null) {
     fields.set("replacedDefault", replacedDefault)
   }
+  windowEnvironments.tell(fields)
   const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("setModel", id, fields), controlCarrier.RPC_TIMEOUT_MS)
   if (!reply.ok) {
     return refusedSwitch(id, action, reply.code == "ENOCONN" ? `the daemon is not answering \u{2014} the switch did not land (${reply.error})` : controlCarrier.errorOr(reply, "the daemon refused the switch"), now)

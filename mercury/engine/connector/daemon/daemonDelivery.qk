@@ -137,6 +137,7 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
     const content: json.Value[] = expanded != "" ? [textBlock(expanded)].concat(images) : images
     request.set("content", entryCodec.list(content))
   }
+  windowEnvironments.tell(request)
   let reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
   if (!reply.ok && reply.code == "ENOCONN" && reply.frameWritten != true && ensureDaemon.ensureOwnedDaemonWithOutcome(true).ok) {
     reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)

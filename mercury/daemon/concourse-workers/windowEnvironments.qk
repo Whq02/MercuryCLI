@@ -16,6 +16,19 @@ function sent(env: Map<string, string>): json.Value {
   return { kind: "map", map: vars }
 }
 
+function tell(mut ask: Map<string, json.Value>) uses files, shell {
+  ask.set("environment", sent(ofThisWindow()))
+  ask.set("environmentOf", jsonvalue.text(`operator:${shell.self()}`))
+}
+
+function heard(sessionId: string, ask: Map<string, json.Value>) uses files, shell {
+  const env = parsed(ask.get("environment"))
+  if (sessionId == "" || env == null) {
+    return
+  }
+  keep(sessionId, protocol.text(ask, "environmentOf"), env)
+}
+
 function accountNames(): string[] {
   let names = credentialEnvSpellings.allProviderCredentialEnvVars().concat(keyHost.keyHostEnvNames(), ADDRESSES)
   for (const signIn of signInList.SIGN_INS) {

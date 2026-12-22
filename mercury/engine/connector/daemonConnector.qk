@@ -1662,7 +1662,9 @@ function sendNow(id: string): connectorTypes.CrewmateControlReceiptV1 uses files
 }
 
 function reviveRunner(id: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
-  return controlCarrier.sendControlReceipt(id, "resume", new Map())
+  let fields: Map<string, json.Value> = new Map()
+  windowEnvironments.tell(fields)
+  return controlCarrier.sendControlReceipt(id, "resume", fields)
 }
 
 function backgroundShell(id: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {

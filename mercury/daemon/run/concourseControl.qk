@@ -197,6 +197,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     windowEnvironments.handOn(rec.runnerId, sessionId)
     return { outcome: "applied", detail: "" }
   }
+  windowEnvironments.heard(sessionId, raw)
   if (action == sessionVerbs.daemonAction("typing")) {
     runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })
     return { outcome: "applied", detail: "" }
