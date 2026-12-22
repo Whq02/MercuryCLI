@@ -1,6 +1,6 @@
 type Span = { file: string, line: int, text: string }
 
-type Page = { name: string, spans: Span[], blocks: Span[] }
+type Page = { name: string, spans: Span[], blocks: Span[], heads: string[] }
 
 type Decl = { path: string, type: bool, takes: int, needs: int, muts: bool[] }
 
@@ -67,10 +67,10 @@ function once(host: schema.Target, left: string[], watched: bool): int uses file
     try {
       pages.push(page(name))
     } catch (e: NotFound) {
-      pages.push({ name, spans: [], blocks: [] })
+      pages.push({ name, spans: [], blocks: [], heads: [] })
       found.push(absent(e.path, name))
     } catch (e: Denied) {
-      pages.push({ name, spans: [], blocks: [] })
+      pages.push({ name, spans: [], blocks: [], heads: [] })
       found.push(absent(e.path, name))
     }
   }
@@ -144,8 +144,12 @@ function page(name: string): Page uses files fails NotFound | Denied {
   const lines = files.read(name).split("\n")
   let spans: Span[] = []
   let blocks: Span[] = []
+  let heads: string[] = []
   let open = -1
   for (let i = 0; i < lines.length; i += 1) {
+    if (open < 0 && lines[i].startsWith("#")) {
+      heads.push(lines[i].slice(lines[i].indexOf(" ") + 1))
+    }
     if (lines[i].startsWith("```")) {
       if (open >= 0) {
         blocks.push({ file: name, line: open + 2, text: lines.slice(open + 1, i).join("\n") + "\n" })
@@ -157,7 +161,7 @@ function page(name: string): Page uses files fails NotFound | Denied {
       inline(name, i + 1, lines[i], spans)
     }
   }
-  return { name, spans, blocks }
+  return { name, spans, blocks, heads }
 }
 
 function inline(file: string, line: int, text: string, mut spans: Span[]) {
@@ -621,7 +625,7 @@ function examples(pages: Page[], host: schema.Target, left: string[] | null, mut
       const code = shaped(span.text, host)
       if (STARTS.includes(parts[0]) && !code) {
         found.push(`${span.file}:${span.line}: does not read: ${span.text}`)
-      } else if (!code && !PROGRAMS.includes(parts[0]) && prose(span.text)) {
+      } else if (!code && !PROGRAMS.includes(parts[0]) && prose(span.text) && !pages.some(page => page.heads.includes(span.text))) {
         texts.push(span)
       }
     }
