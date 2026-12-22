@@ -237,7 +237,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       const pidFields = concourseMarks.pidFieldsOf(claimed.pid, claimed.startInstant)
       const agentName = (req.agentName ?? "").trim()
       let rec: concourseRecord.ConcourseWorkerRecordV1 = {
-        schema: 1, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, isolation: effectiveIsolation, modelKey, modelSignOuts, effort: claimEffort, spawnedAt: now, lastLiveAt: now, pid: pidFields.pid, procStart: pidFields.procStart,
+        schema: 1, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, isolation: effectiveIsolation, modelKey, modelSignOuts, effort: claimEffort, spawnedAt: now, lastLiveAt: now, pid: pidFields.pid, procStart: pidFields.procStart, procBirth: pidFields.procBirth,
         buildTree: concourseMarks.buildTreeFields().get("buildTree"), workspaceKind: inspected.kind, title: req.title, birthKey, kit: sessionKit.kitStampOf(kit)
       }
       if (agentName != "") {
@@ -323,7 +323,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   const agentName = (req.agentName ?? "").trim()
   const seatsMax = req.seatsMax
   let rec: concourseRecord.ConcourseWorkerRecordV1 = {
-    schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, modelSignOuts, effort: spoken, spawnedAt: now, lastLiveAt: now, pid: pidFields.pid, procStart: pidFields.procStart,
+    schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, modelSignOuts, effort: spoken, spawnedAt: now, lastLiveAt: now, pid: pidFields.pid, procStart: pidFields.procStart, procBirth: pidFields.procBirth,
     buildTree: concourseMarks.buildTreeFields().get("buildTree"), workspaceKind: inspected.kind, worktreePath, branchName: worktreeBranch, title,
     birthKey, kit: sessionKit.kitStampOf(kit)
   }

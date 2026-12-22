@@ -44,6 +44,7 @@ type ConcourseWorkerRecordV1 = {
   lastLiveAt: int,
   pid?: int,
   procStart?: string,
+  procBirth?: string,
   lastDeliveryAt?: int,
   lastTurnSettledAt?: int,
   activity?: Activity,

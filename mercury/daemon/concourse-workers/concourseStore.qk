@@ -133,7 +133,7 @@ function stampRememberedRunnerPids(path: string, held: Map<string, concourseReco
     if (rec == null || rec.endedAt != null || pid == null || !ownerWatch.isProcessAlive(pid)) {
       continue
     }
-    workers.set(runnerId, { ...rec, pid, procStart: fields.procStart, lastLiveAt: clock.now() })
+    workers.set(runnerId, { ...rec, pid, procStart: fields.procStart, procBirth: fields.procBirth, lastLiveAt: clock.now() })
   }
   return workers
 }

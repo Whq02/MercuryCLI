@@ -11,20 +11,27 @@ function liveStartToken(pid: int): string | null uses files, shell {
   return ownerWatch.getProcessStartToken(pid)
 }
 
-function workerPidAlive(rec: concourseRecord.ConcourseWorkerRecordV1, display: bool = false): bool uses files, shell {
+function standing(rec: concourseRecord.ConcourseWorkerRecordV1, display: bool = false): processLiveness.Standing uses files, shell {
   const pid = rec.pid
   if (pid == null || !shell.alive(pid)) {
-    return false
+    return "gone"
+  }
+  const birth = rec.procBirth
+  if (birth != null) {
+    return processLiveness.standing(pid, birth)
   }
   const procStart = rec.procStart
-  if (procStart != null) {
-    const current = display ? ownerWatch.getProcessStartTokenCachedOrRefresh(pid) : liveStartToken(pid)
-    if (current == "") {
-      return false
-    }
-    if (current != null && processSweep.tokenBinding(procStart, current) == "stranger") {
-      return false
-    }
+  if (procStart == null) {
+    return concourseWindowHold.startedBy(pid, rec.lastLiveAt) ? "unknown" : "gone"
   }
-  return true
+  const current = display ? ownerWatch.getProcessStartTokenCachedOrRefresh(pid) : liveStartToken(pid)
+  if (current == "") {
+    return "gone"
+  }
+  const binding = processSweep.tokenBinding(procStart, current)
+  return binding == "bound" ? "lives" : binding == "stranger" ? "gone" : "unknown"
+}
+
+function workerPidAlive(rec: concourseRecord.ConcourseWorkerRecordV1, display: bool = false): bool uses files, shell {
+  return standing(rec, display) != "gone"
 }

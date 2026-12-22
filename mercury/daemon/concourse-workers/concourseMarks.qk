@@ -1,4 +1,4 @@
-type PidFields = { pid?: int, procStart?: string }
+type PidFields = { pid?: int, procStart?: string, procBirth?: string }
 
 door function markDeliveryBehind(runnerId: string): int uses files, shell, clock, screen {
   return jobs.kept(spawn markedDelivery(runnerId))
@@ -65,11 +65,14 @@ function pidFieldsOf(pid: int | null, startToken: string | null): PidFields uses
   if (pid == null) {
     return {}
   }
+  const procBirth: string | null = processLiveness.birthOf(pid) catch {
+    null
+  }
   const token = startToken ?? ownerWatch.getProcessStartInstant(pid)
   if (token != null && token != "") {
-    return { pid, procStart: token }
+    return { pid, procStart: token, procBirth }
   }
-  return { pid }
+  return { pid, procBirth }
 }
 
 function markConcourseWorkerRespawn(runnerId: string, pid: int, startInstant: string | null) uses files, shell, clock, screen {
@@ -80,7 +83,7 @@ function markConcourseWorkerRespawn(runnerId: string, pid: int, startInstant: st
       let workers = held
       const rec = workers.get(runnerId)
       if (rec != null && rec.endedAt == null) {
-        workers.set(runnerId, { ...rec, pid, procStart: fields.procStart, lastLiveAt: now })
+        workers.set(runnerId, { ...rec, pid, procStart: fields.procStart, procBirth: fields.procBirth, lastLiveAt: now })
       }
       return workers
     })
@@ -88,13 +91,6 @@ function markConcourseWorkerRespawn(runnerId: string, pid: int, startInstant: st
     concourseStore.rememberUnstampedRunnerPid(runnerId, fields)
     screen.error(`[daemon] ${runnerId}: the respawned runner's pid ${pid} was not stamped on its session record, which still names the dead pid: ${e.words}`)
   }
-}
-
-function claimedPidFields(pid: int | null, startInstant: string | null): PidFields uses files, shell {
-  if (pid == null) {
-    return {}
-  }
-  return pidFieldsOf(pid, startInstant != null && startInstant != "" ? startInstant : ownerWatch.getProcessStartInstant(pid))
 }
 
 function buildTreeFields(): Map<string, string> uses files, shell {

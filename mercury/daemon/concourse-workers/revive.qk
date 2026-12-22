@@ -136,7 +136,7 @@ function detachRespawnConcourseSession(sessionId: string, mintedAtMs: int | null
       const w = workers.get(rec.runnerId)
       if (w != null) {
         const freed: concourseRecord.ConcourseWorkerRecordV1 = { ...w, attachedAt: null, attachedBy: null, attachRequestedAt: null, attachRequestedBy: null, pausedAt: null, pausedBy: null, lastLiveAt: now }
-        workers.set(rec.runnerId, reg.pid == null ? freed : { ...freed, pid: fields.pid, procStart: fields.procStart })
+        workers.set(rec.runnerId, reg.pid == null ? freed : { ...freed, pid: fields.pid, procStart: fields.procStart, procBirth: fields.procBirth })
       }
       return workers
     })
@@ -179,7 +179,7 @@ function reopenBlankNewborn(sessionId: string): concourseRecord.ConcourseWorkerR
   if (runnerId == null) {
     return null
   }
-  const open: concourseRecord.ConcourseWorkerRecordV1 = { ...last, runnerId, endedAt: null, crash: null, pid: null, procStart: null }
+  const open: concourseRecord.ConcourseWorkerRecordV1 = { ...last, runnerId, endedAt: null, crash: null, pid: null, procStart: null, procBirth: null }
   concourseStore.updateConcourseWorkers(held => {
     let workers = held
     workers.set(runnerId, open)
@@ -250,7 +250,7 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
       }
       next = { ...spec.stampSpawnPosture(next, posture), lastLiveAt: now }
       if (reg.pid != null) {
-        next = { ...next, pid: fields.pid, procStart: fields.procStart }
+        next = { ...next, pid: fields.pid, procStart: fields.procStart, procBirth: fields.procBirth }
       }
       if (tree != null) {
         next = { ...next, buildTree: tree }
