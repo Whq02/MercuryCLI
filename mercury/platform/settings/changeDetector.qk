@@ -325,12 +325,6 @@ function initialize() uses files, shell, clock {
     if (source == "flagSettings") {
       continue
     }
-    if (source == "projectSettings" || source == "localSettings") {
-      for (const configDir of projectConfig.projectConfigDirs(processState.getOriginalCwd())) {
-        targets.push({ path: paths.join(filesPath.style(), configDir, source == "projectSettings" ? settings.FILE : settings.LOCAL_FILE), source })
-      }
-      continue
-    }
     const path = settings.getSettingsFilePathForSource(source)
     if (path == null || path == "") {
       continue

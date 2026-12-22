@@ -65,12 +65,25 @@ function settingsPath(): string | null uses files, shell {
   return getSettingsFilePathForSource("userSettings")
 }
 
-function projectFile(name: string): string uses files, shell {
-  return paths.join(filesPath.style(), paths.join(filesPath.style(), processState.getOriginalCwd(), projectConfig.MERCURY_PROJECT_DIR), name)
+function inProjectFolder(folder: string, name: string): string uses files {
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, folder, projectConfig.MERCURY_PROJECT_DIR), name)
 }
 
-function projectFileRead(name: string): string uses files, shell {
-  return projectConfig.resolveProjectConfigPath(processState.getOriginalCwd(), name) ?? projectFile(name)
+function projectFileIn(folder: string, name: string): string | null uses files, shell {
+  const path = inProjectFolder(folder, name)
+  if (!legacySettingsPath(path)) return path
+  const own = home()
+  return own == null ? null : editableSettingsPath(paths.join(filesPath.style(), own, name))
+}
+
+function projectFile(name: string): string | null uses files, shell {
+  return projectFileIn(processState.getOriginalCwd(), name)
+}
+
+function projectFileRead(name: string): string | null uses files, shell {
+  const found = projectConfig.resolveProjectConfigPath(processState.getOriginalCwd(), name)
+  return found == null || legacySettingsPath(found) ? projectFile(name) : found
 }
 
 function legacySettingsPath(path: string): bool uses files, shell {
@@ -100,9 +113,9 @@ function getSettingsFilePathForSource(source: settingSources.SettingSource): str
       return folder == null ? null : editableSettingsPath(paths.join(filesPath.style(), folder, FILE))
     }
     case "projectSettings":
-      return editableSettingsPath(projectFileRead(FILE))
+      return projectFileRead(FILE)
     case "localSettings":
-      return editableSettingsPath(projectFileRead(LOCAL_FILE))
+      return projectFileRead(LOCAL_FILE)
     case "policySettings":
       return paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")
     case "flagSettings":
@@ -118,10 +131,10 @@ function getRelativeSettingsFilePathForSource(source: settingSources.EditableSet
 
 function getSettingsWriteFilePathForSource(source: settingSources.SettingSource): string | null uses files, shell {
   if (source == "projectSettings") {
-    return editableSettingsPath(projectFile("settings.json"))
+    return projectFile("settings.json")
   }
   if (source == "localSettings") {
-    return editableSettingsPath(projectFile("settings.local.json"))
+    return projectFile("settings.local.json")
   }
   return getSettingsFilePathForSource(source)
 }
@@ -441,17 +454,6 @@ function stampOf(path: string): Stamp uses files {
 function freshStamps(): Stamp[] uses files, shell {
   let out: Stamp[] = []
   for (const source of settingSources.SETTING_SOURCES) {
-    if (source == "projectSettings" || source == "localSettings") {
-      const name = source == "projectSettings" ? FILE : LOCAL_FILE
-      if (legacySettingsPath(projectFile(name))) continue
-      const found = projectConfig.locateProjectConfig(processState.getOriginalCwd(), name)
-      if (found == null) {
-        out.push({ path: projectFile(name), seen: "" })
-      } else {
-        out.push({ path: found.path, seen: `${found.modified}:${found.size}` })
-      }
-      continue
-    }
     const path = getSettingsFilePathForSource(source)
     if (path == null) {
       continue
@@ -693,7 +695,7 @@ function updateSettingsByOperator(source: settingSources.EditableSettingSource, 
 function writeSettingsPatch(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): SettingsWrite uses files, shell {
   const writePath = getSettingsWriteFilePathForSource(source)
   if (writePath == null) {
-    return { error: "" }
+    return { error: "Could not save settings: Mercury has no file to write them to; nothing was written." }
   }
   folders.make(paths.dirname(filesPath.style(), writePath)) catch {}
   let before: string | null = null
@@ -725,7 +727,7 @@ function writeSettingsPatch(source: settingSources.EditableSettingSource, patch:
     return { error: `Could not save settings: ${writePath} could not be written (EACCES); nothing was written. Close what holds the file, then try again.` }
   }
   resetSettingsCache()
-  if (source == "localSettings") {
+  if (source == "localSettings" && writePath == inProjectFolder(processState.getOriginalCwd(), LOCAL_FILE)) {
     gitignore.addFileGlobRuleToGitignore(getRelativeSettingsFilePathForSource("localSettings"))
   }
   return { error: "", path: writePath, before, after: text }

@@ -448,7 +448,10 @@ function sameFile(one: string, other: string): bool uses files {
 
 function ownSettingsDenyReads(sourceRoot: string): bool uses files, shell, clock, random, screen {
   for (const pair of [["projectSettings", "settings.json"], ["localSettings", "settings.local.json"]]) {
-    const theirs = projectConfig.resolveProjectConfigPath(sourceRoot, pair[1]) ?? join(join(sourceRoot, projectConfig.MERCURY_PROJECT_DIR), pair[1])
+    const theirs = settings.projectFileIn(sourceRoot, pair[1])
+    if (theirs == null) {
+      continue
+    }
     const ours = pair[0] == "projectSettings" ? settings.getSettingsFilePathForSource("projectSettings") : settings.getSettingsFilePathForSource("localSettings")
     if (ours != null && sameFile(ours, theirs)) {
       continue
@@ -798,11 +801,10 @@ function hideLinksFromGit(repoRoot: string, worktreePath: string, sourceRoot: st
 }
 
 function propagateLocalSettings(repoRoot: string, worktreePath: string, preserveExisting: bool) uses files, shell fails WorktreeError {
-  const relativeSettingsPath = settings.getRelativeSettingsFilePathForSource("localSettings")
-  const source = join(repoRoot, relativeSettingsPath)
-  const target = join(worktreePath, relativeSettingsPath)
+  const target = join(join(worktreePath, projectConfig.MERCURY_PROJECT_DIR), settings.LOCAL_FILE)
   makeParents(target)
-  if (!present(source)) {
+  const source = settings.projectFileIn(repoRoot, settings.LOCAL_FILE)
+  if (source == null || !present(source)) {
     return
   }
   if (present(target)) {
@@ -941,7 +943,7 @@ function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bool): s
 
 function spawnedBy(setupRan: bool, links: string[]): baseline.SpawnedBy uses files, shell {
   const command = prepareSetting()
-  return { prepared: setupRan && command.trim() != "", placed: [settings.getRelativeSettingsFilePathForSource("localSettings"), ...links] }
+  return { prepared: setupRan && command.trim() != "", placed: [join(projectConfig.MERCURY_PROJECT_DIR, settings.LOCAL_FILE), ...links] }
 }
 
 function persistWorktreeSession(session: session.WorktreeSession | null) uses files, shell, clock {
