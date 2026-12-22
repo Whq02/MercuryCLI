@@ -4,6 +4,7 @@ type CompanionHostNeeds = {
   sendWords: ((text: string, clientMessageId: string) => connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets),
   tookSentLine: ((clientMessageId: string) => bool),
   interrupt: (() => bool uses files, shell, network, clock, random, screen),
+  otherStop: string,
   notice: ((text: string) => void uses clock),
   rest: (() => companionWire.CompanionRest uses files, shell),
   shortcut: (() => string | null uses files, shell),
@@ -19,7 +20,7 @@ type PilotLine = { clientMessageId: string, text: string, answered: Answer | nul
 
 type Live = { child: int, phase: Phase, lines: Map<int, PilotLine>, lastId: int, linesSent: string | null, display: string | null, hint: companionWire.CompanionPoint | null, ending: bool, unread: string }
 
-type Host = { needs: CompanionHostNeeds, live: Live | null, disposed: bool, graceUntil: clock.Awake | null, saidNotStarted: bool, held: bool, lines: companionWire.CompanionLine[], work: companionWire.CompanionPoint | null, unregister: () => void }
+type Host = { needs: CompanionHostNeeds, live: Live | null, disposed: bool, graceUntil: clock.Awake | null, saidNotStarted: bool, held: bool, unasked: int, lines: companionWire.CompanionLine[], work: companionWire.CompanionPoint | null, unregister: () => void }
 
 type Sending = { child: int, id: int, line: PilotLine }
 
@@ -29,7 +30,8 @@ const COMPANION_GRACE_MS = 3000
 const COMPANION_END_MS = 1000
 const COMPANION_RECEIPTS = 2
 const COMPANION_GLANCE_MS = 0
-const NOT_STARTED = "Computer Pilot did not start this time. To stop Mercury, press esc in the terminal. Computer Pilot starts again the next time Mercury uses your screen."
+const COMPANION_STARTS = 3
+const STARTED_AGAIN = "Computer Pilot stopped. Mercury started it again."
 
 let hosts: Map<string, Host> = new Map()
 
@@ -69,6 +71,10 @@ door function companionExpected(): bool {
   return host == null || !host.held || host.live != null
 }
 
+door function companionComing(): bool {
+  return hosts.get("host")?.live != null
+}
+
 door function holdSet(active: bool): After uses files, shell, clock, random, screen {
   const found = hosts.get("host")
   if (found == null || found.disposed || active == found.held) {
@@ -79,6 +85,7 @@ door function holdSet(active: bool): After uses files, shell, clock, random, scr
   host.held = active
   if (active) {
     host.graceUntil = null
+    host.unasked = 0
     if (host.live == null || host.live?.phase == "prepared") {
       start(host, after)
     } else {
@@ -236,6 +243,7 @@ door function pumped(): After uses files, shell, clock, random, screen {
       gone(host, live.child, after)
     }
   }
+  again(host, after)
   landed(host)
   hosts.set("host", host)
   return after
@@ -271,7 +279,7 @@ function finish(after: After) uses shell, clock {
 function openCompanionHost(needs: CompanionHostNeeds) uses files, shell, network, clock, random, screen {
   disposeCompanionHost()
   const unregister = cleanupRegistry.registerCleanup(disposeCompanionHost)
-  hostOpened({ needs, live: null, disposed: false, graceUntil: null, saidNotStarted: false, held: false, lines: [], work: null, unregister })
+  hostOpened({ needs, live: null, disposed: false, graceUntil: null, saidNotStarted: false, held: false, unasked: 0, lines: [], work: null, unregister })
 }
 
 function endChild(child: int) uses shell, clock {
@@ -302,8 +310,26 @@ function gone(mut host: Host, child: int, mut after: After) uses clock, shell {
     return
   }
   host.live = null
-  if (!live.ending && live.phase == "starting") {
+  if (live.ending) {
+    return
+  }
+  host.unasked += 1
+  if (live.phase == "shown" && host.held && host.unasked < COMPANION_STARTS) {
+    after.notices.push(STARTED_AGAIN)
+  }
+}
+
+function again(mut host: Host, mut after: After) uses files, shell, clock, random, screen {
+  if (host.live != null || !host.held || host.disposed || host.unasked == 0) {
+    return
+  }
+  if (host.unasked >= COMPANION_STARTS) {
     notStarted(host, after)
+    return
+  }
+  start(host, after)
+  if (host.live == null) {
+    host.unasked = COMPANION_STARTS
   }
 }
 
@@ -336,7 +362,7 @@ function notStarted(mut host: Host, mut after: After) uses shell, clock {
     return
   }
   host.saidNotStarted = true
-  after.notices.push(NOT_STARTED)
+  after.notices.push(`Computer Pilot did not start this time. To stop Mercury, ${host.needs.otherStop}. Computer Pilot starts again the next time Mercury uses your screen.`)
 }
 
 function prepare(mut host: Host) uses files, shell, clock, random, screen {
@@ -542,8 +568,10 @@ function take(mut host: Host, frame: companionWire.FromBar, mut after: After) us
         follow(host, work, after)
       }
     }
-    case "invalidated":
+    case "invalidated": {
       end(host, null, after)
+      host.unasked += 1
+    }
     case "send":
       send(host, frame.id, frame.text, after)
     case "off":
