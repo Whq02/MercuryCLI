@@ -1201,7 +1201,7 @@ function confirmWords(vendor: hostVendors.HostVendorId, api: hostVendors.HostVen
     return action == "stop" ? "End compute billing. No disk bills." : control?.terminateWords ?? `Permanently delete this ${hostVendors.vendorResourceWord(vendor)}.`
   }
   if (action == "stop") {
-    return llmhostWords.word("stoppedDisk")
+    return "End compute billing. The disk stays, and its storage still bills until Terminate."
   }
   if (family != null) {
     return `Permanently delete this cluster, all ${family.compute.podCount} nodes and everything on their disks.`
