@@ -64,10 +64,3 @@ function parseDaemonVerb(args: string[]): DaemonVerb uses files {
   }
   return looksLikeDirectoryArg(first) ? { kind: "run", args, word: "", verb: "" } : { kind: "unknown", args: [], word: first, verb: "" }
 }
-
-function daemonRecordIdentity(startToken: string | null, liveToken: string | null): "same-process" | "not-recorded-process" | "unknown" {
-  if (startToken == null || startToken == "" || liveToken == null) {
-    return "unknown"
-  }
-  return liveToken == startToken ? "same-process" : "not-recorded-process"
-}

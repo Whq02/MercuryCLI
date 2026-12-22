@@ -9,10 +9,30 @@ function lockHeldByLivePidSync(): int | null uses files, shell {
   const holder = json.parse<LockRecord>(text) catch {
     return null
   }
-  if (holder.pid <= 0 || !shell.alive(holder.pid)) {
-    return null
+  return holder.pid > 0 && shell.alive(holder.pid) && lockTaken(controlSocket.daemonLockPath()) ? holder.pid : null
+}
+
+function lockTaken(path: string): bool uses files {
+  try {
+    files.stat(path)
+    files.unlock(files.lock(path))
+  } catch (e: NotFound) {
+    return false
+  } catch (e: Denied | files.Locked) {
+    return true
   }
-  return holder.pid
+  return false
+}
+
+function recordedDaemonLives(record: daemonHome.DaemonState): bool uses files, shell {
+  if (!shell.alive(record.pid)) {
+    return false
+  }
+  if (lockTaken(controlSocket.daemonLockPath())) {
+    return true
+  }
+  const start = record.startToken
+  return start != null && start != "" && ownerWatch.getProcessStartToken(record.pid) == start
 }
 
 type PlaneRecordRead = { state: "missing" } | { state: "unreadable", why: string } | { state: "read", owner: PlaneOwnerV1 }

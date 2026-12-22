@@ -14,7 +14,14 @@ function isProcessAlive(pid: int): bool uses shell {
   return shell.alive(pid)
 }
 
-function getProcessStartToken(pid: int): string | null uses shell {
+function getProcessStartToken(pid: int): string | null uses files, shell {
+  if (files.system() == "windows") {
+    if (!shell.alive(pid)) {
+      return ""
+    }
+    const began = windowsJobs.processStartMs(pid)
+    return began == null ? null : dates.iso(began)
+  }
   const probed = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { env: processSweep.psEnvironment(), timeout: 2000 }) catch {
     return null
   }
@@ -26,7 +33,7 @@ function getProcessStartToken(pid: int): string | null uses shell {
   return at == null ? clock : dates.iso(at)
 }
 
-function getProcessStartInstant(pid: int): string | null uses shell {
+function getProcessStartInstant(pid: int): string | null uses files, shell {
   return getProcessStartToken(pid)
 }
 
@@ -62,16 +69,16 @@ door function claimStartProbe(pid: int): bool {
   return true
 }
 
-function probedStartToken(pid: int): int uses shell {
+function probedStartToken(pid: int): int uses files, shell {
   noteStartToken(pid, getProcessStartToken(pid))
   return 0
 }
 
-door function keepStartProbe(pid: int) uses shell {
+door function keepStartProbe(pid: int) uses files, shell {
   jobs.kept(spawn probedStartToken(pid))
 }
 
-function getProcessStartTokenCachedOrRefresh(pid: int): string | null uses shell {
+function getProcessStartTokenCachedOrRefresh(pid: int): string | null uses files, shell {
   const held = readStartToken(pid)
   if (held.fresh) {
     return held.token
@@ -98,7 +105,7 @@ function startOwnerWatch(ownerPid: int, baselineToken: string | null): OwnerWatc
   return { ownerPid, baselineToken, deadStreak: 0, stopped: false, reaped: "" }
 }
 
-function beat(mut watch: OwnerWatch): string uses shell {
+function beat(mut watch: OwnerWatch): string uses files, shell {
   if (watch.stopped) {
     return ""
   }
