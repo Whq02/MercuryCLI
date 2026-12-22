@@ -1,4 +1,4 @@
-const TEMPORARY_CODES = ["rate_limit_exceeded", "slow_down", "server_error", "server_is_overloaded", "service_unavailable", "overloaded", "provider_overloaded", "provider_unavailable", "server", "timeout", "network_error", "insufficient_system_resource"]
+const TEMPORARY_CODES = ["rate_limit_exceeded", "server_error", "service_unavailable", "overloaded", "provider_overloaded", "provider_unavailable", "server", "timeout", "network_error", "insufficient_system_resource"]
 
 const PERMANENT_CODES = [
   "authentication", "authentication_error", "invalid_api_key", "invalid_authentication", "permission_denied", "permission_error", "forbidden", "unauthorized",
