@@ -96,7 +96,7 @@ function readNotice(r: Resume): string | null {
   return sessionListings.formatSessionReadFailures(sessionListings.mergeSessionReadFailures(r.worktreeFailure, r.readFailures))
 }
 
-function selectListing(mut r: Resume, log: transcriptEntries.SessionListing) uses files, shell, screen {
+function selectListing(mut r: Resume, log: transcriptEntries.SessionListing) uses clock, files, shell, screen {
   r.notice = null
   const cross = crossProjectResume.checkCrossProjectResume(log, r.showAllProjects, r.worktreePaths)
   if (cross.isCrossProject && !cross.isSameRepoWorktree) {

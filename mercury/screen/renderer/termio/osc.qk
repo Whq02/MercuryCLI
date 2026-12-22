@@ -8,28 +8,44 @@ const TITLE_INTERVAL_MS = 960
 
 const COPY_RECEIPT = "Copied to clipboard"
 const ESCAPE_TRANSFER_DETAIL = "check the terminal's clipboard settings if pasting fails"
+const NOTHING_COPIED = "Nothing copied: this terminal takes no copy from a program"
+const OWN_ROADS = "install wl-clipboard or xclip, or hold shift to select"
+const COPY_BEAT_MS = 5
+const LINUX_COPY = "for tool in wl-copy 'xclip -selection clipboard' 'xsel --clipboard --input'; do if $tool < \"$1\" > /dev/null 2>&1; then printf %s \"$tool\" > \"$1.by\"; break; fi; done; rm -f \"$1\""
 
 type ClipboardPath = "native" | "tmux-buffer" | "osc52" | "unsettled"
 
 type CopyReceipt = { text: string, detail: string }
 
-function getClipboardPath(system: string): ClipboardPath uses shell {
-  if ((system == "macos" || system == "windows") && shell.env("SSH_CONNECTION") == null) {
+function named(name: string): bool uses shell {
+  return (shell.env(name) ?? "") != ""
+}
+
+function linuxCopier(): bool uses files, shell {
+  return named("WAYLAND_DISPLAY") && which.whichSync("wl-copy", "window") != null || named("DISPLAY") && (which.whichSync("xclip", "window") != null || which.whichSync("xsel", "window") != null)
+}
+
+function dropsCopies(): bool uses shell {
+  return shell.env("TERM_PROGRAM") == "Apple_Terminal" || named("VTE_VERSION") && !named("TMUX")
+}
+
+function getClipboardPath(system: string): ClipboardPath uses files, shell {
+  if (shell.env("SSH_CONNECTION") == null && (system != "linux" || linuxCopier())) {
     return "native"
   }
   return shell.env("TMUX") != null ? "tmux-buffer" : "osc52"
 }
 
-function copyReceipt(path: ClipboardPath): CopyReceipt {
+function copyReceipt(path: ClipboardPath): CopyReceipt uses shell {
   switch (path) {
     case "native":
       return { text: COPY_RECEIPT, detail: "" }
     case "tmux-buffer":
       return { text: `${COPY_RECEIPT} via tmux`, detail: "paste with the prefix chord then ]" }
     case "osc52":
-      return { text: `${COPY_RECEIPT} via terminal escape`, detail: ESCAPE_TRANSFER_DETAIL }
+      return dropsCopies() ? { text: NOTHING_COPIED, detail: OWN_ROADS } : { text: `${COPY_RECEIPT} via terminal escape`, detail: ESCAPE_TRANSFER_DETAIL }
     case "unsettled":
-      return { text: "Copy did not settle \u{2014} offered via terminal escape instead", detail: ESCAPE_TRANSFER_DETAIL }
+      return dropsCopies() ? { text: NOTHING_COPIED, detail: OWN_ROADS } : { text: "Copy did not settle \u{2014} offered via terminal escape instead", detail: ESCAPE_TRANSFER_DETAIL }
   }
 }
 
@@ -46,7 +62,34 @@ function runNative(command: string, input: string, limit: int): bool uses shell 
   }
 }
 
-function copyNative(text: string, system: string): string uses shell {
+let copies = 0
+
+door function nextCopy(): int {
+  copies += 1
+  return copies
+}
+
+function copyLinux(text: string): string uses files, shell, clock {
+  const held = `${mercuryTempDir.getMercuryTempDir()}copy-${shell.self()}-${nextCopy()}`
+  try {
+    files.writeNew(held, text, 0o600)
+    shell.detach(["/bin/sh", "-c", LINUX_COPY, "copy", held], { env: shell.environ() })
+  } catch {
+    files.remove(held) catch {}
+    return ""
+  }
+  const until = clock.awake() + SUBPROCESS_TIMEOUT_MS
+  while (folders.exists(held) && clock.awake() < until) {
+    clock.sleep(COPY_BEAT_MS)
+  }
+  const by = files.read(`${held}.by`) catch {
+    return ""
+  }
+  files.remove(`${held}.by`) catch {}
+  return by.split(" ")[0]
+}
+
+function copyNative(text: string, system: string): string uses files, shell, clock {
   if (system == "macos") {
     const effective = shell.env("LC_ALL") ?? shell.env("LC_CTYPE") ?? shell.env("LANG") ?? ""
     const lower = effective.toLowerCase()
@@ -54,12 +97,7 @@ function copyNative(text: string, system: string): string uses shell {
     return runNative(utf ? "pbcopy" : "LC_ALL=en_US.UTF-8 pbcopy", text, SUBPROCESS_TIMEOUT_MS) ? "pbcopy" : ""
   }
   if (system == "linux") {
-    for (const tool of [["wl-copy", "wl-copy"], ["xclip", "xclip -selection clipboard"], ["xsel", "xsel --clipboard --input"]]) {
-      if (runNative(tool[1], text, SUBPROCESS_TIMEOUT_MS)) {
-        return tool[0]
-      }
-    }
-    return ""
+    return linuxCopier() ? copyLinux(text) : ""
   }
   const set = windowWin.clipboardSetText(text) catch { false }
   if (set) {
@@ -71,7 +109,7 @@ function copyNative(text: string, system: string): string uses shell {
   return ""
 }
 
-function setClipboardWithReceipt(text: string, system: string): ClipboardReceipt uses shell {
+function setClipboardWithReceipt(text: string, system: string): ClipboardReceipt uses files, shell, clock {
   let settled: string[] = []
   const native = shell.env("SSH_CONNECTION") != null ? "" : copyNative(text, system)
   if (native != "") {
@@ -87,11 +125,10 @@ function setClipboardWithReceipt(text: string, system: string): ClipboardReceipt
   const encoded = wirebase64.encodeText(text)
   const plain = `\x1b]52;c;${encoded}\x07`
   const sequence = tmux ? `\x1bPtmux;\x1b${plain}\x1b\\` : plain
-  const dropped = shell.env("TERM_PROGRAM") == "Apple_Terminal"
   return {
     sequence,
     settled,
-    noRoad: settled.length == 0 && dropped,
+    noRoad: settled.length == 0 && dropsCopies(),
     confirmation: settled.length > 0 ? `copied (${settled.join(" + ")})` : "offered to the terminal via OSC 52 \u{2014} delivery depends on your terminal"
   }
 }

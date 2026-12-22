@@ -71,7 +71,7 @@ function characters(text: string): int {
   return count
 }
 
-function copied(text: string, system: string): string uses shell, screen {
+function copied(text: string, system: string): string uses files, shell, screen, clock {
   const receipt = osc.setClipboardWithReceipt(text, system)
   screen.write(receipt.sequence)
   const n = characters(text)
@@ -79,7 +79,7 @@ function copied(text: string, system: string): string uses shell, screen {
     return `copied${itemGap.GAP}${n} characters`
   }
   if (receipt.noRoad) {
-    return "nothing copied: no clipboard tool answered and this terminal takes no clipboard writes"
+    return `nothing copied: this terminal takes no copy from a program${itemGap.GAP}${osc.OWN_ROADS}`
   }
   return `copied through the terminal${itemGap.GAP}${n} characters (if nothing pastes, allow clipboard writes in your terminal)`
 }

@@ -24,12 +24,16 @@ function signInCopySaid(answer: string, what: string): SignInCopySaid {
   return { copied: copyNote == null, copyNote }
 }
 
-function readSignInCopy(text: string): SignInCopy uses files, shell {
+function pageCopySaid(answer: string): string {
+  return answer == "copied" ? "copied to clipboard" : `${answer == "none" ? "nothing copied" : "sent to your terminal"} \u{2014} ${answer == "none" ? "" : "if nothing pastes, "}hold shift and select it above`
+}
+
+function readSignInCopy(text: string): SignInCopy uses files, shell, clock {
   const receipt = osc.setClipboardWithReceipt(text, files.system())
   return { sequence: receipt.sequence, answer: signInCopyAnswerOf(receipt) }
 }
 
-function copyForSignIn(text: string): string uses files, shell, screen {
+function copyForSignIn(text: string): string uses files, shell, screen, clock {
   const copy = readSignInCopy(text)
   if (copy.sequence != "") {
     screen.write(copy.sequence)

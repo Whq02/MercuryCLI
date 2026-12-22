@@ -40,7 +40,7 @@ function signInTyped(view: slotCard.View, typed: string): string {
   return `${asking != null && asking.masked ? repeat("\u{2022}", min(typed.length, 24)).join("") : typed}\u{258c}`
 }
 
-function signInPaneLines(flow: OpenFlow, copied: bool): string[] {
+function signInPaneLines(flow: OpenFlow, copied: string): string[] {
   const view = slotCard.current()
   let lines = slotCard.lines(view, false)
   const asking = view.asking
@@ -58,13 +58,13 @@ function signInPaneLines(flow: OpenFlow, copied: bool): string[] {
       }
     }
   }
-  if (copied) {
-    lines.push("copied to clipboard")
+  if (copied != "") {
+    lines.push(copied)
   }
   return lines
 }
 
-function signInNotice(flow: OpenFlow, copied: bool): string {
+function signInNotice(flow: OpenFlow, copied: string): string {
   const view = slotCard.current()
   let parts: string[] = []
   for (const line of slotCard.lines(view, false)) {
@@ -87,8 +87,8 @@ function signInNotice(flow: OpenFlow, copied: bool): string {
       }
     }
   }
-  if (copied) {
-    parts.push("copied to clipboard")
+  if (copied != "") {
+    parts.push(copied)
   }
   return parts.join("\n")
 }
@@ -135,8 +135,8 @@ function clippedNote(note: string, width: int): string[] {
   return wrapped.length > 2 ? [wrapped[0], splashCore.graphemesOf(wrapped[1]).slice(0, width - 1).join("") + "\u{2026}"] : wrapped
 }
 
-function copyWay(copied: bool, words: string): string {
-  return copied ? "copied to clipboard" : words
+function copyWay(copied: string, words: string): string {
+  return copied != "" ? copied : words
 }
 
 function said(text: string): Part {
@@ -162,7 +162,7 @@ function wholeOf(parts: Part[]): string {
   return parts.filter(part => part.text.trim() != "").map(part => part.text.trim()).join("\n")
 }
 
-function anthropicRunParts(wait: SignInFlow.RunWait, draftLen: int, copied: bool, now: int): Part[] {
+function anthropicRunParts(wait: SignInFlow.RunWait, draftLen: int, copied: string, now: int): Part[] {
   if (wait.url == "") {
     return [said("Opening your browser\u{2026}"), said(""), said("esc cancels \u{2014} nothing is stored")]
   }
@@ -170,7 +170,7 @@ function anthropicRunParts(wait: SignInFlow.RunWait, draftLen: int, copied: bool
   return [{ text: headline.words, kind: "para" }, said(headline.warns ? "" : "Browser did not open? Use this URL:"), { text: wait.url, kind: "url" }, said(copyWay(copied, "c copies the URL")), said("Paste code here if prompted:"), said(loginsAnthropicLines.maskedDraftLine(draftLen)), said("esc cancels the wait")]
 }
 
-function deviceRunParts(family: string, wait: SignInFlow.RunWait, copied: bool, now: int): Part[] {
+function deviceRunParts(family: string, wait: SignInFlow.RunWait, copied: string, now: int): Part[] {
   if (wait.phase == "starting" || wait.url == "") {
     return [said(`Connect ${deviceFamilyWords(family)}`), said(""), said("Opening sign-in\u{2026}"), said(""), said("esc cancels \u{2014} nothing is stored")]
   }
@@ -185,16 +185,16 @@ function deviceRunParts(family: string, wait: SignInFlow.RunWait, copied: bool, 
   return parts
 }
 
-function handlesWayOut(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, copied: bool): string {
-  if (copied) {
-    return "copied to clipboard"
+function handlesWayOut(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, copied: string): string {
+  if (copied != "") {
+    return copied
   }
   const copy = draftLen == 0 && wait.url != ""
   const device = draftLen == 0 && flow.family == "openai"
   return copy && device ? `c copy${itemGap.GAP}d device${itemGap.GAP}esc cancel` : copy ? `c copy url${itemGap.GAP}esc cancel` : device ? `d device${itemGap.GAP}esc cancel` : "esc cancel"
 }
 
-function handlesRunParts(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, copied: bool): Part[] {
+function handlesRunParts(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, copied: string): Part[] {
   if (wait.phase == "exchanging") {
     return [{ text: "Finishing sign-in\u{2026}", kind: "para" }, said(""), said("esc cancels")]
   }
@@ -211,7 +211,7 @@ function handlesRunParts(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int
   return parts
 }
 
-function runParts(flow: OpenFlow, draftLen: int, copied: bool, now: int): Part[] {
+function runParts(flow: OpenFlow, draftLen: int, copied: string, now: int): Part[] {
   const wait = SignInFlow.runWait()
   return match (runKind(flow)) {
     "anthropic" => anthropicRunParts(wait, draftLen, copied, now),
@@ -220,7 +220,7 @@ function runParts(flow: OpenFlow, draftLen: int, copied: bool, now: int): Part[]
   }
 }
 
-function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: int): string[] uses shell {
+function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: string, now: int): string[] uses shell {
   return match (flow.kind) {
     "pick" => loginsPickLines.loginsPickPaneLines(flow.pick),
     "key" => paneOf(loginsPickLines.keyPromptParts(flow.leg, flow.note, draftLen, flow.storing, flow.page)),
@@ -306,7 +306,7 @@ function loginsFlowStatusOf(flow: OpenFlow): string {
   }
 }
 
-function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, copied: bool, now: int): string | null uses shell {
+function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, copied: string, now: int): string | null uses shell {
   if (flow.kind == "receipt" && flow.whole) {
     return flow.receipt
   }

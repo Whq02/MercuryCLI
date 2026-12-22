@@ -1,4 +1,4 @@
-function loginsMenuModelOf(facts: loginsFacts.LoginsScreenFacts, selIdx: int, environment: splashCore.BootMenuEnvironment, glow: splashCore.Phase | null, notice: string | null, flow: loginsFlowLines.OpenFlow | null, pickSel: int, draftLen: int, copied: bool, now: int, search: loginsSearch.LoginsSearch, width: int | null): splashCore.BootMenuData uses shell {
+function loginsMenuModelOf(facts: loginsFacts.LoginsScreenFacts, selIdx: int, environment: splashCore.BootMenuEnvironment, glow: splashCore.Phase | null, notice: string | null, flow: loginsFlowLines.OpenFlow | null, pickSel: int, draftLen: int, copied: string, now: int, search: loginsSearch.LoginsSearch, width: int | null): splashCore.BootMenuData uses shell {
   const sorted = loginsFacts.loginsSortedArms(facts)
   const arms = sorted.filter(arm => loginFamilyRows.loginRowMatches(arm.row, search.filter))
   const count = loginsSearch.loginsSearchCount(search, arms.length, sorted.length)

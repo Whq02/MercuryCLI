@@ -18,7 +18,7 @@ type Logins = {
   draft: string,
   held: string,
   apiReceipt: string,
-  copied: bool,
+  copied: string,
   copiedAt: int,
   work: int,
   notice: string | null,
@@ -72,7 +72,7 @@ function closeFlow(mut l: Logins) {
   }
   l.flow = null
   l.draft = ""
-  l.copied = false
+  l.copied = ""
 }
 
 function openPick(mut l: Logins, pick: string, cursor: int) {
@@ -96,7 +96,7 @@ function startSignIn(mut l: Logins, signIn: signInList.SignIn) uses files, shell
   loginCommand.bootSlotRun(signIn)
   l.draft = ""
   l.pickSel = 0
-  l.copied = false
+  l.copied = ""
   l.flow = loginsFlowLines.signinFlow(signIn.id)
 }
 
@@ -164,7 +164,7 @@ function startRun(mut l: Logins, family: string, way: string, plan: string) uses
   loginCommand.begin(id, family, way, "", plan)
   l.flow = loginsFlowLines.runFlow(family, way, plan)
   l.draft = ""
-  l.copied = false
+  l.copied = ""
 }
 
 function openFlow(mut l: Logins, arm: loginsFacts.LoginsArm) uses files, shell, screen, network, random, clock, secrets {
@@ -370,8 +370,7 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
           l.pickSel = (l.pickSel + (key.name == "up" ? asking.choices.length - 1 : 1)) % asking.choices.length
         }
       } else if (typed == "c" && l.draft == "" && view.page != null && (view.page?.waits ?? false)) {
-        screen.write(osc.setClipboardWithReceipt(view.page?.url ?? "", files.system()).sequence)
-        l.copied = true
+        l.copied = signInCopy.pageCopySaid(signInCopy.copyForSignIn(view.page?.url ?? ""))
         l.copiedAt = now
       } else if (asking != null) {
         if (key.name == "enter") {
@@ -409,8 +408,7 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
       } else if (typed == "d" && l.draft == "" && flow.family == "openai" && flow.way == "subscription") {
         SignInFlow.deviceRun()
       } else if (typed == "c" && l.draft == "" && SignInFlow.offered() != "") {
-        screen.write(osc.setClipboardWithReceipt(SignInFlow.offered(), files.system()).sequence)
-        l.copied = true
+        l.copied = signInCopy.pageCopySaid(signInCopy.copyForSignIn(SignInFlow.offered()))
         l.copiedAt = now
       } else if (typed != "") {
         l.draft += typed
@@ -564,7 +562,7 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     draft: "",
     held: "",
     apiReceipt: "",
-    copied: false,
+    copied: "",
     copiedAt: 0,
     work: 0,
     notice: null,
@@ -619,8 +617,8 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     settleRun(l, clock.now())
     settleSignIn(l, clock.now())
     settleWork(l)
-    if (l.copied && clock.now() - l.copiedAt >= signInCopy.SIGN_IN_COPY_ACK_MS) {
-      l.copied = false
+    if (l.copied != "" && clock.now() - l.copiedAt >= signInCopy.SIGN_IN_COPY_ACK_MS) {
+      l.copied = ""
     }
     const flow = l.flow
     if (flow != null && flow.kind == "receipt" && flow.ok) {
