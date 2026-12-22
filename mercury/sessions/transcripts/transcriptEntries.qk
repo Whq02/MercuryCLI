@@ -16,6 +16,7 @@ type Note =
   | { kind: "switch", name: string, on: bool }
   | { kind: "rules", at: int, rules: operatorRules.Rule[] }
   | { kind: "prLink", link: PrLink }
+  | { kind: "spend", reply: json.Value }
   | { kind: "restamp", at: int, lastPrompt: string, title: string, agentName: string, link?: PrLink }
   | { kind: "fileHistory", at: int, messageId: string, snapshot: json.Value, update: bool }
   | { kind: "engineSwitch", at: int, content: string }

@@ -28,3 +28,14 @@ function turn(value: json.Value): dialog.Turn | null {
   const read = turnValue(value)
   return read is dialog.Turn ? read : null
 }
+
+type Billed = { at: int, id: string, model: string, sentOn: string | null, usage: dialog.Usage }
+
+function billed(row: json.Value): Billed | null {
+  const told = usage(wirecore.at(row, "usage"))
+  const model = wirecore.text(row, "model")
+  if (told == null || model == "") {
+    return null
+  }
+  return { at: max(0, wirecore.number(row, "at")), id: wirecore.text(row, "id"), model, sentOn: entryCodec.string(wirecore.at(row, "sentOn")), usage: told }
+}

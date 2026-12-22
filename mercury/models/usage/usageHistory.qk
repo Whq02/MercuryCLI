@@ -21,9 +21,9 @@ type HistoryStore = { revision: int, files: Map<string, CachedFile>, observation
 
 type UsageHistoryReport = { totals: UsageTotals, byDay: UsageGroup[], byModel: UsageGroup[], byProject: UsageGroup[], observations: UsageObservation[], filesRead: int, filesCached: int, skippedRecords: int, warnings: string[] }
 
-type TranscriptFile = { path: string, session: string, project: string }
+type TranscriptFile = { path: string, session: string, project: string, seats: string[] }
 
-type ResponseRow = { sequence: int, response: string, row: UsageHour }
+type ResponseRow = { sequence: int, response: string, bill: string, row: UsageHour }
 
 function emptyStore(): HistoryStore {
   return { revision: REVISION, files: new Map(), observations: [] }
@@ -188,7 +188,7 @@ function subagentFiles(mut found: TranscriptFile[], path: string, depth: int, se
   for (const child of listed(path, warnings)) {
     const at = paths.join(filesPath.style(), path, child.name)
     if (child.kind == "file" && child.name.startsWith("agent-") && child.name.endsWith(".jsonl")) {
-      found.push({ path: at, session, project })
+      found.push({ path: at, session, project, seats: [] })
     } else if (child.kind == "folder" && depth < SUBAGENT_DEPTH) {
       subagentFiles(found, at, depth + 1, session, project, warnings)
     }
@@ -202,12 +202,21 @@ function transcriptFiles(root: string, mut warnings: string[]): TranscriptFile[]
       continue
     }
     const directory = paths.join(filesPath.style(), root, project.name)
-    for (const entry of listed(directory, warnings)) {
+    const entries = listed(directory, warnings)
+    let seats: Map<string, string[]> = new Map()
+    for (const entry of entries) {
+      const record = entry.kind == "file" ? crewmateTranscriptReader.recordOfSeatFile(entry.name) : null
+      if (record == null) {
+        continue
+      }
+      seats.set(record, [...(seats.get(record) ?? []), paths.join(filesPath.style(), directory, entry.name)])
+    }
+    for (const entry of entries) {
       if (entry.kind != "file" || !entry.name.endsWith(".jsonl") || entry.name.startsWith("agent-")) {
         continue
       }
       const session = entry.name.slice(0, entry.name.length - 6)
-      found.push({ path: paths.join(filesPath.style(), directory, entry.name), session, project: project.name })
+      found.push({ path: paths.join(filesPath.style(), directory, entry.name), session, project: project.name, seats: seats.get(entry.name) ?? [] })
       subagentFiles(found, paths.join(filesPath.style(), paths.join(filesPath.style(), directory, session), "subagents"), 0, session, project.name, warnings)
     }
   }
@@ -229,12 +238,21 @@ function pricingKey(rows: UsageHour[]): string uses files, shell, screen, clock,
   return hash.sha256Hex(json.stringify([requestHeaders.VERSION, REVISION, rates]))
 }
 
+function hourly(counted: usageRollup.CountedRow, project: string): UsageHour uses files, shell, screen, clock, random, secrets {
+  const usage = counted.usage
+  const price = catch modelCost.priceRequest(counted.model, usage, counted.stated)
+  const reads = emptyUsage.usageCount(usage.cache_read_input_tokens)
+  const writes = emptyUsage.usageCount(usage.cache_creation_input_tokens)
+  return { hour: hourOf(usage.request_started_at_ms ?? 0), model: counted.model, project, turns: 1, inputTokens: usage.input_tokens + reads + writes, outputTokens: usage.output_tokens, cacheReadTokens: reads, cacheWriteTokens: writes, costUSD: price.ok ? price.value.costUSD : 0.0, unpricedTurns: !price.ok || price.value.basis == "unpriced" ? 1 : 0 }
+}
+
 function scanFile(file: TranscriptFile): CachedFile uses files, shell, screen, clock, random, secrets {
   const head = historyParts.historyHead(file.path)
   const text = historyParts.historyRange(head, 0, head.before + head.end - head.start)
   let byUuid: Map<string, ResponseRow> = new Map()
   let sequence = 0
   let skipped = 0
+  let project = file.project
   for (const line of text.split("\n")) {
     if (line == "") {
       continue
@@ -245,28 +263,21 @@ function scanFile(file: TranscriptFile): CachedFile uses files, shell, screen, c
     }
     for (const entry of decoded.entries) {
       sequence += 1
-      if (entryCodec.str(entry.get("type")) != "assistant" || entryCodec.str(entry.get("sessionId")) != file.session) {
+      if (!usageRollup.billed(entry) || entryCodec.str(entry.get("sessionId")) != file.session) {
         continue
       }
-      const uuid = entryCodec.str(entry.get("uuid"))
+      const cwd = entryCodec.str(entry.get("cwd"))
+      project = cwd != "" ? cwd : project
       const counted = usageRollup.countedRowOf(entry, sequence)
       if (counted == null) {
-        byUuid.delete(uuid)
+        byUuid.delete(entryCodec.str(entry.get("uuid")))
         continue
       }
-      const usage = counted.usage
-      const started = usage.request_started_at_ms ?? 0
-      if (started <= 0) {
+      if ((counted.usage.request_started_at_ms ?? 0) <= 0) {
         skipped += 1
         continue
       }
-      const price = catch modelCost.priceRequest(counted.model, usage, counted.stated)
-      const cost = price.ok ? price.value.costUSD : 0.0
-      const unpriced = !price.ok || price.value.basis == "unpriced"
-      const reads = emptyUsage.usageCount(usage.cache_read_input_tokens)
-      const writes = emptyUsage.usageCount(usage.cache_creation_input_tokens)
-      const cwd = entryCodec.str(entry.get("cwd"))
-      byUuid.set(uuid, { sequence, response: counted.key, row: { hour: hourOf(started), model: counted.model, project: cwd != "" ? cwd : file.project, turns: 1, inputTokens: usage.input_tokens + reads + writes, outputTokens: usage.output_tokens, cacheReadTokens: reads, cacheWriteTokens: writes, costUSD: cost, unpricedTurns: unpriced ? 1 : 0 } })
+      byUuid.set(counted.uuid, { sequence, response: counted.key, bill: usageRollup.billOf(counted), row: hourly(counted, project) })
     }
   }
   let byResponse: Map<string, ResponseRow> = new Map()
@@ -276,19 +287,37 @@ function scanFile(file: TranscriptFile): CachedFile uses files, shell, screen, c
       byResponse.set(row.response, row)
     }
   }
-  let hourly: Map<string, UsageHour> = new Map()
+  let bills: Map<string, bool> = new Map()
+  let paid: UsageHour[] = []
   for (const each of byResponse.values()) {
-    const row = each.row
+    bills.set(each.bill, true)
+    paid.push(each.row)
+  }
+  for (const seat of file.seats) {
+    for (const reply of usageRollup.crewmateRows(seat).rows) {
+      const bill = usageRollup.billOf(reply)
+      if (!bills.has(bill)) {
+        bills.set(bill, true)
+        paid.push(hourly(reply, project))
+      }
+    }
+  }
+  let hours: Map<string, UsageHour> = new Map()
+  for (const row of paid) {
     const key = json.stringify([row.hour, row.model, row.project])
-    const before = hourly.get(key)
-    hourly.set(key, before == null ? row : { ...before, turns: before.turns + row.turns, inputTokens: before.inputTokens + row.inputTokens, outputTokens: before.outputTokens + row.outputTokens, cacheReadTokens: before.cacheReadTokens + row.cacheReadTokens, cacheWriteTokens: before.cacheWriteTokens + row.cacheWriteTokens, costUSD: before.costUSD + row.costUSD, unpricedTurns: before.unpricedTurns + row.unpricedTurns })
+    const before = hours.get(key)
+    hours.set(key, before == null ? row : { ...before, turns: before.turns + row.turns, inputTokens: before.inputTokens + row.inputTokens, outputTokens: before.outputTokens + row.outputTokens, cacheReadTokens: before.cacheReadTokens + row.cacheReadTokens, cacheWriteTokens: before.cacheWriteTokens + row.cacheWriteTokens, costUSD: before.costUSD + row.costUSD, unpricedTurns: before.unpricedTurns + row.unpricedTurns })
   }
   let rows: UsageHour[] = []
-  for (const row of hourly.values()) {
+  for (const row of hours.values()) {
     rows.push(row)
   }
   const ordered = rows.sorted((a, b) => a.hour < b.hour ? -1 : a.hour > b.hour ? 1 : 0)
   return { signature: "", pricing: pricingKey(ordered), rows: ordered, skipped }
+}
+
+function signed(stat: files.Stat): string {
+  return `${stat.inode}:${stat.size}:${stat.modified}:${stat.changed}`
 }
 
 function readUsageHistory(days: int | null, project: string | null): UsageHistoryReport uses files, shell, screen, clock, random, secrets {
@@ -310,7 +339,11 @@ function readUsageHistory(days: int | null, project: string | null): UsageHistor
       warnings.push(`Could not read ${file.path}.`)
       continue
     }
-    const signature = `${stat.value.inode}:${stat.value.size}:${stat.value.modified}:${stat.value.changed}`
+    let signature = signed(stat.value)
+    for (const seat of file.seats) {
+      const kept = catch files.stat(seat)
+      signature += kept.ok ? `;${signed(kept.value)}` : ""
+    }
     const prior = cached.files.get(key)
     let data: CachedFile = { signature, pricing: "", rows: [], skipped: 0 }
     if (prior != null && prior.signature == signature && prior.pricing == pricingKey(prior.rows)) {

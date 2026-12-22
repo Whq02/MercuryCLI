@@ -302,6 +302,19 @@ function overflowed(target: route.Target, fault: dialog.Fault): bool {
   return overflowSignal.providerFault(target.family, fault, null) != null
 }
 
+function heldByAConversation(request: dialog.Request): bool {
+  const source = request.querySource ?? "main_thread"
+  return request.relayCall == null && (source == "hook_agent" || modelEffort.isTurnOwningQuerySource(source))
+}
+
+function charged(request: dialog.Request, reply: dialog.Reply, startedAtMs: int): sessionCost.ReplyCharge uses files, shell, screen, clock, random, secrets {
+  const charge = sessionCost.recordReply(request.model, reply, startedAtMs, request.workload ?? null)
+  if (reply.fault != null || !heldByAConversation(request)) {
+    asideSpend.noted(request.model, reply, charge.sentOn)
+  }
+  return charge
+}
+
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   if (target.family == "anthropic" && target.wire == "anthropic" && (tries > 1 || anthropicLimits.anthropicLimitVerdict(clock.now()).status == "rejected")) {
     anthropicUsageState.refreshAnthropicUsage("operator")
@@ -336,7 +349,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   const billable = faulted != null && target.wire != "anthropic" && dialog.inputTokens(reply.usage) < 0 && reply.usage.output < 0 && (reply.parts.length > 0 || reply.stop != "")
     ? { ...reply, usage: faultUsageEstimate.estimateFaultedRequestUsage(target.family, target.model, json.stringify(asked.history.map(turn => turn.parts.map(part => part.kind == "text" || part.kind == "result" || part.kind == "call" || part.kind == "thinking" ? part.text : "").join(""))).length + dialog.instructions(asked).length, reply, faulted.code ?? faulted.kind) }
     : reply
-  const charge = sessionCost.recordReply(request.model, billable, started, request.workload ?? null)
+  const charge = charged(request, billable, started)
   reply.sentOn = charge.sentOn
   reply.settledPrice = charge.price
   const ask = request.strictTool
@@ -352,7 +365,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
       const plainWire = wireParams.wireParamsFor(target, request, road, true, true)
       const resent = clock.now()
       const second = readStream.attempt(target, plainWire.request, show, account, typed, road, tries, sends)
-      const secondCharge = sessionCost.recordReply(request.model, second, resent, request.workload ?? null)
+      const secondCharge = charged(request, second, resent)
       strictTools.noteStrictResend(ask, seat, request.model, refused, second.fault)
       return { ...second, thinkingPrefix: plainWire.thinkingPrefix, sentOn: secondCharge.sentOn, settledPrice: secondCharge.price }
     }
@@ -363,7 +376,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   const again = wireParams.wireParamsFor(target, request, road, false, false)
   const restarted = clock.now()
   const plain = readStream.attempt(target, again.request, show, account, typed, road, tries, sends)
-  const plainCharge = sessionCost.recordReply(request.model, plain, restarted, request.workload ?? null)
+  const plainCharge = charged(request, plain, restarted)
   thinkingDisplay.noteThinkingSummariesRefused(road)
   return { ...plain, thinkingPrefix: again.thinkingPrefix, sentOn: plainCharge.sentOn, settledPrice: plainCharge.price }
 }

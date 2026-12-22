@@ -201,6 +201,7 @@ function joinSession(live: runnerPorts.Live) uses files, shell, screen, network,
   if (live.joinedFor != joining) {
     runnerPorts.joinedSession(joining)
     const briefWarning = useChatSession.joined(live.record, live.selector)
+    runnerRows.countsFromHere()
     if (briefWarning != "") {
       runnerRows.noticed("warning", briefWarning, "", clock.now())
     }

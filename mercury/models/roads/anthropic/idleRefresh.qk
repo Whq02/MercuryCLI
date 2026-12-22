@@ -140,7 +140,8 @@ function renew(ticket: Ticket, generation: int, cold: bool): int uses clock, net
     usage = receive(ticket.post, remaining)
     if (usage != null) {
       const receipt: dialog.Reply = { parts: [], stop: "max_tokens", usage, fault: null, sentOn: ticket.credential }
-      sessionCost.recordReply(ticket.model, receipt, started, null)
+      const charge = sessionCost.recordReply(ticket.model, receipt, started, null)
+      asideSpend.noted(ticket.model, receipt, charge.sentOn)
     }
   } finally {
     finished(ticket, generation, started, usage)

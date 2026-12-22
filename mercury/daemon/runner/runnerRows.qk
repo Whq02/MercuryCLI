@@ -326,6 +326,14 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
+door function countsFromHere() {
+  const f = flight
+  if (f == null) {
+    return
+  }
+  flight = { ...f, atStart: ledgerMark.ledgerMark() }
+}
+
 door function relay(event: dialog.Event, now: int): bool {
   if (!armed) {
     return false

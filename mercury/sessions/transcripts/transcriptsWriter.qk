@@ -35,7 +35,7 @@ function partOfTurn(note: string): bool {
 }
 
 function appendOnly(note: string): bool {
-  return partOfTurn(note) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`)
+  return partOfTurn(note) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`) || note.startsWith(`{"kind":"spend",`)
 }
 
 let writers: Map<string, int[]> = new Map()
@@ -605,6 +605,11 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       out.push(encoded(tail, meta("rules", fields), now))
     case "prLink":
       out.push(prLinked(tail, note.link, now))
+    case "spend":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("sessionId", tail.sessionId)
+      fields.set("reply", note.reply)
+      out.push(encoded(tail, meta("spend", fields), now))
     case "restamp":
       if (note.lastPrompt != "") {
         let fields: Map<string, json.Value> = new Map()
