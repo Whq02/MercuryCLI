@@ -124,6 +124,8 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (ctrlC != "") return ctrlC
   const chord = quitChordTaken(given)
   if (chord != "") return chord
+  const held = loneEscapeHeld(given)
+  if (held != "") return held
   const program = posixProgram(given)
   if (program != "") return program
   const command = ownCommandNamed(given)
@@ -239,6 +241,24 @@ function quitChordTaken(given: Map<string, string>): string {
       continue
     }
     return `${path}: a screen that reads its own keys quits on ctrl+c twice, as every screen does: on key.ctrl && key.text == "c" the first press shows ExitChordNotice.ExitChordNotice("Ctrl-C") on its last row for useDoublePress.QUIT_LINE_MS (ExitChordNotice.armed() counts the work still running) and the second quits`
+  }
+  return ""
+}
+
+const READERS_HANDED_ON = ["mercury/boot/earlyInput.qk"]
+
+function loneEscapeHeld(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || KEY_CARRIERS.includes(path) || READERS_HANDED_ON.includes(path) || !text.includes("keys.feed(")) {
+      continue
+    }
+    for (const part of text.split("\n}\n")) {
+      if (!part.includes("screen.keys(") || !part.includes("keys.feed(") || part.includes("keyCarry.expire(")) {
+        continue
+      }
+      const named = part.slice(part.indexOf("function ") + 9)
+      return `${path}: ${named.slice(0, named.indexOf("("))} keeps a lone Esc until the next key: the key reader holds it back, because an arrow key starts the same way; wait with screen.keys(reader.pending != "" ? 30 : 500) and read with bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)`
+    }
   }
   return ""
 }

@@ -70,14 +70,11 @@ function showCard(depth: string): int uses files, clock, shell, screen, random, 
       screen.write(changed)
     }
     previous = next
-    const bytes = screen.keys(view.busy ? 50 : 500)
+    const bytes = screen.keys(reader.pending != "" ? 30 : view.busy ? 50 : 500)
     if (bytes == null) {
       return 0
     }
-    if (bytes == "") {
-      continue
-    }
-    const found = keys.feed(reader, bytes)
+    const found = bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)
     if (instanceStopContinue.suspended(found, compositor.enter())) {
       previous = compositor.start()
       continue
@@ -218,7 +215,7 @@ function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Min
       signInResultSlot.finished(slot, listener.fd)
       return { ...m, phase: "error", error: "The terminal closed before the sign-in finished." }
     }
-    for (const key of bytes == "" ? [] : keys.feed(reader, bytes)) {
+    for (const key of bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)) {
       if (key.name == "escape" || (key.name == "text" && key.ctrl && key.text == "c")) {
         signInResultSlot.finished(slot, listener.fd)
         return { ...m, phase: "opening" }
@@ -274,11 +271,11 @@ function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Min
 
 function waitRetry(mut reader: keys.Reader): bool uses screen {
   while (true) {
-    const bytes = screen.keys(MINT_WAIT_MS)
+    const bytes = screen.keys(reader.pending != "" ? 30 : MINT_WAIT_MS)
     if (bytes == null) {
       return false
     }
-    for (const key of bytes == "" ? [] : keys.feed(reader, bytes)) {
+    for (const key of bytes != "" ? keys.feed(reader, bytes) : keyCarry.expire(reader)) {
       if (key.name == "enter") {
         return true
       }
