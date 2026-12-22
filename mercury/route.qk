@@ -257,5 +257,5 @@ function address(url: string): Origin | null {
   if (port == null || port < 1 || port > 65535 || name == "") {
     return null
   }
-  return { plain: plain, host: name == "localhost" ? "127.0.0.1" : name, port: port, path: slash < 0 ? "" : rest.slice(slash) }
+  return { plain: plain, host: plain && name == "localhost" ? "127.0.0.1" : name, port: port, path: slash < 0 ? "" : rest.slice(slash) }
 }
