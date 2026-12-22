@@ -116,6 +116,12 @@ function registerInteractiveWindow() uses files, shell, network, clock, random, 
   useComputerPilot.useComputerPilot()
 }
 
+function dressedFresh(chatting: chat.Chatting, landing: bool): bool uses files, shell, secrets, clock, random, screen, network {
+  const made = fresh(chatting, landing)
+  chat.hold(false)
+  return chat.dressed(made, clock.now())
+}
+
 function shown(mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
@@ -126,9 +132,7 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   const switchedOff = processState.getIsRemoteMode() ? null : sovereignKillswitch.checkAndDisableSovereignIfNeeded()
   const landing = bornSession.firstBirthPending()
-  const made = fresh(chatting, landing)
-  chat.hold(false)
-  if (chat.dressed(made, clock.now())) {
+  if (dressedFresh(chatting, landing)) {
     watch()
   }
   if (landing) {
