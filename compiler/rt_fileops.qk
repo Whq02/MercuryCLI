@@ -2,6 +2,7 @@ type Entry = { name: string, kind: string }
 type Change = { event: string, name: string }
 type Notes = { text: string, from: int, end: int }
 type Part = { text: string, read: bool }
+type Listing = { entries: Entry[], read: bool }
 
 const WATCHER = 0x2000000000000000
 const ENTRY_WATCH = 2
@@ -152,6 +153,14 @@ function facts(packed: string): Stat {
 
 function noted(packed: string): Notes {
   return { text: packed.slice(16, packed.length), from: word(packed, 0), end: word(packed, 8) }
+}
+
+function listed(texts: (string | null)[]): Listing[] {
+  let found: Listing[] = []
+  for (const text of texts) {
+    found.push({ entries: entries(text ?? ""), read: text != null })
+  }
+  return found
 }
 
 function parted(texts: (string | null)[]): Part[] {

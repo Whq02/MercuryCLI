@@ -6,8 +6,10 @@ const DEFAULT_TIMEOUT_S = 20
 const WSL_TIMEOUT_S = 60
 const BUFFER = 65536
 const PIECE = 8388608
-const BATCH = 256
-const FOLDERS = 64
+const BATCH = 1024
+const LISTED = 512
+const AHEAD = 4096
+const SIFTED = 256
 const SPAN = 8388608
 const FIRST_SPAN = 1048576
 const SHARES = 16
@@ -39,11 +41,17 @@ type Options = {
 
 type Dir = { base: string, custom: ignore.Rules | null, plain: ignore.Rules | null, git: ignore.Rules | null, exclude: ignore.Rules | null, hasGit: bool, anyGit: bool }
 
-type Frame = { path: string, rel: string, entries: files.Entry[], at: int, depth: int, documentsOnly: bool }
+type Folder = { path: string, rel: string, depth: int, documentsOnly: bool, above: string[], dirs: Dir[], entries: files.Entry[], kept: int[] }
+
+type Frame = { folder: Folder, at: int }
+
+type Ahead = { todo: Folder[], ready: Map<string, Folder> }
+
+type Sieve = { opts: Options, kinds: glob.Pattern[], global: ignore.Rules | null }
 
 type Run = {
   opts: Options, out: string[], bytes: int, cap: int, deadline: clock.Awake | null, stopped: string, seat: string, sep: string,
-  dirs: Dir[], global: ignore.Rules | null, kinds: glob.Pattern[], seen: int, searched: int, most: int,
+  global: ignore.Rules | null, kinds: glob.Pattern[], seen: int, searched: int, most: int,
   groups: string[][], counts: Map<string, int[]>, documentKinds: string[], documents: string[], prior: bool
 }
 
@@ -62,7 +70,7 @@ type Page = { most: int, perFile: int, readable: (lines: string[]) => string[] u
 type Tally = { told: int, lines: int, files: Map<string, int> }
 
 function start(seat: string, deadline: clock.Awake, cap: int): Run uses files {
-  return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map(), documentKinds: [], documents: [], prior: false }
+  return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map(), documentKinds: [], documents: [], prior: false }
 }
 
 type GroupScan = { counts: Map<string, int[]>, searched: int, lines: string[], stopped: string }
@@ -489,74 +497,48 @@ function newlined(node: regexparse.Node): bool {
 
 function walk(mut run: Run, mut re: regexscan.Scanner, root: string, page: Page | null) uses files, shell, clock fails Exit {
   const o = run.opts
+  run.opts.named = true
+  let dirs: Dir[] = []
   if (!o.noIgnore) {
     run.global = globalIgnore()
-    parents(run, root)
+    dirs = parents(run.sep, root)
   }
+  let ahead: Ahead = { todo: [{ path: root, rel: "", depth: 0, documentsOnly: false, above: [], dirs, entries: [], kept: [] }], ready: new Map() }
   let stack: Frame[] = []
   let pending: string[] = []
   let ready: Ready = { paths: [], parts: [], bytes: 0 }
   let tally: Tally = { told: 0, lines: 0, files: new Map() }
   let span = page == null ? SPAN : FIRST_SPAN
   let full = false
-  let runs = 0
-  let place = ""
-  enter(run, stack, root, "", 0, false)
+  enter(run, stack, ahead, root)
   while (stack.length > 0 && run.stopped == "") {
     const top = stack.length - 1
-    const frame = stack[top]
-    if (frame.at >= frame.entries.length) {
+    const folder = stack[top].folder
+    const at = stack[top].at
+    if (at >= folder.kept.length) {
       if (top == 0) {
         gather(pending, ready)
         batch(run, re, ready)
       }
       stack.pop()
-      run.dirs.pop()
       continue
     }
-    stack[top].at = frame.at + 1
-    const entry = frame.entries[frame.entries.length - 1 - frame.at]
-    const path = frame.path + run.sep + entry.name
-    let kind = entry.kind
-    if (kind == "link" && o.follow) {
-      const target = files.stat(path) catch {
-        continue
-      }
-      kind = target.kind
-      if (kind == "folder" && looped(stack, path)) {
-        continue
-      }
-    }
-    if (kind != "file" && kind != "folder") {
-      continue
-    }
-    const folder = kind == "folder"
-    const rel = frame.rel == "" ? entry.name : frame.rel + "/" + entry.name
-    if (o.maxDepth >= 0 && frame.depth + 1 > o.maxDepth) {
-      continue
-    }
-    if (!wanted(run, path, rel, entry.name, folder)) {
-      continue
-    }
+    stack[top].at = at + 1
+    const entry = folder.entries[folder.kept[folder.kept.length - 1 - at]]
+    const path = folder.path + run.sep + entry.name
     const document = documentKind(run.documentKinds, entry.name)
-    if (folder) {
-      enter(run, stack, path, rel, frame.depth + 1, frame.documentsOnly || document != NOT_DOCUMENT)
-    } else if (frame.documentsOnly || document != NOT_DOCUMENT) {
+    if (entry.kind == "folder") {
+      enter(run, stack, ahead, path)
+    } else if (folder.documentsOnly || document != NOT_DOCUMENT) {
       if (document == DOCUMENT) {
         run.documents.push(path)
       }
     } else if (o.files) {
       emit(run, path)
     } else if (!full || page != null && page.still(path)) {
-      if (frame.path != place) {
-        runs += 1
-        place = frame.path
-      }
       pending.push(path)
-      if (pending.length >= BATCH || runs >= FOLDERS) {
+      if (pending.length >= BATCH) {
         gather(pending, ready)
-        runs = 0
-        place = ""
         if (ready.bytes >= span) {
           batch(run, re, ready)
           span = min(SPAN, span * 2)
@@ -633,16 +615,128 @@ function documentKind(kinds: string[], name: string): int {
   return dot == 0 ? DOCUMENT_NAME : DOCUMENT
 }
 
-function enter(mut run: Run, mut stack: Frame[], path: string, rel: string, depth: int, documentsOnly: bool) uses files {
-  let entries: files.Entry[] = []
-  try {
-    entries = files.listUnsorted(path)
-  } catch (e: NotFound | Denied) {
-    entries = []
+function enter(mut run: Run, mut stack: Frame[], mut ahead: Ahead, path: string) uses files, clock {
+  while (!ahead.ready.has(path) && ahead.todo.length > 0 && run.stopped == "") {
+    fill(run, ahead)
+    watch(run)
   }
-  const above = run.dirs.length > 0 ? run.dirs[run.dirs.length - 1].anyGit : false
-  run.dirs.push(run.opts.noIgnore ? { base: based(path), custom: null, plain: null, git: null, exclude: null, hasGit: false, anyGit: false } : rules(path, entries, above))
-  stack.push({ path, rel, entries, at: 0, depth, documentsOnly })
+  const folder = ahead.ready.get(path)
+  if (folder == null) {
+    return
+  }
+  ahead.ready.delete(path)
+  stack.push({ folder, at: 0 })
+}
+
+function fill(run: Run, mut ahead: Ahead) uses files {
+  const most = ahead.ready.size < AHEAD ? LISTED : SHARES
+  let part: Folder[] = []
+  while (part.length < most) {
+    const next = ahead.todo.pop()
+    if (next == null) {
+      break
+    }
+    part.push(next)
+  }
+  const listings = files.lists(part.map(folder => folder.path).join("\0"))
+  for (let i = 0; i < part.length; i += 1) {
+    part[i].entries = listings[i].read ? listings[i].entries : alone(part[i].path)
+    if (run.opts.follow) {
+      part[i].above.push(part[i].path)
+      follow(run.sep, part[i])
+    }
+    if (!run.opts.noIgnore) {
+      const dirs = part[i].dirs
+      part[i].dirs.push(rules(part[i].path, part[i].entries, dirs.length > 0 && dirs[dirs.length - 1].anyGit))
+    }
+  }
+  const kept = sifted(run, part)
+  const deepest = run.opts.maxDepth
+  for (let i = part.length - 1; i >= 0; i -= 1) {
+    let folder = part[i]
+    folder.kept = kept[i]
+    if (deepest < 0 || folder.depth + 1 < deepest) {
+      for (const at of folder.kept) {
+        const entry = folder.entries[at]
+        if (entry.kind == "folder") {
+          const documentsOnly = folder.documentsOnly || documentKind(run.documentKinds, entry.name) != NOT_DOCUMENT
+          ahead.todo.push({ path: folder.path + run.sep + entry.name, rel: beneath(folder.rel, entry.name), depth: folder.depth + 1, documentsOnly, above: folder.above, dirs: folder.dirs, entries: [], kept: [] })
+        }
+      }
+    }
+    ahead.ready.set(folder.path, folder)
+  }
+}
+
+function alone(path: string): files.Entry[] uses files {
+  try {
+    return files.listUnsorted(path)
+  } catch (e: NotFound | Denied) {
+    return []
+  }
+}
+
+function beneath(rel: string, name: string): string {
+  return rel == "" ? name : rel + "/" + name
+}
+
+function follow(sep: string, mut folder: Folder) uses files {
+  for (let i = 0; i < folder.entries.length; i += 1) {
+    if (folder.entries[i].kind == "link") {
+      const path = folder.path + sep + folder.entries[i].name
+      const target = files.stat(path) catch {
+        continue
+      }
+      if (target.kind != "folder" || !looped(folder.above, path)) {
+        folder.entries[i].kind = target.kind
+      }
+    }
+  }
+}
+
+function sifted(run: Run, part: Folder[]): int[][] {
+  let shares: Folder[][] = []
+  let share: Folder[] = []
+  let weight = 0
+  for (const folder of part) {
+    share.push(folder)
+    weight += folder.entries.length
+    if (weight >= SIFTED) {
+      shares.push(share)
+      share = []
+      weight = 0
+    }
+  }
+  shares.push(share)
+  const sieve: Sieve = { opts: run.opts, kinds: run.kinds, global: run.global }
+  let found: int[][][] = []
+  for (const each of shares) {
+    found.push(arena sift(sieve, each))
+  }
+  let kept: int[][] = []
+  for (const each of found) {
+    for (const one of each) {
+      kept.push(one)
+    }
+  }
+  return kept
+}
+
+function sift(sieve: Sieve, part: Folder[]): int[][] {
+  let found: int[][] = []
+  for (const folder of part) {
+    let kept: int[] = []
+    if (sieve.opts.maxDepth < 0 || folder.depth < sieve.opts.maxDepth) {
+      for (let i = 0; i < folder.entries.length; i += 1) {
+        const entry = folder.entries[i]
+        if ((entry.kind == "file" || entry.kind == "folder") && wanted(sieve, folder, entry.name, entry.kind == "folder")) {
+          kept.push(i)
+        }
+      }
+    }
+    found.push(kept)
+  }
+  return found
 }
 
 function based(path: string): string {
@@ -688,8 +782,8 @@ function loaded(path: string, base: string): ignore.Rules | null uses files {
   }
 }
 
-function parents(mut run: Run, root: string) uses files {
-  const system: paths.Style = run.sep == "\\" ? "windows" : "posix"
+function parents(sep: string, root: string): Dir[] uses files {
+  const system: paths.Style = sep == "\\" ? "windows" : "posix"
   let chain: string[] = []
   let folder = paths.dirname(system, root)
   let below = root
@@ -698,6 +792,7 @@ function parents(mut run: Run, root: string) uses files {
     below = folder
     folder = paths.dirname(system, folder)
   }
+  let dirs: Dir[] = []
   let any = false
   for (let i = chain.length - 1; i >= 0; i -= 1) {
     const path = chain[i]
@@ -713,8 +808,9 @@ function parents(mut run: Run, root: string) uses files {
     }
     any = any || dir.hasGit
     dir.anyGit = any
-    run.dirs.push(dir)
+    dirs.push(dir)
   }
+  return dirs
 }
 
 function globalIgnore(): ignore.Rules | null uses files, shell {
@@ -754,24 +850,25 @@ function excludes(config: string, home: string): string uses files {
   return ""
 }
 
-function looped(stack: Frame[], path: string): bool uses files {
+function looped(above: string[], path: string): bool uses files {
   const real = files.realpath(path) catch {
     return true
   }
-  for (const frame of stack) {
-    const above = files.realpath(frame.path) catch {
+  for (const folder of above) {
+    const there = files.realpath(folder) catch {
       continue
     }
-    if (above == real) {
+    if (there == real) {
       return true
     }
   }
   return false
 }
 
-function wanted(run: Run, path: string, rel: string, name: string, folder: bool): bool {
-  const o = run.opts
+function wanted(sieve: Sieve, inside: Folder, name: string, folder: bool): bool {
+  const o = sieve.opts
   if (o.globs.length > 0) {
+    const rel = beneath(inside.rel, name)
     const cut = rel.length - name.length
     let lower = ""
     for (let i = o.globs.length - 1; i >= 0; i -= 1) {
@@ -796,15 +893,15 @@ function wanted(run: Run, path: string, rel: string, name: string, folder: bool)
   }
   let allowed = false
   if (!o.noIgnore) {
-    const verdict = ignored(run, based(path), folder)
+    const verdict = ignored(sieve, inside.dirs, name, folder)
     if (verdict == 1) {
       return false
     }
     allowed = verdict == 0
   }
-  if (run.kinds.length > 0 && !folder) {
+  if (sieve.kinds.length > 0 && !folder) {
     let typed = false
-    for (const kind of run.kinds) {
+    for (const kind of sieve.kinds) {
       if (kind.error == "" && glob.matches(kind, name, 0, false)) {
         typed = true
         break
@@ -818,20 +915,18 @@ function wanted(run: Run, path: string, rel: string, name: string, folder: bool)
   return allowed || o.hidden || !name.startsWith(".")
 }
 
-function ignored(run: Run, path: string, folder: bool): int {
-  let cut = path.length - 1
-  while (cut >= 0 && path.charCodeAt(cut) != 47) {
-    cut -= 1
-  }
-  const name = cut + 1
+function ignored(sieve: Sieve, dirs: Dir[], file: string, folder: bool): int {
+  const own = dirs[dirs.length - 1]
+  const path = beneath(own.base, file)
+  const name = path.length - file.length
   let custom = -1
   let plain = -1
   let git = -1
   let exclude = -1
   let sawGit = false
-  const anyGit = !run.opts.noVcs && run.dirs.length > 0 && run.dirs[run.dirs.length - 1].anyGit
-  for (let i = run.dirs.length - 1; i >= 0; i -= 1) {
-    const dir = run.dirs[i]
+  const anyGit = !sieve.opts.noVcs && own.anyGit
+  for (let i = dirs.length - 1; i >= 0; i -= 1) {
+    const dir = dirs[i]
     if (custom < 0) {
       custom = verdict(dir.custom, path, name, folder)
     }
@@ -860,7 +955,7 @@ function ignored(run: Run, path: string, folder: bool): int {
   if (exclude >= 0) {
     return exclude
   }
-  return anyGit ? verdict(run.global, path, name, folder) : -1
+  return anyGit ? verdict(sieve.global, path, name, folder) : -1
 }
 
 function verdict(rules: ignore.Rules | null, path: string, name: int, folder: bool): int {
@@ -951,9 +1046,7 @@ function spread(mut run: Run, mut re: regexscan.Scanner, ready: Ready, from: int
   if (part.paths.length > 0) {
     shares.push(part)
   }
-  let opts = run.opts
-  opts.named = opts.named || run.dirs.length > 0
-  const scan: Scan = { opts, re, most: run.most, groups: run.groups, room: run.cap - run.bytes + (run.out.length == 0 ? 3 : 0) }
+  const scan: Scan = { opts: run.opts, re, most: run.most, groups: run.groups, room: run.cap - run.bytes + (run.out.length == 0 ? 3 : 0) }
   let found: Found[] = []
   for (const share of shares) {
     found.push(arena sweep(scan, share))
@@ -982,7 +1075,7 @@ function spread(mut run: Run, mut re: regexscan.Scanner, ready: Ready, from: int
 }
 
 function sweep(scan: Scan, part: Share): Found {
-  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: null, stopped: "", seat: "", sep: "", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true }
+  let run: Run = { opts: scan.opts, out: [], bytes: 0, cap: scan.room, deadline: null, stopped: "", seat: "", sep: "", global: null, kinds: [], seen: 0, searched: 0, most: scan.most, groups: scan.groups, counts: new Map(), documentKinds: [], documents: [], prior: true }
   let re = scan.re
   let ends: int[] = []
   for (let k = 0; k < part.paths.length; k += 1) {
@@ -1051,7 +1144,7 @@ function skipped(run: Run, first: int, explicit: bool): bool {
 }
 
 function labelled(run: Run, path: string, mark: string): string {
-  return run.opts.named || run.dirs.length > 0 ? path + (run.opts.nul ? "\0" : mark) : ""
+  return run.opts.named ? path + (run.opts.nul ? "\0" : mark) : ""
 }
 
 function shown(mut run: Run, mut st: Stream, path: string, n: int, text: string, s: int, e: int, match: bool) {

@@ -7,10 +7,10 @@ const MOVED = -4
 const AGAIN = -4096
 const ORDINARY = -4098
 const SPECIAL = -4099
-const TASK = 48
+const TASK = 24
 const SHARE = 16
 const WIDEST = 12
-const SHELVES = 64
+const LISTING = -1
 const BUDGET = 0x4000000
 
 function unwatched(word: number, watch: int): int fails NotFound {
@@ -175,9 +175,14 @@ function upto(h: block, fd: handle, most: number, left: int): int {
 }
 
 function parts(h: block, paths: text, most: number): int {
-  if (most < 0) {
-    return REFUSED
-  }
+  return most < 0 ? REFUSED : many(h, paths, most)
+}
+
+function lists(h: block, paths: text): list {
+  return many(h, paths, LISTING)
+}
+
+function many(h: block, paths: text, most: number): list {
   const size = load(paths + layout.LENGTH)
   const names = rt_heap.alloc(h, size + 1)
   rt_bytes.copy(names, paths + layout.TEXT, size)
@@ -189,15 +194,19 @@ function parts(h: block, paths: text, most: number): int {
     }
   }
   const tasks = rt_heap.alloc(h, count * TASK + 8)
-  const dirs = rt_heap.alloc(h, SHELVES * 8)
-  const shelves = shelve(h, names, size, tasks, count, dirs)
-  const guard = rt_ospath.guarded(h)
+  let name = names
+  for (let k = 0; k < count; k += 1) {
+    const task = tasks + k * TASK
+    const length = rt_bytes.strlen(name)
+    store(task, name)
+    store(task + 8, length)
+    store(task + 16, AGAIN)
+    name += length + 1
+  }
+  const guard = most == LISTING ? 0 : rt_ospath.guarded(h)
   const slots = rt_heap.alloc(h, WIDEST * rt_job.PARTS_BYTES)
   const width = spread(h, slots, tasks, count, most, guard)
-  for (let j = 0; j < shelves; j += 1) {
-    rt_ospath.unshelve(load(dirs + j * 8))
-  }
-  const packed = bundle(h, names, tasks, count, most)
+  const packed = bundle(h, tasks, count, most)
   for (let j = 0; j < width; j += 1) {
     rt_arena.discard(load(slots + j * rt_job.PARTS_BYTES + rt_job.PRIVATE_HEAP))
   }
@@ -205,62 +214,21 @@ function parts(h: block, paths: text, most: number): int {
     rt_heap.free(h, guard)
   }
   rt_heap.free(h, slots)
-  rt_heap.free(h, dirs)
   rt_heap.free(h, tasks)
   return rt_heap.freed(h, names, packed)
 }
 
-function shelve(h: block, names: block, size: number, tasks: block, count: number, dirs: block): int {
-  let shelves = 0
-  let dir = -1
-  let folder = 0
-  let width = -1
-  let start = 0
-  let k = 0
-  for (let i = 0; i <= size && k < count; i += 1) {
-    if (i == size || load8(names + i) == 0) {
-      let cut = i - start
-      while (cut > 0 && load8(names + start + cut - 1) != 47) {
-        cut -= 1
-      }
-      if (cut != width || rt_bytes.compare(names + folder, names + start, cut) != 0) {
-        dir = cut < i - start && shelves < SHELVES ? rt_ospath.shelf(h, names + start, cut) : -1
-        if (dir >= 0) {
-          store(dirs + shelves * 8, dir)
-          shelves += 1
-        }
-        folder = start
-        width = cut
-      }
-      const task = tasks + k * TASK
-      store(task, dir)
-      store(task + 8, names + start)
-      store(task + 16, AGAIN)
-      store(task + 24, start)
-      store(task + 32, i - start)
-      store(task + 40, cut)
-      k += 1
-      start = i + 1
-    }
-  }
-  return shelves
-}
-
 function spread(h: block, slots: block, tasks: block, count: number, most: number, guard: block): int {
-  let shelved = 0
-  for (let k = 0; k < count; k += 1) {
-    shelved += load(tasks + k * TASK) >= 0 ? 1 : 0
-  }
   const state = load(h + rt_job.STATE)
-  const entry = state == 0 || shelved < 2 * SHARE ? 0 : load(state + rt_job.SYNC_ENTRY)
+  const entry = state == 0 || count < 2 * SHARE ? 0 : load(state + rt_job.SYNC_ENTRY)
   let width = 1
   if (entry != 0) {
     const group = rt_heap.alloc(h, 24)
     const cores = rt_os.matrixCores(h, group)
     rt_heap.free(h, group)
     width = cores < WIDEST ? cores : WIDEST
-    if (width > shelved / SHARE) {
-      width = shelved / SHARE
+    if (width > count / SHARE) {
+      width = count / SHARE
     }
     if (width < 1) {
       width = 1
@@ -309,19 +277,44 @@ function share(data: block): int {
   const budget = load(data + rt_job.PARTS_BUDGET)
   const guard = load(data + rt_job.PARTS_GUARD)
   let spent = 0
+  let folder = 0
+  let width = -1
+  let dir = -1
   for (let k = load(data + rt_job.PARTS_FROM); k < load(data + rt_job.PARTS_TO) && spent < budget; k += 1) {
     const task = tasks + k * TASK
-    if (load(task) >= 0) {
-      const text = rt_ospath.fetch(heap, load(task), load(task + 8), load(task + 40), most, guard)
-      store(task + 16, text)
-      spent += text < 0 ? 0 : load(text + layout.LENGTH)
-      rt_heap.drained(heap, 0)
+    const name = load(task)
+    const size = load(task + 8)
+    if (most == LISTING) {
+      store(task + 16, rt_fileops.listUnsorted(heap, rt_heap.noted(heap, rt_text.from(heap, name, size))))
+    } else {
+      let cut = size
+      while (cut > 0 && load8(name + cut - 1) != 47) {
+        cut -= 1
+      }
+      if (cut != width || rt_bytes.compare(folder, name, cut) != 0) {
+        leave(dir)
+        dir = cut < size ? rt_ospath.shelf(heap, name, cut) : -1
+        folder = name
+        width = cut
+      }
+      store(task + 16, dir < 0 ? AGAIN : rt_ospath.fetch(heap, dir, name, cut, most, guard))
     }
+    const text = load(task + 16)
+    spent += text < 0 ? 0 : load(text + layout.LENGTH)
+    rt_heap.drained(heap, 0)
   }
+  leave(dir)
+  rt_ospath.releaseIdle(heap)
   return 0
 }
 
-function bundle(h: block, names: block, tasks: block, count: number, most: number): list {
+function leave(dir: int) {
+  if (dir >= 0) {
+    rt_ospath.unshelve(dir)
+  }
+}
+
+function bundle(h: block, tasks: block, count: number, most: number): list {
   const list = rt_list.make(h, 1, count)
   const items = load(list + layout.DATA)
   let total = 0
@@ -331,8 +324,8 @@ function bundle(h: block, names: block, tasks: block, count: number, most: numbe
     if (total > BUDGET) {
       text = 0
     } else if (text == AGAIN) {
-      const path = rt_text.from(h, names + load(task + 24), load(task + 32))
-      text = rt_heap.freed(h, path, part(h, path, 0, most))
+      const path = rt_text.from(h, load(task), load(task + 8))
+      text = rt_heap.freed(h, path, most == LISTING ? rt_fileops.listUnsorted(h, path) : part(h, path, 0, most))
       text = text >= 0 ? text : 0
     } else {
       text = text >= 0 ? rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH)) : 0

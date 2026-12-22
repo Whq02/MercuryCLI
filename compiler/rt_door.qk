@@ -154,6 +154,8 @@ function done(h: block, operation: number, a: int, b: int): int {
       return rt_files.publishText(h, a, b, false)
     case 110:
       return rt_files.parts(h, a, load(b))
+    case 115:
+      return rt_files.lists(h, a)
     case 51:
       return rt_files.notes(h, a)
     case 54:
