@@ -31,6 +31,10 @@ door function heldFor(sessionId: string): Map<string, string> | null {
   return held.get(sessionId)?.env
 }
 
+function zoneOf(sessionId: string): localtime.Zone uses files, shell {
+  return localtime.under(heldFor(sessionId)?.get("TZ"))
+}
+
 door function isOf(sessionId: string, by: string): bool {
   return held.get(sessionId)?.by == by
 }

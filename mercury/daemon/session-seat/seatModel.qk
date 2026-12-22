@@ -73,7 +73,7 @@ function goneRunnerWords(rec: concourseRecord.ConcourseWorkerRecordV1, outcome: 
     if (dash >= 0) {
       head = head.slice(0, dash)
     }
-    return `the runner had exited at ${localtime.hourMinute(localtime.load(), crash.at)} (${head})`
+    return `the runner had exited at ${localtime.hourMinute(windowEnvironments.zoneOf(rec.sessionId), crash.at)} (${head})`
   }
   if (outcome == "killed") {
     return "the runner had been cut (the stop)"
