@@ -28,7 +28,7 @@ In each terminal, `ctrl+j` adds a new line. `\` and then `↵` does the same.
 
 ## Turn off the sound at the end of a turn
 
-When a turn ends while you are in a different window, Mercury rings the bell of the terminal. In iTerm2 it shows a notification. To stop it, open `/config`, type `ping` and set `Ping` to `off`.
+When a turn ends while you are in a different window, Mercury rings the bell of the terminal. In iTerm2 it shows a notification. To stop it, open `/config`, type `ping` and press `↵` to select the row `Ping`. Press `→` for `off`. Then press `↵` to save. The same keys change each row of `/config`.
 
 ## Stop the motion
 

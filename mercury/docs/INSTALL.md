@@ -1,6 +1,6 @@
 # Install, update and remove Mercury
 
-<!-- answers: how to install Mercury on macOS, Linux or Windows, how to update it, how to move from 1.1 to 2.0 and back, how to remove it, where its files are, and what to do when the command is not found. -->
+<!-- answers: how to install Mercury on macOS, Linux or Windows, what it needs, which version you have, how to update it, move from 1.1 to 2.0 and back, remove it, where its files are, and what to do when the command is not found or not recognized. -->
 
 Mercury is one program. The installer puts it in your own user folder. It does not need administrator access.
 

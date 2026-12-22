@@ -27,6 +27,6 @@ You can also select `Approve` or `Changes needed`, and write one note for the fu
 
 `/samples` lists the samples of this chat. Select one. Then press `↵`.
 
-The address starts with `http://127.0.0.1`. The page is only on your computer, and only while the chat is open. To send it, save the page in your browser as a file.
+The address starts with `http://127.0.0.1`. The page is only on your computer, and only while the chat is open. To give it to a different user, select `Download` on the page and send that file. If you save the page with the browser, the file does not contain the sample.
 
 Mercury keeps the samples with the chat, in its home folder.

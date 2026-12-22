@@ -17,7 +17,9 @@ A command that you run yourself with `!` uses the same shell.
 
 At the start of a chat, Mercury reads your profile files one time. Each command then gets your aliases, functions, options and variables from `~/.bash_profile` and `~/.bashrc`.
 
-If the shell of your account is `zsh`, a command gets the variables that `~/.zshenv`, `~/.zprofile` and `~/.zshrc` export, for example `PATH`. It does not get the aliases and functions of `zsh`.
+On Ubuntu, Debian and WSL, the first lines of `~/.bashrc` stop it for a shell that is not interactive. Your lines below them do not apply to the agent. Put an alias or a variable for the agent before the first line of `~/.bashrc`.
+
+If the shell of your account is `zsh`, a command gets the variables that `~/.zshenv`, `~/.zprofile` and `~/.zshrc` export, for example `PATH`. It also gets your aliases, but not the functions of `zsh`.
 
 If a program is in your terminal but the agent says `command not found`, its folder is not in the `PATH` that these files export. Add the folder there. Then start a new chat.
 

@@ -15,7 +15,7 @@ Open `/config` in a chat. `/settings` opens the same window.
 
 To go back to the old values, press `esc` before you save. The first `esc` undoes all changes. The next `esc` closes the window. A click outside the window also undoes the changes.
 
-You can also ask for it in a chat, for example `never ask me before npm test, in all projects`. The agent then edits the file. Mercury shows you the edit first.
+You can also ask for it in a chat, for example `never ask me before npm test, in all projects`. The agent then edits the file. In Flow and in Default mode, Mercury shows you the edit first. In Sovereign mode it does not.
 
 ## Where the settings are
 
@@ -77,7 +77,11 @@ RUNS UNASKED        a permission rule lets Bash(npm test) run without asking
 PERMISSION RULES    guardrails.deny changed
 ```
 
-Select `Use these settings` or `Keep the approved settings`. In a terminal, `mercury trust` shows the same list. Until you approve, the old settings apply. New ask and deny rules are different: they apply without approval.
+Select `Use these settings` or `Keep the approved settings`. In a terminal, `mercury trust` shows the same list. Until you approve, the old settings apply.
+
+A change that contains only deny rules, ask rules or a different language applies immediately. If it also contains an allow rule, a hook, a variable or a different model, all of it waits.
+
+CAUTION: If the change also contains something else, for example an allow rule or a hook, approve it first. Before that, its new deny rules do not apply. The agent can then read those files and send them to the provider.
 
 A change that you make in `/config`, in `/permissions` or on a permission card needs no approval. See [Trust and permissions](TRUST.md#project-settings-changed).
 
@@ -159,7 +163,7 @@ CAUTION: Write `Bash(npm *)`, not `Bash(npm:*)`. Mercury ignores a rule with `:*
 | different colours | Open `/appearance` and select a theme. |
 | no motion | Set the row `Motion` of `/config` to `off`. |
 | a chat in the full width | Type `/zen`. The same command shows the side cards again. |
-| no email address and no keys on the screen | Set the row `Account identity` of `/config` to `hidden`. |
+| no email address and no keys beside the chat | Set the row `Account identity` of `/config` to `hidden`. `/logins`, `/accounts` and `/health` can still show them. |
 
 See [Your terminal](TERMINAL-PROFILE.md).
 

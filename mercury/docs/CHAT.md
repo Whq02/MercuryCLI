@@ -1,6 +1,6 @@
 # The chat
 
-<!-- answers: how to use the chat screen: stop the agent, write several lines, paste a picture, copy the answer, write while it works, answer a permission card, context full, /compact, undo with /rewind, scroll, search, keyboard shortcuts, change a key -->
+<!-- answers: how to use the chat screen: stop or close it, write several lines, add a file or a picture, copy or export, write while it works, run a shell command, answer a permission card, context full, undo with /rewind, scroll, search, all commands and keyboard shortcuts, change a key -->
 
 The chat is the screen where you work with the agent. You type your prompt in the composer, the box below the conversation, and press `Enter`. The row above the composer shows the model, the effort, your folder and its branch.
 

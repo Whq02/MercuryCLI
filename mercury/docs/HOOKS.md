@@ -4,7 +4,7 @@
 
 A hook is a shell command of your own that Mercury runs at an event, for example before a tool call or after an edit. The command reads the facts of the event. It can stop the action, add words for the model, or only do its own work.
 
-To permit or refuse a command without a program, use a rule: [Trust and permissions](TRUST.md#permit-ask-or-refuse-with-a-rule).
+To permit or refuse a command without a program, use a rule: [Trust and permissions](TRUST.md#permit-ask-or-refuse-with-a-rule). To keep files from changes, also [use a rule](#keep-files-from-changes) and not a hook.
 
 ## Make a hook
 
@@ -72,7 +72,7 @@ These hooks are for the `settings.json` in Mercury's home folder. The first one 
 }
 ```
 
-- `format` runs your formatter on each file that Mercury writes.
+- `format` runs your formatter after the tools `Edit` and `Write`. It does not run when the agent writes a file with a different tool, for example `ChangeSet` or a shell command.
 - `branch` adds a sentence to each prompt. The model reads it, and the chat does not show it.
 - `ping` runs when a chat waits for your answer. `notify-send` is a command of Linux. On macOS and Windows, use one of these entries:
 
@@ -83,6 +83,18 @@ These hooks are for the `settings.json` in Mercury's home folder. The first one 
 ```json
 { "name": "ping", "match": "needs-you", "shell": "powershell", "run": "[console]::beep(880, 400)" }
 ```
+
+## Keep files from changes
+
+CAUTION: Do not use a hook with `"match": "Edit|Write"` to keep files from changes. The agent can also write with `ChangeSet`, `NotebookEdit` or a shell command. Then the hook does not run.
+
+Use a deny rule. It stops all these tools, and also `echo x > src/a.py` in the shell:
+
+```json
+{ "guardrails": { "deny": ["Edit(src/**)"] } }
+```
+
+Write it in the `settings.json` in Mercury's home folder. [Trust and permissions](TRUST.md#permit-ask-or-refuse-with-a-rule) tells more about rules.
 
 ## Run the tests before the model finishes
 
@@ -126,9 +138,9 @@ Keep the words of a hook short. The model reads all of them, and a long text use
 For a tool event, `match` can have these forms. Without `match`, the hook runs each time.
 
 - `Bash`: all shell commands.
-- `Edit|Write`: the tools `Edit` and `Write`.
+- `Edit|Write`: the tools `Edit` and `Write`, and no other tool that writes files.
 - `Bash(git push *)`: each command that starts with `git push`, also after `&&` or `;`.
-- `Edit(src/**)|Write(src/**)`: edits and new files below `src`.
+- `Edit(src/**)|Write(src/**)`: the same two tools, for files below `src`.
 - `mcp__github`: all tools of the MCP server `github`.
 
 ## What the command reads
@@ -146,7 +158,7 @@ The command gets one line of JSON on standard input. For example, before a tool 
 
 The command runs in the folder of the chat. The variable `MERCURY_PROJECT_DIR` holds the folder where you started Mercury.
 
-On Windows, `run` uses the bash of Git for Windows, or the bash that Mercury installs. For a PowerShell command, add `"shell": "powershell"` to the entry.
+`run` uses bash. On macOS and Linux, it is the bash that Mercury supplies. On Windows, it is the bash of Git for Windows, or the bash that Mercury installs. For a PowerShell command, add `"shell": "powershell"` to the entry.
 
 ## What the command can answer
 
@@ -178,6 +190,8 @@ The JSON object can have these fields:
 | `stop` | Each of these four events | The turn ends. A tool call that waits does not run. |
 
 For example, `echo '{"permission":"ask"}'` asks you before each call that the hook matches. In `mercury run`, where no user can answer, Mercury refuses the tool call. In Sovereign mode, `ask` has no effect. To refuse a tool call in all modes, use exit code 2.
+
+In bash, `echo "a\nb"` prints the two characters `\n`. To print a line break, use `printf 'a\nb\n'`.
 
 ## Set variables for the shell
 
@@ -223,5 +237,5 @@ Open `/hooks` first. If the hook is not in the list, Mercury did not load it.
 | `befor: Invalid key in record` | Correct the name of the event. |
 | `Unrecognized key: "colour"` | Remove or correct the field. |
 | `The settings file contains malformed JSON (or is empty)` | Repair the JSON. Mercury does not read the file until then. |
-| `failed with exit 127: /bin/sh: 1: ./nothere.sh: not found` | Correct the path. The command starts in the folder of the chat. |
+| `failed with exit 127: … ./nothere.sh: No such file or directory` | Correct the path. The command starts in the folder of the chat. |
 | No message | Compare `match` with the tool names in `/hooks`. Large and small letters are different: `bash` does not match `Bash`. |

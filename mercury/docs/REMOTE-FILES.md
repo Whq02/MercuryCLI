@@ -74,7 +74,7 @@ If the other machine has `rg` (ripgrep), the search runs there and is fast. If n
 - Mercury does not read `MERCURY.md` files or skills on the other machine.
 - `/rewind` does not change files on another machine. Its page names them: `Stays as written on another machine: ssh://web1/...`. Before a large change, make a copy there, or use git there.
 
-To run a test command or an agent on another machine, see [Run work on a Linux machine](CLOUD-RUNNERS.md).
+To run a test command or an agent on another machine, see [Cloud runners](CLOUD-RUNNERS.md).
 
 ## When it fails
 

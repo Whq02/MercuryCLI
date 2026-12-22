@@ -1,10 +1,20 @@
 # Providers and sign-in
 
-<!-- answers: how to sign in with a Claude, ChatGPT, Gemini or Copilot subscription or an API key, which variable a provider reads, how to use a second account, sign out everywhere, see what is left of a limit, and what to do when a sign-in or key is refused. -->
+<!-- answers: how to sign in with a Claude, ChatGPT, Gemini or Copilot subscription or an API key, also without a browser, what it costs, which variable a provider reads (ANTHROPIC_API_KEY), a second account, sign out, what is left of a limit, and what to do when a sign-in or key is refused. -->
 
 A provider runs the model. You sign in with a subscription or with an API key. You can use many providers at the same time. Each model runs on its own provider, and Mercury does not replace the provider by itself.
 
 The page `PROVIDER-LIST.md`, which Mercury writes itself, has the tables: each provider and key host, its word, its variable, its key page and the start of its model ids.
+
+## What it costs
+
+Mercury has no price. The provider of your model can charge you:
+
+- **Subscription:** your plan includes the model. The plan has limits, for example for five hours and for seven days. See [what is left](#see-what-is-left).
+- **API key:** the provider charges you for each request. The usage card at the side of a chat shows the approximate cost of the chat, for example `spend $0.26`.
+- **A model on your computer:** no provider charges you. See [Local models](LOCAL-SETUP.md).
+
+To use a smaller number of tokens, type `/clear` before a new task, select a smaller model with `/model`, or use a lower `/effort`. Crewmates use the same plan or key.
 
 ## Sign in
 
@@ -56,7 +66,9 @@ When a window finds `ANTHROPIC_API_KEY` for the first time, it asks `Use this ke
 
 To change the answer later, open `/config` and type `custom`. Press Enter to select the row `Use custom API key`. Press `→` for `on`. Then press Enter to save. If the chat has no model, type `/model` and select one. Before you answer the question, `mercury run` uses the key.
 
-If a Mercury window is open, it does not see a variable that you set in a different terminal. The new window can then say `the chat could not start` and `no-credential`. Type `mercury daemon stop`. This stops all chats, and Mercury saves them. Then start `mercury` in the terminal with the variable. A key that you store with `/logins` works in all windows.
+Each chat uses the variables of the terminal in which you opened it. A chat that is open does not see a variable that you set later. Close its window. Set the variable.
+
+Start `mercury` in the same terminal. Then open the chat again. A key that you store with `/logins` works in all windows.
 
 Mercury can also get a key from a command, for example from a password manager. Write the command in `settings.json`: `{"credentials": {"keyCommands": {"deepseek": "pass show deepseek"}}}`. The name is the word of the provider.
 
@@ -93,7 +105,7 @@ Your shell can keep a command with `--key` in its history. These commands accept
 - For ChatGPT, Grok, Muse Code and Google, the sign-in has priority over the variable.
 - `GOOGLE_API_KEY` has priority over `GEMINI_API_KEY`.
 
-A command of the model can read your environment and the keys in it. A stored key is not in the environment.
+A command of the model can read your environment and the keys in it. A stored key is not in the environment, but a program that the agent starts can find it. See [Files that Mercury protects](TRUST.md#files-that-mercury-protects).
 
 ## Use a second account
 
@@ -165,7 +177,7 @@ Mercury puts your prompt in the composer again. After a new sign-in, Mercury sen
 
 | Message | What to do |
 | --- | --- |
-| `Not logged in   Run /logins` | Type `/logins` and sign in. |
+| `Not logged in   Run /logins` | Type `/logins` and sign in. If the key is in a variable, read [Sign in with an API key](#sign-in-with-an-api-key). |
 | `choose a model   /model` | Type `/model` and select a model. If the list has no model, sign in first. |
 | `no model to run` in `mercury run` | Use `mercury auth login`, or name a model with `--model`. |
 | `cannot run: no anthropic sign-in is saved` | Sign in to that provider, or name a model of a different provider with `--model`. |
@@ -177,7 +189,7 @@ Mercury puts your prompt in the composer again. After a new sign-in, Mercury sen
 | `No QwenCloud or Model Studio endpoint accepted this key` | Set `DASHSCOPE_BASE_URL` to the address of your region. |
 | `did not list its models (HTTP 401) — check the key` | Type `/logins` again and paste a valid key. Mercury stored this one, but the key host refused it. |
 | `UNVERIFIED` | Send a prompt to test the key. Mercury stored it, but the provider did not answer the check. |
-| `the chat could not start` and `no-credential` | Type `/logins` and sign in. If the key is in a variable, read [Sign in with an API key](#sign-in-with-an-api-key). |
+| `the chat could not start` and `no-credential` | Type `/logins` and sign in. If the key is in a variable, set the variable in the same terminal. Then start `mercury` there. |
 | `needs a key for DeepInfra` | Type `/logins compat/deepinfra`, or set the variable that the line names. |
 | `The browser did not open` | Press `c` to copy the address. Then open it in a browser. |
 | `loopback listener unavailable (port 1455 is taken)` | Close the other sign-in on this computer, or paste the address of the last page. |

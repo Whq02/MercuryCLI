@@ -10,8 +10,8 @@ The advisor is off until you turn it on, because it uses tokens.
 
 You do steps 1 and 2 one time. You do step 3 in each chat.
 
-1. Type `/submodels`. Select a model. Press `Enter`. You can choose a model of every provider that you signed in to, also a local one. The key `e` changes its effort.
-2. Open `/config`. Select `Advisor`. Press `→` for `on`. Press `Enter` to save.
+1. Type `/submodels`. Select a model. Press `Enter`. You can choose a model of every provider that you signed in to, also a local one. The key `e` changes its effort. Press `esc` to close the list.
+2. Open `/config`. Type `advisor`. Press `Enter` to select the row `Advisor`. Press `→` for `on`. Press `Enter` to save.
 3. In the chat, type `/advise on`.
 
 The answer is `advisor on for this chat   claude-fable-5-2   every 10 minutes`. If a step is missing, the answer tells you which one:

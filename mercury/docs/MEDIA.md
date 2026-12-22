@@ -53,6 +53,15 @@ A small model is the right choice for a computer with 16 GB of memory, because t
 | `The runtime is not installed` | In `/imagesetup`, select the first row. Then press `p`. |
 | `Turn on Local media in /config` | Open `/config`, type `Local media` and set the row to `on`. |
 
+## Use a rented GPU for images and video
+
+If a row shows `needs more memory`, you can rent a machine. First see [Rent a GPU for a model](LLM-HOST.md#rent-a-gpu-for-a-model). Then:
+
+1. Open `/imagesetup`. Select the first row. Press `↵`.
+2. Select the machine. The rows of `/imagesetup` are then for that machine. It keeps the models and makes the images.
+
+The cost of the machine continues until you delete it. To use your own computer again, select `Local images and video` in the same list.
+
 ## Remove the image models
 
 - To switch the feature off, open `/config`, type `Local media` and set the row to `off`.
@@ -96,6 +105,6 @@ Then Mercury waits for the video, for a maximum of 20 minutes. The file goes int
 | Form | `16:9` is the default. You can also write a different one, for example `9:16`. |
 | Resolution | `768P` is the default. `MiniMax-H3` also has `480P` and `2K`. |
 
-To start the video from a picture, write the name of the file: `Use boat.png as the first picture`. The picture must be in your project.
+To start the video from a picture, write the name of the file: `Use boat.png as the first picture`. The picture must be in your project. The video then has the form of the picture, and you cannot select a different one.
 
 If you press `esc` before you have the video, MiniMax can still make it and charge for it. Before you ask again, examine your account on the site of MiniMax.

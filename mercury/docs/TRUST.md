@@ -1,6 +1,6 @@
 # Trust and permissions
 
-<!-- answers: how often Mercury asks before it acts and how to change it (Flow, Default, Sovereign, shift+tab), how to allow, ask or deny a command or a file with a rule, why a command was refused by a ward, and what `Trust this folder?` and changed project settings mean -->
+<!-- answers: when Mercury asks before it acts and how to change that (Flow, Default, Sovereign, shift+tab), can it delete files or read my API keys, how to allow or deny a command with a rule, why a ward refused a command, and what `Trust this folder?` and `Project settings changed` mean -->
 
 Four controls decide what the agent can do on your computer:
 
@@ -17,9 +17,11 @@ Press `shift+tab` in the chat. Each press goes to the next mode: Flow, Sovereign
 | --- | --- | --- |
 | `flow` | It edits the files of your project and runs commands without a question. It asks before the actions in [the next list](#what-flow-asks-before). | Usual work. A new chat starts in Flow. |
 | `default` | It asks before each edit and before each command that changes something. Commands that only read, for example `ls` and `git status`, run without a question. | A project where you want to see each change first. |
-| `sovereign` | It asks only about a command that it cannot read. | A container or a virtual machine that you can replace. |
+| `sovereign` | It asks nothing. | A container or a virtual machine that you can replace. |
 
-To set the mode for new chats, open `/config`, type `permission` and change the row `Default permission mode`. For one start, use `mercury --mode default`, `--mode flow` or `--mode sovereign`.
+To set the mode for new chats, open `/config`, type `permission` and press `↵` to select the row `Default permission mode`. Press `→` until the row shows the mode. Then press `↵` to save. For one start, use `mercury --mode default`, `--mode flow` or `--mode sovereign`.
+
+The first start with `--mode sovereign` shows a warning. Select `Yes, I accept` to continue. `No, exit` closes Mercury.
 
 CAUTION: Before you use Sovereign, save a copy of your work. In that mode the agent can change or delete each file that you can change.
 
@@ -37,6 +39,8 @@ Deny rules, wards and [the protection of key files](#files-that-mercury-protects
 
 The card says why it asks: `Flow asks before git push: it publishes history.`
 
+CAUTION: Commit your work with git before a large task. Flow does not ask before it changes or deletes a file of your project. `/rewind` puts back [the edits of the agent](CHAT.md#undo-what-the-agent-did), but not a file that a shell command deleted.
+
 ## Answer a permission card
 
 The card shows the command or the edit. To answer, press the number of a row. You can also select a row with `↑` and `↓`. Then press `↵`.
@@ -49,7 +53,7 @@ The card shows the command or the edit. To answer, press the number of a row. Yo
 | `Yes, switch to Flow (shift+tab)` | It permits the edit and changes the mode. |
 | `No, and tell Mercury what to do differently (esc)` | It refuses the action. The agent reads your answer and continues. |
 
-To add words to your answer, press `tab` on the row and type. `ctrl+e` asks for an explanation of the command.
+To add words to your answer, press `tab` on the row and type. `ctrl+e` asks for an explanation of the command. On the row `don't ask again`, you can edit the words of the rule before you press `↵`.
 
 If the card has no `don't ask again` row, add a rule yourself.
 
@@ -127,7 +131,7 @@ You can add wards for a project in `.mercury/wards.json`. They only add to the l
 
 These apply in each mode:
 
-- The agent cannot read the file with your Mercury sign-ins.
+- Mercury refuses a command that names the folder with your Mercury sign-ins and API keys. The refusal says `holds Mercury's own credentials`. But a command or a program that finds the folder itself can read your keys. In `default`, Mercury asks you first. In `flow` and `sovereign`, it does not ask.
 - The agent cannot write to the usual places of keys and passwords, for example `~/.ssh`, `~/.aws` or `~/.npmrc`. An `Edit` rule with the exact path in your own settings permits it.
 - `WebFetch` and the browser cannot open the metadata address of a cloud machine.
 

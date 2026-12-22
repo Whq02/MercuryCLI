@@ -18,7 +18,7 @@ The answer contains a row like this. Read the time and the time zone in it:
 
 Each run goes into this chat, and the agent sees the earlier conversation. `/loop 10m check the build` repeats a prompt in the chat every 10 minutes.
 
-Mercury 2.0 does not copy the schedules of 1.1. Make them again.
+After you move from Mercury 1.1 to 2.0, type `/schedule`. If a schedule of 1.1 is not in the list, make it again.
 
 ## Start a new chat for each run
 
@@ -76,7 +76,7 @@ The scheduler of your system can also start `mercury run "your prompt"`. Then Me
 
 ## Time zones and summer time
 
-A schedule uses the clock and the time zone of your computer. If the time zone of the computer changes, `every day 09:00` runs at 09:00 in the new time zone.
+A schedule uses the clock and the time zone of your computer. If the time zone of the computer changes, `every day 09:00` runs at 09:00 in the new time zone. A schedule for one time does not move.
 
 When summer time starts, one hour does not exist. A schedule in that hour runs at the first minute after it. When summer time ends, one hour repeats. A schedule for a specified time in that hour runs only the first time.
 

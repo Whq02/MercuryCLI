@@ -1,6 +1,6 @@
 # Sessions
 
-<!-- answers: how to get back to yesterday's chat, where a chat went, two chats at once, what happens when the terminal closes, how to delete a chat, how to stop everything; the Session Manager, /clear, /handoff, names, worktrees, profiles, where chats are kept -->
+<!-- answers: how to start Mercury, get back to yesterday's chat or a chat from 1.1, where a chat went, two chats at once, what stops when you close the window, delete a chat, start fresh with /clear or /handoff, the Session Manager, names, worktrees, profiles, where chats are kept -->
 
 A session is one chat with the agent in one project folder. Mercury saves it while you work. You can have many sessions, leave one while the agent works, and open each one again. The Session Manager shows them all.
 
@@ -106,7 +106,9 @@ If a different chat works, the first `ctrl+c` shows `1 working session still run
 
 The chat that stopped is then below `parked` in the Session Manager. When you select it, the last line of the screen says `stopped: window closed`. To continue, open it and write `continue`.
 
-To let the agent continue, leave one Mercury window open on the project. The home screen is sufficient. A chat that your [phone](PHONE.md) holds also continues. For a task without a window, start `mercury run` from a script. See [Automation](AUTOMATION.md).
+To let the agent continue, do not close the window that shows the chat. Press `shift+←` two times to go to the home screen: the chat continues there. A second window does not keep this chat.
+
+A chat that your [phone](PHONE.md) holds also continues. For a task without a window, start `mercury run` from a script. See [Automation](AUTOMATION.md).
 
 ## Use the Session Manager
 
@@ -150,6 +152,8 @@ To see the Session Manager first when you start Mercury, open `/config` and set 
 1. In the project folder, type `mercury sessions`. It lists the chats with their ids.
 2. Type `mercury sessions delete` and the full id.
 3. Type `y`. Mercury deletes the chat and its records. You cannot undo this.
+
+The prompts that you typed stay in the file `history.jsonl` in Mercury's home folder. `↑` and `ctrl+r` still show them. To delete them also, close Mercury and delete that file. This deletes the typed prompts of all chats.
 
 `--yes` deletes without a question. If the terminal says that the session `is live`, stop it in the Session Manager first.
 
@@ -207,7 +211,7 @@ On macOS and Linux, `--multiplex` with `-w` also makes a tmux session in the wor
 
 ## Where Mercury keeps your chats
 
-Each chat is one file, `<id>.jsonl`, below `projects` in Mercury's home folder. On macOS and Linux, this is `~/.quicksilver/projects`. On Windows, it is `%LOCALAPPDATA%\Quicksilver\projects`.
+Each chat is the file `<id>.jsonl` below `projects` in Mercury's home folder. After a compaction, the older part of the chat is in the folder `<id>/history` beside that file. To keep a copy of a chat, use `/export`, or copy the file and the folder. On macOS and Linux, this is `~/.quicksilver/projects`. On Windows, it is `%LOCALAPPDATA%\Quicksilver\projects`.
 
 Mercury keeps the chats until you delete them. After 30 days it deletes the long outputs of tools and the file copies for `/rewind`. `records.retentionDays` in `settings.json` changes this number. With `0`, Mercury does not save new chats, and you cannot open them again.
 

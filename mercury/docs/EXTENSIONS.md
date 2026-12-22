@@ -97,21 +97,28 @@ To uninstall an extension, open `/extensions` and select it. Press `x`. Then pre
 
 To remove a source, press `tab` to go to `sources`. Select the source. Press `x`. Then press `↵`. The extensions that you installed from it stay. `y` removes them also.
 
-To block an extension or a source, press `b` on its row. The row reads `⠛ blocked`. No chat can use it until you press `b` again. In a terminal, `mercury extensions fence git.example.com` blocks all sources of one host.
+To block an extension or a source, press `b` on its row. Then press `r`. The row of the extension reads `⠛ blocked`, and no new chat can use it. To permit it again, press `b` and `r` again. In a terminal, `mercury extensions fence git.example.com` blocks all sources of one host.
 
 ## An extension in a project
 
-A project can contain extensions in its folder `.mercury/extensions`. They do not run without your approval. A new chat says `this project proposes 1 extension`. In `/extensions`, the row reads `◇ found`. To see the card, select the row and press `i`.
+A project can contain extensions in its folder `.mercury/extensions`. They do not run without your approval. A new chat says `this project proposes 1 extension — /extensions`. In `/extensions`, the row reads `◇ found`. To see the card, select the row and press `i`.
+
+## Extensions from Mercury 1.1
+
+The first start of 2.0 copies the extensions that you installed in 1.1, with their sources and your approval. An extension in the folder of a project needs your approval again: read [An extension in a project](#an-extension-in-a-project). The extensions `filmcraft`, `lightcraft` and `photocraft` are not in 2.0.
+
+If an extension does not move, the first chat says `team-tools@team-shelf was not moved: the installed files have changed.` Install it again: `mercury extensions install team-tools@team-shelf`.
 
 ## The extensions that Mercury has
 
-Mercury has three extensions of its own. They are off. To enable one, open `/extensions` and select it. Then press `space`.
+Mercury has four extensions of its own. Only `computerpilot` is on. To enable a different one, open `/extensions` and select it. Then press `space`.
 
 | Extension | What it does |
 | --- | --- |
 | `blender` | It lets the model work in Blender. You must have Blender on your computer. |
+| `computerpilot` | It shows a small message bar while Mercury uses your screen: [Computer use](COMPUTER-USE.md#the-message-bar-computer-pilot). |
 | `mercury-media` | It makes images on your computer. To enable it, use `/imagesetup`: [Images and video](MEDIA.md). |
-| `paraphrase` | It sends a text to `scribbr.co.uk`, and that service writes it in different words. Mercury asks before it sends the text. |
+| `paraphrase` | It sends a text to `scribbr.co.uk`, and that service writes it in different words. In Default and Flow mode, Mercury asks before it sends the text. |
 
 ## Make an extension
 
@@ -198,7 +205,9 @@ Now `/release-notes` starts the skill. If the model wants to read `.env`, the ch
 
 After each edit, the row in `/extensions` reads `changed — re-approve`. Press `i`, `↵` and `r` again. A chat that runs uses the old text until then.
 
-CAUTION: Until you approve the change, a new chat does not have the extension. Its hooks also do not run.
+CAUTION: Until you approve the change, a new chat does not have the extension. Its hooks also do not run. The chat says `1 extension changed and is off until you approve it`.
+
+While you write an extension, you can use it without an approval: start `mercury --extension .mercury/extensions/team-tools`. This is for one session. After an edit, press `r` in `/extensions`.
 
 ### The fields of the file
 
@@ -286,7 +295,7 @@ Open `/skills`. Select the skill. Then press `↵`. Each press sets the next sta
 | `changed — re-approve` | One of its files changed after your approval. Press `i`. Then read the card again. |
 | `python3 not on PATH` | Install the program. Then start Mercury again. |
 | `option api_key not set — o edits` | Press `o`. Then write the value. |
-| `hook a.sh: not executable` | Use `chmod +x` on the file. Then approve the extension again. |
+| `hook a.sh: not executable` | Use `chmod +x` on the file. Then start a new chat. |
 | `hook a.sh: file missing` | Correct the path in `mercury-extension.json`. |
 | `skills ./skills: folder missing` | Make the folder, or remove the line. |
 | `contributes: Unrecognized key: "skill"` | Correct the name of the field. Here it is `skills`. |

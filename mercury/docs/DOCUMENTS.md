@@ -49,6 +49,8 @@ Mercury can write `.docx`, `.pdf`, `.pptx`, `.xlsx`, `.html` and `.md`. It can a
 - put PDF files together, divide one, or take pages out of one
 - convert a document into a different format
 
+A `.pdf` with letters from outside Western Europe, for example Polish, Russian or Chinese, needs the browser of Mercury. The same applies to signs like `→` and `✓`. Type `/browser install` one time (approximately 185 MB). On Linux, your computer must also have a font with these letters. If not, they are missing in the file. Without the browser, ask for `.docx`.
+
 Before Mercury replaces a file that exists, it reads the file first. If the file changed after that, Mercury does not write.
 
 Before you send a new document, open it yourself. Mercury cannot see how an office program shows the pages.

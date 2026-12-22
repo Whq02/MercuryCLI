@@ -1,6 +1,6 @@
 # Mercury
 
-<!-- answers: what Mercury is, how to start with it, which page tells about which subject, how to report a problem, and its licence. -->
+<!-- answers: what Mercury is, the steps of the first start and the sign-in, which page tells about which subject, how to report a problem, and its licence. -->
 
 Mercury is an agent that works in your terminal. You tell it what you want. It reads and edits the files of your project, runs commands, and shows you what it did. You select the provider and the model. You decide what it can do on its own.
 
@@ -62,7 +62,9 @@ You can also ask Mercury. Type your question in a chat, for example `how do I us
 
 First run `mercury health`. It names each fault of the installation and how to repair it.
 
-If `mercury health` finds nothing, open an issue at https://github.com/Whq02/MercuryCLI. Write what you did, what you saw and what you expected. Add the output of `mercury --version`, your system and your terminal. Remove private data from the text before you send it.
+If `mercury health` finds nothing, type `/bug` in a chat. Mercury asks what you did and writes the report. It shows you the text before it sends it. [Health](HEALTH-CERTIFICATE.md#report-a-defect) tells the steps.
+
+You can also open an issue at https://github.com/Whq02/MercuryCLI. Write what you did, what you saw and what you expected. Add the output of `mercury --version`, your system and your terminal. Remove private data from the text before you send it.
 
 ## Licence
 

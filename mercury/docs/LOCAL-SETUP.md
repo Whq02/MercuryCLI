@@ -7,7 +7,7 @@ A local model runs on your own computer. It needs no account and no key. After t
 ## Start a local model
 
 1. Start `mercury`. If you have no account, press `s` when it asks you to sign in.
-2. Open a new chat. Type `/model`. Go to the group `LOCAL MODELS`. If no local model is in use, it is the last group. Press `pgdn` to go there.
+2. Open a new chat. Type `/model`. Go to the group `LOCAL MODELS`. The first time, it is the last group. Press `pgdn` to go there.
 3. Select a model from the [table below](#which-model-fits-my-computer). If you do not see it, press `Enter` on the row `↓ 2 more`.
 4. Press `Enter`.
 
@@ -164,7 +164,7 @@ While a chat with an Ollama model is open, Mercury asks Ollama to keep the model
 
 ## Give small jobs to a small model
 
-Mercury has small jobs of its own: a title for each chat, short summaries, and the check of a goal. A small local model can do them, also when your chats use a cloud provider. To use this, open `/config`. Set `Helper model`:
+Mercury has small jobs of its own: a title for each chat, short summaries, and the check of a goal. A small local model can do them, also when your chats use a cloud provider. To use this, open `/config`. Set `Helper model`. The row stays `off` until the model is on the disk:
 
 | Value | Model that does the small jobs |
 | --- | --- |

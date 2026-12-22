@@ -62,7 +62,7 @@ The server `mercury` is a part of Mercury. You cannot disable it.
 2. Press `↵`. The chat says `Signing in to docs (browser)`.
 3. Sign in on the page that opens. Then `/mcp` shows `connected`.
 
-If the page does not open, start Mercury on a computer that has a browser. You can also give the server a key in a header, if it has one.
+If no page opens, ask in the chat: `Give me the address to sign in to docs`. Open this address in a browser on the same computer.
 
 ## Disable a server for a chat
 

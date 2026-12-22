@@ -26,9 +26,18 @@ Type `/memory`. The first page lists the parts, for example `facts and decisions
 
 To search, type a word on the first page. The search also finds a line in a `MERCURY.md` file.
 
-You can also ask in the chat: `what do you remember about the staging server?`
+You can also ask in the chat: `what do you remember about the staging server?` `/memory page` shows all facts as a page in your browser.
+
+Mercury 2.0 copies the memory of 1.1 at its first start.
 
 ## Correct or forget a fact
+
+Write it in the chat:
+
+- `forget that the printer is on the third floor`
+- `remember: the printer is on the fifth floor instead of the third`
+
+You can also do it yourself:
 
 1. Type `/memory`. Select `facts and decisions`. Press `Enter`.
 2. Select the fact. Press `Enter`.
@@ -43,9 +52,7 @@ You can also ask in the chat: `what do you remember about the staging server?`
 
 A new chat gets the change. A chat that is open keeps the text from its start.
 
-You can also correct a fact in the chat: `remember: the printer is on the fifth floor instead of the third`.
-
-The old text goes to the `history` part of its file. No new chat gets it, and a search does not find it. To delete the words from the disk, see [Where memory is on the disk](#where-memory-is-on-the-disk).
+The old text goes to the `history` part of its file. No new chat gets it, and a search does not find it. To remove the words also from the disk, see [Delete memory from the disk](#delete-memory-from-the-disk).
 
 ## Set a rule for each chat
 
@@ -87,9 +94,11 @@ If a text must not leave your computer, use a [local model](LLM-HOST.md) or do n
 
 ## Turn memory off
 
-Type `/memory off`. From your next message, Mercury does not save, search or send anything from memory. The files stay. `/memory on` turns it on again.
+Type `/memory off`. From your next message, Mercury does not save or search. A new chat gets no facts, no rules and no text of an earlier chat. The files stay. `/memory on` turns it on again.
 
-This applies to all projects. The row `Memory` in `/config` does the same. If the settings of the project or managed settings decide, the answer is `Memory stays on.` and the name of these settings.
+A chat that is open keeps the last request of the chat before it. To remove that text also, start a new chat with `/clear`. A new chat still gets the number, the times and the models of your earlier chats in this project.
+
+The switch applies to all projects. The row `Memory` in `/config` does the same. If the settings of the project or managed settings decide, the answer is `Memory stays on.` and the name of these settings.
 
 For one start without memory, use `mercury --lean`.
 
@@ -108,7 +117,17 @@ The folder is `projects/<project>/memory/library` in [Mercury's home folder](INS
 
 These are text files without protection by a password. Each program that runs as your user can read them.
 
-To delete all memory of a project, close Mercury and delete the folder `memory`. To delete one line, close Mercury and remove the line from its `topic-` file. The chat in which you wrote it is a separate file. [Sessions](SESSIONS.md) tells how to delete a chat.
+## Delete memory from the disk
+
+To delete all memory of a project, close Mercury. Then delete the folder `memory`.
+
+To delete one fact:
+
+1. In `/memory`, open the fact. Press `x` two times.
+2. Close Mercury.
+3. Open its `topic-<name>.md` file. Below `## history`, delete each line that contains the text.
+
+The chat in which you wrote the text is a separate file and keeps it. The next chat in the project gets the last request of the chat before it. [Sessions](SESSIONS.md) tells how to delete a chat.
 
 ## The search
 
