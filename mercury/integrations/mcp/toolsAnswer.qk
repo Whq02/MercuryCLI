@@ -1,8 +1,6 @@
 const MCP_TOOLS_ANSWER_BYTES = 524288
 const MCP_TOOL_DESCRIPTION_CHARS = 8192
 const WITHHELD_MARK_BYTES = 41
-const STATES = ["connected", "needs-auth", "failed", "disabled", "pending", "absent", "unavailable"]
-const LOADINGS = ["deferred", "listed", "held"]
 
 type McpToolFacts = { name: string, registeredAs: string, description: string, inputSchema: Map<string, json.Value>, loading: "deferred" | "listed" | "held" }
 
@@ -88,47 +86,9 @@ function mcpToolsFromWire(answer: wireMethods.McpToolsResult): connectorTypes.Mc
   return { server: answer.server, state: answer.state, tools, omitted: answer.omitted, detail: answer.detail }
 }
 
-function entryOfReply(row: json.Value): connectorTypes.McpToolEntryV1 | null {
-  const name = wirecore.at(row, "name")
-  const registeredAs = wirecore.at(row, "registeredAs")
-  const description = wirecore.at(row, "description")
-  const inputSchema = wirecore.at(row, "inputSchema")
-  const loading = wirecore.text(row, "loading")
-  if (name == null || name.kind != "string" || registeredAs == null || registeredAs.kind != "string" || description == null || description.kind != "string") {
-    return null
-  }
-  if (inputSchema == null || inputSchema.kind != "map" || !LOADINGS.includes(loading)) {
-    return null
-  }
-  const cut = wirecore.at(row, "descriptionCut")
-  const withheld = wirecore.at(row, "schemaWithheldBytes")
-  return {
-    name: name.string,
-    registeredAs: registeredAs.string,
-    description: description.string,
-    descriptionCut: cut != null && cut.kind == "bool" && cut.bool ? true : null,
-    inputSchema: inputSchema.map,
-    schemaWithheldBytes: withheld != null && withheld.kind == "int" ? withheld.int : null,
-    loading
-  }
-}
-
 function mcpToolsOfReply(answer: json.Value): connectorTypes.McpToolsV1 | null {
-  const server = wirecore.at(answer, "server")
-  const state = wirecore.text(answer, "state")
-  const listed = wirecore.at(answer, "tools")
-  if (server == null || server.kind != "string" || !STATES.includes(state) || listed == null || listed.kind != "list") {
+  if (!(answer is wireMethods.McpToolsResult)) {
     return null
   }
-  let tools: connectorTypes.McpToolEntryV1[] = []
-  for (const row of listed.list) {
-    const entry = entryOfReply(row)
-    if (entry == null) {
-      return null
-    }
-    tools.push(entry)
-  }
-  const omitted = wirecore.at(answer, "omitted")
-  const detail = wirecore.text(answer, "detail")
-  return { server: server.string, state, tools, omitted: omitted != null && omitted.kind == "int" && omitted.int >= 0 ? omitted.int : 0, detail: detail != "" ? detail : null }
+  return mcpToolsFromWire(answer)
 }
