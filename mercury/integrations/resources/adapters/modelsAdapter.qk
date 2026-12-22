@@ -57,17 +57,25 @@ function unread(error: string | null): LiveListFacts {
   return error == null ? { kind: "unread" } : { kind: "unread", error }
 }
 
-function lane(name: string): LiveListFacts uses files, shell, network, clock, random, screen, secrets {
-  const source = compatRoadCatalogue.rows(name).source
-  if (source.kind == "live") {
-    return live(source.count, source.fetchedAtMs)
+function held(count: int, fetchedAtMs: int, attemptAtMs: int | null, error: string | null): LiveListFacts uses files, shell {
+  if (error == null || (attemptAtMs ?? fetchedAtMs) <= fetchedAtMs) {
+    return live(count, fetchedAtMs)
   }
-  return unread(compatRoadCatalogue.getCached(name)?.lastError)
+  return { kind: "unread", error, readAt: stamp(fetchedAtMs) }
 }
 
-function snapshotFacts(fetchedAtMs: int, count: int, error: string | null, needsModels: bool): LiveListFacts uses files, shell {
+function lane(name: string): LiveListFacts uses files, shell, network, clock, random, screen, secrets {
+  const source = compatRoadCatalogue.rows(name).source
+  const read = compatRoadCatalogue.getCached(name)
+  if (source.kind == "live") {
+    return held(source.count, source.fetchedAtMs, read?.lastAttemptAtMs, read?.lastError)
+  }
+  return unread(read?.lastError)
+}
+
+function snapshotFacts(fetchedAtMs: int, attemptAtMs: int | null, count: int, error: string | null, needsModels: bool): LiveListFacts uses files, shell {
   if (fetchedAtMs > 0 && (!needsModels || count > 0)) {
-    return live(count, fetchedAtMs)
+    return held(count, fetchedAtMs, attemptAtMs, error)
   }
   return unread(error)
 }
@@ -115,24 +123,24 @@ function listFactsOf(route: string): LiveListFacts uses files, shell, network, c
     case "openai": {
       const account = openaiCatalogue.resolveOpenaiAccount()
       const snapshot = account == null ? null : openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
-      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError, true)
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
     }
     case "gemini": {
       const snapshot = geminiAccounts.resolveGeminiAccount() == null ? null : geminiCatalogue.held()
-      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError, true)
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
     }
     case "openrouter": {
       const account = openrouterAccounts.resolveOpenrouterAccount()
       const snapshot = account == null ? null : openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
-      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError, true)
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
     }
     case "huggingface": {
       const snapshot = compatRoadCatalogue.getCached("huggingface")
-      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError, false)
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, false)
     }
     case "nous": {
       const snapshot = compatRoadCatalogue.getCached("nous")
-      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError, true)
+      return snapshot == null ? unread(null) : snapshotFacts(snapshot.fetchedAtMs, snapshot.lastAttemptAtMs, snapshot.models.length, snapshot.lastError, true)
     }
     case "bedrock":
       return { kind: "static", words: BEDROCK_LIST_WORDS }
@@ -225,6 +233,7 @@ function unfolded(offered: modelOptions.ModelOption[]): modelOptions.ModelOption
 
 function liveModelsReference(current: string | null): LiveModelsReference uses files, shell, network, clock, random, screen, secrets {
   modelNameRoad.readUnreadLiveLists(clock.now())
+  pickerRoads.readCompatChoices()
   const presences = providerUsage.familyPresences().filter(presence => !modelOptions.isProviderDisabled(presence.id))
   const options = unfolded(modelOptions.getModelOptions())
   const names = pickerRows.pickerNames(options)
