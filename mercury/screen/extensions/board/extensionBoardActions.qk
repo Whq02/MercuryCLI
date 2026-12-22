@@ -515,7 +515,12 @@ function toggledKind(s: ExtensionsBoard.State, kind: string, entry: extensionRos
   if (entry.record == null) {
     return s
   }
-  return extensionInstall.setKindSwitch(entry.id, kind, !ExtensionView.switchOn(entry, kind)) == "" ? refreshed(s) : s
+  const refused = extensionInstall.setKindSwitch(entry.id, kind, !ExtensionView.switchOn(entry, kind))
+  if (refused != "") {
+    return ExtensionsBoard.noted(s, refused)
+  }
+  extensionBoot.setExtensionsPending(true)
+  return refreshed(s)
 }
 
 function viewed(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, secrets {
