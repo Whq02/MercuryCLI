@@ -188,10 +188,6 @@ function measureLead(turns: dialog.Turn[], kept: bool = true, seat: string | nul
   return head
 }
 
-function requestGaugeDigest(turns: dialog.Turn[], kept: bool = true): string {
-  return measureLead(turns, kept).digest
-}
-
 function turnFeed(turn: dialog.Turn): string {
   let parts: string[] = []
   for (const part of turn.parts) {

@@ -110,7 +110,6 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
   const reserved = data.categories.filter(category => RESERVE_NAMES.includes(category.name))
   let lines = [assets.Wordmark("") + style.paint(" \u{2014} context", dim), ""]
   lines.push(style.paint(data.model, bold) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, localCatalogue.isLocalModelId(data.model))} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
-  lines.push(style.paint(`plan ${plan.digest.slice(0, 12)}${itemGap.GAP}epoch ${plan.epoch}${itemGap.GAP}${plan.mode == "apply" ? "what was sent" : "what the next request would send"}`, dim))
   for (const reason of plan.reasons) {
     lines.push(style.paint(`  \u{2212} ${reason}`, dim))
   }

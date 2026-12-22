@@ -1,7 +1,7 @@
 const FREE_SPACE_CATEGORY = "Free space"
 const AUTO_FOLD_BUFFER_CATEGORY = "Autocompact buffer"
 
-type InspectionPlan = { mode: "apply" | "inspect", epoch: int, digest: string, messages: dialog.Turn[], reasons: string[], unknownFields: string[] }
+type InspectionPlan = { messages: dialog.Turn[], reasons: string[], unknownFields: string[] }
 
 function buildContextInspectionPlan(seat: string, history: dialog.Turn[], offered: string[], model: string): InspectionPlan uses files, shell, random, clock, screen {
   let reasons: string[] = []
@@ -32,10 +32,8 @@ function buildContextInspectionPlan(seat: string, history: dialog.Turn[], offere
     state.budgetChars = toolResultStorage.UNBOUNDED
     const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
     view = toolResultStorage.applyToolResultBudget(staged.view, state, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
-  } else {
-    unknownFields.push("contentReplacementState absent \u{2014} no budget transform in this lane")
   }
-  return { mode: "inspect", epoch: contextEpochs.getContextEpoch(owner).epoch, digest: requestGauge.requestGaugeDigest(view), messages: view, reasons, unknownFields }
+  return { messages: view, reasons, unknownFields }
 }
 
 function pctOf(tokens: int, window: int): string {
