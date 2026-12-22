@@ -86,7 +86,7 @@ function transcriptBriefLabel(transcript: string, maxChars: int, promptsOnly: bo
   return sanitizeLabel(utf8.count(flat) > maxChars ? `${utf8.slice(flat, 0, maxChars)}\u{2026}` : flat)
 }
 
-function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail uses files, shell {
+function readTitleAndTail(sessionId: string, workspaceId: string, titles: Map<string, string>): TitleAndTail uses files, shell {
   let custom: string | null = null
   const transcript = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
   const tailLines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, false)
@@ -97,8 +97,9 @@ function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail 
     tailRaw = joined
     tailHit = (sessionStoragePortable.extractLastJsonStringField(joined, "customTitle") ?? "").trim()
   }
-  if (tailHit.length > 0) {
-    custom = tailHit
+  const known = tailHit.length > 0 ? tailHit : titles.get(sessionId) ?? ""
+  if (known != "") {
+    custom = known
   } else {
     const headLines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
     const headHit = headLines == null ? "" : (sessionStoragePortable.extractLastJsonStringField(headLines.join("\n"), "customTitle") ?? "").trim()
@@ -113,8 +114,8 @@ function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail 
   return { title: sanitizeLabel(sessionNaming.sessionTitleOf(custom, workspaceId, brief)), tailRaw }
 }
 
-function transcriptTitleOf(sessionId: string, workspaceId: string): string | null uses files, shell {
-  return readTitleAndTail(sessionId, workspaceId).title
+function transcriptTitleOf(sessionId: string, workspaceId: string, titles: Map<string, string>): string | null uses files, shell {
+  return readTitleAndTail(sessionId, workspaceId, titles).title
 }
 
 door function heldFact(file: string): OlderFact | null {
@@ -128,7 +129,7 @@ door function keepFact(file: string, fact: OlderFact) {
   olderFactCache.set(file, fact)
 }
 
-function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, nowMs: int): FactRead uses files, shell, clock {
+function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, titles: Map<string, string>, nowMs: int): FactRead uses files, shell, clock {
   const held = heldFact(file)
   if (held != null && held.mtimeMs == mtimeMs && held.size == size) {
     let lastUsedMs: int | null = null
@@ -141,7 +142,7 @@ function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, 
   let title: string | null = null
   let lastUsedMs: int | null = null
   if (!husk) {
-    const read = readTitleAndTail(bootCardFacts.sessionIdOf(file), projectDir)
+    const read = readTitleAndTail(bootCardFacts.sessionIdOf(file), projectDir, titles)
     title = read.title
     if (title != null) {
       lastUsedMs = sessionIndex.readSessionLastUsedMsCachedSync(file, mtimeMs, size, read.tailRaw, nowMs)
@@ -200,6 +201,7 @@ function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowM
     }
   }
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  const titles = concourseStore.sessionTitles()
   let total = 0
   let ranked: Ranked[] = []
   for (let i = 0; i < candidates.length; i += 1) {
@@ -208,7 +210,7 @@ function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowM
     if (excludedSessionIds.includes(c.sessionId)) {
       continue
     }
-    const fact = olderFactOf(projectDir, c.file, c.mtimeMs, c.size, nowMs)
+    const fact = olderFactOf(projectDir, c.file, c.mtimeMs, c.size, titles, nowMs)
     const title = fact.title
     if (fact.husk || title == null) {
       continue

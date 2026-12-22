@@ -116,7 +116,7 @@ function landed(mut r: Resume) uses files, shell, screen, clock, random {
   }
 }
 
-function loadMore(mut r: Resume, count: int, nowMs: int) uses files, clock {
+function loadMore(mut r: Resume, count: int, nowMs: int) uses files, shell, clock {
   const browser = r.browser
   if (browser == null || r.nextIndex >= r.allStatLogs.length) {
     return

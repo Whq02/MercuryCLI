@@ -146,64 +146,110 @@ function sessionFilesLite(projectDir: string, projectPath: string | null): trans
   return numbered(logs)
 }
 
-function enrichListing(log: transcriptEntries.SessionListing, nowMs: int): transcriptEntries.SessionListing | null uses files, clock {
-  if (!log.isLite || log.fullPath == "") {
+const READ_AHEAD = 32
+
+type Asked = { builtIn: string[], nowMs: int }
+
+type Read = { found: bool, facts: sessionIndex.SessionLabelFacts | null }
+
+type Ahead = { titles: Map<string, string>, from: int, reads: Read[] }
+
+type Listing = { found: bool, log: transcriptEntries.SessionListing | null }
+
+function factsOf(asked: Asked, log: transcriptEntries.SessionListing): Read uses files {
+  const readable = catch files.stat(log.fullPath)
+  if (!readable.ok) {
+    return { found: false, facts: null }
+  }
+  return { found: true, facts: log.isLite && log.fullPath != "" ? sessionIndex.readSessionLabelFacts(log.fullPath, log.fileSize ?? 0, asked.builtIn, asked.nowMs) : null }
+}
+
+function enriched(log: transcriptEntries.SessionListing, facts: sessionIndex.SessionLabelFacts | null, titles: Map<string, string>, nowMs: int): transcriptEntries.SessionListing | null uses files, clock {
+  if (facts == null) {
     return log
   }
-  const facts = sessionIndex.readSessionLabelFacts(log.fullPath, log.fileSize ?? 0, builtInCommands.isBuiltInCommandName, nowMs)
   if (facts.isSidechain) {
     return null
   }
   const missionGoal = missionCard.missionGoalBeside(log.fullPath)
   const rawFirstPrompt = missionGoal != null ? sessionIndex.promptLabel(missionGoal) : facts.firstPrompt
-  const labelled = (facts.customTitle ?? "") != "" || (facts.summary ?? "") != ""
+  const customTitle = facts.endTitle ?? titles.get(log.sessionId ?? "") ?? facts.customTitle
+  const labelled = (customTitle ?? "") != "" || (facts.summary ?? "") != ""
   const projectPath = (facts.projectPath ?? "") != "" ? facts.projectPath : log.projectPath
-  return { ...log, isLite: false, date: (facts.lastTimestamp ?? "") != "" ? facts.lastTimestamp ?? log.date : log.date, firstPrompt: rawFirstPrompt != "" ? rawFirstPrompt : labelled ? "" : "(session)", isSidechain: facts.isSidechain, gitBranch: facts.gitBranch, customTitle: facts.customTitle, summary: facts.summary, tag: facts.tag, agentSetting: facts.agentSetting, prNumber: facts.prNumber, prUrl: facts.prUrl, prRepository: facts.prRepository, endedOnError: facts.endedOnError, isAuthFailureHusk: facts.isAuthFailureHusk, lastUsedAt: facts.lastUsedAt, projectPath }
+  return { ...log, isLite: false, date: (facts.lastTimestamp ?? "") != "" ? facts.lastTimestamp ?? log.date : log.date, firstPrompt: rawFirstPrompt != "" ? rawFirstPrompt : labelled ? "" : "(session)", isSidechain: facts.isSidechain, gitBranch: facts.gitBranch, customTitle, summary: facts.summary, tag: facts.tag, agentSetting: facts.agentSetting, prNumber: facts.prNumber, prUrl: facts.prUrl, prRepository: facts.prRepository, endedOnError: facts.endedOnError, isAuthFailureHusk: facts.isAuthFailureHusk, lastUsedAt: sessionIndex.lastUsedOf(facts, log.fullPath, nowMs), projectPath }
 }
 
-function enrichSessionListings(allLogs: transcriptEntries.SessionListing[], startIndex: int, count: int, nowMs: int): Enriched uses files, clock {
+function aheadOf(): Ahead uses files, shell {
+  return { titles: concourseStore.sessionTitles(), from: 0, reads: [] }
+}
+
+function listingAt(mut ahead: Ahead, allLogs: transcriptEntries.SessionListing[], index: int, most: int, nowMs: int): Listing uses files, clock {
+  if (index < ahead.from || index >= ahead.from + ahead.reads.length) {
+    clock.sleep(0)
+    const asked: Asked = { builtIn: commands.builtInCommandNames(), nowMs }
+    const next = allLogs.slice(index, min(allLogs.length, index + min(READ_AHEAD, most)))
+    let reads: Read[] = []
+    for (const log of next) {
+      reads.push(arena factsOf(asked, log))
+    }
+    ahead = { titles: ahead.titles, from: index, reads }
+  }
+  const read = ahead.reads[index - ahead.from]
+  return { found: read.found, log: read.found ? enriched(allLogs[index], read.facts, ahead.titles, nowMs) : null }
+}
+
+function enrichSessionListings(allLogs: transcriptEntries.SessionListing[], startIndex: int, count: int, nowMs: int): Enriched uses files, shell, clock {
   let logs: transcriptEntries.SessionListing[] = []
   let readFailures: SessionReadFailures | null = null
   let nextIndex = startIndex
+  let ahead = aheadOf()
   while (nextIndex < allLogs.length && logs.length < count) {
-    if (nextIndex % 8 == 0) clock.sleep(0)
-    const log = allLogs[nextIndex]
+    const listing = listingAt(ahead, allLogs, nextIndex, count - logs.length, nowMs)
+    if (!listing.found) {
+      readFailures = failed(readFailures, allLogs[nextIndex].fullPath, "the file could not be read")
+    }
     nextIndex += 1
-    const readable = catch files.stat(log.fullPath)
-    if (!readable.ok) {
-      readFailures = failed(readFailures, log.fullPath, "the file could not be read")
+    const log = listing.log
+    if (log == null) {
       continue
     }
-    const enriched = enrichListing(log, nowMs)
-    if (enriched == null) {
-      continue
-    }
-    logs.push(enriched)
+    logs.push(log)
   }
   return { logs, nextIndex, readFailures }
 }
 
-function progressivePage(allStatLogs: transcriptEntries.SessionListing[], initialEnrichCount: int, priorFailures: SessionReadFailures | null, nowMs: int): SessionPage uses files, clock {
+function newestWith(newest: transcriptEntries.SessionListing[], log: transcriptEntries.SessionListing, most: int): transcriptEntries.SessionListing[] {
+  let at = newest.length
+  while (at > 0 && transcriptEntries.compareSessionListings(log, newest[at - 1]) < 0) {
+    at -= 1
+  }
+  return at >= most ? newest : [...newest.slice(0, at), log, ...newest.slice(at)].slice(0, most)
+}
+
+function progressivePage(allStatLogs: transcriptEntries.SessionListing[], initialEnrichCount: int, priorFailures: SessionReadFailures | null, nowMs: int): SessionPage uses files, shell, clock {
   const first = enrichSessionListings(allStatLogs, 0, initialEnrichCount, nowMs)
   let logs = first.logs
   let nextIndex = first.nextIndex
   let readFailures = first.readFailures
-  if (initialEnrichCount > 0 && logs.length > 0 && nextIndex < allStatLogs.length) {
-    logs = numbered(logs)
-    while (nextIndex < allStatLogs.length) {
-      const boundary = logs[min(logs.length, initialEnrichCount) - 1]
-      const boundaryMs = boundary.isAuthFailureHusk ? null : boundary.lastUsedAt
-      if (boundaryMs != null && allStatLogs[nextIndex].modified + sessionIndex.RECENCY_CLOCK_SLACK_MS < boundaryMs) {
-        break
-      }
-      const more = enrichSessionListings(allStatLogs, nextIndex, 1, nowMs)
-      nextIndex = more.nextIndex
-      readFailures = mergeSessionReadFailures(readFailures, more.readFailures)
-      if (more.logs.length > 0) {
-        logs.push(more.logs[0])
-        logs = numbered(logs)
-      }
+  let newest = transcriptEntries.sortSessionListings(logs)
+  let ahead = aheadOf()
+  while (newest.length > 0 && nextIndex < allStatLogs.length) {
+    const boundary = newest[newest.length - 1]
+    const boundaryMs = boundary.isAuthFailureHusk ? null : boundary.lastUsedAt
+    if (boundaryMs != null && allStatLogs[nextIndex].modified + sessionIndex.RECENCY_CLOCK_SLACK_MS < boundaryMs) {
+      break
     }
+    const listing = listingAt(ahead, allStatLogs, nextIndex, READ_AHEAD, nowMs)
+    if (!listing.found) {
+      readFailures = failed(readFailures, allStatLogs[nextIndex].fullPath, "the file could not be read")
+    }
+    nextIndex += 1
+    const log = listing.log
+    if (log == null) {
+      continue
+    }
+    logs.push(log)
+    newest = newestWith(newest, log, initialEnrichCount)
   }
   return { logs: numbered(logs), allStatLogs, nextIndex, readFailures: mergeSessionReadFailures(priorFailures, readFailures) }
 }
