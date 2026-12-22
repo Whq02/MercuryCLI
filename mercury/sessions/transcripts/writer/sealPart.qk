@@ -28,7 +28,7 @@ function layoutOf(file: string, text: string, ids: string[] | null): Prepared | 
   }
   const selected = new Set<string>(ids ?? [])
   let preserved: Map<string, Range> = new Map()
-  let snapshots: Map<string, Range> = new Map()
+  let snapshots: Map<string, Range[]> = new Map()
   const end = head.before + head.end - head.start
   let index: string[] = [`${json.stringify([head.before, head.start, head.end])}\n`]
   let metadata: Map<string, Range> = new Map()
@@ -76,7 +76,7 @@ function layoutOf(file: string, text: string, ids: string[] | null): Prepared | 
       } else if (ids != null && metaKind == "file-history-snapshot") {
         const messageId = wirecore.text(fields.get("snapshot"), "messageId")
         if (selected.has(messageId)) {
-          snapshots.set(messageId, range)
+          snapshots.set(messageId, entryCodec.yes(fields.get(transcriptsFold.ONLY_ADDED)) ? (snapshots.get(messageId) ?? []).concat([range]) : [range])
         }
       } else if (metaKind == "turn-start" && fields.has("quicksilver")) {
         turnStart = range
@@ -88,7 +88,7 @@ function layoutOf(file: string, text: string, ids: string[] | null): Prepared | 
   if (preserved.size != selected.size) {
     return null
   }
-  let carry = [...metadata.values(), ...preserved.values(), ...snapshots.values()]
+  let carry = [...metadata.values(), ...preserved.values(), ...snapshots.values().flat()]
   if (turnStart != null) {
     carry.push(turnStart)
   }

@@ -147,17 +147,19 @@ function fileHistoryTrackEdits(paths: string[], messageId: string) uses files, s
   const current = next.snapshots.at(-1)
   if (current == null || current.messageId != head.messageId) return
   let backups = current.trackedFileBackups
+  let fresh: Map<string, FileHistoryBackup> = new Map()
   let tracked = next.trackedFiles
   for (const [key, backup] of added) {
     if (backups.has(key)) continue
     backups.set(key, backup)
+    fresh.set(key, backup)
     if (!tracked.includes(key)) tracked.push(key)
   }
   const latest = { ...current, trackedFileBackups: backups }
   let snapshots = next.snapshots.slice(0, next.snapshots.length - 1)
   snapshots.push(latest)
   putFileHistoryState({ ...next, snapshots, trackedFiles: tracked })
-  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue(latest), true)
+  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue({ ...latest, trackedFileBackups: fresh }), true)
 }
 
 function fileHistoryMakeSnapshot(messageId: string): string uses files, shell, clock, random {

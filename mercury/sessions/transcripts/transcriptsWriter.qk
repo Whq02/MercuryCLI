@@ -625,6 +625,9 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       fields.set("messageId", note.messageId)
       fields.set("snapshot", note.snapshot)
       fields.set("isSnapshotUpdate", note.update)
+      if (note.update) {
+        fields.set(transcriptsFold.ONLY_ADDED, true)
+      }
       out.push(encoded(tail, meta("file-history-snapshot", fields), now))
     case "ask":
       let fields: Map<string, json.Value> = new Map()

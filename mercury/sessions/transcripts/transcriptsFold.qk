@@ -1,3 +1,5 @@
+const ONLY_ADDED = "onlyAdded"
+
 type Ask = { turn: int, line: string, own: bool }
 
 type Folded = { past: transcriptReader.Past, own: bool, prefix?: string[], tip?: string, lastId?: string }
@@ -140,8 +142,18 @@ function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJ
       const replaced: pruneToolResults.Replaced[] = json.parse(json.stringify(entryCodec.orList(entry.get("replacements"))))
       st.prunes.push(replaced)
     case "file-history-snapshot":
-      const id = wirecore.text(entry.get("snapshot"), "messageId")
-      st.snapshots.set(id == "" ? rowGraph.str(entry.get("messageId")) : id, entry)
+      const named = wirecore.text(entry.get("snapshot"), "messageId")
+      const id = named == "" ? rowGraph.str(entry.get("messageId")) : named
+      let taken = st.snapshots.get(id) ?? entry
+      if (entryCodec.yes(entry.get(ONLY_ADDED)) && st.snapshots.has(id)) {
+        taken.set("snapshot", withAdded(taken.get("snapshot") ?? null, entry.get("snapshot") ?? null))
+      } else {
+        const ids = st.snapshots.keys()
+        const before = ids.length == 0 ? null : st.snapshots.get(ids[ids.length - 1])?.get("snapshot") ?? null
+        taken = entry
+        taken.set("snapshot", sharing(before, entry.get("snapshot") ?? null))
+      }
+      st.snapshots.set(id, taken)
   }
 }
 
@@ -250,17 +262,58 @@ function recovery(text: string): dialog.Turn[] uses clock fails json.BadJson | j
 }
 
 function snapshotTaken(mut out: json.Value[], entry: Map<string, json.Value>) {
-  const snapshot = entry.get("snapshot")
+  const snapshot = entry.get("snapshot") ?? null
   if (entryCodec.yes(entry.get("isSnapshotUpdate"))) {
     const messageId = rowGraph.str(wirecore.at(snapshot, "messageId"))
     for (let i = out.length - 1; i >= 0; i -= 1) {
       if (rowGraph.str(wirecore.at(out[i], "messageId")) == messageId) {
-        out[i] = snapshot
+        out[i] = entryCodec.yes(entry.get(ONLY_ADDED)) ? withAdded(out[i], snapshot) : snapshot
         return
       }
     }
   }
-  out.push(snapshot)
+  out.push(sharing(out.at(-1) ?? null, snapshot))
+}
+
+function filesOf(snapshot: json.Value): Map<string, json.Value> {
+  return entryCodec.object(wirecore.at(snapshot, "trackedFileBackups")) ?? new Map()
+}
+
+function withFiles(snapshot: json.Value, files: Map<string, json.Value>): json.Value {
+  let fields = entryCodec.object(snapshot) ?? new Map()
+  fields.set("trackedFileBackups", entryCodec.value(files))
+  return entryCodec.value(fields)
+}
+
+function withAdded(snapshot: json.Value, note: json.Value): json.Value {
+  let files = filesOf(snapshot)
+  for (const [key, file] of filesOf(note)) {
+    if (!files.has(key)) {
+      files.set(key, file)
+    }
+  }
+  return withFiles(snapshot, files)
+}
+
+function sharing(before: json.Value, snapshot: json.Value): json.Value {
+  const own = filesOf(snapshot)
+  let files: Map<string, json.Value> = new Map()
+  for (const [key, file] of filesOf(before)) {
+    const mine = own.get(key) ?? null
+    if (mine == null) {
+      continue
+    }
+    files.set(key, json.stringify(mine) == json.stringify(file) ? file : mine)
+  }
+  if (files.size == 0) {
+    return snapshot
+  }
+  for (const [key, file] of own) {
+    if (!files.has(key)) {
+      files.set(key, file)
+    }
+  }
+  return withFiles(snapshot, files)
 }
 
 function fileHistorySnapshotChain(snapshots: Map<string, Map<string, json.Value>>, conversation: Map<string, json.Value>[]): json.Value[] {

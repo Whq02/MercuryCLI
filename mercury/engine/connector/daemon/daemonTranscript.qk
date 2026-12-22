@@ -234,11 +234,11 @@ function nextStep(path: string, had: Followed | null, known: FactsState): Step |
   const view = resumeSnapshot.cached(path)
   const viewed = view == null || !resumeSnapshot.current(view, stat) ? null : view.rows
   if (view != null && viewed != null) {
-    return { reading: { history: view.result.history, rows: rowFactsOf(viewed), fold: view.result.fold }, followed: { file, end: stat.size, cursor: view.cursor }, facts: viewed }
+    return { reading: { history: view.result.history, rows: rowFactsOf(viewed), fold: view.result.fold }, followed: { file, end: stat.size, cursor: shown(view.cursor) }, facts: viewed }
   }
   const read = resumeSnapshot.followable(path, file, stat.size)
   if (read != null) {
-    return { reading: { history: read.past.history, rows: rowFactsOf(read.rows), fold: read.past.fold }, followed: { file, end: read.end, cursor: read.cursor }, facts: read.rows }
+    return { reading: { history: read.past.history, rows: rowFactsOf(read.rows), fold: read.past.fold }, followed: { file, end: read.end, cursor: shown(read.cursor) }, facts: read.rows }
   }
   const whole = files.notesFrom(path, 0) catch {
     return null
@@ -267,6 +267,10 @@ door function readHeld(path: string, text: string, from: int, end: int, generati
   return step.reading
 }
 
+function shown(cursor: liveHistory.Cursor | null): liveHistory.Cursor | null {
+  return cursor == null ? null : { ...cursor, past: { ...cursor.past, fileHistorySnapshots: [] } }
+}
+
 door function heldAt(path: string): HeldAt {
   const had = followed.get(path)
   if (had == null || !had.file.startsWith("held:")) {
@@ -285,7 +289,7 @@ function extendedStep(prior: liveHistory.Cursor, file: string, entries: Map<stri
   for (const entry of entries) {
     factsStep(kept, entry)
   }
-  return { reading: { history: next.past.history, rows: rowFactsOf(kept), fold: next.past.fold }, followed: { file, end, cursor: next }, facts: kept }
+  return { reading: { history: next.past.history, rows: rowFactsOf(kept), fold: next.past.fold }, followed: { file, end, cursor: shown(next) }, facts: kept }
 }
 
 function projectedStep(path: string, file: string, all: Map<string, json.Value>[], end: int): Step | null uses clock {
@@ -296,7 +300,7 @@ function projectedStep(path: string, file: string, all: Map<string, json.Value>[
   for (const entry of all) {
     factsStep(fresh, entry)
   }
-  return { reading: { history: full.past.history, rows: rowFactsOf(fresh), fold: full.past.fold }, followed: { file, end, cursor: full.cursor }, facts: fresh }
+  return { reading: { history: full.past.history, rows: rowFactsOf(fresh), fold: full.past.fold }, followed: { file, end, cursor: shown(full.cursor) }, facts: fresh }
 }
 
 function anchorAfter(history: dialog.Turn[], turn: dialog.Turn): int {
