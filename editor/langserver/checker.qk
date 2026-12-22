@@ -30,8 +30,13 @@ function start(carried: string, target: schema.Target): Checker uses files, cloc
   return { target, library: carried.slice(t.catalog.length), runtimes: [{ raw, data: t.catalog }], trees: new Map(), known: [] }
 }
 
-function serve(carried: string, target: schema.Target): int uses files, screen, clock {
-  let c = start(carried, target)
+function native(path: string, host: schema.Target): schema.Target {
+  const name = inputs.stem(path)
+  return [host, ...targets.all()].find(each => name == `rt_${each.system}` || name == `rt_${each.system}path`) ?? host
+}
+
+function serve(carried: string, host: schema.Target): int uses files, screen, clock {
+  let checkers: Map<string, Checker> = new Map()
   let input = ""
   while (true) {
     const got = frames.next(input)
@@ -49,7 +54,10 @@ function serve(carried: string, target: schema.Target): int uses files, screen, 
       screen.error(CHANGED)
       return 1
     }
+    const target = native(request.path, host)
+    let c = checkers.get(target.name) ?? start(carried, target)
     screen.write(frames.of(json.stringify(answer(c, request))))
+    checkers.set(target.name, c)
   }
   return 0
 }
@@ -62,14 +70,16 @@ function answer(mut c: Checker, request: Request): Answer uses files, clock {
   const given = sourceset.texts(w, paths)
   c.trees.set(home, w)
   files.chdir(home) catch {}
-  const judged = judge(c, paths, given, stands(w), request.tables.filter(path => given.has(path)))
+  const target = c.target
+  const mine = (path: string) => given.has(path) && native(path, target).system == target.system
+  const judged = judge(c, paths, given, stands(w), request.tables.filter(mine))
   const refused = places(judged.error, request.path)
   let told: Told[] = []
   for (const [path, refusals] of refused) {
     told.push({ path, refusals })
   }
   for (const path of new Set([...request.texts.keys(), ...request.shown])) {
-    if (given.has(path) && !refused.has(path)) {
+    if (mine(path) && !refused.has(path)) {
       told.push({ path, refusals: [] })
     }
   }
@@ -184,9 +194,9 @@ function built(carried: string, target: schema.Target, file: string, check: bool
   return build.program(paths, given, target, c.runtimes[fitting(c, given)].data + (stands(w) ? "" : c.library), true, false, check, false, times.start(false))
 }
 
-function verdict(carried: string, target: schema.Target, file: string): int uses files, screen, clock {
+function verdict(carried: string, host: schema.Target, file: string): int uses files, screen, clock {
   try {
-    const made = built(carried, target, file, true)
+    const made = built(carried, native(file, host), file, true)
     if (made.error == "") {
       return 0
     }
