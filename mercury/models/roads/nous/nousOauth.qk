@@ -6,7 +6,6 @@ const NOUS_SIGN_IN_LABEL = "Nous Portal sign-in"
 const NOUS_API_BASE_URL = "https://inference-api.nousresearch.com/v1"
 const NOUS_GRANT_DEAD_CODES = ["invalid_grant", "invalid_token", "refresh_token_reused"]
 const REFRESH_SKEW_MS = 120000
-const REFRESH_SETTLE_MS = 30000
 const STILL_REFRESHING = "The Nous sign-in is still refreshing in another session."
 const EXCHANGE_DEADLINE_MS = 15000
 const AUTH_FILE_NAME = "nous-auth.json"
@@ -33,7 +32,6 @@ type Read = { tokens: NousTokens | null, error: string }
 
 type Row = { env: bool, held: bool, refreshable: bool, saved: bool, keyPreferred: bool }
 
-let refreshedAt = 0
 let refreshTrouble = ""
 
 function authFilePath(): string | null uses files, shell {
@@ -167,7 +165,6 @@ door function keep(tokens: NousTokens, refused?: NousSigninRefusal): string uses
 }
 
 door function writeNousTokens(tokens: NousTokens): string uses files, shell, secrets {
-  refreshedAt = 0
   refreshTrouble = ""
   try {
     if (secureStorage.marked(PREFERS_KEY)) {
@@ -188,7 +185,6 @@ door function clearStoredNousSignin() uses files, shell, secrets fails secrets.E
     }
   }
   writeAuth({ version: 1 })
-  refreshedAt = 0
   refreshTrouble = ""
 }
 
@@ -385,10 +381,11 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
   return refreshTurn.taken(".nous-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
 }
 
+door function troubled(words: string) {
+  refreshTrouble = words
+}
+
 door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
-  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
-    return ""
-  }
   try {
     const old = secureStorage.get(REFRESH)
     const refused = nousSigninRefusal()
@@ -411,8 +408,7 @@ door function refreshUnderLock(now: int): string uses files, shell, clock, netwo
       if (trouble != "") {
         return trouble
       }
-      refreshTrouble = ""
-      refreshedAt = now
+      troubled("")
       return ""
     }
     const code = wirecore.text(result.body, "error")
@@ -420,14 +416,14 @@ door function refreshUnderLock(now: int): string uses files, shell, clock, netwo
     if (NOUS_GRANT_DEAD_CODES.includes(code) || reused(words) || (code == "" && (result.status == 401 || result.status == 403) && result.edge == "")) {
       const verdict = code != "" ? code : "invalid_grant"
       const kept = words.trim().slice(0, 256)
-      refreshTrouble = ""
+      troubled("")
       secureStorage.remove(REFRESH)
       writeAuth({ ...file, refused: { fingerprint: file.fingerprint ?? "", status: result.status, code: verdict, message: kept != "" ? kept : `HTTP ${result.status}`, observedAtMs: now } })
       return nousSigninRefusalNote(result.status, verdict, words)
     }
     const trouble = `the Nous Portal could not refresh the sign-in (HTTP ${result.status}${words != "" ? `: ${words}` : ""}) \u{2014} the stored sign-in is kept`
     const expires = file.expiresAtMs
-    refreshTrouble = expires == null || expires <= now ? trouble : ""
+    troubled(expires == null || expires <= now ? trouble : "")
     return `${trouble}; retry shortly`
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."

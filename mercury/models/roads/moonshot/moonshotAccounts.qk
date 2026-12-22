@@ -6,7 +6,6 @@ const KIMI_OAUTH_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098"
 const DEVICE_DEFAULT_INTERVAL_SEC = 5
 const REFRESH_MARGIN_MS = 900000
 const MIN_REFRESH_MARGIN_MS = 60000
-const REFRESH_SETTLE_MS = 30000
 const STILL_REFRESHING = "The Kimi sign-in is still refreshing in another session."
 const KIMI_REGIONS = ["global", "mainland-cn"]
 const AUTH_FILE_NAME = "moonshot-auth.json"
@@ -34,7 +33,6 @@ type Posted = { status: int, body: json.Value, error: string }
 
 type Row = { env: bool, held: bool, refreshable: bool, expired: bool }
 
-let refreshedAt = 0
 
 function kimiRegionLabel(region: string): string {
   return region == "mainland-cn" ? "mainland China (kimi.com)" : "global (kimi.ai)"
@@ -190,7 +188,6 @@ function takenOver(text: string, now: int): bool uses files, shell, secrets {
 }
 
 door function store(tokens: MoonshotStoredTokens, region: string, now: int): string uses files, shell, secrets {
-  refreshedAt = 0
   return keep(tokens, region, now)
 }
 
@@ -234,7 +231,6 @@ door function disconnectMoonshotOauth() uses files, shell, secrets fails secrets
   }
   const kept = readAuthFile()
   writeAuthFile({ version: 1, region: kept.region, servedModels: kept.servedModels })
-  refreshedAt = 0
 }
 
 door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
@@ -326,9 +322,6 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
 }
 
 door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
-  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
-    return ""
-  }
   try {
     const old = secureStorage.get(REFRESH)
     if (old == null) {
@@ -355,7 +348,6 @@ door function refreshUnderLock(now: int): string uses files, shell, clock, netwo
     if (trouble != "") {
       return trouble
     }
-    refreshedAt = now
     return ""
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."

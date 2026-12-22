@@ -1,4 +1,16 @@
 const MAX_LOCK_RETRIES = 5
+const RENEWED_MS = 30000
+
+cache(8) let renewed: Map<string, { fingerprint: string, at: int }> = new Map()
+
+door function justRenewed(key: string, fingerprint: string, now: int): bool {
+  const last = renewed.get(key)
+  return last != null && last.fingerprint == fingerprint && now - last.at < RENEWED_MS && last.at - now < RENEWED_MS
+}
+
+door function noteRenewed(key: string, fingerprint: string, now: int) {
+  renewed.set(key, { fingerprint, at: now })
+}
 
 function taken(lockName: string, key: string, still: string, now: int, exchange: ((now: int) => string uses files, shell, clock, network, secrets)): string uses files, shell, clock, network, secrets {
   const home = envUtils.getAuthConfigHomeDir()
@@ -16,7 +28,14 @@ function taken(lockName: string, key: string, still: string, now: int, exchange:
       try {
         const held = files.lock(path)
         try {
-          return secureStorage.get(key) != token ? "" : exchange(attempt == 0 ? now : clock.now())
+          if (secureStorage.get(key) != token || justRenewed(key, credentialIdentity.credentialFingerprint(token), now)) {
+            return ""
+          }
+          const trouble = exchange(attempt == 0 ? now : clock.now())
+          if (trouble == "") {
+            noteRenewed(key, credentialIdentity.credentialFingerprint(secureStorage.get(key)), clock.now())
+          }
+          return trouble
         } finally {
           files.unlock(held)
         }
