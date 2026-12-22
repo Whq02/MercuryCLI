@@ -37,7 +37,7 @@ function crewmateTurnFacts(facts: crewFacts.CrewmateFacts | null): streamToScree
     first: flowing ? began : 0,
     outputTokens: wire ?? 0,
     label: CREWMATE_WORKING_VERB,
-    retry: phase != null && phase.phase == "retry" ? { status: null, attempt: phase.attempt ?? 0, total: phase.of ?? 0, waitMs: phase.budgetMs ?? 0, at: phase.sinceMs } : null
+    retry: phase != null && phase.phase == "retry" ? { attempt: phase.attempt ?? 0, total: phase.of ?? 0 } : null
   }
 }
 

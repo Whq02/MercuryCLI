@@ -1,5 +1,5 @@
 const BUSY_RETRY_RUNGS_MS = [1000, 2000, 4000, 8000, 16000, 30000]
-const BUSY_RETRY_QUIET_MS = 30000
+const BUSY_RETRY_QUIET_MS = 2000
 
 type BusyRetryLadder = { budgetMs: int, startedAtMs: int, rung: int, spentMs: int, waitsMs: int[] }
 

@@ -195,7 +195,7 @@ function typedStreamEndOf(code: string, provider: string, tailStands: bool, sile
 
 type RequestWait =
   | { kind: "first-byte", cold: bool, promptTokens: int, model: string, budgetMs: int, sinceMs: int, attempt: int, promise?: bool, phase?: string, prefillMs?: int, sizeGb?: string, checkedMs?: int }
-  | { kind: "retry", attempt: int, of: int, reason: string, delayMs: int, sinceMs: int, httpStatus?: int, reconnecting?: bool, silentMs?: int }
+  | { kind: "retry", attempt: int, of: int, reason: string, delayMs: int, sinceMs: int, reconnecting?: bool, silentMs?: int }
   | { kind: "silence", model: string, silentMs?: int, sinceMs: int, answered: bool, askAtMs?: int }
 
 const GIVE_UP_WORDS_AFTER_QUIET_MS = 300000
@@ -408,7 +408,7 @@ function decodeRequestWait(raw: json.Value): RequestWait | null {
       if (attempt == null || of == null || sinceMs == null || reason == null || reason.kind != "string") {
         return null
       }
-      let retry: RequestWait = { kind: "retry", attempt, of, reason: reason.string.slice(0, 120), delayMs: numberAt(raw, "delayMs") ?? 0, sinceMs, httpStatus: numberAt(raw, "httpStatus") }
+      let retry: RequestWait = { kind: "retry", attempt, of, reason: reason.string.slice(0, 120), delayMs: numberAt(raw, "delayMs") ?? 0, sinceMs }
       if (yesAt(raw, "reconnecting")) {
         retry.reconnecting = true
       }

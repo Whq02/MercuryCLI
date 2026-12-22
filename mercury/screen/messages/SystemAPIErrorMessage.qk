@@ -1,6 +1,0 @@
-function SystemAPIErrorMessage(status: int, retry: streamToScreen.Retrying, now: int, width: int): string[] {
-  const countdownMs = min(max(0, (now - retry.at) / 1000 * 1000), max(0, ((retry.waitMs + 999) / 1000) * 1000))
-  const remainingSeconds = max(0, (retry.waitMs - countdownMs + 500) / 1000)
-  const when = remainingSeconds == 0 ? "now" : `in ${remainingSeconds} ${remainingSeconds == 1 ? "second" : "seconds"}`
-  return MessageResponse.MessageResponse(ThemedText.dimColor(`The provider did not take this request (${status}). Retrying ${when}\u{2026} (attempt ${retry.attempt} of ${retry.total})`), width, 0)
-}

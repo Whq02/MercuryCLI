@@ -20,7 +20,6 @@ type Row =
   | { kind: "echo", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", at: int | null, text: string }
-  | { kind: "retry", status: int, retry: streamToScreen.Retrying }
   | { kind: "attachment", attachment: string, fields: json.Value }
   | { kind: "bash-input", at: int | null, text: string, id: string }
   | { kind: "bash-output", text: string }
@@ -642,11 +641,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   enlistAll(w, board ?? [], liveEnlists)
-  const retry = live.retry
-  const status = retry?.status
-  if (retry != null && status != null) {
-    w.rows.push({ kind: "retry", status, retry })
-  }
   for (let rest = noticed; rest < notices.length; rest += 1) {
     showBefore(w, posts, sent, notices[rest])
     if (notices[rest].system != null || notices[rest].pending != null) {
@@ -1365,7 +1359,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.verbose || state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && !bare(row) && row.kind != "cut" && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && (list[index - 1].kind != "command" || answeredByUser(list[index - 1]))))
+  const addMargin = index > 0 && !bare(row) && row.kind != "cut" && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && (list[index - 1].kind != "command" || answeredByUser(list[index - 1]))))
   const transcriptScreen = state.transcript.frozen >= 0
   const plated = !transcriptScreen && !isAssistantContinuationRow(list, index)
   let body: string[] = []
@@ -1465,8 +1459,6 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = UserImageMessage.UserImageMessage()
     case "attachment":
       body = AttachmentMessage.AttachmentMessage(tok, row.attachment, row.fields, verbose, verbose, width)
-    case "retry":
-      body = SystemAPIErrorMessage.SystemAPIErrorMessage(row.status, row.retry, now, width)
     case "notice":
       const detail = row.detail
       body = detail == null ? SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, verbose, width) : SystemTextMessage.recoveryRow(row.text, detail, verbose, width)
