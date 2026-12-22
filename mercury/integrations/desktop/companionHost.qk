@@ -29,7 +29,7 @@ const COMPANION_GRACE_MS = 3000
 const COMPANION_END_MS = 1000
 const COMPANION_RECEIPTS = 2
 const COMPANION_GLANCE_MS = 0
-const NOT_STARTED = "Computer Pilot could not start this time. It starts again the next time Mercury uses your screen."
+const NOT_STARTED = "Computer Pilot did not start this time. To stop Mercury, press esc in the terminal. Computer Pilot starts again the next time Mercury uses your screen."
 
 let hosts: Map<string, Host> = new Map()
 
