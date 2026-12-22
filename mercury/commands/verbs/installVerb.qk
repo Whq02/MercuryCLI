@@ -322,6 +322,11 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
     screen.error(`${product.binaryName()} install: --dry-run and --uninstall are mutually exclusive`)
     return 2
   }
+  const asJson = commandLine.on(parsed.given, "json")
+  if (dryRun && asJson) {
+    const out: Map<string, json.Value> = { carries: update.texts(["chats-and-memory-of-1.1"]) }
+    return update.emitJson(out, 0)
+  }
   const installed = installLayout.resolveLayoutRoots()
   if (removing) {
     return uninstall(installed)
@@ -339,7 +344,6 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
     ].join("\n"))
     return 0
   }
-  const asJson = commandLine.on(parsed.given, "json")
   const progress = asJson ? update.quietProgress : update.progressToStderr
   const result = performInstall(roots, command, progress, commandLine.on(parsed.given, "force"), commandLine.on(parsed.given, "allowUnsigned"))
   if (asJson) {
