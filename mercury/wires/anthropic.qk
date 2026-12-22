@@ -1,9 +1,10 @@
 const OUTPUT = 32000
 const EARLY_STOPS = ["max_tokens", "model_context_window_exceeded", "refusal"]
+const SERVER_TOOL_ID = "srvtoolu_"
 
-type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
+type Block = { kind: string, id: string, name: string, seal: string, pieces: string[], given: string, open: bool }
 
-type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool, refusal: dialog.Refusal | null, fallback: dialog.Fallback | null }
+type Stream = { ids: wirecore.CallIds, blocks: Block[], places: Map<string, int>, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool, refusal: dialog.Refusal | null, fallback: dialog.Fallback | null }
 
 function safeToolId(id: string): bool {
   for (let i = 0; i < id.length; i += 1) {
@@ -489,19 +490,19 @@ function quote(s: string): string {
   return json.stringify({ kind: "string", string: s })
 }
 
-function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false, refusal: null, fallback: null }
+function start(ids: wirecore.CallIds): Stream {
+  return { ids, blocks: [], places: new Map(), stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false, refusal: null, fallback: null }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
-  if (state.done || state.fault != null) {
+  if (state.done || state.fault != null || event.data.trim() == "") {
     return []
   }
-  try {
-    return read(state, event.event, json.parse(event.data))
-  } catch (e: json.BadJson) {
+  const data = wirecore.parse(event.data)
+  if (data == null) {
     return failed(state, "protocol", "the provider sent an event that could not be read")
   }
+  return read(state, event.event == "message" ? text(member(data, "type")) : event.event, data)
 }
 
 function framed(index: int, key: string, value: json.Value): json.Value {
@@ -554,8 +555,7 @@ function finite(mut state: Stream, body: string): dialog.Event[] {
 }
 
 function read(mut state: Stream, name: string, data: json.Value): dialog.Event[] {
-  const index = count(member(data, "index"))
-  const last = state.blocks.length - 1
+  const place = placeOf(data)
   switch (name) {
     case "message_start":
       const message = member(data, "message")
@@ -572,17 +572,23 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
     case "content_block_start":
       const block = member(data, "content_block")
       const kind = text(member(block, "type"))
-      const id = text(member(block, "id"))
+      const native = text(member(block, "id"))
       const called = text(member(block, "name"))
+      let id = native
       let lead = text(member(block, "text"))
-      if (state.open || index != last + 1) {
-        return failed(state, "protocol", "content blocks arrived out of order")
-      }
+      let given = ""
+      const index = state.blocks.length
+      const closed = settled(state, false)
+      state.places.set(place, index)
       if (kind == "tool_use") {
-        if (id == "" || called == "") return failed(state, "protocol", "a tool call arrived without an id or a name")
+        if (called == "") return failed(state, "protocol", "a tool call arrived without a name")
+        if (native == "" || state.blocks.some(held => held.kind == "tool_use" && held.id == native)) {
+          let ids = state.ids
+          id = wirecore.callId(ids, "").id
+          state.ids = ids
+        }
         const input = member(block, "input")
-        if (input == null || input.kind != "map") return failed(state, "protocol", "tool input must be a JSON object")
-        lead = input.map.size == 0 ? "" : json.stringify(input)
+        given = input == null || input.kind != "map" || input.map.size == 0 ? "" : json.stringify(input)
       }
       if (kind == "server_tool_use") {
         const asked = member(block, "input")
@@ -591,56 +597,40 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       if (kind == "web_search_tool_result") {
         const answered = block == null ? "{}" : json.stringify(block)
         const content = member(block, "content")
-        state.open = true
-        state.blocks.push({ kind: kind, id: text(member(block, "tool_use_id")), name: "web_search", seal: "", pieces: [answered] })
-        return [said("server_result", index, text(member(block, "tool_use_id")), "web_search", content == null ? "null" : json.stringify(content))]
+        state.blocks.push({ kind: kind, id: text(member(block, "tool_use_id")), name: "web_search", seal: "", pieces: [answered], given: "", open: true })
+        return [...closed, said("server_result", index, text(member(block, "tool_use_id")), "web_search", content == null ? "null" : json.stringify(content))]
       }
-      state.open = true
-      state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead] })
+      state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead], given, open: true })
       if (kind == "fallback") {
         const to = text(member(member(block, "to"), "model"))
         state.fallback = { from: text(member(member(block, "from"), "model")), to, category: text(member(member(block, "trigger"), "category")) }
         if (to != "" && to != state.served) {
           state.served = to
-          return [said("served-model", -1, "", "", to)]
+          return [...closed, said("served-model", -1, "", "", to)]
         }
-        return []
+        return closed
       }
       if (kind == "tool_use") {
-        return [said("call_start", index, id, called, "")]
+        return [...closed, said("call_start", index, id, called, "")]
       }
       if (kind == "server_tool_use") {
-        return [said("server_call_start", index, id, called, lead)]
+        return [...closed, said("server_call_start", index, id, called, lead)]
       }
-      return kind == "text" ? [said("text-item-start", index, "", "", ""), ...heard(kind, index, lead)] : []
+      return kind == "text" ? [...closed, said("text-item-start", index, "", "", ""), ...heard(kind, index, lead)] : closed
     case "content_block_delta":
-      if (!state.open || index != last) {
+      const at = state.places.get(place) ?? -1
+      if (at < 0 || (state.blocks[at].kind == "tool_use" && !state.blocks[at].open)) {
         return failed(state, "protocol", "a delta arrived outside its content block")
       }
       const delta = member(data, "delta")
-      const moved = state.blocks[last].kind
+      const moved = state.blocks[at].kind
       const partial = member(delta, "partial_json")
-      if (moved == "tool_use" && (partial == null || partial.kind != "string" || text(member(delta, "type")) != "input_json_delta")) {
-        return failed(state, "protocol", "a tool delta must carry JSON text")
-      }
-      const piece = moved == "tool_use" || moved == "server_tool_use" ? text(partial) : text(member(delta, "text")) + text(member(delta, "thinking"))
-      state.blocks[last].pieces.push(piece)
-      state.blocks[last].seal += text(member(delta, "signature"))
-      return heard(moved == "tool_use" ? "arguments" : moved == "server_tool_use" ? "server_arguments" : moved == "text" || moved == "thinking" ? moved : "", index, piece)
+      const piece = moved == "tool_use" || moved == "server_tool_use" ? (partial == null || partial.kind == "string" ? text(partial) : json.stringify(partial)) : text(member(delta, "text")) + text(member(delta, "thinking"))
+      state.blocks[at].pieces.push(piece)
+      state.blocks[at].seal += text(member(delta, "signature"))
+      return heard(moved == "tool_use" ? "arguments" : moved == "server_tool_use" ? "server_arguments" : moved == "text" || moved == "thinking" ? moved : "", at, piece)
     case "content_block_stop":
-      if (!state.open || index != last) {
-        return failed(state, "protocol", "a content block stopped that was not open")
-      }
-      state.open = false
-      if (state.blocks[last].kind == "text") return [said("text-item-done", index, "", "", "")]
-      if (state.blocks[last].kind == "tool_use") {
-        const whole = state.blocks[last].pieces.join("")
-        return [said("call_stop", index, state.blocks[last].id, state.blocks[last].name, whole == "" ? "{}" : whole)]
-      }
-      if (state.blocks[last].kind == "server_tool_use") {
-        const whole = state.blocks[last].pieces.join("")
-        return [said("server_call_stop", index, state.blocks[last].id, state.blocks[last].name, whole == "" ? "{}" : whole)]
-      }
+      return closing(state, state.places.get(place) ?? -1)
     case "message_delta":
       const reason = text(member(member(data, "delta"), "stop_reason"))
       if (reason != "") {
@@ -653,14 +643,15 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       state.settled = true
       return tally(state, member(data, "usage"))
     case "message_stop":
-      if (state.open && !EARLY_STOPS.includes(state.stop)) {
-        return []
+      const ended = EARLY_STOPS.includes(state.stop) ? [] : settled(state, true)
+      if (!EARLY_STOPS.includes(state.stop) && state.blocks.some(held => held.open)) {
+        return ended
       }
       state.done = true
       if (state.stop == "model_context_window_exceeded") {
         return failed(state, "context_length", "the reply exceeded the model's context window")
       }
-      return [said("stop", -1, "", "", state.stop)]
+      return [...ended, said("stop", -1, "", "", ending(state))]
     case "error":
       const problem = member(data, "error")
       const word = text(member(problem, "type"))
@@ -672,6 +663,42 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       return failed(state, sorted, sorted == "protocol" ? "the provider reported an error this program does not know" : `the provider reported ${word}`)
   }
   return []
+}
+
+function placeOf(data: json.Value): string {
+  const given = member(data, "index")
+  return given == null ? "" : given.kind == "string" ? given.string : json.stringify(given)
+}
+
+function closing(mut state: Stream, at: int): dialog.Event[] {
+  if (at < 0 || !state.blocks[at].open) {
+    return []
+  }
+  state.blocks[at].open = false
+  const held = state.blocks[at]
+  if (held.kind == "text") return [said("text-item-done", at, "", "", "")]
+  if (held.kind != "tool_use" && held.kind != "server_tool_use") return []
+  const input = inputOf(held)
+  const whole = input == "" ? "{}" : input
+  if (held.kind == "tool_use") state.blocks[at].pieces = [whole]
+  return [said(held.kind == "tool_use" ? "call_stop" : "server_call_stop", at, held.id, held.name, whole)]
+}
+
+function inputOf(block: Block): string {
+  const sent = block.pieces.join("")
+  return sent == "" ? block.given : sent
+}
+
+function settled(mut state: Stream, calls: bool): dialog.Event[] {
+  let out: dialog.Event[] = []
+  for (let at = 0; at < state.blocks.length; at += 1) {
+    const held = state.blocks[at]
+    const called = held.kind == "tool_use" || held.kind == "server_tool_use"
+    if (!called || (calls && wirecore.parse(inputOf(held)) != null)) {
+      out = out.concat(closing(state, at))
+    }
+  }
+  return out
 }
 
 function heard(kind: string, index: int, piece: string): dialog.Event[] {
@@ -762,21 +789,24 @@ function stands(mut state: Stream, ended: string): bool {
   if (state.done || state.fault != null || state.id == "" || !["", "read-failed", "idle-timeout", "silent-after-headers"].includes(ended)) {
     return false
   }
-  if (ended == "" && state.stop != "" && !state.open) {
+  let closed = 0
+  while (closed < state.blocks.length && !state.blocks[closed].open) {
+    closed += 1
+  }
+  const open = closed < state.blocks.length
+  if (ended == "" && state.stop != "" && !open) {
     state.done = true
     return true
   }
-  const settled = state.open ? state.blocks.length - 1 : state.blocks.length
   let called = false
-  for (let i = 0; i < settled; i += 1) {
+  for (let i = 0; i < closed; i += 1) {
     called = called || state.blocks[i].kind == "tool_use"
   }
-  const said = ended != "read-failed" && !state.open && settled > 0 && state.stop == "" && state.blocks[settled - 1].kind == "text"
+  const said = ended != "read-failed" && !open && closed > 0 && state.stop == "" && state.blocks[closed - 1].kind == "text"
   if (!called && !said) {
     return false
   }
-  state.blocks = state.blocks.slice(0, settled)
-  state.open = false
+  state.blocks = state.blocks.slice(0, closed)
   state.stop = called ? "tool_use" : "end_turn"
   state.done = true
   return true
@@ -795,6 +825,16 @@ function transformationsOf(list: json.Value | null): dialog.InputTransformation[
     out.push({ type: kind.string, path: text(member(entry, "path")), reason: text(member(entry, "reason")) })
   }
   return out
+}
+
+function ending(state: Stream): string {
+  if (EARLY_STOPS.includes(state.stop) || state.stop == "pause_turn") {
+    return state.stop
+  }
+  if (state.blocks.some(block => block.kind == "tool_use" && !block.open)) {
+    return "tool_use"
+  }
+  return ["", "tool_use", "tool_calls", "stop"].includes(state.stop) ? "end_turn" : state.stop
 }
 
 function cutTail(block: Block, stop: string): bool {
@@ -844,22 +884,26 @@ function finish(state: Stream): dialog.Reply {
     const generated = state.blocks.filter(block => block.kind == "text" || block.kind == "thinking" || block.kind == "connector_text").map(block => block.pieces.join("")).join("")
     reply.usage = { ...reply.usage, output: max(reply.usage.output, roughTokenEstimation.roughTokenCountEstimation(generated, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)) }
   }
-  const last = state.blocks.length - 1
-  const dropped = sound && state.open && !cutTail(state.blocks[last], state.stop)
-  if (dropped && state.blocks[last].kind == "thinking") {
-    reply.reasoningOnly = true
+  if (sound) {
+    reply.stop = ending(state)
   }
-  for (const block of dropped ? state.blocks.slice(0, last) : state.blocks) {
+  for (const block of state.blocks) {
+    if (sound && block.open && !cutTail(block, state.stop)) {
+      if (block.kind == "thinking") {
+        reply.reasoningOnly = true
+      }
+      continue
+    }
     const whole = block.pieces.join("")
     if (block.kind == "text" && whole != "") {
       reply.parts.push(dialog.text(whole))
-    } else if (block.kind == "tool_use" && sound && (state.stop == "tool_use" || state.stop == "max_tokens")) {
+    } else if (block.kind == "tool_use" && sound && (reply.stop == "tool_use" || reply.stop == "max_tokens")) {
       reply.parts.push(dialog.call(block.id, block.name, whole == "" ? "{}" : whole))
     } else if (block.kind == "thinking" && sound) {
       reply.parts.push(dialog.thinking("", `{"type":"thinking","thinking":${quote(whole)},"signature":${quote(block.seal)}}`))
-    } else if (block.kind == "server_tool_use" && sound) {
+    } else if (block.kind == "server_tool_use" && sound && block.id.startsWith(SERVER_TOOL_ID)) {
       reply.parts.push(dialog.server(block.id, block.name, `{"type":"server_tool_use","id":${quote(block.id)},"name":${quote(block.name)},"input":${whole == "" ? "{}" : whole}}`))
-    } else if (block.kind == "web_search_tool_result" && sound) {
+    } else if (block.kind == "web_search_tool_result" && sound && block.id.startsWith(SERVER_TOOL_ID)) {
       reply.parts.push(dialog.server(block.id, "web_search_tool_result", whole))
     } else if (block.kind == "redacted_thinking" && sound) {
       reply.parts.push(dialog.thinking("", `{"type":"redacted_thinking","data":${quote(block.seal)}}`))

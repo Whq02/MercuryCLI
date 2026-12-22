@@ -125,7 +125,7 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     events: 0,
     lines: jsonlines.start(),
     frames: awsevents.start(),
-    anthropic: anthropic.start(),
+    anthropic: anthropic.start(ids),
     responses: responses.start(),
     completions: completions.start(ids),
     generatecontent: generatecontent.start(),

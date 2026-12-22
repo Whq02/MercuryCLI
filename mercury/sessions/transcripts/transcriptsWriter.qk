@@ -1163,8 +1163,9 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
 }
 
 function parts(given: dialog.Part[], mut out: string[]) {
-  for (let i = 0; i < given.length; i += 1) {
-    const p = given[i]
+  const kept = given.filter(part => part.kind != "server")
+  for (let i = 0; i < kept.length; i += 1) {
+    const p = kept[i]
     out.push(i == 0 ? "{\"kind\":" : ",{\"kind\":")
     json.quote(p.kind, out)
     switch (p.kind) {

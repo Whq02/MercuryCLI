@@ -108,7 +108,7 @@ function receive(post: driver.CachePost, remaining: int): dialog.Usage | null us
       if (part.code != 200) return null
       const message = json.parse<Renewal>(pieces.join("")) catch { return null }
       if (message.stop_reason != "max_tokens" || message.content.length != 0) return null
-      let state = anthropic.start()
+      let state = anthropic.start(wirecore.callIds([], ""))
       anthropic.tally(state, message.usage)
       return state.usage
     }
