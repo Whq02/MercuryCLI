@@ -6,7 +6,6 @@ type FleetGlance = { state: string, crew: string | null, conflicts: int, driftin
 
 type VitalsSnapshots = {
   sessions: SessionGlanceSnapshot,
-  git: git.GitRepoState | null,
   tasks: connectorTypes.MissionRowV1[],
   fleet: FleetGlance,
   fleetFull: cockpitTypes.Snapshot<fleetGauge.FleetData> | null,
@@ -19,7 +18,7 @@ const TRANSCRIPT_DEBOUNCE_MS = 500
 const HEARTBEAT_MS = 15000
 const STALE_MS = 5000
 
-let snapshots: VitalsSnapshots = { sessions: { state: "unavailable", rows: [] }, git: null, tasks: [], fleet: { state: "off", crew: null, conflicts: 0, drifting: 0 }, fleetFull: null, trace: null, refreshedAt: 0, version: 0 }
+let snapshots: VitalsSnapshots = { sessions: { state: "unavailable", rows: [] }, tasks: [], fleet: { state: "off", crew: null, conflicts: 0, drifting: 0 }, fleetFull: null, trace: null, refreshedAt: 0, version: 0 }
 let pokedAt = 0
 let refreshedAt = 0
 
@@ -83,7 +82,7 @@ door function due(now: int): bool {
 }
 
 door function settle(next: VitalsSnapshots, now: int): bool {
-  const moved = next.sessions != snapshots.sessions || next.git != snapshots.git || next.tasks != snapshots.tasks || next.fleet != snapshots.fleet || next.fleetFull != snapshots.fleetFull || next.trace != snapshots.trace
+  const moved = next.sessions != snapshots.sessions || next.tasks != snapshots.tasks || next.fleet != snapshots.fleet || next.fleetFull != snapshots.fleetFull || next.trace != snapshots.trace
   if (snapshots.version > 0 && !moved) {
     return false
   }
@@ -111,7 +110,6 @@ function refreshOnce(now: int): bool uses files, shell, clock, random, screen {
   const fleetFull = fleetGauge.fleetGauge()
   const next: VitalsSnapshots = {
     sessions: sessionGlance(),
-    git: git.getGitState(filesCwd.getCwd(""), { untrackedFiles: "normal" }),
     tasks: focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().mission : [],
     fleet: { state: fleetFull.state, crew: null, conflicts: 0, drifting: 0 },
     fleetFull,

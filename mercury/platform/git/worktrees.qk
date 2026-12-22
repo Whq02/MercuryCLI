@@ -76,10 +76,26 @@ function parseWorktreeList(raw: string): gitShapes.GitWorktreeInfo[] {
 
 type Lanes = { lanes: gitShapes.GitWorktreeInfo[], unavailable: gitShapes.GitUnavailable | null }
 
-function gitWorktreesAsync(root: string): Lanes uses files, shell {
-  const list = tryGitAsync(root, ["worktree", "list", "--porcelain"])
-  if (list.out == null) {
-    return { lanes: [], unavailable: classifyAsyncFailure(root, list.failure, "git worktree list failed") }
+function linkedWorktrees(root: string): Lanes uses files {
+  const gitDir = gitFilesystem.resolveGitDir(root)
+  if (gitDir == null) {
+    return { lanes: [], unavailable: notARepoNote(null) }
   }
-  return { lanes: parseWorktreeList(list.out), unavailable: null }
+  const admin = gitFilesystem.under(gitFilesystem.getCommonDir(gitDir) ?? gitDir, "worktrees")
+  const entries = files.list(admin) catch {
+    return { lanes: [], unavailable: null }
+  }
+  let lanes: gitShapes.GitWorktreeInfo[] = []
+  for (const entry of entries) {
+    const own = gitFilesystem.under(admin, entry.name)
+    const pointer = (gitFilesystem.readText(gitFilesystem.under(own, "gitdir")) ?? "").trim()
+    if (pointer == "") {
+      continue
+    }
+    const at = gitFilesystem.readGitHead(own)
+    const branch = at != null && at.type == "branch" ? at.name : null
+    const head = at == null ? "" : at.type == "detached" ? at.sha : gitFilesystem.resolveRef(own, `refs/heads/${at.name}`) ?? ""
+    lanes.push({ path: paths.dirname(gitRoot.style(), git.resolved(own, pointer)), head, branch, isMain: false })
+  }
+  return { lanes: lanes.sorted((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0), unavailable: null }
 }

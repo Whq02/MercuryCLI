@@ -4,6 +4,7 @@ const PROBE_BACKOFF_FACTOR = 4
 const PROBE_BACKOFF_CAP_MS = 600000
 const GITDIR_FILE_MAX_BYTES = 4096
 const LEXICAL_SYMLINK_HOPS = 64
+const AHEAD = "# branch.ab +"
 const CREDENTIALS = regex.compile("://[^/@]+@", "")
 const SHA_HEAD = regex.compile("^([0-9a-f]{40}|[0-9a-f]{64})\\s*$", "")
 const REF_HEAD = regex.compile("^ref:[ \\t]*refs/", "")
@@ -22,7 +23,7 @@ type GitStateOptions = { untrackedFiles?: "all" | "normal", fresh?: bool }
 
 type ProbeOutcome = { status: int, stdout: string, fault: string | null }
 
-type UpstreamFact = { hasUpstream: bool, unpushed: int }
+type TreeStatus = { hasUpstream: bool, unpushed: int, clean: bool }
 
 type ProbeEntry = { failures: int, notBefore: clock.Awake }
 
@@ -31,9 +32,8 @@ type BareRepoVerdict = "" | "gitdir-redirect-plantable" | "gitdir-file-oversized
 type GitEntryClass = "trusted" | "plantable" | "oversized" | "none"
 
 let probeNotice: string | null = null
-let probeEntries: Map<string, ProbeEntry> = new Map()
-let lastUpstream: UpstreamFact | null = null
-let lastClean: bool | null = null
+let probeEntry: ProbeEntry | null = null
+let lastStatus: TreeStatus | null = null
 cache(50) let canonicalRoots: Map<string, gitRoot.RootMemo> = new Map()
 
 function resolved(base: string, declared: string): string uses files {
@@ -154,48 +154,39 @@ function runGitProbe(cwd: string, args: string[], extraEnv: Map<string, string>)
   return execGit(cwd, [gitExe.gitExe(), ...spawnArgs.gitArgs(args, cwd)], env, PROBE_TIMEOUT_MS)
 }
 
-function probeUpstream(cwd: string): ProbeOutcome uses files, shell {
-  return runGitProbe(cwd, ["rev-list", "--count", "@{upstream}..HEAD"], new Map())
-}
-
-function upstreamOf(r: ProbeOutcome): UpstreamFact {
-  if (r.status != 0) {
-    return { hasUpstream: false, unpushed: 0 }
-  }
-  return { hasUpstream: true, unpushed: int(r.stdout.trim()) ?? 0 }
-}
-
-function probeClean(cwd: string, mode: string): ProbeOutcome uses files, shell {
+function probeStatus(cwd: string, mode: string): ProbeOutcome uses files, shell {
   let env: Map<string, string> = new Map()
   env.set("GIT_OPTIONAL_LOCKS", "0")
-  return runGitProbe(cwd, ["status", "--porcelain", `--untracked-files=${mode}`, ...projectBoundary.projectScopePathspec(cwd)], env)
+  return runGitProbe(cwd, ["-c", "status.relativePaths=true", "status", "--porcelain=v2", "--branch", `--untracked-files=${mode}`, ...projectBoundary.projectScopePathspec(cwd)], env)
 }
 
-function cleanOf(r: ProbeOutcome, mode: string): bool {
-  if (r.status != 0) {
-    return false
+function changedPath(row: string): string {
+  const fields = row[0] == "1" ? 8 : row[0] == "2" ? 9 : row[0] == "u" ? 10 : 1
+  let at = 0
+  for (let field = 0; field < fields; field += 1) {
+    at = row.indexOf(" ", at) + 1
   }
-  for (const row of r.stdout.split("\n")) {
-    const line = row.trimEnd()
-    if (line == "") {
+  return row[at] == "\"" ? row.slice(at + 1) : row.slice(at)
+}
+
+function statusOf(r: ProbeOutcome, mode: string): TreeStatus {
+  let status: TreeStatus = { hasUpstream: false, unpushed: 0, clean: r.status == 0 }
+  for (const line of r.status == 0 ? r.stdout.split("\n") : []) {
+    const row = line.trimEnd()
+    if (row.startsWith(AHEAD)) {
+      status.hasUpstream = true
+      status.unpushed = int(row.slice(AHEAD.length, row.indexOf(" ", AHEAD.length))) ?? 0
+    }
+    if (row == "" || row[0] == "#") {
       continue
     }
-    let path = line.slice(2).trimStart()
-    if (path.startsWith("\"")) {
-      path = path.slice(1)
-    }
-    if (path.endsWith("\"")) {
-      path = path.slice(0, path.length - 1)
-    }
-    if (path.startsWith(`${projectConfig.MERCURY_PROJECT_DIR}/health/`)) {
+    const path = changedPath(row)
+    if (path.startsWith(`${projectConfig.MERCURY_PROJECT_DIR}/health/`) || (mode == "normal" && path == `${projectConfig.MERCURY_PROJECT_DIR}/`)) {
       continue
     }
-    if (mode == "normal" && path == `${projectConfig.MERCURY_PROJECT_DIR}/`) {
-      continue
-    }
-    return false
+    status.clean = false
   }
-  return true
+  return status
 }
 
 function fmtWindow(ms: int): string {
@@ -203,23 +194,23 @@ function fmtWindow(ms: int): string {
   return ms >= 60000 ? `${Math.round(span / 60000)} min` : `${Math.round(span / 1000)} s`
 }
 
-door function restingProbe(key: string): bool {
-  const entry = probeEntries.get(key)
-  return entry != null && clock.awake() < entry.notBefore
+door function probeRests(): bool {
+  return probeEntry != null && clock.awake() < probeEntry.notBefore
 }
 
-door function succeeded(key: string) {
-  probeEntries.delete(key)
+door function keepStatus(status: TreeStatus) {
+  probeEntry = null
+  lastStatus = status
 }
 
-door function failed(key: string, fault: string): string | null {
-  const failures = (probeEntries.get(key)?.failures ?? 0) + 1
+door function failed(fault: string): string | null {
+  const failures = (probeEntry?.failures ?? 0) + 1
   const backoff = min(PROBE_BACKOFF_CAP_MS, PROBE_FLOOR_MS * PROBE_BACKOFF_FACTOR * (2 ** (failures - 1)))
-  probeEntries.set(key, { failures, notBefore: clock.awake() + backoff })
+  probeEntry = { failures, notBefore: clock.awake() + backoff }
   if (probeNotice != null) {
     return null
   }
-  probeNotice = `git ${key == "lanes" ? "worktree list" : key == "clean" ? "status" : "rev-list"} probe failed (${fault}) \u{2014} the git facts refresh at most every ${fmtWindow(backoff)} until it succeeds`
+  probeNotice = `git status probe failed (${fault}) \u{2014} the git facts refresh at most every ${fmtWindow(backoff)} until it succeeds`
   return probeNotice
 }
 
@@ -227,63 +218,29 @@ door function gitProbeNote(): string | null {
   return probeNotice
 }
 
-door function heldUpstream(): UpstreamFact | null {
-  return lastUpstream
+door function heldStatus(): TreeStatus {
+  return lastStatus ?? { hasUpstream: false, unpushed: 0, clean: false }
 }
 
-door function keepUpstream(fact: UpstreamFact) {
-  lastUpstream = fact
-}
-
-door function heldClean(): bool | null {
-  return lastClean
-}
-
-door function keepClean(clean: bool) {
-  lastClean = clean
-}
-
-function faulted(key: string, fault: string) uses files, shell, clock, random, screen {
-  const notice = failed(key, fault)
-  if (notice == null) {
-    return
+function readStatus(cwd: string, mode: string): TreeStatus uses files, shell, clock, random, screen {
+  if (probeRests()) {
+    return heldStatus()
   }
-  debugLog.logForDebugging(`[git] ${notice}`, "warn")
+  const r = probeStatus(cwd, mode)
+  const fault = r.fault
+  if (fault != null) {
+    const notice = failed(fault)
+    if (notice != null) {
+      debugLog.logForDebugging(`[git] ${notice}`, "warn")
+    }
+    return heldStatus()
+  }
+  const status = statusOf(r, mode)
+  keepStatus(status)
+  return status
 }
 
-function readUpstream(cwd: string): UpstreamFact uses files, shell, clock, random, screen {
-  const held = heldUpstream() ?? { hasUpstream: false, unpushed: 0 }
-  if (restingProbe("upstream")) {
-    return held
-  }
-  const r = probeUpstream(cwd)
-  if (r.fault != null) {
-    faulted("upstream", r.fault)
-    return held
-  }
-  succeeded("upstream")
-  const fact = upstreamOf(r)
-  keepUpstream(fact)
-  return fact
-}
-
-function readClean(cwd: string, mode: string): bool uses files, shell, clock, random, screen {
-  const held = heldClean() ?? false
-  if (restingProbe("clean")) {
-    return held
-  }
-  const r = probeClean(cwd, mode)
-  if (r.fault != null) {
-    faulted("clean", r.fault)
-    return held
-  }
-  succeeded("clean")
-  const clean = cleanOf(r, mode)
-  keepClean(clean)
-  return clean
-}
-
-type WorkingTree = { branchName: string, commitHash: string, isClean: bool }
+type WorkingTree = { branchName: string, commitHash: string, isClean: bool, isHeadOnRemote: bool, unpushedCount: int }
 
 function workingTree(cwd: string, mode: string): WorkingTree | null uses files, shell, clock, random, screen {
   const commitHash = gitFilesystem.getCachedHead(cwd)
@@ -291,35 +248,14 @@ function workingTree(cwd: string, mode: string): WorkingTree | null uses files, 
   if (commitHash == "" && (branchName == "" || branchName == "HEAD")) {
     return null
   }
-  return { branchName, commitHash, isClean: readClean(cwd, mode) }
+  const status = readStatus(cwd, mode)
+  return { branchName, commitHash, isClean: status.clean, isHeadOnRemote: status.hasUpstream, unpushedCount: status.unpushed }
 }
 
 function getGitState(cwd: string, options: GitStateOptions): GitRepoState | null uses files, shell, clock, random, screen {
-  const mode = options.untrackedFiles ?? (options.fresh == true ? "all" : "normal")
-  const tree = workingTree(cwd, mode)
+  const tree = workingTree(cwd, options.untrackedFiles ?? (options.fresh == true ? "all" : "normal"))
   if (tree == null) return null
-  const upstream = readUpstream(cwd)
-  return {
-    ...tree,
-    isHeadOnRemote: upstream.hasUpstream,
-    remoteUrl: getRemoteUrl(cwd),
-    unpushedCount: upstream.unpushed,
-    worktreeCount: gitFilesystem.getWorktreeCountFromFs(cwd),
-  }
-}
-
-function getGitWorktreeLanes(cwd: string): worktrees.Lanes uses files, shell, clock, random, screen {
-  if (restingProbe("lanes")) {
-    return { lanes: [], unavailable: { state: "unavailable", note: "git worktree list failed" } }
-  }
-  const value = worktrees.gitWorktreesAsync(cwd)
-  const failure = value.unavailable?.failure
-  if (failure != null) {
-    faulted("lanes", failure)
-  } else {
-    succeeded("lanes")
-  }
-  return value
+  return { ...tree, remoteUrl: getRemoteUrl(cwd), worktreeCount: gitFilesystem.getWorktreeCountFromFs(cwd) }
 }
 
 function getGithubRepo(cwd: string): string | null uses files, shell, clock, random, screen {

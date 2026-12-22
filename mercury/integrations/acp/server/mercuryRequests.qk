@@ -36,7 +36,7 @@ function failed(details: string): acpConnection.RequestError {
 }
 
 function workbench(): json.Value uses files, shell, clock, random, screen {
-  const snap = workbenchProjection.resolveWorkbenchSnapshot(clock.now())
+  const snap = workbenchProjection.resolveWorkbenchSnapshot(clock.now(), true)
   if (snap == null) {
     const disabled: NoWorkbench = { threads: [], lanes: [], missions: [], artifactHeads: [], unavailable: "the workbench projection is disabled" }
     return valueOf(json.stringify(disabled))

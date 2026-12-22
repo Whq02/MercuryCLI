@@ -6,12 +6,12 @@ function idle(): HomeFacts {
   return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false, onboarding: null }
 }
 
-const READ_STALE_NS = 10000000000
+const READ_KEPT_NS = 10000000000
 
 cache(16) let held: Map<string, HomeFacts> = new Map()
 cache(16) let projects: Map<string, HomeFacts> = new Map()
 
-let reading: Map<string, int> = new Map()
+cache(16) let asked: Map<string, int> = new Map()
 
 let landed: Map<string, bool> = new Map()
 
@@ -28,11 +28,11 @@ door function projectFacts(cwd: string): HomeFacts | null {
 
 door function claimRead(model: string, cwd: string): bool {
   const key = `${model}\n${cwd}`
-  const since = reading.get(key)
-  if (since != null && clock.ticks() - since < READ_STALE_NS) {
+  const since = asked.get(key)
+  if (since != null && clock.ticks() - since < READ_KEPT_NS) {
     return false
   }
-  reading.set(key, clock.ticks())
+  asked.set(key, clock.ticks())
   return true
 }
 
@@ -41,7 +41,6 @@ door function holdRead(model: string, cwd: string, facts: HomeFacts) {
   const before = held.get(key)
   held.set(key, facts)
   projects.set(cwd, facts)
-  reading.delete(key)
   if (before == null || !same(before, facts)) {
     landed.set(key, true)
   }

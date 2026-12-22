@@ -172,7 +172,7 @@ function gatherCurrentWork(effort: string, now: int): CurrentWork uses files, sh
     workspace: filesCwd.getCwd(""),
     run,
     tasks: listedTasks(),
-    workbench: workbenchProjection.resolveWorkbenchSnapshot(now),
+    workbench: workbenchProjection.resolveWorkbenchSnapshot(now, false),
     model,
     effortLabel: target == null ? null : modelEffort.getDisplayedEffortLabel(target, effort),
     contextPct: ctx.usedPct,

@@ -129,7 +129,7 @@ function resolve(ref: resourceContracts.ParsedRef, _ctx: resourceContracts.Resou
   if (head != "" && head != "current" && head != "thread" && head != "lane") {
     return resourceContracts.missing("absent", `unknown workbench form '${head}' \u{2014} forms: current \u{b7} thread/<id> \u{b7} lane/<id>`)
   }
-  const snap = workbenchProjection.resolveWorkbenchSnapshot(clock.now())
+  const snap = workbenchProjection.resolveWorkbenchSnapshot(clock.now(), true)
   if (snap == null) {
     return resourceContracts.missing("unavailable", DISABLED)
   }

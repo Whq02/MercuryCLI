@@ -1,8 +1,5 @@
 function prefetched(): int uses files, shell, clock, random, screen {
   requestContext.getUserContext()
-  if (processState.getIsNonInteractiveSession() || trust.checkHasTrustDialogAccepted()) {
-    requestContext.getSystemContext()
-  }
   dapAdapters.isDapToolCatalogEnabled(filesCwd.getOriginalCwd())
   changeDetector.initialize()
   if (trust.checkHasTrustDialogAccepted()) {

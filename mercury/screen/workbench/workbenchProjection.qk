@@ -97,8 +97,8 @@ function executionFactOf(r: execution.ExecutionRecord): workbenchSelectors.Execu
   return fact
 }
 
-function listGitWorktreeLanes(cwd: string): sourceState.SourceState<workbenchSelectors.GitWorktreeLaneFact[]> uses files, shell, clock, random, screen {
-  const found = git.getGitWorktreeLanes(cwd)
+function listGitWorktreeLanes(cwd: string): sourceState.SourceState<workbenchSelectors.GitWorktreeLaneFact[]> uses files, clock {
+  const found = worktrees.linkedWorktrees(cwd)
   const unavailable = found.unavailable
   if (unavailable != null) {
     const gone = sourceState.sourceUnavailable(unavailable.note, false)
@@ -106,8 +106,8 @@ function listGitWorktreeLanes(cwd: string): sourceState.SourceState<workbenchSel
   }
   let lanes: workbenchSelectors.GitWorktreeLaneFact[] = []
   for (const w of found.lanes) {
-    if (w.isMain || lanes.length >= 20) {
-      continue
+    if (lanes.length >= 20) {
+      break
     }
     let fact: workbenchSelectors.GitWorktreeLaneFact = { path: installProvenance.realpathSafe(w.path), head: w.head }
     const branch = w.branch
@@ -140,7 +140,21 @@ function listArtifactHeadFacts(cwd: string): sourceState.SourceState<workbenchSe
   return sourceState.sourceReady(facts)
 }
 
-function gatherWorkbenchInputs(now: int): Gathered uses files, shell, clock, random, screen {
+function generationNow(cwd: string, treeDigest: string | null): workbenchContracts.WorkbenchGeneration uses files, shell, clock, random, screen {
+  const repo = git.getGitState(cwd, { untrackedFiles: "normal" })
+  let generation: workbenchContracts.WorkbenchGeneration = {}
+  if (treeDigest != null) {
+    generation.treeDigest = treeDigest
+  }
+  if (repo != null) {
+    generation.headSha = repo.commitHash
+    generation.branch = repo.branchName
+    generation.clean = repo.isClean
+  }
+  return generation
+}
+
+function gatherWorkbenchInputs(now: int, whole: bool): Gathered uses files, shell, clock, random, screen {
   const cwd = filesCwd.getCwd("")
   const owner = resolveOwner.processMainOwner()
   let richTasks: Map<string, workbenchSelectors.RichTaskFact> = new Map()
@@ -162,18 +176,10 @@ function gatherWorkbenchInputs(now: int): Gathered uses files, shell, clock, ran
       mainRunSnap = load.snapshot
     }
   }
-  const treeDigest = verificationState.computeWorkingTreeDigest(cwd, false)
-  const repo = git.getGitState(cwd, { untrackedFiles: "normal" })
-  let generation: workbenchContracts.WorkbenchGeneration = {}
-  if (treeDigest != null) {
-    generation.treeDigest = treeDigest
-  }
-  if (repo != null) {
-    generation.headSha = repo.commitHash
-    generation.branch = repo.branchName
-    generation.clean = repo.isClean
-  }
   const artifacts = listArtifactHeadFacts(cwd)
+  const compared = whole || sourceState.valueOr(artifacts, []).some(artifact => artifact.treeDigest != null)
+  const treeDigest = compared ? verificationState.computeWorkingTreeDigest(cwd, false) : null
+  const generation: workbenchContracts.WorkbenchGeneration = whole ? generationNow(cwd, treeDigest) : treeDigest == null ? {} : { treeDigest }
   const gitWorktrees = listGitWorktreeLanes(cwd)
   const inputs: workbenchSelectors.WorkbenchSourceInputs = {
     now,
@@ -224,7 +230,7 @@ door function composed(inputs: workbenchSelectors.WorkbenchSourceInputs): workbe
 }
 
 door function startRefresh(now: int) uses files, shell, clock, random, screen {
-  lane = serialCoalescer.started(lane, jobs.kept(spawn gatherWorkbenchInputs(now)))
+  lane = serialCoalescer.started(lane, jobs.kept(spawn gatherWorkbenchInputs(now, false)))
 }
 
 door function endedToken(): int {
@@ -293,13 +299,14 @@ door function nextOneShotVersion(): int {
   return oneShotVersion - 1
 }
 
-function resolveWorkbenchSnapshot(now: int): workbenchContracts.WorkbenchSnapshot | null uses files, shell, clock, random, screen {
+function resolveWorkbenchSnapshot(now: int, whole: bool): workbenchContracts.WorkbenchSnapshot | null uses files, shell, clock, random, screen {
   if (!workbenchContracts.workbenchEnabled()) {
     return null
   }
   const live = getWorkbenchSnapshot()
   if (live != null) {
-    return withLiveAttention(live, now)
+    const cwd = filesCwd.getCwd("")
+    return withLiveAttention(whole ? { ...live, generation: generationNow(cwd, verificationState.computeWorkingTreeDigest(cwd, false)) } : live, now)
   }
-  return withLiveAttention(workbenchSelectors.composeWorkbenchSnapshot(gatherWorkbenchInputs(now).inputs, nextOneShotVersion()), now)
+  return withLiveAttention(workbenchSelectors.composeWorkbenchSnapshot(gatherWorkbenchInputs(now, whole).inputs, nextOneShotVersion()), now)
 }

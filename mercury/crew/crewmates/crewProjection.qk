@@ -71,7 +71,7 @@ function composeCrewSnapshot(version: int): CrewSnapshotV1 uses files, shell, cl
   const agents = store.agents.values()
   const identity = identityHealth(agents)
   const labels = crewIdentity.displayLabelsOf(agents)
-  const wb = workbenchProjection.resolveWorkbenchSnapshot(clock.now())
+  const wb = workbenchProjection.resolveWorkbenchSnapshot(clock.now(), false)
   const workbench = workbenchHealth(wb)
   let threadsByAgent: Map<string, workbenchContracts.WorkbenchThreadRow> = new Map()
   for (const row of wb?.threads ?? []) {
