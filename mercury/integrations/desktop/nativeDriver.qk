@@ -169,18 +169,6 @@ function hostAsk(method: string): nativeHost.HostAsk {
   return { method, held: { buttons: [], keys: [] }, request: false, display: 0, region: null, pid: 0, depth: 0, count: 0, scope: "app", web: false, observation: false, element: null, text: "", name: "", identity: "", tty: "", front: null, from: null, to: null, button: "", clicks: 0, key: "", modifiers: [], gapMs: null, deltaX: 0, deltaY: 0, wheel: false }
 }
 
-function hostCall(ask: nativeHost.HostAsk, limitMs: int | null): HostCall uses files, shell, clock {
-  if (ask.method != "releaseAll" && desktopHandoff.check()) {
-    return desktopTransport.stopped()
-  }
-  const injecting = desktopHandoff.begins(ask.method)
-  const answer = desktopTransport.exchange(ask, limitMs)
-  if (injecting) {
-    desktopHandoff.ended()
-  }
-  return answer
-}
-
 function headOf(text: string): nativeHost.HostHead | null {
   const end = text.indexOf("\n")
   const line = end < 0 ? text : text.slice(0, end)
@@ -207,7 +195,7 @@ function requestGrantsOnce(refusal: desktopDriver.DesktopError): desktopDriver.D
   if (refusal.kind == "permission" && !grantsAsked()) {
     let ask = hostAsk("permissions")
     ask.request = true
-    hostCall(ask, null)
+    desktopTransport.exchange(ask, null)
   }
   return refusal
 }
@@ -238,7 +226,7 @@ function answered(call: HostCall, method: string, unanswered: string): Answered 
 }
 
 function liveWindowsRead<T>(read: () => T uses files, shell fails nativeHost.HostFault, displays: bool = false): desktopDriver.DesktopAnswer<T> uses files, shell, clock {
-  if (desktopHandoff.check() || desktopTransport.interrupted()) {
+  if (desktopTransport.interrupted()) {
     return { state: "error", error: classifyThrown("aborted") }
   }
   const value = read() catch (e: nativeHost.HostFault) {
@@ -257,7 +245,7 @@ function readPermissions(): desktopDriver.DesktopAnswer<desktopDriver.DesktopPer
   if (nativeHost.onWindows()) {
     return liveWindowsRead(() => nativeHost.windowsPermissions())
   }
-  const reply = answered(hostCall(hostAsk("permissions"), null), "permissions", NO_HOST_ANSWER)
+  const reply = answered(desktopTransport.exchange(hostAsk("permissions"), null), "permissions", NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
@@ -288,7 +276,7 @@ function nativeRequestPermissions(): desktopDriver.DesktopAnswer<desktopDriver.D
   }
   let ask = hostAsk("permissions")
   ask.request = true
-  const reply = answered(hostCall(ask, null), "permissions", NO_HOST_ANSWER)
+  const reply = answered(desktopTransport.exchange(ask, null), "permissions", NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
@@ -330,7 +318,7 @@ function nativeDisplays(): desktopDriver.DesktopAnswer<desktopDriver.DesktopDisp
       return value
     }, true)
   }
-  const reply = answered(hostCall(hostAsk("displays"), null), "displays", NO_HOST_ANSWER)
+  const reply = answered(desktopTransport.exchange(hostAsk("displays"), null), "displays", NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
@@ -416,21 +404,21 @@ function captureHeldNote(): string uses files, shell {
 function captureCall(ask: nativeHost.HostAsk): Answered uses files, shell, clock, random {
   if (files.system() != "macos") {
     const overlay = files.system() == "linux" ? pilotSignal.open(desktopClaim.desktopClaimPath() + ".point", false) : null
-    if (overlay == null) { return answered(hostCall(ask, null), "capture", NO_HOST_ANSWER) }
+    if (overlay == null) { return answered(desktopTransport.exchange(ask, null), "capture", NO_HOST_ANSWER) }
     const clear = pilotSignal.waitForFrame(overlay, CAPTURE_CHILD_TIMEOUT_MS)
-    const reply: HostCall = clear ? hostCall(ask, null) : { kind: "deadline" }
+    const reply: HostCall = clear ? desktopTransport.exchange(ask, null) : { kind: "deadline" }
     pilotSignal.camera(overlay, false)
     pilotSignal.close(overlay)
     return answered(reply, "capture", NO_HOST_ANSWER)
   }
-  const first = hostCall(ask, CAPTURE_CHILD_TIMEOUT_MS)
+  const first = desktopTransport.exchange(ask, CAPTURE_CHILD_TIMEOUT_MS)
   if (first.kind != "deadline") {
     return answered(first, "capture", NO_HOST_ANSWER)
   }
   const spread = CAPTURE_CHILD_RETRY_HIGH_MS - CAPTURE_CHILD_RETRY_LOW_MS
   const roll = random.bytes(2)
   desktopTransport.pause(CAPTURE_CHILD_RETRY_LOW_MS + (roll[0] * 256 + roll[1]) % spread)
-  const second = hostCall(ask, CAPTURE_CHILD_TIMEOUT_MS)
+  const second = desktopTransport.exchange(ask, CAPTURE_CHILD_TIMEOUT_MS)
   if (second.kind != "deadline") {
     return answered(second, "capture", NO_HOST_ANSWER)
   }
@@ -499,7 +487,7 @@ function sequenceFront(withCursor: bool): desktopDriver.DesktopAnswer<desktopDri
   if (refused != null) {
     return { state: "error", error: refused }
   }
-  if (desktopHandoff.check() || desktopTransport.interrupted()) {
+  if (desktopTransport.interrupted()) {
     return { state: "error", error: classifyThrown("aborted") }
   }
   try {
@@ -522,7 +510,7 @@ function nativeFrontmostApplication(withCursor: bool = false): desktopDriver.Des
     return liveWindowsRead(() => application(nativeHost.winRead(() => winDesktop.frontmostApplication())))
   }
   const onMac = files.system() == "macos"
-  const call = hostCall(hostAsk(withCursor ? "frontWithCursor" : "frontmost"), onMac ? FRONTMOST_TIMEOUT_MS : null)
+  const call = desktopTransport.exchange(hostAsk(withCursor ? "frontWithCursor" : "frontmost"), onMac ? FRONTMOST_TIMEOUT_MS : null)
   const unread = "the frontmost application could not be read from macOS \u{2014} no cached application was used"
   if (onMac && call.kind != "answered") {
     return { state: "error", error: classifyThrown(unread) }
@@ -610,7 +598,7 @@ function stillOwned(record: concourseRecord.ConcourseWorkerRecordV1, attached: c
 function ownXTerminal(window: int): desktopDriver.DesktopApplication | null uses files, shell, clock {
   let ask = hostAsk("ownTerminal")
   ask.front = window
-  const answer = hostCall(ask, nativeHost.ownerTimeout())
+  const answer = desktopTransport.exchange(ask, nativeHost.ownerTimeout())
   const found = answer.kind == "answered" ? terminalWindow(answer.text) : null
   if (found == null || window > 0 && found.windowId != `${window}`) {
     return null
@@ -673,7 +661,7 @@ function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | 
   ask.identity = terminal.identity
   ask.tty = tty
   ask.front = parseInt(front.windowId ?? "0")
-  const call = hostCall(ask, nativeHost.ownerTimeout())
+  const call = desktopTransport.exchange(ask, nativeHost.ownerTimeout())
   const raw = call.kind == "answered" ? terminalWindow(call.text) : null
   if (owner != null && ownerApp != null && !stillOwned(owner, ownerApp, ownerPid)) {
     return { state: "ok", value: null }
@@ -710,7 +698,7 @@ function nativeFocusedText(app: desktopDriver.DesktopApplication): desktopDriver
   }
   let ask = hostAsk("focusedText")
   ask.pid = pid
-  const reply = answered(hostCall(ask, TREE_SUBPROCESS_TIMEOUT_MS), "focusedText", `the focused terminal text could not be read: no answer within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds`)
+  const reply = answered(desktopTransport.exchange(ask, TREE_SUBPROCESS_TIMEOUT_MS), "focusedText", `the focused terminal text could not be read: no answer within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds`)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
@@ -739,7 +727,7 @@ function queryCall(method: DesktopQuery, ask: nativeHost.HostAsk): Answered uses
   if (!queryPlatforms(method).includes(platformName())) {
     return { state: "error", error: { kind: "unavailable", note: `${method} is unsupported on ${platformName()} in this release` } }
   }
-  return answered(hostCall(ask, TREE_SUBPROCESS_TIMEOUT_MS), method, `${method} failed: no answer within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds (the application may not be responding)`)
+  return answered(desktopTransport.exchange(ask, TREE_SUBPROCESS_TIMEOUT_MS), method, `${method} failed: no answer within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds (the application may not be responding)`)
 }
 
 function elementAsk(method: string, pid: int, element: desktopDriver.DesktopTreeElement): nativeHost.HostAsk {
@@ -938,7 +926,7 @@ function waitForChange(pid: int, ms: int): bool | null uses files, shell, clock 
   let ask = hostAsk("waitForChange")
   ask.pid = pid
   ask.waitMs = max(0, ms)
-  const reply = answered(hostCall(ask, max(0, ms) + TREE_SUBPROCESS_TIMEOUT_MS), ask.method, NO_HOST_ANSWER)
+  const reply = answered(desktopTransport.exchange(ask, max(0, ms) + TREE_SUBPROCESS_TIMEOUT_MS), ask.method, NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return null
   }
@@ -971,7 +959,7 @@ function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: 
   ask.observation = observation
   ask.withLayout = limits.withLayout
   const onMac = files.system() == "macos"
-  const reply = answered(hostCall(ask, onMac ? TREE_SUBPROCESS_TIMEOUT_MS : null), "tree", `the accessibility tree of ${app.name} could not be read within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds (the application may not be responding)`)
+  const reply = answered(desktopTransport.exchange(ask, onMac ? TREE_SUBPROCESS_TIMEOUT_MS : null), "tree", `the accessibility tree of ${app.name} could not be read within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds (the application may not be responding)`)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
@@ -1044,7 +1032,7 @@ function nativeCursor(): desktopDriver.DesktopAnswer<desktopDriver.DesktopCursor
       return value
     })
   }
-  const reply = answered(hostCall(hostAsk("cursor"), null), "cursor", NO_HOST_ANSWER)
+  const reply = answered(desktopTransport.exchange(hostAsk("cursor"), null), "cursor", NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
@@ -1065,7 +1053,7 @@ function act(kind: desktopDriver.DesktopActKind, at: desktopDriver.DesktopPoint 
   let sent = ask
   sent.held = heldState()
   if (at != null) { pilotSignal.point(at.x, at.y) }
-  const reply = answered(hostCall(sent, null), ask.method, NO_HOST_ANSWER)
+  const reply = answered(desktopTransport.exchange(sent, null), ask.method, NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
@@ -1193,7 +1181,7 @@ function nativeHeld(): desktopDriver.DesktopAnswer<desktopDriver.DesktopHeld> us
 function nativeReleaseAll(): desktopDriver.DesktopAnswer<desktopDriver.DesktopHeld> uses files, shell, clock, screen {
   let ask = hostAsk("releaseAll")
   ask.held = heldState()
-  const reply = answered(hostCall(ask, null), "releaseAll", NO_HOST_ANSWER)
+  const reply = answered(desktopTransport.exchange(ask, null), "releaseAll", NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }

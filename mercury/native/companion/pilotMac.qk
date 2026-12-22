@@ -93,9 +93,7 @@ door function tap(_proxy: int, kind: int, event: int, _context: int): int uses s
   let s: pilotUi.Scene = value
   let taken = false
   try {
-    s.consumed = false
     taken = handle(s, kind & 0xffffffff, event)
-    if (s.consumed) { pilotSignal.consumed(system.call(windowMac.cg("CGEventGetTimestamp"), "p>p", [event]) / 1000000) }
   } catch (e: system.Missing) {
     pilotInput.lost(s)
   }

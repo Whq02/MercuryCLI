@@ -119,21 +119,6 @@ door function listen(server: int): Feed | null uses shell fails system.Missing {
   return { extension, root, devices: list }
 }
 
-door function lastPhysical(server: int, feed: Feed): int | null uses shell fails system.Missing {
-  let stamp: int | null = null
-  const pending = poll(server, 0)
-  for (let i = 0; i < pending; i += 1) {
-    const event = read(server, feed.extension)
-    const raw = decode(event, feed.extension, feed.root, 0)
-    free(server, feed.extension, event)
-    if (raw == null) { continue }
-    if (raw.kind == 13 && feed.devices.keyboards.includes(raw.source) || (raw.kind == 15 || raw.kind == 17) && feed.devices.pointers.includes(raw.source)) {
-      stamp = raw.time
-    }
-  }
-  return stamp
-}
-
 door function attach(pane: window.X11): Watch | null uses shell fails system.Missing {
   const server = pane.server
   const feed = listen(server)
@@ -326,9 +311,6 @@ function wait(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene, ms: int)
     if (decoded.kind == 22) { return false }
     s.consumed = false
     handle(pane, watch, s, decoded)
-    if (s.consumed && (decoded.kind == 2 || decoded.kind == 4 || decoded.kind == 6 || decoded.kind == 13 || decoded.kind == 17)) {
-      pilotSignal.consumed(decoded.time)
-    }
     sync(pane, watch, s)
     if (s.events.length > 0 || s.consumed) { break }
   }
