@@ -15,6 +15,10 @@ door function opened(folder: string, root: string, id: string) {
   session = id
 }
 
+door function released() {
+  session = ""
+}
+
 door function owner(): string {
   return session
 }

@@ -61,8 +61,17 @@ function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files,
     }
     processState.switchSession(opened)
   }
+  if (kind == "switch") leaveDraft()
   chat.hopTo(record, kind)
   chat.orderDue(HOP)
+}
+
+function leaveDraft() uses files, clock {
+  const draft = chat.draftDue(clock.now(), true)
+  if (draft != null) {
+    promptDraft.saveDraft(promptDraft.owner(), draft)
+  }
+  promptDraft.released()
 }
 
 function seatWaitTick() uses files, shell, screen, network, clock, random, secrets {
@@ -142,6 +151,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
       hopInto(landing.record, started ? "bind" : "switch")
     },
     "new" => {
+      leaveDraft()
       bornSession.startBirth(bornSession.newHere(), true)
       const root = landing.root
       if (root != null) {
