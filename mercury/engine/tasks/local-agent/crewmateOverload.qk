@@ -6,10 +6,9 @@ const OVERLOAD_PROBE_WINDOW_MS = 60 * 60000
 const OVERLOAD_PROBE_REQUEST_MS = 30000
 const CREWMATE_OVERLOAD_RESUME_NOTE = "The provider is answering again and you were resumed by yourself after it was overloaded and paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it."
 
-type Episode = { openedAtMs: int, deaths: int, probes: int }
+type Episode = { openedAtMs: int, deaths: int }
 
-function nextOverloadProbeDelayMs(episode: Episode, now: int, afterDeath: bool): int | null {
-  const elapsed = now - episode.openedAtMs
+function nextOverloadProbeDelayMs(elapsed: int, afterDeath: bool): int | null {
   const left = OVERLOAD_PROBE_WINDOW_MS - elapsed
   if (left <= 0) {
     return null
