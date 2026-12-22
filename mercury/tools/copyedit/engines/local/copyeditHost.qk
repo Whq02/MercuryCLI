@@ -210,7 +210,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
   }
   const command = ggufServer.findLlamaServer()
   if (command == null) {
-    return refusedStart("Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.")
+    return refusedStart("Copyedit runs its local engines on llama.cpp and none is installed: type /model and press Enter on the row install llama.cpp, then run Copyedit again.")
   }
   const cwd = filesCwd.getCwd("")
   stopOrphanedCopyeditEngines(cwd)
@@ -273,7 +273,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
     const needs = row.needsBuild
     const found = gone && needs != null ? buildOf(command ?? "") : null
     if (found != null && needs != null && found.build >= UPSTREAM_BUILD_FLOOR && found.build < (needs ?? 0)) {
-      return refusedStart(`This llama.cpp is ${found.version} (build ${found.build}) and ${row.label} needs build ${needs ?? 0} or newer: update llama.cpp (macOS: brew upgrade llama.cpp; Windows: winget upgrade llama.cpp), then run Copyedit again.`)
+      return refusedStart(`This llama.cpp is ${found.version} (build ${found.build}) and ${row.label} needs build ${needs ?? 0} or newer: update this llama.cpp, or type /model and press Enter on the row install llama.cpp, then run Copyedit again.`)
     }
     return refusedStart(gone ? `llama-server stopped while loading ${row.label}: read its log at ${log}, then run Copyedit again.` : `llama-server has not loaded ${row.label} in time: read its log at ${log}, then run Copyedit again.`)
   }
