@@ -10,7 +10,7 @@ type CommandHookRun = { command: string, shell: string, name: string, event: str
 
 type Started = { child: int, end: CommandHookEnd | null, began: clock.Awake, deadline: clock.Awake, timeoutMs: int, carried: string }
 
-type Prepared = { command: string, env: Map<string, string>, cwd: string, secrets: string[] }
+type Prepared = { command: string, starter: string, env: Map<string, string>, cwd: string, secrets: string[] }
 
 type Spawned = { child: int, carried: string }
 
@@ -81,9 +81,19 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
   if (windows && !powershell) {
     command = winShHookCommand(command)
   }
-  const prefix = flagRegistry.flagEnv("MERCURY_SHELL_PREFIX")
-  if (!powershell && prefix != null && prefix != "") {
-    command = shellPrefix.formatShellPrefixCommand(prefix, windows ? command : shellPrefix.shStartLine(command))
+  const prefix = powershell ? "" : flagRegistry.flagEnv("MERCURY_SHELL_PREFIX") ?? ""
+  let starter = ""
+  if (!windows && !powershell) {
+    const bash = shellRecord.shellRecord() catch (e: shellRecord.NoShell) {
+      fail Unprepared { detail: `Hook "${run.command}" runs under bash, and no bash is available: ${e.message}` }
+    }
+    starter = bash.path
+    if (prefix != "") {
+      command = shellPrefix.formatShellPrefixCommand(prefix, shellPrefix.shellStartLine(bash.path, command))
+      starter = "/bin/sh"
+    }
+  } else if (prefix != "") {
+    command = shellPrefix.formatShellPrefixCommand(prefix, command)
   }
   if (windows && !powershell) {
     command = `${windowsShellRoad.UTF8_CONSOLE}\n${command}`
@@ -96,7 +106,7 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
   if (cwd != wanted) {
     debugLog.logForDebugging(`hook cwd ${wanted} is gone; running in ${cwd} instead`, "warn")
   }
-  return { command, env, cwd, secrets: subprocessEnv.handedOnSecrets("window", true) }
+  return { command, starter, env, cwd, secrets: subprocessEnv.handedOnSecrets("window", true) }
 }
 
 function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files, shell, clock, random fails Unprepared, NotHandedOver, shell.NotStarted {
@@ -108,7 +118,7 @@ function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files,
     return { child: shell.start([pwsh, ...powershellProvider.buildPowerShellArgs(prepared.command)], { env: prepared.env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
   }
   if (files.system() != "windows") {
-    return { child: shell.start(prepared.command, { env: prepared.env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
+    return { child: shell.start([prepared.starter, "-c", prepared.command], { env: prepared.env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
   }
   const bash = windowsShellRoad.hookBashShell(run.command) catch (e: windowsShellRoad.NoBash) {
     fail Unprepared { detail: e.message }
