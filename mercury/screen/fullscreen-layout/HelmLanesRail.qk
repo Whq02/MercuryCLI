@@ -62,7 +62,7 @@ function fitRailName(name: string, budget: int): string {
 }
 
 const WORK_TICK_MS = 160
-const RUN_MARK = "\u{281b}"
+const RUN_MARK = "\u{283f}"
 
 type RailSpec = {
   glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
