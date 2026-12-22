@@ -92,7 +92,7 @@ function showEffort(mut s: State, level: string, busy: bool): bool {
   if (facts == null || busy) {
     return false
   }
-  s.facts = { ...facts, effort: level }
+  s.facts = { ...facts, effort: level, effortSent: null }
   return true
 }
 
