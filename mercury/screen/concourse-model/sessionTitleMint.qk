@@ -1,10 +1,6 @@
 const HEAD_BYTES = 1048576
 
-const RETRY_MS = 900000
-
-const SWEEP_CAP = 12
-
-const BEAT_MS = 2000
+const TRIES = 2
 
 type HeadFacts = { assistantTurns: int, description: string }
 
@@ -46,10 +42,10 @@ function textOf(content: json.Value): string {
   return texts.join(" ")
 }
 
-function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts uses files, shell, clock {
+function transcriptHeadFacts(record: string): HeadFacts uses files, clock {
   let assistantTurns = 0
   let parts: string[] = []
-  historyParts.historyLines(workerTranscript.workerTranscriptPath(sessionId, workspaceId), 0, HEAD_BYTES, line => {
+  historyParts.historyLines(record, 0, HEAD_BYTES, line => {
     if (line.length < 8) {
       return false
     }
@@ -88,15 +84,27 @@ function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts 
   return { assistantTurns, description: parts.join("\n").slice(0, 1000) }
 }
 
-function mintOne(rec: concourseRecord.ConcourseWorkerRecordV1, description: string): bool uses files, shell, screen, network, clock, random, secrets {
-  const title = sessionTitle.generateSessionTitle(description, rec.modelKey)
-  if (title == null) {
-    return false
+type Minting = { sessionId: string, tries: int, titled: bool, flight: int }
+
+let minting: Minting = { sessionId: "", tries: 0, titled: false, flight: -1 }
+
+door function noteAsked(sessionId: string) {
+  if (minting.sessionId == sessionId) {
+    minting.tries += 1
   }
+}
+
+door function noteTitled(sessionId: string) {
+  if (minting.sessionId == sessionId) {
+    minting.titled = true
+  }
+}
+
+function keep(sessionId: string, title: string): bool uses files, shell, network, clock {
   let asked: Map<string, json.Value> = new Map()
   asked.set("op", { kind: "string", string: "sessionControl" })
   asked.set("action", { kind: "string", string: "set-title" })
-  asked.set("sessionId", { kind: "string", string: rec.sessionId })
+  asked.set("sessionId", { kind: "string", string: sessionId })
   asked.set("by", { kind: "string", string: "title-mint" })
   asked.set("title", { kind: "string", string: title })
   asked.set("titleSource", { kind: "string", string: "minted" })
@@ -104,102 +112,44 @@ function mintOne(rec: concourseRecord.ConcourseWorkerRecordV1, description: stri
   return reply.ok && protocol.text(reply.fields, "outcome") == "applied"
 }
 
-function focusedTurnActive(): bool {
-  const id = focusedConnector.focusedSessionId()
-  return id != "" && daemonConnector.turnActive(id)
-}
-
-let attempted: Map<string, int> = new Map()
-
-door function lastAttempt(sessionId: string): int | null {
-  return attempted.get(sessionId) ?? null
-}
-
-door function noteAttempt(sessionId: string, at: int) {
-  attempted.set(sessionId, at)
-}
-
-door function forgetAttempts(kept: string[]) {
-  if (attempted.size > SWEEP_CAP * 4) {
-    for (const id of [...attempted.keys()]) {
-      if (!kept.includes(id)) {
-        attempted.delete(id)
-      }
-    }
+function mint(live: runnerPorts.Live, own: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+  const rec = concourseStore.readSessionWorkers().values().find(each => each.sessionId == live.sessionId && each.endedAt == null)
+  if (rec == null) {
+    return 0
   }
-}
-
-function sweep(): int uses files, shell, screen, network, clock, random, secrets {
-  let nextRetryAt = 0
-  let recs: concourseRecord.ConcourseWorkerRecordV1[] = []
-  for (const rec of concourseStore.readSessionWorkers().values()) {
-    if (rec.endedAt == null && recs.length < SWEEP_CAP) {
-      recs.push(rec)
+  const facts = transcriptHeadFacts(live.record)
+  if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, facts.assistantTurns)) {
+    if ((rec.title ?? "").trim() != "") {
+      noteTitled(live.sessionId)
     }
+    return 0
   }
-  for (const rec of recs) {
-    if (!chat.alive()) {
-      break
-    }
-    if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, 1073741824) || agyModel.isAgyModel(rec.modelKey)) {
-      continue
-    }
-    const last = lastAttempt(rec.sessionId)
-    if (last != null && clock.now() - last < RETRY_MS) {
-      nextRetryAt = nextRetryAt == 0 ? last + RETRY_MS : min(nextRetryAt, last + RETRY_MS)
-      continue
-    }
-    const facts = transcriptHeadFacts(rec.sessionId, rec.workspaceId)
-    if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, facts.assistantTurns) || facts.description.trim().length == 0) {
-      continue
-    }
-    const seat = engineModel.getEngineModel()
-    const local = localCatalogue.isLocalModelId(seat) && utilityModel.utilityCallFor(seat, false).model == seat
-    if (local && focusedTurnActive()) {
-      continue
-    }
-    const attemptedAt = clock.now()
-    noteAttempt(rec.sessionId, attemptedAt)
-    if (!mintOne(rec, facts.description)) {
-      nextRetryAt = nextRetryAt == 0 ? attemptedAt + RETRY_MS : min(nextRetryAt, attemptedAt + RETRY_MS)
-    }
-  }
-  forgetAttempts(recs.map(r => r.sessionId))
-  return nextRetryAt
-}
-
-function watching(): int uses files, shell, screen, network, clock, random, secrets {
-  let stamp = ""
-  let retryAt = 0
-  while (chat.alive() && concourseStore.daemonHome() == null) {
-    clock.sleep(BEAT_MS)
-  }
-  const watcher = catch files.watch(concourseStore.daemonHome() ?? "", false)
-  let live = watcher.ok
-  while (chat.alive()) {
-    const seen = concourseStore.workersStamp()
-    if (seen != stamp || (retryAt > 0 && clock.now() >= retryAt)) {
-      stamp = seen
-      retryAt = sweep()
-    }
-    if (watcher.ok && live) {
-      const moved = catch files.changes(watcher.value, BEAT_MS)
-      live = moved.ok
-    } else {
-      clock.sleep(BEAT_MS)
-    }
-  }
-  if (watcher.ok) {
-    files.unwatch(watcher.value) catch {}
+  noteAsked(live.sessionId)
+  const title = sessionTitle.generateSessionTitle(facts.description, own, live.selector)
+  if (title != null && keep(live.sessionId, title)) {
+    noteTitled(live.sessionId)
   }
   return 0
 }
 
-let minting = -1
-
-door function startSessionTitleMintWatch(): int uses files, shell, screen, network, clock, random, secrets {
-  if (minting < 0 || jobs.ended(minting)) {
-    minting = jobs.kept(spawn watching())
+door function turnEnded(completed: bool) uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  const own = live.target
+  if (!completed || own == null || flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
+    return
   }
-  return minting
+  if (minting.sessionId != live.sessionId) {
+    minting = { sessionId: live.sessionId, tries: 0, titled: false, flight: -1 }
+  }
+  if (minting.titled || minting.tries >= TRIES || minting.flight >= 0 && !jobs.ended(minting.flight)) {
+    return
+  }
+  minting.flight = jobs.kept(spawn mint(live, own))
+}
+
+door function turnBegins() {
+  if (runnerPorts.state().target?.family == "local" && minting.flight >= 0 && !jobs.ended(minting.flight)) {
+    jobs.cancel(minting.flight)
+    minting.tries = max(0, minting.tries - 1)
+  }
 }

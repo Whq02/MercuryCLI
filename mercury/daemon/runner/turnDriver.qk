@@ -251,6 +251,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   idleRefresh.cancel()
   wireProcess.settingsTaken()
   localWarm.cancelInFlight("a real turn takes the server")
+  sessionTitleMint.turnBegins()
   memorySwitchTurn.declareMemorySwitchMove()
   const live = runnerPorts.state()
   factsCapabilities.noteStatedContextWindow(live.selector)
@@ -346,8 +347,9 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   const limit = budgetGuard.reachedLimit()
   const cut = runnerPorts.cutError()
   const refused = runnerPorts.promptRefusal()
+  const completed = status == 0 && limit == null && cut == null && !runnerPorts.interrupted()
   idleRefresh.cancel(true)
-  idleRefresh.settled(turnId, status == 0 && limit == null && cut == null && !runnerPorts.interrupted())
+  idleRefresh.settled(turnId, completed)
   if (refused != null) {
     runnerRows.settled("refused", project.outcomeError(refused, "hook"), clock.now(), crew.working())
   } else if (limit != null) {
@@ -367,6 +369,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   runnerPorts.landed()
   runnerModel.applyHeld()
   commandQueue.holdQueuedWordsForTurnEnd(false)
+  sessionTitleMint.turnEnded(completed)
 }
 
 function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, random {

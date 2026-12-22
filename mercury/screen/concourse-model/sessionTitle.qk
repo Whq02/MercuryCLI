@@ -40,29 +40,23 @@ function titleIn(text: string): string | null {
   return trimmed == "" ? null : trimmed
 }
 
-function generateSessionTitle(description: string, ownerModel: string | null): string | null uses files, shell, screen, network, clock, random, secrets {
-  if (description.trim() == "") {
-    return null
-  }
-  if (ownerModel != null && utilityModel.agyOwnsTranscript(ownerModel)) {
-    return null
-  }
-  const call = utilityModel.labelCallFor()
-  const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
+function generateSessionTitle(description: string, own: route.Target, selector: string): string | null uses files, shell, screen, network, clock, random, secrets {
+  const call = description.trim() == "" ? null : utilityModel.labelCallFor(own, selector)
+  if (call == null) {
     return null
   }
   const request: dialog.Request = {
-    model: opened.selector,
+    model: call.selector,
     systemPrompt: prompts.TITLE_SYSTEM.split("\n"),
     history: [{ role: "user", parts: [dialog.text(description)] }],
     tools: [],
-    maxOutput: call.maxOutputTokensOverride ?? 0,
-    effort: call.effortValue ?? "",
-    thinking: call.thinkingConfig.type == "disabled" ? "" : "session",
+    maxOutput: call.maxOutput,
+    effort: call.effort,
+    thinking: call.thinks ? "session" : "",
     querySource: "generate_session_title",
     enablePromptCaching: false,
     outputFormat: TITLE_OUTPUT_FORMAT
   }
-  const answered = sideQuestion.ask(opened.target, request, "", 1, "")
+  const answered = sideQuestion.ask(call.target, request, "", 1, "")
   return answered.reply.fault != null ? null : titleIn(answered.text)
 }
