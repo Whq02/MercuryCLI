@@ -11,6 +11,7 @@ const SUB_PACKAGE_SCAN_CAP = 200
 const NODE_TEST_SCRIPT = regex.compile("\\bnode\\s+(--experimental-strip-types\\s+)?--test\\b", "")
 const NODE_TEST_FILE = regex.compile("\\.test\\.([cm]?[jt]s|[jt]sx)$", "")
 const TAP_NOT_OK = regex.compile("^not ok \\d+ - (.+?)(?: #.*)?$", "m")
+const TAP_ESCAPED = regex.compile("\\\\([\\\\#])", "g")
 const TAP_TESTS = regex.compile("^# tests (\\d+)$", "m")
 const TAP_PASS = regex.compile("^# pass (\\d+)$", "m")
 const TAP_FAIL = regex.compile("^# fail (\\d+)$", "m")
@@ -340,10 +341,14 @@ function groupInt(re: regex.Regex, text: string): int | null {
   return m == null ? null : int(regex.group(m, text, 1) ?? "")
 }
 
+function tapName(m: regex.Match, line: string): string {
+  return regex.replace(TAP_ESCAPED, grouped(m, line, 1), "$1").trim()
+}
+
 function parseNodeTestTap(out: string): Parsed {
   let failures: string[] = []
   for (const m of regex.all(TAP_NOT_OK, out)) {
-    failures.push((regex.group(m, out, 1) ?? "").trim())
+    failures.push(tapName(m, out))
   }
   const tests = groupInt(TAP_TESTS, out)
   const pass = groupInt(TAP_PASS, out)
@@ -500,7 +505,7 @@ function nodeTestCases(out: string, root: string): pythonTests.TestCaseResult[] 
     if (m == null) {
       continue
     }
-    let row: pythonTests.TestCaseResult = { id: grouped(m, lines[i], 1).trim(), outcome: "failed" }
+    let row: pythonTests.TestCaseResult = { id: tapName(m, lines[i]), outcome: "failed" }
     let fields: Map<string, string[]> = new Map()
     let indent = -1
     for (let j = i + 1; j < lines.length; j += 1) {
@@ -1062,7 +1067,7 @@ function rerunRunnerFailures(record: pythonTests.TestRunRecord, from: string, pr
       }
       patterns.push(runnerReporters.jsTestNamePattern(runner, name, parts))
     } else {
-      patterns.push(strings.escapeRegExp(name))
+      patterns.push(runnerReporters.nodeNamePattern(name))
     }
   }
   const joined = patterns.join("|")
@@ -1121,7 +1126,7 @@ function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim
     state: "ok",
     framework: "node-test",
     program,
-    runtimeArgs: [`--test-name-pattern=^${strings.escapeRegExp(name)}$`],
+    runtimeArgs: [`--test-name-pattern=^${runnerReporters.nodeNamePattern(name)}$`],
     cwd: root,
     note: `debug shim for '${name}' (node-test) \u{2014} node runs ${paths.basename(filesPath.style(), program)} directly under js-debug with the anchored name filter; breakpoints bind in the real files`
   }

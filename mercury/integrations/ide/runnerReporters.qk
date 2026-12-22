@@ -319,6 +319,14 @@ function goRunPattern(failures: string[]): string {
   return `^(${tops.map(strings.escapeRegExp).join("|")})$`
 }
 
+function nodeNamePattern(name: string): string {
+  let pattern = strings.escapeRegExp(name)
+  for (const letter of ["n", "r", "t", "v", "f"]) {
+    pattern = pattern.replaceAll(`\\\\${letter}`, `(?:\\\\${letter}|\\${letter})`)
+  }
+  return pattern
+}
+
 function jsPatternOf(text: string): string {
   return strings.escapeRegExp(text).replaceAll("\"", "\\x22").replaceAll("%", "\\x25").replaceAll("\r", "\\r").replaceAll("\n", "\\n")
 }
