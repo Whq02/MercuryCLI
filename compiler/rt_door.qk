@@ -5,6 +5,32 @@ function call(h: block, operation: number, a: int, b: int): int fails Interrupte
   return value
 }
 
+function here(h: block, operation: number, a: int, b: int): int fails Interrupted {
+  return spent(h, operation, b, rt_heap.drained(h, looked(h, operation & layout.OPERATION, a, b)))
+}
+
+function looked(h: block, call: number, a: int, b: int): int {
+  switch (call) {
+    case 11:
+      return rt_os.now(h)
+    case 46:
+      return rt_os.steady(h)
+    case 59:
+      return rt_fileops.stat(h, a)
+    case 60:
+      return rt_files.part(h, a, load(b), load(b + 8))
+    case 110:
+      return rt_files.parts(h, a, rt_heap.unbox(rt_list.get(b, 1)), rt_list.get(b, 0))
+    case 112:
+      return rt_clock.mark(h)
+    case 113:
+      return rt_clock.awake(h)
+    case 115:
+      return rt_files.lists(h, a)
+  }
+  return rt_fail.stop(1)
+}
+
 function spent(h: block, operation: number, b: int, value: int): int {
   if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
     rt_heap.free(h, b)

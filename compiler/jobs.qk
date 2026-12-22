@@ -81,7 +81,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   }
   for (const id of t.arenas) {
     const call = t.nodes[id].kids[0]
-    if (t.nodes[id].target == arenas.RUNTIME && codes.has(t.nodes[call].target)) {
+    if (t.nodes[id].target == arenas.RUNTIME && codes.has(t.nodes[call].target) || t.nodes[id].target == arenas.READS && codes.has(t.nodes[call].target + arenas.HERE)) {
       diag.reject(t, b, call, "call a function that cannot pause in arena: " + t.nodes[call].target + " waits for a door or a job")
     }
   }

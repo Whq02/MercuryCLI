@@ -6,12 +6,16 @@ const SAVED_LIMIT = 16
 const NEWEST = 24
 const SAVED_ROOM = 32
 const SAVED_SHELF = 40
-const TABLE = 48
+const LARGE = 48
+const SAVED_LOG = 56
+const TABLE = 64
+const BACK = 16
 const MOVED = 1
 
 function region(h: block, total: number): int {
   const r = load(h + layout.ARENA)
   if (r == 0) return rt_heap.region(h, total)
+  if (total + HEAD > rt_heap.REGION) return alone(h, r + LARGE, total)
   const chunk = take(h, total)
   const newest = load(r + NEWEST)
   high(h, newest)
@@ -22,6 +26,31 @@ function region(h: block, total: number): int {
   store(h + layout.LIMIT, chunk + load(chunk + rt_heap.REGION_SIZE))
   store(at, total | load(h + layout.ROOM))
   return at + 8
+}
+
+function alone(h: block, head: block, total: number): int {
+  const size = (total + HEAD + 0xffff) & -0x10000
+  const chunk = rt_heap.fresh(h, size)
+  const next = load(head)
+  store(chunk + LINK, next)
+  store(chunk + rt_heap.REGION_SIZE, size)
+  store(chunk + BACK, head)
+  if (next != 0) { store(next + BACK, chunk + LINK) }
+  store(head, chunk)
+  if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, chunk, size, 1)
+  store(h + layout.SPENT, load(h + layout.SPENT) + total)
+  store(chunk + HEAD, total | load(h + layout.ROOM))
+  return chunk + HEAD + 8
+}
+
+function returned(h: block, chunk: block): int {
+  const next = load(chunk + LINK)
+  store(load(chunk + BACK), next)
+  if (next != 0) { store(next + BACK, load(chunk + BACK)) }
+  if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanClosed(h, chunk)
+  const size = load(chunk + rt_heap.REGION_SIZE)
+  store(h + layout.HELD, load(h + layout.HELD) - size)
+  return rt_os.unreserve(chunk, size)
 }
 
 function jump(h: block, from: int, next: int): int {
@@ -49,6 +78,8 @@ function open(h: block): int {
   store(r + NEWEST, chunk)
   store(r + SAVED_ROOM, load(h + layout.ROOM))
   store(r + SAVED_SHELF, load(h + layout.SHELF))
+  store(r + SAVED_LOG, load(h + layout.SCRATCHED))
+  store(h + layout.SCRATCHED, 0)
   store(h + layout.ROOM, load(h + layout.ROOM) + rt_heap.WIDE)
   store(h + layout.SHELF, r + TABLE)
   store(h + layout.ARENA, r)
@@ -67,7 +98,11 @@ function close(h: block, value: int, refs: block): int {
   store(h + layout.LIMIT, load(r + SAVED_LIMIT))
   store(h + layout.ROOM, load(r + SAVED_ROOM))
   store(h + layout.SHELF, load(r + SAVED_SHELF))
+  store(h + layout.SCRATCHED, load(r + SAVED_LOG))
   const kept = refs != 0 && inside(origin, value) ? move(h, origin, value) : value
+  while (load(r + LARGE) != 0) {
+    returned(h, load(r + LARGE))
+  }
   rt_heap.retire(h, chain, r - HEAD)
   return kept
 }
@@ -95,7 +130,7 @@ function take(h: block, need: number): int {
     if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, chunk, load(chunk + rt_heap.REGION_SIZE), 1)
     return chunk
   }
-  const size = need + HEAD > rt_heap.REGION ? (need + HEAD + 0xffff) & -0x10000 : rt_heap.fit(h, need + HEAD, rt_heap.REGION)
+  const size = rt_heap.fit(h, need + HEAD, rt_heap.REGION)
   const fresh = rt_heap.fresh(h, size)
   store(fresh + rt_heap.REGION_SIZE, size)
   store(fresh + rt_heap.REGION_HIGH, fresh + HEAD)
@@ -267,19 +302,18 @@ function copied(h: block, s: list, v: int, shape: block, kind: number): int {
 }
 
 function pause(h: block): block {
-  if (load(h + TEAM) > 0) { return 0 }
   const r = load(h + layout.ARENA)
-  if (r == 0) {
+  const outer = below(h, r)
+  if (outer == 0) {
     return 0
   }
   const token = rt_heap.alloc(h, 40)
-  const outer = outermost(r)
   store(token, r)
   store(token + 8, load(h + layout.NEXT))
   store(token + 16, load(h + layout.LIMIT))
   store(token + 24, load(h + layout.ROOM))
   store(token + 32, load(h + layout.SHELF))
-  store(h + layout.ARENA, 0)
+  store(h + layout.ARENA, load(outer + PARENT))
   jump(h, load(outer + SAVED_NEXT), load(outer + SAVED_NEXT))
   store(h + layout.LIMIT, load(outer + SAVED_LIMIT))
   store(h + layout.ROOM, load(outer + SAVED_ROOM))
@@ -292,7 +326,7 @@ function resume(h: block, token: block): int {
     return 0
   }
   const r = load(token)
-  const outer = outermost(r)
+  const outer = below(h, r)
   store(outer + SAVED_NEXT, load(h + layout.NEXT))
   store(outer + SAVED_LIMIT, load(h + layout.LIMIT))
   store(h + layout.ARENA, r)
@@ -303,21 +337,35 @@ function resume(h: block, token: block): int {
   return 0
 }
 
-function outermost(r: block): int {
+function below(h: block, r: block): int {
+  const team = load(h + TEAM) > 0
   let outer = r
-  while (load(outer + PARENT) != 0) {
+  while (outer != 0 && load(outer + PARENT) != 0 && (!team || load(load(outer + PARENT) + PARENT) != 0)) {
     outer = load(outer + PARENT)
   }
-  return outer
+  return outer != 0 && team && load(outer + PARENT) == 0 ? 0 : outer
 }
 
 const TEAM = 4088
 const PRIVATE = 0x1000000000000000
-const SLOT = 184
 const FAILURE = 48
 const PLACE = 56
 const ESCAPE = 64
 const LOW = 176
+const TURNS = 184
+const ENDS = 192
+const FULL = 200
+const SPARE = 208
+const DONE = 216
+const FROM = 224
+const SPAN = 232
+const RESULTS = 240
+const REFS = 248
+const SLOT = 256
+const STEPS = 32
+const HELD = 1
+const LENT = 2
+const READS = 4
 
 function borrowed(h: block, value: int): bool {
   return load(h + TEAM) > 0 && value != 0 && (load(value + layout.SHARED) < 0 || (load(value - 8) & PRIVATE) == 0)
@@ -325,21 +373,136 @@ function borrowed(h: block, value: int): bool {
 
 function run(data: block): int {
   const h = heap()
-  const room = rt_os.guarded()
+  const nested = load(data + LOW) != 0
+  const room = nested ? 0 : rt_os.guarded()
   store(h + layout.FLOOR, rt_fault.sp())
   rt_fault.stack(h, 0x80000)
   if (load(data + LOW) > load(h + layout.STACK_LOW)) {
     store(h + layout.STACK_LOW, load(data + LOW))
   }
-  store(h + TEAM, data)
-  store(h + layout.ROOM, PRIVATE)
-  if (rt_fault.arm(data + ESCAPE) == 0) {
-    open(h)
-    const result = invoke(load(data + 8), data)
-    store(data + 32, result)
+  if (load(data + TURNS) != 0) {
+    serve(h, data)
+  } else if (load(data + FULL) != 0) {
+    moved(h, data)
+  } else {
+    store(h + TEAM, data)
+    store(h + layout.ROOM, PRIVATE)
+    if (rt_fault.arm(data + ESCAPE) == 0) {
+      const span = load(data + SPAN)
+      const refs = load(data + REFS) & HELD
+      if (span > 1) {
+        open(h)
+      }
+      for (let k = 0; k < span; k += 1) {
+        open(h)
+        store(data + 24, load(load(data + FROM) + k * 8))
+        const result = invoke(load(data + 8), data)
+        store(load(data + RESULTS) + k * 8, span == 1 ? result : close(h, result, refs))
+      }
+    }
   }
   rt_os.unguarded(room)
   return 0
+}
+
+function serve(h: block, data: block) {
+  const turn = stackBytes(8)
+  while (rt_os.read(load(data + TURNS), turn, 8) == 8) {
+    finish(h, load(data + 8), load(turn))
+    rt_os.write(load(data + ENDS), turn, 8)
+  }
+}
+
+function finish(h: block, entry: block, slot: block) {
+  store(slot + LOW, load(h + layout.STACK_LOW))
+  rt_native.direct(h, entry, slot, 0, 0)
+  const spare = load(slot + SPARE)
+  if (spare == 0 || load(slot + FAILURE) != 0) {
+    return
+  }
+  const full = load(slot)
+  store(slot + FULL, full)
+  store(slot, spare)
+  rt_native.direct(h, entry, slot, 0, 0)
+  if (load(slot + FULL) != 0) {
+    store(slot, full)
+    return
+  }
+  store(slot + SPARE, 0)
+  discard(full)
+}
+
+function moved(h: block, slot: block) {
+  const landing = stackBytes(104)
+  if (rt_fault.arm(landing) == 0) {
+    store(h + layout.WORKER, landing)
+    store(h + TEAM, -1)
+    open(h)
+    const results = load(slot + RESULTS)
+    for (let k = 0; k < load(slot + SPAN); k += 1) {
+      store(results + k * 8, rt_own.keep(load(results + k * 8)))
+    }
+    store(slot + FULL, 0)
+  }
+  store(h + layout.WORKER, 0)
+}
+
+function child(h: block): int {
+  const made = rt_heap.started(rt_heap.ROOMED)
+  store(made + layout.CAP, load(h + layout.CAP))
+  return made
+}
+
+function gathered(h: block, group: block, members: block, most: number, entry: block, hand: int, ends: int): int {
+  for (let j = 0; j < most; j += 1) {
+    const data = members + j * SLOT
+    store(data, child(h))
+    store(data + 8, entry)
+    store(data + FAILURE, 0)
+    store(data + LOW, 0)
+    store(data + TURNS, hand)
+    store(data + ENDS, ends)
+    store(data + 40, rt_os.matrixStart(h, group, entry, data))
+    if (load(data + 40) == 0) {
+      discard(load(data))
+      return j
+    }
+  }
+  return most
+}
+
+function prepared(h: block, slot: block, input: int, from: int, span: number, work: int, refs: block): int {
+  const made = child(h)
+  if ((refs & READS) != 0) {
+    rt_ospath.lend(h, made)
+    store(made + layout.COUNTED, 1)
+  }
+  store(slot, made)
+  store(slot + 8, work)
+  store(slot + 16, input)
+  store(slot + FROM, from)
+  store(slot + SPAN, span)
+  store(slot + REFS, refs)
+  store(slot + FAILURE, 0)
+  store(slot + TURNS, 0)
+  store(slot + FULL, 0)
+  store(slot + SPARE, (refs & READS) != 0 && (refs & HELD) != 0 ? child(h) : 0)
+  store(slot + DONE, 0)
+  return slot
+}
+
+function ended(ends: int, turn: slot): int {
+  if (rt_os.read(ends, turn, 8) == 8) {
+    store(load(turn) + DONE, 1)
+  }
+  return 1
+}
+
+function release(slot: block) {
+  discard(load(slot))
+  if (load(slot + SPARE) != 0) {
+    discard(load(slot + SPARE))
+  }
 }
 
 function dispose(chain: int): int {
@@ -357,11 +520,17 @@ function discard(h: block): int {
   let at = load(h + layout.ARENA)
   while (at != 0) {
     const parent = load(at + PARENT)
+    dispose(load(at + LARGE))
     dispose(load(at + NEWEST))
     at = parent
   }
   dispose(load(h + rt_heap.EMPTY_REGIONS))
   return rt_os.unreserve(h, rt_heap.ROOMED)
+}
+
+function apart(h: block): int {
+  const state = load(h + rt_job.STATE)
+  return rt_job.active(h) == 0 && (state == 0 || load(state + rt_job.SIMULATION) == 0) ? 1 : 0
 }
 
 function batch(h: block, output: list, input: int, jobs: int, work: int, entry: block, refs: block): int {
@@ -370,57 +539,94 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
   const items = load(jobs + layout.DATA)
   const group = rt_heap.alloc(h, 24)
   const cores = count == 1 || load(h + TEAM) != 0 ? 1 : rt_os.matrixCores(h, group)
-  const width = cores <= 1 ? 1 : cores < count ? cores : count
-  const slots = rt_heap.alloc(h, SLOT * width)
+  const most = cores < count ? cores : count
+  const ring = most > 1 ? most * ((refs & READS) != 0 ? 8 : 3) : 1
+  const saved = load(h + TEAM)
+  const each = (refs & READS) != 0 ? 1 : count / (most * STEPS) + 1
+  const last = (count - 1) / each + 1
+  const slots = rt_heap.alloc(h, SLOT * ring)
+  const results = rt_heap.alloc(h, ring * each * 8)
+  for (let j = 0; j < ring; j += 1) {
+    store(slots + j * SLOT + RESULTS, results + j * each * 8)
+  }
+  const members = rt_heap.alloc(h, SLOT * most)
+  const turns = stackBytes(16)
+  const ends = stackBytes(16)
+  const turn = stackBytes(24)
+  store(turns + 8, most > 1 ? rt_os.feed(h, turns) : -1)
+  store(ends + 8, load(turns + 8) < 0 ? -1 : rt_os.feed(h, ends))
+  let helpers = 0
   rt_heap.room(h)
-  let error = 0
-  let place = 0
+  if (load(ends + 8) >= 0) {
+    helpers = gathered(h, group, members, most - 1, entry, load(turns), load(ends + 8))
+  }
   const frozen = rt_list.make(h, 0, 64)
-  if ((refs & 2) != 0) {
+  if ((refs & LENT) != 0) {
     freeze(h, frozen, input)
   }
   for (let j = 0; load(load(jobs + layout.SHAPE)) == layout.REFS_TAG && j < count; j += 1) {
     freeze(h, frozen, load(items + j * 8))
   }
-  for (let base = 0; base < count && error == 0; base += width) {
-    const n = count - base < width ? count - base : width
-    for (let j = 0; j < n; j += 1) {
-      const data = slots + j * SLOT
-      const child = rt_heap.started(rt_heap.ROOMED)
-      store(child + layout.CAP, load(h + layout.CAP))
-      store(data, child)
-      store(data + 8, work)
-      store(data + 16, input)
-      store(data + 24, load(items + (base + j) * 8))
-      store(data + FAILURE, 0)
-      store(data + LOW, 0)
-      const thread = j + 1 == n ? 0 : rt_os.matrixStart(h, group, entry, data)
-      store(data + 40, thread)
-      if (thread == 0) {
-        store(data + LOW, load(h + layout.STACK_LOW))
-        rt_native.direct(h, entry, data, 0, 0)
-      }
+  let error = 0
+  let place = 0
+  let next = 0
+  let merged = 0
+  let away = 0
+  while (error == 0 && merged < last || away > 0) {
+    while (error == 0 && next < last && next - merged < ring && away < helpers * 2) {
+      store(turn, prepared(h, slots + next % ring * SLOT, input, items + next * each * 8, next + 1 == last ? count - next * each : each, work, refs))
+      rt_os.write(load(turns + 8), turn, 8)
+      next += 1
+      away += 1
     }
-    for (let j = 0; j < n; j += 1) {
-      const data = slots + j * SLOT
-      const thread = load(data + 40)
-      if (thread != 0) { rt_os.matrixJoin(h, group, thread) }
-      if (error == 0) {
-        const saved = load(h + TEAM)
-        store(h + TEAM, -1)
-        if (load(data + FAILURE) != 0) {
-          error = rt_own.keep(load(data + FAILURE))
-          place = rt_own.keep(load(data + PLACE))
-        } else {
-          const result = load(data + 32)
-          rt_list.push(h, output, (refs & 1) == 0 ? result : rt_own.keep(result))
+    while (away > 0 && rt_os.fed(h, turn, load(ends))) {
+      away -= ended(load(ends), turn)
+    }
+    const first = slots + merged % ring * SLOT
+    if (error == 0 && merged < next && load(first + DONE) != 0) {
+      merged += 1
+      store(h + TEAM, -1)
+      if (load(first + FAILURE) != 0) {
+        error = rt_own.keep(load(first + FAILURE))
+        place = rt_own.keep(load(first + PLACE))
+      } else {
+        const kept = load(first + RESULTS)
+        for (let k = 0; k < load(first + SPAN); k += 1) {
+          rt_list.push(h, output, (refs & HELD) == 0 ? load(kept + k * 8) : rt_own.keep(load(kept + k * 8)))
         }
-        store(h + TEAM, saved)
       }
-      discard(load(data))
+      store(h + TEAM, saved)
+      release(first)
+    } else if (error == 0 && next < last && next - merged < ring) {
+      const slot = prepared(h, slots + next % ring * SLOT, input, items + next * each * 8, next + 1 == last ? count - next * each : each, work, refs)
+      next += 1
+      finish(h, entry, slot)
+      store(slot + DONE, 1)
+    } else if (away > 0) {
+      away -= ended(load(ends), turn)
     }
   }
+  while (merged < next) {
+    release(slots + merged % ring * SLOT)
+    merged += 1
+  }
+  if (load(turns + 8) >= 0) {
+    rt_os.close(load(turns + 8))
+  }
+  for (let j = 0; j < helpers; j += 1) {
+    rt_os.matrixJoin(h, group, load(members + j * SLOT + 40))
+    discard(load(members + j * SLOT))
+  }
+  if (load(turns + 8) >= 0) {
+    rt_os.close(load(turns))
+  }
+  if (load(ends + 8) >= 0) {
+    rt_os.close(load(ends + 8))
+    rt_os.close(load(ends))
+  }
   thaw(h, frozen)
+  rt_heap.free(h, members)
+  rt_heap.free(h, results)
   rt_heap.free(h, slots)
   rt_heap.free(h, group)
   return error == 0 ? 0 : rt_fault.thrown(h, error, place)

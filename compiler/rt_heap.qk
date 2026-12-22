@@ -447,6 +447,9 @@ function file(h: block, ptr: block): int {
       return 0
     }
   }
+  if (born != 0 && born != MAPPED && total + rt_arena.HEAD > REGION) {
+    return rt_arena.returned(h, ptr - 8 - rt_arena.HEAD)
+  }
   if (born == load(h + layout.ROOM) && ptr - 8 + total == load(h + layout.NEXT)) {
     clear(ptr - 8, total + 8)
     store(h + layout.NEXT, ptr - 8)

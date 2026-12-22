@@ -987,6 +987,10 @@ function pair(h: block): int {
   return parent | child << 32
 }
 
+function fed(h: block, cell: slot, fd: handle): bool {
+  return arrived(h, cell, fd, 0) != 0
+}
+
 function feed(h: block, at: block): int {
   const both = pair(h)
   store(at, both < 0 ? -1 : both & 0xffffffff)

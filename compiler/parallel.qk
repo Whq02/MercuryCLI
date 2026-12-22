@@ -11,7 +11,8 @@ function map(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): boo
   if (t.nodes[push].target != builtin.PUSH || t.nodes[push].kids.length != 2) { return false }
   const result = t.nodes[t.nodes[push].kids[0]].kids[0]
   const scope = t.nodes[push].kids[1]
-  if (t.nodes[scope].text != arenas.WORD || t.nodes[scope].target != arenas.RUNTIME || t.nodes[result].tag != tag.NAME) { return false }
+  const reads = t.nodes[scope].target == arenas.READS
+  if (t.nodes[scope].text != arenas.WORD || !reads && t.nodes[scope].target != arenas.RUNTIME || t.nodes[result].tag != tag.NAME) { return false }
   const call = t.nodes[scope].kids[0]
   if (t.nodes[call].kids.length != 3) { return false }
   const shared = t.nodes[call].kids[1]
@@ -20,15 +21,28 @@ function map(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): boo
   if (t.nodes[shared].ref == t.nodes[result].ref || t.nodes[items].ref == t.nodes[result].ref || t.nodes[result].ref == id) { return false }
   if ((t.nodes[shared].m & 15) != 0 || (t.nodes[item].m & 15) != 0 || (t.nodes[scope].m & 15) != 0 || (t.nodes[call].m & 15) != 0) { return false }
   if (t.nodes[result].ref < 0 || (t.nodes[t.nodes[result].ref].tag != tag.LET_DECL && t.nodes[t.nodes[result].ref].tag != tag.CONST_DECL) || closures.shared(t, t.nodes[result].ref)) { return false }
+  const turns = reads ? ilist.label(p) : -1
+  const done = reads ? ilist.label(p) : -1
+  if (reads) {
+    ilist.heap(p)
+    ilist.call(p, "rt_arena.apart", 1)
+    ilist.zero(p, turns)
+  }
   ilist.heap(p)
   emitwrite.mutable(t, b, p, result, -1)
   emitexpr.value(t, b, p, shared)
   emitexpr.value(t, b, p, items)
-  ilist.func(p, PREFIX + t.nodes[call].target)
+  ilist.func(p, PREFIX + t.nodes[call].target + (reads ? arenas.HERE : ""))
   ilist.func(p, START)
-  ilist.number(p, (typekey.heap(t.nodes[call].ty) ? 1 : 0) + (typekey.heap(t.nodes[shared].ty) ? 2 : 0))
+  ilist.number(p, (typekey.heap(t.nodes[call].ty) ? 1 : 0) + (typekey.heap(t.nodes[shared].ty) ? 2 : 0) + (reads ? 4 : 0))
   ilist.call(p, "rt_arena.batch", 7)
   ilist.drop(p)
+  if (reads) {
+    ilist.jump(p, done)
+    ilist.here(p, turns)
+    emitloop.iterate(t, b, p, id)
+    ilist.here(p, done)
+  }
   return true
 }
 
