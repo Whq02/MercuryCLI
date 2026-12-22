@@ -19,8 +19,13 @@ const WINDOW = 8
 const PROGRAMS = ["quick", "quickls", "quicksilver", "mercury"]
 const STARTS = ["const", "let", "function", "fn", "type", "failure", "error", "interface", "door", "if", "for", "while", "do", "switch", "match", "try", "return", "fail", "spawn", "await", "arena"]
 const COMPILERS_OWN = ["render", "lose"]
+const GRAMMAR = "editor/vscode/syntaxes/quicksilver.tmLanguage.json"
+const COLOURS = "editor/langserver/colours.qk"
+const PROBE = "library/editorProbe.qk"
+const PROBED = "function whole(): string {\n  return paths.basename(\"posix\", \"a/b\")\n}\n\nfunction wrong(): int {\n  return paths.basename(\"posix\", \"a/b\")\n}\n"
+const ANSWER_MS = 60000
 
-function report(host: schema.Target): int uses files, screen, clock fails NotFound | Denied {
+function report(host: schema.Target): int uses files, screen, clock, shell fails NotFound | Denied {
   let pages: Page[] = []
   for (const name of PAGES) {
     pages.push(page(name))
@@ -54,11 +59,17 @@ function report(host: schema.Target): int uses files, screen, clock fails NotFou
   const answer = asked(tree, texts, host)
   names(pages, stems, tree, answer.namers, found)
   spellings(tree, spelled, written, found)
+  for (const [word, path] of parserWords(host)) {
+    if (!spelled.has(word) && !tree.read.has(word)) {
+      found.push(`LANGUAGE.md lacks ${word}: ${path} reads it`)
+    }
+  }
   for (let i = 0; i < texts.length; i += 1) {
     if (!answer.given.includes(i)) {
       found.push(`${texts[i].file}:${texts[i].line}: no text of the tree reads: ${texts[i].text}`)
     }
   }
+  found.push(...editor(host))
   for (const line of found) {
     screen.print(line)
   }
@@ -586,4 +597,105 @@ function prose(text: string): bool {
     lower += small ? 1 : 0
   }
   return lower >= 3 && lower * 2 >= parts.length
+}
+
+function editor(host: schema.Target): string[] uses files, shell, clock fails NotFound | Denied {
+  let found: string[] = []
+  const grammar = files.read(GRAMMAR)
+  let coloured: Map<string, bool> = new Map()
+  let painted: Map<string, bool> = new Map()
+  words(grammar.split("\\\\b").join(" ").split("\\\\w").join(" ").split("\\\\s").join(" ").split("\\\\d").join(" "), coloured)
+  words(files.read(COLOURS), painted)
+  for (const [word, path] of parserWords(host)) {
+    if (!coloured.has(word)) {
+      found.push(`${GRAMMAR} lacks ${word}: ${path} reads it`)
+    }
+    if (path != "compiler/lex.qk" && path != "compiler/doortable.qk" && !capital(word) && !painted.has(word)) {
+      found.push(`${COLOURS} lacks ${word}: ${path} reads it`)
+    }
+  }
+  found.push(...answers(host))
+  return found
+}
+
+function parserWords(host: schema.Target): Map<string, string> uses files fails NotFound | Denied {
+  let read: Map<string, string> = new Map()
+  for (const word of lex.SPELLINGS.split(" ")) {
+    if (plain(word)) {
+      read.set(word, "compiler/lex.qk")
+    }
+  }
+  for (const word of doortable.table().spaces.keys()) {
+    if (word != vows.MARK) {
+      read.set(word, "compiler/doortable.qk")
+    }
+  }
+  for (const path of mercurySources.compiler()) {
+    const tree = lexed(path, files.read(path), host)
+    for (let i = 3; i + 1 < tree.ready; i += 1) {
+      const word = syntax.at(tree, i)
+      const test = syntax.at(tree, i - 1)
+      if (((tree.tokens[i] >> 24) & 7) == tokenkind.STRING && plain(word) && !read.has(word) && !(capital(word) && !path.endsWith("declparse.qk")) && (test == "==" || test == "!=") && (syntax.at(tree, i - 2) == "word" && path.endsWith("parse.qk") || spokenOf(tree, i - 2))) {
+        read.set(word, path)
+      }
+    }
+  }
+  return read
+}
+
+function spokenOf(tree: schema.Tree, close: int): bool {
+  let depth = 0
+  for (let i = close; i > 2; i -= 1) {
+    const word = syntax.at(tree, i)
+    depth += word == ")" ? 1 : word == "(" ? -1 : 0
+    if (depth == 0) {
+      return word == "(" && syntax.at(tree, i - 3) == "syntax" && (syntax.at(tree, i - 1) == "text" || syntax.at(tree, i - 1) == "at")
+    }
+  }
+  return false
+}
+
+function answers(host: schema.Target): string[] uses files, shell, clock fails NotFound | Denied {
+  const here = files.realpath(".").split("\\").join("/")
+  const program = `${here}/.mercury/bin/quickls${host.system == "windows" ? ".exe" : ""}`
+  const root = `file://${here.startsWith("/") ? "" : "/"}${here}`
+  const uri = `${root}/${PROBE}`
+  const place = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":1,"character":17}}`
+  const child = shell.start([program], { env: shell.environ() }) catch {
+    return [`editor/langserver: ${program} is not built`]
+  }
+  for (const message of [
+    `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":${json.stringify(root)}}}`,
+    `{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":${json.stringify(uri)},"text":${json.stringify(PROBED)}}}}`,
+    `{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":${place}}`,
+    `{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":${place}}`
+  ]) {
+    shell.write(child, `Content-Length: ${message.length}\r\n\r\n${message}`) catch {}
+  }
+  let said = ""
+  const until = clock.awake() + ANSWER_MS
+  while (clock.awake() < until && !(said.includes("\"id\":2,") && said.includes("\"id\":3,") && said.includes("publishDiagnostics"))) {
+    const more = shell.read(child, 200) catch {
+      shell.TimedOut => continue
+      shell.Closed => break
+    }
+    said += more.stdout
+    if (more.code >= 0) {
+      break
+    }
+  }
+  shell.stop(child)
+  const home = files.read("library/paths.qk").split("\n").findIndex(line => line.startsWith("function basename("))
+  const wanted: Map<string, string> = {
+    "the refusal of a wrong type": "\"start\":{\"line\":5,\"character\":15}",
+    "the definition of a name in another file": `library/paths.qk","range":{"start":{"line":${home},"character":9}`,
+    "the declaration that a hover shows": "function basename(system: Style, text: string): string"
+  }
+  let found: string[] = []
+  for (const [what, text] of wanted) {
+    if (!said.includes(text)) {
+      found.push(`editor/langserver: ${what} is not in the answers of ${program}: ${text}`)
+    }
+  }
+  return found
 }
