@@ -824,11 +824,6 @@ function folds(line: string, note: transcriptEntries.Note, history: dialog.Turn[
     compact.set("ledger", ledger)
     own.delete("ledger")
   }
-  const memory = own.get("memory")
-  if (memory != null) {
-    compact.set("memory", memory)
-    own.delete("memory")
-  }
   const kept = note.ledger
   const uuid = kept == null ? transcriptMessages.mint() : kept.boundary
   if (note.fromMessageId != null) {

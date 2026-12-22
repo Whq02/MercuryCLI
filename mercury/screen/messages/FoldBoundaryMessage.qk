@@ -25,10 +25,6 @@ function foldReceiptWords(fold: foldResult.Fold): string[] {
     return []
   }
   let words = fold.proseSkipped == true ? [roundWords(fold), "no summary taken"] : [roundWords(fold)]
-  const memory = fold.memory ?? null
-  if (memory != null) {
-    words.push(memory.state == "committed" ? `1 fact moved to memory [${memory.pointer?.id ?? ""}]` : `nothing moved to memory (${memory.reason ?? ""})`)
-  }
   words.push("nothing pruned")
   if (fold.before > 0) {
     if (fold.after >= 0) {

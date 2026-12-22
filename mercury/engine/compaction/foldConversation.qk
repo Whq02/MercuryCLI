@@ -49,10 +49,6 @@ function attachedTurns(attached: dialog.Part[], at: int): dialog.Turn[] {
   return attached.length == 0 ? [] : [{ role: "user", parts: attached, at }]
 }
 
-function previousRetired(entries: foldEntries.Entry[]): foldRetirement.FoldMemoryEnvelope | null {
-  return entries.length == 0 ? null : entries[entries.length - 1].retired ?? null
-}
-
 function askedOf(history: dialog.Turn[], cut: int, before: foldEntries.FoldAsked | null): foldEntries.FoldAsked | null {
   if (cut <= 0 || cut >= history.length || (history[cut].role == "user" && turnReceipt.isTurnBoundary(history[cut]))) {
     return null
@@ -79,8 +75,6 @@ function firstWorking(history: dialog.Turn[]): int {
   return history.length > 0 && ladder.isFoldCapsule(history[0]) ? 1 : 0
 }
 
-type Wrote = { id: string }
-
 function chosenTail(wants: foldTail.Needs): foldTail.Choice fails foldLimits.Failed {
   return foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
@@ -95,21 +89,6 @@ function notesChoice(history: dialog.Turn[], notes: Notes, tokenBudget: int): fo
 }
 
 function foldConversation(input: FoldInput): foldResult.FoldResult uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  let wrote: Wrote = { id: "" }
-  const result = catch foldWith(input, wrote)
-  if (!result.ok) {
-    if (wrote.id != "") {
-      const stays = foldRetirement.withdrawFoldMemory(wrote.id)
-      if (stays != null) {
-        debugLog.logForDebugging(`compact: the memory row ${wrote.id} of a fold that did not land stays \u{2014} ${stays}`, "warn")
-      }
-    }
-    fail result.failure
-  }
-  return result.value
-}
-
-function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
   let history = input.history
   if (history.length == 0) {
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_NOT_ENOUGH_MESSAGES, cause: "error" }
@@ -190,10 +169,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const now = parts.now == "" ? input.now : parts.now
   const closes = foldEntries.closing(true, newest, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
-  const retired = foldRetirement.retireFoldToMemory({ history, rows: handedIn, previous: previousRetired(input.entries), owner, epoch: ledger.epoch, records: ledger.totals.records, aborted: crew.halted(input.seat), crewmate: input.seat })
-  wrote.id = retired.wrote
-  const memory = foldRetirement.renderFoldMemory(retired.envelope)
-  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule, memory }], now, closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
+  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, density, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
   const choice = notes != null ? notesChoice(history, notes, tokenBudget) : chosenTail(wants)
   const chosen = choice.tail
@@ -231,7 +207,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
   const carriedAsk = turnAsk.turnAskRows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
   const asked = askedOf(history, cut, input.entries.length > 0 ? input.entries[input.entries.length - 1].asked ?? null : null)
-  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, memory, retired: retired.envelope, asked }]
+  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, asked }]
   const closed = foldEntries.closing(landed.keep > 0, newest, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
   for (const result of landed.results) {
@@ -262,8 +238,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
     folded: landed.results.length,
     turnAsk: carriedAsk.length > 0,
     who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow),
-    proseSkipped: skipped != null,
-    memory: retired.envelope
+    proseSkipped: skipped != null
   }
   return {
     summary: answer,
