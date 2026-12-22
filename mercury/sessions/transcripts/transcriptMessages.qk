@@ -413,6 +413,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
   let out: Map<string, json.Value>[] = []
   let blocks: json.Value[] = []
   let row = ""
+  let sent: int | null = null
   let attached: dialog.Part[] = []
   const worded = turn.parts.some(part => part.kind != "text" || ((part.attachment ?? "") == "" && !(part.meta ?? false)))
   for (const part of turn.parts) {
@@ -423,21 +424,21 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       }
       const level = part.level
       if (level != null) {
-        said(chain, at, blocks, out, turn.origin, id, row)
+        said(chain, sent ?? at, blocks, out, turn.origin, id, row)
         blocks = []
-        out.push(noticeEntry(chain, at, part, level))
+        out.push(noticeEntry(chain, part.rowAt ?? at, part, level))
         continue
       }
       if (part.virtual == true && kind == "" && !(part.meta ?? false)) {
-        said(chain, at, blocks, out, turn.origin, id, row)
+        said(chain, sent ?? at, blocks, out, turn.origin, id, row)
         blocks = []
-        said(chain, at, [textBlock(part.text)], out, turn.origin, id, part.row ?? "")
+        said(chain, part.rowAt ?? at, [textBlock(part.text)], out, turn.origin, id, part.row ?? "")
         out[out.length - 1].set("isVirtual", true)
         continue
       }
       const inputs = wirecore.list(part.fields, "queuedInputs")
       if (kind == "" && inputs.length > 1 && inputs.map(input => wirecore.text(input, "text")).join("\n") == part.text) {
-        said(chain, at, blocks, out, turn.origin, id, row)
+        said(chain, sent ?? at, blocks, out, turn.origin, id, row)
         blocks = []
         for (const input of inputs) {
           said(chain, at, [textBlock(wirecore.text(input, "text"))], out, turn.origin, id, wirecore.text(input, "id"))
@@ -445,31 +446,34 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
         continue
       }
       if ((!worded || kind == "queued_command") && (kind == "user_context" || (kind != "" && part.fields != null))) {
-        said(chain, at, blocks, out, turn.origin, id, row)
+        said(chain, sent ?? at, blocks, out, turn.origin, id, row)
         blocks = []
-        out.push(attachmentEntry(chain, at, part))
+        out.push(attachmentEntry(chain, part.rowAt ?? at, part))
       } else if (kind == "user_context" || (kind != "" && part.fields != null)) {
         attached.push(part)
       } else if (kind != "" || (part.meta ?? false)) {
-        said(chain, at, blocks, out, turn.origin, id, row)
+        said(chain, sent ?? at, blocks, out, turn.origin, id, row)
         blocks = []
-        out.push(metaEntry(chain, at, part.text, kind, part.row ?? null, part.modelText))
+        out.push(metaEntry(chain, part.rowAt ?? at, part.text, kind, part.row ?? null, part.modelText))
       } else {
         if (blocks.length > 0 && part.row != null && part.row != row) {
-          said(chain, at, blocks, out, turn.origin, id, row)
+          said(chain, sent ?? at, blocks, out, turn.origin, id, row)
           blocks = []
         }
         row = blocks.length == 0 ? part.row ?? "" : row
+        sent = blocks.length == 0 ? part.rowAt ?? null : sent ?? part.rowAt ?? null
         blocks.push(textBlock(part.text, part.modelText))
       }
     } else if (part.kind == "image") {
       row = blocks.length == 0 ? part.row ?? "" : row
+      sent = blocks.length == 0 ? null : sent
       blocks.push(part.stored ?? imageBlock(part.media, part.data))
     } else if (part.kind == "document") {
       row = blocks.length == 0 ? part.row ?? "" : row
+      sent = blocks.length == 0 ? null : sent
       blocks.push(mediaBlock("document", part.media, part.data))
     } else if (part.kind == "result") {
-      said(chain, at, blocks, out, turn.origin, id, row)
+      said(chain, sent ?? at, blocks, out, turn.origin, id, row)
       blocks = []
       let extra: Map<string, json.Value> = new Map()
       const shaped = part.toolUseResult
@@ -487,10 +491,10 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       }
     }
   }
-  said(chain, at, blocks, out, turn.origin, id, row)
+  said(chain, sent ?? at, blocks, out, turn.origin, id, row)
   for (const part of attached) {
     if (part.kind == "text") {
-      out.push(attachmentEntry(chain, at, part))
+      out.push(attachmentEntry(chain, part.rowAt ?? at, part))
     }
   }
   return out
