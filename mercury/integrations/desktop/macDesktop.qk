@@ -1718,6 +1718,30 @@ door function currentValue(element: int, secure: bool): string | null uses shell
   return secure ? null : axString(element, "AXValue")
 }
 
+door function holdsFocus(pid: int, element: int): bool uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const focused = app == 0 ? 0 : axAttribute(app, "AXFocusedUIElement")
+  release(app)
+  const held = sameRef(element, focused)
+  release(focused)
+  return held
+}
+
+door function takeFocus(pid: int, element: int): bool uses shell, clock fails system.Missing {
+  if (holdsFocus(pid, element)) {
+    return true
+  }
+  const key = cfString("AXFocused")
+  const status = system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [element, key, system.word(cf("kCFBooleanTrue"), 8)])
+  release(key)
+  let held = status == 0 && holdsFocus(pid, element)
+  for (let i = 0; status == 0 && !held && i < nativeHost.SCROLL_SETTLE_READS; i += 1) {
+    clock.sleep(nativeHost.SCROLL_SETTLE_MS)
+    held = holdsFocus(pid, element)
+  }
+  return held
+}
+
 door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | MacFault {
   if (frontmostPid() != pid) {
     fail MacFault { note: nativeHost.NOT_IN_FRONT }
@@ -1732,7 +1756,7 @@ door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text:
   const asked = system.call(ax("AXUIElementIsAttributeSettable"), "ppp>i", [selected, key, settable])
   const canSet = system.word(settable, 1) != 0
   system.release(settable)
-  if (asked != 0 || !canSet) {
+  if (asked != 0 || !canSet || !takeFocus(pid, selected)) {
     release(key)
     const value = currentValue(selected, secure)
     release(selected)
@@ -1747,7 +1771,11 @@ door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text:
     release(selected)
     return { set: false, value: now, reason: `${nativeHost.VALUE_UNSUPPORTED}; the value answered accessibility error ${status}` }
   }
-  const readBack = secure ? null : settledValue(selected, text)
+  if (secure) {
+    release(selected)
+    return { set: true, value: null, reason: nativeHost.SECURE_NOT_READ_BACK }
+  }
+  const held = settledValue(selected, text)
   release(selected)
-  return { set: true, value: readBack, reason: secure ? nativeHost.SECURE_NOT_READ_BACK : null }
+  return held == text ? { set: true, value: held, reason: null } : { set: false, value: held, reason: nativeHost.VALUE_UNSUPPORTED }
 }
