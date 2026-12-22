@@ -67,7 +67,7 @@ function xaiWaitLines(start: xaiOauth.XaiDeviceAuthStart, address: string, polls
   return lines
 }
 
-door function runXaiDeviceLogin(): int uses files, screen, shell, network, clock, secrets {
+door function runXaiDeviceLogin(): int uses files, screen, shell, network, clock, secrets, random {
   SignInFlow.show([XAI_CONNECT_TITLE, "", "Requesting a device code\u{2026}"])
   const started = xaiOauth.startXaiDeviceAuth(clock.now())
   const start = started.start
@@ -113,6 +113,7 @@ door function runXaiDeviceLogin(): int uses files, screen, shell, network, clock
     if (xaiOauth.store(tokens) != "") {
       return SignInFlow.landed("xAI approved sign-in but storing the grant failed; /logins xai retries.", false)
     }
+    signInLedger.recordSignIn("xai", "subscription")
     signin.unselect("xai")
     try {
       xaiOauth.preferKey(false)
