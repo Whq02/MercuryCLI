@@ -516,6 +516,9 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   } else if (row.call == "rt_vector.gemvQ5") {
     ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gemvQ5Win" : row.call)
     ilist.call(p, "rt_native.gemvQ5", args.length + 2)
+  } else if (row.call == "rt_vector.gemmQ8") {
+    ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gemmQ8Win" : row.call)
+    ilist.call(p, "rt_native.gemmQ8", args.length + 2)
   } else if (row.name == "system.gemvBatch") {
     ilist.func(p, row.call)
     ilist.call(p, "rt_native.gemvBatch", args.length + 2)

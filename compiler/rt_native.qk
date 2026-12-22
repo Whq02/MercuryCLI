@@ -295,6 +295,53 @@ function gemvQ5(h: block, x: int, weights: number, out: block, rows: number, wid
   return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, 4, entry)
 }
 
+const PACKED_WORDS = 80
+const PACKED_WIDEST = 4
+
+function gemmQ8(h: block, x: int, weights: number, out: block, rows: number, cols: number, depth: number, scratch: int, entry: block): int {
+  if (rows <= 0 || cols <= 0 || depth <= 0 || depth % 32 != 0) { return 0 }
+  const group = rt_heap.alloc(h, 24)
+  const work = rows * cols * depth / 1048576
+  const cores = work > 1 ? rt_os.matrixCores(h, group) : 1
+  const many = work < PACKED_WIDEST ? work : PACKED_WIDEST
+  const count = cores <= 1 || many <= 1 ? 1 : cores < many ? cores : many
+  const records = rt_heap.alloc(h, count * PACKED_WORDS)
+  packedInputs(records, x, weights, out, scratch, rows, cols, depth, cols, 2)
+  const able = direct(h, entry, records, 0, 0)
+  if (able != 0) {
+    store(records + 64, 0)
+    direct(h, entry, records, 0, 0)
+  }
+  let base = 0
+  for (let i = 0; able != 0 && i < count; i += 1) {
+    const data = records + i * PACKED_WORDS
+    const end = i + 1 == count ? cols : (i + 1) * cols / count
+    packedInputs(data, x, weights + base * (depth / 32) * 34, out + base * 4, scratch, rows, end - base, depth, cols, 1)
+    const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, data)
+    store(data + 72, worker)
+    if (worker == 0) { direct(h, entry, data, 0, 0) }
+    base = end
+  }
+  for (let i = 0; able != 0 && i + 1 < count; i += 1) {
+    const worker = load(records + i * PACKED_WORDS + 72)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+  rt_heap.free(h, records)
+  return rt_heap.freed(h, group, able)
+}
+
+function packedInputs(data: block, x: int, weights: number, out: block, scratch: int, rows: number, cols: number, depth: number, stride: number, phase: number) {
+  store(data, x)
+  store(data + 8, weights)
+  store(data + 16, out)
+  store(data + 24, scratch)
+  store(data + 32, rows)
+  store(data + 40, cols)
+  store(data + 48, depth)
+  store(data + 56, stride)
+  store(data + 64, phase)
+}
+
 const ROW_NORM = 1
 const ROW_GELU = 2
 const ROW_SOFTMAX = 3
