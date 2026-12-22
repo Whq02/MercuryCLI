@@ -396,13 +396,11 @@ function refresh(mut c: MemoryCentreView.Centre) uses files, shell, clock {
   const pendingPinned = pendingRow != null && (pendingRow.pin ?? false)
   const pinned = pin != null
   const correcting = c.correcting
-  let correctText = ""
-  if (correcting != null) {
-    const cs = correcting.seq
-    const target = cs == null ? null : liveIndex.get(cs)
-    const pending = correcting.ts == null ? null : lib.pending.find(r => r.ts == correcting.ts)
-    correctText = target?.entry?.text ?? pending?.text ?? detail.ref.summary
-  }
+  const cs = correcting == null ? seq : correcting.seq
+  const cts = correcting == null ? (seq == null ? pendingTs : null) : correcting.ts
+  const target = cs == null ? null : liveIndex.get(cs)
+  const pending = cts == null ? null : lib.pending.find(r => r.ts == cts)
+  const correctText = target?.entry?.text ?? pending?.text ?? detail.ref.summary
   c.detail = {
     ...detail,
     lines: factPageLines(detail.ref, detail.missing, MemoryCentreView.textWidthOf(c), lib, c.zone),
