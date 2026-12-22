@@ -291,7 +291,8 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   const shared = tree.shared.size + tree.changed.size
   for (let i = first; i < last && tree.error == ""; i += 4) {
     lexer.body(tree, tree.bodies[i + 1], tree.bodies[i + 2])
-    tree.nodes[tree.bodies[i]].kids[3] = stmtparse.routine(tree)
+    const body = stmtparse.routine(tree)
+    tree.nodes[tree.bodies[i]].kids[3] = body
   }
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
     statements.judge(tree, table, table.functions[i])

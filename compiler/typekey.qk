@@ -673,7 +673,8 @@ function declareType(mut t: schema.Tree, mut b: schema.Table, id: int, module: s
     unique(t, b, fields, "field")
     for (const field of fields) {
       const typeNode = t.nodes[field].kids[0]
-      t.nodes[field].ty = resolve(t, b, typeNode, module)
+      const ty = resolve(t, b, typeNode, module)
+      t.nodes[field].ty = ty
       if (t.nodes[typeNode].tag == tag.KIND_TYPE && t.nodes[field].text == name) {
         label = typeNode
       }
@@ -694,7 +695,8 @@ function clauses(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
   const doors = t.nodes[kids[2]].kids
   const guard = ast.fnGuard(t, id)
   if (guard >= 0) {
-    t.nodes[guard].ty = resolve(t, b, guard, module)
+    const ty = resolve(t, b, guard, module)
+    t.nodes[guard].ty = ty
     const param = records.find(t, params, syntax.guard(t, t.nodes[result].tok))
     if (param < 0 || t.nodes[param].ty != STRING || labels(t, b, t.nodes[guard].ty).length == 0) {
       diag.reject(t, b, result, "guard a string parameter with a label type, as in c is Operator")

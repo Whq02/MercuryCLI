@@ -232,7 +232,8 @@ function walk(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   }
   const kind = t.nodes[id].tag
   if (kind == tag.TYPE_NAME || kind == tag.CALL && t.nodes[id].text != "") {
-    t.nodes[id].text = canon(t, b, id, t.nodes[id].text, f)
+    const text = canon(t, b, id, t.nodes[id].text, f)
+    t.nodes[id].text = text
   } else if (kind == tag.FN && f.given.size > 0) {
     widen(t, id, f)
   } else if (kind == tag.TRY_STMT && f.given.size > 0) {

@@ -1,6 +1,7 @@
 function initial(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   if (expected == 0 && mapped(t, id)) {
-    const ty = keyed(t, b, s, id, t.nodes[id].kids, 0)
+    const entries = t.nodes[id].kids
+    const ty = keyed(t, b, s, id, entries, 0)
     t.nodes[id].ty = ty
     return ty
   }

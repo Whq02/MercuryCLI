@@ -524,7 +524,8 @@ function handlers(mut t: schema.Tree, mut found: int[], valued: bool) {
       if (typed) {
         declparse.failures(t, types)
       } else {
-        name = syntax.at(t, syntax.name(t))
+        const named = syntax.name(t)
+        name = syntax.at(t, named)
       }
       if (t.error != "") {
         return
@@ -619,7 +620,8 @@ function effect(mut t: schema.Tree, id: int): int {
     return ast.put(t, tag.IF_STMT, "", -1, site, [kids[0], ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[1])]), ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[2])])])
   }
   if (kind == tag.LIFT && path(t, kids[0])) {
-    t.nodes[hole(t, kids[1])] = t.nodes[sure(t, kids[0])]
+    const made = sure(t, kids[0])
+    t.nodes[hole(t, kids[1])] = t.nodes[made]
     const test = ast.put(t, tag.BINARY, "!=", -1, site, [kids[0], ast.put(t, tag.NONE_LIT, "", -1, site, t.emptyKids)])
     return ast.put(t, tag.IF_STMT, "", -1, site, [test, ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[1])]), -1])
   }

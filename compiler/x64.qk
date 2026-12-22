@@ -1285,7 +1285,8 @@ function binary(mut a: schema.Code, mut s: Stack, operator: string) {
     return
   }
   if (digit == 12 && right.kind == IMM && right.n == 32 && left.kind != IMM && left.kind != HIGH) {
-    s.cells.push(left.kind == PIN ? { kind: HIGH, n: left.n, k: 1 } : { kind: HIGH, n: own(a, s, left), k: 0 })
+    const high: Cell = left.kind == PIN ? { kind: HIGH, n: left.n, k: 1 } : { kind: HIGH, n: own(a, s, left), k: 0 }
+    s.cells.push(high)
     return
   }
   if (digit == 15 && right.kind == IMM && right.n == 32 && left.kind == HIGH) {
