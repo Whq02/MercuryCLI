@@ -38,6 +38,7 @@ const ERROR_FILE_NOT_FOUND = 2
 const ERROR_INVALID_PARAMETER = 87
 const ERROR_ALREADY_EXISTS = 183
 const ERROR_MORE_DATA = 234
+const STATUS_INFO_LENGTH_MISMATCH = -1073741820
 const STATUS_NO_MORE_ENTRIES = -2147483622
 const STATUS_BUFFER_TOO_SMALL = -1073741789
 const STATUS_BUFFER_OVERFLOW = -2147483643
@@ -55,6 +56,9 @@ const LIMIT_FLAGS_AT = 16
 const OBJECT_ATTRIBUTES_SIZE = 48
 const PROCESS_BASIC_INFORMATION_SIZE = 48
 const PARENT_AT = 40
+const SYSTEM_PROCESS_INFORMATION = 5
+const LISTED_CREATION_AT = 32
+const LISTED_PID_AT = 80
 
 growing with nativeJobHandles let jobs: int[] = []
 let handed: Handed[] = []
@@ -691,8 +695,35 @@ function jobGiveBack() uses files, shell {
   }
 }
 
+door function listedTicks(pid: int): int | null uses shell fails system.Missing {
+  let size = 1048576
+  let list = system.memory(size)
+  let status = system.call(fn(NTDLL, "NtQuerySystemInformation"), "pppp>i", [SYSTEM_PROCESS_INFORMATION, list, size, 0])
+  while (status == STATUS_INFO_LENGTH_MISMATCH) {
+    system.release(list)
+    size *= 2
+    list = system.memory(size)
+    status = system.call(fn(NTDLL, "NtQuerySystemInformation"), "pppp>i", [SYSTEM_PROCESS_INFORMATION, list, size, 0])
+  }
+  let ticks: int | null = null
+  let at = list
+  let step = status < 0 ? 0 : 1
+  while (step != 0) {
+    if (system.word(at + LISTED_PID_AT, 8) == pid) {
+      ticks = max(0, system.word(at + LISTED_CREATION_AT, 8) - FILETIME_AT_UNIX_EPOCH)
+    }
+    step = system.word(at, 4)
+    at += step
+  }
+  system.release(list)
+  return ticks
+}
+
 function processStartMs(pid: int): int | null uses shell {
-  const handle = processHandle(pid, PROCESS_QUERY_LIMITED_INFORMATION) catch { return null }
+  const handle = processHandle(pid, PROCESS_QUERY_LIMITED_INFORMATION) catch {
+    const listed = listedTicks(pid) catch { return null }
+    return listed == null ? null : listed / TICKS_PER_MS
+  }
   const began = creationTicks(handle.process) catch {
     if (handle.opened) { close(handle.process) catch {} }
     return null

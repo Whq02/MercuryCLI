@@ -61,7 +61,7 @@ function markConcourseWorkerCrash(runnerId: string, reason: string, respawning: 
   }
 }
 
-function pidFieldsOf(pid: int | null, startToken: string | null): PidFields uses shell {
+function pidFieldsOf(pid: int | null, startToken: string | null): PidFields uses files, shell {
   if (pid == null) {
     return {}
   }
@@ -90,7 +90,7 @@ function markConcourseWorkerRespawn(runnerId: string, pid: int, startInstant: st
   }
 }
 
-function claimedPidFields(pid: int | null, startInstant: string | null): PidFields uses shell {
+function claimedPidFields(pid: int | null, startInstant: string | null): PidFields uses files, shell {
   if (pid == null) {
     return {}
   }
