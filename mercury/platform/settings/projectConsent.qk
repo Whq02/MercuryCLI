@@ -29,6 +29,8 @@ type Approval = { at: string, text: string | null }
 
 type Standing = { place: Place, path: string, text: string | null, applied: string | null }
 
+type Hook = { runs: string, match: string }
+
 let toldPending: Map<string, string> = new Map()
 let withheld: Map<string, string> = new Map()
 growing(records, records[].paths) with consentedRepositories let records: Map<string, RepositoryConsent> = new Map()
@@ -958,31 +960,43 @@ function hookEventWords(event: string): string {
   return `AT ${parts.join(" ").toUpperCase()}`
 }
 
-function hookCommands(value: json.Value): Map<string, string[]> {
-  let out: Map<string, string[]> = new Map()
+function hookRuns(entry: json.Value): string {
+  if (entry == null || entry.kind != "map") {
+    return ""
+  }
+  const run = wirecore.at(entry, "run")
+  if (run != null) {
+    return jsString(run)
+  }
+  const question = wirecore.at(entry, "question")
+  if (entry.map.has("question")) {
+    return `a question: ${jsString(question)}`
+  }
+  if (entry.map.has("crewmate")) {
+    return `a crewmate: ${jsString(wirecore.at(entry, "crewmate"))}`
+  }
+  return ""
+}
+
+function hookMatch(entry: json.Value): string {
+  const match = jsonvalue.isMap(entry) ? wirecore.at(entry, "match") : null
+  const words = match == null ? "*" : jsString(match)
+  return words == "*" ? "" : words
+}
+
+function matchWords(hook: Hook): string {
+  return hook.match == "" ? "" : `${itemGap.GAP}for ${showText(hook.match)} only`
+}
+
+function hooksOf(value: json.Value): Map<string, Hook[]> {
+  let out: Map<string, Hook[]> = new Map()
   const hooks = objectAt(value, ["events", "hooks"])
   for (const event of hooks.keys()) {
     const entries = hooks.get(event) ?? null
     if (entries == null || entries.kind != "list") {
       continue
     }
-    out.set(event, entries.list.map(entry => {
-      if (entry == null || entry.kind != "map") {
-        return ""
-      }
-      const run = wirecore.at(entry, "run")
-      if (run != null) {
-        return jsString(run)
-      }
-      const question = wirecore.at(entry, "question")
-      if (entry.map.has("question")) {
-        return `a question: ${jsString(question)}`
-      }
-      if (entry.map.has("crewmate")) {
-        return `a crewmate: ${jsString(wirecore.at(entry, "crewmate"))}`
-      }
-      return ""
-    }))
+    out.set(event, entries.list.map(entry => ({ runs: hookRuns(entry), match: hookMatch(entry) })))
   }
   return out
 }
@@ -1058,21 +1072,21 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
     }
   }
   rows.push(...addresses, ...headers)
-  const hooksBefore = hookCommands(before)
-  const hooksAfter = hookCommands(after)
+  const hooksBefore = hooksOf(before)
+  const hooksAfter = hooksOf(after)
   for (const event of hooksAfter.keys()) {
     const old = hooksBefore.get(event) ?? []
-    for (const command of hooksAfter.get(event) ?? []) {
-      if (!old.includes(command)) {
-        rows.push(`RUNS ${hookEventWords(event)}${itemGap.GAP}${commandWords(root, command)}`)
+    for (const hook of hooksAfter.get(event) ?? []) {
+      if (!old.some(was => was.runs == hook.runs && was.match == hook.match)) {
+        rows.push(`RUNS ${hookEventWords(event)}${itemGap.GAP}${commandWords(root, hook.runs)}${matchWords(hook)}`)
       }
     }
   }
   for (const event of hooksBefore.keys()) {
     const now = hooksAfter.get(event) ?? []
-    for (const command of hooksBefore.get(event) ?? []) {
-      if (!now.includes(command)) {
-        rows.push(`RUNS ${hookEventWords(event)}${itemGap.GAP}${showText(command)}${itemGap.GAP}removed`)
+    for (const hook of hooksBefore.get(event) ?? []) {
+      if (!now.some(still => still.runs == hook.runs && still.match == hook.match)) {
+        rows.push(`RUNS ${hookEventWords(event)}${itemGap.GAP}${showText(hook.runs)}${matchWords(hook)}${itemGap.GAP}removed`)
       }
     }
   }
