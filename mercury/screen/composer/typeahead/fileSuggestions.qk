@@ -341,21 +341,30 @@ function walkFiles(windows: bool): string[] uses files, shell, clock {
   return found.complete ? found.lines.map(line => canonicalizeSuggestionPath(line.slice(2), windows)) : []
 }
 
+function repositoryTop(): string | null uses files, shell {
+  const here = files.realpath(".") catch {
+    return null
+  }
+  if (shell.env("GIT_DIR") == null && gitRoot.walk(here) == null) {
+    return null
+  }
+  const root = shell.run(["git", "rev-parse", "--show-toplevel"], { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
+    return null
+  }
+  return root.code == 0 ? root.stdout.trim() : null
+}
+
 function refresh() uses files, shell, clock {
   const windows = files.system() == "windows"
   const extra = configFiles(windows)
-  const root = shell.run("git rev-parse --show-toplevel", { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
+  const top = repositoryTop()
+  if (top == null) {
     buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
     settled()
     return
   }
-  if (root.code != 0) {
-    buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
-    settled()
-    return
-  }
-  let patterns = ignorePatterns(root.stdout.trim() == "" ? ["."] : [root.stdout.trim(), "."])
-  const tracked = shell.run("git -c core.quotepath=false ls-files --recurse-submodules", { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
+  let patterns = ignorePatterns(top == "" ? ["."] : [top, "."])
+  const tracked = shell.run(["git", "-c", "core.quotepath=false", "ls-files", "--recurse-submodules"], { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     settled()
     return
   }
@@ -366,7 +375,7 @@ function refresh() uses files, shell, clock {
   }
   const trackedOnly = surviving(listed(tracked.stdout, windows), patterns)
   buildIndexFrom(trackedOnly, extra, clock.now())
-  const others = shell.run(honourGitignore() ? "git -c core.quotepath=false ls-files --others --exclude-standard" : "git -c core.quotepath=false ls-files --others", { timeout: GIT_UNTRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
+  const others = shell.run(["git", "-c", "core.quotepath=false", "ls-files", "--others", ...(honourGitignore() ? ["--exclude-standard"] : [])], { timeout: GIT_UNTRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     settled()
     return
   }

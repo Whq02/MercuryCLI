@@ -32,7 +32,7 @@ function parseGitRemote(input: string): ParsedRepository | null {
 
 function detectCurrentRepository(cwd: string): string | null uses files, shell, clock, random, screen {
   let remote = git.getRemoteUrl(cwd)
-  if (remote == null) {
+  if (remote == null && (shell.env("GIT_DIR") != null || gitFilesystem.resolveGitDir(cwd) != null)) {
     const asked = git.execGit(cwd, [gitExe.gitExe(), "config", "--get", "remote.origin.url"], subprocessEnv.subprocessEnv("own", false), git.PROBE_TIMEOUT_MS)
     if (asked.status == 0) {
       remote = asked.stdout.trim()
