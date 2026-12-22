@@ -157,6 +157,9 @@ function addMcpServer(operands: string[], given: Map<string, string[]>): int use
     } else {
       summary = `Added stdio MCP server ${name} (${[commandOrUrl].concat(args).join(" ")}) in ${scope} scope\nConfiguration written to ${describeMcpConfigFilePath(scope)}`
     }
+    if (scope == "project") {
+      summary = [summary, ...serverConfigs.projectServersWaitingLines(name)].join("\n")
+    }
   } catch (e: mcpClient.Failed) {
     screen.error(e.message)
     return 1
