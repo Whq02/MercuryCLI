@@ -966,9 +966,25 @@ function pair(segments: string[], first: string, second: string, world: RefusalW
   return false
 }
 
+function placedHome(home: string, world: RefusalWorld): string {
+  return (world.platform == "win32" ? windowsPath(home, world) : null) ?? posixPath(home, null, world) ?? home
+}
+
+function writtenPath(word: string, command: reading.ReadCommand, at: int, world: RefusalWorld): string | null {
+  if (world.platform == "win32" && layers.wordKnown(word)) {
+    const folder = world.standing == null ? world.folder : standingOf(world, at)
+    const shaped = wardHost.wardWordIsWindowsShaped(word, false, world.platform)
+    const path = shaped ? windowsPath(word, world) : (relativeWord(word) && folder != null ? windowsPath(`${folder}/${word}`, world) : null)
+    if (path != null) {
+      return path
+    }
+  }
+  return posixPath(command.dialect == "powershell" ? word.split("\\").join("/") : word, command.cwd, world)
+}
+
 function underSomeHome(segments: string[], world: RefusalWorld): string[] | null {
   for (const home of world.homes) {
-    const base = segmentsOf(posixPath(home, null, world) ?? home)
+    const base = segmentsOf(placedHome(home, world))
     if (leads(segments, base, world)) {
       return segments.slice(base.length)
     }
@@ -982,7 +998,7 @@ function underSomeHome(segments: string[], world: RefusalWorld): string[] | null
   return leads(segments, ["root"], world) ? segments.slice(1) : null
 }
 
-function wardOfWrite(word: string, command: reading.ReadCommand, world: RefusalWorld): string | null {
+function wardOfWrite(word: string, command: reading.ReadCommand, at: int, world: RefusalWorld): string | null {
   if (regex.test(XDG_GIT_CONFIG, word)) {
     return "git-config-global"
   }
@@ -992,7 +1008,7 @@ function wardOfWrite(word: string, command: reading.ReadCommand, world: RefusalW
   if (regex.test(XDG_AUTOSTART, word)) {
     return "autostart-persist"
   }
-  const path = posixPath(command.dialect == "powershell" ? word.split("\\").join("/") : word, command.cwd, world)
+  const path = writtenPath(word, command, at, world)
   if (path == null) {
     return null
   }
@@ -1021,7 +1037,7 @@ function globalGitConfig(path: string, world: RefusalWorld): bool {
     return true
   }
   for (const home of world.homes) {
-    const base = posixPath(home, null, world) ?? home
+    const base = placedHome(home, world)
     if (same(path, `${base}/.gitconfig`, world) || same(path, `${base}/.config/git/config`, world)) {
       return true
     }
@@ -1029,7 +1045,7 @@ function globalGitConfig(path: string, world: RefusalWorld): bool {
   return false
 }
 
-function gitConfigWard(layer: reading.Layer, command: reading.ReadCommand, world: RefusalWorld): string | null {
+function gitConfigWard(layer: reading.Layer, command: reading.ReadCommand, at: int, world: RefusalWorld): string | null {
   const argv = layer.argv
   let i = 1
   while (i < argv.length && argv[i].startsWith("-")) {
@@ -1067,7 +1083,7 @@ function gitConfigWard(layer: reading.Layer, command: reading.ReadCommand, world
   if (!writes) {
     return null
   }
-  if (flags.includes("--global") || flags.includes("--system") || configFiles.some(file => wardOfWrite(file, command, world) == "git-config-global")) {
+  if (flags.includes("--global") || flags.includes("--system") || configFiles.some(file => wardOfWrite(file, command, at, world) == "git-config-global")) {
     return "git-config-global"
   }
   const keyAt = verbed ? 1 : 0
@@ -1772,7 +1788,7 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
       if (!WRITE_REDIRECTS.includes(redirect.op) || (redirect.target != "" && redirect.target.split("").every(c => c >= "0" && c <= "9")) || redirect.target == "-") {
         continue
       }
-      const ward = wardOfWrite(redirect.target, command, world)
+      const ward = wardOfWrite(redirect.target, command, at, world)
       if (ward == null) {
         continue
       }
@@ -1832,7 +1848,7 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
         hitAt(hits, read, "no-fork-bomb", at, null)
       }
       if (program == "git") {
-        const ward = gitConfigWard(layer, command, world)
+        const ward = gitConfigWard(layer, command, at, world)
         if (ward != null) {
           hitAt(hits, read, ward, at, null)
         }
@@ -1847,7 +1863,7 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
         }
       }
       for (const target of writtenBy(layer)) {
-        const ward = wardOfWrite(target, command, world)
+        const ward = wardOfWrite(target, command, at, world)
         if (ward == null) {
           continue
         }
@@ -2031,8 +2047,12 @@ function deletesAnywhere(read: reading.ShellRead): bool {
   return read.commands.some(command => layers.layersOf(command.argv, null).some(layer => DELETE_PROGRAMS.includes(layer.program) || layer.program == "find" || layer.program == "rsync"))
 }
 
+function writesAnywhere(read: reading.ShellRead): bool {
+  return read.commands.some(command => command.redirects.some(redirect => WRITE_REDIRECTS.includes(redirect.op)) || layers.layersOf(command.argv, null).some(layer => layer.program == "git" || writtenBy(layer).length > 0))
+}
+
 function windowsStanding(text: string, dialect: reading.ShellDialect, world: RefusalWorld, cwd: string, read: reading.ShellRead, returnsTo: string | null): string[] | null uses files, shell, random {
-  if (!wardHost.wardTracksWindowsStandingFolder(world.platform) || !deletesAnywhere(read)) {
+  if (!wardHost.wardTracksWindowsStandingFolder(world.platform) || !(deletesAnywhere(read) || writesAnywhere(read))) {
     return null
   }
   const windowsHome = world.windowsHome
