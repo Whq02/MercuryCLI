@@ -18,6 +18,8 @@ const TAKES_OVER = ["acp", "auth", "extensions", "health", "mcp-server", "models
 
 const CLOUD_STARTS = ["agent", "attach", "ci"]
 
+const OWN_STARTS = [hostJobs.JOB_FLAG, machineKeeper.KEEPER_FLAG]
+
 const OUTPUT_REQUESTS = ["--help", "-h", "--version", "-v", "-V"]
 
 function takesOver(parsed: commandLine.Parsed, argv: string[]): bool uses files, screen {
@@ -205,7 +207,8 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   }
   const parsed = commandLine.parse(rootOptions.OPTIONS, commandHelp.names(), argv)
   const found = commandHelp.term(parsed.operands.at(0) ?? "")
-  if (argv.at(0) != "--mercury-host-job") {
+  const own = OWN_STARTS.includes(argv.at(0) ?? "")
+  if (!own) {
     if (parsed.fault != "") {
       screen.error(parsed.fault)
       return 2
@@ -252,13 +255,9 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     screen.error(e.message)
     return 1
   }
-  if (argv.length > 0 && argv[0] == "--mercury-host-job") {
+  if (own) {
     configureHttp()
-    return worker.runHostJobEntry(argv)
-  }
-  if (argv.length > 0 && argv[0] == machineKeeper.KEEPER_FLAG) {
-    configureHttp()
-    return machineKeeper.runKeeper(argv)
+    return argv.at(0) == machineKeeper.KEEPER_FLAG ? machineKeeper.runKeeper(argv) : worker.runHostJobEntry(argv)
   }
   const waitedBy = flagRegistry.takeFlag("MERCURY_WAITED_BY")
   const command = parsed.operands.at(0) ?? ""

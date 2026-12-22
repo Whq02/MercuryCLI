@@ -1,3 +1,5 @@
+const JOB_FLAG = "--mercury-host-job"
+
 function recordsOrNone(): hostStore.HostRecord[] uses files, shell {
   return hostStore.hostRecords() catch {
     return []
@@ -149,7 +151,7 @@ function setState(id: string, state: "failed" | "starting", error: string | null
 
 function startJob(record: hostStore.HostRecord): string uses files, shell, clock, random {
   let env = flagRegistry.flagPair("MERCURY_CONFIG_DIR", envUtils.getMercuryHome() ?? "")
-  const spec: serviceContracts.ServiceSpec = { name: serviceName(record.id), command: shell.program(), args: ["--mercury-host-job", record.id, record.generation ?? ""], cwd: hostStore.hostDirectory(), env, lifecycle: "project", restart: "never", readiness: [], readinessMode: "all" }
+  const spec: serviceContracts.ServiceSpec = { name: serviceName(record.id), command: shell.program(), args: [JOB_FLAG, record.id, record.generation ?? ""], cwd: hostStore.hostDirectory(), env, lifecycle: "project", restart: "never", readiness: [], readinessMode: "all" }
   return serviceManager.startService(spec, record.sessionId ?? "host", null).error
 }
 
