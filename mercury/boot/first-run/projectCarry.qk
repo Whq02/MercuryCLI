@@ -248,8 +248,8 @@ function vacant(path: string, found: files.Stat | null): bool uses files fails f
 
 failure Occupied
 
-type Project = { name: string, original: files.Stat, prior: files.Stat | null, selected: Input[], only: Set<string> | null }
-type Plan = { projects: Project[], retry: string[], left: int, bytes: int, count: int, kept: int }
+type Project = { interrupted: Set<string>, name: string, original: files.Stat, prior: files.Stat | null, selected: Input[], only: Set<string> | null }
+type Plan = { interrupted: Set<string>, longer: Continuation[], projects: Project[], retry: string[], left: int, bytes: int, count: int, kept: int }
 
 function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, since: int, mut work: Plan): Project | null uses files fails files.NotFound | files.Denied | Changed | Unverified | Linked | Occupied {
   const projects = joined(roots.ours, "projects")
@@ -269,8 +269,13 @@ function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, sinc
       const stat = files.lstat(joined(source, entry.name))
       if (stat.kind != "file" || stat.modified <= since) continue
       const id = entry.name.slice(0, chatCarry.ID_LENGTH)
-      if (kind(joined(target, entry.name)) != "" || kind(joined(target, id)) != "") {
+      const before = inspect(joined(target, entry.name))
+      const resumeSide = work.interrupted.has(id) && kind(joined(source, id)) == "folder"
+      if (before != null || (!resumeSide && kind(joined(target, id)) != "")) {
         work.kept += 1
+        if (prior != null && before != null && before.kind == "file" && before.links == 1 && stat.links == 1 && before.size > 0 && before.size < stat.size) {
+          work.longer.push({ project: name, source: original, target: prior, item: { name: entry.name, stat, parents: [] }, before })
+        }
       } else {
         fresh.add(id)
       }
@@ -284,11 +289,11 @@ function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, sinc
   }
   const selected = inputs(source, only)
   if (selected.length == 0) return null
-  return { name, original, prior, selected, only }
+  return { name, original, prior, selected, only, interrupted: work.interrupted }
 }
 
-function plan(roots: Roots, names: string[], hashed: Map<string, string[]>, since: int): Plan uses files fails files.Denied | Changed | Unverified {
-  let wanted: Plan = { projects: [], retry: [], left: 0, bytes: 0, count: 0, kept: 0 }
+function plan(roots: Roots, names: string[], hashed: Map<string, string[]>, since: int, interrupted: Set<string>): Plan uses files fails files.Denied | Changed | Unverified {
+  let wanted: Plan = { interrupted, longer: [], projects: [], retry: [], left: 0, bytes: 0, count: 0, kept: 0 }
   for (const name of names) {
     verifyRoots(roots)
     try {
@@ -321,15 +326,36 @@ function addFile(from: string, to: string) uses files fails files.NotFound | fil
   files.remove(from)
 }
 
-function addChats(roots: Roots, stage: string, owned: files.Stat, target: string, prior: files.Stat) uses files fails files.NotFound | files.Denied | Changed | Unverified | Occupied {
+function sameSide(staged: string, existing: string, depth: int): bool uses files fails files.NotFound | files.Denied {
+  const source = files.lstat(staged)
+  const here = files.lstat(existing)
+  if (source.kind != here.kind || source.owner != here.owner) return false
+  if (source.kind == "file") {
+    return source.links == 1 && here.links == 1 && source.size == here.size && isPrefix(existing, staged, here.size) && unchanged(here, files.lstat(existing))
+  }
+  if (source.kind != "folder" || depth >= 2) return false
+  const names = files.list(staged)
+  if (names.length != files.list(existing).length) return false
+  for (const child of names) {
+    if (!sameSide(joined(staged, child.name), joined(existing, child.name), depth + 1)) return false
+  }
+  return unchanged(here, files.lstat(existing))
+}
+
+function addChats(roots: Roots, stage: string, owned: files.Stat, target: string, prior: files.Stat, interrupted: Set<string>) uses files fails files.NotFound | files.Denied | Changed | Unverified | Occupied {
   const staged = files.list(stage)
+  let kept: Set<string> = new Set()
   for (const entry of staged) {
     if (entry.name == "memory" && entry.kind == "folder") continue
-    if (kind(joined(target, entry.name)) != "") fail Occupied
+    const existing = joined(target, entry.name)
+    if (kind(existing) == "") continue
+    const id = entry.name.slice(0, chatCarry.ID_LENGTH)
+    if (bootCardFacts.isSessionFileName(entry.name) || !interrupted.has(id) || !sameSide(joined(stage, entry.name), existing, 0)) fail Occupied
+    kept.add(entry.name)
   }
   for (const records of [false, true]) {
     for (const entry of staged) {
-      if (bootCardFacts.isSessionFileName(entry.name) != records) continue
+      if (kept.has(entry.name) || bootCardFacts.isSessionFileName(entry.name) != records) continue
       verifyRoots(roots)
       if (!sameNode(owned, files.lstat(stage)) || !sameNode(prior, files.lstat(target))) fail Unverified
       const from = joined(stage, entry.name)
@@ -372,7 +398,7 @@ function transfer(roots: Roots, project: Project, stage: string, hashed: Map<str
     if (shadowed(projects, project.name, current)) fail Occupied
     if (project.only != null && standing != null) {
       if (project.prior == null || !sameNode(project.prior, standing)) fail Unverified
-      addChats(roots, stage, owned, target, standing)
+      addChats(roots, stage, owned, target, standing, project.interrupted)
       return
     }
     if (!vacant(target, standing)) fail Occupied
@@ -543,6 +569,69 @@ function laterProfile(theirs: string, ours: string, since: int): int uses files,
   return kept
 }
 
+type Continuation = { project: string, source: files.Stat, target: files.Stat, item: Input, before: files.Stat }
+
+function isPrefix(shorter: string, longer: string, boundary: int): bool uses files fails files.NotFound | files.Denied {
+  let at = 0
+  while (at < boundary) {
+    const count = min(chatCarry.ROW_PIECE, boundary - at)
+    const piece = files.part(shorter, at, count)
+    if (piece.length != count || piece != files.part(longer, at, count)) return false
+    at += count
+  }
+  return true
+}
+
+function extendLocked(roots: Roots, stage: string, chat: Continuation, source: string, target: string) uses files fails files.NotFound | files.Denied | Changed | Unverified {
+  const old = joined(source, chat.item.name)
+  const record = joined(target, chat.item.name)
+  if (!unchanged(chat.before, files.lstat(record)) || !unchanged(chat.item.stat, files.lstat(old))) fail Changed
+  if (files.part(record, chat.before.size - 1, 1) != "\n" || !branchManifest.isRecordTranscript(chatCarry.firstRow(record))) fail Unverified
+  const need = chat.item.stat.size + 4096
+  if (files.free(target) < need + min(SPARE_BYTES, need)) fail Unverified
+  files.mkdir(stage)
+  const owned = files.lstat(stage)
+  if (owned.kind != "folder") fail Unverified
+  try {
+    files.privateDir(stage)
+    copyFile(source, stage, chat.item)
+    const ready = joined(stage, chat.item.name)
+    const copied = files.lstat(ready)
+    if (copied.size != chat.item.stat.size || files.part(ready, copied.size - 1, 1) != "\n") fail Changed
+    if (!isPrefix(record, ready, chat.before.size)) fail Changed
+    verifyRoots(roots)
+    if (!sameNode(owned, files.lstat(stage)) || !sameNode(chat.source, files.lstat(source)) || !sameNode(chat.target, files.lstat(target))) fail Unverified
+    if (!unchanged(copied, files.lstat(ready)) || !unchanged(chat.item.stat, files.lstat(old)) || !unchanged(chat.before, files.lstat(record))) fail Changed
+    files.rename(ready, record)
+    files.sync(target)
+  } finally {
+    const left = inspect(stage)
+    if (left != null && sameNode(left, owned) && sameNode(roots.expected.ours, files.lstat(roots.ours))) folders.remove(stage)
+  }
+}
+
+function extendChat(roots: Roots, stage: string, chat: Continuation): bool uses files, shell {
+  const source = joined(joined(roots.theirs, "projects"), chat.project)
+  const target = joined(joined(roots.ours, "projects"), chat.project)
+  try {
+    verifyRoots(roots)
+    if (!sameNode(chat.source, files.lstat(source)) || !sameNode(chat.target, files.lstat(target))) return false
+    if (chat.before.owner != shell.uid() || chat.item.stat.owner != shell.uid()) return false
+    const path = sessionWriter.writerLock(joined(target, chat.item.name))
+    const existing = inspect(path)
+    if (existing != null && (existing.kind != "file" || existing.links != 1 || existing.owner != shell.uid())) return false
+    const lock = files.lock(path)
+    try {
+      extendLocked(roots, stage, chat, source, target)
+    } finally {
+      files.unlock(lock)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 function laterMove(theirs: string, stamp: files.Stat): bool uses files, shell fails files.Denied {
   const note = inspect(joined(theirs, runningCarry.MOVE))
   return note != null && note.kind == "file" && note.links == 1 && note.modified > stamp.modified && runningCarry.moved(theirs)
@@ -576,16 +665,24 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
   const ticket = found == null || again ? durablePublish.hex8() + durablePublish.hex8() : head[0]
   const resume = since == 0 ? ticket : `${ticket}:${since}`
   const stage = joined(ours, `.project-stage-${ticket}`)
+  let interrupted: Set<string> = new Set()
   if (kind(stage) != "") {
     if (found == null || again || kind(stage) != "folder") fail Unverified
+    if (since > 0) {
+      for (const file of files.list(stage)) {
+        if (file.kind != "file" || !bootCardFacts.isSessionFileName(file.name)) continue
+        const pendingFile = files.lstat(joined(stage, file.name))
+        if (pendingFile.kind == "file" && pendingFile.owner == shell.uid() && pendingFile.links == 1) interrupted.add(file.name.slice(0, chatCarry.ID_LENGTH))
+      }
+    }
     folders.remove(stage)
   }
   const hashed = hashedStores(to)
   const names = pending.length > 1 ? pending.slice(1) : files.list(from).filter(entry => entry.kind == "folder" && regex.test(PROJECT, entry.name)).map(entry => entry.name)
   if (names.some(name => !regex.test(PROJECT, name))) fail Unverified
-  let work = plan(roots, names, hashed, since)
+  let work = plan(roots, names, hashed, since, interrupted)
   verifyRoots(roots)
-  if (work.count > 0) {
+  if (work.count > 0 || work.longer.length > 0) {
     const available = files.free(to)
     const need = work.bytes + 4096 * work.count
     const required = need + min(SPARE_BYTES, need)
@@ -607,6 +704,9 @@ function carry(theirs: string, ours: string, expected: Homes, receipt: string): 
       if (e.kind == "Denied" && diskRoom.full(e.code)) full = true
       work.retry.push(project.name)
     }
+  }
+  for (const chat of work.longer) {
+    if (extendChat(roots, stage, chat)) work.kept -= 1
   }
   verifyRoots(roots)
   const next = work.retry.length == 0 ? DONE : [resume, ...work.retry].join("\n")
