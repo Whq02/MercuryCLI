@@ -1,8 +1,8 @@
 type OutcomeHold = "waiting" | "released" | "draining"
 
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stood: string, goesOn: bool, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stood: string, piece: string, met: string, goesOn: bool, between: string, last: string, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
 
-type Standing = { answer: string, stood: string }
+type Standing = { answer: string, stood: string, piece: string, met: string }
 
 let armed = false
 let partial = false
@@ -322,7 +322,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stood: "", goesOn: false, stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stood: "", piece: "", met: "", goesOn: false, between: "", last: "", stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -393,28 +393,28 @@ door function continuing(parts: dialog.Part[], now: int) {
   }
   const said = lastText(parts)
   const stands = standingWith(f, said)
-  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "", answer: stands.answer, stood: stands.stood, goesOn: said != "" || f.goesOn }
+  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "", answer: stands.answer, stood: stands.stood, piece: stands.piece, met: stands.met, goesOn: said != "" || f.goesOn, between: said == "" ? f.between : "", last: said == "" ? f.last : "" }
 }
 
-door function answerGoesOn() {
+door function answerGoesOn(between: string, last: string = "") {
   const f = flight
   if (f == null) {
     return
   }
-  flight = { ...f, goesOn: true }
+  flight = { ...f, goesOn: true, between, last }
 }
 
 function standingWith(f: Flight, said: string): Standing {
   if (said == "") {
-    return { answer: f.answer, stood: f.stood }
+    return { answer: f.answer, stood: f.stood, piece: f.piece, met: f.met }
   }
   if (!f.goesOn) {
-    return { answer: said, stood: "" }
+    return { answer: said, stood: "", piece: said, met: "" }
   }
-  if (said.startsWith(f.answer.slice(f.stood.length))) {
-    return { answer: f.stood + said, stood: f.stood }
-  }
-  return { answer: f.answer + said, stood: f.answer }
+  const again = said.startsWith(f.piece)
+  const stood = again ? f.stood : f.answer + f.between
+  const met = again ? f.met : f.last
+  return { answer: met == "" ? stood + said : seam.joined(stood, said, met), stood, piece: said, met }
 }
 
 function lastText(parts: dialog.Part[]): string {
@@ -460,6 +460,8 @@ door function replied(parent: string, named: string, model: string, parts: dialo
   const stands = standingWith(g, said)
   g.answer = stands.answer
   g.stood = stands.stood
+  g.piece = stands.piece
+  g.met = stands.met
   g.goesOn = g.goesOn && said == "" && !parts.some(part => part.kind == "call")
   g.stop = stop
   g.steps += 1

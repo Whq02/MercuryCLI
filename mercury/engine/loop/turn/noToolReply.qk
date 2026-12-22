@@ -174,8 +174,9 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
 
   if (reply.stop == "max_tokens" && chant == null && reasoningOnly == null && refused.length == 0) {
     const began = state.recoveryBegan ?? clock.awake()
+    const last = seam.lastWords(said)
     if (seat == "") {
-      runnerRows.answerGoesOn()
+      runnerRows.answerGoesOn("", last)
     }
     if (!continuationAdded(state.lastOutputLimitReply, said)) {
       noted(request, session, "warning", OUTPUT_LIMIT_STOP_REPEAT)
@@ -186,7 +187,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     } else if (clock.awake() - began >= recoveryBudget.recoveryBudgetMs()) {
       noted(request, session, "warning", OUTPUT_LIMIT_STOP_CLOCK)
     } else {
-      pushed(request, session, [recovery(providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT)])
+      pushed(request, session, seam.outputLimitContent(last).map(words => recovery(words)))
       state.recoveryBegan = began
       state.maxOutputTokensRecoveryCount += 1
       state.lastOutputLimitReply = said
@@ -244,6 +245,9 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     if (chanted.kind == "continue") {
       noted(request, session, "warning", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
       pushed(request, session, [recovery(chantGuard.chantNudgeText(chant))])
+      if (seat == "") {
+        runnerRows.answerGoesOn("\n\n")
+      }
       state.chantRecoveryCount += 1
       state.stopHookActive = false
       return AGAIN
@@ -274,7 +278,10 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       state.announcedStepNudges += 1
       noted(request, session, "warning", ANNOUNCED_STEP_NOTICE)
       runnerRows.recovered("announced_step")
-      pushed(request, session, [recovery(seat == "" ? providerResultWords.ANNOUNCED_STEP_NUDGE : providerResultWords.ANNOUNCED_STEP_NUDGE_SEAT)])
+      pushed(request, session, [recovery(providerResultWords.ANNOUNCED_STEP_NUDGE)])
+      if (seat == "") {
+        runnerRows.answerGoesOn("\n\n")
+      }
       state.stopHookActive = false
       return AGAIN
     }

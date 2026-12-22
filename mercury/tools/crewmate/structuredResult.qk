@@ -272,26 +272,30 @@ function outcomeOf(data: json.Value): Outcome | null {
 }
 
 function asksToGoOn(turn: dialog.Turn): bool {
-  return turn.parts.some(part => part.kind == "text" && (part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today || part.text == providerResultWords.ANNOUNCED_STEP_NUDGE_SEAT.today || apiErrorRows.isStreamFaultRecoveryNudgeText(part.text) || chantGuard.isChantNudgeText(part.text)))
+  return turn.parts.some(part => part.kind == "text" && (part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today || part.text == providerResultWords.ANNOUNCED_STEP_NUDGE.today || apiErrorRows.isStreamFaultRecoveryNudgeText(part.text) || chantGuard.isChantNudgeText(part.text)))
 }
 
-function lastReply(turns: dialog.Turn[]): string[] {
-  let said: string[] = []
+function lastReply(turns: dialog.Turn[]): string {
+  let said = ""
   let begun = false
   let goesOn = false
+  let asked = false
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     if (turns[i].role == "assistant") {
       if (begun && !goesOn) {
         break
       }
-      said = texts(turns[i]).concat(said)
+      const own = texts(turns[i]).join("\n")
+      said = own == "" ? said : said == "" ? own : asked ? seam.joined(own + "\n", said, seam.lastWords(own)) : own + "\n" + said
       begun = true
       goesOn = false
+      asked = false
     } else if (begun) {
       if (!mercuryRow(turns[i])) {
         break
       }
       goesOn = goesOn || asksToGoOn(turns[i])
+      asked = asked || turns[i].parts.some(part => part.kind == "text" && part.text == providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT.today)
     }
   }
   return said
@@ -301,8 +305,8 @@ function reportOf(history: dialog.Turn[], completed: bool): string {
   const turns = stretchOf(history)
   const own = withoutRepairTurns(turns)
   const last = lastReply(own)
-  if (last.length > 0) {
-    return last.join("\n")
+  if (last != "") {
+    return last
   }
   if (completed) {
     const declared = outcomeOf(settle(history).data)

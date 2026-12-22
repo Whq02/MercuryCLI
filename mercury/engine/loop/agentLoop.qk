@@ -223,7 +223,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       servedNotice.noted(target, request, session, received)
       makeRequest.flush(request, session, request.history.length)
       if (turn.watched) end.replied(turn, said, reply.stop, reply.usage)
-      runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
+      runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, chant == null ? said : chantGuard.trimChantedReplyParts(said, chant), reply.usage, reply.stop, clock.now())
       crew.charged(session.crew.name, reply, request.model, true)
       crew.spoken(session.crew, request.history, reply.parts)
       const halted = crew.halted(request.seat ?? "")
