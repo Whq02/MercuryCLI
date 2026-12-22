@@ -7,13 +7,37 @@ function turnOwningSource(querySource: string | null): bool {
   return querySource.startsWith("main_thread") || querySource == "sdk" || querySource.startsWith("agent:")
 }
 
-function lastRealUserMessage(history: dialog.Turn[]): RootRequest | null {
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const text = operatorTurns.operatorText(history[i])
-    if (text == null) {
+function commandTyped(turn: dialog.Turn): string | null {
+  if (turn.role != "user" || !operatorTurns.fromAsker(turn)) {
+    return null
+  }
+  let typed: string | null = null
+  let echoed: string | null = null
+  for (const part of turn.parts) {
+    if (part.kind != "text") {
       continue
     }
-    return { id: history[i].id ?? null, text }
+    if (part.meta == true) {
+      if (part.virtual != true && part.attachment == null) {
+        typed = echoed ?? typed
+      }
+      echoed = null
+      continue
+    }
+    const name = text.extractTag(part.text, messageTags.COMMAND_NAME_TAG)
+    const args = text.extractTag(part.text, messageTags.COMMAND_ARGS_TAG) ?? ""
+    echoed = name == null ? null : args == "" ? name : `${name} ${args}`
+  }
+  return typed
+}
+
+function lastRealUserMessage(history: dialog.Turn[]): RootRequest | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const asked = operatorTurns.operatorText(history[i]) ?? commandTyped(history[i])
+    if (asked == null) {
+      continue
+    }
+    return { id: history[i].id ?? null, text: asked }
   }
   return null
 }
