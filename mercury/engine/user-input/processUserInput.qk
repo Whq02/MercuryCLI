@@ -1,13 +1,25 @@
 type TurnStart = { block: string | null, stopped: bool, rows: dialog.Part[], shown: string[] }
 
+const UNHOOKED: TurnStart = { block: null, stopped: false, rows: [], shown: [] }
+
 function turnStartHooks(prompt: string, mut turn: end.Turn, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("turn_id", turn.id)
-  fields.set("prompt", prompt)
-  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) return { block: null, stopped: false, rows: [], shown: [] }
-  const scope = hookFire.scopeOf(seat)
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) return UNHOOKED
   const settings = hooksConfigSnapshot.hooksSnapshot()
-  turn.watched = hookMatching.hooksFor("turn.end", scope, settings).length > 0
+  turn.watched = hookMatching.hooksFor("turn.end", hookFire.scopeOf(seat), settings).length > 0
+  return promptAsked(prompt, turn.id, seat, settings)
+}
+
+function lineHooks(prompt: string, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
+  const settings = hooksConfigSnapshot.hooksSnapshot()
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE")) || hookMatching.hooksFor("turn.start", hookFire.scopeOf(seat), settings).length == 0) return UNHOOKED
+  return promptAsked(prompt, runnerPorts.currentTurnId(), seat, settings)
+}
+
+function promptAsked(prompt: string, turnId: string, seat: string, settings: hooksConfigSnapshot.HooksSnapshot): TurnStart uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("turn_id", turnId)
+  fields.set("prompt", prompt)
+  const scope = hookFire.scopeOf(seat)
   const result = hookFire.runPrepared(hookFire.prepareHooks("turn.start", fields, { scope, budgetMs: 0, permissionMode: hookFire.modeOf(seat) }, settings))
   return { block: result.answer.block, stopped: result.answer.stop != null, rows: toolHooks.hookRowParts(result), shown: toolHooks.hookLines(result) }
 }

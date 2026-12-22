@@ -391,7 +391,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           turnReceipt.countResult(tally, call, part)
           changedBy(w, part)
         }
-        const hung = reported(w, part) ? null : attachedRow(part)
+        const hung = asksPrompt(part) || reported(w, part) ? null : attachedRow(part)
         if (hung == null) continue
         w.rows.push(hung)
       }
@@ -489,6 +489,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
                 w.rows[i] = { ...row, drained: true }
               }
             }
+          } else if (answers && asksPrompt(part)) {
+            const said = attachedRow(part)
+            if (said != null) w.rows.push(said)
           } else {
             const hung = answers || reported(w, part) ? null : attachedRow(part)
             if (hung != null) attached.push({ row: hung, at: part.rowAt ?? null })
@@ -1217,6 +1220,10 @@ function reportRows(tok: mercuryTokens.Tokens, reports: json.Value[] | null, ver
     rows = rows.concat(AttachmentMessage.AttachmentMessage(tok, "diagnostics", fields, verbose, verbose, max(1, width - 2)).map(line => `  ${line}`))
   }
   return rows
+}
+
+function asksPrompt(part: dialog.Part): bool {
+  return part.kind == "text" && part.attachment == "hook" && wirecore.text(part.fields ?? null, "event") == "turn.start"
 }
 
 function hangEarlier(mut w: Walk, attached: Attached[], until: int | null): Attached[] {

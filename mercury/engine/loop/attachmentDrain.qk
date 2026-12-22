@@ -78,17 +78,28 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   return parts
 }
 
-function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random, files, shell {
+function unsent(parts: dialog.Part[]): dialog.Part[] {
+  let kept: dialog.Part[] = []
+  for (const part of parts) {
+    if (part.kind == "text") kept.push({ ...part, virtual: true })
+  }
+  return kept
+}
+
+function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random, files, shell, screen, network, secrets {
   const now = clock.now()
   const taken = commandQueue.takeDrainable(seat, sleepRan, now)
   let parts: dialog.Part[] = []
   let words: chat.Drained[] = []
   for (const cmd of taken) {
     const line = commandQueue.asOperator(cmd)
-    parts = parts.concat(queuedParts(cmd.uuid == null && line != null ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now))
+    const given = queuedParts(cmd.uuid == null && line != null ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now)
     if (line == null) {
+      parts = parts.concat(given)
       continue
     }
+    const asked = processUserInput.lineHooks(line.value.text, seat)
+    parts = parts.concat(asked.block != null || asked.stopped ? unsent(given) : given, asked.rows)
     words.push({ input: line.value, at: cmd.sentAt ?? now })
   }
   if (seat == "") {
@@ -103,7 +114,7 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
 }
 
 function replyMarkOf(part: dialog.Part, now: int): json.Value {
-  if (part.kind != "text" || part.attachment != "queued_command" || runtimePosture.isUnattendedRun()) {
+  if (part.kind != "text" || part.attachment != "queued_command" || part.virtual == true || runtimePosture.isUnattendedRun()) {
     return null
   }
   const fields = part.fields
@@ -126,7 +137,7 @@ function isReplyText(parts: dialog.Part[]): bool {
   return parts.some(part => part.kind == "text" && part.text.trim() != "" && part.text != prompts.NO_CONTENT_MESSAGE)
 }
 
-function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Value[]): dialog.Part[] uses files, shell, clock, random {
+function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Value[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const drained = drainQueuedCommands(seat, sleepRan)
   for (const part of drained) {
     const mark = replyMarkOf(part, clock.now())
