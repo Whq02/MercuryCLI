@@ -52,7 +52,7 @@ function promptSchemaRefusal(row: json.Value): string {
 
 function schemaFlagRefusal(text: string): string {
   const parsed = json.parse(text) catch (e) {
-    return `--schema is not JSON \u{2014} ${e}`
+    return `--schema takes the JSON of the schema, not the name of a file. The value is not JSON at character ${e.at + 1}.`
   }
   if (parsed == null || parsed.kind != "map") return "--schema must be a JSON object: the JSON schema the answer has to satisfy"
   const compiled = jsonSchemaEngine.compileJsonSchema(parsed)

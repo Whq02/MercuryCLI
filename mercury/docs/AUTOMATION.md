@@ -51,7 +51,7 @@ If the run starts crewmates, it waits for them. A shell command in the backgroun
 
 ### Get set fields, not text
 
-`--schema` takes a JSON Schema object. The value is then in the field `structured`.
+`--schema` takes a JSON Schema object, not the name of a file. For a schema in a file, use `--schema "$(cat schema.json)"`. The value is then in the field `structured`.
 
 ```sh
 mercury run "Which files have TODO comments?" --format json --schema '{"type":"object","properties":{"files":{"type":"array","items":{"type":"string"}}},"required":["files"]}'
