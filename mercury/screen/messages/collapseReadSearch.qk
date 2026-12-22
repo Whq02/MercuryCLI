@@ -2,7 +2,7 @@ const MAX_HINT_LENGTH = 300
 
 type SearchOrReadResult = { isCollapsible: bool, isSearch: bool, isRead: bool, isList: bool, isMemoryWrite: bool, absorbSilently: bool, isBashCommand: bool }
 
-type Member = { call: dialog.Part, result: dialog.Part | null, running: bool, started: int, hook?: hookWait.HookWait }
+type Member = { call: dialog.Part, result: dialog.Part | null, running: bool, started: int, hook?: hookWait.HookWait, reports?: json.Value[] }
 
 type CollapsedReadSearchGroup = {
   searchCount: int,
@@ -181,7 +181,7 @@ function collapseReadSearchGroups(rows: Messages.Row[], unblockedTurn: bool): Me
         if (open.group.members.length == 0) {
           open.at = row.at
         }
-        const member: Member = { call: row.call, result: row.result, running: row.running, started: row.started, hook: row.hook }
+        const member: Member = { call: row.call, result: row.result, running: row.running, started: row.started, hook: row.hook, reports: row.reports }
         open.group.members.push(member)
         open.withheld = open.withheld || row.withheld
         absorbToolUse(open, info, member)
