@@ -260,7 +260,7 @@ function all(mut re: Scanner, text: string): regex.Match[] {
         out.push(m)
       }
       last = m.end
-      at = m.end
+      at = m.end > m.start ? m.end : forward(text, m.end)
     }
   }
   return out
@@ -284,7 +284,7 @@ function count(mut re: Scanner, text: string, low: int, high: int): int {
     } else {
       found += m.start < low || re.capped && m.end == last + 1 && paired(text, last) ? 0 : 1
       last = m.end
-      at = m.end
+      at = m.end > m.start ? m.end : forward(text, m.end)
     }
   }
   return found
@@ -387,7 +387,7 @@ function scan(mut re: Scanner, text: string, from: int, seed: int): int {
     }
     if (i >= n) {
       if (final(re, row / ROW)) {
-        re.low = low
+        re.low = re.quiet[row / ROW] == 1 ? n : low
         return n
       }
       return -1
@@ -411,7 +411,7 @@ function scan(mut re: Scanner, text: string, from: int, seed: int): int {
     } else {
       const code = -2 - v
       if ((code & 1) == 1) {
-        re.low = low
+        re.low = re.quiet[row / ROW] == 1 ? i - 1 : low
         return i - 1
       }
       state = code >> 1
