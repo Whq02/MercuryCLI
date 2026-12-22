@@ -445,6 +445,17 @@ function direct4(h: block, fn: int, a: int, b: int, c: int, d: int): int {
   return rt_heap.freed(h, block, load(block + 152))
 }
 
+function direct5(h: block, fn: int, a: int, b: int, c: int, d: int, e: int): int {
+  const block = rt_heap.alloc(h, STACK)
+  store(block, a)
+  store(block + 8, b)
+  store(block + 16, c)
+  store(block + 24, d)
+  store(block + 32, e)
+  call(fn, block)
+  return rt_heap.freed(h, block, load(block + 152))
+}
+
 function memory(h: block, size: number): int {
   return size < 0 ? 0 : rt_os.borrow(h, size)
 }

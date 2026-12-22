@@ -430,12 +430,20 @@ function foldName(seed: int, bytes: block, length: number): int {
   return value
 }
 
+function accountHome(h: block, linux: number, user: int): text {
+  const ask = rt_os.symbol(h, linux == 0 ? -2 : 0, literal("getpwuid_r") + layout.TEXT)
+  const room = rt_heap.alloc(h, 16640)
+  store(room, 0)
+  if (ask != 0) { rt_native.direct5(h, ask, user, room + 8, room + 256, 16384, room) }
+  const home = load(room) == 0 ? 0 : load(load(room) + (linux == 0 ? 48 : 32))
+  return rt_heap.freed(h, room, home == 0 || load8(home) != 47 ? 0 : rt_text.from(h, home, rt_bytes.strlen(home)))
+}
+
 function lockIndex(h: block, linux: number, shared: bool): int {
-  const entry = lookup(h, literal("HOME") + layout.TEXT, 4, false)
-  if (!shared && (entry == 0 || load8(entry + 5) != 47)) { return -2 }
-  const folder = shared ? rt_text.from(h, literal("/tmp") + layout.TEXT, 4) : rt_text.from(h, entry + 5, rt_bytes.strlen(entry + 5))
-  const uid = rt_num.text(h, call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0))
-  const path = rt_text.joined(h, rt_text.joined(h, folder, literal("/.quicksilver-locks-")), uid)
+  const user = call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0)
+  const folder = shared ? rt_text.from(h, literal("/tmp") + layout.TEXT, 4) : accountHome(h, linux, user)
+  if (folder == 0) { return -2 }
+  const path = rt_text.joined(h, rt_text.joined(h, folder, literal("/.quicksilver-locks-")), rt_num.text(h, user))
   const opened = call(linux, 463, 0x380101, linux == 0 ? -2 : -100, path + layout.TEXT, linux == 0 ? 0x1000306 : 0xa0842, 384, 0)
   rt_heap.free(h, path)
   if (opened < 0) { return opened }
