@@ -276,7 +276,7 @@ function prepare(roots: Roots, name: string, hashed: Map<string, string[]>, sinc
       const resumeSide = work.interrupted.has(id) && kind(joined(source, id)) == "folder"
       if (before != null || (!resumeSide && kind(joined(target, id)) != "")) {
         work.kept += 1
-        if (prior != null && before != null && before.kind == "file" && before.links == 1 && stat.links == 1 && before.size > 0 && before.size < stat.size) {
+        if (prior != null && before != null && before.kind == "file" && before.links == 1 && stat.links == 1 && before.size > 0 && stat.size > 0) {
           work.longer.push({ project: name, source: original, target: prior, item: { name: entry.name, stat, parents: [] }, before })
         }
       } else {
@@ -630,11 +630,15 @@ function laterProfile(theirs: string, ours: string, since: int): int uses files,
 type Continuation = { project: string, source: files.Stat, target: files.Stat, item: Input, before: files.Stat }
 
 function isPrefix(shorter: string, longer: string, boundary: int): bool uses files fails files.NotFound | files.Denied {
+  return sameRange(shorter, longer, 0, 0, boundary)
+}
+
+function sameRange(shorter: string, longer: string, left: int, right: int, boundary: int): bool uses files fails files.NotFound | files.Denied {
   let at = 0
   while (at < boundary) {
     const count = min(chatCarry.ROW_PIECE, boundary - at)
-    const piece = files.part(shorter, at, count)
-    if (piece.length != count || piece != files.part(longer, at, count)) return false
+    const piece = files.part(shorter, left + at, count)
+    if (piece.length != count || piece != files.part(longer, right + at, count)) return false
     at += count
   }
   return true
@@ -682,7 +686,78 @@ function addSides(roots: Roots, stage: string, owned: files.Stat, chat: Continua
   }
 }
 
-function extendLocked(roots: Roots, stage: string, chat: Continuation, source: string, target: string) uses files fails files.NotFound | files.Denied | Changed | Unverified {
+type Echo = { start: int, end: int }
+
+function repeatedStamps(path: string, size: int, id: string): Echo[] uses files, clock fails files.NotFound | files.Denied {
+  let echoes: Echo[] = []
+  let prior: Map<string, string> = new Map()
+  let at = 0
+  let group = ""
+  let channel = ""
+  transcriptBytes.transcriptLineBytes(path, 0, size, line => {
+    const start = at
+    at += line.length
+    const stamp = group
+    const preceding = channel
+    group = ""
+    channel = ""
+    if (!line.includes("metaKind")) return false
+    const raw = line.slice(0, line.length - 1)
+    const row = wirecore.parse(raw)
+    const payload = wirecore.at(row, "payload")
+    const kind = wirecore.text(payload, "metaKind")
+    if (wirecore.text(payload, "kind") != "session-meta" || wirecore.text(row, "sessionId") != id) return false
+    if (!["last-prompt", "custom-title", "agent-name", "pr-link"].includes(kind)) return false
+    const fields = wirecore.at(payload, "fields")
+    const key = kind == "last-prompt" ? "lastPrompt" : kind == "custom-title" ? "customTitle" : kind == "agent-name" ? "agentName" : "prUrl"
+    const text = wirecore.text(fields, key)
+    const value = kind == "pr-link" ? json.stringify([wirecore.at(fields, "prNumber"), wirecore.at(fields, "prRepository"), wirecore.at(fields, "prUrl")]) : text
+    const same = prior.get(kind) == value
+    prior.set(kind, value)
+    if (!same || text == "" || fields == null || fields.kind != "map" || fields.map.size != (kind == "pr-link" ? 5 : 2)) return false
+    const when = wirecore.text(row, "occurredAt")
+    const via = wirecore.text(wirecore.at(row, "source"), "channel")
+    if (when == "" || wirecore.text(fields, "sessionId") != id || wirecore.text(wirecore.at(row, "actor"), "role") != "system") return false
+    if (kind == "last-prompt") {
+      if (via != "interactive" && !(via == "sdk" && preceding == "interactive")) return false
+    } else if (stamp != when || preceding != via) return false
+    if (row == null || row.kind != "map" || row.map.size != 11 || wirecore.text(row, "threadId") != "main") return false
+    if (wirecore.text(row, "creationOrdinal") != wirecore.text(row, "updateOrdinal")) return false
+    const annotations = wirecore.at(row, "annotations")
+    if (annotations == null || annotations.kind != "map" || annotations.map.size != 1 || !annotations.map.has("journalChecksum")) return false
+    if (!transcriptDecode.validLine(raw, row) || !fabricValidate.validateRecord(row).ok) return false
+    group = when
+    channel = via
+    echoes.push({ start, end: at })
+    return false
+  })
+  return echoes
+}
+
+function afterReading(here: string, old: string, size: int, id: string): int uses files, clock fails files.NotFound | files.Denied | Changed {
+  let local = 0
+  let matched = 0
+  for (const echo of repeatedStamps(here, size, id)) {
+    const span = echo.start - local
+    if (!sameRange(here, old, local, matched, span)) fail Changed
+    matched += span
+    if (sameRange(here, old, echo.start, matched, echo.end - echo.start)) matched += echo.end - echo.start
+    local = echo.end
+  }
+  if (local == 0 || !sameRange(here, old, local, matched, size - local)) fail Changed
+  return matched + size - local
+}
+
+function appendRange(target: string, path: string, start: int, end: int) uses files fails files.NotFound | files.Denied | Changed {
+  for (let at = start; at < end; at += chatCarry.ROW_PIECE) {
+    const n = min(chatCarry.ROW_PIECE, end - at)
+    const piece = files.part(path, at, n)
+    if (piece.length != n) fail Changed
+    files.append(target, piece)
+  }
+}
+
+function extendLocked(roots: Roots, stage: string, chat: Continuation, source: string, target: string) uses files, clock fails files.NotFound | files.Denied | Changed | Unverified {
   const old = joined(source, chat.item.name)
   const record = joined(target, chat.item.name)
   if (!unchanged(chat.before, files.lstat(record)) || !unchanged(chat.item.stat, files.lstat(old))) fail Changed
@@ -696,9 +771,20 @@ function extendLocked(roots: Roots, stage: string, chat: Continuation, source: s
     files.privateDir(stage)
     copyFile(source, stage, chat.item)
     const ready = joined(stage, chat.item.name)
-    const copied = files.lstat(ready)
+    let copied = files.lstat(ready)
     if (copied.size != chat.item.stat.size || files.part(ready, copied.size - 1, 1) != "\n") fail Changed
-    if (!isPrefix(record, ready, chat.before.size)) fail Changed
+    if (!isPrefix(record, ready, chat.before.size)) {
+      const at = afterReading(record, ready, chat.before.size, chat.item.name.slice(0, chatCarry.ID_LENGTH))
+      if (at <= 0 || at >= copied.size) fail Changed
+      const end = copied.size
+      files.truncate(ready, 0)
+      appendRange(ready, record, 0, chat.before.size)
+      appendRange(ready, old, at, end)
+      files.setTimes(ready, chat.item.stat.accessed, chat.item.stat.modified)
+      files.sync(ready)
+      copied = files.lstat(ready)
+      if (copied.size != chat.before.size + end - at) fail Changed
+    }
     addSides(roots, stage, owned, chat, source, target)
     verifyRoots(roots)
     if (!sameNode(owned, files.lstat(stage)) || !sameNode(chat.source, files.lstat(source)) || !sameNode(chat.target, files.lstat(target))) fail Unverified
@@ -711,7 +797,7 @@ function extendLocked(roots: Roots, stage: string, chat: Continuation, source: s
   }
 }
 
-function extendChat(roots: Roots, stage: string, chat: Continuation): bool uses files, shell {
+function extendChat(roots: Roots, stage: string, chat: Continuation): bool uses files, shell, clock {
   const source = joined(joined(roots.theirs, "projects"), chat.project)
   const target = joined(joined(roots.ours, "projects"), chat.project)
   try {
