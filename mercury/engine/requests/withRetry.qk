@@ -181,7 +181,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return reply
     }
   }
-  if (target.family == "openai" && target.wire == "responses" && fault != null && fault.kind == "cut_off" && reply.parts.some(part => part.kind == "text" && part.text != "")) {
+  if (target.family == "openai" && target.wire == "responses" && fault != null && brokenOff(fault) && reply.parts.some(part => part.kind == "text" && part.text != "")) {
     return attemptSettle.settledCut(reply, prepareTurn.sourceOf(road.kind == "chatgpt", false).label)
   }
   if (target.wire == "anthropic" && fault != null && fault.kind == "cut_off" && reply.parts.length > 0) {
@@ -226,8 +226,12 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 
 
 
+function brokenOff(fault: dialog.Fault): bool {
+  return fault.kind == "cut_off" || (fault.inStream == true && fault.retryable == true)
+}
+
 function continuedCut(fault: dialog.Fault, reply: dialog.Reply, family: string, label: string): dialog.Fault | null {
-  const cut = fault.kind == "cut_off" && !reply.parts.some(part => part.kind == "call")
+  const cut = brokenOff(fault) && !reply.parts.some(part => part.kind == "call")
   const visible = reply.parts.some(part => part.kind == "text" && part.text != "")
   if (!(fault.kind == "provider-termination" || cut) || !visible || streamFaultPolicy.roadStreamFaultPolicy(family).afterVisible == "stop") {
     return null
