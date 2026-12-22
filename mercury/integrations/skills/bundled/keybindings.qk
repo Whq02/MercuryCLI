@@ -7,15 +7,16 @@ function skill(): loadSkillsDir.Skill {
   return made
 }
 
-function buildContextTable(): string {
+function buildContextTable(fixed: bool = true): string {
   let rows = ["| Context | Description |", "|---|---|"]
   for (const context of keysSchema.KEYBINDING_CONTEXTS) {
+    if (!fixed && actionGraph.fixedContext(context)) continue
     rows.push(`| ${context} | ${keysSchema.KEYBINDING_CONTEXT_DESCRIPTIONS.get(context) ?? ""} |`)
   }
   return rows.join("\n")
 }
 
-function buildActionTable(system: string): string {
+function buildActionTable(system: string, fixed: bool = true): string {
   let defaults: Map<string, Defaults> = new Map()
   for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
     for (const [key, action] of block.bindings) {
@@ -36,6 +37,7 @@ function buildActionTable(system: string): string {
     const meta = actionGraph.metaOf(action)
     const keys = found != null ? found.keys.join(", ") : "(none)"
     const context = found != null ? found.context : meta != null ? meta.contexts.join(" or ") : "Unknown"
+    if (!fixed && (actionGraph.fixedAction(action) || actionGraph.fixedContext(found != null ? found.context : meta == null || meta.contexts.length == 0 ? "" : meta.contexts[0]))) continue
     const base = meta != null ? meta.description : ""
     const does = meta != null && meta.rebindOnly != "" ? `${base} (no default: ${meta.rebindOnly})` : base
     rows.push(`| ${action} | ${keys} | ${context} | ${does} |`)

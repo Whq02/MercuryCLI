@@ -49,7 +49,7 @@ function allContexts(system: string): string[] {
       out.push(block.context)
     }
   }
-  return out.sort()
+  return out.filter(name => !actionGraph.fixedContext(name)).sort()
 }
 
 function open(system: string, extendedKeys: bool): State {
@@ -72,7 +72,7 @@ function defaultCount(system: string): int {
 function listed(s: State, system: string): Listed {
   const inspected = inspectedOf(s, system)
   const contexts = contextsOf(inspected)
-  const rows = atlas.buildAtlas(KeybindingProviderSetup.bindings(system), defaultCount(system), system, s.extendedKeys).filter(r => contexts.includes(r.context))
+  const rows = atlas.buildAtlas(KeybindingProviderSetup.bindings(system), defaultCount(system), system, s.extendedKeys).filter(r => contexts.includes(r.context) && (r.chord != "" || !actionGraph.fixedAction(r.action ?? "")))
   return { inspected, rows, filtered: rows.filter(r => atlas.atlasMatches(r, s.query.text)) }
 }
 
@@ -173,6 +173,9 @@ function press(given: State, key: keys.Key, system: string, termRows: int, cockp
     return { state: { ...s, sel, report: null, notice: "", mode: "lookup" }, order: "" }
   }
   if (action == "atlas:rebind") {
+    if (sel < found.length && actionGraph.fixedAction(found[sel].action ?? "")) {
+      return { state: { ...s, sel, notice: `${found[sel].chord} is fixed for this action` }, order: "" }
+    }
     if (sel < found.length && found[sel].action != null) {
       keyCapture.claimKeyCapture(CAPTURE)
       return { state: { ...s, sel, notice: "", mode: "rebind" }, order: "" }
@@ -211,7 +214,9 @@ function stateTone(row: atlas.AtlasRow, t: mercuryTokens.Tokens): int {
 
 function RowDetail(row: atlas.AtlasRow, bindings: keysTypes.ParsedBinding[], system: string, t: mercuryTokens.Tokens): string[] {
   let lines: string[] = [""]
-  if (row.state == "bound") {
+  if (actionGraph.fixedAction(row.action ?? "")) {
+    lines.push(color.paint(`  ${row.chord} is fixed for this action`, t.textMuted))
+  } else if (row.state == "bound") {
     lines.push(color.paint(`  ${row.chord} is ${row.origin == "user" ? "yours" : "Mercury's default"} in ${row.context}`, t.textSecondary))
   } else if (row.state == "disabled") {
     lines.push(color.paint(`  ${row.chord} is disabled in ${row.context} \u{2014} a printable key types instead of acting`, t.warning))

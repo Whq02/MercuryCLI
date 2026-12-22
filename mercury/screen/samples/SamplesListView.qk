@@ -117,7 +117,7 @@ function press(request: settingsPopup.SettingsPopupRequest, key: keys.Key): sett
     keep(moved(model, target))
     return { position: request.position }
   }
-  const found = keysResolver.resolveKeyWithChordState(key, ["Confirmation"], KeybindingProviderSetup.bindings(files.system()), [])
+  const found = keysResolver.resolveKeyWithChordState(key, ["Confirmation"], keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(files.system())), [])
   if (found.type != "match") {
     return { position: request.position }
   }

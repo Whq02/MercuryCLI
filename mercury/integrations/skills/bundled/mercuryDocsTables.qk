@@ -42,9 +42,9 @@ function commandLinePage(): string {
 }
 
 function keysPage(): string uses files {
-  const lines = ["# Keys", "", "<!-- answers: every default key: what it does and where it works, and the action name to bind it to a different key. -->", "",
-    "These are the default keys on this system. `/keys` shows the keys in effect, with your changes. `/keybindings` opens the file for your changes.", ""]
-  return lines.concat(keybindings.buildActionTable(files.system()), "", "## Where a key works", "", keybindings.buildContextTable(), "").join("\n")
+  const lines = ["# Keys", "", "<!-- answers: every key that you can change: what it does, its default key, where it works, and the action name to bind it to a different key. -->", "",
+    "These are the default keys that you can change, on this system. `/keys` shows the keys in effect, with your changes. `/keybindings` opens the file for your changes.", "", "The keys in cards, lists and the transcript are fixed. The keys to stop a turn (`ctrl+c`) and to close Mercury (`ctrl+d`) are also fixed.", ""]
+  return lines.concat(keybindings.buildActionTable(files.system(), false), "", "## Where a key works", "", keybindings.buildContextTable(false), "").join("\n")
 }
 
 function words(shape: Map<string, json.Value>, name: string): string {

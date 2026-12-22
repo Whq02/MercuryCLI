@@ -134,6 +134,17 @@ const ACTION_GRAPH: ActionMeta[] = [
   { action: "prompts:clear-saved", description: `Clear EVERY saved prompt \u{2014} one in-place confirm first (\u{21b5} clears${itemGap.GAP}esc keeps them), never bare; the list paints its honest empty state after`, contexts: ["Workbench"], rebindOnly: "reached through the SAVED PROMPTS tab's own c key \u{2014} advertised only while the tab has entries" }
 ]
 
+const FIXED_CONTEXTS = ["Autocomplete", "Confirmation", "DiffDialog", "Footer", "Help", "MessageActions", "MessageSelector", "ModelPicker", "Select", "Settings", "Tabs", "Transcript", "Workbench"]
+const FIXED_ACTIONS = ["app:exit", "app:interrupt", "app:toggleTerminal", "chat:messageActions", "concourse:closeSession"]
+
+function fixedContext(context: string): bool {
+  return FIXED_CONTEXTS.includes(context)
+}
+
+function fixedAction(action: string): bool {
+  return FIXED_ACTIONS.includes(action)
+}
+
 function metaOf(action: string): ActionMeta | null {
   return ACTION_GRAPH.find(meta => meta.action == action)
 }

@@ -65,7 +65,10 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
   } else {
     context = named.string
     if (!isValidContext(named.string)) {
-      warnings.push({ type: "invalid_context", severity: "error", context, message: `Unknown context "${named.string}" in block ${blockNumber}`, suggestion: `Valid contexts: ${VALID_CONTEXTS.join(", ")}` })
+      warnings.push({ type: "invalid_context", severity: "error", context, message: `Unknown context "${named.string}" in block ${blockNumber}`, suggestion: `Valid contexts: ${VALID_CONTEXTS.filter(name => !actionGraph.fixedContext(name)).join(", ")}` })
+    } else if (actionGraph.fixedContext(named.string)) {
+      warnings.push({ type: "invalid_context", severity: "warning", context, message: `The keys of "${named.string}" are fixed: block ${blockNumber} has no effect`, suggestion: "Remove the block" })
+      return warnings
     }
   }
   const bindings = block.map.get("bindings")
@@ -93,6 +96,8 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
       }
     } else if (actionGraph.metaOf(action.string) == null) {
       warnings.push({ type: "invalid_action", severity: "error", key: keystroke, context, action: action.string, message: `Unknown action "${action.string}" for "${keystroke}"`, suggestion: "/keys lists the actions" })
+    } else if (actionGraph.fixedAction(action.string)) {
+      warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, action: action.string, message: `The key of "${action.string}" is fixed: "${keystroke}" has no effect`, suggestion: "/keys lists the actions that take a different key" })
     }
   }
   return warnings
