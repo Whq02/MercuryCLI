@@ -106,6 +106,7 @@ The folder of 1.1 stays on your computer. To use 1.1 again:
 | System | Line |
 | --- | --- |
 | macOS, Linux | `~/.mercury/versions/1.1.11/mercury install --force` |
+| Homebrew | `mercury install --uninstall` |
 | Windows PowerShell | `& "$env:USERPROFILE\.mercury\versions\1.1.11\mercury.cmd" install --force` |
 | Windows Command Prompt | `"%USERPROFILE%\.mercury\versions\1.1.11\mercury.cmd" install --force` |
 
