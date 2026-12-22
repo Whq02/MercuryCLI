@@ -484,13 +484,20 @@ function protections(theirs: string, ours: string, since: int): bool uses files,
 
 function protectSettings(theirs: string, ours: string, since: int): string[] uses files, shell, clock, random fails files.Denied | Unverified | durablePublish.DurablePublishError {
   let closed: string[] = []
-  const path = joined(ours, "settings.json")
-  const before = inspect(path)
-  const raw = before == null ? "{}" : runningCarry.ownFile(path)
   const source = joined(theirs, "settings.json")
   const input = since == 0 || newer(source, since) ? runningCarry.ownFile(source) : null
   const old = wirecore.at(wirecore.parse(input ?? ""), "guardrails")
   if (old != null && old.kind == "map") {
+    const earlier = old.map.get("deny")
+    const forbids = earlier != null && earlier.kind == "list" && earlier.list.some(rule => rule != null && rule.kind == "string")
+    const modes = since == 0 ? [] : ["disableSovereignMode", "disableFlowMode"].filter(key => {
+      const value = old.map.get(key)
+      return value != null && value.kind == "bool" && value.bool
+    })
+    if (!forbids && modes.length == 0) return closed
+    const path = joined(ours, "settings.json")
+    const before = inspect(path)
+    const raw = before == null ? "{}" : runningCarry.ownFile(path)
     if (raw == null) fail Unverified
     let base = settings.settingsWriteBase(raw)
     if (base == null) fail Unverified
@@ -501,7 +508,6 @@ function protectSettings(theirs: string, ours: string, since: int): string[] use
     if (deny != null && deny.kind != "list") fail Unverified
     let rules: json.Value[] = deny != null && deny.kind == "list" ? deny.list : []
     const n = rules.length
-    const earlier = old.map.get("deny")
     if (earlier != null && earlier.kind == "list") {
       for (const rule of earlier.list) {
         if (rule == null || rule.kind != "string" || rules.some(r => r != null && r.kind == "string" && r.string == rule.string)) continue
@@ -512,11 +518,10 @@ function protectSettings(theirs: string, ours: string, since: int): string[] use
       guards.set("deny", { kind: "list", list: rules })
       closed.push("added rules that forbid actions")
     }
-    for (const key of since == 0 ? [] : ["disableSovereignMode", "disableFlowMode"]) {
-      const value = old.map.get(key)
+    for (const key of modes) {
       const here = guards.get(key)
-      if (value == null || value.kind != "bool" || !value.bool || (here != null && here.kind == "bool" && here.bool)) continue
-      guards.set(key, value)
+      if (here != null && here.kind == "bool" && here.bool) continue
+      guards.set(key, { kind: "bool", bool: true })
       closed.push(key == "disableSovereignMode" ? "turned off Sovereign mode" : "turned off Flow mode")
     }
     if (closed.length > 0) {
