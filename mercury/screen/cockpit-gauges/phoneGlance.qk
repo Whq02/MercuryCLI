@@ -30,7 +30,11 @@ door function rouse() {
   }
 }
 
-function doorMoves(watch: int, mine: int): int uses files, clock, screen {
+function doorMoves(folder: string, mine: int): int uses files, clock, screen {
+  const watch = files.watch(folder, false) catch {
+    return 0
+  }
+  rouse()
   while (chat.stays(mine)) {
     const changed = files.changes(watch, STALE_MS) catch {
       return 0
@@ -44,11 +48,7 @@ function doorMoves(watch: int, mine: int): int uses files, clock, screen {
 }
 
 door function watchDoor(folder: string, mine: int) uses files, shell, clock, screen {
-  const root = folders.exists(folder) ? folder : paths.dirname(gitRoot.style(), folder)
-  const watched = catch files.watch(root, false)
-  if (watched.ok) {
-    jobs.kept(spawn doorMoves(watched.value, mine))
-  }
+  jobs.kept(spawn doorMoves(folders.exists(folder) ? folder : paths.dirname(gitRoot.style(), folder), mine))
 }
 
 door function wanted(): bool {

@@ -181,7 +181,7 @@ function recomputeSeat(mut seat: Seat, now: int): bool {
   }
   if (effects.dropRunningFold) {
     let foldPart160 = seat.fold
-    daemonFold.dropRunningAtIdle(foldPart160, now)
+    daemonFold.dropRunningAtIdle(foldPart160)
     seat.fold = foldPart160
   }
   if (seat.turnInFlight != effects.inFlight) {

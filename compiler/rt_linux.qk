@@ -2341,7 +2341,7 @@ const POLL_SHARE = 20
 const QUIET_MS = 900000
 const WALK_CAP = 2048
 
-function watchOpen(h: block, path: block, recursive: int): int {
+function watchMade(h: block, path: block, recursive: int): int {
   const probe = syscall(OPEN, HERE, path, 0x90000, 0, 0, 0)
   if (probe < 0) {
     return probe
@@ -3024,6 +3024,18 @@ function watchMoved(h: block, state: block, lead: int, name: int, part: number) 
       watchForget(h, state, watch)
     }
   }
+}
+
+function watchWaits(): bool {
+  return false
+}
+
+function watchRegister(h: block, state: block): bool {
+  return true
+}
+
+function watchReady(h: block, state: block, recursive: int, live: bool): int {
+  return state
 }
 
 function watchWait(state: block): int {

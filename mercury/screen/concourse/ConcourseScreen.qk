@@ -133,7 +133,21 @@ door function watchStores(stores: string[]) uses files, shell, screen, clock, ra
   }
   storeWatches = []
   storeWatchKey = key
+  jobs.kept(spawn opening(key, stores))
+}
+
+function opening(key: string, stores: string[]): int uses files, shell, screen, clock, random {
+  storesOpened(key, storesWatches(stores))
+  return 0
+}
+
+function storeWatched(folder: string, name: string): StoreWatch uses files fails files.NotFound | files.Denied {
+  return { folder, name, watch: files.watch(folder, false) }
+}
+
+function storesWatches(stores: string[]): StoreWatch[] uses files, shell, screen, clock, random {
   const style = filesPath.style()
+  let opened: StoreWatch[] = []
   for (const path of stores) {
     if (path == "") {
       continue
@@ -141,16 +155,30 @@ door function watchStores(stores: string[]) uses files, shell, screen, clock, ra
     const own = folders.folder(path)
     const folder = own ? path : paths.dirname(style, path)
     const name = own ? "" : paths.basename(style, path)
-    const watch = storeWatches.find(w => w.folder == folder)
+    const watch = opened.find(w => w.folder == folder)
     if (watch != null) {
-      storeWatches.push({ folder, name, watch: watch.watch })
+      opened.push({ folder, name, watch: watch.watch })
       continue
     }
     try {
-      storeWatches.push({ folder, name, watch: files.watch(folder, false) })
+      opened.push(storeWatched(folder, name))
     } catch (e: files.NotFound | files.Denied) {
       debugLog.logForDebugging(`[concourse] ${folder} could not be watched, so the board reads ${name == "" ? "it" : name} once a second`, "debug")
     }
+  }
+  return opened
+}
+
+door function storesOpened(key: string, opened: StoreWatch[]) uses files, clock {
+  if (key != storeWatchKey) {
+    for (const w of opened) {
+      files.unwatch(w.watch) catch {}
+    }
+    return
+  }
+  storeWatches = opened
+  if (storeMovedAt == 0) {
+    storeMovedAt = clock.now()
   }
 }
 

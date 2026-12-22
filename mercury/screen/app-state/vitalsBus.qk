@@ -52,7 +52,11 @@ door function untilDue(now: int): int {
   return max(1, pokedAt != 0 ? pokedAt + TRANSCRIPT_DEBOUNCE_MS - now : refreshedAt + HEARTBEAT_MS - now)
 }
 
-function certMoves(watch: int, mine: int): int uses files, clock, screen {
+function certMoves(folder: string, mine: int): int uses files, clock, screen {
+  const watch = files.watch(folder, false) catch {
+    return 0
+  }
+  rouse()
   while (chat.stays(mine)) {
     const changed = files.changes(watch, STALE_MS) catch {
       return 0
@@ -66,10 +70,7 @@ function certMoves(watch: int, mine: int): int uses files, clock, screen {
 }
 
 door function watchCert(path: string, mine: int) uses files, shell, clock, screen {
-  const watched = catch files.watch(paths.dirname(gitRoot.style(), path), false)
-  if (watched.ok) {
-    jobs.kept(spawn certMoves(watched.value, mine))
-  }
+  jobs.kept(spawn certMoves(paths.dirname(gitRoot.style(), path), mine))
 }
 
 door function due(now: int): bool {
