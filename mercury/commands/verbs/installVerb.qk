@@ -189,14 +189,7 @@ function packsFolder(destination: string): string uses files {
   const parent = files.realpath(paths.dirname(style, vendor)) catch {
     return vendor
   }
-  const here = files.realpath(".") catch {
-    return vendor
-  }
-  const folder = paths.join(style, parent, paths.basename(style, vendor))
-  if (!paths.within(style, here, folder)) {
-    return folder
-  }
-  return paths.relative(style, here, folder) ?? folder
+  return paths.join(style, parent, paths.basename(style, vendor))
 }
 
 function nodeHelpers(): string uses files, shell, clock {
