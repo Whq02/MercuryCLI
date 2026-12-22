@@ -714,12 +714,33 @@ function randomFill(ptr: block, size: number): int {
   let at = 0
   while (at < size) {
     const got = retrying(RANDOM, ptr + at, size - at, 0, 0)
+    if (unknown(got)) {
+      return deviceFill(ptr + at, size - at)
+    }
     if (got < 0) {
       return got
     }
     at += got
   }
   return 0
+}
+
+function unknown(status: int): bool {
+  return status == NOT_IMPLEMENTED || status == NOT_PERMITTED
+}
+
+function deviceFill(ptr: block, size: number): int {
+  const fd = retrying(OPEN, HERE, literal("/dev/urandom") + layout.TEXT, 0x80000, 0)
+  let at = 0
+  let got = fd < 0 ? fd : 1
+  while (at < size && got > 0) {
+    got = read(fd, ptr + at, size - at)
+    at += got > 0 ? got : 0
+  }
+  if (fd >= 0) {
+    close(fd)
+  }
+  return at == size ? 0 : got < 0 ? got : -5
 }
 
 function retrying(n: int, a: int, b: int, c: int, d: int): int {
@@ -1179,7 +1200,8 @@ function launch(h: block, command: block, vars: int, confined: number, folder: b
     return rt_heap.freed(h, process, pid)
   }
   store(process + 16, pid)
-  const event = syscall(PIDFD, pid, 0, 0, 0, 0, 0)
+  const opened = syscall(PIDFD, pid, 0, 0, 0, 0, 0)
+  const event = unknown(opened) ? NOT_IMPLEMENTED : opened
   store(process + 32, event)
   const failed = load(words + 64) < 0 ? load(words + 64) : event == NOT_IMPLEMENTED ? 0 : event
   if (failed < 0) {
