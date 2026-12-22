@@ -404,7 +404,7 @@ function runner(rest: string[], root: Map<string, string[]>): int uses files, sh
     return 2
   }
   const code = runLaunch(commandLine.merged(root, parsed.given))
-  screen.error(`[runner] leaves with ${code}: ${leaving()}`)
+  if (runnerPorts.state().peer != 0) screen.error(`[runner] leaves with ${code}: ${leaving()}`)
   return code
 }
 
