@@ -452,13 +452,38 @@ function size(bytes: int): string {
   return `${(bytes / 1000000000.0).toFixed(2)} GB`
 }
 
-function protections(theirs: string, ours: string, since: int) uses files, shell, clock, random, screen fails files.Denied | Unverified | durablePublish.DurablePublishError {
+function protections(theirs: string, ours: string, since: int): bool uses files, shell, clock, random, screen {
   let closed: string[] = []
   const suffix = profileCarry.suffix(settings.primaryHome(), ours, false) ?? ""
   const door = record.doorFolderIn(theirs)
-  if (since > 0 && (suffix == "" || suffix.startsWith("-")) && runningCarry.ownFolder(door) && newer(record.doorRecordPath(door), since) && record.keepOff(door, record.familyDoorFolder())) {
-    closed.push("turned off the phone's door")
+  try {
+    if (since > 0 && (suffix == "" || suffix.startsWith("-")) && runningCarry.ownFolder(door) && newer(record.doorRecordPath(door), since)) {
+      const local = record.familyDoorFolder()
+      const file = record.doorRecordPath(local)
+      if (runningCarry.ownFolder(local) && kind(file) != "" && runningCarry.ownFile(file) == null) {
+        const on = wirecore.at(wirecore.parse(runningCarry.ownFile(record.doorRecordPath(door)) ?? ""), "on")
+        if (on != null && on.kind == "bool" && !on.bool) fail Unverified
+      }
+      if (record.keepOff(door, local)) closed.push("turned off the phone's door")
+    }
+  } catch {
+    screen.error("Mercury could not turn off the phone's door as in 1.1.")
   }
+  let writable = true
+  try {
+    closed = closed.concat(protectSettings(theirs, ours, since))
+  } catch {
+    writable = false
+    screen.error("Mercury could not add your 1.1 rules that forbid actions.")
+  }
+  if (closed.length > 0) {
+    screen.error(`Mercury ${closed.join(" and ")} as in 1.1.`)
+  }
+  return writable
+}
+
+function protectSettings(theirs: string, ours: string, since: int): string[] uses files, shell, clock, random fails files.Denied | Unverified | durablePublish.DurablePublishError {
+  let closed: string[] = []
   const path = joined(ours, "settings.json")
   const before = inspect(path)
   const raw = before == null ? "{}" : runningCarry.ownFile(path)
@@ -483,19 +508,18 @@ function protections(theirs: string, ours: string, since: int) uses files, shell
         rules.push(rule)
       }
     }
-    const changed = closed.length
     if (n < rules.length) {
       guards.set("deny", { kind: "list", list: rules })
       closed.push("added rules that forbid actions")
     }
-    for (const key of ["disableSovereignMode", "disableFlowMode"]) {
+    for (const key of since == 0 ? [] : ["disableSovereignMode", "disableFlowMode"]) {
       const value = old.map.get(key)
       const here = guards.get(key)
       if (value == null || value.kind != "bool" || !value.bool || (here != null && here.kind == "bool" && here.bool)) continue
       guards.set(key, value)
       closed.push(key == "disableSovereignMode" ? "turned off Sovereign mode" : "turned off Flow mode")
     }
-    if (closed.length > changed) {
+    if (closed.length > 0) {
       base.set("guardrails", { kind: "map", map: guards })
       const last = inspect(path)
       if (!profileCarry.current() || (before == null ? last != null : last == null || !unchanged(last, before))) fail Unverified
@@ -503,7 +527,7 @@ function protections(theirs: string, ours: string, since: int) uses files, shell
       settings.resetSettingsCache()
     }
   }
-  if (closed.length > 0) screen.error(`Mercury ${closed.join(" and ")} as in 1.1.`)
+  return closed
 }
 
 function fillSettings(mut here: Map<string, json.Value>, old: Map<string, json.Value>): int {
@@ -564,8 +588,12 @@ function laterSettings(theirs: string, ours: string, since: int): int uses files
 }
 
 function laterProfile(theirs: string, ours: string, since: int): int uses files, shell, clock, random, screen fails files.Denied | Unverified | durablePublish.DurablePublishError {
-  protections(theirs, ours, since)
-  let kept = laterSettings(theirs, ours, since) catch { 1 }
+  const writable = protections(theirs, ours, since)
+  let kept = 0
+  if (writable) {
+    const settingsLeft = laterSettings(theirs, ours, since) catch { 1 }
+    kept += settingsLeft
+  }
   const suffix = profileCarry.suffix(settings.primaryHome(), ours, false) ?? ""
   if (suffix == "" || suffix.startsWith("-")) {
     const phones = record.pairedAfter(record.doorFolderIn(theirs), record.familyDoorFolder(), since) catch { 1 }
