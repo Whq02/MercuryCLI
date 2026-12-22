@@ -13,6 +13,10 @@ function saveAndClose(mut s: Config.ConfigState, theme: string) {
   if (s.media.saving) {
     return
   }
+  if (s.server.draft != s.server.initial) {
+    s.server.request = "review"
+    return
+  }
   usePendingWindow.apply(s)
   if (Media.dirty(s.media)) {
     s.media.asked = { kind: "save" }
