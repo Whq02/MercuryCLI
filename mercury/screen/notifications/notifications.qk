@@ -1,10 +1,10 @@
 door function watchNotices(): int uses files, shell, screen, network, clock, random, secrets {
-  changeDetector.subscribe(_source => chat.noticesDue())
-  return jobs.kept(spawn noticing())
+  return jobs.kept(spawn noticing(chat.visit()))
 }
 
-function noticing(): int uses files, shell, screen, network, clock, random, secrets {
-  while (chat.alive()) {
+function noticing(mine: int): int uses files, shell, screen, network, clock, random, secrets {
+  const settingsMoves = changeDetector.subscribe(_source => chat.noticesDue())
+  while (chat.stays(mine)) {
     const ticket = chat.listenForNotices()
     mcpClient.wakeOnClients(ticket)
     const now = clock.now()
@@ -19,5 +19,6 @@ function noticing(): int uses files, shell, screen, network, clock, random, secr
     }
     clock.wait(ticket, useLspFailureNotice.untilPoll(clock.now()))
   }
+  changeDetector.unsubscribe(settingsMoves)
   return 0
 }

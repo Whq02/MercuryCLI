@@ -36,11 +36,11 @@ function discovering(): int uses files, shell, network, clock, random, screen, s
 }
 
 door function useChatBootLines(): int uses files, shell, screen, clock, random, secrets {
-  return jobs.kept(spawn watchingLines())
+  return jobs.kept(spawn watchingLines(chat.visit()))
 }
 
-function watchingLines(): int uses files, shell, screen, clock, random, secrets {
-  while (chat.alive()) {
+function watchingLines(mine: int): int uses files, shell, screen, clock, random, secrets {
+  while (chat.stays(mine)) {
     const ticket = chat.listenForNotices()
     handshake.wakeOnVerdict(ticket)
     ensureDaemon.wakeOnWait(ticket)
@@ -59,7 +59,6 @@ function watchingLines(): int uses files, shell, screen, clock, random, secrets 
     }
     clock.wait(ticket, wait != null ? LINES_TICK_MS : clock.NO_DEADLINE)
   }
-  chat.untoast(DAEMON_START_WAIT_KEY, clock.now())
   return 0
 }
 

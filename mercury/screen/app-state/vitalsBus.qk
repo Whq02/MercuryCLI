@@ -53,7 +53,7 @@ door function untilDue(now: int): int {
 }
 
 function certMoves(watch: int, mine: int): int uses files, clock, screen {
-  while (chat.alive() && chat.generation() == mine) {
+  while (chat.stays(mine)) {
     const changed = files.changes(watch, STALE_MS) catch {
       return 0
     }
@@ -122,14 +122,15 @@ function refreshOnce(now: int): bool uses files, shell, clock, random, screen {
 }
 
 door function watchVitals(): int uses files, shell, screen, clock, random {
-  return jobs.kept(spawn refreshing(chat.generation()))
+  rouse()
+  return jobs.kept(spawn refreshing(chat.visit()))
 }
 
 function refreshing(mine: int): int uses files, shell, screen, clock, random {
   const path = healthReport.lastCertPath()
   let stamp = ""
   watchCert(path, mine)
-  while (chat.alive() && chat.generation() == mine) {
+  while (chat.stays(mine)) {
     const now = clock.now()
     const next = healthCertSnapshot.certificateStamp(path)
     const changed = stamp != next

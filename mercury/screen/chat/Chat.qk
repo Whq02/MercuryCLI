@@ -141,7 +141,7 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
     chat.setAppState(state => ({ ...state, commands: commandsNow, statusNotices: statusNoticesNow, faultFacts: faultFactsNow, turnEndPing: turnEndPingNow }))
     chat.repaint(clock.now())
   }
-  useSkillsChange.start(filesCwd.getOriginalCwd(), chat.generation())
+  useSkillsChange.start(filesCwd.getOriginalCwd(), chat.visit())
   const unresumed = hopIntoSession.resumeDueLanded()
   if (unresumed != "") {
     chat.warned(unresumed, clock.now())
@@ -834,19 +834,19 @@ door function watch() uses files, shell, screen, network, clock, random, secrets
 }
 
 door function follow(): int uses files, screen, shell, network, clock, random, secrets {
-  return jobs.kept(spawn metering(chat.generation()))
+  return jobs.kept(spawn metering(chat.visit()))
 }
 
 door function recents(here: string): int uses files, shell, screen, clock {
-  return jobs.kept(spawn recenting(here))
+  return jobs.kept(spawn recenting(here, chat.visit()))
 }
 
-function recenting(here: string): int uses files, shell, screen, clock {
+function recenting(here: string, mine: int): int uses files, shell, screen, clock {
   const now = clock.now()
   const first = sessionListings.listSessionsAcrossProjectsProgressive(now)
   let all = first.logs
   let next = first.nextIndex
-  while (chat.alive() && next < first.allStatLogs.length) {
+  while (chat.stays(mine) && next < first.allStatLogs.length) {
     const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, now)
     next = batch.nextIndex
     all = [...all, ...batch.logs]
@@ -860,8 +860,10 @@ function recenting(here: string): int uses files, shell, screen, clock {
       rows.push(log)
     }
   }
-  chat.recented(rows)
-  chat.repaint(clock.now())
+  if (chat.stays(mine)) {
+    chat.recented(rows)
+    chat.repaint(clock.now())
+  }
   return 0
 }
 
@@ -879,11 +881,11 @@ function hinting(): int uses shell, screen, clock, files {
 }
 
 door function suggest(): int uses files, shell, screen, clock, random, network, secrets {
-  return jobs.kept(spawn suggesting())
+  return jobs.kept(spawn suggesting(chat.visit()))
 }
 
-function suggesting(): int uses files, shell, screen, clock, random, network, secrets {
-  while (chat.alive()) {
+function suggesting(mine: int): int uses files, shell, screen, clock, random, network, secrets {
+  while (chat.stays(mine)) {
     const work = chat.listenForWork()
     const command = fileSuggestions.activeFileSuggesterCommand()
     fileSuggestions.noteSuggester(command)
@@ -908,14 +910,14 @@ function suggesting(): int uses files, shell, screen, clock, random, network, se
 }
 
 door function pullRequests(): int uses files, shell, screen, clock {
-  return jobs.kept(spawn pacingPullRequests())
+  return jobs.kept(spawn pacingPullRequests(chat.visit()))
 }
 
-function headMoves(dir: string): int uses files, shell, screen, clock {
+function headMoves(dir: string, mine: int): int uses files, shell, screen, clock {
   const watch = files.watch(dir, false) catch {
     return 0
   }
-  while (chat.alive()) {
+  while (chat.stays(mine)) {
     const changed = files.changes(watch, HEAD_STALE_MS) catch {
       break
     }
@@ -930,21 +932,21 @@ function headMoves(dir: string): int uses files, shell, screen, clock {
   return 0
 }
 
-door function watchHead(cwd: string) uses files, shell, screen, clock {
+door function watchHead(cwd: string, mine: int) uses files, shell, screen, clock {
   const dir = gitFilesystem.resolveGitDir(cwd)
   if (dir == null) {
     return
   }
-  jobs.kept(spawn headMoves(dir))
+  jobs.kept(spawn headMoves(dir, mine))
 }
 
-function pacingPullRequests(): int uses files, shell, screen, clock {
+function pacingPullRequests(mine: int): int uses files, shell, screen, clock {
   const cwd = processState.getOriginalCwd()
   let askedFor = ""
   let askedAt = -1
   let shown: ghPrStatus.PrStatus | null = null
-  watchHead(cwd)
-  while (chat.alive()) {
+  watchHead(cwd, mine)
+  while (chat.stays(mine)) {
     const ticket = chat.listenForPr()
     if (!chat.prWanted()) {
       clock.wait(ticket, clock.NO_DEADLINE)
@@ -963,6 +965,9 @@ function pacingPullRequests(): int uses files, shell, screen, clock {
     if (askedAt < 0 || clock.now() - askedAt >= PR_STATUS_POLL_MS) {
       askedAt = clock.now()
       const found = ghPrStatus.fetchPrStatus(cwd)
+      if (!chat.stays(mine)) {
+        break
+      }
       if (gitFilesystem.getCachedBranch(cwd) != here) {
         askedAt = -1
         continue
@@ -979,12 +984,12 @@ function pacingPullRequests(): int uses files, shell, screen, clock {
 }
 
 door function index(): int uses files, shell, screen, clock {
-  return jobs.kept(spawn indexing())
+  return jobs.kept(spawn indexing(chat.visit()))
 }
 
-function indexing(): int uses files, shell, screen, clock {
+function indexing(mine: int): int uses files, shell, screen, clock {
   fileSuggestions.entered()
-  while (chat.alive()) {
+  while (chat.stays(mine)) {
     const work = chat.listenForWork()
     if (fileSuggestions.startBackgroundCacheRefresh(clock.now())) {
       fileSuggestions.refresh()

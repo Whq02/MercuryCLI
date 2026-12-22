@@ -32,6 +32,8 @@ let hop: Hop | null = null
 
 let born = 0
 
+let visits = 0
+
 let inputStage: "unmounted" | "root" | "session" = "unmounted"
 
 let chatTarget: route.Target | null = null
@@ -142,10 +144,21 @@ door function generation(): int {
   return born
 }
 
+door function visit(): int {
+  return visits
+}
+
+door function stays(mine: int): bool {
+  return app != null && !app.closing && mine == visits
+}
+
 door function dressed(state: AppStateStore.AppState, now: int): bool uses screen, clock, files, shell {
   if (app == null) {
     return false
   }
+  visits += 1
+  workDue()
+  meterMoved()
   const start = inputStage == "unmounted"
   if (inputStage == "root" && app.interacted != 0) {
     const current = app.state
@@ -931,7 +944,7 @@ door function zen(on: bool) {
 }
 
 door function meterModel(mine: int): string | null {
-  return app == null || app.closing || mine != born ? null : app.state.model
+  return app == null || app.closing || mine != visits ? null : app.state.model
 }
 
 let meterWaiting = 0
@@ -951,7 +964,7 @@ door function meterMoved() {
 }
 
 door function metered(mine: int, model: string, usage: providerUsage.ActiveSourceUsage, families: providerUsage.ProviderFamilyPresence[], now: int) uses screen, clock, files, shell {
-  if (app == null || app.closing || mine != born || app.state.model != model) {
+  if (app == null || app.closing || mine != visits || app.state.model != model) {
     return
   }
   app.state.usage = usage

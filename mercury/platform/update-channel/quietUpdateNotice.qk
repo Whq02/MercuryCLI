@@ -213,15 +213,15 @@ function quietUpdateCheckArmed(): bool uses shell {
 }
 
 door function scheduleQuietUpdateNotice(): int uses files, shell, network, clock, random, screen {
-  return jobs.kept(spawn noticing())
+  return jobs.kept(spawn noticing(chat.visit()))
 }
 
-function noticing(): int uses files, shell, network, clock, random, screen {
+function noticing(mine: int): int uses files, shell, network, clock, random, screen {
   if (!quietUpdateCheckArmed() || nixInstall()) {
     return 0
   }
   clock.sleep(UPDATE_NOTICE_FIRST_DELAY_MS)
-  if (!chat.alive()) {
+  if (!chat.stays(mine)) {
     return 0
   }
   const roots = installLayout.resolveLayoutRoots()
@@ -229,27 +229,27 @@ function noticing(): int uses files, shell, network, clock, random, screen {
     installLayout.settleShim(roots, false)
   }
   const version = runQuietUpdateCheck(roots, product.MERCURY_VERSION)
-  if (version != null && chat.alive()) {
+  if (version != null && chat.stays(mine)) {
     chat.toast({ key: UPDATE_NOTICE_KEY, text: updateNoticeText(version), priority: "high", color: "warning", timeoutMs: notificationQueue.STANDS }, clock.now())
     chat.repaint(clock.now())
-    watchPointer(roots, version)
+    watchPointer(roots, version, mine)
   }
   return 0
 }
 
-function watchPointer(roots: installLayout.LayoutRoots, advertised: string) uses files, shell, clock, random, screen {
+function watchPointer(roots: installLayout.LayoutRoots, advertised: string, mine: int) uses files, shell, clock, random, screen {
   const watch = files.watch(sharedVersionsDir(roots), false) catch {
     debugLog.logForDebugging("update notice: pointer watch did not arm", "debug")
     return
   }
-  while (chat.alive() && updateVersionStillAvailable(advertised, product.MERCURY_VERSION, installedVersionFor(roots))) {
+  while (chat.stays(mine) && updateVersionStillAvailable(advertised, product.MERCURY_VERSION, installedVersionFor(roots))) {
     const changed = files.changes(watch, POINTER_WATCH_WAIT_MS)
     if (changed.some(change => change.name == "current.txt")) {
       clock.sleep(POINTER_WATCH_COALESCE_MS)
     }
   }
   files.unwatch(watch)
-  if (chat.alive()) {
+  if (chat.stays(mine)) {
     chat.untoast(UPDATE_NOTICE_KEY, clock.now())
     chat.repaint(clock.now())
   }

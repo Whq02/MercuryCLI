@@ -2,7 +2,7 @@ type DesktopClaimVerdict = { held: bool, holder: pidLock.PidLockHolder | null }
 
 type ClaimState = { held: bool, recordApp: desktopSession.DesktopDrivingApp | null, claimedSince: int | null, idleDue: clock.Awake | null, pendingClaims: int, actInFlight: bool, watching: bool, hooked: bool }
 
-type FileView = { view: desktopSession.DesktopSnapshot, polling: bool, generation: int, focus: int }
+type FileView = { view: desktopSession.DesktopSnapshot, polling: bool, turn: int, generation: int, focus: int }
 
 type FileListener = () => void uses files, shell, clock, random, screen
 
@@ -15,7 +15,7 @@ const DESKTOP_CLAIM_REST_MS = 5000
 let claimOwner = ""
 let pilotExpected = false
 let state: ClaimState = { held: false, recordApp: null, claimedSince: null, idleDue: null, pendingClaims: 0, actInFlight: false, watching: false, hooked: false }
-let fileView: FileView = { view: { phase: "idle", app: null, identity: null, startedAt: null }, polling: false, generation: 0, focus: 0 }
+let fileView: FileView = { view: { phase: "idle", app: null, identity: null, startedAt: null }, polling: false, turn: 0, generation: 0, focus: 0 }
 let fileListeners: Map<int, FileListener> = new Map()
 let nextFileListener = 0
 
@@ -349,6 +349,7 @@ door function armView(active: bool): bool {
       return false
     }
     fileView.polling = true
+    fileView.turn += 1
     return true
   }
   fileView.generation += 1
@@ -408,7 +409,11 @@ function readFileView() uses files, shell, clock, random, screen {
 }
 
 door function pollFileView(): int uses files, shell, clock, random, screen {
-  return jobs.kept(spawn filePoll())
+  return jobs.kept(spawn filePoll(fileView.turn))
+}
+
+door function polls(turn: int): bool {
+  return fileView.polling && fileView.turn == turn
 }
 
 function nearestExistingDir(dir: string): string uses files {
@@ -433,11 +438,11 @@ function claimFilePresent(): bool uses files, shell {
   return seen.kind == "file"
 }
 
-function filePoll(): int uses files, shell, clock, random, screen {
+function filePoll(turn: int): int uses files, shell, clock, random, screen {
   const dir = controlSocket.daemonDir()
   let watched = claimWatch(dir)
   let due = true
-  while (heldFileView().polling) {
+  while (polls(turn)) {
     if (due || heldFileView().focus != focusedConnector.focusChanges()) {
       readFileView()
     }
