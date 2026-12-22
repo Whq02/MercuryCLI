@@ -8,6 +8,7 @@ type Record = {
   boundKey: string,
   rosterEnabled: bool,
   rosterModel: string,
+  rosterWire: string,
   roster: Mark[],
   toolSteps: dialog.ToolStep[],
   sections: recordedComposition.Section[],
@@ -19,6 +20,7 @@ type Recorded = {
   boundKey: string,
   rosterEnabled: bool,
   rosterModel: string,
+  rosterWire: string | null,
   roster: Mark[],
   toolSteps: dialog.ToolStep[],
   sections: recordedComposition.Section[] | null,
@@ -119,10 +121,12 @@ function recordedOf(fields: json.Value): Recorded | null {
     sections = kept
   }
   const model = wirecore.at(fields, "rosterModel")
+  const wire = wirecore.at(fields, "rosterWire")
   return {
     boundKey,
     rosterEnabled: flag(wirecore.at(fields, "rosterEnabled")),
     rosterModel: model != null && model.kind == "string" ? model : toolEconomy.conversationKeyModel(boundKey),
+    rosterWire: wire != null && wire.kind == "string" ? wire : null,
     roster,
     toolSteps: toolTimeline.recorded(fields),
     sections,
@@ -156,7 +160,7 @@ function buildBoundPrefixRecordData(rosterOwnerKey: string, messages: dialog.Tur
   const roster: Mark[] = latch.names.map(name => ({ name, deferred: latch.deferred.includes(name), definition: definitions.get(name) }))
   if (opts.rosterOnly == true) {
     const context = opts.context
-    return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, roster, toolSteps: latch.toolSteps, sections: [], systemContext: context == null ? new Map() : context.systemContext, userContext: context?.userContext }
+    return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, rosterWire: latch.wire.form, roster, toolSteps: latch.toolSteps, sections: [], systemContext: context == null ? new Map() : context.systemContext, userContext: context?.userContext }
   }
   let sections: recordedComposition.Section[] = []
   for (const entry of processState.getSystemPromptSectionCache()) {
@@ -167,7 +171,7 @@ function buildBoundPrefixRecordData(rosterOwnerKey: string, messages: dialog.Tur
     }
     sections.push({ name: entry.name, key: entry.key, value: entry.value })
   }
-  return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, roster, toolSteps: latch.toolSteps, sections, systemContext: sentSystemContext() }
+  return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, rosterWire: latch.wire.form, roster, toolSteps: latch.toolSteps, sections, systemContext: sentSystemContext() }
 }
 
 function rosterSignatureOf(boundKey: string, rosterEnabled: bool, rosterModel: string, roster: Mark[], toolSteps: dialog.ToolStep[]): string {
@@ -232,6 +236,7 @@ function boundPrefixRecordToEmit(rosterOwnerKey: string, messages: dialog.Turn[]
   fields.set("boundKey", data.boundKey)
   fields.set("rosterEnabled", data.rosterEnabled)
   fields.set("rosterModel", data.rosterModel)
+  fields.set("rosterWire", data.rosterWire)
   fields.set("roster", wirecore.parse(`[${data.roster.map(mark => mark.definition == null ? json.stringify({ name: mark.name, deferred: mark.deferred }) : json.stringify({ name: mark.name, deferred: mark.deferred, definition: mark.definition })).join(",")}]`))
   if (data.toolSteps.length > 0) fields.set("toolSteps", wirecore.parse(json.stringify(data.toolSteps)))
   fields.set("sections", wirecore.parse(json.stringify(sections)))
@@ -302,7 +307,7 @@ function restoreBoundPrefixFromMessages(messages: dialog.Turn[], opts: RecordOpt
       const whole = definition != null && wirecore.text(parsed, "name") == mark.name && schema != null && schema.kind == "map"
       marks.push(whole ? { name: mark.name, deferred: mark.deferred, definition } : { name: mark.name, deferred: mark.deferred })
     }
-    toolEconomy.armToolRosterRestore({ key: entry.boundKey, enabled: entry.rosterEnabled, marks, model: entry.rosterModel, toolSteps: opts.fold == true ? [] : entry.toolSteps })
+    toolEconomy.armToolRosterRestore({ key: entry.boundKey, enabled: entry.rosterEnabled, marks, model: entry.rosterModel, wire: entry.rosterWire, toolSteps: opts.fold == true ? [] : entry.toolSteps })
   }
   const systemContext = changed || opts.fold == true ? null : record?.systemContext
   if (systemContext != null) {

@@ -4,7 +4,7 @@ type RosterLatch = { enabled: bool, names: string[], tools: dialog.Tool[], defer
 
 type RosterMark = { name: string, deferred: bool, definition?: string }
 
-type RosterRestore = { key: string, enabled: bool, marks: RosterMark[], model: string, toolSteps: dialog.ToolStep[] }
+type RosterRestore = { key: string, enabled: bool, marks: RosterMark[], model: string, wire: string | null, toolSteps: dialog.ToolStep[] }
 
 type ToolPlan = {
   tools: dialog.Tool[],
@@ -180,6 +180,11 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
   return missingBound
 }
 
+function recordedWire(restore: RosterRestore, fresh: deferralWire.DeferralWireVerdict): deferralWire.DeferralWireVerdict {
+  const form = restore.wire
+  return (form == "text" || form == "block") && form != fresh.form ? { form, why: "recorded" } : fresh
+}
+
 function rosterCannotReplay(missing: string[]): string | null {
   const retired = missing.filter(name => toolFamily.expandLspFamily(name).length <= 1)
   if (retired.length > 0) {
@@ -319,7 +324,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   if (seats && latchAt(latchKey) == null) {
     const restore = armedRestoreFor(latchKey)
     if (restore != null && restore.model == model) {
-      restoredMissingTools = seedRosterLatchFromRestore(latchKey, restore, tools, fresh)
+      restoredMissingTools = seedRosterLatchFromRestore(latchKey, restore, tools, recordedWire(restore, fresh))
       const moved = rosterCannotReplay(restoredMissingTools)
       if (moved != null) {
         unlatch(latchKey)
@@ -331,7 +336,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const deferrable = freshlyEnabled(tools, fresh.form) && deferralWire.supportsToolDeferral(model, fresh.form)
   const freshInline = toolTimeline.inlineChanges(model, fresh)
   const latched = seats ? latchAt(latchKey) : null
-  const wire = latched != null && latched.wire.form == "text" ? latched.wire : fresh
+  const wire = latched != null && (latched.wire.form == "text" || fresh.why == "gateway-unprobed") ? latched.wire : fresh
   let enabled = latched != null ? latched.enabled : deferrable
   const lateOnly = wire.form == "text-late"
   const retired = lateOnly && latched != null && latched.wire.form == "openai-native"
@@ -444,7 +449,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     form: enabled ? wire.form : "",
     enabled,
     wireForm: wire.form,
-    wireWhy: wire.why,
+    wireWhy: fresh.why == "gateway-unprobed" ? fresh.why : wire.why,
     conversationKey: seats ? latchKey : "",
     affinityKey: seats ? latchKey : "",
     deferredNames,
