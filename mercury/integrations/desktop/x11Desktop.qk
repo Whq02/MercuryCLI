@@ -26,6 +26,7 @@ const KEY_RELEASE_EVENT = 3
 const BUTTON_PRESS_EVENT = 4
 const BUTTON_RELEASE_EVENT = 5
 const MOTION_NOTIFY_EVENT = 6
+const ATOM_ATOM = 4
 const ATOM_CARDINAL = 6
 const ATOM_STRING = 31
 const ATOM_WINDOW = 33
@@ -415,12 +416,13 @@ const WINDOW_ATOMS = ["_NET_ACTIVE_WINDOW", "UTF8_STRING", "_NET_WM_NAME", "_NET
 function atom(mut x: X11, name: string): int uses network fails X11Fault {
   const known = atomOf(name)
   if (known != null) return known
-  const sent = issue(x, WINDOW_ATOMS.map(key => namedRequest(16, key)))
+  const names = WINDOW_ATOMS.includes(name) ? WINDOW_ATOMS : [name]
+  const sent = issue(x, names.map(key => namedRequest(16, key)))
   let found = 0
   for (let i = 0; i < sent.length; i += 1) {
     const value = u32(receiveReply(x, sent[i]).head, 8)
-    atomLearned(WINDOW_ATOMS[i], value)
-    if (WINDOW_ATOMS[i] == name) found = value
+    atomLearned(names[i], value)
+    if (names[i] == name) found = value
   }
   return found
 }
@@ -787,7 +789,7 @@ function topLevelOf(mut x: X11, window: int): int uses network fails X11Fault {
   return 0
 }
 
-function clientAt(mut x: X11, to: desktopDriver.DesktopPoint): int uses network fails X11Fault {
+function clientAt(mut x: X11, to: desktopDriver.DesktopPoint, active: int): int uses network fails X11Fault {
   let place = words([x.root, x.root])
   put16(place, Math.round(to.x))
   put16(place, Math.round(to.y))
@@ -795,7 +797,6 @@ function clientAt(mut x: X11, to: desktopDriver.DesktopPoint): int uses network 
   if (frame == 0) {
     return 0
   }
-  const active = activeWindow(x)
   if (active != 0 && topLevelOf(x, active) == frame) {
     return active
   }
@@ -810,14 +811,28 @@ function clientAt(mut x: X11, to: desktopDriver.DesktopPoint): int uses network 
   return 0
 }
 
+function neverFront(mut x: X11, client: int): bool uses network fails X11Fault {
+  const kinds = property(x, client, atom(x, "_NET_WM_WINDOW_TYPE"), ATOM_ATOM, 8)
+  const dock = atom(x, "_NET_WM_WINDOW_TYPE_DOCK")
+  const desktop = atom(x, "_NET_WM_WINDOW_TYPE_DESKTOP")
+  for (let at = 0; at + 4 <= kinds.length; at += 4) {
+    if (u32(kinds, at) == dock || u32(kinds, at) == desktop) {
+      return true
+    }
+  }
+  return false
+}
+
 function clickedOn(mut x: X11, to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses network, clock fails X11Fault {
-  const client = clientAt(x, to)
+  const before = activeWindow(x)
+  const client = clientAt(x, to, before)
   pressedOn(x, to, [{ button: buttonNumber(button), count }])
-  if (client == 0) {
+  if (client == 0 || client == before) {
     return
   }
+  const stays = neverFront(x, client) catch { true }
   const end = clock.awake() + FRONT_AFTER_CLICK_MS
-  while (activeWindow(x) != client && clock.awake() < end) {
+  while (!stays && activeWindow(x) != client && clock.awake() < end) {
     clock.sleep(1)
   }
 }
