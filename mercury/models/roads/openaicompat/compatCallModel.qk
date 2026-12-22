@@ -105,6 +105,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     return refused(e.message, "bad_request", target)
   }
   let road: Road | null = null
+  let notes: string[] | null = null
   if (resolved == null) {
     road = roadNamed("default", target.model.trim())
     if (road == null) {
@@ -122,10 +123,8 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
       return refused(`${providerUsage.withdrawnChoiceWords(model, model)}: /model or /defaultprovider ${defaultProviderRung.defaultProviderWord(withdrawn)} picks it again (--model on a headless run).`, "bad_request", target)
     }
     compatCatalogue.refreshCompatCatalogues(false, resolved.endpoint.name, now)
-    const unlisted = compatAccounts.compatModelUnlisted(resolved, model, now)
-    if (unlisted != null) {
-      return refused(unlisted, "bad_request", target)
-    }
+    const note = compatCatalogue.unlistedNote(resolved.endpoint, resolved.wireId)
+    notes = note == null ? null : [note]
     road = roadNamed(resolved.endpoint.name, resolved.wireId)
     if (road == null) {
       return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
@@ -202,7 +201,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     }
   }
   keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect, sentMs: now })
-  return { refusal: "", kind: "", target: { family: "openai-compat", wire: duo ? "duowire" : kiro ? "kirowire" : cursor ? "cursor" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null } }
+  return { refusal: "", kind: "", target: { family: "openai-compat", wire: duo ? "duowire" : kiro ? "kirowire" : cursor ? "cursor" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null }, notes }
 }
 
 function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {

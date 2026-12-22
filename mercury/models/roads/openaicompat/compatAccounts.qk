@@ -381,11 +381,7 @@ function compatModelRefusal(model: string): string | null uses files, shell, clo
   }
   const notice = boxService.boxEndpointNotice(resolved.endpoint.name, resolved.endpoint.baseUrl, false)
   if (notice != null) return notice
-  return compatModelUnlisted(resolved, model, clock.now())
-}
-
-function compatModelUnlisted(resolved: CompatResolved, model: string, now: int): string | null uses files, shell, clock, random, screen, secrets {
-  if (!resolved.endpoint.named || !compatCatalogue.lacks(resolved.endpoint, resolved.wireId, now)) {
+  if (!resolved.endpoint.named || !compatCatalogue.lacks(resolved.endpoint, resolved.wireId)) {
     return null
   }
   return `Model '${model}' is not listed by endpoint '${resolved.endpoint.name}'; mercury://models lists the available endpoint models.`

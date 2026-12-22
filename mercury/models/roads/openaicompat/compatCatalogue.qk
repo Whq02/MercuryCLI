@@ -5,6 +5,13 @@ type Kept = { id: string, catalogue: Catalogue }
 
 cache(16) let cache: Map<string, Catalogue> = new Map()
 cache(64) let currentByName: Map<string, string> = new Map()
+cache(64) let noted: Map<string, bool> = new Map()
+
+door function firstNote(key: string): bool {
+  const first = !noted.has(key)
+  noted.set(key, true)
+  return first
+}
 
 door function active(name: string, id: string): string {
   currentByName.set(name, id)
@@ -251,35 +258,23 @@ function taken(endpoint: compatEndpoints.CompatEndpoint, id: string): bool uses 
   }
 }
 
-function lacks(endpoint: compatEndpoints.CompatEndpoint, wireId: string, now: int): bool uses files, shell, clock, random, screen, secrets {
+function lacks(endpoint: compatEndpoints.CompatEndpoint, wireId: string): bool uses files, shell, clock, random, screen, secrets {
   if (endpoint.models.length > 0) {
     return !endpoint.models.includes(wireId)
   }
-  const id = identity(endpoint)
-  if (cached(id)?.models.includes(wireId) ?? false) {
+  if (cachedCompatCatalogue(endpoint)?.models.includes(wireId) ?? false) {
     return false
   }
-  if (taken(endpoint, id)) {
-    catalogueEpoch.bumpCatalogueEpoch()
-  }
-  const held = cached(id)
-  if (held == null || held.fetchedAtMs <= 0 || held.models.includes(wireId)) {
-    return false
-  }
-  return !catalogueKeep.due(held.attemptedAtMs, now) || wake.sleepingHostReading(endpoint) != null
+  const sleeping = wake.sleepingHostReading(endpoint)
+  return sleeping != null && !sleeping.models.includes(wireId)
 }
 
-function refusalAfterRead(model: string, now: int): string | null uses files, shell, network, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
-  const refusal = compatAccounts.compatModelRefusal(model)
-  if (refusal != null) {
-    return refusal
-  }
-  const resolved = compatAccounts.compatModelEndpoint(model)
-  if (resolved == null || compatEndpointModelIds(resolved.endpoint).includes(resolved.wireId)) {
+function unlistedNote(endpoint: compatEndpoints.CompatEndpoint, wireId: string): string | null uses files, shell, clock, random, screen, secrets {
+  const held = endpoint.models.length > 0 ? null : cachedCompatCatalogue(endpoint)
+  if (held == null || held.models.includes(wireId) || (held.fetchedAtMs <= 0 && held.error == null) || !firstNote(`${endpoint.name}/${wireId}`)) {
     return null
   }
-  refreshCompatCatalogues(false, resolved.endpoint.name, now)
-  return compatAccounts.compatModelUnlisted(resolved, model, now)
+  return held.fetchedAtMs > 0 ? `${endpoint.label} model list does not name '${wireId}' \u{2014} it is sent for the provider to decide.` : `${endpoint.label} model list unavailable \u{2014} the named id '${wireId}' is sent for the provider to decide.`
 }
 
 function wiredSignIn(name: string): signInList.SignIn | null {
