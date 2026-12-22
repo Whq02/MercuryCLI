@@ -31,19 +31,13 @@ function keyRoadRefreshed(lane: string, force: bool, now: int): compatRoadCatalo
   return "idle"
 }
 
-function readCompatChoices(): bool uses files, shell, screen, network, clock, secrets, random {
-  const slot = catch compatAccounts.resolveCompatSlotConfig("default")
-  const slotKey = catch compatAccounts.resolveCompatApiKey("default")
-  return modelOptions.holdCompat(compatCatalogue.namedCompatModelOptions(clock.now()), slot.ok ? slot.value : null, slotKey.ok && slotKey.value != null)
-}
-
 door function endpointAct(name: string, remove: bool) uses files, shell, screen, network, clock, secrets, random {
   jobs.kept(spawn endpointActing(name, remove))
 }
 
 function endpointActing(name: string, remove: bool): int uses files, shell, screen, network, clock, secrets, random {
   const notice = remove ? hostDoor.removeHostEndpoint(name) : hostDoor.retryHostEndpoint(name)
-  readCompatChoices()
+  modelOptions.readCompatChoices()
   mercuryModel.refit(notice)
   chat.repaint(clock.now())
   return 0
@@ -87,7 +81,7 @@ function refreshing(announce: bool, landed: Landed): int uses files, shell, scre
   if (read != null && (google == null || google.models != read.models || google.lastError != read.lastError)) {
     landed(google != null && google.models.length > 0 && read.lastError == null && google.models != read.models ? "Gemini \u{2014} the live list changed; rows updated" : null)
   }
-  if (readCompatChoices()) {
+  if (modelOptions.readCompatChoices()) {
     landed(null)
   }
   signin.runKeyCommand("openrouter")

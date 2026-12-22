@@ -273,6 +273,10 @@ function readDefaultCatalogue() uses files, screen, shell, network, clock, rando
   if (read) {
     resetComputedDefaultMemo()
   }
+  const decision = computedDefault()
+  if (decision.source == "keyless" && decision.considered.some(credential => credential.family == "openai-compat") && modelOptions.readCompatChoices()) {
+    resetComputedDefaultMemo()
+  }
 }
 
 function defaultListUnread(): bool uses files, shell, secrets {

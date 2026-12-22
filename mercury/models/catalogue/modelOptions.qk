@@ -591,6 +591,12 @@ door function heldCompat(): CompatHeld {
   return compatHeld
 }
 
+function readCompatChoices(): bool uses files, shell, screen, network, clock, secrets, random {
+  const slot = catch compatAccounts.resolveCompatSlotConfig("default")
+  const slotKey = catch compatAccounts.resolveCompatApiKey("default")
+  return holdCompat(compatCatalogue.namedCompatModelOptions(clock.now()), slot.ok ? slot.value : null, slotKey.ok && slotKey.value != null)
+}
+
 function compatRows(): ModelOption[] {
   const held = heldCompat()
   if (held.named.length > 0) {
