@@ -193,7 +193,7 @@ function collectMemoryRefs(query: string, maxRefs: int, libraryDir: string | nul
   const pins = mnemeUsage.readPins(dir)
   const usage = mnemeUsage.readUsage(dir)
   const now = clock.now()
-  for (const pointer of ledgerPointers.ledgerPointers(query, sessions, ledgerPointers.LEDGER_POINTERS_MAX)) {
+  for (const pointer of ledgerPointers.ledgerPointers(query, sessions, ledgerPointers.LEDGER_POINTERS_MAX, localtime.load())) {
     push(sessionRef(pointer))
   }
   for (const d of mnemeLibrary.listTopicDocs(dir)) {
@@ -319,7 +319,7 @@ function collectMemoryRefs(query: string, maxRefs: int, libraryDir: string | nul
   return out.slice(0, most)
 }
 
-function memoryStatusWords(status: MemoryStatus, confirmedAt: string | null, missingPaths: string[]): string {
+function memoryStatusWords(status: MemoryStatus, confirmedAt: string | null, missingPaths: string[], zone: localtime.Zone): string {
   if (status == "current") {
     return "current"
   }
@@ -329,5 +329,5 @@ function memoryStatusWords(status: MemoryStatus, confirmedAt: string | null, mis
   if (status == "needs-review") {
     return missingPaths.length == 0 ? "needs review \u{2014} cited path moved" : `needs review \u{2014} cited path moved: ${missingPaths.join(", ")}`
   }
-  return `stale \u{2014} not confirmed since ${confirmedAt == null ? "unknown" : confirmedAt.slice(0, 10)}`
+  return `stale \u{2014} not confirmed since ${confirmedAt == null ? "unknown" : entryPage.dayLocalIso(zone, confirmedAt)}`
 }

@@ -238,8 +238,8 @@ function refWhyLine(ref: memoryRefs.MemoryRef, pins: mnemeUsage.PinRecord[], zon
   return parts.join(itemGap.GAP)
 }
 
-function statusWordsOf(ref: memoryRefs.MemoryRef): string {
-  return memoryRefs.memoryStatusWords(ref.status, ref.confirmedAt ?? null, ref.missingPaths ?? [])
+function statusWordsOf(ref: memoryRefs.MemoryRef, zone: localtime.Zone): string {
+  return memoryRefs.memoryStatusWords(ref.status, ref.confirmedAt ?? null, ref.missingPaths ?? [], zone)
 }
 
 function matches(query: string, text: string): bool {

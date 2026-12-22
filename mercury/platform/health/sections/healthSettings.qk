@@ -92,7 +92,7 @@ function memoryLifecycle(): healthReport.CheckResult uses files, shell, clock {
   const evidence = [
     `memory: ${st.entryCount} current${itemGap.GAP}${st.buffered + st.pendingConsuming} recent${itemGap.GAP}${st.historyCount} history${itemGap.GAP}${st.topicCount} topics`,
     st.running ? "maintenance running" : st.due ? `maintenance DUE (${st.dueReason ?? ""})` : "maintenance idle",
-    last != null && last != "" ? `last ${last.slice(0, 16)}` : "never consolidated",
+    last != null && last != "" ? `last ${entryPage.stampLocalIso(localtime.load(), last)}` : "never consolidated",
   ].join(itemGap.GAP)
   if (st.degraded.length > 0) {
     return { status: "warn", evidence, detail: st.degraded.join(itemGap.GAP), fix: "Run maintenance from /memory (the maintenance row) \u{2014} it recovers stranded observations." }

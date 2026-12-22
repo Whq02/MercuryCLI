@@ -31,7 +31,7 @@ function wantsLedger(query: string): bool {
   return regex.test(LEDGER_WORDS, query) || regex.test(LEDGER_RECENT, query) || regex.test(LEDGER_HEAD, trimmed) || regex.test(LEDGER_VERB, trimmed)
 }
 
-function factPointer(hit: memoryVerbs.RecallHit, ms: ledgerPointers.Matcher[], view: PointerRows): ledgerPointers.MemoryPointer | null uses files {
+function factPointer(hit: memoryVerbs.RecallHit, ms: ledgerPointers.Matcher[], view: PointerRows, zone: localtime.Zone): ledgerPointers.MemoryPointer | null uses files {
   if (hit.label == "pending") {
     const ts = hit.id.slice(8)
     for (const row of view.pending) {
@@ -43,7 +43,7 @@ function factPointer(hit: memoryVerbs.RecallHit, ms: ledgerPointers.Matcher[], v
       if (ordinal != null) {
         footnotes.session = ordinal
       }
-      return { id: hit.id, title: `pending \u{b7} ${row.topicHint ?? "general"} \u{b7} ${ledgerPointers.day(row.ts)} \u{b7} ${row.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(row.text, ms))}`, kind: "fact", footnotes, source: { kind: "pending", source: row.source, time: row.ts, page: "", heading: "", grade: memoryEvidence.recordGrade(hit.id, row.source, hit.dir), library: hit.dir }, status: "unconsolidated" }
+      return { id: hit.id, title: `pending \u{b7} ${row.topicHint ?? "general"} \u{b7} ${entryPage.dayLocalIso(zone, row.ts)} \u{b7} ${row.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(row.text, ms))}`, kind: "fact", footnotes, source: { kind: "pending", source: row.source, time: row.ts, page: "", heading: "", grade: memoryEvidence.recordGrade(hit.id, row.source, hit.dir), library: hit.dir }, status: "unconsolidated" }
     }
     return null
   }
@@ -58,7 +58,7 @@ function factPointer(hit: memoryVerbs.RecallHit, ms: ledgerPointers.Matcher[], v
   const entry = row.entry
   const pin = view.pins.find(record => record.seq == seq)
   const pinned = pin != null
-  return { id: hit.id, title: `${row.slug} \u{203a} ${row.heading} \u{b7} ${ledgerPointers.day(entry.time)} \u{b7} ${entry.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(entry.text, ms))}`, kind: pinned ? "ruling" : "fact", footnotes: mnemeFootnotes.footnotesOf(entry, view.context), source: { kind: "entry", source: entry.source, time: entry.time, page: row.slug, heading: row.heading, grade: memoryEvidence.memoryGrade({ id: hit.id, source: entry.source, kind: "", pinned, asked: pin?.asked ?? false, pending: false, dir: hit.dir }), library: hit.dir }, status: "current" }
+  return { id: hit.id, title: `${row.slug} \u{203a} ${row.heading} \u{b7} ${entryPage.dayLocalIso(zone, entry.time)} \u{b7} ${entry.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(entry.text, ms))}`, kind: pinned ? "ruling" : "fact", footnotes: mnemeFootnotes.footnotesOf(entry, view.context), source: { kind: "entry", source: entry.source, time: entry.time, page: row.slug, heading: row.heading, grade: memoryEvidence.memoryGrade({ id: hit.id, source: entry.source, kind: "", pinned, asked: pin?.asked ?? false, pending: false, dir: hit.dir }), library: hit.dir }, status: "current" }
 }
 
 function searchPointers(query: string, limit: int, dirs: string[], sessions: ledger.Entry[], now: int): PointerResult uses files, shell, clock, random {
@@ -67,6 +67,7 @@ function searchPointers(query: string, limit: int, dirs: string[], sessions: led
   const recall = memoryVerbs.recallQuery(query, cap, readings, now)
   let views: Map<string, PointerRows> = new Map()
   const ms = ledgerPointers.matchers(query)
+  const zone = localtime.load()
   let facts: ledgerPointers.MemoryPointer[] = []
   let seen: string[] = []
   for (const hit of recall.hits) {
@@ -82,14 +83,14 @@ function searchPointers(query: string, limit: int, dirs: string[], sessions: led
       view = pointerRows(reading, sessions)
       views.set(hit.dir, view)
     }
-    const pointer = factPointer(hit, ms, view)
+    const pointer = factPointer(hit, ms, view, zone)
     if (pointer == null) {
       continue
     }
     seen.push(pointer.id)
     facts.push(pointer)
   }
-  const ledgerHits = ledgerPointers.ledgerPointers(query, sessions, 5)
+  const ledgerHits = ledgerPointers.ledgerPointers(query, sessions, 5, zone)
   const pointers = wantsLedger(query) ? ledgerHits.concat(facts) : facts.concat(ledgerHits)
   const offered = pointers.slice(0, cap)
   const own = mnemePaths.mnemeLibraryDir()

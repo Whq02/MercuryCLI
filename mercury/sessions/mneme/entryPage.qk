@@ -33,6 +33,12 @@ function stampLocalIso(zone: localtime.Zone, iso: string): string {
   return ms == null ? iso : stampLocal(zone, ms)
 }
 
+function dayLocalIso(zone: localtime.Zone, iso: string): string {
+  const ms = msOf(iso)
+  const c = ms == null ? null : localtime.civil(zone, ms)
+  return c == null ? iso : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)}`
+}
+
 function enginesLine(previous: ledger.Entry[], zone: localtime.Zone): string {
   let seen: string[] = []
   let parts: string[] = []

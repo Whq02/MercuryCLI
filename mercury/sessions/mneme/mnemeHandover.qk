@@ -257,12 +257,12 @@ function takeNotesIn(): IntakeResult uses files, shell, clock, random {
   return { receipt: done, problem: null }
 }
 
-function renderHandoverReceipt(receipt: HandoverReceipt): string[] {
+function renderHandoverReceipt(receipt: HandoverReceipt, zone: localtime.Zone): string[] {
   let slugs = [...receipt.pages.keys()]
   slugs.sort()
   const pages = slugs.map(slug => `${slug} ${receipt.pages.get(slug) ?? 0}`).join(" \u{b7} ")
   let lines = [
-    `${receipt.notes} note${receipt.notes == 1 ? "" : "s"} \u{2192} ${receipt.facts} fact${receipt.facts == 1 ? "" : "s"} (${receipt.pinned} pinned) on ${receipt.ranAt.slice(0, 16)}`,
+    `${receipt.notes} note${receipt.notes == 1 ? "" : "s"} \u{2192} ${receipt.facts} fact${receipt.facts == 1 ? "" : "s"} (${receipt.pinned} pinned) on ${entryPage.stampLocalIso(zone, receipt.ranAt)}`,
     `pages: ${pages == "" ? "none" : pages}`
   ]
   if (receipt.skipped.length > 0) {

@@ -96,10 +96,6 @@ function notePage(row: memoryCentreLayout.LineageTableRow, width: int, zone: loc
   }
 }
 
-function journalStamp(at: string): string {
-  return at.slice(0, 16).split("T").join(" ")
-}
-
 function journalPage(entry: journal.JournalEntry, width: int, zone: localtime.Zone): centreRefs.Page uses files, shell {
   const key = mnemePaths.mnemeProjectKey()
   const path = key == null ? null : journal.journalPath(key)
@@ -107,7 +103,7 @@ function journalPage(entry: journal.JournalEntry, width: int, zone: localtime.Zo
     kind: "journal",
     crumb: `journal \u{203a} ${memoryCentreLayout.humanStamp(zone, entry.at)}`,
     title: `journal${itemGap.GAP}${memoryCentreLayout.humanStamp(zone, entry.at)}`,
-    meta: `written ${journalStamp(entry.at)} UTC${itemGap.GAP}the model's own words${itemGap.GAP}${path == null ? "" : centreRefs.fileWords(path)}`,
+    meta: `written ${entryPage.stampLocalIso(zone, entry.at)}${itemGap.GAP}the model's own words${itemGap.GAP}${path == null ? "" : centreRefs.fileWords(path)}`,
     lines: memoryCentreLayout.pageLines(entry.text, width)
   }
 }
@@ -245,7 +241,7 @@ function runIntakeOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, r
     c.note = failedAction("intake", result.problem ?? "could not take the notes in")
     return
   }
-  const lines = mnemeHandover.renderHandoverReceipt(receipt)
+  const lines = mnemeHandover.renderHandoverReceipt(receipt, c.zone)
   c.note = { text: `${glyphs.GLYPH.check} intake: ${lines[0]}`, kind: receipt.consolidated ? "ok" : "warn" }
 }
 

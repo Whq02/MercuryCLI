@@ -84,7 +84,7 @@ function selectedWhy(c: MemoryCentreView.Centre): string {
   }
   const ref = row.ref
   if (ref != null) {
-    return `${centreRefs.refWhyLine(ref, c.pins, c.zone)}${itemGap.GAP}${centreRefs.statusWordsOf(ref)}`
+    return `${centreRefs.refWhyLine(ref, c.pins, c.zone)}${itemGap.GAP}${centreRefs.statusWordsOf(ref, c.zone)}`
   }
   return memoryCentreLayout.MEMORY_SEARCH_READS
 }
@@ -166,7 +166,7 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
     out.push(color.paint(`> ${correcting.buffer}`, tok.textPrimary) + color.paint("\u{2581}", accent))
   } else if (detail != null) {
     const badge = widgetsTheme.stateStyleOf(tok, detail.ref.status == "current" ? "live" : "gated")
-    out.push(color.paint(badge.glyph, badge.color) + color.paint(` ${centreRefs.statusWordsOf(detail.ref)}`, badge.color) + color.paint(`  ${centreRefs.refHeader(detail.ref, detail.pinned, detail.asked)}`, tok.textMuted))
+    out.push(color.paint(badge.glyph, badge.color) + color.paint(` ${centreRefs.statusWordsOf(detail.ref, c.zone)}`, badge.color) + color.paint(`  ${centreRefs.refHeader(detail.ref, detail.pinned, detail.asked)}`, tok.textMuted))
     out.push(color.paint(glyphs.truncateToWidth(centreRefs.refWhyLine(detail.ref, c.pins, c.zone), inner), tok.textInstruction))
     if (roomy) {
       out.push("")

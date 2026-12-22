@@ -18,7 +18,7 @@ type MeshNode = { id: string, kind: MeshNodeKind, firstWords: string, text: stri
 
 type MeshEdge = { from: string, to: string, kind: MeshEdgeKind }
 
-type MemoryMesh = { nodes: MeshNode[], edges: MeshEdge[], outside: int, library: string, at: string }
+type MemoryMesh = { nodes: MeshNode[], edges: MeshEdge[], outside: int, library: string, at: string, zone: localtime.Zone }
 
 type Place = { x: int, y: int }
 
@@ -45,6 +45,7 @@ function linkFrom(mut edges: MeshEdge[], id: string, notes: mnemeFootnotes.Footn
 
 function memoryMesh(dir: string, sessions: ledger.Entry[], projectRoot: string | null): MemoryMesh uses files, shell, clock {
   const now = clock.now()
+  const zone = localtime.load()
   const ctx = mnemeFootnotes.footnoteContext(dir, sessions)
   const pins = mnemeUsage.readPins(dir)
   const pinned = pins.map(pin => pin.seq)
@@ -94,10 +95,10 @@ function memoryMesh(dir: string, sessions: ledger.Entry[], projectRoot: string |
     }
     seen.add(id)
     const note = s.handoff?.text ?? ""
-    nodes.push({ id, kind: "session", firstWords: `session ${s.ordinal} \u{b7} ${s.startedAt.slice(0, 10)}`, text: note == "" ? "no note left" : note, topic: "lineage", time: s.startedAt, source: s.sessionId, session: s.ordinal, pinned: false, stale: false, counts: countsOf(id) })
+    nodes.push({ id, kind: "session", firstWords: `session ${s.ordinal} \u{b7} ${entryPage.dayLocalIso(zone, s.startedAt)}`, text: note == "" ? "no note left" : note, topic: "lineage", time: s.startedAt, source: s.sessionId, session: s.ordinal, pinned: false, stale: false, counts: countsOf(id) })
   }
   const drawn = edges.filter(edge => seen.has(edge.from) && seen.has(edge.to))
-  return { nodes, edges: drawn, outside: edges.length - drawn.length, library: dir, at: dates.iso(now) }
+  return { nodes, edges: drawn, outside: edges.length - drawn.length, library: dir, at: dates.iso(now), zone }
 }
 
 function meshSummary(mesh: MemoryMesh): string {
@@ -211,7 +212,7 @@ function renderMemoryMeshPage(mesh: MemoryMesh): string {
       `<section class="record" id="${meshAnchor(node.id)}">`,
       `<h3>${escapeHtml(node.id)} <span class="kind">${node.kind}</span>${marks}</h3>`,
       `<blockquote>${escapeHtml(node.text)}</blockquote>`,
-      `<p class="meta">${escapeHtml([node.topic, node.time, node.source].filter(part => part != "").join(" \u{b7} "))}${node.kind == "session" ? "" : ` \u{b7} offered ${node.counts.offered} \u{b7} opened ${node.counts.opened} \u{b7} cited ${node.counts.cited}`}</p>`,
+      `<p class="meta">${escapeHtml([node.topic, entryPage.stampLocalIso(mesh.zone, node.time), node.source].filter(part => part != "").join(" \u{b7} "))}${node.kind == "session" ? "" : ` \u{b7} offered ${node.counts.offered} \u{b7} opened ${node.counts.opened} \u{b7} cited ${node.counts.cited}`}</p>`,
       rows.length > 0 ? `<ul>${rows.join("")}</ul>` : "",
       "</section>"
     ].join("")
@@ -240,7 +241,7 @@ function renderMemoryMeshPage(mesh: MemoryMesh): string {
     "</style></head><body>",
     `<h1>${escapeHtml(MESH_PAGE_TITLE)}</h1>`,
     `<p class="summary">${escapeHtml(meshSummary(mesh))}${mesh.outside > 0 ? ` \u{b7} ${mesh.outside} link(s) point outside the library` : ""}</p>`,
-    `<p class="muted">Drawn ${escapeHtml(mesh.at)} from ${escapeHtml(mesh.library)}. The page reads the library and writes nothing back; open a node for its record.</p>`,
+    `<p class="muted">Drawn ${escapeHtml(entryPage.stampLocalIso(mesh.zone, mesh.at))} from ${escapeHtml(mesh.library)}. The page reads the library and writes nothing back; open a node for its record.</p>`,
     "<p class=\"legend\"><span class=\"supersedes\"><i></i>supersedes</span><span class=\"ruling\"><i></i>made under a ruling</span><span class=\"session\"><i></i>made in a session</span></p>",
     `<div class="mesh"><svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="the memory library as a graph">`,
     "<defs>",

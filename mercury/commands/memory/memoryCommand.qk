@@ -22,11 +22,12 @@ function statsReply(): string uses files, shell, clock {
   if (records != null) {
     roots.push(records)
   }
+  const last = status.lastConsolidatedAt
   const unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(gitRoot.style(), base, "projects")])
   let lines = [
     `buffer: ${memoryCentreLayout.plurals(status.buffered, "row")}${status.pendingConsuming > 0 ? ` (+${status.pendingConsuming} mid-consolidation)` : ""}`,
     `library: ${memoryCentreLayout.plurals(status.topicCount, "topic page")}${itemGap.GAP}${memoryCentreLayout.plurals(status.entryCount, "live fact")}${itemGap.GAP}${status.historyCount} in history`,
-    `last consolidation: ${status.lastConsolidatedAt ?? "never"}${itemGap.GAP}due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
+    `last consolidation: ${last == null ? "never" : entryPage.stampLocalIso(localtime.load(), last)}${itemGap.GAP}due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
     `validator refusals (last ${memoryCentreLayout.plurals(receipts.length, "maintenance run")}): ${refusals}`,
     verbs
   ]
