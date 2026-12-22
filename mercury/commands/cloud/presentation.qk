@@ -96,6 +96,7 @@ failure DownFailed { message: string }
 
 const TICK_MS = 1000
 
+const VAST_INSTANCES = "https://cloud.vast.ai/instances/"
 const VAST_START_WAIT = `${itemGap.GAP}a rented machine can take several minutes to start, and the wait is billed`
 
 const ALLOWED_CI_SGR = [0, 1, 22, 31, 32, 33, 34, 35, 36, 39, 91, 92, 93, 94, 95, 96]
@@ -260,6 +261,10 @@ function ciOutputText(text: string, allowColor: bool): string {
   }
   out += terminalText(text.slice(last))
   return keptColor && !out.endsWith("\u{1b}[0m") && !out.endsWith("\u{1b}[m") ? out + "\u{1b}[0m" : out
+}
+
+function vastWithoutUs(life: int): string {
+  return `IF THIS COMPUTER IS GONE${itemGap.GAP}a timer on the machine destroys it after ${durationLimit(life)}${itemGap.GAP}if the timer fails, billing goes on until you run mercury cloud down <runner> or destroy the machine at ${VAST_INSTANCES}`
 }
 
 function durationLimit(s: int): string {
@@ -674,7 +679,7 @@ function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses scre
       card.billsLine + VAST_START_WAIT,
       ...card.netLine,
       `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
-      `IF THIS COMPUTER IS GONE${itemGap.GAP}billing goes on until you next run Mercury, or until your Vast.ai balance runs out${itemGap.GAP}a saved card removes that last limit`,
+      vastWithoutUs(v.life),
       `KEY${itemGap.GAP}${hostVendors.vendorKeyNotice("vast")}`
     ]
     v.tell(lines.join("\n"))
@@ -1141,7 +1146,7 @@ function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool 
       ...card.netLine,
       modelBills,
       `ENDS${itemGap.GAP}when the agent finishes, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
-      `IF THIS COMPUTER IS GONE${itemGap.GAP}billing goes on until you next run Mercury, or until your Vast.ai balance runs out${itemGap.GAP}a saved card removes that last limit`,
+      vastWithoutUs(v.life),
       `KEY${itemGap.GAP}${hostVendors.vendorKeyNotice("vast")}`,
       returns
     ]
