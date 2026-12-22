@@ -244,7 +244,7 @@ function emitJson(value: json.Value, code: int): int uses screen {
 
 function emitUpdateJson(value: Map<string, json.Value>, code: int, reinstall: string): int uses screen {
   let out = value
-  if (code != 0) {
+  if (code != 0 && reinstall != "") {
     out.set("reinstallCommand", reinstall)
   }
   return emitJson(out, code)
@@ -334,9 +334,9 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
   }
   if (rollback) {
     if (provenance.kind == "nix") {
-      const reason = `this Mercury was installed by Nix; \`${cli()} update --rollback\` manages installs made by \`${cli()} install\` or the install script`
-      const remedy = "Nix manages this install's versions; roll back the flake input or the profile that provides it"
-      return asJson ? refusedJson("rollback", "", reason, remedy, provenance, reinstall) : bad(reinstall, `rollback refused: ${reason}\n  ${remedy}`)
+      const reason = "Nix manages `mercury`."
+      const remedy = "Run `nix profile rollback` to roll back the whole profile. For a flake, restore the previous lock file and rebuild."
+      return asJson ? refusedJson("rollback", "", reason, remedy, provenance, "") : bad("", `rollback refused: ${reason}\n  ${remedy}`)
     }
     if (sourceCheckout) {
       const remedy = `a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`

@@ -173,6 +173,9 @@ function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, scr
       return 1
     }
     screen.print(`removed: ${roots.shimPath}`)
+  } else if (nixInstallRoot.root(shell.program()) != null) {
+    screen.error("Nix manages `mercury`. Run `nix profile list`, then `nix profile remove NAME` with the name from the list. For a flake, remove Mercury from your configuration and rebuild.")
+    return 1
   } else {
     screen.print(`nothing to remove: no launcher at ${roots.shimPath}`)
   }
