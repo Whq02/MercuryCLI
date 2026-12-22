@@ -1,7 +1,7 @@
 type Pending = { ticket: int, id: string, nested: string, started: int, kind: string, name: string }
 
 type Cell = {
-  exit: int, status: EvalTool.Status, stopped: string, escalated: bool, called: bool, id: string, limit: int,
+  exit: int, status: EvalTool.Status, stopped: string, escalated: bool, id: string, limit: int,
   out: procKernel.Stream, err: procKernel.Stream, bridge: evalBridge.Bridge,
   displays: evalContracts.EvalDisplay[], dropped: int, resultRepr?: string, error?: EvalTool.Failure, modelError?: string,
   survived?: string[], declared?: string[], runtimeMs: int, bridgeMs: int,
@@ -47,7 +47,7 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
   const id = `cell-${kernel.count}-${clock.now()}`
   const limit = min(evalContracts.EVAL_MAX_TIMEOUT_SECONDS, input.timeoutSeconds ?? evalContracts.EVAL_DEFAULT_TIMEOUT_SECONDS) * 1000
   const mark = `\u{1f}mercury-eval-end ${id} ${kernel.token}\u{1f}`
-  let cell: Cell = { id, limit, exit: -1, status: "ok", stopped: "", escalated: false, called: false, out: procKernel.stream(), err: procKernel.stream(), bridge: evalBridge.opened(use, cwd), displays: [], dropped: 0, runtimeMs: 0, bridgeMs: 0 }
+  let cell: Cell = { id, limit, exit: -1, status: "ok", stopped: "", escalated: false, out: procKernel.stream(), err: procKernel.stream(), bridge: evalBridge.opened(use, cwd), displays: [], dropped: 0, runtimeMs: 0, bridgeMs: 0 }
   let decoder = evalProtocol.decoder()
   let pending: Pending[] = []
   let paused = 0
@@ -107,9 +107,6 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
               cell.survived = frame.survived
               cell.declared = frame.declared
             case "bridge": {
-              if (frame.kind != "width") {
-                cell.called = true
-              }
               if (pending.length == 0) {
                 pausedAt = (clock.ticks() / 1000000)
               }
@@ -226,7 +223,7 @@ function cancelReasonNote(reason: string, limit: int): resultText.Pair {
   return reason == "wall" ? evalResultWords.WALL : evalResultWords.ABORT
 }
 
-function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initial: resultText.Pair[], retry: bool): dialog.Part uses files, shell, random {
+function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initial: resultText.Pair[]): dialog.Part uses files, shell, random {
   let notes = initial
   let status = cell.status
   if (cell.stopped != "" && cell.exit != -1) {
@@ -243,8 +240,8 @@ function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initi
     notes.push(...failureNotes(input.language, cell))
   }
   const bridge = cell.bridge
-  if (status != "ok" || retry || evalBridge.anyFailed(bridge)) {
-    const line = evalBridge.nestedCallsLine(bridge, retry ? evalBridge.opened(bridge.use, bridge.cwd) : null)
+  if (status != "ok" || evalBridge.anyFailed(bridge)) {
+    const line = evalBridge.nestedCallsLine(bridge)
     if (line != null) {
       notes.push({ today: line, text: line })
     }

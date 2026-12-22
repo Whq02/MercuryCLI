@@ -217,52 +217,38 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
       notes.push(evalResultWords.DEAD)
     }
   }
-  let ticket = held.ticket
-  let retry = false
-  while (true) {
+  if (current == null) {
+    const ready = held.ticket ?? procKernel.starting(lang, interpreter, cwd, confined)
+    const started = procKernel.started(ready, interpreter)
+    current = started.kernel
     if (current == null) {
-      const ready = ticket ?? procKernel.starting(lang, interpreter, cwd, confined)
-      ticket = null
-      const started = procKernel.started(ready, interpreter)
-      current = started.kernel
-      if (current == null) {
-        return refusal(use, input, started.error, notes)
-      }
+      return refusal(use, input, started.error, notes)
     }
-    const kernel: procKernel.Kernel = { ...current, count: current.count + 1 }
-    let cell = evalCell.run(kernel, input, use, cwd)
-    const died = cell.exit != -1
-    const aborting = crew.halted(use.seat)
-    if (died || (lang == "js" && cell.status == "cancelled")) {
-      procKernel.dispose(kernel)
-      if (cell.stopped != "" || cell.status == "cancelled") {
-        cut(key)
-      }
-    } else {
-      const displaced = put(key, kernel)
-      if (displaced != null) {
-        procKernel.dispose(displaced)
-      }
-    }
-    if (died && cell.stopped == "") {
-      const reason = `exit ${cell.exit}`
-      if (!retry && !aborting && !cell.called) {
-        notes.push(resultText.format(evalResultWords.RETRY, [["reason", reason]]))
-        if (earlier) {
-          notes.push(fresh)
-        }
-        current = null
-        retry = true
-        continue
-      }
-      notes.push(resultText.format(aborting ? evalResultWords.ABORTED : retry ? evalResultWords.TWICE : evalResultWords.NO_RETRY, [["reason", reason]]))
-      cell.status = "error"
-      if (cell.error == null) {
-        const reasonWords = resultText.format(evalResultWords.EXIT, [["code", String(cell.exit)]])
-        cell.modelError = reasonWords.text
-        cell.error = { name: "KernelDied", value: reasonWords.today, traceback: "" }
-      }
-    }
-    return evalCell.finish(cell, input, use.id, kernel.count, notes, retry)
   }
+  const kernel: procKernel.Kernel = { ...current, count: current.count + 1 }
+  let cell = evalCell.run(kernel, input, use, cwd)
+  const died = cell.exit != -1
+  const aborting = crew.halted(use.seat)
+  if (died || (lang == "js" && cell.status == "cancelled")) {
+    procKernel.dispose(kernel)
+    if (cell.stopped != "" || cell.status == "cancelled") {
+      cut(key)
+    }
+  } else {
+    const displaced = put(key, kernel)
+    if (displaced != null) {
+      procKernel.dispose(displaced)
+    }
+  }
+  if (died && cell.stopped == "") {
+    const reason = `exit ${cell.exit}`
+    notes.push(resultText.format(aborting ? evalResultWords.ABORTED : evalResultWords.STOPPED, [["reason", reason]]))
+    cell.status = "error"
+    if (cell.error == null) {
+      const reasonWords = resultText.format(evalResultWords.EXIT, [["code", String(cell.exit)]])
+      cell.modelError = reasonWords.text
+      cell.error = { name: "KernelDied", value: reasonWords.today, traceback: "" }
+    }
+  }
+  return evalCell.finish(cell, input, use.id, kernel.count, notes)
 }

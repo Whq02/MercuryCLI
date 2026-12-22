@@ -370,14 +370,13 @@ function attemptCallsWords(b: Bridge): string {
   return said.length > 0 ? said.join(" \u{b7} ") : "no call"
 }
 
-function nestedCallsLine(b: Bridge, earlier: Bridge | null): string | null {
-  const made = b.calls.length + b.reads + (earlier == null ? 0 : earlier.calls.length + earlier.reads)
+function nestedCallsLine(b: Bridge): string | null {
+  const made = b.calls.length + b.reads
   if (made == 0) {
     return null
   }
-  const failed = b.calls.filter(r => !r.ok && r.cut != true).length + b.readsFailed + (earlier == null ? 0 : earlier.calls.filter(r => !r.ok && r.cut != true).length + earlier.readsFailed)
-  const words = earlier == null ? attemptCallsWords(b) : `first attempt: ${attemptCallsWords(earlier)}; run once more: ${attemptCallsWords(b)}`
-  return `nested calls (${made}, ${failed} failed): ${words}`
+  const failed = b.calls.filter(r => !r.ok && r.cut != true).length + b.readsFailed
+  return `nested calls (${made}, ${failed} failed): ${attemptCallsWords(b)}`
 }
 
 function anyFailed(b: Bridge): bool {

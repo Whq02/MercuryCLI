@@ -26,11 +26,7 @@ const IDLE: resultText.Pair = { today: "the retained {lang} kernel had been reap
 
 const DEAD: resultText.Pair = { today: "the retained kernel had died and was replaced before execution", text: "The kernel stopped. A new kernel started before this cell." }
 
-const RETRY: resultText.Pair = { today: "the kernel died mid-cell ({reason}) — replaced and the cell retried once on a fresh kernel", text: "The kernel stopped during the cell ({reason}). A new kernel ran the cell one more time." }
-
-const NO_RETRY: resultText.Pair = { today: "the kernel died mid-cell ({reason}) — not retried", text: "The kernel stopped during the cell ({reason}). No retry." }
-
-const TWICE: resultText.Pair = { today: "the kernel died mid-cell again ({reason}) — giving up after one retry", text: "The kernel stopped again during the cell ({reason}). No more retries after one retry." }
+const STOPPED: resultText.Pair = { today: "The kernel stopped during the cell ({reason}). The cell ran only one time. Work that the cell completed is not undone.", text: "The kernel stopped during the cell ({reason}). The cell ran only one time. Work that the cell completed is not undone." }
 
 const ABORTED: resultText.Pair = { today: "the kernel died mid-cell ({reason}) while the call was aborting — not retried", text: "The kernel closed during the cell ({reason}) during the stop request. No retry." }
 
