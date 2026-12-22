@@ -66,6 +66,9 @@ function tick() uses files, shell, network, clock, random, screen, secrets {
       computerPilot.saw()
     }
     companionHost.companionPump()
+    if (!companionHost.companionComing()) {
+      desktopClaim.expectPilot(false)
+    }
   }
   for (const said of computerPilot.takeSaid()) {
     chat.noticed(said.level, said.text)

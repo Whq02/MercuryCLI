@@ -9,7 +9,7 @@ type FileListener = () => void uses files, shell, clock, random, screen
 const DESKTOP_CLAIM_FILE = "desktop.lock"
 const DESKTOP_CLAIM_IDLE_RELEASE_MS = 30000
 const DESKTOP_CLAIM_POLL_MS = 500
-const PILOT_FIRST_MS = 1500
+const PILOT_FIRST_MS = 15000
 const DESKTOP_CLAIM_REST_MS = 5000
 
 let claimOwner = ""
@@ -174,11 +174,8 @@ function barExpected(): bool uses files, shell, random {
 }
 
 function awaitPilot() uses files, shell, clock, random {
-  if (!barExpected()) {
-    return
-  }
-  const end = clock.now() + PILOT_FIRST_MS
-  while (!pilotSignal.barUp() && !desktopTransport.interrupted() && clock.now() < end) {
+  const end = clock.awake() + PILOT_FIRST_MS
+  while (!pilotSignal.barUp() && barExpected() && !desktopTransport.interrupted() && clock.awake() < end) {
     clock.sleep(4)
   }
 }
