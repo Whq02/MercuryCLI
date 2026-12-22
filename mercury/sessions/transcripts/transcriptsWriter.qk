@@ -471,6 +471,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       fields.set("quicksilver", entryCodec.value(own))
       out.push(encoded(tail, meta("turn-start", fields), now))
       const riding = note.riding ?? []
+      if (note.unasked == true) return out
       if (savesInput(note.id, note.parts)) {
         messagesOf(tail, [{ role: "user", parts: riding.concat(note.parts), id: note.id, at: note.sentAt ?? now }], now, out)
       } else if (riding.length > 0) {
@@ -1162,6 +1163,9 @@ function parts(given: dialog.Part[], mut out: string[]) {
         if (p.modelText != null) text("modelText", p.modelText, out)
         if (p.meta == true) {
           out.push(",\"meta\":true")
+        }
+        if (p.virtual == true) {
+          out.push(",\"virtual\":true")
         }
         const attachment = p.attachment
         if (attachment != null) {

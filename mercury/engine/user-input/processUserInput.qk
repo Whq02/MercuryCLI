@@ -1,20 +1,15 @@
-type TurnStart = { blocked: string, block: string, stopped: bool, contexts: dialog.Part[], shown: string[] }
+type TurnStart = { block: string | null, stopped: bool, rows: dialog.Part[], shown: string[] }
 
 function turnStartHooks(prompt: string, mut turn: end.Turn, seat: string): TurnStart uses files, shell, clock, random, screen, network, secrets {
   let fields: Map<string, json.Value> = new Map()
   fields.set("turn_id", turn.id)
   fields.set("prompt", prompt)
-  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) return { blocked: "", block: "", stopped: false, contexts: [], shown: [] }
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) return { block: null, stopped: false, rows: [], shown: [] }
   const scope = hookFire.scopeOf(seat)
   const settings = hooksConfigSnapshot.hooksSnapshot()
   turn.watched = hookMatching.hooksFor("turn.end", scope, settings).length > 0
   const result = hookFire.runPrepared(hookFire.prepareHooks("turn.start", fields, { scope, budgetMs: 0, permissionMode: hookFire.modeOf(seat) }, settings))
-  const shown = toolHooks.hookLines(result)
-  const block = result.answer.block
-  if (block != null) {
-    return { blocked: `${block}\n\nThe prompt was: ${prompt}`, block, stopped: false, contexts: [], shown }
-  }
-  return { blocked: "", block: "", stopped: result.answer.stop != null, contexts: toolHooks.hookRowParts(result), shown }
+  return { block: result.answer.block, stopped: result.answer.stop != null, rows: toolHooks.hookRowParts(result), shown: toolHooks.hookLines(result) }
 }
 
 function fitInputImages(parts: dialog.Part[], model: string): dialog.Part[] uses files, shell {

@@ -345,9 +345,12 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   const cut = runnerPorts.cutError()
+  const refused = runnerPorts.promptRefusal()
   idleRefresh.cancel(true)
   idleRefresh.settled(turnId, status == 0 && limit == null && cut == null && !runnerPorts.interrupted())
-  if (limit != null) {
+  if (refused != null) {
+    runnerRows.settled("refused", project.outcomeError(refused, "hook"), clock.now(), crew.working())
+  } else if (limit != null) {
     runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status, limit.detail ?? []), clock.now(), crew.working())
   } else if (cut != null) {
     runnerRows.settled("failed", cut, clock.now(), crew.working())

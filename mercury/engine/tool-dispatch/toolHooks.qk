@@ -136,7 +136,7 @@ function hookContexts(result: hookFire.HookFireResult): dialog.Part[] uses files
 }
 
 function hookRowParts(result: hookFire.HookFireResult): dialog.Part[] uses files, shell, random {
-  return hookRowsOf(result).map(row => ({ kind: "text", id: "", text: row.notice ?? "", meta: true, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) }))
+  return hookRowsOf(result).map(row => ({ kind: "text", id: "", text: row.notice ?? "", meta: true, virtual: row.notice == null, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) }))
 }
 
 function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] uses files, shell, random {

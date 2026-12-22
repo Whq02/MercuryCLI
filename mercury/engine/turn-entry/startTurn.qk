@@ -1,4 +1,4 @@
-type Begin = { turn: int, line: string, parts: dialog.Part[], riding?: dialog.Part[], effort?: string, id?: string, sentAt?: int }
+type Begin = { turn: int, line: string, parts: dialog.Part[], riding?: dialog.Part[], effort?: string, id?: string, sentAt?: int, unasked?: bool }
 
 function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, input: operatorInput.Input | null, given: dialog.Part[], id: string, submittedAt?: int, snapshot?: string, consumed?: string[]): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const line = input == null ? "" : operatorInput.line(input)
@@ -33,6 +33,9 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   }
   if (id != "") {
     transcriptsWriter.text("id", id, out)
+  }
+  if (hookMatching.hooksFor("turn.start", hookFire.scopeOf("")).length > 0) {
+    out.push(",\"unasked\":true")
   }
   out.push("}")
   const begun = out.join("")

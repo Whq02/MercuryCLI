@@ -76,7 +76,9 @@ function warnedBeforeTurn(turnRecord: string | null): dialog.Part[] uses files, 
   return shown
 }
 
-function promptHooks(prompt: dialog.Part[], mut turn: end.Turn, record: string | null): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
+type Prompted = { starts: bool, refused: string | null, rows: dialog.Part[] }
+
+function promptHooks(prompt: dialog.Part[], mut turn: end.Turn, record: string | null): Prompted uses files, shell, screen, clock, random, network, secrets {
   const warned = warnedBeforeTurn(record)
   let words: string[] = []
   for (const part of prompt) {
@@ -84,24 +86,20 @@ function promptHooks(prompt: dialog.Part[], mut turn: end.Turn, record: string |
       words.push(part.text)
     }
   }
-  const started = processUserInput.turnStartHooks(words.join("\n"), turn, "")
-  if (started.blocked != "") {
-    if (processState.getIsNonInteractiveSession()) {
-      chat.say(started.block)
-    } else {
-      chat.warned(started.blocked, clock.now())
-    }
-    return null
+  const asked = words.join("\n")
+  const started = processUserInput.turnStartHooks(asked, turn, "")
+  const rows = [...warned, ...started.rows]
+  const block = started.block
+  if (block != null) {
+    if (!runnerPorts.refusePrompt(block)) chat.warned(`${block}\n\nThe prompt was: ${asked}`, clock.now())
+    return { starts: false, refused: asked, rows }
   }
   if (processState.getIsNonInteractiveSession()) {
     for (const line of started.shown) {
       chat.told("", line)
     }
   }
-  if (started.stopped) {
-    return null
-  }
-  return [...warned, ...started.contexts]
+  return { starts: !started.stopped, refused: null, rows }
 }
 
 function once(target: route.Target, selector: string, allowCommands: bool, wake: systemNotice.Notice): int uses files, shell, screen, network, clock, random, secrets {
@@ -119,12 +117,12 @@ function once(target: route.Target, selector: string, allowCommands: bool, wake:
   const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [hooked, wake], clock.now())
   let turn = end.open()
   const started = promptHooks(prompt, turn, null)
-  if (started == null) {
+  if (!started.starts) {
     end.finish(turn, 0, true)
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
     return 0
   }
-  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...prompt, ...started] })
+  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...prompt, ...started.rows] })
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands, turn)
   crew.close()
@@ -151,17 +149,25 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
   } else {
     let turn = end.open()
     const started = promptHooks(note.parts, turn, record)
-    if (started == null) {
-      const rows = end.finish(turn, 0, true)
-      const nothing: dialog.Turn[] = rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }]
-      return transcriptsWriter.ended(note.turn, 0, nothing, session.user, session.model)
-    }
     const riding = note.riding ?? []
-    const beforeInput = modeNotice.concat(turnAttachments.getAttachmentParts(request, "", note.line))
-    request.history.push({ role: "user", parts: [...riding, ...beforeInput, ...note.parts, ...started], at: note.sentAt ?? clock.now(), id: note.id })
+    const refused = started.refused
+    if (refused != null) {
+      const prompt: dialog.Turn[] = refused == "" ? [] : [{ role: "user", parts: [{ kind: "text", id: "", text: refused, virtual: true }], at: note.sentAt ?? clock.now(), id: note.id }]
+      return transcriptsWriter.ended(note.turn, 0, [...prompt, { role: "user", parts: riding.concat(started.rows, end.finish(turn, 0, true)), at: clock.now() }], session.user, session.model)
+    }
     const saved = transcriptsWriter.savesInput(note.id ?? null, note.parts)
+    const opening = saved ? riding.concat(note.parts) : riding
+    if (note.unasked == true && opening.length > 0 && !transcriptsWriter.keep(record, transcriptsWriter.partNote(note.turn, [{ role: "user", parts: opening, id: saved ? note.id : null, at: note.sentAt ?? clock.now() }], session.user, session.model))) {
+      return transcriptsWriter.ended(note.turn, 1, [], session.user, session.model)
+    }
+    if (!started.starts) {
+      const rows = started.rows.concat(end.finish(turn, 0, true))
+      return transcriptsWriter.ended(note.turn, 0, rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }], session.user, session.model)
+    }
+    const beforeInput = modeNotice.concat(turnAttachments.getAttachmentParts(request, "", note.line))
+    request.history.push({ role: "user", parts: [...riding, ...beforeInput, ...note.parts, ...started.rows], at: note.sentAt ?? clock.now(), id: note.id })
     if (saved || riding.length > 0) {
-      session.fold.submitted = { id: note.id ?? null, extra: saved ? beforeInput.concat(started) : beforeInput.concat(note.parts, started) }
+      session.fold.submitted = { id: note.id ?? null, extra: saved ? beforeInput.concat(started.rows) : beforeInput.concat(note.parts, started.rows) }
     }
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed, turn)

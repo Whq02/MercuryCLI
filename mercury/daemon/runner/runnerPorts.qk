@@ -27,6 +27,7 @@ type Live = {
   interrupted: bool,
   cutWords: string | null,
   terminalError: json.Value,
+  refusal: string | null,
   idleCut: bool,
   heldModel: string,
   heldModelRequest: int,
@@ -68,6 +69,7 @@ let live: Live = {
   interrupted: false,
   cutWords: null,
   terminalError: null,
+  refusal: null,
   idleCut: false,
   heldModel: "",
   heldModelRequest: 0,
@@ -272,6 +274,7 @@ door function flying(turnId: string) {
   live.interrupted = false
   live.cutWords = null
   live.terminalError = null
+  live.refusal = null
   live.idleCut = false
 }
 
@@ -281,6 +284,7 @@ door function landed() {
   live.interrupted = false
   live.cutWords = null
   live.terminalError = null
+  live.refusal = null
   live.idleCut = false
 }
 
@@ -326,6 +330,16 @@ door function recordFailure(error: json.Value): bool {
 
 door function terminalError(): json.Value {
   return live.terminalError
+}
+
+door function refusePrompt(words: string): bool {
+  if (!live.inFlight) return false
+  live.refusal = words
+  return true
+}
+
+door function promptRefusal(): string | null {
+  return live.refusal
 }
 
 door function cutError(): json.Value | null {

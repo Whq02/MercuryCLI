@@ -305,14 +305,18 @@ function sentAtOf(fields: json.Value): int | null {
   }
 }
 
-function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: string, fields: json.Value, row: string | null): Map<string, json.Value> uses random {
+function attachmentEntry(mut chain: Chain, at: int | null, part: dialog.Part): Map<string, json.Value> uses random
+  requires part.kind == "text"
+{
+  const kind = part.attachment ?? ""
+  const fields = part.fields
   let own: Map<string, json.Value> = new Map()
-  own.set("text", text)
+  own.set("text", part.text)
   let attachment: Map<string, json.Value> = new Map()
   attachment.set("type", kind)
   const given = entryCodec.object(fields)
   if (given == null) {
-    attachment.set("body", text)
+    attachment.set("body", part.text)
   } else {
     for (const [k, v] of given) {
       if (k != "type") {
@@ -320,10 +324,13 @@ function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: s
       }
     }
   }
-  let entry = annotated(chain, kind == "queued_command" ? sentAtOf(fields) ?? at : at, row ?? mint(), new Map())
+  let entry = annotated(chain, kind == "queued_command" ? sentAtOf(fields) ?? at : at, part.row ?? mint(), new Map())
   entry.set("type", "attachment")
   entry.set("attachment", value(attachment))
   entry.set("quicksilver", value(own))
+  if (part.virtual == true) {
+    entry.set("isVirtual", true)
+  }
   return entry
 }
 
@@ -420,6 +427,13 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
         out.push(noticeEntry(chain, at, part, level))
         continue
       }
+      if (part.virtual == true && kind == "" && !(part.meta ?? false)) {
+        said(chain, at, blocks, out, turn.origin, id, row)
+        blocks = []
+        said(chain, at, [textBlock(part.text)], out, turn.origin, id, part.row ?? "")
+        out[out.length - 1].set("isVirtual", true)
+        continue
+      }
       const inputs = wirecore.list(part.fields, "queuedInputs")
       if (kind == "" && inputs.length > 1 && inputs.map(input => wirecore.text(input, "text")).join("\n") == part.text) {
         said(chain, at, blocks, out, turn.origin, id, row)
@@ -432,7 +446,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       if ((!worded || kind == "queued_command") && (kind == "user_context" || (kind != "" && part.fields != null))) {
         said(chain, at, blocks, out, turn.origin, id, row)
         blocks = []
-        out.push(attachmentEntry(chain, at, kind, part.text, part.fields, part.row ?? null))
+        out.push(attachmentEntry(chain, at, part))
       } else if (kind == "user_context" || (kind != "" && part.fields != null)) {
         attached.push(part)
       } else if (kind != "" || (part.meta ?? false)) {
@@ -475,7 +489,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
   said(chain, at, blocks, out, turn.origin, id, row)
   for (const part of attached) {
     if (part.kind == "text") {
-      out.push(attachmentEntry(chain, at, part.attachment ?? "", part.text, part.fields, part.row ?? null))
+      out.push(attachmentEntry(chain, at, part))
     }
   }
   return out
