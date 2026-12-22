@@ -24,11 +24,55 @@ const COLOURS = "editor/langserver/colours.qk"
 const PROBE = "library/editorProbe.qk"
 const PROBED = "function whole(): string {\n  return paths.basename(\"posix\", \"a/b\")\n}\n\nfunction wrong(): int {\n  return paths.basename(\"posix\", \"a/b\")\n}\n"
 const ANSWER_MS = 60000
+const MARK = "@"
+const STOP = 70
+const STOPS = 16
 
 function report(host: schema.Target): int uses files, screen, clock, shell fails NotFound | Denied {
+  let left: string[] = []
+  let stops: string[] = []
+  for (let turn = 0; turn <= STOPS; turn += 1) {
+    const done = shell.run([shell.program(), "reference", "once"].concat(left.length > 0 ? [left.join(",")] : []), { env: shell.environ() }) catch {
+      return once(host, [], false)
+    }
+    let lines: string[] = []
+    let last: string[] = []
+    for (const line of done.stdout.split("\n")) {
+      if (line.startsWith(MARK)) {
+        last = line.slice(MARK.length).split("\t")
+      } else if (line != "") {
+        lines.push(line)
+      }
+    }
+    const span = done.code == STOP && last.length == 3 && !left.includes(last[0]) && turn < STOPS
+    if (!span) {
+      for (const line of stops.concat(lines)) {
+        screen.print(line)
+      }
+      if (done.code != 0) {
+        screen.print(`./build reference stopped before its end: ${done.stderr.trim()}`)
+      }
+      return 0
+    }
+    left.push(last[0])
+    stops.push(`${last[1]}: the compiler stops on this span, and the report leaves it out: ${done.stderr.trim()}: ${last[2]}`)
+  }
+  return 0
+}
+
+function once(host: schema.Target, left: string[], watched: bool): int uses files, screen, clock, shell fails NotFound | Denied {
+  let found: string[] = []
   let pages: Page[] = []
   for (const name of PAGES) {
-    pages.push(page(name))
+    try {
+      pages.push(page(name))
+    } catch (e: NotFound) {
+      pages.push({ name, spans: [], blocks: [] })
+      found.push(absent(e.path, name))
+    } catch (e: Denied) {
+      pages.push({ name, spans: [], blocks: [] })
+      found.push(absent(e.path, name))
+    }
   }
   let spelled: Map<string, bool> = new Map()
   let written = ""
@@ -46,9 +90,8 @@ function report(host: schema.Target): int uses files, screen, clock, shell fails
   for (const path of tools.concat(shelves)) {
     declared(path, files.read(path), host, tree)
   }
-  let found: string[] = []
   let texts: Span[] = []
-  examples(pages, host, texts, found)
+  examples(pages, host, watched ? left : null, texts, found)
   let stems: Map<string, string> = new Map()
   for (const path of shelves) {
     stems.set(inputs.stem(path), path)
@@ -69,11 +112,32 @@ function report(host: schema.Target): int uses files, screen, clock, shell fails
       found.push(`${texts[i].file}:${texts[i].line}: no text of the tree reads: ${texts[i].text}`)
     }
   }
-  found.push(...editor(host))
-  for (const line of found) {
+  for (const line of found.concat(edited(host))) {
     screen.print(line)
   }
   return 0
+}
+
+function absent(path: string, part: string): string {
+  return `${path} is not there or cannot be read: the report leaves ${part} out`
+}
+
+function edited(host: schema.Target): string[] uses files, shell, clock {
+  try {
+    return editor(host)
+  } catch (e: NotFound) {
+    return [absent(e.path, "the editor's rows")]
+  } catch (e: Denied) {
+    return [absent(e.path, "the editor's rows")]
+  }
+}
+
+function marked(span: Span, at: int, left: string[] | null): bool uses screen {
+  if (left == null) {
+    return false
+  }
+  screen.print(`${MARK}${at}\t${span.file}:${span.line}\t${span.text.split("\n")[0]}`)
+  return left.includes(`${at}`)
 }
 
 function page(name: string): Page uses files fails NotFound | Denied {
@@ -518,10 +582,15 @@ function spellings(tree: Tree, spelled: Map<string, bool>, written: string, mut 
   }
 }
 
-function examples(pages: Page[], host: schema.Target, mut texts: Span[], mut found: string[]) uses files, clock fails NotFound | Denied {
+function examples(pages: Page[], host: schema.Target, left: string[] | null, mut texts: Span[], mut found: string[]) uses files, clock, screen fails NotFound | Denied {
   const runtime = files.catalog()
+  let at = 0
   for (const each of pages) {
     for (const block of each.blocks) {
+      at += 1
+      if (marked(block, at, left)) {
+        continue
+      }
       const path = `${inputs.stem(each.name)}${block.line}.qk`
       if (!reads(block.text, host)) {
         for (const line of block.text.split("\n")) {
@@ -545,6 +614,10 @@ function examples(pages: Page[], host: schema.Target, mut texts: Span[], mut fou
       if (plain(span.text) || parts.every(part => lex.SPELLINGS.split(" ").includes(part))) {
         continue
       }
+      at += 1
+      if (marked(span, at, left)) {
+        continue
+      }
       const code = shaped(span.text, host)
       if (STARTS.includes(parts[0]) && !code) {
         found.push(`${span.file}:${span.line}: does not read: ${span.text}`)
@@ -553,6 +626,10 @@ function examples(pages: Page[], host: schema.Target, mut texts: Span[], mut fou
       }
     }
   }
+  if (left == null) {
+    return
+  }
+  screen.print(MARK)
 }
 
 function shaped(span: string, host: schema.Target): bool {

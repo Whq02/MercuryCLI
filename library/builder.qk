@@ -9,7 +9,8 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
   const checking = watch || args.length == 1 && args[0] == "check"
   const reporting = args.length == 1 && args[0] == "reference"
-  if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy && !reporting) {
+  const once = (args.length == 2 || args.length == 3) && args[0] == "reference" && args[1] == "once"
+  if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy && !reporting && !once) {
     screen.error("usage: build | build deploy | build ready FOLDER URL | build reference")
     return 2
   }
@@ -41,11 +42,13 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (deploy) { again += " deploy" }
     if (checking) { again += " check" }
     if (reporting) { again += " reference" }
+    if (once) { again += args.length == 3 ? ` reference once ${quote(host, args[2])}` : " reference once" }
     return shell.run(again, { inherit: true, env: shell.environ() }).code
   }
   if (compiler) { return 0 }
   if (checking) { return checked(runtime, host, watch) }
   if (reporting) { return reference.report(host) }
+  if (once) { return reference.once(host, args.length == 3 ? args[2].split(",") : [], true) }
   const mode = shell.env("QK_BUILD_TIMES")
   let timing = times.start(mode == "1" || mode == "files")
   timing.detail = mode == "files"
