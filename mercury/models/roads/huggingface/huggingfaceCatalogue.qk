@@ -40,7 +40,7 @@ function decodeHuggingfaceModel(raw: json.Value): compatRoadCatalogue.Live | nul
 }
 
 function huggingfaceList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
-  const got = signed != null ? compatRoadCatalogue.fetchRoadModelsBodyOn("huggingface", "huggingface", signed) : compatRoadCatalogue.fetchRoadModelsBody("huggingface", "huggingface", `${compatRoadAccounts.apiBase("huggingface")}/models`)
+  const got = signed != null ? compatRoadCatalogue.fetchRoadModelsBodyOn("huggingface", "Hugging Face", signed) : compatRoadCatalogue.fetchRoadModelsBody("huggingface", "Hugging Face", `${compatRoadAccounts.apiBase("huggingface")}/models`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }

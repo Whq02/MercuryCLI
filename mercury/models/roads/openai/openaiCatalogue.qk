@@ -165,7 +165,7 @@ function modelsFrom(answered: fetchDeadline.Answered): Listed {
     return { models: [], error: answered.error }
   }
   if (answered.status != 200) {
-    return { models: [], error: `http-${answered.status}` }
+    return { models: [], error: catalogueBody.refusedList("OpenAI", answered.status, answered.body).error }
   }
   const body = wirecore.parse(answered.body)
   const data = wirecore.at(body, "data")

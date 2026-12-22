@@ -112,6 +112,19 @@ function wordsNameTheKey(words: ServiceWords): bool {
   return KEY_WORDS.some(word => text.includes(word))
 }
 
+type RefusedList = { status: int, said: string | null, error: string }
+
+function listRefusal(name: string, status: int, refused: bool, where: string, said: string | null): string {
+  return `${name} models endpoint ${refused ? `refused the credential (HTTP ${status})` : `returned HTTP ${status}`}${where}${said != null ? ` \u{2014} ${said}` : ""}`
+}
+
+function refusedList(name: string, status: int, body: string): RefusedList {
+  const words = serviceWordsOf(wirecore.parse(body))
+  const said = words.message ?? words.code
+  const refused = status == 401 || status == 403 || (status == 400 && wordsNameTheKey(words))
+  return { status: refused && status == 400 ? 401 : status, said, error: listRefusal(name, status, refused, "", said) }
+}
+
 function modelsEndpointUnreachable(error: string): string {
   return `the models endpoint could not be reached (${error})`
 }

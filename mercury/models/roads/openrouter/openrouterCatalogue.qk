@@ -126,11 +126,11 @@ function fetchOpenrouterLiveModels(baseUrl: string, key: string): Fetched uses s
       return { models: [], incomplete: "", error: answer.error.split(key).join("[redacted]") }
     }
     if (answer.status < 200 || answer.status > 299) {
-      return { models: [], incomplete: "", error: answer.status == 401 || answer.status == 403 ? `openrouter models endpoint refused the credential (HTTP ${answer.status})` : `openrouter models endpoint returned HTTP ${answer.status}` }
+      return { models: [], incomplete: "", error: catalogueBody.refusedList("OpenRouter", answer.status, answer.body).error }
     }
     const parsed = wirecore.parse(answer.body)
     if (parsed == null || parsed.kind != "map") {
-      return { models: [], incomplete: "", error: "openrouter models endpoint returned no object" }
+      return { models: [], incomplete: "", error: "OpenRouter models endpoint returned no object" }
     }
     for (const raw of wirecore.list(parsed, "data")) {
       const model = decodeModel(raw)

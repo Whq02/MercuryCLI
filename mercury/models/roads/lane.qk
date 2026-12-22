@@ -14,7 +14,6 @@ type Lane = {
   asListed?: bool,
   flavors?: string[],
   strict?: bool,
-  serviceWords?: bool,
   word?: string,
   outputFromTotal?: bool,
   stable?: bool,
