@@ -75,6 +75,7 @@ function feedbackSummary(cwd: string, before: Map<string, Report>, after: Map<st
   let errors = 0
   let warnings = 0
   let added = 0
+  let unsure = false
   for (const [path, report] of after) {
     const display = opsShared.displayPathFor(cwd, path)
     const e = opsShared.countErrors(report.items)
@@ -86,6 +87,8 @@ function feedbackSummary(cwd: string, before: Map<string, Report>, after: Map<st
     const baseline = before.get(path) ?? null
     if (baseline == null || !baseline.incomplete) {
       added += math.max(0, e - opsShared.countErrors(baseline == null ? [] : baseline.items))
+    } else {
+      unsure = true
     }
     for (const item of opsShared.sortDiagnostics(report.items)) {
       if (opsShared.severityOf(item) <= 2 && details.length < 40) {
@@ -99,7 +102,7 @@ function feedbackSummary(cwd: string, before: Map<string, Report>, after: Map<st
   if (incomplete.length > 0) {
     details.push(prompts.lspNotFullyChecked(incomplete.join(", ")))
   }
-  const lead = errors > 0 ? prompts.lspAppliedWithErrors(added, errors) : ""
+  const lead = errors == 0 ? "" : added > 0 || unsure ? prompts.lspAppliedWithErrors(added, errors) : prompts.lspNoNewErrors(errors)
   const text = [prompts.lspPostApplyDiagnosticsAcross(errors, warnings, after.size), ...details].join("\n")
   return { state: incomplete.length > 0 ? "incomplete" : "fresh", errors, warnings, lead, text }
 }

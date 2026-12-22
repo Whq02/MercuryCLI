@@ -1243,6 +1243,7 @@ const LSP_STATUS_NO_CAPABILITIES_YET = "    capabilities: (none until running)"
 const LSP_UNKNOWN_LOCATION = "<unknown location>"
 function lspApplied(lead: string, edits: int, fileCount: int, fileLines: string, note: string): string { return `${lead}Applied ${edits} edit(s) across ${fileCount} file(s):\n${fileLines}\n${note}` }
 function lspAppliedWithErrors(added: int, errors: int): string { return `Applied with ${added > 0 ? `${added} new error(s)` : `${errors} error(s) reported`}. Use /rewind to undo the change.\n` }
+function lspNoNewErrors(errors: int): string { return `None of the ${errors} error(s) reported below is new.\n` }
 function lspArmPythonLanes(reasons: string): string { return `Arm the Python lanes: ${reasons}` }
 function lspCauseAndRemedy(cause: string, remedy: string): string { return `${cause}. What helps: ${remedy}.` }
 function lspCouldNotSync(display: string, why: string): string { return `could not sync ${display}: ${why}` }
