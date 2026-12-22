@@ -52,6 +52,18 @@ function undiscoveredLocalHint(modelId: string): string {
   return "no local server lists this model \u{2014} /localsetup serves it, /model picks another."
 }
 
+function undiscoveredWords(model: string): string {
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`
+}
+
+function goneWords(target: route.Target, now: int): string | null uses files, shell, network, clock, random, screen, secrets {
+  if (!tunnel.loopback(target.host)) {
+    return null
+  }
+  localDiscovery.refreshLocalDiscovery(true, now)
+  return recordOf(target) == null ? undiscoveredWords(nameOf(target)) : null
+}
+
 function ollamaChatUrl(baseUrl: string): string {
   let base = baseUrl
   while (base.endsWith("/")) {
@@ -245,7 +257,7 @@ function admit(target: route.Target, request: dialog.Request, now: int, show: bo
     record = localCatalogue.localRecordFor(model)
   }
   if (record == null) {
-    return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${undiscoveredLocalHint(model)} Model '${engineModel.normalizeModelStringForAPI(model)}' cannot run.`, kind: "auth", target }
+    return { refusal: undiscoveredWords(model), kind: "auth", target }
   }
   localWindow.readLocalWindowSettings()
   const settled = settleWindow(record, request, now)

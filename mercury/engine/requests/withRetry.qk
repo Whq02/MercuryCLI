@@ -2,6 +2,7 @@ const BASE_DELAY_MS = 500
 const MAX_DELAY_MS = 32000
 const MAX_RETRY_AFTER_MS = 21600000
 const MAX_CONSECUTIVE_529_ERRORS = 3
+const LOCAL_RECONNECTS = 2
 const OVERFLOW_SUBSTRING = "input length and `max_tokens` exceed context limit: "
 const FOREGROUND_QUERY_SOURCES = ["main_thread", "sdk", "agent:custom", "agent:default", "agent:builtin", "compact", "hook_agent", "hook_prompt", "verification_agent", "side_question"]
 
@@ -561,7 +562,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     }
     const outage = maxRetries != 0 ? reconnectLadder.outageCauseOf(fault) : null
     if (outage != null) {
-      const dead = target.family == "openai-compat" ? compatCallModel.deadEngineOf(target) : null
+      const dead = target.family == "openai-compat" ? compatCallModel.deadEngineOf(target) : target.family == "local" && (reconnect?.reconnects ?? 0) >= LOCAL_RECONNECTS ? localCallModel.goneWords(target, clock.now()) : null
       if (dead != null) {
         reply.fault = { ...fault, kind: "server_error", code: null, message: dead, said: dead, retryable: false, retryMs: -1, error: "server_error" }
         return reply
