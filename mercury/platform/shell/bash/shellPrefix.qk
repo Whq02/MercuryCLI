@@ -13,7 +13,3 @@ function formatShellPrefixCommand(prefix: string, command: string): string {
 function shellStartLine(shellPath: string, frame: string): string {
   return ["/bin/sh", "-c", START_THE_SHELL_WHERE_THE_LINE_LANDS, "mercury-shell", shellPath, frame].map(word => shellQuoting.quoteShellCommand(word, false)).join(" ")
 }
-
-function shStartLine(script: string): string {
-  return ["/bin/sh", "-c", script].map(word => shellQuoting.quoteShellCommand(word, false)).join(" ")
-}
