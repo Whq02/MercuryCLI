@@ -856,6 +856,10 @@ function measured(h: block, fd: handle, size: slot): bool {
   return true
 }
 
+function special(h: block, path: text): int {
+  return 0
+}
+
 function through(h: block, path: text): int {
   return rt_files.ORDINARY
 }

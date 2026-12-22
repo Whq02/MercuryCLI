@@ -189,7 +189,13 @@ function remove(h: block, path: text): int {
 }
 
 function rename(h: block, from: text, to: text): int {
-  return !plain(from) || !plain(to) ? -2 : !rt_ospath.abroad(h, from, false) || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : rt_os.rename(h, from + layout.TEXT, to + layout.TEXT)
+  return !plain(from) || !plain(to) ? -2 : !rt_ospath.abroad(h, from, false) || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : unlike(h, from, to) ? rt_files.SPECIAL : rt_os.rename(h, from + layout.TEXT, to + layout.TEXT)
+}
+
+function unlike(h: block, from: text, to: text): bool {
+  const there = rt_ospath.special(h, to)
+  const moved = there <= 0 ? there : rt_ospath.special(h, from)
+  return moved >= 0 && moved != there
 }
 
 function mkdir(h: block, path: text): int {

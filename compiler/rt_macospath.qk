@@ -74,6 +74,10 @@ function abroad(h: block, path: text, whole: bool): bool {
   return rt_safeopen.abroad(h, 0, path, whole)
 }
 
+function special(h: block, path: text): int {
+  return rt_safeopen.special(h, 0, path + layout.TEXT)
+}
+
 function through(h: block, path: text): int {
   return rt_safeopen.through(h, 0, path + layout.TEXT)
 }

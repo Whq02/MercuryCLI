@@ -6,6 +6,7 @@ const TAKEN = -17
 const MOVED = -4
 const AGAIN = -4096
 const ORDINARY = -4098
+const SPECIAL = -4099
 const TASK = 48
 const SHARE = 16
 const WIDEST = 12
@@ -94,6 +95,8 @@ function denialCode(word: number): string {
       return "EDQUOT"
     case -4097:
       return "EXPOSED"
+    case -4099:
+      return "EDEVICE"
   }
   return "UNKNOWN"
 }
