@@ -370,6 +370,7 @@ function boundaryParts(seat: string, seen: string[] = []): systemNotice.Notice[]
 function brief(agent: string, name: string, short: bool): string uses random {
   opened()
   const seats = boardStore.seats()
+  boardStore.briefed(agent)
   let own: boardStore.Seat = { agent, name, team: "", captain: false, state: "running", wait: null }
   let peers: boardStore.Seat[] = []
   for (const seat of seats) {

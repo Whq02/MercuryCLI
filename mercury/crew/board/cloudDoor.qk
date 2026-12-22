@@ -357,7 +357,7 @@ function seatFailed(b: boardStore.Board, agent: string): bool {
 
 function wakeEnroll(mut b: boardStore.Board, agent: string) {
   b.wakeSeats = b.wakeSeats.filter(one => one.agent != agent)
-  b.wakeSeats.push({ agent, state: "running", outcome: "", parkedSeq: 0 })
+  b.wakeSeats.push({ agent, state: "running", outcome: "" })
 }
 
 function pushWakeEvent(mut b: boardStore.Board, agent: string, event: string, seq: int, version: int) {
@@ -491,7 +491,7 @@ function closing(mut b: boardStore.Board, agent: string, lease: string): bool {
   }
   for (let i = 0; i < b.wakeSeats.length; i += 1) {
     if (b.wakeSeats[i].agent == agent && b.wakeSeats[i].state == "running") {
-      b.wakeSeats[i] = { ...b.wakeSeats[i], state: "parked", parkedSeq: boardStore.latest(b) }
+      b.wakeSeats[i] = { ...b.wakeSeats[i], state: "parked" }
     }
   }
   let cloud = boardStore.cloudOf(b)

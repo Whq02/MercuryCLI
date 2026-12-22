@@ -3,6 +3,7 @@ const PUBLIC_KINDS = ["ask", "answer", "blocker", "result", "correction"]
 const BOARD_POST_CAP_CHARS = 16000
 const BOARD_BATCH_CAP_CHARS = 32000
 const EVENT_HEAD = "crew-board-event:"
+const JOINED_HEAD = "joined:"
 const OWNER_HEAD = "[owner]"
 const LINE_ENDS = regex.compile("\\r\\n?|\\x{85}|\\x{2028}|\\x{2029}", "")
 
@@ -43,10 +44,10 @@ type Reach = { running: string[], wakes: string[], held: string[], parked: int }
 type Receipt = { ok: bool, reason: string, modelReason?: string, modelNote?: string, eventId: string, seq: int, replay: bool, unknownMentions: string[], reach: Reach | null, note: string }
 type Read = { since: int, snapshot: int, thread: string, task: string, mentions: string, team: string, files: string[], acknowledge: string[] }
 type Packet = { events: Event[], snapshot: int, cursor: int, skippedSeen: int, packetId: string }
-type Member = { agent: string, name: string, enrolled: bool, joined: int, cursor: int }
+type Member = { agent: string, name: string, enrolled: bool, joined: int, cursor: int, told?: int }
 type Enrollment = { agent: string, name: string, team: string, captain: bool }
 type Delivery = { recipient: string, event: string, seq: int, mode: string, state: "pending" | "presented" | "acknowledged" }
-type WakeSeat = { agent: string, state: "running" | "parked", outcome: string, parkedSeq: int }
+type WakeSeat = { agent: string, state: "running" | "parked", outcome: string }
 type WakeEvent = { agent: string, event: string, seq: int, version: int }
 type Wake = { agent: string, eventId: string, seq: int, version: int }
 type Notice = { id: string, recipient: string, text: string }
@@ -90,9 +91,9 @@ growing(board.members, board.teams, board.cloud.joinNotices, board.events, board
 type Display = { wave: string, events: Event[], seats: Seat[], chat: Chat, launchedAt: int }
 growing(display.chat.windows) with chatWindows let display: Display | null = null
 
-type Inboxes = { through: int, pending: Map<string, int[]> }
+type Inboxes = { through: int, pending: Map<string, int[]>, scanned: int, joins: int[] }
 
-let inboxes: Inboxes = { through: 0, pending: new Map() }
+let inboxes: Inboxes = { through: 0, pending: new Map(), scanned: 0, joins: [] }
 
 type Execution = { id: string, active: bool }
 
@@ -110,6 +111,16 @@ function indexDeliveries(b: Board, mut boxes: Inboxes) {
       boxes.pending.set(d.recipient, [])
     }
     boxes.pending[d.recipient].push(i)
+  }
+}
+
+function indexJoins(b: Board, mut boxes: Inboxes) {
+  while (boxes.scanned < b.events.length) {
+    const event = b.events[boxes.scanned]
+    if (event.mirror && event.post.lifecycle.kind == "joined") {
+      boxes.joins.push(boxes.scanned)
+    }
+    boxes.scanned += 1
   }
 }
 
@@ -749,13 +760,6 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
     createdAt: stamp, at: now, payloadDigest: hash, threadId: thread, mirror, author: p.agent, execution
   })
   if (mirror) {
-    if (post.lifecycle.kind == "joined") {
-      for (const one of b.members) {
-        if (one.enrolled && one.agent != p.agent && one.agent != LEAD && cloudTargetOf(b, one.agent) == null && seatState(b, one.agent) == "running") {
-          b.deliveries.push({ recipient: one.agent, event: eventId, seq: event.seq, mode: "body", state: "pending" })
-        }
-      }
-    }
     return { ok: true, reason: "", eventId, seq: event.seq, replay: false, unknownMentions: [], reach: null, note: "" }
   }
   if (declared != null) {
@@ -972,7 +976,7 @@ function reading(mut b: Board, p: Principal, input: Read, packetId: string): Pac
 
 function packetText(e: Event): string {
   const envelope = crewFrames.crewFrameJson(envelopeJson(e))
-  const text = e.post.lifecycle.kind == "joined" ? prompts.boardJoinedNotice(e.authorName == "" ? e.agent : e.authorName) : cutPost(e.post.text, e.seq)
+  const text = cutPost(e.post.text, e.seq)
   if (e.authorRole == "owner") {
     return `${envelope}\n${OWNER_HEAD}: ${crewFrames.proseForCaller(text)}`
   }
@@ -1043,11 +1047,44 @@ function owedFirst(b: Board, agent: string, seen: string[], pending: int[], trig
   return owed
 }
 
-function boundaryOf(b: Board, agent: string, seen: string[], pending: int[], trigger: string): Boundary | null {
-  if (pending.length == 0 && b.notices.length == 0 && (b.cloud?.joinNotices.length ?? 0) == 0 && (agent != LEAD || b.waits.size == 0)) {
+function toldThrough(own: Member, seen: string[]): int {
+  let through = own.told ?? own.joined
+  for (const id of seen) {
+    if (id.startsWith(JOINED_HEAD)) {
+      through = max(through, parseInt(id.slice(JOINED_HEAD.length), 10) ?? 0)
+    }
+  }
+  return through
+}
+
+function joinedSince(b: Board, joins: int[], agent: string, through: int): Event[] {
+  let found: Event[] = []
+  for (let i = joins.length - 1; i >= 0 && joins[i] >= through; i -= 1) {
+    const event = b.events[joins[i]]
+    if (event.agent != agent && !found.some(later => later.agent == event.agent)) {
+      found.push(event)
+    }
+  }
+  return found.reverse()
+}
+
+function joinedWords(arrived: Event[]): string {
+  let names: string[] = []
+  for (const event of arrived) {
+    const name = event.authorName == "" ? event.agent : event.authorName
+    const label = event.captain ? `[${seatName({ name, captain: true })}]` : name
+    names.push(event.team == "" ? label : `${label} (${event.team})`)
+  }
+  return prompts.boardJoinedNotice(names.length == 1 ? names[0] : `${names.slice(0, names.length - 1).join(", ")} and ${names[names.length - 1]}`)
+}
+
+function boundaryOf(b: Board, agent: string, seen: string[], pending: int[], joins: int[], trigger: string): Boundary | null {
+  const own = member(b, agent)
+  if (own == null || cloudTargetOf(b, agent) != null) {
     return null
   }
-  if (member(b, agent) == null || cloudTargetOf(b, agent) != null) {
+  const arrived = agent == LEAD ? [] : joinedSince(b, joins, agent, toldThrough(own, seen))
+  if (pending.length == 0 && b.notices.length == 0 && (b.cloud?.joinNotices.length ?? 0) == 0 && arrived.length == 0 && (agent != LEAD || b.waits.size == 0)) {
     return null
   }
   let parts: string[] = []
@@ -1079,6 +1116,11 @@ function boundaryOf(b: Board, agent: string, seen: string[], pending: int[], tri
       parts.push(`${EVENT_HEAD}${notice.id}\n${crewFrames.crewFrameJson({ notice: notice.text })}`)
       ids.push(notice.id)
     }
+  }
+  if (arrived.length > 0) {
+    const id = `${JOINED_HEAD}${arrived[arrived.length - 1].seq}`
+    parts.push(`${EVENT_HEAD}${id}\n${crewFrames.crewFrameJson({ notice: joinedWords(arrived) })}`)
+    ids.push(id)
   }
   const owed = owedFirst(b, agent, seen, pending, trigger)
   let named = false
@@ -1158,6 +1200,10 @@ function presenting(mut b: Board, agent: string, ids: string[], pending: int[]) 
     b.cloud = cloud
   }
   for (const id of ids) {
+    if (id.startsWith(JOINED_HEAD)) {
+      toldJoins(b, agent, parseInt(id.slice(JOINED_HEAD.length), 10) ?? 0)
+      continue
+    }
     b.notices = b.notices.filter(notice => notice.recipient != agent || notice.id != id)
     let delivered = false
     for (const i of pending) {
@@ -1173,6 +1219,14 @@ function presenting(mut b: Board, agent: string, ids: string[], pending: int[]) 
     }
   }
   advance(b, agent)
+}
+
+function toldJoins(mut b: Board, agent: string, through: int) {
+  for (let i = 0; i < b.members.length; i += 1) {
+    if (b.members[i].agent == agent && (b.members[i].told ?? 0) < through) {
+      b.members[i].told = through
+    }
+  }
 }
 
 function rosterNotice(mut b: Board, team: string, captain: string, former: string, briefed: bool, id: string) {
@@ -1257,49 +1311,10 @@ function joinMember(mut b: Board, agent: string, name: string) {
       return
     }
   }
-  b.members.push({ agent, name, enrolled: true, joined: latest(b), cursor: latest(b) })
+  b.members.push({ agent, name, enrolled: true, joined: latest(b), cursor: latest(b), told: latest(b) })
 }
 
-function joinsMissed(mut b: Board, mut boxes: Inboxes, agent: string) {
-  const seat = wakeSeat(b, agent)
-  if (seat == null || seat.state != "parked" || agent == LEAD || cloudTargetOf(b, agent) != null) {
-    return
-  }
-  indexDeliveries(b, boxes)
-  const held = boxes.pending.get(agent) ?? []
-  let waiting: Set<string> = new Set()
-  for (const i of held) {
-    waiting.add(b.deliveries[i].event)
-  }
-  let missed: int[] = []
-  for (let at = max(seat.parkedSeq, member(b, agent)?.joined ?? 0); at < b.events.length; at += 1) {
-    const event = b.events[at]
-    if (event.mirror && event.post.lifecycle.kind == "joined" && event.agent != agent && !waiting.has(event.eventId) && !b.seen.has(seenKey(agent, event.eventId))) {
-      missed.push(b.deliveries.length)
-      b.deliveries.push({ recipient: agent, event: event.eventId, seq: event.seq, mode: "body", state: "pending" })
-    }
-  }
-  if (missed.length == 0) {
-    return
-  }
-  boxes.through = b.deliveries.length
-  let ordered: int[] = []
-  let next = 0
-  for (const i of held) {
-    while (next < missed.length && b.deliveries[missed[next]].seq < b.deliveries[i].seq) {
-      ordered.push(missed[next])
-      next += 1
-    }
-    ordered.push(i)
-  }
-  while (next < missed.length) {
-    ordered.push(missed[next])
-    next += 1
-  }
-  boxes.pending.set(agent, ordered)
-}
-
-function enrolling(mut b: Board, mut boxes: Inboxes, agent: string, name: string, id: string) {
+function enrolling(mut b: Board, agent: string, name: string, id: string) {
   let team = ""
   let captain = false
   for (const one of b.enrollments) {
@@ -1310,9 +1325,8 @@ function enrolling(mut b: Board, mut boxes: Inboxes, agent: string, name: string
   }
   b.enrollments = b.enrollments.filter(one => one.agent != agent)
   joinMember(b, agent, name)
-  joinsMissed(b, boxes, agent)
   b.wakeSeats = b.wakeSeats.filter(one => one.agent != agent)
-  b.wakeSeats.push({ agent, state: "running", outcome: "", parkedSeq: 0 })
+  b.wakeSeats.push({ agent, state: "running", outcome: "" })
   if (team != "") {
     b.teams.set(agent, canonicalTeam(b, team))
   }
@@ -1352,7 +1366,7 @@ door function open(sessionId: string, waveId: string) {
     board.sessionId = sessionId
     board.waveId = waveId
     joinMember(board, LEAD, LEAD)
-    board.wakeSeats.push({ agent: LEAD, state: "running", outcome: "", parkedSeq: 0 })
+    board.wakeSeats.push({ agent: LEAD, state: "running", outcome: "" })
   }
 }
 
@@ -1455,7 +1469,7 @@ door function restore(text: string): bool {
     return false
   }
   board = kept
-  inboxes = { through: 0, pending: new Map() }
+  inboxes = { through: 0, pending: new Map(), scanned: 0, joins: [] }
   for (let i = 0; i < board.wakeSeats.length; i += 1) {
     if (board.wakeSeats[i].agent != LEAD && board.wakeSeats[i].state == "running") {
       board.wakeSeats[i] = { ...board.wakeSeats[i], state: "parked", outcome: "stopped" }
@@ -1515,7 +1529,11 @@ door function cancel(agent: string) {
 }
 
 door function enroll(agent: string, name: string, id: string) {
-  enrolling(board, inboxes, agent, name, id)
+  enrolling(board, agent, name, id)
+}
+
+door function briefed(agent: string) {
+  toldJoins(board, agent, latest(board))
 }
 
 door function seats(): Seat[] {
@@ -1543,15 +1561,15 @@ door function read(p: Principal, input: Read, packetId: string): Packet fails to
 }
 
 door function boundary(agent: string, seen: string[]): Boundary | null {
-  joinsMissed(board, inboxes, agent)
   indexDeliveries(board, inboxes)
-  return boundaryOf(board, agent, seen, inboxes.pending.get(agent) ?? [], "")
+  indexJoins(board, inboxes)
+  return boundaryOf(board, agent, seen, inboxes.pending.get(agent) ?? [], inboxes.joins, "")
 }
 
 door function wakePacket(wake: Wake): Boundary | null {
-  joinsMissed(board, inboxes, wake.agent)
   indexDeliveries(board, inboxes)
-  const packet = boundaryOf(board, wake.agent, [], inboxes.pending.get(wake.agent) ?? [], wake.eventId)
+  indexJoins(board, inboxes)
+  const packet = boundaryOf(board, wake.agent, [], inboxes.pending.get(wake.agent) ?? [], inboxes.joins, wake.eventId)
   return packet != null && packet.eventIds.includes(wake.eventId) ? packet : null
 }
 
@@ -1625,7 +1643,7 @@ door function settle(agent: string, outcome: string) {
   }
   for (let i = 0; i < board.wakeSeats.length; i += 1) {
     if (board.wakeSeats[i].agent == agent) {
-      board.wakeSeats[i] = { ...board.wakeSeats[i], state: "parked", outcome, parkedSeq: latest(board) }
+      board.wakeSeats[i] = { ...board.wakeSeats[i], state: "parked", outcome }
     }
   }
   const team = teamOf(board, agent)
