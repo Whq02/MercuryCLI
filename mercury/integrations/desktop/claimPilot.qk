@@ -4,6 +4,7 @@ const OFF = "Computer Pilot is off. /computerpilot brings it back."
 
 let wanted: int | null = null
 let hosted: int | null = null
+let open = false
 let tending = false
 
 door function want(claim: int): bool {
@@ -31,6 +32,14 @@ door function hostedNow(): int | null {
 
 door function hosts(claim: int | null) {
   hosted = claim
+}
+
+door function openNow(): bool {
+  return open
+}
+
+door function opens(value: bool) {
+  open = value
 }
 
 door function rested(): bool {
@@ -86,29 +95,38 @@ function turnedOff(id: string) uses files, shell, network, clock, random, screen
     runnerRows.noticed("warning", companionData.companionStaysWords(switched.on, switched.where), "", clock.now())
     return
   }
-  companionHost.disposeCompanionHost()
+  closed()
   runnerRows.noticed("warning", OFF, "", clock.now())
 }
 
-function opened(claim: int): bool uses files, shell, network, clock, random, screen, secrets {
-  const id = offered()
-  const answer = companionScreen.companionScreen()
-  if (id == null || answer.state != "ok") {
-    return false
+function closed() uses files, shell, network, clock, random, screen {
+  companionHost.disposeCompanionHost()
+  opens(false)
+  hosts(null)
+}
+
+function held(claim: int): bool uses files, shell, network, clock, random, screen, secrets {
+  if (!openNow()) {
+    const id = offered()
+    const answer = companionScreen.companionScreen()
+    if (id == null || answer.state != "ok") {
+      return false
+    }
+    companionHost.openCompanionHost({
+      launch: answer.screen.launch,
+      driver: answer.screen.driver,
+      sendWords: (text, clientMessageId) => sent(text, clientMessageId),
+      tookSentLine: _clientMessageId => false,
+      interrupt: () => interruptArm.interruptArm({ kind: "map", map: new Map() }),
+      otherStop: "stop the turn in its chat",
+      notice: text => runnerRows.noticed("warning", text, "", clock.now()),
+      rest: () => companionData.companionRest(id),
+      shortcut: () => companionData.companionShortcut(id),
+      turnOff: () => turnedOff(id),
+      keepRest: rest => companionData.keepCompanionRest(id, rest)
+    })
+    opens(true)
   }
-  companionHost.openCompanionHost({
-    launch: answer.screen.launch,
-    driver: answer.screen.driver,
-    sendWords: (text, clientMessageId) => sent(text, clientMessageId),
-    tookSentLine: _clientMessageId => false,
-    interrupt: () => interruptArm.interruptArm({ kind: "map", map: new Map() }),
-    otherStop: "stop the turn in its chat",
-    notice: text => runnerRows.noticed("warning", text, "", clock.now()),
-    rest: () => companionData.companionRest(id),
-    shortcut: () => companionData.companionShortcut(id),
-    turnOff: () => turnedOff(id),
-    keepRest: rest => companionData.keepCompanionRest(id, rest)
-  })
   companionHost.companionHold(true)
   hosts(claim)
   return true
@@ -122,21 +140,23 @@ function tended(): int uses files, shell, network, clock, random, screen, secret
   let rounds = 0
   while (true) {
     const claim = wantedNow()
-    if (claim == null) {
-      if (hostedNow() != null) {
-        companionHost.disposeCompanionHost()
-        hosts(null)
-      }
-      if (rested()) {
-        return 0
-      }
-      continue
-    }
-    if (claim != desktopClaim.claimState().claimedSince || rounds % WINDOW_EVERY == 0 && desktopClaim.windowPilot() != null || hostedNow() != claim && !opened(claim)) {
+    if (claim != null && rounds % WINDOW_EVERY == 0 && desktopClaim.windowPilot() != null) {
+      closed()
       unwant(claim)
       continue
     }
+    if (claim != null && (claim != desktopClaim.claimState().claimedSince || hostedNow() != claim && !held(claim))) {
+      unwant(claim)
+      continue
+    }
+    if (claim == null && hostedNow() != null) {
+      companionHost.companionHold(false)
+      hosts(null)
+    }
     companionHost.companionPump()
+    if (claim == null && !companionHost.companionComing() && rested()) {
+      return 0
+    }
     rounds += 1
     clock.sleep(PUMP_MS)
   }
