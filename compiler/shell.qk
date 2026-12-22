@@ -58,7 +58,7 @@ type TimedOutput = { code: int, stdout: string, stderr: string, timedOut: bool }
 
 type NotStarted = { command: string, code: int }
 
-function left(until: int): int uses clock {
-  const now = clock.now()
-  return until <= now ? 0 : until - now
+function left(until: clock.Awake): int uses clock {
+  const now = clock.awake()
+  return until > now ? until - now : 0
 }
