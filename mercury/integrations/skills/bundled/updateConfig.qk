@@ -1,7 +1,7 @@
 const HOOKS_ONLY_MARKER = "[hooks-only]"
 
 function skill(): loadSkillsDir.Skill {
-  let made = bundledSkills.blank("update-config", skillUpdateConfigWords.DESCRIPTION.today, skillUpdateConfigWords.DESCRIPTION.text)
+  let made = bundledSkills.blank("update-config", "Edit a setting, a permission rule or a hook in a settings file", skillUpdateConfigWords.DESCRIPTION.today, skillUpdateConfigWords.DESCRIPTION.text)
   made.argumentHint = `<the change: allow X${itemGap.GAP}set X=Y${itemGap.GAP}enable server Y${itemGap.GAP}whenever X do Y>`
   made.allowedTools = ["Read"]
   return made

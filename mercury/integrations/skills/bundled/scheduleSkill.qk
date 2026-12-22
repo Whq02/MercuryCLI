@@ -1,5 +1,5 @@
 function skill(): loadSkillsDir.Skill {
-  let made = bundledSkills.blank("schedule", skillScheduleWords.DESCRIPTION.today, skillScheduleWords.DESCRIPTION.text)
+  let made = bundledSkills.blank("schedule", "Make, change or delete a schedule", skillScheduleWords.DESCRIPTION.today, skillScheduleWords.DESCRIPTION.text)
   made.allowedTools = [namesCron.CRON_CREATE_TOOL_NAME, namesCron.CRON_DELETE_TOOL_NAME, namesCron.CRON_LIST_TOOL_NAME, "AskUserQuestion"]
   return made
 }

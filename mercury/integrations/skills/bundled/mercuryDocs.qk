@@ -16,7 +16,7 @@ const TRAILING_JUNK = regex.compile("[\\s,;:(]+$", "")
 type PageDescription = { title: string, summary: string }
 
 function skill(): loadSkillsDir.Skill {
-  let made = bundledSkills.blank("mercury-docs", skillMercuryDocsWords.DESCRIPTION.today, skillMercuryDocsWords.DESCRIPTION.text)
+  let made = bundledSkills.blank("mercury-docs", "Search the pages of Mercury for the answer to a question", skillMercuryDocsWords.DESCRIPTION.today, skillMercuryDocsWords.DESCRIPTION.text)
   made.argumentHint = "<question about using Mercury>"
   made.allowedTools = ["Read", "Grep", "Glob"]
   return made

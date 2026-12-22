@@ -1,7 +1,7 @@
 type Defaults = { keys: string[], context: string }
 
 function skill(): loadSkillsDir.Skill {
-  let made = bundledSkills.blank("keybindings-help", skillKeybindingsHelpWords.DESCRIPTION.today, skillKeybindingsHelpWords.DESCRIPTION.text)
+  let made = bundledSkills.blank("keybindings-help", "Set the keys of Mercury", skillKeybindingsHelpWords.DESCRIPTION.today, skillKeybindingsHelpWords.DESCRIPTION.text)
   made.allowedTools = ["Read"]
   made.userInvocable = false
   return made

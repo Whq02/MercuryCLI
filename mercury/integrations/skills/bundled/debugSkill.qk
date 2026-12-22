@@ -2,7 +2,7 @@ const TAIL_BYTES = 65536
 const TAIL_LINES = 20
 
 function skill(): loadSkillsDir.Skill {
-  let made = bundledSkills.blank("debug", skillDebugWords.DESCRIPTION.today, skillDebugWords.DESCRIPTION.text)
+  let made = bundledSkills.blank("debug", "Write a debug log in this session. The model uses it to find a fault", skillDebugWords.DESCRIPTION.today, skillDebugWords.DESCRIPTION.text)
   made.argumentHint = "<issue description>"
   made.allowedTools = ["Read", "Grep", "Glob"]
   made.disableModelInvocation = true
