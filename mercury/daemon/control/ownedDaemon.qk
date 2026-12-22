@@ -1,5 +1,6 @@
 const LOG_ROTATE_BYTES = 5242880
 const OWNED_SPAWN_COOLDOWN_MS = 30000
+const OWNED_SPAWN_SERIES_MS = 300000
 const OWNED_SPAWN_SESSION_CAP = 5
 const LOG_TAIL_MAX_BYTES = 8192
 const LOG_TAIL_MAX_LINES = 3
@@ -12,7 +13,7 @@ type Spawned = { ok: bool, pid: int, logPath: string, logOffset: int, refusal: "
 cache(64) let spawnHistory: Map<string, OwnedSpawnHistory> = new Map()
 
 function decideOwnedSpawn(history: OwnedSpawnHistory | null, now: int): "spawn" | "cooldown" | "capped" {
-  if (history == null) {
+  if (history == null || now - history.lastAt >= OWNED_SPAWN_SERIES_MS) {
     return "spawn"
   }
   if (history.count >= OWNED_SPAWN_SESSION_CAP) {
@@ -26,7 +27,8 @@ door function historyOf(label: string): OwnedSpawnHistory | null {
 }
 
 door function noteSpawn(label: string, now: int) {
-  spawnHistory.set(label, { lastAt: now, count: (spawnHistory.get(label)?.count ?? 0) + 1 })
+  const had = spawnHistory.get(label)
+  spawnHistory.set(label, { lastAt: now, count: had == null || now - had.lastAt >= OWNED_SPAWN_SERIES_MS ? 1 : had.count + 1 })
 }
 
 function stampless(line: string): string {
@@ -77,7 +79,7 @@ function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: b
   const history = historyOf(label)
   const verdict = decideOwnedSpawn(history, now)
   if (verdict == "capped" || (verdict == "cooldown" && !allowRetry)) {
-    const detail = verdict == "capped" ? `the daemon kept exiting at boot (${OWNED_SPAWN_SESSION_CAP} tries reached; read ${logPath})` : `daemon start cooling down (${(now - (history?.lastAt ?? 0) + 500) / 1000}s since the last start)`
+    const detail = verdict == "capped" ? `the daemon ended ${OWNED_SPAWN_SESSION_CAP} times in a row (read ${logPath})` : `daemon start cooling down (${(now - (history?.lastAt ?? 0) + 500) / 1000}s since the last start)`
     return { ok: false, pid: 0, logPath, logOffset: 0, refusal: verdict, detail }
   }
   noteSpawn(label, now)

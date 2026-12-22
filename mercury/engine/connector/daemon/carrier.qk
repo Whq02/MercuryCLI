@@ -73,11 +73,11 @@ function probed(mut s: State, verdict: Verdict, inFlight: bool, factsAtMs: int, 
   return true
 }
 
-function goneWords(mut s: State, verdict: Verdict): string | null {
+function goneWords(mut s: State, verdict: Verdict, startsAgain: bool): string | null {
   if (verdict.kind != "died") {
     return CARRIER_GONE_WORDS
   }
-  if (s.toldOfPid == verdict.pid) {
+  if (!startsAgain || s.toldOfPid == verdict.pid) {
     return null
   }
   s.toldOfPid = verdict.pid
