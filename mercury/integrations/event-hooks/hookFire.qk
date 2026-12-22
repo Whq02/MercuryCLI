@@ -208,7 +208,7 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       outcomes.push(done)
       continue
     }
-    const end = awaited(hook.started, prepared.options.scope.crewmateId)
+    const end = commandRunner.withoutKeys(awaited(hook.started, prepared.options.scope.crewmateId))
     outcomes.push(outcomeOf(hook.match, hook.hookId, hook.name, event, end.durationMs, endedState(event, hook.name, end, hook.blocks), hook.blocks))
   }
   return { event, answer: hookAnswer.foldAnswers(event, outcomes), outcomes }

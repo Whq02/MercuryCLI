@@ -61,7 +61,7 @@ function quoted(text: string): string {
   return json.stringify({ kind: "string", string: text })
 }
 
-function monitorCall(given: json.Value, toolUseId: string, seat: string, route: string, confined: bool): Output uses files, shell, clock, random, screen fails tools.Refused {
+function monitorCall(given: json.Value, toolUseId: string, seat: string, route: string, confined: bool): Output uses files, shell, clock, random, screen, secrets fails tools.Refused {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const description = text(args.get("description"))
   const command = text(args.get("command"))
@@ -100,13 +100,13 @@ function answer(output: Output): string {
   return prompts.monitorStarted(output.taskId, schedule)
 }
 
-door function begin(w: Watch): int uses files, shell, clock, random, screen {
+door function begin(w: Watch): int uses files, shell, clock, random, screen, secrets {
   return jobs.kept(spawn watching(w))
 }
 
-function deliver(w: Watch, ds: watchMailbox.Delivery[]) uses clock {
+function deliver(w: Watch, ds: watchMailbox.Delivery[]) uses clock, secrets {
   for (const d of ds) {
-    shellTaskState.queue(w.seat, systemNotice.monitor(monitorNoticeBlock(w.id, w.description, d.text, d.count, d.last)), "")
+    shellTaskState.queue(w.seat, systemNotice.monitor(monitorNoticeBlock(w.id, w.description, storedKeys.withoutKeys(d.text), d.count, storedKeys.withoutKeys(d.last))), "")
   }
 }
 
@@ -155,7 +155,7 @@ function appended(path: string, piece: string) uses files {
   }
 }
 
-function watching(w: Watch): int uses files, shell, clock, random, screen {
+function watching(w: Watch): int uses files, shell, clock, random, screen, secrets {
   const task = shellTaskState.look(w.id)
   if (task == null) {
     return 0

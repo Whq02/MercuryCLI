@@ -72,6 +72,7 @@ function watched(hook: BackgroundHook): int uses files, shell, clock, random, sc
     }
   }
   commandRunner.dropCarried(started.carried)
+  end = commandRunner.withoutKeys(end)
   if (end.kind == "ended") {
     settle(hook, hookAnswer.failedState(failedLine(end.ending.class, end.ending.exit_code, end.ending.detail ?? "", hook)), end.durationMs)
   } else {

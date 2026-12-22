@@ -21,7 +21,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   return { ...result, updatedInput: { kind: "map", map: input } }
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets fails tools.Refused {
   const output = monitorCall.monitorCall(given, use.id, use.seat, use.target.family, toolExecution.confined())
   return dialog.result(use.id, monitorCall.answer(output), false)
 }

@@ -152,7 +152,7 @@ function settleEndedShell(id: string) uses files, shell, clock, random, screen, 
   const summary = prompts.backgroundSummary(label, status, task.code)
   const excerpt = readBackgroundOutputExcerpt(task.outputFile)
   const value = prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, { bytes: excerpt.totalBytes }), status, task.code, summary, excerpt.output)
-  shellTaskState.queue(task.seat, systemNotice.task(value), id)
+  shellTaskState.queue(task.seat, systemNotice.task(storedKeys.withoutKeys(value)), id)
 }
 
 function looksLikeInteractivePrompt(tail: string): bool {
@@ -181,7 +181,7 @@ function wordByte(c: int): bool {
   return c >= 48 && c <= 57 || c >= 97 && c <= 122 || c == 95
 }
 
-function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: clock.Awake): Watch uses files, clock {
+function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: clock.Awake): Watch uses files, clock, secrets {
   if (watch.told) {
     return watch
   }
@@ -200,7 +200,7 @@ function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: i
   if (!looksLikeInteractivePrompt(tail)) {
     return { size: watch.size, quietSince: now, told: false }
   }
-  const summary = prompts.backgroundBlocked(task.description, tail.trimEnd())
+  const summary = prompts.backgroundBlocked(task.description, storedKeys.withoutKeys(tail.trimEnd()))
   shellTaskState.queue(task.seat, systemNotice.task(prompts.taskNotification(task.id, task.toolUseId, "", task.outputFile, "", "", 0, summary, "")), "")
   return { size: watch.size, quietSince: now, told: true }
 }

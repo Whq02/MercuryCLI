@@ -187,6 +187,10 @@ function settledWithin(started: Started, sliceMs: int): CommandHookEnd | null us
   }
 }
 
+function withoutKeys(end: CommandHookEnd): CommandHookEnd uses secrets {
+  return { ...end, stdout: storedKeys.withoutKeys(end.stdout), stderr: storedKeys.withoutKeys(end.stderr) }
+}
+
 function cancelCommandHook(started: Started): CommandHookEnd uses files, shell, clock {
   if (started.child >= 0) {
     shell.stop(started.child)
