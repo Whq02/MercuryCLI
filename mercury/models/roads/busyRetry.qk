@@ -18,7 +18,7 @@ function takesBusyLadder(fault: dialog.Fault): bool {
   }
   const status = fault.status ?? 0
   const code = fault.code ?? ""
-  if (fault.inStream == true || status == 503 || status == 529 || BUSY_CODES.includes(code)) {
+  if (fault.inStream == true || status >= 500 || BUSY_CODES.includes(code)) {
     return true
   }
   const word = (code.startsWith("api-") ? code.slice(4) : code.startsWith("openai-") ? code.slice(7) : "").toLowerCase()
