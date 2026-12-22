@@ -2059,7 +2059,8 @@ function lock(h: block, path: block): int {
   close(fd)
   const slot = rt_posixstore.nameSlot(h, path)
   if (slot < 0) { return slot }
-  return lockSpan(h, rt_posixstore.lockIndex(h, 1), slot, 1, 1)
+  const held = lockSpan(h, rt_posixstore.lockIndex(h, 1, false), slot, 1, 1)
+  return held >= 0 || held == -11 ? held : lockSpan(h, rt_posixstore.lockIndex(h, 1, true), slot, 1, 1)
 }
 
 function unlock(fd: handle): int {
