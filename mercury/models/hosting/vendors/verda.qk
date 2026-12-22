@@ -22,7 +22,9 @@ type VerdaImage = { image_type: string }
 
 type VerdaId = { id: string }
 
-type VerdaToken = { token: string, expires: int }
+type VerdaGrant = { token: string, lasts: int }
+
+type VerdaToken = { token: string, ends: clock.Mark }
 
 type VerdaPrepared = { key: string, script: string }
 
@@ -62,6 +64,10 @@ door function keepToken(client: int, token: VerdaToken) {
   tokens.set(client, token)
 }
 
+door function forgetToken(client: int) {
+  tokens.delete(client)
+}
+
 function verdaClient(key: string, base: string | null): VerdaClient fails hostStore.HostFailed {
   const colon = key.indexOf(":")
   if (colon <= 0 || colon == key.length - 1) {
@@ -86,7 +92,7 @@ function anyJson(text: string): json.Value | null {
   return wirecore.parse(text)
 }
 
-function tokenRead(text: string): VerdaToken | null fails json.BadJson | json.Mismatch {
+function tokenRead(text: string): VerdaGrant | null fails json.BadJson | json.Mismatch {
   const value = wirecore.parse(text)
   const token = hostHttp.str(value, "access_token") ?? ""
   const life = hostHttp.numberOf(wirecore.at(value, "expires_in"))
@@ -94,18 +100,18 @@ function tokenRead(text: string): VerdaToken | null fails json.BadJson | json.Mi
   if (token == "" || life == null || life <= 0.0 || kind != "bearer") {
     return null
   }
-  return { token, expires: Math.round(max(0.0, life - 30.0) * 1000.0) }
+  return { token, lasts: Math.round(max(0.0, life - 30.0) * 1000.0) }
 }
 
 function authorized(client: VerdaClient): hostHttp.VendorApi uses clock, network fails hostVendors.VendorFailure {
   let held = tokenOf(client.id)
-  if (held == null || clock.now() >= held.expires) {
+  if (held == null || clock.mark() >= held.ends) {
     let body: Map<string, json.Value> = new Map()
     body.set("grant_type", "client_credentials")
     body.set("client_id", client.clientId)
     body.set("client_secret", client.clientSecret)
     const answer = hostHttp.request(client.auth, "/oauth2/token", "POST", body, false, tokenRead)
-    held = { token: answer.token, expires: clock.now() + answer.expires }
+    held = { token: answer.token, ends: clock.mark() + answer.lasts }
     keepToken(client.id, held)
   }
   let headers: Map<string, string> = new Map()
@@ -114,6 +120,15 @@ function authorized(client: VerdaClient): hostHttp.VendorApi uses clock, network
 }
 
 function call<T>(client: VerdaClient, path: string, method: string, body: json.Value, paid: bool, decode: (text: string) => T | null fails json.BadJson | json.Mismatch): T uses clock, network fails hostVendors.VendorFailure {
+  const signed = authorized(client)
+  try {
+    return hostHttp.request(signed, path, method, body, paid, decode)
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status != 401) {
+      fail e
+    }
+  }
+  forgetToken(client.id)
   return hostHttp.request(authorized(client), path, method, body, paid, decode)
 }
 
