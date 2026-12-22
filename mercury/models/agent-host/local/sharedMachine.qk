@@ -29,6 +29,7 @@ const NEWS_COMMITS = 6
 const LAST_MS = 30000
 
 const THE_MACHINE_STARTS = "the machine starts"
+const MERCURY_GOES = "Mercury goes to the machine"
 
 let machines: Map<string, Machine> = new Map()
 
@@ -265,6 +266,12 @@ function own(ask: MachineAsk, seats: int, cancelled: () => bool): runnerLease.Ru
   }
 }
 
+function preparing(id: string, then: string): payload.Preparing {
+  return (row, system, from) => {
+    doing(id, row == "program-ready" ? then : from == "release" ? `Mercury for ${system} comes from its release` : `Mercury for ${system} is built`)
+  }
+}
+
 function bringUp(id: string): int uses files, shell, network, clock, random, secrets, screen {
   const machine = machineOf(id)
   if (machine == null) {
@@ -275,13 +282,14 @@ function bringUp(id: string): int uses files, shell, network, clock, random, sec
   const cancelled = () => isOver(id)
   let why = ""
   try {
+    payload.readyToRent(ask.vendor, preparing(id, THE_MACHINE_STARTS), cancelled)
     const lease = ask.vendor == "box" ? own(ask, seats, cancelled) : rented(id, ask, seats, cancelled)
     leased(id, lease.id)
     const stopped = () => isOver(id) || runnerLease.stopped(lease.id)
+    doing(id, MERCURY_GOES)
+    const staged = payload.stageRunnerPayload(lease.target, null, preparing(id, MERCURY_GOES), stopped)
     doing(id, "your commits go to the machine")
     const hub = runnerSync.syncHub(lease.target, lease.workdir, ask.checkout.repo, ask.checkout.commit, ask.checkout.branch, stopped)
-    doing(id, "Mercury goes to the machine")
-    const staged = payload.stageRunnerPayload(lease.target, null, stopped)
     ready(id, { lease, hub, program: staged.program })
   } catch (e: computeTransport.ComputeFailed) {
     why = e.message

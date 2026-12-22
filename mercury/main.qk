@@ -183,6 +183,9 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   if (given.at(0) == payload.BUILD_RUNNER_FLAG) {
     return payload.buildRunner(given.slice(1))
   }
+  if (given.at(0) == payload.FETCH_RUNNER_FLAG) {
+    return payload.fetchRunner(given.slice(1))
+  }
   if (given.at(0) == relayMux.MUX_FLAG) {
     return relayMux.runnerSide(given.slice(1))
   }

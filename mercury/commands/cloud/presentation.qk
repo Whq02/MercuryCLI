@@ -74,7 +74,7 @@ type CommitLog = { id: string, subject: string }
 
 type CommitLink = { path: string, target: string }
 
-type Row = { type: string, runner?: string, vendor?: string, expiresAt?: string, pricePerHour?: float, hostKeySaved?: HostKeySaved, shards?: int, completed?: int, passed?: int, running?: int, mode?: string, image?: string, commit?: string, parallel?: int, text?: string, shard?: int, wallMs?: int, code?: int, words?: string, waitMs?: int, step?: string, reason?: string, elapsedMs?: int, estimatedComputeUsd?: float, estimatedSeconds?: int, offset?: int, calls?: int, spentUsd?: float, budgetUsd?: float, heldUsd?: float, waiting?: int, uploaded?: string[], uploadedBytes?: int, models?: string[], modelBudgetUsd?: float, maxCalls?: int, ref?: string, row?: json.Value, kind?: string, about?: string, head?: string, commits?: int, failed?: string, uninspected?: string, log?: CommitLog[], steers?: string[], links?: CommitLink[], collides?: string[][], controlChars?: string[] }
+type Row = { type: string, runner?: string, vendor?: string, expiresAt?: string, pricePerHour?: float, hostKeySaved?: HostKeySaved, shards?: int, completed?: int, passed?: int, running?: int, system?: string, from?: string, mode?: string, image?: string, commit?: string, parallel?: int, text?: string, shard?: int, wallMs?: int, code?: int, words?: string, waitMs?: int, step?: string, reason?: string, elapsedMs?: int, estimatedComputeUsd?: float, estimatedSeconds?: int, offset?: int, calls?: int, spentUsd?: float, budgetUsd?: float, heldUsd?: float, waiting?: int, uploaded?: string[], uploadedBytes?: int, models?: string[], modelBudgetUsd?: float, maxCalls?: int, ref?: string, row?: json.Value, kind?: string, about?: string, head?: string, commits?: int, failed?: string, uninspected?: string, log?: CommitLog[], steers?: string[], links?: CommitLink[], collides?: string[][], controlChars?: string[] }
 
 type ReplaySeed = { target: string, vendor: string, id: string, expires: string, rate: float | null }
 
@@ -1361,6 +1361,11 @@ function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, c
     return
   }
   switch (r.type) {
+    case "program-start": agentPhase(v, `${r.from == "release" ? "fetching" : "building"} Mercury for ${r.system ?? ""}\u{2026}`, v.id == "" ? "Ctrl+C stops it" : agentDefaultCtrl(v))
+    case "program-ready": {
+      agentSay(v, `Mercury for ${r.system ?? ""} ${r.from == "release" ? "fetched from its release" : "built"}${itemGap.GAP}kept on this computer for next time`)
+      agentPhase(v, v.id != "" ? "sending your commit and Mercury\u{2019}s build\u{2026}" : v.vendor == "modal" ? "renting a sandbox\u{2026}" : "renting a Vast.ai machine\u{2026}", agentDefaultCtrl(v))
+    }
     case "lease": {
       v.buildingImage = false
       v.buildNote = ""

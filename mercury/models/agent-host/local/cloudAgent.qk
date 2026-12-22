@@ -378,6 +378,11 @@ function modelRefusal(model: string): string | null uses files, shell, secrets {
   return null
 }
 
+function preparing(io: AgentIo): payload.Preparing {
+  const write = io.write
+  return (row, system, from) => { write(`${json.stringify({ type: row, system, from })}\n`) }
+}
+
 function openAgent(args: string[], io: AgentIo, key: string): Opened | null uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
   const plan = parse(args)
   for (const model of plan.models) {
@@ -408,6 +413,7 @@ function openAgent(args: string[], io: AgentIo, key: string): Opened | null uses
     return null
   }
   projectConsent.sealProjectSettings(repo)
+  payload.readyToRent(spec.vendor, preparing(io), io.stopped)
   const write = io.write
   const lease = runnerLease.openRunnerLease(spec, io.stopped, { onProgress: io.onProgress ?? (progress => write(`${json.stringify(progress)}\n`)), onWarning: words => warned(key, words), prepared, targetLabel: plan.target, kind: "agent" })
   return { plan, repo, lease }
@@ -452,11 +458,11 @@ function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, scre
       flushWarnings(io, id, key)
       const vast = lease.vendor == "vast"
       event(io, { runner: id, type: "lease", vendor: lease.vendor, pricePerHour: lease.vendor == "box" ? null : lease.pricePerHour, inetUpCostPerGb: vast ? lease.inetUpCostPerGb : null, inetDownCostPerGb: vast ? lease.inetDownCostPerGb : null, networkFree: vast ? lease.networkFree : null, maxNetworkUsd: vast ? lease.maxNetworkUsd : null, expiresAt: lease.expiresAt, hostKeySaved: lease.hostKeySaved })
-      const synced = runnerSync.syncCommit(lease.target, lease.workdir, { repo, commit: "HEAD", trackedPatch: false }, stopped)
+      const staged = payload.stageRunnerPayload(lease.target, plan.spec.vendor == "modal" && (plan.spec.cacheVolume ?? "") != "" ? "/mercury-cache/mercury-runner" : null, preparing(io), stopped)
       if (runnerLease.stoppedByOperator(id)) {
         fail refused("operator")
       }
-      const staged = payload.stageRunnerPayload(lease.target, plan.spec.vendor == "modal" && (plan.spec.cacheVolume ?? "") != "" ? "/mercury-cache/mercury-runner" : null, stopped)
+      const synced = runnerSync.syncCommit(lease.target, lease.workdir, { repo, commit: "HEAD", trackedPatch: false }, stopped)
       if (runnerLease.stoppedByOperator(id)) {
         fail refused("operator")
       }

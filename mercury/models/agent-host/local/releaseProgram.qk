@@ -1,0 +1,106 @@
+type Front = { program: string[], manifest: string }
+
+const FRONT_BYTES = 67108864
+
+const ARCHIVE_BYTES = 1073741824
+
+const DEADLINE_MS = 900000
+
+const TAR_BLOCK = 512
+
+const PROGRAM = "mercury/mercury"
+
+const MANIFEST = "mercury/manifest.json"
+
+function addressOf(target: string): string | null uses shell {
+  const slug = channelTransport.channelRepoSlug()
+  const version = product.MERCURY_VERSION
+  return slug == null ? null : `${channelTransport.channelWebBaseUrl()}/${slug}/releases/download/${version}/${releaseTarget.releaseArchiveFor(target, version)}`
+}
+
+function frontOf(archive: string): Front | null {
+  let program: string[] = []
+  let manifest = ""
+  let header = ""
+  let name = ""
+  let left = 0
+  let pad = 0
+  let whole = false
+  zlib.gunzipTo(archive, (piece: string) => {
+    let at = 0
+    while (at < piece.length && !whole) {
+      if (left > 0) {
+        const text = piece.slice(at, at + min(left, piece.length - at))
+        if (name == PROGRAM) {
+          program.push(text)
+        } else if (name == MANIFEST) {
+          manifest += text
+        }
+        left -= text.length
+        at += text.length
+        whole = left == 0 && name == MANIFEST
+        continue
+      }
+      if (pad > 0) {
+        const skip = min(pad, piece.length - at)
+        pad -= skip
+        at += skip
+        continue
+      }
+      const text = piece.slice(at, at + min(TAR_BLOCK - header.length, piece.length - at))
+      header += text
+      at += text.length
+      if (header.length < TAR_BLOCK) {
+        continue
+      }
+      name = optionalAdapters.tarText(header, 0, 100)
+      left = optionalAdapters.octal(optionalAdapters.tarText(header, 124, 136))
+      pad = (left + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK - left
+      header = ""
+    }
+  }) catch {
+  }
+  return whole && program.length > 0 ? { program, manifest } : null
+}
+
+function unfetched(target: string, why: string): string {
+  return `Mercury ${product.MERCURY_VERSION} for ${target} could not be fetched from its release: ${why}. Nothing was sent.`
+}
+
+function fetched(target: string, address: string, out: string): string uses files, network {
+  const archive = `${out}.archive`
+  try {
+    let front: Front | null = null
+    let most = FRONT_BYTES
+    while (front == null) {
+      const got = network.resume({ method: "GET", url: address, headers: channelTransport.anonymousHeaders("application/octet-stream") }, archive, DEADLINE_MS, most, null, "deferred")
+      if (got.status != 200 && got.status != 206) {
+        return unfetched(target, `${address} answered HTTP ${got.status}`)
+      }
+      front = frontOf(files.read(archive))
+      if (front == null && (got.whole || most >= ARCHIVE_BYTES)) {
+        return unfetched(target, `${address} does not hold it`)
+      }
+      most *= 2
+    }
+    files.write(out, front.program.join(""))
+    const signing = json.stringify(wirecore.at(wirecore.parse(front.manifest), "signing"))
+    const verdict = artifactSigning.verifyPayloadSignature(signing, product.MERCURY_VERSION, target, files.digest(out), signingTrust.trustedSigningKeys())
+    if (verdict.state != "signed") {
+      return unfetched(target, `${address} is not signed with the key of Mercury\u{2019}s releases, so it was not used`)
+    }
+    files.chmod(out, 0o700)
+    return ""
+  } catch (e: Unreachable) {
+    return unfetched(target, `${e.host} could not be reached (${e.code})`)
+  } catch (e: Untrusted) {
+    return unfetched(target, `the certificate of ${e.host} was not accepted (${e.reason})`)
+  } catch (e: TimedOut | Closed) {
+    return unfetched(target, "the download stopped")
+  } catch (e: NotFound | Denied) {
+    return `This computer could not write ${e.path}. Nothing was sent.`
+  } finally {
+    files.remove(archive) catch {
+    }
+  }
+}
