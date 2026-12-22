@@ -22,6 +22,8 @@ type Queued = { prompt: json.Value, said: Said }
 type Projection = {
   session: string,
   seen: Map<string, bool>,
+  told: Set<string>,
+  foldedAt: string,
   cursors: Map<string, Cursor>,
   lines: Map<string, Line>,
   queued: Map<string, Queued>,
@@ -47,7 +49,7 @@ type Projection = {
 }
 
 function createProjection(session: string): Projection {
-  return { session, seen: new Map(), cursors: new Map(), lines: new Map(), queued: new Map(), awaited: new Map(), calls: new Map(), callOrder: [], asked: new Map(), early: new Map(), earlyOrder: [], reached: [], taken: [], command: null, firstLine: null, open: null, model: null, turns: 0, rows: 0, at: FIRST_INSTANT, record: 0, bytes: 0, replies: 0, out: [] }
+  return { session, seen: new Map(), told: new Set(), foldedAt: "", cursors: new Map(), lines: new Map(), queued: new Map(), awaited: new Map(), calls: new Map(), callOrder: [], asked: new Map(), early: new Map(), earlyOrder: [], reached: [], taken: [], command: null, firstLine: null, open: null, model: null, turns: 0, rows: 0, at: FIRST_INSTANT, record: 0, bytes: 0, replies: 0, out: [] }
 }
 
 function textOf(value: json.Value): string | null {
@@ -681,6 +683,7 @@ function system(mut p: Projection, stored: Map<string, json.Value>, fresh: bool)
   }
   const subtype = wirecore.text({ kind: "map", map: stored }, "subtype")
   if (subtype == "compact_boundary") {
+    p.foldedAt = p.at
     const meta = field(stored, "compactMetadata")
     const said = wirecore.text(meta, "trigger")
     const trigger = said == "auto" || said == "overflow" ? said : "manual"
@@ -701,6 +704,18 @@ function system(mut p: Projection, stored: Map<string, json.Value>, fresh: bool)
   commandOutput(p, content.string)
 }
 
+function keptByFold(mut p: Projection, type: string, at: string): bool {
+  if (type != "assistant" && type != "user") {
+    return false
+  }
+  const key = `${type} ${at}`
+  if (at < p.foldedAt && p.told.has(key)) {
+    return true
+  }
+  p.told.add(key)
+  return false
+}
+
 function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
   p.out = []
   p.reached = []
@@ -712,11 +727,11 @@ function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
   }
   const r = stored.row
   const uuid = textOf(field(r, "uuid"))
-  const fresh = uuid == null || !p.seen.has(uuid)
+  const type = wirecore.text({ kind: "map", map: r }, "type")
+  const fresh = (uuid == null || !p.seen.has(uuid)) && !keptByFold(p, type, stored.at)
   if (uuid != null) {
     p.seen.set(uuid, true)
   }
-  const type = wirecore.text({ kind: "map", map: r }, "type")
   switch (type) {
     case "queue-operation":
       queueOperation(p, r)
