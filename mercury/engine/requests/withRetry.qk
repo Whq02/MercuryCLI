@@ -41,7 +41,9 @@ function received(target: route.Target, request: dialog.Request, show: bool, mut
     return relayClient.receive(target, request, show, sends)
   }
   if (chooseAModel.isChooseAModel(target.model)) {
-    return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: sessionSignIn.keyRefusedLine(sessionSignIn.sessionSignInGate(target.model)) ?? chooseAModel.CHOOSE_A_MODEL_DOOR, retryMs: -1, error: "authentication_failed" } }
+    const gate = sessionSignIn.sessionSignInGate(target.model)
+    const message = sessionSignIn.keyRefusedLine(gate) ?? (gate.state == "not-logged-in" ? apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE : chooseAModel.CHOOSE_A_MODEL_DOOR)
+    return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message, retryMs: -1, error: "authentication_failed" } }
   }
   const unread = callModelRouter.unreadSignIn(target)
   if (unread != "") {
