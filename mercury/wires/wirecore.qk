@@ -62,9 +62,11 @@ function quote(text: string): string {
 }
 
 const OUTPUT_LIMIT = "max_tokens"
+const TURN_END = "end_turn"
+const TURN_END_WORDS = ["stop", "STOP", "completed"]
 
 function stopWord(own: string, limit: string): string {
-  return own == limit ? OUTPUT_LIMIT : own
+  return own == limit ? OUTPUT_LIMIT : TURN_END_WORDS.includes(own) ? TURN_END : own
 }
 
 function unknown(): dialog.Usage {
