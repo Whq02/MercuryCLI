@@ -1,12 +1,25 @@
-function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets, network {
+function collected(): int uses files, shell, screen, clock, random, secrets, network {
   CapabilityManagerView.keep(readiness.collectReadiness())
-  if (!chat.modal({ kind: "capabilities", capabilities: CapabilityManagerView.opened(clock.now()) })) {
+  chat.repaint(clock.now())
+  return 0
+}
+
+door function collect() uses files, shell, screen, clock, random, secrets, network {
+  if (CapabilityManagerView.begin()) {
+    jobs.kept(spawn collected())
+  }
+}
+
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets, network {
+  if (chat.modal({ kind: "capabilities", capabilities: CapabilityManagerView.opened(clock.now()) })) {
+    collect()
+  } else {
     processSlashCommand.refuseUnavailable(command)
   }
   return "done"
 }
 
 function obey(): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets, network {
-  CapabilityManagerView.keep(readiness.collectReadiness())
+  collect()
   return "done"
 }

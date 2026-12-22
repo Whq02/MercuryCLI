@@ -22,9 +22,21 @@ const SECTIONS: Section[] = [
 const PAST_BUFFER_MS = 150
 
 let report: readiness.ReadinessReport = { records: [], collectedAt: 0 }
+let reading = false
+
+door function begin(): bool {
+  const free = !reading
+  reading = true
+  return free
+}
 
 door function keep(collected: readiness.ReadinessReport) {
   report = collected
+  reading = false
+}
+
+door function reads(): bool {
+  return reading
 }
 
 door function held(): readiness.ReadinessReport {
@@ -201,12 +213,13 @@ function CapabilityManagerView(s: State, columns: int, termRows: int, slotRows: 
       attention += 1
     }
   }
-  let body: string[] = ["", widgetsComponents.StateBadge("live", "capability center", false, t) + color.paint(`${itemGap.GAP}${rows.length} row(s)${itemGap.GAP}`, mercuryPalette.FAINT) + color.paint(`${ready} ready`, mercuryPalette.TEAL) + (attention > 0 ? color.paint(`${itemGap.GAP}${attention} need attention`, mercuryPalette.AMBER) : "") + color.paint(`${itemGap.GAP}local runtime truth \u{2014} configured is never called ready`, mercuryPalette.FAINT)]
+  const counts = held().collectedAt == 0 ? "" : color.paint(`${itemGap.GAP}${rows.length} row(s)${itemGap.GAP}`, mercuryPalette.FAINT) + color.paint(`${ready} ready`, mercuryPalette.TEAL) + (attention > 0 ? color.paint(`${itemGap.GAP}${attention} need attention`, mercuryPalette.AMBER) : "")
+  let body: string[] = ["", widgetsComponents.StateBadge("live", "capability center", false, t) + counts + color.paint(`${itemGap.GAP}${reads() ? SetupList.SETUP_MACHINE_READING : "local runtime truth \u{2014} configured is never called ready"}`, mercuryPalette.FAINT)]
   if (s.filterMode || s.filter != "") {
     body.push(color.paint("/ ", accent) + color.paint(s.filter, mercuryPalette.IVORY) + color.paint(s.filterMode ? `\u{258c} (\u{21b5} keep${itemGap.GAP}esc clear)` : `${itemGap.GAP}esc clears`, mercuryPalette.FAINT))
   }
   body.push("")
-  const list = listLines(s, rows, fit, accent, t)
+  const list = held().collectedAt == 0 ? [] : listLines(s, rows, fit, accent, t)
   const card = s.detailOpen ? detailCard(selected, fit.detailW, fit.wide ? list.length : 0, now, t) : []
   if (fit.wide && card.length > 0) {
     const height = max(list.length, card.length)
