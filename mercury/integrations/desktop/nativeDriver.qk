@@ -18,6 +18,7 @@ const FRONTMOST_TIMEOUT_MS = 5000
 const CAPTURE_CHILD_TIMEOUT_MS = 2500
 const CAPTURE_CHILD_RETRY_LOW_MS = 200
 const CAPTURE_CHILD_RETRY_HIGH_MS = 800
+const PILOT_WAY_MS = 50
 const WEB_PENDING_MS = 6000
 const WEB_ASKS = 2
 const ACTIVATE_POLL_MS = 50
@@ -1045,6 +1046,11 @@ function nativeCursor(): desktopDriver.DesktopAnswer<desktopDriver.DesktopCursor
   return { state: "ok", value: { x: raw.x, y: raw.y, display: raw.display } }
 }
 
+function clearWay(at: desktopDriver.DesktopPoint) uses files, shell, clock {
+  const serial = pilotSignal.point(at.x, at.y)
+  if (files.system() == "linux") { pilotSignal.waitForClear(serial, PILOT_WAY_MS) }
+}
+
 function act(kind: desktopDriver.DesktopActKind, at: desktopDriver.DesktopPoint | null, ask: nativeHost.HostAsk): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
   const refused = closedError()
   if (refused != null) {
@@ -1052,7 +1058,7 @@ function act(kind: desktopDriver.DesktopActKind, at: desktopDriver.DesktopPoint 
   }
   let sent = ask
   sent.held = heldState()
-  if (at != null) { pilotSignal.point(at.x, at.y) }
+  if (at != null) { clearWay(at) }
   const reply = answered(desktopTransport.exchange(sent, null), ask.method, NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }

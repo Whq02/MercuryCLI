@@ -278,6 +278,42 @@ function hit(s: Scene, at: canvas.Point): Target | null {
   return "bar"
 }
 
+function covers(s: Scene, x: float, y: float): bool {
+  const d = s.display
+  return hit(s, { x: (x - d.x) / d.unit, y: (y - d.y) / d.unit }) != null
+}
+
+function rounded(mut rows: canvas.Rect[], left: float, right: float, top: float, bottom: float, radius: float) {
+  for (let y = Math.floor(top - radius); y < bottom + radius; y += 1.0) {
+    const dy = y + 0.5 - clamp(y + 0.5, top, bottom)
+    if (Math.abs(dy) > radius) { continue }
+    const reach = Math.sqrt(radius * radius - dy * dy)
+    const x = Math.floor(left - reach)
+    const width = Math.ceil(right + reach) - x
+    const last = rows.length - 1
+    if (last >= 0 && rows[last].x == x && rows[last].width == width && rows[last].y + rows[last].height == y) {
+      rows[last].height += 1.0
+    } else {
+      rows.push({ x, y, width, height: 1.0 })
+    }
+  }
+}
+
+function region(s: Scene): canvas.Rect[] {
+  let rows: canvas.Rect[] = []
+  if (!s.active || !s.access) { return rows }
+  const area = s.retry
+  const stage = notice(s)?.stage
+  if (area != null && (stage == "refused" || stage == "pending")) {
+    const radius = area.height * 0.5
+    rounded(rows, area.x + radius, area.x + area.width - radius, area.y + radius, area.y + radius, radius)
+  }
+  const extra = Math.max(0.0, s.fold.value)
+  const top = s.y.value + (s.above ? -extra : 0.0) + 22.0
+  rounded(rows, s.x.value + 22.0, s.x.value + 418.0, top, top + extra, 22.0)
+  return rows
+}
+
 function release(mut s: Scene, press: Press, now: float) {
   if (!press.dragged) {
     const line = notice(s)

@@ -65,25 +65,15 @@ function shippedFilesOf(name: string): [string, string][] | null {
   return null
 }
 
-function companionPlatform(): bool {
-  return files.system() == "macos" || files.system() == "windows"
-}
-
 function bundledRoster(): BundledExtension[] uses files, shell {
   let out: BundledExtension[] = []
   for (const metadata of bundledContent.BUNDLED_METADATA) {
-    if (companionOf(metadata) != "" && !companionPlatform()) {
-      continue
-    }
     out.push({ name: metadata.name, root: payloadRoot(metadata.name, metadata.digest), defaultOn: !["mercury-media", "paraphrase", "blender"].includes(metadata.name), metadata })
   }
   return out
 }
 
 function bundledCompanion(kind: string): string | null uses files {
-  if (!companionPlatform()) {
-    return null
-  }
   for (const metadata of bundledContent.BUNDLED_METADATA) {
     if (companionOf(metadata) == kind) {
       return metadata.name
