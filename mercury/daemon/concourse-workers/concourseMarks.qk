@@ -17,7 +17,8 @@ function markConcourseWorkerDelivery(runnerId: string) uses files, shell, clock,
       const rec = workers.get(runnerId)
       if (rec != null && rec.endedAt == null) {
         const activity = rec.activity
-        workers.set(runnerId, { ...rec, lastDeliveryAt: now, activity: { state: "working", subagents: activity == null ? 0 : activity.subagents, description: "working", lastTurnAt: activity == null ? null : activity.lastTurnAt }, crash: null, parkRefused: null })
+        const settled = rec.lastTurnSettledAt
+        workers.set(runnerId, { ...rec, lastDeliveryAt: now, lastTurnSettledAt: settled == null ? null : min(settled, now - 1), activity: { state: "working", subagents: activity == null ? 0 : activity.subagents, description: "working", lastTurnAt: activity == null ? null : activity.lastTurnAt }, crash: null, parkRefused: null })
       }
       return workers
     })
@@ -34,7 +35,8 @@ function markConcourseWorkerTurnSettled(runnerId: string) uses files, shell, clo
       const rec = workers.get(runnerId)
       if (rec != null && rec.endedAt == null) {
         const activity = rec.activity
-        workers.set(runnerId, { ...rec, lastTurnSettledAt: now, activity: concourseRecord.sessionActivityOf(false, null, activity == null ? 0 : activity.subagents, now) })
+        const delivered = rec.lastDeliveryAt
+        workers.set(runnerId, { ...rec, lastDeliveryAt: delivered == null ? null : min(delivered, now), lastTurnSettledAt: now, activity: concourseRecord.sessionActivityOf(false, null, activity == null ? 0 : activity.subagents, now) })
       }
       return workers
     })
