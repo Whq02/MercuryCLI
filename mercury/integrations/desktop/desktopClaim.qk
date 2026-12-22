@@ -90,7 +90,6 @@ function recordOf(app: desktopSession.DesktopDrivingApp | null, since: int): Map
 
 function releaseOwnedClaim() uses files, shell, clock, random, screen {
   pilotSignal.stop(desktopClaimPath() + ".point")
-  desktopHandoff.disarm()
   let next = claimState()
   next.held = false
   next.actInFlight = false
@@ -136,7 +135,6 @@ function acquire(app: desktopSession.DesktopDrivingApp | null): DesktopClaimVerd
   keepClaimState(next)
   hookClaim()
   pilotSignal.start(desktopClaimPath() + ".point")
-  desktopHandoff.arm()
   if (startWatching()) {
     watchIdle()
   }
@@ -242,7 +240,7 @@ function idleWatch(): int uses files, shell, clock, random, screen {
       stopWatching()
       return 0
     }
-    if (chat.stopped() || desktopHandoff.check()) {
+    if (chat.stopped()) {
       if (!now.actInFlight) {
         nativeDriver.releaseHeld()
         releaseDesktopClaim()

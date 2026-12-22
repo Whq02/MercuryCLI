@@ -1331,15 +1331,6 @@ door function idled() {
   app.state.busy = false
 }
 
-door function stopDriving() {
-  if (app == null) {
-    return
-  }
-  app.stopping = true
-  governor.interrupt("")
-  inputQueued()
-}
-
 door function stopped(): bool {
   return app != null && app.stopping || interruptArm.cut()
 }

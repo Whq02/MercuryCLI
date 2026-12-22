@@ -1,7 +1,6 @@
 type View = { address: int, windows: bool }
 type Point = { x: float, y: float, serial: int }
-const INPUT_TIME = 56
-const SIZE = INPUT_TIME + 8
+const SIZE = 56
 let publisher: View | null = null
 
 door function kernel(name: string): int uses shell fails system.Missing {
@@ -112,23 +111,6 @@ let control: View | null = null
 
 door function watch(view: View | null) {
   control = view
-}
-
-door function consumed(time: int) uses shell {
-  const view = control
-  if (view == null) {
-    return
-  }
-  system.setWord(view.address + INPUT_TIME, 8, time)
-}
-
-door function owns(sample: int, exact: bool): bool uses shell {
-  const view = publisher
-  if (view == null) { return false }
-  const time = system.word(view.address + INPUT_TIME, 8)
-  if (time == 0) { return false }
-  if (exact) { return time == sample }
-  return ((time - sample + 2) & 0xffffffff) <= 4
 }
 
 door function requestStop() uses shell {
