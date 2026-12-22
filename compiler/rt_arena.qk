@@ -460,6 +460,9 @@ function took(h: block, crew: block, data: block): number {
     fitted(crew, data)
   }
   sent(h, crew, data, from, span)
+  if ((kind & READS) != 0) {
+    rt_ospath.releaseIdle(load(data))
+  }
   if ((kind & READS) != 0 && (kind & HELD) != 0 && load(data + FAILURE) == 0) {
     const copy = data + SLOT
     if (load(copy + SERVED) != load(crew + ROUND)) {
