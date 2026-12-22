@@ -79,7 +79,7 @@ function headBriefLabel(sessionId: string, workspaceId: string, maxChars: int, p
   if (flat.length == 0) {
     return null
   }
-  return sanitizeLabel(flat.length > maxChars ? `${flat.slice(0, maxChars)}\u{2026}` : flat)
+  return sanitizeLabel(utf8.count(flat) > maxChars ? `${utf8.slice(flat, 0, maxChars)}\u{2026}` : flat)
 }
 
 function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail uses files, shell {
