@@ -157,7 +157,7 @@ function crashReports(): healthReport.CheckResult uses files, shell, clock {
     where.push(`in ${newest.cwd}`)
   }
   const at = where.join(" ")
-  return { status: "info", evidence: `${reports.length} recent${itemGap.GAP}newest: ${newest.at} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${newest.message.slice(0, 60)}${at != "" ? `${itemGap.GAP}${at}` : ""}${itemGap.GAP}${crashReport.crashReportDirDisplay()}` }
+  return { status: "info", evidence: `${reports.length} recent${itemGap.GAP}newest: ${entryPage.stampLocalIso(localtime.load(), newest.at)} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${newest.message.slice(0, 60)}${at != "" ? `${itemGap.GAP}${at}` : ""}${itemGap.GAP}${crashReport.crashReportDirDisplay()}` }
 }
 
 function nodeCheck(): healthReport.CheckResult uses files, shell {

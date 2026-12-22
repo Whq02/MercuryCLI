@@ -259,7 +259,7 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
   let summary = status
   let version = `${status}-${page == null ? 0 : page.total ?? 0}`
   if (task != null) {
-    const elapsed = (task.endTime ?? clock.now()) - task.startTime
+    const elapsed = max(0, (task.endTime ?? clock.now()) - task.startTime)
     structured.set("elapsedMs", { kind: "int", int: elapsed })
     summary = `${status} \u{b7} ${(elapsed + 500) / 1000}s \u{b7} ${task.description.slice(0, 100)}`
     const endTime = task.endTime

@@ -357,7 +357,7 @@ function storeIsolation(): healthReport.CheckResult uses files, shell, clock {
     return result
   }
   const style = filesPath.style()
-  const archiveDest = paths.join(style, paths.join(style, home, "archive"), `foreign-harness-${dates.iso(clock.now()).slice(0, 10).replaceAll("-", "")}`)
+  const archiveDest = paths.join(style, paths.join(style, home, "archive"), `foreign-harness-${localtime.day(localtime.load(), clock.now()).replaceAll("-", "")}`)
   return {
     ...result,
     remedy: {
