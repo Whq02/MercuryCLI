@@ -2889,6 +2889,7 @@ function packsComing(fetched: bool, bytes: int, folder: string): string { return
 function packComing(title: string, version: string): string { return `  ${title} ${version}` }
 function packFault(why: string): string { return `    ${why}` }
 function packsLater(count: int): string { return count == 1 ? "1 tool did not install: Mercury downloads it when it starts" : `${count} tools did not install: Mercury downloads them when it starts` }
+function packsMissing(count: int): string { return count == 1 ? "Mercury downloads 1 tool that is missing" : `Mercury downloads ${count} tools that are missing` }
 function packsCollected(count: int, folder: string): string { return `${count} pack archive(s) written to ${folder}` }
 function adapterNoPack(key: string, platform: string): string { return `no ${key} pack exists for ${platform}` }
 function adapterMissingEntry(file: string): string { return `Missing licence or adapter entry: ${file}` }

@@ -233,6 +233,15 @@ function packsBeside(bin: string): bool uses files, shell {
 }
 
 let carriedBehind = false
+let carriedLeft = 0
+
+door function toolsLeft(): int {
+  return carriedLeft
+}
+
+door function noteToolsLeft(count: int) {
+  carriedLeft = count
+}
 
 door function layOutCarriedBehind() uses files, shell, network, clock {
   if (!carriedBehind && settings.runnerHome() == null) {
@@ -242,12 +251,12 @@ door function layOutCarriedBehind() uses files, shell, network, clock {
 }
 
 function carriedLaidOut(): int uses files, shell, network, clock {
-  for (const key of ["node", ...CARRIED.filter(each => each != "node")]) {
-    if (optionalAdapterPlan(key) == null || installedOptionalAdapter(key) != null) {
-      continue
-    }
-    ensureCarried(key) catch (e: AdapterInstall) {}
+  const missing = missingPacks().map(plan => plan.key).sort((a, b) => a == "node" ? -1 : b == "node" ? 1 : 0)
+  for (let i = 0; i < missing.length; i += 1) {
+    noteToolsLeft(missing.length - i)
+    ensureCarried(missing[i]) catch (e: AdapterInstall) {}
   }
+  noteToolsLeft(0)
   return 0
 }
 

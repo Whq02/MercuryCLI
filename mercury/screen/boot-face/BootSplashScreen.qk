@@ -39,6 +39,7 @@ type Face = {
   pickerAt: PopupGutter.PopupGeometry | null,
   updateLine: string | null,
   updateAt: int,
+  toolsLeft: int,
   warnSeq: int,
   warnInitial: bool,
   overChat: bool,
@@ -151,7 +152,8 @@ function paint(mut f: Face, now: int) uses screen, files, shell, clock {
   const built = composition(f, columns, rows, f.cleared ? -1 : f.sel, glowOf(f, columns, rows, now), f.cardRows)
   f.actionAt = built.actionAt
   let lines: string[] = []
-  const note = f.note != "" ? f.note : birthReceipt(f)
+  const born = f.note != "" ? f.note : birthReceipt(f)
+  const note = born == "" && f.toolsLeft > 0 ? prompts.packsMissing(f.toolsLeft) : born
   for (let i = 0; i < rows; i += 1) {
     const placed = i < built.placed.length ? built.placed[i] : ""
     if (i == rows - 1 && note != "") {
@@ -529,6 +531,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     picker: null,
     updateLine: quietUpdateNotice.takeFaceUpdateNotice(),
     updateAt: now,
+    toolsLeft: 0,
     warnSeq: seatReceipts.latestWarningSnapshot()?.seq ?? 0,
     warnInitial: seatReceipts.recentWarningReceipt() != null || seatReceipts.hasQueuedWarningReceipt(),
     pickerZones: [],
@@ -565,6 +568,7 @@ function BootSplashScreen(refused: string = ""): Landing uses files, shell, scre
   concurrentSessions.registerSession("interactive")
   windowLeaves.armWindowLeaves()
   ensureDaemon.ensureAtBoot()
+  optionalAdapters.layOutCarriedBehind()
   f.root = await editor
   startupProfiler.profileCheckpoint("home_editor_ready")
   f.concourse = f.concourse || (f.landing == null && concourseAtBoot(f.liveCount))
@@ -631,6 +635,11 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     const now = clock.now()
     if (f.updateLine != null && now - f.updateAt >= quietUpdateNotice.UPDATE_NOTICE_STAY_MS) {
       f.updateLine = null
+      paint(f, now)
+    }
+    const left = optionalAdapters.toolsLeft()
+    if (left != f.toolsLeft) {
+      f.toolsLeft = left
       paint(f, now)
     }
     const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
