@@ -133,7 +133,7 @@ function parseKeepAlive(text: string | null): KeepAlive | null {
 }
 
 function secondsWords(seconds: float): string {
-  return Number.isInteger(seconds) ? `${Math.round(seconds)}` : `${seconds}`
+  return Math.trunc(seconds) == seconds ? `${Math.round(seconds)}` : `${seconds}`
 }
 
 function keepAliveWords(text: string | null): string {
@@ -148,10 +148,11 @@ function keepAliveWords(text: string | null): string {
     return `${text ?? ""}${itemGap.GAP}unloads after each reply`
   }
   const s = parsed.seconds
-  if (Number.isInteger(s) && Math.round(s) % 3600 == 0) {
+  const whole = Math.trunc(s) == s
+  if (whole && Math.round(s) % 3600 == 0) {
     return `${Math.round(s) / 3600} h idle`
   }
-  if (Number.isInteger(s) && Math.round(s) % 60 == 0) {
+  if (whole && Math.round(s) % 60 == 0) {
     return `${Math.round(s) / 60} min idle`
   }
   return `${secondsWords(s)} s idle`
