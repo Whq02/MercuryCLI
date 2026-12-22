@@ -22,7 +22,7 @@ const MS_PER_SECOND: float = 1000
 const CEREBRAS_TOKENS_PER_SECOND_CEILING = 6000
 
 function usd(model: string, usage: modelCost.UsageLike): float uses files, shell, screen, clock, random, secrets {
-  return modelCost.calculateUSDCost(model, usage) catch {
+  return modelCost.budgetUSD(model, usage) catch {
     return 0.0
   }
 }

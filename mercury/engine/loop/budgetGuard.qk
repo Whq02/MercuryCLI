@@ -52,7 +52,7 @@ function turnLimitSentence(maxTurns: int): string {
 }
 
 function budgetLimitSentence(maxBudgetUsd: string): string {
-  const reached = `Reached the maximum budget of \$${parseNumber(maxBudgetUsd) ?? 0.0}`
+  const reached = `Reached the maximum budget of \$${parseNumber(maxBudgetUsd) ?? 0.0}; start Mercury again with a larger --budget to go on`
   const unpriced = processState.getUnpricedCeilingUSD().keys().map(model => `'${model}'`)
   return unpriced.length == 0 ? reached : `${reached}. Mercury has no price for ${unpriced.join(", ")}: the budget counted the tokens at the highest price that Mercury knows.`
 }
@@ -73,12 +73,20 @@ function msToDeadline(now: clock.Awake): int {
   return due == null || due <= now ? clock.NO_DEADLINE : due - now
 }
 
+function spent(spentUsd: float): Closing | null {
+  const budget = runLimits().maxBudgetUsd
+  if (budget == null || spentUsd < (parseNumber(budget) ?? 0.0)) {
+    return null
+  }
+  const sentence = budgetLimitSentence(budget)
+  return { status: "budget_limit", sentence, cut: sentence }
+}
+
 function closing(lead: bool, seatMaxTurns: int | null, turnCount: int, now: clock.Awake, spentUsd: float): Closing | null {
   const run = runLimits()
-  const budget = run.maxBudgetUsd
-  if (lead && budget != null && spentUsd >= (parseNumber(budget) ?? 0.0)) {
-    const sentence = budgetLimitSentence(budget)
-    return { status: "budget_limit", sentence, cut: sentence }
+  const over = lead ? spent(spentUsd) : null
+  if (over != null) {
+    return over
   }
   const due = run.deadline
   const span = run.maxTimeMs

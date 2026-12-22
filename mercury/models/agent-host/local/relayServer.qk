@@ -803,29 +803,32 @@ function serve(id: int, relay: Relay, serial: int, fd: int, admitted: Admitted) 
   const usage = usageOf(reply)
   let spent: relayWire.RelaySpend[] = []
   const reported = usage.input_tokens + usage.output_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) > 0
+  const standing = modelCost.modelPricingBasis(model) catch {
+    "unpriced"
+  }
+  let unpriced = standing == "unpriced"
+  let counted = 0.0
   if (reported) {
     const priced = modelCost.priceRequest(model, usage, null) catch {
       { costUSD: 0.0, basis: "unpriced" }
     }
     spent.push({ model, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, cacheReadInputTokens: usage.cache_read_input_tokens ?? 0, cacheCreationInputTokens: usage.cache_creation_input_tokens ?? 0, webSearchRequests: 0, costUSD: priced.costUSD })
+    unpriced = priced.basis == "unpriced"
+    counted = unpriced ? Math.max(priced.costUSD, relayMoney.usd(model, usage)) : priced.costUSD
   }
   const sent = (reply.headers?.size ?? 0) > 0 || reply.parts.length > 0
   const cut = reply.fault != null
   if (sent && (cut || !reported)) {
-    const charged = spent.length > 0 ? spent[0].costUSD : 0.0
-    const owed = Math.max(0.0, relayMoney.unreportedUsd(admitted.quote, admitted.hold, clock.mark()) - charged)
-    if (owed > 0.0) {
+    const owed = Math.max(0.0, relayMoney.unreportedUsd(admitted.quote, admitted.hold, clock.mark()) - counted)
+    if (owed > 0.0 && !unpriced) {
       const estimated: modelCost.UsageLike = { input_tokens: admitted.quote.inputTokens, output_tokens: 0 }
       sessionCost.addToTotalSessionCost(owed, estimated, model, "family-estimate", null, null) catch {
       }
       spent.push({ model, inputTokens: admitted.quote.inputTokens, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: owed })
     }
+    counted += owed
   }
-  let total = 0.0
-  for (const row of spent) {
-    total += row.costUSD
-  }
-  spend(id, total)
+  spend(id, counted)
   if (release(id, serial)) {
     checkpoint(id)
   }

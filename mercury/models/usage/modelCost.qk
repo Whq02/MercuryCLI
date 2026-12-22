@@ -568,6 +568,11 @@ function ceilingUSD(resolvedModel: string, usage: UsageLike, given: modelOverrid
   return charged(costs, usage, longWriteOf(costs))
 }
 
+function budgetUSD(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet {
+  const priced = priceRequest(resolvedModel, usage, null)
+  return priced.basis == "unpriced" ? Math.max(priced.costUSD, ceilingUSD(resolvedModel, usage)) : priced.costUSD
+}
+
 function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet {
   return priceRequest(resolvedModel, usage, null).costUSD
 }

@@ -66,6 +66,13 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
   if (session.crew.name == crew.LEAD) {
     budgetGuard.begin(budgetGuard.overdue(clock.awake()))
   }
+  const spent = session.crew.name == crew.LEAD ? budgetGuard.spent(processState.getBudgetSpendUSD()) : null
+  if (spent != null) {
+    noToolReply.noted(request, session, "warning", spent.sentence)
+    ended.reason = spent.status
+    budgetGuard.reach(spent.status, spent.sentence)
+    return 1
+  }
   while (true) {
     try {
       wireProcess.settingsTaken()
