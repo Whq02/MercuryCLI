@@ -54,7 +54,7 @@ function readFolder(root: string, dir: string): fileTree.TreeEntry[] uses files 
 }
 
 function folderLineFor(root: string, git: fileTreeGit.FileTreeGit | null): string {
-  const name = paths.basename("posix", root).toUpperCase()
+  const name = filesPath.nameOf(root).toUpperCase()
   if (git == null) {
     return name
   }

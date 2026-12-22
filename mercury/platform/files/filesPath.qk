@@ -2,6 +2,15 @@ function style(): paths.Style uses files {
   return files.system() == "windows" ? "windows" : "posix"
 }
 
+function styleOf(path: string): paths.Style {
+  return paths.isAbsolute("windows", path) ? "windows" : "posix"
+}
+
+function nameOf(path: string): string {
+  const name = paths.basename(styleOf(path), path)
+  return name != "" ? name : path
+}
+
 function homedir(): string uses files, shell {
   const named = shell.env(files.system() == "windows" ? "USERPROFILE" : "HOME") ?? ""
   return named != "" ? named : userinfo.read().home

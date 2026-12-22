@@ -11,8 +11,7 @@ function stripGroundNote(raw: string): string {
 }
 
 function isolationAwarenessNote(fact: IsolationFactV1): string {
-  const base = paths.basename("posix", fact.workspaceId)
-  const name = base != "" ? base : fact.workspaceId
+  const name = filesPath.nameOf(fact.workspaceId)
   if (fact.isolation == "worktree-isolated") {
     return prompts.groundWorktreeNote(GROUND_NOTE_MARK, fact.branchName, name)
   }

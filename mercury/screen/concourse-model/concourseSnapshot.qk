@@ -55,7 +55,7 @@ function inputHint(input: json.Value): string {
   }
   const filePath = wirecore.at(input, "file_path")
   if (filePath != null && filePath.kind == "string") {
-    return paths.basename("posix", filePath.string)
+    return filesPath.nameOf(filePath.string)
   }
   const command = wirecore.at(input, "command")
   if (command != null && command.kind == "string") {
@@ -261,8 +261,7 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
   const state: contracts.Lifecycle = recordState.concourseRecordState(rec, { needsYou: needsYouSessions.includes(rec.sessionId), alive })
   live.states.set(rec.sessionId, state)
   live.workspaces.set(rec.sessionId, rec.workspaceId)
-  const base = paths.basename("posix", rec.workspaceId)
-  const projectName = base != "" ? base : rec.workspaceId
+  const projectName = filesPath.nameOf(rec.workspaceId)
   const activity = state == "working" ? tailActivity(rec.sessionId, rec.workspaceId) : null
   const nowLabel = concourseNowLabel(rec, state, alive, nowMs, activity, state == "working")
   const lastUsedAt = hostedLastUsedAt(rec, nowMs)
@@ -444,7 +443,7 @@ function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: co
       sessionId,
       title: olderChats.sanitizeLabel(d.title ?? "queued dispatch"),
       state: "queued",
-      projectLabel: olderChats.sanitizeLabel(workspace != null ? (paths.basename("posix", workspace) != "" ? paths.basename("posix", workspace) : workspace) : "\u{2014}"),
+      projectLabel: olderChats.sanitizeLabel(workspace != null ? filesPath.nameOf(workspace) : "\u{2014}"),
       ownerLabel: "\u{2014}",
       ageLabel: ageLabelOf(nowMs, d.acceptedAt)
     }
@@ -567,12 +566,11 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
   }
   let peek: contracts.PeekV1 | null = null
   if (peekRecord != null) {
-    const base = paths.basename("posix", peekRecord.workspaceId)
     peek = {
       sessionId: peekRecord.sessionId,
       title: olderChats.sanitizeLabel(sessionNaming.sessionTitleOf(peekRecord.title, peekRecord.workspaceId, olderChats.headBriefLabel(peekRecord.sessionId, peekRecord.workspaceId, 48, false))),
       state: live.states.get(peekRecord.sessionId) ?? "starting",
-      projectLabel: olderChats.sanitizeLabel((base != "" ? base : peekRecord.workspaceId) + (peekRecord.workspaceKind == "plain-folder" ? `${itemGap.GAP}plain folder` : "")),
+      projectLabel: olderChats.sanitizeLabel(filesPath.nameOf(peekRecord.workspaceId) + (peekRecord.workspaceKind == "plain-folder" ? `${itemGap.GAP}plain folder` : "")),
       agentLabel: olderChats.sanitizeLabel(peekRecord.agentName ?? "Mercury"),
       modelLabel: workerRegistry.entries.find(e => e.modelId == workerModels.canonicalWorkerModelId(peekRecord.modelKey))?.displayName ?? peekRecord.modelKey,
       residentState: live.states.get(peekRecord.sessionId) == "starting" ? "molt" : "settled"

@@ -1616,7 +1616,7 @@ function applyGround(mut b: Board, dir: string | null, now: int) uses files, she
   if (target != null && applied != target) {
     noteControl(b, "strip:composer", { state: "failed", reason: `Could not switch to ${target} \u{2014} stayed in ${applied}; pick the repo again.` })
   }
-  b.note = { tone: "muted", text: target == null ? "repo \u{2192} the boot folder \u{2014} new sessions launch there" : `repo \u{2192} ${paths.basename("posix", target)} \u{2014} new sessions launch there` }
+  b.note = { tone: "muted", text: target == null ? "repo \u{2192} the boot folder \u{2014} new sessions launch there" : `repo \u{2192} ${filesPath.nameOf(target)} \u{2014} new sessions launch there` }
   rebuild(b, now)
 }
 
@@ -1636,9 +1636,7 @@ function answerTrustAsk(mut b: Board, trusted: bool, now: int) uses files, shell
     return
   }
   if (!trusted) {
-    const cwd = processState.getOriginalCwd()
-    const name = paths.basename("posix", cwd)
-    b.note = { tone: "muted", text: `kept on ${name != "" ? name : cwd} \u{2014} ${paths.basename("posix", dir)} stays untrusted` }
+    b.note = { tone: "muted", text: `kept on ${filesPath.nameOf(processState.getOriginalCwd())} \u{2014} ${filesPath.nameOf(dir)} stays untrusted` }
     return
   }
   trust.setPathTrusted(dir)
@@ -2130,9 +2128,7 @@ function takeObligationDoor(mut b: Board, rows: contracts.ConcourseRowV1[], o: c
     if (trust.isPathTrusted(home.dir)) {
       applyGround(b, home.dir, now)
     } else {
-      const cwd = processState.getOriginalCwd()
-      const name = paths.basename("posix", cwd)
-      b.note = { tone: "muted", text: `kept on ${name != "" ? name : cwd} \u{2014} ${home.name} stays untrusted ${keyHintLabel.keyHintLabel("(\u{2303}g trusts it)", b.system)}${itemGap.GAP}opening the chat anyway` }
+      b.note = { tone: "muted", text: `kept on ${filesPath.nameOf(processState.getOriginalCwd())} \u{2014} ${home.name} stays untrusted ${keyHintLabel.keyHintLabel("(\u{2303}g trusts it)", b.system)}${itemGap.GAP}opening the chat anyway` }
     }
   }
   openObligation(b, rows, o.obligationId, now)

@@ -66,14 +66,15 @@ function isTmpPath(p: string, tmp: string): bool {
 }
 
 function projectDisplayName(dir: string): string {
-  const base = paths.basename("posix", dir)
+  const base = filesPath.nameOf(dir)
   if (projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(base)) {
-    const parent = paths.basename("posix", paths.dirname("posix", dir))
+    const system = filesPath.styleOf(dir)
+    const parent = paths.basename(system, paths.dirname(system, dir))
     if (parent.length > 0 && parent != base) {
       return parent
     }
   }
-  return base.length > 0 ? base : dir
+  return base
 }
 
 function sessionIdOf(file: string): string {
