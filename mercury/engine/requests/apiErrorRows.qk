@@ -49,13 +49,18 @@ function reasoningOnlyRecoveryNudge(fewerWords: bool): resultText.Pair {
   return fewerWords ? providerResultWords.REASONING_ONLY_FEWER_WORDS_NUDGE : providerResultWords.REASONING_ONLY_RECOVERY_NUDGE
 }
 
-function reasoningOnlyNoticeLine(outputLimit: string | null, again: bool, action: string): string {
-  const head = outputLimit == null ? "the model's turn carried thinking only" : `thinking ran to the output limit (${outputLimit})`
+function reasoningOnlyNoticeLine(capped: bool, sentCap: string | null, again: bool, action: string): string {
+  const limit = sentCap == null ? "the output limit" : `the output limit (${sentCap})`
+  const head = capped ? `thinking ran to ${limit}` : "the model's turn carried thinking only"
   return `${head}${again ? " again" : ""} \u{2014} ${action}`
 }
 
-function outputCeilingErrorLine(maxOutputTokens: int): string {
-  return `${PREFIX}: Mercury's response exceeded the ${maxOutputTokens} output token maximum. To configure this behavior, set the MERCURY_MAX_OUTPUT_TOKENS environment variable.`
+function outputCeilingErrorLine(sentCap: int | null, setting: bool): string {
+  if (sentCap == null) {
+    return `${PREFIX}: Mercury's response reached the output limit.`
+  }
+  const head = `${PREFIX}: Mercury's response exceeded the ${sentCap} output token maximum.`
+  return setting ? `${head} To configure this behavior, set the MERCURY_MAX_OUTPUT_TOKENS environment variable.` : head
 }
 
 function malformedStreamFrameText(frameType: string, missingField: string): string {
