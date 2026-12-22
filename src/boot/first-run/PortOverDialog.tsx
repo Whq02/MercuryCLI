@@ -1,7 +1,6 @@
 import React from 'react'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { Select } from '../../screen/select/index.js'
-import { SpinnerGlyph } from '../../screen/spinner/SpinnerGlyph.js'
 import { ProgressBar } from '../../screen/theme/ProgressBar.js'
 import { useAnimationFrame } from '../../screen/renderer/bindings/use-animation-frame.js'
 import useInput from '../../screen/renderer/bindings/use-input.js'
@@ -28,6 +27,8 @@ const FIRST_SECOND_MS = 1000
 const ROWS_SIDE_BY_SIDE_FROM = 66
 const LOOKS_AGAIN_EVERY_MS = 2000
 const STOPPED = 'The move stopped'
+const MOVING_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+const MOVING_FRAME_MS = 80
 
 type Guard = 'early' | 'sure' | 'open'
 
@@ -56,11 +57,13 @@ function DownloadBar({ got, of }: Download): React.ReactNode {
 }
 
 function MovingLines({ step, answer, line, download }: { step: string; answer: string | null; line: string; download: Download | null }): React.ReactNode {
-  const [ref, time] = useAnimationFrame(120)
+  const [ref, time] = useAnimationFrame(MOVING_FRAME_MS)
   return (
     <Box flexDirection="column">
       <Box ref={ref} gap={1}>
-        <SpinnerGlyph frame={Math.floor(time / 120)} time={time} messageColor="systemSpinner" />
+        <Box flexWrap="wrap" height={1} width={2}>
+          <Text color="systemSpinner">{MOVING_FRAMES[Math.floor(time / MOVING_FRAME_MS) % MOVING_FRAMES.length]!}</Text>
+        </Box>
         <Text>{sentence(step)}</Text>
       </Box>
       {download === null ? null : <DownloadBar got={download.got} of={download.of} />}
