@@ -156,8 +156,9 @@ function fitDimensions(width: int, height: int, caps: Caps): Size | null {
   }
   if (patches != null && patchCountOf(width, height, patches.patchPx) > patches.count) {
     const area: float = patches.patchPx * patches.patchPx * patches.count
-    const own: float = width * height
-    scale = Math.min(scale, Math.sqrt(area / own))
+    const wide: float = width
+    const high: float = height
+    scale = Math.min(scale, Math.sqrt(area / (wide * high)))
   }
   const one: float = 1.0
   if (scale >= one && (patches == null || patchCountOf(width, height, patches.patchPx) <= patches.count)) {

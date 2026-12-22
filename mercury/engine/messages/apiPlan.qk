@@ -376,25 +376,29 @@ function holdsImage(turn: dialog.Turn): bool {
   return turn.role == "user" && turn.parts.some(part => part.kind == "image" || (part.kind == "result" && ((part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image"))))
 }
 
-function withoutImages(part: dialog.Part): dialog.Part {
-  const elided = attachmentWords.ELIDED.text
-  if (part.kind == "image") return dialog.text(elided)
+function withoutImages(part: dialog.Part, gone: (data: string) => bool, elided: string): dialog.Part {
+  if (part.kind == "image") return gone(part.data) ? dialog.text(elided) : part
   if (part.kind != "result") return part
   const blocks = part.blocks ?? []
-  if (blocks.some(block => block.kind == "image")) {
+  const images = part.images ?? []
+  const kept = images.filter(image => !gone(image.data))
+  if (blocks.some(block => block.kind == "image" && gone(block.data))) {
     let visible: dialog.Block[] = []
     let text = ""
     for (const block of blocks) {
+      if (block.kind == "image" && !gone(block.data)) {
+        visible.push(block)
+        continue
+      }
       const words = block.kind == "image" ? elided : block.modelText ?? (block.text == part.text ? dialog.said(block.text, part.modelText) : block.text)
       visible.push({ kind: "text", text: words })
       text += words
     }
-    return { ...part, images: null, blocks: visible, text, modelText: null }
+    return { ...part, images: kept.length == 0 ? null : kept, blocks: visible, text, modelText: null }
   }
-  const images = part.images ?? []
-  if (images.length == 0) return part
-  const text = dialog.said(part.text, part.modelText) + elided.repeat(images.length)
-  return { ...part, images: null, text, modelText: null }
+  if (kept.length == images.length) return part
+  const text = dialog.said(part.text, part.modelText) + elided.repeat(images.length - kept.length)
+  return { ...part, images: kept.length == 0 ? null : kept, text, modelText: null }
 }
 
 function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {
@@ -416,7 +420,7 @@ function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {
   }
   let out: dialog.Turn[] = []
   for (let at = 0; at < history.length; at += 1) {
-    out.push(claimed.includes(at) ? { ...history[at], parts: history[at].parts.map(withoutImages) } : history[at])
+    out.push(claimed.includes(at) ? { ...history[at], parts: history[at].parts.map(part => withoutImages(part, _data => true, attachmentWords.ELIDED.text)) } : history[at])
   }
   return out
 }

@@ -212,7 +212,8 @@ function cacheDomainKeyOf(target: route.Target, request: dialog.Request): string
   return cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, behaviorContractDigest: behaviourContract.stableBehaviourDigest(contract), toolSchemaDigest: cacheDomain.digest(`[${tools.join(",")}]`, 16), profileId: "" })
 }
 
-function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+function prepared(target: route.Target, given: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  const request = { ...given, history: refusedPictures.without(given.history) }
   if (target.family == "openai-compat") {
     return compatCallModel.prepared(target, request)
   }

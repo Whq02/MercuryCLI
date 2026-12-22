@@ -3,7 +3,7 @@ type Disposition = "retry" | "wall" | "billing" | "stop"
 type Policy = { disposition: Disposition, askedMs: int, shared: bool, busy: bool }
 
 function beforeRetry(target: route.Target, request: dialog.Request, fault: dialog.Fault, replayed: bool, show: bool): localCallModel.TurnRecovery | null uses files, shell, network, clock, random, screen, secrets {
-  if (refusedTools.leftOut(target, request, fault)) {
+  if (refusedTools.leftOut(target, request, fault) || refusedPictures.leftOut(target, request, fault)) {
     return { again: true, suffix: "" }
   }
   if (target.family == "local") {

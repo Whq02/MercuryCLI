@@ -1,0 +1,122 @@
+const REFUSED_STATUSES = [400, 422]
+const UNREADABLE = regex.compile("\\b(?:could not|cannot|can't|unable to|failed to) (?:process|parse|decode|read|load|open|identify)\\b[^.]{0,40}\\bimage|\\bimage\\b[^.]{0,60}\\b(?:could not be|cannot be|not a valid|does not represent a valid|corrupt|damaged)|\\b(?:invalid|unsupported) image", "i")
+const PLACE = regex.compile("\\bmessages\\.(\\d+)\\.content\\.(\\d+)", "")
+const KEY_CHARS = 64
+const PROVIDER_WORDS_MOST = 100
+
+cache(256) let refused: Map<string, bool> = new Map()
+
+function keyOf(data: string): string {
+  return `${data.length} ${data.slice(0, KEY_CHARS)} ${data.slice(max(0, data.length - KEY_CHARS))}`
+}
+
+door function any(): bool {
+  return refused.size > 0
+}
+
+door function isOut(data: string): bool {
+  return refused.has(keyOf(data))
+}
+
+door function takeOut(data: string) {
+  refused.set(keyOf(data), true)
+}
+
+function without(history: dialog.Turn[]): dialog.Turn[] {
+  if (!any()) {
+    return history
+  }
+  return history.map(turn => ({ ...turn, parts: turn.parts.map(part => apiPlan.withoutImages(part, isOut, attachmentWords.REFUSED.text)) }))
+}
+
+function picturesOf(part: dialog.Part): string[] {
+  if (part.kind == "image") {
+    return [part.data]
+  }
+  if (part.kind != "result") {
+    return []
+  }
+  let pictures = (part.images ?? []).map(picture => picture.data)
+  for (const block of part.blocks ?? []) {
+    if (block.kind == "image" && !pictures.includes(block.data)) {
+      pictures.push(block.data)
+    }
+  }
+  return pictures
+}
+
+function standing(part: dialog.Part): bool {
+  return picturesOf(part).some(data => !isOut(data))
+}
+
+function placed(target: route.Target, history: dialog.Turn[], wire: string): dialog.Part | null uses files, shell {
+  const found = target.wire == "anthropic" ? regex.find(PLACE, wire, 0) : null
+  if (found == null) {
+    return null
+  }
+  const message = parseInt(regex.group(found, wire, 1) ?? "") ?? -1
+  const content = parseInt(regex.group(found, wire, 2) ?? "") ?? -1
+  const sent = apiPlan.requestConversationPlan(history)
+  if (message < 0 || message >= sent.length || content < 0 || content >= sent[message].parts.length) {
+    return null
+  }
+  const part = sent[message].parts[content]
+  return standing(part) ? part : null
+}
+
+function refusedParts(target: route.Target, history: dialog.Turn[], wire: string): dialog.Part[] uses files, shell {
+  const part = placed(target, history, wire)
+  if (part != null) {
+    return [part]
+  }
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    const holding = history[at].parts.filter(standing)
+    if (holding.length > 0) {
+      return holding
+    }
+  }
+  return []
+}
+
+function sourceOf(history: dialog.Turn[], part: dialog.Part): string {
+  if (part.kind == "image") {
+    return part.sourcePath ?? ""
+  }
+  if (part.kind != "result") {
+    return ""
+  }
+  for (const turn of history) {
+    for (const call of turn.parts) {
+      if (call.kind == "call" && call.id == part.id) {
+        return wirecore.text(wirecore.parse(call.text), "file_path")
+      }
+    }
+  }
+  return ""
+}
+
+function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell {
+  if (fault.inStream != true && !REFUSED_STATUSES.includes(fault.status ?? 0)) {
+    return false
+  }
+  const answer = fault.wire ?? fault.said ?? fault.message
+  const words = apiErrorRows.extractProviderDetail(fault.status, answer)?.text ?? fault.message
+  const parts = regex.test(UNREADABLE, words) ? refusedParts(target, request.history, answer) : []
+  if (parts.length == 0) {
+    return false
+  }
+  let sources: string[] = []
+  for (const part of parts) {
+    for (const data of picturesOf(part)) {
+      takeOut(data)
+    }
+    const source = sourceOf(request.history, part)
+    if (source != "") {
+      sources.push(source)
+    }
+  }
+  const provider = routeLaw.providerDisplayName(target.family)
+  const lost = sources.length > 0 ? sources.join(", ") : "a picture of this chat"
+  refusedTools.tell(request.seat ?? "", `${provider} cannot read ${lost}. The chat goes on without it. ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
+  return true
+}

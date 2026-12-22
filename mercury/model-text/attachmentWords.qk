@@ -10,6 +10,8 @@ const UNREADABLE = { today: "[An image{media} whose size could not be read was l
 
 const ELIDED = { today: "image elided from this request; Read it again if needed", text: "Image not in this request. If necessary, Read it again." }
 
+const REFUSED = { today: "The provider cannot read this image, so it is not in this request. The file is not complete, or it is not an image.", text: "The provider cannot read this image, so it is not in this request. The file is not complete, or it is not an image." }
+
 const DIMENSIONS = { today: "[Image{number} dimensions: {width}x{height}]", text: "[Image{number} dimensions: {width}x{height}]" }
 
 const SOURCE = { today: "[Image{number} source: {path}]", text: "[Image{number} source: {path}]" }
