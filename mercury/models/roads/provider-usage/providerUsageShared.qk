@@ -34,5 +34,6 @@ function unconnected(provider: string, label: string): providerUsage.ActiveSourc
 }
 
 function retryFigure(retryAt: int, at: int): providerUsage.UsageFigureView uses files, shell {
-  return { key: "retry", label: "Requested retry time", value: usageLines.localeString(retryAt, localtime.load()), resetsAtMs: retryAt, observedAtMs: at, source: "headers", freshForMs: FRESH_HEADERS_MS }
+  const zone = localtime.load()
+  return { key: "retry", label: "Requested retry time", value: `${usageLines.dayWords(retryAt, zone)}, ${usageLines.localeTime(retryAt, zone)}`, resetsAtMs: retryAt, observedAtMs: at, source: "headers", freshForMs: FRESH_HEADERS_MS }
 }

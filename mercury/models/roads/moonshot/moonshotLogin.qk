@@ -31,7 +31,7 @@ function kimiUsageReceiptLine(usage: moonshotUsageState.KimiManagedUsage, zone: 
     return "usage endpoint answered (no windows stated)"
   }
   const resets = window.resetsAtMs
-  const reset = resets != null ? `${itemGap.GAP}resets ${usageLines.localeString(resets, zone)}` : ""
+  const reset = resets != null ? `${itemGap.GAP}resets ${usageLines.stampWords(resets, zone)}` : ""
   const ratio = window.usedRatio
   if (ratio != null) {
     return `usage ${window.name ?? "window"} ${Math.round(ratio * 100.0)}%${reset}`

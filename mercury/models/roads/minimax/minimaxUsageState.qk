@@ -202,7 +202,7 @@ function minimaxPlanFailureWords(failure: MinimaxPlanFailure): string {
 }
 
 function minimaxPlanWindowLine(window: MinimaxPlanWindow, zone: localtime.Zone): string {
-  const reset = window.resetsAtMs != null ? `${itemGap.GAP}resets ${usageLines.localeString(window.resetsAtMs, zone)}` : ""
+  const reset = window.resetsAtMs != null ? `${itemGap.GAP}resets ${usageLines.stampWords(window.resetsAtMs, zone)}` : ""
   const limited = window.usedPercent >= 100.0 ? " (limit reached)" : ""
   return `${window.model} ${window.name} ${Math.round(window.usedPercent)}%${limited}${reset}`
 }

@@ -136,7 +136,7 @@ function zenGoFailureWords(failure: ZenGoFailure): string {
 }
 
 function zenGoWindowLine(window: ZenGoWindow, zone: localtime.Zone): string {
-  const reset = window.resetsAtMs != null ? `${itemGap.GAP}resets ${usageLines.localeString(window.resetsAtMs, zone)}` : ""
+  const reset = window.resetsAtMs != null ? `${itemGap.GAP}resets ${usageLines.stampWords(window.resetsAtMs, zone)}` : ""
   return `Go ${window.name} ${Math.round(window.usedPercent)}%${window.status == "rate-limited" ? " (limit reached)" : ""}${reset}`
 }
 

@@ -352,7 +352,7 @@ function HuggingfaceUsageSection(section: usagePlan.UsageSection, look: usageLin
     planParts.push(`${plan.value} ${plan.label}`)
     const ends = plan.resetsAtMs
     if (ends != null) {
-      planParts.push(`period ends ${usageLines.localeDate(ends, look.zone)}`)
+      planParts.push(`period ends ${usageLines.dayWords(ends, look.zone)}`)
     }
     const stamp = usageFreshness.usageSourceWords({ source: plan.source, observedAtMs: plan.observedAtMs, freshForMs: plan.freshForMs }, look.now)
     if (stamp != null) {

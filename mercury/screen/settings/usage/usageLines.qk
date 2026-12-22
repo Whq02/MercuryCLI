@@ -33,12 +33,8 @@ function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | nul
   if (resetsAtMs == null) {
     return null
   }
-  const at = localtime.civil(zone, resetsAtMs)
-  if (at == null) {
-    return null
-  }
-  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
-  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${numerals.two(at.minute)} ${at.hour < 12 ? "AM" : "PM"}`
+  const words = stampWords(resetsAtMs, zone)
+  return words == "" ? null : `resets ${words}`
 }
 
 function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: string | null, look: Look): string[] {
@@ -237,18 +233,18 @@ function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
   return `${itemGap.GAP}${carry.display}${age != null ? `${itemGap.GAP}${age}` : ""}`
 }
 
-function localeString(ms: int, zone: localtime.Zone): string {
+function dayWords(ms: int, zone: localtime.Zone): string {
+  const at = localtime.civil(zone, ms)
+  return at == null ? "" : `${MONTHS[at.month - 1]} ${at.day}, ${at.year}`
+}
+
+function stampWords(ms: int, zone: localtime.Zone): string {
   const at = localtime.civil(zone, ms)
   if (at == null) {
     return ""
   }
   const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
-  return `${at.month}/${at.day}/${at.year}, ${hour}:${numerals.two(at.minute)}:${numerals.two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
-}
-
-function localeDate(ms: int, zone: localtime.Zone): string {
-  const at = localtime.civil(zone, ms)
-  return at == null ? "" : `${at.month}/${at.day}/${at.year}`
+  return `${dayWords(ms, zone)}, ${hour}:${numerals.two(at.minute)} ${at.hour < 12 ? "AM" : "PM"}`
 }
 
 function localeTime(ms: int, zone: localtime.Zone): string {
@@ -266,7 +262,7 @@ function fullWindowLine(usage: providerUsage.ActiveSourceUsage, look: Look): str
   if (reached == "wall" && limited != null) {
     const name = limited.windowName
     const window = name != null ? `The ${name}` : "A usage window"
-    return `${window} is reached \u{2014} resets ${localeString(limited.resetsAtMs, look.zone)}${itemGap.GAP}${providerUsage.limitBindsWords(limited.claim, look.model)}${carryTail(usage, look.now)}.`
+    return `${window} is reached \u{2014} resets ${stampWords(limited.resetsAtMs, look.zone)}${itemGap.GAP}${providerUsage.limitBindsWords(limited.claim, look.model)}${carryTail(usage, look.now)}.`
   }
   return reached == "full" ? `A usage window reads 100%${carryTail(usage, look.now)}.` : null
 }
