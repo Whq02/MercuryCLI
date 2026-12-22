@@ -19,7 +19,7 @@ function closeStream(mut stream: driver.Stream) uses files, shell, clock, networ
 }
 
 
-function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned): dialog.Reply uses files, shell {
+function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned): dialog.Reply uses files, shell, secrets {
   if (problem.missing != true) {
     return withRetry.problem("auth", problem.why)
   }
@@ -28,7 +28,7 @@ function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned):
     return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: `the configured ${providerKeyCommand.settingLabelOf(target.family)} failed (${helper.message}) \u{2014} no credential was sent; fix the helper and retry`, retryMs: -1, error: "authentication_failed" } }
   }
   const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
-  const message = target.family == "openai" ? apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run." : apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
+  const message = target.family == "openai" ? apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run." : target.family == "anthropic" && credentialsAuth.environmentApiKeyRefused() ? sessionSignIn.KEY_REFUSED_LINE : apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
   return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message, retryMs: -1, error: "authentication_failed" } }
 }
 

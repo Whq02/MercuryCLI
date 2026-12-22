@@ -69,18 +69,22 @@ function noticeBlockRows(current: notificationQueue.Notification | null): int {
 function Notifications(facts: useComposerState.Facts, columns: int): string[] {
   const tokens = useMercuryTokens.tokens()
   const gate: wallet.NotLoggedInGate = facts.apiKeyStatus == "invalid" || facts.apiKeyStatus == "missing" ? facts.signIn : { state: "ok" }
+  const refused = sessionSignIn.keyRefusedLine(gate)
   let rows: string[] = []
-  if (gate.state == "not-logged-in") {
+  if (refused != null) {
+    rows = wrap.lines(color.paint(refused, tokens.failureText), columns)
+  } else if (gate.state == "not-logged-in") {
     rows.push(color.paint(`Not logged in${itemGap.GAP}Run ${LOGIN_COMMAND}`, tokens.failureText))
   } else if (gate.state == "provider-missing") {
     for (const segment of gate.steering.split(itemGap.GAP)) {
       rows.push(color.paint(segment, tokens.warning))
     }
   }
+  const first = refused == null ? 1 : rows.length
   const warning = facts.tokenWarning
   if (warning != null) {
     rows.push(warning.error ? color.paint(warning.text, useMercuryTokens.theme().error) : ThemedText.dimColor(warning.text))
   }
   const shown = rows.map(row => wrap.clip(row, columns, "\u{2026}"))
-  return facts.compact ? shown.slice(0, 1) : shown
+  return facts.compact ? shown.slice(0, first) : shown
 }

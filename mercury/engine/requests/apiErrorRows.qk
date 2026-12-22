@@ -279,6 +279,9 @@ function composeAuthFailureMessage(status: int, model: string, message: string, 
 function composeAssistantMessageFromError(fault: dialog.Fault, model: string, nonInteractive: bool, nowMs: int): ApiErrorRow uses files, screen, shell, clock, random, secrets {
   const message = fault.wire ?? fault.message
   const status = fault.status
+  if (message == sessionSignIn.KEY_REFUSED_LINE) {
+    return { content: message, error: "unknown" }
+  }
   if (fault.kind == "timeout") {
     return { content: message.startsWith("no first byte from ") ? `${message} \u{2014} the turn was aborted` : API_TIMEOUT_ERROR_MESSAGE, error: "unknown" }
   }

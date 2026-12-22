@@ -17,7 +17,7 @@ type WalletEntry = {
 
 type Held = { claude: bool, anthropicKey: string, chatgpt: bool, openaiKey: string, openrouterKey: string, geminiKey: string, moonshotKey: string, huggingfaceKey: string, tails: Map<string, string> }
 
-type NotLoggedInGate = { state: "ok" } | { state: "not-logged-in" } | { state: "provider-missing", missingProvider: string, steering: string }
+type NotLoggedInGate = { state: "ok" } | { state: "not-logged-in", keyRefused?: bool } | { state: "provider-missing", missingProvider: string, steering: string, keyRefused?: bool }
 
 door function held(): Held uses secrets, files, shell {
   let found: Held = { claude: false, anthropicKey: "", chatgpt: false, openaiKey: "", openrouterKey: "", geminiKey: "", moonshotKey: "", huggingfaceKey: "", tails: new Map() }

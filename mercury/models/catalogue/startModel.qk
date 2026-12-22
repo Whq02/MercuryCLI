@@ -33,6 +33,9 @@ function refusalOf(model: string): string uses files, shell, secrets, clock, ran
     return namesNone(model, opened.selector)
   }
   const family = unsigned(opened.target)
+  if (family == "anthropic" && credentialsAuth.environmentApiKeyRefused()) {
+    return sessionSignIn.KEY_REFUSED_LINE
+  }
   return family == "" ? "" : callModelRouter.words({ kind: "signin", model: opened.selector, effort: "", login: family })
 }
 
