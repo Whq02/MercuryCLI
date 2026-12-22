@@ -3,7 +3,7 @@ const READ_FILE_STATE_MAX_BYTES = 26214400
 
 type Seen = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool }
 
-type FileState = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool, unseenByModel: bool, shownBefore: Seen | null, sqliteRowIdentity: string | null, remoteGeneration?: string }
+type FileState = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool, unseenByModel: bool, shownBefore: Seen | null, sqliteRowIdentity: string | null, remoteGeneration?: string, stampedAtRead?: bool }
 
 type Cache = { states: Map<string, FileState>, bytes: int }
 
@@ -15,6 +15,10 @@ function seen(state: FileState): Seen {
 
 function held(content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool): FileState {
   return { content, timestamp, offset, limit, isPartialView, lineAnchors, unseenByModel: false, shownBefore: null, sqliteRowIdentity: null }
+}
+
+function movedOnDisk(state: FileState, modified: int): bool {
+  return state.stampedAtRead == true ? modified > state.timestamp : modified != state.timestamp
 }
 
 function shownOf(state: FileState | null): FileState | null {

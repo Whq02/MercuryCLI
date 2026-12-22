@@ -106,11 +106,11 @@ function notebookLanguage(notebook: json.Value): string {
   return name != null && name.kind == "string" ? name.string : DEFAULT_LANGUAGE
 }
 
-function checkedModificationTime(path: string): int uses files fails Refusal {
+function checkedModificationTime(path: string): int | null uses files fails Refusal {
   try {
     return files.stat(path).modified / 1000000
   } catch (e: files.NotFound) {
-    return 0
+    return null
   } catch (e: files.Denied) {
     fail refusalOf(resultText.format(notebookResultWords.CHECK, [["path", path]]))
   }
@@ -139,7 +139,8 @@ function validateInput(given: Input, seat: string) uses files, shell fails Refus
   if (readState == null) {
     fail refusalOf(notebookResultWords.READ)
   }
-  if (checkedModificationTime(resolvedPath) > readState.timestamp) {
+  const modified = checkedModificationTime(resolvedPath)
+  if (modified != null && fileStateCache.movedOnDisk(readState, modified)) {
     fail refusalOf(notebookResultWords.CHANGED)
   }
   let content = ""

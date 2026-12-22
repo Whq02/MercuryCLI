@@ -23,7 +23,7 @@ function readKnowledgeHolds(seat: string, abs: string, snapshot: string, touched
       }
       if (covers) {
         try {
-          if (files.stat(abs).modified / 1000000 <= entry.timestamp) {
+          if (!fileStateCache.movedOnDisk(entry, files.stat(abs).modified / 1000000)) {
             return true
           }
         } catch (e: NotFound | Denied) {

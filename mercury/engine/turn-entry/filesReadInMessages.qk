@@ -93,13 +93,13 @@ function extractReadFilesFromMessages(seat: string, history: dialog.Turn[], cwd:
         for (const line of bare.split("\r\n").join("\n").split("\n")) {
           lines.push(filesFile.stripLineNumberPrefix(line))
         }
-        fileStateCache.set(seat, readPath, fileStateCache.held(lines.join("\n").trim(), at, null, null, false, false))
+        fileStateCache.set(seat, readPath, { ...fileStateCache.held(lines.join("\n").trim(), at, null, null, false, false), stampedAtRead: true })
         continue
       }
       const written = writes.get(part.id)
       if (written != null) {
         if (at != null) {
-          fileStateCache.set(seat, written.path, fileStateCache.held(written.content, at, null, null, false, false))
+          fileStateCache.set(seat, written.path, { ...fileStateCache.held(written.content, at, null, null, false, false), stampedAtRead: true })
         }
         continue
       }

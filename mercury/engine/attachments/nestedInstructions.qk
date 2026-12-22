@@ -99,7 +99,7 @@ function getNestedInstructionAttachments(seat: string, model: string): contextCa
       }
       const shown = clipNestedGuide(entry, cap)
       const differs = entry.contentDiffersFromDisk == true
-      fileStateCache.set(seat, entry.path, fileStateCache.held(differs ? entry.rawContent ?? entry.content : entry.content, clock.now(), null, null, shown.content != entry.content || differs, false))
+      fileStateCache.set(seat, entry.path, { ...fileStateCache.held(differs ? entry.rawContent ?? entry.content : entry.content, clock.now(), null, null, shown.content != entry.content || differs, false), stampedAtRead: true })
       const displayPath = paths.relative(fsOperations.style(), cwd, entry.path) ?? entry.path
       out.push({ type: "nested_memory", text: attachmentText.reminder(attachedText.attachedInstructionText(shown)), fields: wirecore.parse(json.stringify({ path: entry.path, content: shown, displayPath })) })
     }

@@ -17,7 +17,7 @@ function movedRead(seat: string, key: string, previous: fileStateCache.FileState
     return null
   }
   try {
-    if (modifiedMs(path) <= previous.timestamp) {
+    if (!fileStateCache.movedOnDisk(previous, modifiedMs(path))) {
       return null
     }
     if (readTarget.isDirectoryTarget(path)) {

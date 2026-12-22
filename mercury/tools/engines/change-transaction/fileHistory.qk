@@ -362,7 +362,7 @@ function driftedSinceLastTouch(seat: string, filePath: string, current: string) 
     return false
   }
   const stats = statOf(filePath)
-  if (stats == null || stats.modified / 1000000 <= known.timestamp) {
+  if (stats == null || !fileStateCache.movedOnDisk(known, stats.modified / 1000000)) {
     return false
   }
   const fullView = (known.offset == null || known.offset == 0) && known.limit == null
