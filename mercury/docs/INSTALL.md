@@ -30,7 +30,7 @@ Then open a new terminal, go to your project folder and type `mercury`. [Session
 
 If a different `mercury` command is on your computer, the installer stops. It says `another mercury command is at` and the path. If that command is Mercury 1.1, read [Move from Mercury 1.1 to 2.0](#move-from-mercury-11-to-20). For a different program, use the line with `--force` that the installer prints. That line puts the new command first on your `PATH` and can replace a file with the name `mercury`. If you need that file, make a copy of it first.
 
-`npm`, `bun`, `mise` and Homebrew install version 1.1.11. After that, start `mercury`. Select `Yes` to move to 2.0.
+`npm`, `bun`, `mise` and Homebrew install Mercury 2.0.
 
 ## What your computer needs
 
