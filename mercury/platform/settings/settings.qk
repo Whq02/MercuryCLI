@@ -17,6 +17,8 @@ cache(32) let parsedFiles: Map<string, Parsed> = new Map()
 cache(32) let printedFiles: Map<string, string> = new Map()
 let held = false
 let reading = 0
+let ground = ""
+let watchedGround = ""
 let stamped: Stamp[] = []
 let stampedAt = 0
 cache(8) let heldPaths: Map<string, Place> = new Map()
@@ -278,12 +280,26 @@ door function forgetLastGood(filePath: string) {
   lastGoodFiles.delete(filePath)
 }
 
-door function settled(): bool {
-  return held || watcherTrusted || (stamped.length > 0 && clock.ticks() - stampedAt < PAINT_TICKS)
+door function settled(stands: string): bool {
+  if (held) {
+    return true
+  }
+  if (stands != ground) {
+    ground = stands
+    cacheGeneration += 1
+    reading += 1
+    stamped = []
+    heldPaths = new Map()
+    heldFiles = new Map()
+    heldSources = new Map()
+    heldMerged = null
+    return false
+  }
+  return (watcherTrusted && ground == watchedGround) || (stamped.length > 0 && clock.ticks() - stampedAt < PAINT_TICKS)
 }
 
 door function restamped(stamps: Stamp[]) {
-  if (stamps != stamped) {
+  if (stamped.length > 0 && stamps != stamped) {
     reading += 1
     heldPaths = new Map()
     heldFiles = new Map()
@@ -532,7 +548,7 @@ function enabledSources(): string uses files, shell {
 }
 
 function settle(): int uses files, shell {
-  if (!settled()) {
+  if (!settled(`${processState.getOriginalCwd()}\u{0}${home() ?? ""}`)) {
     restamped(freshStamps())
   }
   return readingNow()
@@ -540,10 +556,11 @@ function settle(): int uses files, shell {
 
 door function trustWatcher() {
   watcherTrusted = true
+  watchedGround = ground
 }
 
 door function watchedGeneration(): int {
-  return watcherTrusted ? cacheGeneration : -1
+  return watcherTrusted && ground == watchedGround ? cacheGeneration : -1
 }
 
 door function resetSettingsCache() {
