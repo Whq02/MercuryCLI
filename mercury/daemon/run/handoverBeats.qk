@@ -3,11 +3,12 @@ const FIRST_IDLE_SWEEP_MS = 1000
 const HANDOVER_LOCK_BEAT_MS = 2000
 
 let idleReads: Map<int, int> = new Map()
-let nextSweep = 0
-let nextLockBeat = 0
+let nextSweep: clock.Mark | null = null
+let nextLockBeat: clock.Mark | null = null
 let lockBeatOn = false
 
-door function armHandoverBeats(now: int, lockWanted: bool) {
+door function armHandoverBeats(lockWanted: bool) {
+  const now = clock.mark()
   nextSweep = now + FIRST_IDLE_SWEEP_MS
   nextLockBeat = now + HANDOVER_LOCK_BEAT_MS
   lockBeatOn = lockWanted
@@ -25,16 +26,20 @@ door function noteRead(pid: int, reads: int) {
   }
 }
 
-door function sweepDue(now: int): bool {
-  if (now < nextSweep) {
+door function sweepDue(): bool {
+  const now = clock.mark()
+  const next = nextSweep
+  if (next != null && now < next) {
     return false
   }
   nextSweep = now + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
   return true
 }
 
-door function lockBeatDue(now: int): bool {
-  if (!lockBeatOn || now < nextLockBeat) {
+door function lockBeatDue(): bool {
+  const now = clock.mark()
+  const next = nextLockBeat
+  if (!lockBeatOn || (next != null && now < next)) {
     return false
   }
   nextLockBeat = now + HANDOVER_LOCK_BEAT_MS
@@ -119,11 +124,11 @@ function lockBeat() uses files, shell, random, screen, clock {
   daemonLogStamp.say(`[daemon] handover from pid ${handover.predecessorPid()}: the predecessor released the daemon lock \u{2014} this daemon holds it now`)
 }
 
-function beat(now: int) uses files, shell, screen, network, clock, random {
-  if (handover.active() && sweepDue(now)) {
+function beat() uses files, shell, screen, network, clock, random {
+  if (handover.active() && sweepDue()) {
     askPreGatePredecessorsToLeave()
   }
-  if (lockBeatDue(now)) {
+  if (lockBeatDue()) {
     lockBeat()
   }
 }

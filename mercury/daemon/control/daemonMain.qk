@@ -327,8 +327,8 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   }
   daemonRunState.atBootStep("the daemon record")
   if (!publishAtBoot(home)) return 1
-  heal.armPlaneHeal(clock.now())
-  handoverBeats.armHandoverBeats(clock.now(), handoverPredecessor != null && lock == null)
+  heal.armPlaneHeal()
+  handoverBeats.armHandoverBeats(handoverPredecessor != null && lock == null)
   sweep.bootReconcile()
   daemonRunState.atBootStep("the host job sweep")
   hostJobs.startHostJobSweep()
@@ -406,8 +406,8 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     if (lively || mark >= nextBeats) {
       seatStream.flush(now)
       armSaturn.armSaturn(now)
-      heal.beat(now)
-      handoverBeats.beat(now)
+      heal.beat()
+      handoverBeats.beat()
       phoneDoor.beat(now)
       nextBeats = mark + REST_BEAT_MS
     }
