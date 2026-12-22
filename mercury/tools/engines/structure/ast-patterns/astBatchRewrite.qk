@@ -178,7 +178,7 @@ function planBatchFile(mut engine: grammarFacility.LoadedEngine, file: astScope.
     }
     const r = ruleStates[ri]
     for (const raw of found.matches) {
-      const m = astPatternSearch.materialise(file.rel, file.abs, file.lang.name, tree, raw.node, raw.end, raw.captures)
+      const m = astPatternSearch.materialise(file.rel, file.abs, file.lang.name, tree, raw)
       const n = tree.nodes[raw.node]
       const hasSyntaxError = hasErrors && (n.type == "ERROR" || n.missing || n.error)
       if (hasErrors) {

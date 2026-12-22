@@ -9,6 +9,9 @@ const TAG_METAVAR = regex.compile("^mercurymv((?:[0-9a-f]{2})+)$", "")
 const MARKERS = regex.compile("__MVM?_[A-Za-z0-9_]*?__", "")
 const TAG_MARKERS = regex.compile("__MVM?_[A-Za-z0-9_]*?__|mercurymv(?:[0-9a-f]{2})+", "")
 const MARKER_PARTS = regex.compile("^__MV(M?)_([A-Za-z0-9_]*?)__$", "")
+const CAUGHT = regex.compile("(\\bcatch\\s*\\{\\s*)(__MVM_[A-Za-z0-9_]*?__)(?=\\s*\\}$)", "")
+const MODULE_NAME = regex.compile("(?<![\\w.])((?:import|module|qualified|as)\\s+)(__MV_[A-Za-z0-9_]*?__)", "")
+const RUBY_CLAUSES = regex.compile("\\s+(?=(?:when|else|elsif|rescue|ensure|end)\\b)", "")
 const MULTI_SIGIL = regex.compile("\\$\\$\\$([A-Z_][A-Z0-9_]*)?(?![A-Za-z0-9_$])", "")
 const SINGLE_SIGIL = regex.compile("(?<!\\$)\\$([A-Z_][A-Z0-9_]*)", "")
 const REWRITE_SIGILS = regex.compile("\\$\\$\\$([A-Z_][A-Z0-9_]*)|\\$([A-Z_][A-Z0-9_]*)", "")
@@ -33,7 +36,9 @@ const COMMENT_TYPES = ["comment", "line_comment", "block_comment", "doc_comment"
 
 type MetavarInfo = { kind: string, name: string }
 
-type CompiledPattern = { tree: treesitter.Tree, root: int, captureNames: string[], tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>, also: string[], leavesTerminator: bool }
+type CompiledPattern = { tree: treesitter.Tree, root: int, captureNames: string[], tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>, also: string[], leavesTerminator: bool, chained: bool, others: CompiledPattern[] }
+
+type SecondReading = { type: string, context: string }
 
 type StoodMember = { mark: string, start: int, end: int, ended: int, within: string[] }
 
@@ -51,9 +56,9 @@ type CaptureSpan = { key: string, startIndex: int, endIndex: int, text: string }
 
 type MatchTerm = { capture: MetavarInfo | null, kids: int[], tokens: Map<int, string[]> | null }
 
-type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[], strict: bool }
+type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[], strict: bool, chained: bool }
 
-type PatternMatch = { node: int, end: int, captures: CaptureSpan[] }
+type PatternMatch = { node: int, last: int, end: int, captures: CaptureSpan[] }
 
 type Found = { matches: PatternMatch[], count: int, capped: bool }
 
@@ -70,6 +75,7 @@ const PATTERN_CONTEXTS: Map<string, string[]> = {
   "c-sharp": ["class MercuryCtx { void MercuryFn() {\n<P>\n} }", "class MercuryCtx {\n<P>\n}", "class MercuryCtx { void MercuryFn() {\nswitch (mercuryCtx) {\n<P>\n}\n} }", "<P>\nclass MercuryCtx {}"],
   cpp: ["void mercury_ctx() {\n<P>\n}", "auto mercury_ctx = <P>;"],
   c: ["void mercury_ctx() {\n<P>\n}"],
+  swift: ["func mercuryCtx() {\n<P>\n}"],
   ruby: ["def mercury_ctx\n<P>\nend"],
   php: ["<?php\n<P>\n", "<?php\nclass MercuryCtx {\n<P>\n}\n", "<?php\n$mercury_ctx = <P>;\n"],
   bash: [],
@@ -145,6 +151,11 @@ const STAND_INS: Map<string, StandIn[]> = {
 const ALSO_FOUND: Map<string, Map<string, string[]>> = {
   "c-sharp": { local_function_statement: ["method_declaration"], local_declaration_statement: ["field_declaration"] },
   java: { local_variable_declaration: ["field_declaration"] },
+}
+
+const SECOND_READINGS: Map<string, SecondReading> = {
+  solidity: { type: "variable_declaration_statement", context: "contract MercuryCtx {\n<P>\n}" },
+  odin: { type: "variable_declaration", context: "package mercury_ctx\nmercury_ctx :: proc() {\n<P>\n}" },
 }
 
 function nodeText(tree: treesitter.Tree, i: int): string {
@@ -516,7 +527,7 @@ function respelled(langName: string, text: string): string[] {
   if (langName == "php" || langName == "powershell") {
     forms.push(wrapped(SINGLES, text, (mark, before, after) => before.endsWith("$") || regex.test(NAMED, before) || regex.test(NAMING, after) ? mark : `$${mark}`))
   } else if (langName == "ruby") {
-    forms.push(regex.replace(CONSTANT, regex.replace(SEQUENCES, text, "\n$1\n"), "$1M$2"))
+    forms.push(regex.replace(CONSTANT, regex.replace(RUBY_CLAUSES, regex.replace(SEQUENCES, text, "\n$1\n"), "\n"), "$1M$2"))
   } else if (langName == "json") {
     forms.push(wrapped(SINGLES, text, (mark, before, _after) => before.endsWith("\"") ? mark : `"${mark}"`))
   }
@@ -525,8 +536,18 @@ function respelled(langName: string, text: string): string[] {
 
 function spelledFirst(langName: string, text: string): string {
   if (["typescript", "tsx", "javascript", "dart"].includes(langName)) return regex.replace(LOADED, text, "$1\"$2\"")
+  if (langName == "haskell") return regex.replace(MODULE_NAME, text, "$1M$2")
   const other = langName == "powershell" && regex.test(ASSIGNED, text) || langName == "ruby" && text.startsWith("case ")
   return other ? respelled(langName, text)[0] ?? text : text
+}
+
+function caught(text: string): PatternCandidate[] {
+  const found = regex.find(CAUGHT, text, 0)
+  if (found == null) return []
+  const standIn = regex.compile(`^case (${group(found, text, 2) ?? ""}) => 0$`, "") catch {
+    return []
+  }
+  return candidatesFor("scala", regex.replace(CAUGHT, text, "$1case $2 => 0")).map(candidate => ({ ...candidate, standIn }))
 }
 
 function patternCandidates(langName: string, encoded: string): PatternCandidate[] {
@@ -542,8 +563,9 @@ function patternCandidates(langName: string, encoded: string): PatternCandidate[
     }
     trimmed = out + original.slice(at)
   }
-  const spellings = [spelledFirst(langName, trimmed), trimmed]
-  let all: PatternCandidate[] = []
+  const first = spelledFirst(langName, trimmed)
+  const spellings = langName == "ruby" && first != trimmed ? [first] : [first, trimmed]
+  let all: PatternCandidate[] = langName == "scala" ? caught(trimmed) : []
   if ((langName == "c" || langName == "cpp") && trimmed.endsWith("};")) {
     for (const candidate of candidatesFor(langName, trimmed)) all.push({ ...candidate, length: candidate.length - 1, leavesTerminator: true })
   }
@@ -631,7 +653,7 @@ function collectCaptureNames(tree: treesitter.Tree, node: int, mut into: string[
 function compilePatternRoot(tree: treesitter.Tree, node: int, tagMetavars: bool, standIn: regex.Regex | null, detached: Map<string, string>): CompiledPattern {
   let names: string[] = []
   collectCaptureNames(tree, node, names, tagMetavars, standIn)
-  return { tree, root: node, captureNames: names.sort(), tagMetavars, standIn, detached, also: [], leavesTerminator: false }
+  return { tree, root: node, captureNames: names.sort(), tagMetavars, standIn, detached, also: [], leavesTerminator: false, chained: false, others: [] }
 }
 
 function significantChildren(tree: treesitter.Tree, node: int): int[] {
@@ -727,6 +749,12 @@ function argumentEnd(ct: treesitter.Tree, codes: int[], from: int): int {
   return last
 }
 
+function chainEnd(ct: treesitter.Tree, codes: int[], from: int): int {
+  let last = from
+  while (last + 1 < codes.length && ct.nodes[codes[last + 1]].type == "selector") last += 1
+  return last
+}
+
 function step(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[], mut state: MatchState, written: Map<int, string[]> | null, present: Map<int, string[]> | null, pi: int, ci: int, at: int): bool {
   const from = placed(written, present, pi, ci, at)
   if (from < 0) {
@@ -764,6 +792,15 @@ function step(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[
       const start = ct.nodes[codes[ci]].start
       const end = ct.nodes[codes[last]].end
       return (mv.name == "" || bindCapture(state, `$${mv.name}`, start, end, ct.text.slice(start, end))) && step(pt, pats, ct, codes, state, written, present, pi + 1, last + 1, 0)
+    }
+  }
+  if (mv != null && state.chained) {
+    for (let last = chainEnd(ct, codes, ci); last > ci; last -= 1) {
+      const before = state.captures
+      const start = ct.nodes[codes[ci]].start
+      const end = ct.nodes[codes[last]].end
+      if ((mv.name == "" || bindCapture(state, `$${mv.name}`, start, end, ct.text.slice(start, end))) && step(pt, pats, ct, codes, state, written, present, pi + 1, last + 1, 0)) return true
+      state.captures = before
     }
   }
   const snapshot = state.captures
@@ -812,17 +849,60 @@ function isSpace(c: string): bool {
 
 function candidateTypes(pattern: CompiledPattern): string[] {
   const root = pattern.tree.nodes[pattern.root]
-  if (!root.named || metavarOf(pattern.tree, pattern.root, pattern.tagMetavars, pattern.standIn) != null) {
+  if (chainOf(pattern).length > 0 || !root.named || metavarOf(pattern.tree, pattern.root, pattern.tagMetavars, pattern.standIn) != null) {
     return []
   }
-  return [root.type, ...pattern.also]
+  return [root.type, ...pattern.also, ...pattern.others.flatMap(candidateTypes)]
 }
 
-function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, strict: bool, countOnly: bool = false): Found {
+function chainOf(pattern: CompiledPattern): int[] {
+  const kids = pattern.chained && pattern.tree.nodes[pattern.root].type == "expression_statement" ? significantChildren(pattern.tree, pattern.root) : []
+  return kids.length > 1 && pattern.tree.nodes[kids[1]].type == "selector" ? kids : []
+}
+
+function bound(pattern: CompiledPattern, captures: Map<string, CaptureSpan>, sourceText: string): CaptureSpan[] {
+  let spans: CaptureSpan[] = []
+  for (const c of captures.values()) {
+    if (c.endIndex <= c.startIndex) {
+      spans.push(c)
+      continue
+    }
+    let startIndex = c.startIndex
+    let endIndex = c.endIndex
+    const closer = pattern.detached.get(c.key)
+    if (closer != null) {
+      let next = endIndex
+      while (isSpace(charAt(sourceText, next))) next += 1
+      if (charAt(sourceText, next) == closer) endIndex = next + 1
+    }
+    while (startIndex + 1 < endIndex && [" ", "\t"].includes(charAt(sourceText, startIndex))) startIndex += 1
+    spans.push({ ...c, startIndex, endIndex, text: sourceText.slice(startIndex, endIndex) })
+  }
+  return spans
+}
+
+function chainsIn(pattern: CompiledPattern, chain: int[], ct: treesitter.Tree, node: int, terms: MatchTerm[], sourceText: string, strict: bool): PatternMatch[] {
+  let found: PatternMatch[] = []
+  const codes = significantChildren(ct, node)
+  for (let i = 0; i + 1 < codes.length; i += 1) {
+    if (ct.nodes[codes[i]].type == "selector") continue
+    const last = chainEnd(ct, codes, i)
+    for (let stop = i + chain.length; stop <= last + 1; stop += 1) {
+      let state: MatchState = { captures: new Map(), terms, strict, chained: true }
+      if (!matchSequence(pattern.tree, chain, ct, codes.slice(i, stop), state, null, null)) continue
+      found.push({ node: codes[i], last: codes[stop - 1], end: ct.nodes[codes[stop - 1]].end, captures: bound(pattern, state.captures, sourceText) })
+      break
+    }
+  }
+  return found
+}
+
+function matchesOf(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, strict: bool, countOnly: bool): Found {
   let matches: PatternMatch[] = []
   let count = 0
   let capped = false
   const kinds = candidateTypes(pattern)
+  const chain = chainOf(pattern)
   let terms: MatchTerm[] = []
   for (let i = 0; i < pattern.tree.nodes.length; i += 1) {
     const capture = metavarOf(pattern.tree, i, pattern.tagMetavars, pattern.standIn)
@@ -841,36 +921,33 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
       if (ct.nodes[kids[i]].named) stack.push(kids[i])
     }
     if (kinds.length > 0 && !kinds.includes(ct.nodes[node].type)) continue
-    let state: MatchState = { captures: new Map(), terms, strict }
+    let state: MatchState = { captures: new Map(), terms, strict, chained: pattern.chained }
     if (matchNodePair(pattern.tree, pattern.root, ct, node, state) || (pattern.also.includes(ct.nodes[node].type) && matchChildren(pattern.tree, pattern.root, ct, node, state))) {
       count += 1
       if (countOnly) continue
       const end = ct.nodes[node].end
-      let captures: CaptureSpan[] = []
-      for (const c of state.captures.values()) {
-        if (c.endIndex <= c.startIndex) {
-          captures.push(c)
-          continue
-        }
-        let endIndex = c.endIndex
-        const closer = pattern.detached.get(c.key)
-        if (closer != null) {
-          let next = endIndex
-          while (isSpace(charAt(sourceText, next))) {
-            next += 1
-          }
-          if (charAt(sourceText, next) == closer) {
-            endIndex = next + 1
-          }
-        }
-        let startIndex = c.startIndex
-        while (startIndex + 1 < endIndex && [" ", "\t"].includes(charAt(sourceText, startIndex))) startIndex += 1
-        captures.push({ ...c, startIndex, endIndex, text: sourceText.slice(startIndex, endIndex) })
-      }
-      matches.push({ node, end: pattern.leavesTerminator && charAt(sourceText, end) == ";" ? end + 1 : end, captures })
+      matches.push({ node, last: node, end: pattern.leavesTerminator && charAt(sourceText, end) == ";" ? end + 1 : end, captures: bound(pattern, state.captures, sourceText) })
+    } else if (chain.length > 0) {
+      const chains = chainsIn(pattern, chain, ct, node, terms, sourceText, strict)
+      count += chains.length
+      if (!countOnly) matches = matches.concat(chains)
     }
   }
   return { matches, count, capped }
+}
+
+function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, strict: bool, countOnly: bool = false): Found {
+  let found = matchesOf(pattern, ct, sourceText, cap, strict, countOnly)
+  for (const other of pattern.others) {
+    if (found.count >= cap) {
+      found.capped = true
+      break
+    }
+    const more = matchesOf(other, ct, sourceText, cap - found.count, strict, countOnly)
+    found = { matches: found.matches.concat(more.matches), count: found.count + more.count, capped: more.capped }
+  }
+  if (pattern.others.length > 0 || pattern.chained) found.matches.sort((a, b) => ct.nodes[a.node].start - ct.nodes[b.node].start)
+  return found
 }
 
 function substituteRewrite(out: string, captures: CaptureSpan[], captureNames: string[]): Substituted {

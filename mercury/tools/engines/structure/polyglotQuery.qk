@@ -265,7 +265,7 @@ function discoverPolyglotFiles(root: string, fileGlobs: string[] | null, langFil
 }
 
 function settle(langName: string, mut cache: Map<string, Compiled>, pattern: structurePattern.CompiledPattern): Compiled {
-  const settled: Compiled = { pattern: { ...pattern, also: structurePattern.alsoFound(langName, pattern.tree.nodes[pattern.root].type) }, note: "", textOnly: false }
+  const settled: Compiled = { pattern: { ...pattern, also: structurePattern.alsoFound(langName, pattern.tree.nodes[pattern.root].type), chained: langName == "dart" }, note: "", textOnly: false }
   cache.set(langName, settled)
   return settled
 }
@@ -312,6 +312,18 @@ function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry
   return null
 }
 
+function secondReading(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, kind: string, candidate: structurePattern.PatternCandidate): structurePattern.CompiledPattern[] uses files, shell, network, clock {
+  const reading = structurePattern.SECOND_READINGS.get(lang.name)
+  if (reading == null || reading.type != kind) return []
+  const written = candidate.text.slice(candidate.offset, candidate.offset + candidate.length)
+  const at = reading.context.indexOf("<P>")
+  const parsed = grammarFacility.parsePolyglot(engine, lang, reading.context.split("<P>").join(written), false) catch {
+    return []
+  }
+  const node = structurePattern.findExactSpanNode(parsed.tree, 0, at, at + written.length, null)
+  return node < 0 || parsed.parseErrors.length > 0 ? [] : [structurePattern.compilePatternRoot(parsed.tree, node, false, null, new Map())]
+}
+
 function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, encoded: string, mut cache: Map<string, Compiled>): Compiled uses files, shell, network, clock {
   const cached = cache.get(lang.name)
   if (cached != null) {
@@ -330,7 +342,8 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
       return refusal
     }
     const tree = parsed.tree
-    const node = structurePattern.findExactSpanNode(tree, 0, candidate.offset, candidate.offset + candidate.length, candidate.text)
+    let node = structurePattern.findExactSpanNode(tree, 0, candidate.offset, candidate.offset + candidate.length, candidate.text)
+    if (node == 0 && structurePattern.significantChildren(tree, 0).length > 1) node = -1
     if (parsed.parseErrors.length > 0 && held == null) {
       const stood = stoodIn(engine, lang, candidate, split)
       if (stood != null && stood.holdsItsMembers) {
@@ -358,7 +371,7 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
       continue
     }
     if ((lang.patternOnly ?? false) || lang.name == "html" || lang.name == "vue") {
-      const outside = structurePattern.metavarOutsideNodes(tree, node, candidate.text, candidate.offset, candidate.offset + candidate.length, candidate.tagMetavars, null)
+      const outside = structurePattern.metavarOutsideNodes(tree, node, candidate.text, candidate.offset, candidate.offset + candidate.length, candidate.tagMetavars, candidate.standIn)
       if (outside != null) {
         if (textOnly == null) {
           textOnly = `${outside} is text there, not a node`
@@ -367,8 +380,8 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
       }
     }
     if (parsed.parseErrors.length == 0) {
-      const compiled = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, null, new Map())
-      return settle(lang.name, cache, { ...compiled, leavesTerminator: candidate.leavesTerminator })
+      const compiled = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, candidate.standIn, new Map())
+      return settle(lang.name, cache, { ...compiled, others: secondReading(engine, lang, tree.nodes[node].type, candidate), leavesTerminator: candidate.leavesTerminator })
     }
     if (firstError == null) {
       firstError = parsed.parseErrors[0]
