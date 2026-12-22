@@ -494,7 +494,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
         return []
       }
       if (family == "openai") {
-        return [lost(state, nested != null && nested.kind == "map" ? nested : data, data, "stream-error", "the provider sent a stream error event with no message", "The provider stopped the reply with an error.")]
+        return [lost(state, nested != null && nested.kind == "map" ? nested : data, data, "stream-error", "the provider sent a stream error event with no message")]
       }
       return [failed(state, sort(nested != null && nested.kind == "map" ? nested : data), "The provider stopped the reply with an error.")]
   }
@@ -543,7 +543,7 @@ function ended(mut state: Stream, data: json.Value, family: string, proxy: bool,
       return settle(state, data, proxy, family == "openai" && reason != "max_output_tokens" && reason != "content_filter" ? "other-incomplete" : reason == "" ? "incomplete" : reason)
     case "failed":
       let ending = tally(state, data)
-      ending.push(family == "openai" ? lost(state, wirecore.at(response, "error"), response, "response-failed", "the provider marked the response failed", "The provider could not finish the reply.") : failed(state, sort(wirecore.at(response, "error")), "The provider could not finish the reply."))
+      ending.push(family == "openai" ? lost(state, wirecore.at(response, "error"), response, "response-failed", "the provider marked the response failed") : failed(state, sort(wirecore.at(response, "error")), "The provider could not finish the reply."))
       return ending
   }
   return [failed(state, "protocol", MALFORMED)]
@@ -705,13 +705,13 @@ function failed(mut state: Stream, kind: string, message: string): dialog.Event 
   return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
 }
 
-function lost(mut state: Stream, error: json.Value, outer: json.Value, unnamed: string, unworded: string, message: string): dialog.Event {
+function lost(mut state: Stream, error: json.Value, outer: json.Value, unnamed: string, unworded: string): dialog.Event {
   const code = wirecore.at(error, "code")
   const named = code != null && code.kind == "string" ? code.string : code != null && code.kind == "int" ? String(code.int) : ""
   const said = wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : unworded
   const stated = wirecore.text(outer, "error_type") != "" ? wirecore.text(outer, "error_type") : wirecore.text(error, "error_type") != "" ? wirecore.text(error, "error_type") : wirecore.text(wirecore.at(error, "metadata"), "error_type")
   const status = code != null && code.kind == "int" ? code.int : 0
-  const fault: dialog.Fault = { kind: sort(error), message, retryMs: -1, code: `openai-${named != "" ? named : unnamed}`, said, inStream: true, retryable: temporaryStreamError.isTemporaryStreamError([named, wirecore.text(error, "type"), stated], said, status) }
+  const fault: dialog.Fault = { kind: sort(error), message: said, retryMs: -1, code: `openai-${named != "" ? named : unnamed}`, said, inStream: true, retryable: temporaryStreamError.isTemporaryStreamError([named, wirecore.text(error, "type"), stated], said, status) }
   state.fault = fault
   return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
 }
