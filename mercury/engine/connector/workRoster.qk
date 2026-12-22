@@ -110,7 +110,7 @@ function machineName(ask: sharedMachine.MachineAsk): string {
 }
 
 function machinesFact(): connectorTypes.MachinesFactV1 | null {
-  const running = sharedMachine.machinesHere().filter(machine => !machine.over)
+  const running = sharedMachine.machinesHere().filter(machine => !machine.over || machine.unended)
   if (running.length == 0) {
     return null
   }

@@ -49,7 +49,7 @@ type ModalRented = { vendor: "modal", resourceId: string, target: hostSsh.SshTar
 
 type VastRented = { vendor: "vast", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, maxNetworkUsd: float, cardFacts: VastRentalCardFacts }
 
-type VastEndRecord = { id: string, vendor: "vast", resourceId?: string, pricePerHour: float, startedAt: string, expiresAt: string, targetLabel?: string }
+type VastEndRecord = { id: string, vendor: "vast", resourceId?: string, pricePerHour: float, startedAt: string, expiresAt: string, targetLabel?: string, kept?: bool }
 
 type ModalImage = { imageId: string, elapsedMs: int }
 
@@ -92,6 +92,8 @@ const SANDBOX_HOST = regex.compile("^[A-Za-z0-9][a-zA-Z0-9.-]*$", "")
 const NO_MODAL_TOKEN = "No Modal token is connected, so nothing was rented. In a Mercury session: /cloud, MODAL."
 
 const NO_VAST_KEY = "No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /cloud, VAST.AI."
+
+const TRIES_AGAIN = "Mercury tries again every 30 seconds until the provider confirms it."
 
 function failed(message: string): computeTransport.ComputeFailed {
   return { message }
@@ -597,13 +599,13 @@ function endVastRental(record: VastEndRecord): string | null uses files, shell, 
   } catch (e: hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | computeTransport.ComputeFailed) {
     const cause = regex.replace(LINE_ENDS, e.message, " ").trim()
     recordUnconfirmedVastRental({ runnerId: record.id, instanceId: instance != null && regex.test(INSTANCE_ID, instance) ? instance : null, pricePerHour: record.pricePerHour, target, startedAt: record.startedAt, deadlineAt: record.expiresAt, reason: cause, recordedAt: dates.iso(clock.now()) })
-    fail failed(`${target}${itemGap.GAP}destroy sent; Vast.ai did not confirm (${cause})\n${target}${itemGap.GAP}it may still bill $${record.pricePerHour.toFixed(2)}/hr\nTry again: mercury cloud down ${record.id}${itemGap.GAP}it is also under /llmhost, Machines I\u{2019}m paying for`)
+    fail failed(`${target}${itemGap.GAP}destroy sent; Vast.ai did not confirm (${cause})\n${target}${itemGap.GAP}it may still bill $${record.pricePerHour.toFixed(2)}/hr\n${record.kept == true ? TRIES_AGAIN : `Try again: mercury cloud down ${record.id}${itemGap.GAP}it is also under /llmhost, Machines I\u{2019}m paying for`}`)
   }
 }
 
 function endRental(record: runnerLease.RunnerRecord): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
   if (record.vendor == "vast") {
-    return endVastRental({ id: record.id, vendor: "vast", resourceId: record.resourceId, pricePerHour: record.pricePerHour ?? 0.0, startedAt: record.startedAt, expiresAt: record.expiresAt, targetLabel: record.targetLabel })
+    return endVastRental({ id: record.id, vendor: "vast", resourceId: record.resourceId, pricePerHour: record.pricePerHour ?? 0.0, startedAt: record.startedAt, expiresAt: record.expiresAt, targetLabel: record.targetLabel, kept: record.kind == "machine" })
   }
   if (record.vendor != "modal") {
     fail failed(`Unknown rental provider: ${record.vendor}`)

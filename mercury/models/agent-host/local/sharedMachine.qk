@@ -6,7 +6,7 @@ type MachineAsk = { vendor: "box" | "modal" | "vast", label: string, box: string
 
 type Up = { lease: runnerLease.RunnerLease, hub: runnerSync.Hub, program: string }
 
-type Machine = { id: string, ask: MachineAsk, seats: Map<string, Room>, homes: Map<string, string>, purses: Map<string, float>, doing: string, up: Up | null, over: bool, why: string, sent: string[], replacedUsd: float, lease: string }
+type Machine = { id: string, ask: MachineAsk, seats: Map<string, Room>, homes: Map<string, string>, purses: Map<string, float>, doing: string, up: Up | null, over: bool, unended: bool, why: string, sent: string[], replacedUsd: float, lease: string }
 
 type Spent = { usd: float, words: string }
 
@@ -28,8 +28,11 @@ const NEWS_COMMITS = 6
 
 const LAST_MS = 30000
 
+const LOOK_MS = 2000
+
 const THE_MACHINE_STARTS = "the machine starts"
 const MERCURY_GOES = "Mercury goes to the machine"
+const NOT_DESTROYED = "not destroyed yet, Mercury tries again"
 
 let machines: Map<string, Machine> = new Map()
 
@@ -48,7 +51,7 @@ door function machinesHere(): Machine[] {
 door function keepNew(ask: MachineAsk, seats: Map<string, Room>): string {
   opened += 1
   const id = `machine-${opened}`
-  machines.set(id, { id, ask, seats, homes: new Map(), purses: { [ask.group]: ask.modelUsd }, doing: THE_MACHINE_STARTS, up: null, over: false, why: "", sent: [ask.checkout.commit], replacedUsd: 0.0, lease: "" })
+  machines.set(id, { id, ask, seats, homes: new Map(), purses: { [ask.group]: ask.modelUsd }, doing: THE_MACHINE_STARTS, up: null, over: false, unended: false, why: "", sent: [ask.checkout.commit], replacedUsd: 0.0, lease: "" })
   return id
 }
 
@@ -100,6 +103,18 @@ door function over(id: string, why: string) {
   }
   machine.over = true
   machine.why = why
+  machines.set(id, machine)
+  runnerRows.factsMoved()
+}
+
+door function unended(id: string) {
+  let machine = machines.get(id)
+  if (machine == null) {
+    return
+  }
+  machine.unended = true
+  machine.doing = NOT_DESTROYED
+  machine.purses = new Map()
   machines.set(id, machine)
   runnerRows.factsMoved()
 }
@@ -181,6 +196,10 @@ door function takeStart(): bool {
 
 door function startTaken() {
   starting = Math.max(0, starting - 1)
+}
+
+door function endWatched(id: string, lease: string): int uses files, shell, clock {
+  return jobs.kept(spawn untilEnded(id, lease))
 }
 
 door function broughtUp(id: string): int uses files, shell, network, clock, random, secrets, screen {
@@ -443,6 +462,10 @@ function end(id: string, why: string): string uses files, shell, network, clock,
   if (machine.lease != "") {
     runnerLease.release(machine.lease, "completed") catch (e: computeTransport.ComputeFailed) {
       said = `${itemGap.GAP}${e.message}`
+      if (machine.ask.vendor != "box") {
+        unended(id)
+        endWatched(id, machine.lease)
+      }
     }
   }
   for (const group of machine.purses.keys()) {
@@ -450,8 +473,18 @@ function end(id: string, why: string): string uses files, shell, network, clock,
       relayServer.closePurse(group)
     }
   }
-  forget(id)
+  if (machineOf(id)?.unended != true) {
+    forget(id)
+  }
   return said
+}
+
+function untilEnded(id: string, lease: string): int uses files, shell, clock {
+  while (!runnerLease.released(lease)) {
+    clock.sleep(LOOK_MS)
+  }
+  forget(id)
+  return 0
 }
 
 function leave(id: string, agent: string): string uses files, shell, network, clock, random, secrets {
