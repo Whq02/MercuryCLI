@@ -7,7 +7,6 @@ const OPENAI_AUTH_VERSION = 1
 const AUTH_FILE_NAME = "openai-auth.json"
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
 const REFRESH_SKEW_MS = 300000
-const REFRESH_SETTLE_MS = 30000
 const SHARED_POLL_MS = 100
 const SHARED_STALE_MARGIN_MS = 2000
 const SHARED_PATIENCE_MARGIN_MS = 1000
@@ -24,8 +23,6 @@ type OpenaiStoredTokens = { idToken: string, accessToken: string, refreshToken: 
 type OpenaiAuthFile = { version: int, accountId?: string, planType?: string, email?: string, accessTokenExpiresAtMs?: int, lastRefreshMs?: int }
 
 type Exchanged = { error: string, dead: bool, tokens: OpenaiStoredTokens | null }
-
-let refreshedAt = 0
 
 function authFilePath(): string | null uses files, shell {
   const folder = settings.home()
@@ -168,7 +165,6 @@ door function store(tokens: OpenaiStoredTokens, now: int): string uses files, sh
   if (tokens.refreshToken == "") {
     return "OpenAI sent no refresh token, so the sign-in could not last"
   }
-  refreshedAt = 0
   try {
     held(tokens, now)
     secureStorage.remove(SHARED)
@@ -286,23 +282,11 @@ door function openaiSubscriptionTokenFresh(now: int): bool uses files, shell {
   return tokensFresh(readAuthFile(), now)
 }
 
-door function settledAt(): int {
-  return refreshedAt
-}
-
-door function landed(now: int) {
-  refreshedAt = now
-}
-
 door function refresh(now: int): string uses files, shell, clock, network, secrets {
   return refreshTurn.taken(".chatgpt-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
 }
 
 door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
-  const settled = settledAt()
-  if (settled > 0 && now - settled < REFRESH_SETTLE_MS && settled - now < REFRESH_SETTLE_MS) {
-    return ""
-  }
   try {
     const token = secureStorage.get(REFRESH)
     if (token == null) {
@@ -334,7 +318,6 @@ door function exchanged(token: string, theirs: string | null, now: int): string 
       secureStorage.set(SHARED, tokens.refreshToken)
     }
   }
-  landed(now)
   return ""
 }
 
@@ -362,7 +345,6 @@ door function shared(path: string, seen: string, token: string, now: int): strin
     }
     held(theirs, clock.now())
     secureStorage.set(SHARED, theirs.refreshToken)
-    landed(clock.now())
     return ""
   }
   try {
@@ -379,7 +361,6 @@ door function shared(path: string, seen: string, token: string, now: int): strin
     held(theirs, now)
     secureStorage.set(SHARED, theirs.refreshToken)
     if (theirs.accessTokenExpiresAtMs - now > REFRESH_SKEW_MS) {
-      landed(now)
       return ""
     }
     return exchanged(theirs.refreshToken, path, now)
@@ -399,5 +380,4 @@ door function disconnectOpenaiSubscription() uses files, shell, secrets fails se
     }
   }
   writeAuthFile({ version: OPENAI_AUTH_VERSION })
-  refreshedAt = 0
 }

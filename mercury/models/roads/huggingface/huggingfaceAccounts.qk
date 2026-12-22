@@ -9,7 +9,6 @@ const HF_OAUTH_SCOPE = "openid profile inference-api write-endpoints"
 const HF_CLIENT_NAME = "Mercury"
 const DEVICE_DEFAULT_INTERVAL_SEC = 5
 const REFRESH_MARGIN_MS = 900000
-const REFRESH_SETTLE_MS = 30000
 const STILL_REFRESHING = "The Hugging Face sign-in is still refreshing in another session."
 const WHOAMI_TIMEOUT_MS = 10000
 const AUTH_FILE_NAME = ".huggingface-auth.json"
@@ -45,7 +44,6 @@ type Posted = { status: int, body: json.Value, error: string }
 
 type Row = { env: bool, held: bool, refreshable: bool, expired: bool }
 
-let refreshedAt = 0
 
 function huggingfaceHubBase(): string uses shell {
   let base = (shell.env("MERCURY_HUGGINGFACE_HUB_BASE") ?? "").trim()
@@ -142,7 +140,6 @@ function subscribed(): bool uses secrets, files, shell {
 }
 
 door function writeHuggingfaceTokens(tokens: HuggingfaceStoredTokens, identity: HuggingfaceIdentity | null, now: int): string uses files, shell, secrets {
-  refreshedAt = 0
   return keep(tokens, identity, true, now)
 }
 
@@ -232,7 +229,6 @@ door function disconnectHuggingfaceOauth() uses files, shell, secrets fails secr
   }
   const kept = readAuthFile()
   writeAuthFile({ version: 1, tokenIdentity: kept.tokenIdentity, registeredClient: kept.registeredClient })
-  refreshedAt = 0
 }
 
 door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
@@ -360,9 +356,6 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
 }
 
 door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
-  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
-    return ""
-  }
   try {
     const old = secureStorage.get(REFRESH)
     const file = readAuthFile()
@@ -393,7 +386,6 @@ door function refreshUnderLock(now: int): string uses files, shell, clock, netwo
     if (trouble != "") {
       return trouble
     }
-    refreshedAt = now
     return ""
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."

@@ -2,7 +2,6 @@ const XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
 const XAI_OAUTH_SCOPE = "openid profile email offline_access grok-cli:access api:access"
 const EXCHANGE_DEADLINE_MS = 15000
 const REFRESH_SKEW_MS = 120000
-const REFRESH_SETTLE_MS = 30000
 const STILL_REFRESHING = "The Grok sign-in is still refreshing in another session."
 const AUTH_FILE_NAME = "xai-auth.json"
 const ACCESS = "grok-subscription"
@@ -24,7 +23,6 @@ type Exchange = { status: int, body: json.Value, error: string }
 
 type Read = { tokens: XaiTokens | null, error: string }
 
-let refreshedAt = 0
 
 function authFilePath(): string | null uses files, shell {
   const folder = settings.home()
@@ -197,7 +195,6 @@ function takenOver(text: string): bool uses files, shell, secrets {
 }
 
 door function store(tokens: XaiTokens): string uses files, shell, secrets {
-  refreshedAt = 0
   try {
     secureStorage.set(ACCESS, tokens.accessToken)
     secureStorage.set(REFRESH, tokens.refreshToken)
@@ -275,9 +272,6 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
 }
 
 door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
-  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
-    return ""
-  }
   try {
     const token = secureStorage.get(REFRESH)
     if (token == null) {
@@ -302,7 +296,6 @@ door function refreshUnderLock(now: int): string uses files, shell, clock, netwo
     secureStorage.set(ACCESS, tokens.accessToken)
     secureStorage.set(REFRESH, tokens.refreshToken)
     writeAuthFile({ version: 1, expiresAtMs: tokens.expiresAtMs, email: tokens.email })
-    refreshedAt = now
     return ""
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
@@ -323,5 +316,4 @@ door function clearStoredXaiSubscription() uses files, shell, secrets fails secr
     }
   }
   writeAuthFile({ version: 1 })
-  refreshedAt = 0
 }

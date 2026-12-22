@@ -57,20 +57,12 @@ door function checkOpenaiSignInFresh(now: int): SignInFreshness uses files, shel
   return fresh(family, "unknown", true)
 }
 
-let bootCheck: SignInFreshness[] | null = null
-
-door function checkSignInsFresh(now: int): SignInFreshness[] uses files, shell, clock, network, secrets {
-  const checked = [checkAnthropicSignInFresh(now), checkOpenaiSignInFresh(now)]
-  bootCheck = checked
-  return checked
-}
-
-door function signInsCheckedAtOpen(): SignInFreshness[] | null {
-  return bootCheck
+function checkSignInsFresh(now: int): int uses files, shell, clock, network, secrets {
+  checkAnthropicSignInFresh(now)
+  checkOpenaiSignInFresh(now)
+  return 0
 }
 
 door function startSignInsCheckAtOpen() uses files, shell, clock, network, secrets {
-  if (bootCheck == null) {
-    jobs.kept(spawn checkSignInsFresh(clock.now()))
-  }
+  jobs.kept(spawn checkSignInsFresh(clock.now()))
 }
