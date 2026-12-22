@@ -1397,9 +1397,13 @@ function gitWorkTreeWrites(call: GitCall): string[] uses files, shell, random {
     }
     let removed: string[] = []
     for (const row of dry.split("\n")) {
-      if (row.startsWith("Would remove ")) {
-        removed.push(resolve(workTree, row.slice(13)))
+      if (row == "" || row.startsWith("Would skip repository ")) {
+        continue
       }
+      if (!row.startsWith("Would remove ") || row.startsWith("\"", 13)) {
+        return everything
+      }
+      removed.push(resolve(workTree, row.slice(13)))
     }
     return removed
   }
