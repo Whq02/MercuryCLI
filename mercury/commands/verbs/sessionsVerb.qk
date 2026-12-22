@@ -127,7 +127,7 @@ function sessionsDeleteCli(given: string, yes: bool): int uses files, shell, clo
       screen.error(`No terminal to ask on: pass --yes to delete session ${sessionId} without the question.`)
       return 2
     }
-    if (!subcommands.askYes("Delete it, with the records kept beside it (receipts, resume snapshot)?")) {
+    if (!subcommands.askYes("Delete it, with its records and the prompts that you typed in it?")) {
       screen.print("Nothing deleted.")
       return 0
     }
@@ -143,6 +143,9 @@ function sessionsDeleteCli(given: string, yes: bool): int uses files, shell, clo
   }
   if (receipt.snapshotsDeleted > 0) {
     sidecars.push("its resume snapshot")
+  }
+  if (receipt.promptsDeleted > 0) {
+    sidecars.push("the prompts that you typed in it")
   }
   screen.print(`Deleted session ${sessionId}: the transcript${sidecars.length > 0 ? ` and ${sidecars.join(" and ")}` : ""} \u{2014} ${kib(receipt.bytesFreed)} freed.`)
   return 0

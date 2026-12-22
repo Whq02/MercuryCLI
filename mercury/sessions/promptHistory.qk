@@ -254,6 +254,47 @@ door function flushed(now: int): bool uses files {
   return true
 }
 
+function forgetSessions(folder: string, sessions: Map<string, bool>): int uses files {
+  const path = historyFilePath(folder, files.system() == "windows")
+  for (let tries = 0; tries < 3; tries += 1) {
+    let kept: string[] = []
+    let forgotten: Map<string, bool> = new Map()
+    let held: Map<string, bool> = new Map()
+    let gone = 0
+    try {
+      const size = files.stat(path).size
+      for (const line of files.read(path).split("\n")) {
+        const record = json.parse<HistoryRecord>(line) catch {
+          kept.push(line)
+          continue
+        }
+        if (sessions.has(record.sessionId ?? "")) {
+          gone += 1
+          noteHashes(record, forgotten)
+          continue
+        }
+        kept.push(line)
+        noteHashes(record, held)
+      }
+      if (files.stat(path).size != size) {
+        continue
+      }
+      if (gone > 0) {
+        files.write(path, kept.join("\n"))
+      }
+    } catch (e: files.NotFound | files.Denied) {
+      return 0
+    }
+    for (const hash of forgotten.keys()) {
+      if (!held.has(hash)) {
+        pasteStore.forgetPastedText(folder, hash)
+      }
+    }
+    return gone
+  }
+  return 0
+}
+
 function resolveRecord(record: HistoryRecord): configSchema.HistoryEntry {
   let pastedContents: Map<int, configSchema.PastedContent> = new Map()
   const stored = record.pastedContents

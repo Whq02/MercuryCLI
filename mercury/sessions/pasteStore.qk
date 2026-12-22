@@ -63,6 +63,15 @@ function retrievePastedText(home: string, hash: string): string | null uses file
   }
 }
 
+function forgetPastedText(home: string, hash: string) uses files {
+  if (!isPasteHash(hash) || home == "") {
+    return
+  }
+  files.remove(storePath(home, files.system() == "windows", hash)) catch {
+    return
+  }
+}
+
 function sweepOldPastes(home: string, cutoffMs: int, retained: Map<string, bool>) uses files {
   if (home == "") {
     return
