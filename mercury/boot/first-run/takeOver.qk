@@ -5,14 +5,29 @@ const KEY_SUFFIX = "ApiKey"
 const REFUSALS = ".sign-in-refusals"
 const LEDGER = ".sign-ins.json"
 
-function takeOver() uses files, shell, network, clock, random, screen, secrets {
+function takeOver(): string | null uses files, shell, network, clock, random, screen, secrets {
   const ours = settings.home()
   const user = filesPath.homedir()
   if (ours == null || ours != settings.primaryHome() || user == "") {
-    return
+    return null
   }
   const style = filesPath.style()
   const theirs = paths.join(style, user, ".mercury")
+  try {
+    const expected = projectCarry.homes(theirs, ours)
+    if (expected == null) {
+      const old = projectCarry.kind(theirs)
+      if (old != "" && (old == "link" || projectCarry.kind(ours) == "link")) {
+        screen.error("Mercury did not copy your 1.1 profile because one of the profile folders is a link.")
+      }
+      return null
+    }
+    const refused = projectCarry.takeOver(theirs, ours, expected)
+    if (refused != null) return refused
+    if (!projectCarry.sameHomes(theirs, ours, expected)) return projectCarry.CHANGED
+  } catch (e: files.Denied) {
+    return projectCarry.refusal(e.code)
+  }
   for (const name of KEPT) {
     kept(paths.join(style, theirs, name), paths.join(style, ours, name))
   }
@@ -21,10 +36,10 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   extensionTransfer.takeOver(theirs, ours)
   if (folders.exists(globalConfig.getGlobalMercuryFile())) {
     theirStore.retryManagedKey(theirs)
-    return
+    return null
   }
   if (!folders.exists(theirs)) {
-    return
+    return null
   }
   const config = managedConfig(theirs)
   const keys = signInRecord(paths.join(style, theirs, ".provider-secrets.json"))
@@ -66,7 +81,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
       files.write(to, text)
       files.chmod(to, 0o600)
     } catch (e: NotFound | Denied) {
-      return
+      return null
     }
   }
   if (claude != null) {
@@ -74,6 +89,7 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
   }
   bootRows(paths.join(style, theirs, "boot-env.json"))
   unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
+  return null
 }
 
 function kept(from: string, to: string) uses files {
