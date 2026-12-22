@@ -6,7 +6,7 @@ type CloudSeatRecord = { agentId: string, name: string, team?: string, target: s
 
 type Live = { lease: runnerLease.RunnerLease, door: cloudDoor.CloudDoor, relay: relayServer.ModelRelay, place: runnerSession.RunnerPlace, base: string, branch: string }
 
-type Progress = { tokens: int, toolUses: int, costUSD: float, unpriced: int, reported: bool, context: int, lastText: string, offset: int, head: string, ref: string, commits: int, log: pullBack.PulledCommit[], steers: string[], links: pullBack.PulledLink[], collides: string[][], controlChars: string[], uninspected: string }
+type Progress = { tokens: int, toolUses: int, costUSD: float, unpriced: int, reported: bool, context: int, lastText: string, failure: string, offset: int, head: string, ref: string, commits: int, log: pullBack.PulledCommit[], steers: string[], links: pullBack.PulledLink[], collides: string[][], controlChars: string[], uninspected: string }
 
 const CLOUD_SEAT_CALLS_IN_FLIGHT = 4
 
@@ -20,7 +20,7 @@ const MAX_COMMIT_SUBJECT_CHARS = 80
 
 const WAIT_MS = 200
 
-const BLANK: Progress = { tokens: 0, toolUses: 0, costUSD: 0.0, unpriced: 0, reported: false, context: 0, lastText: "", offset: 0, head: "", ref: "", commits: 0, log: [], steers: [], links: [], collides: [], controlChars: [], uninspected: "" }
+const BLANK: Progress = { tokens: 0, toolUses: 0, costUSD: 0.0, unpriced: 0, reported: false, context: 0, lastText: "", failure: "", offset: 0, head: "", ref: "", commits: 0, log: [], steers: [], links: [], collides: [], controlChars: [], uninspected: "" }
 
 growing with cloudAgents let seatRecords: Map<string, CloudSeatRecord> = new Map()
 
@@ -211,6 +211,9 @@ function following(run: SeatRun, live: Live, began: clock.Mark): int uses files,
             if ((type == "tool_result" && committing.delete(call)) || type == "outcome") {
               pullOnce()
             }
+            if (type == "outcome") {
+              keepProgress(agentId, { ...progressOf(agentId), failure: wirecore.text(wirecore.at(row, "error"), "message") })
+            }
             const said = type == "outcome" ? wirecore.text(row, "result") : type == "text" ? wirecore.text(row, "text") : ""
             if (said.trim() != "") {
               let progress = progressOf(agentId)
@@ -233,6 +236,7 @@ function following(run: SeatRun, live: Live, began: clock.Mark): int uses files,
   }
   const aborted = crew.halting(name)
   const ended = exitCode == 0 ? "" : sharedMachine.endedBy(run.machine)
+  const overLimit = relayServer.overLimit(live.relay.id)
   cloudDoor.close(live.door)
   const calls = relayServer.relayCalls(live.relay.id)
   relayServer.closeModelRelay(live.relay)
@@ -260,7 +264,9 @@ function following(run: SeatRun, live: Live, began: clock.Mark): int uses files,
     if (exitCode == 0) {
       settle(run, "completed", report, "", report, began)
     } else {
-      settle(run, "failed", report, `Cloud seat ${name} exited with code ${exitCode}.`, report, began)
+      const why = overLimit != "" ? overLimit : p.failure != "" ? cloudDoor.stripCloudControls(p.failure) : `Cloud seat ${name} exited with code ${exitCode}.`
+      const lost = `${why}\n${report}\nOnly its commits are kept. Work that was not committed is lost.`
+      settle(run, "failed", lost, why, lost, began)
     }
   }
   active(agentId, false)

@@ -28,7 +28,8 @@ type Relay = {
   spentUsd: float,
   callsWaiting: int,
   holds: Map<int, float>,
-  counted: Map<string, int>
+  counted: Map<string, int>,
+  overLimit: string
 }
 
 type Forward = { fd: int, strike: relayStrike.CredentialStrike, dropped: bool }
@@ -58,6 +59,8 @@ const SEND_WITHIN_MS = 30000
 const BOARD_BODY_LIMIT_BYTES = 65536
 
 const NO_LIMIT_USD = 1000000000.0
+
+const OVER_LIMIT = 402
 
 const NDJSON_HEAD = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
 
@@ -131,6 +134,24 @@ door function relayWaiting(id: int): RelayWaiting {
 
 door function relaySpentUsd(id: int): float {
   return relays.get(id)?.spentUsd ?? 0.0
+}
+
+door function overLimit(id: int): string {
+  return relays.get(id)?.overLimit ?? ""
+}
+
+door function noteOverLimit(id: int, words: string) {
+  let relay = relays.get(id)
+  if (relay == null) {
+    return
+  }
+  relay.overLimit = words
+  relays.set(id, relay)
+}
+
+function groupLimitWords(relay: Relay, spentUsd: float, nextUsd: float | null): string {
+  const next = nextUsd == null ? "" : `, and the next call can cost ${dollars(nextUsd)} USD`
+  return `The group reached its limit: its model calls have cost ${dollars(spentUsd)} USD, the most for them is ${dollars(relay.policy.maxUsd ?? 0.0)} USD${next}. No more model calls were started.`
 }
 
 door function relayCalls(id: int): int {
@@ -225,7 +246,7 @@ door function countCall(id: int): string | null {
     return `This cloud runner has made its ${calls} model calls; start it again with a larger --max-calls to go on.`
   }
   if (most != null && roomOf(relay, purses) <= 0.0) {
-    return relay.policy.purse != null ? `The agents of this group have spent the ${dollars(most)} USD for their model calls. No model call was started.` : `This cloud runner has spent $${dollars(relay.spentUsd)} of its $${dollars(most)} model budget; start it again with a larger --model-budget to go on.`
+    return relay.policy.purse != null ? groupLimitWords(relay, most - roomOf(relay, purses), null) : `This cloud runner has spent $${dollars(relay.spentUsd)} of its $${dollars(most)} model budget; start it again with a larger --model-budget to go on.`
   }
   relay.calls += 1
   relays.set(id, relay)
@@ -404,7 +425,7 @@ function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloud
   folders.make(folder) catch {
     fail RelayStartFailed { message: `The model relay could not listen at ${socket}.` }
   }
-  const id = keepRelay({ policy, wanted: hash.sha256Hex(`Bearer ${policy.capability}`), bodyLimitBytes, folder, socket, listener: LISTEN_PENDING, running: true, inFlight: 0, calls: opening.calls, spentUsd: opening.spentUsd, callsWaiting: 0, holds: new Map(), counted: new Map() }, watch)
+  const id = keepRelay({ policy, wanted: hash.sha256Hex(`Bearer ${policy.capability}`), bodyLimitBytes, folder, socket, listener: LISTEN_PENDING, running: true, inFlight: 0, calls: opening.calls, spentUsd: opening.spentUsd, callsWaiting: 0, holds: new Map(), overLimit: "", counted: new Map() }, watch)
   spawnAccept(id, socket, board)
   while (listenerOf(id) == LISTEN_PENDING) {
     clock.sleep(LISTEN_BEAT_MS)
@@ -498,6 +519,9 @@ function connection(id: int, fd: int, served: int, board: cloudDoor.CloudDoor | 
       try {
         answer(id, relay, fd, read.request, board)
       } catch (e: Refusal) {
+        if (e.status == OVER_LIMIT) {
+          noteOverLimit(id, e.words)
+        }
         refused(fd, e.status, e.words)
       }
     }
@@ -549,7 +573,7 @@ function admit(id: int, relay: Relay, serial: int, r: listener.Request): Admitte
   const running = watchOf(id)?.running
   const stop = running != null && !running() ? `Runner ${relay.policy.lease} was taken down; no model call was started.` : countCall(id)
   if (stop != null) {
-    fail Refusal { status: stop.startsWith("Runner ") ? 410 : 402, words: stop }
+    fail Refusal { status: stop.startsWith("Runner ") ? 410 : OVER_LIMIT, words: stop }
   }
   let asked = false
   try {
@@ -682,13 +706,13 @@ function quoted(id: int, relay: Relay, call: relayWire.RelayCall, bodyBytes: int
   if (groupTokens == null) {
     const before = relayMoney.quoteCall(model, bodyBytes, { tokens: kept, bytes, wholeWindow: null }, call.request.maxOutput)
     if (relayMoney.leastUsd(before) > roomLeft(id)) {
-      fail Refusal { status: 402, words: overBudgetWords(id, relay, before, true) }
+      fail Refusal { status: OVER_LIMIT, words: overBudgetWords(id, relay, before, true) }
     }
     const count = documentCount.countDocuments(model, fresh.map(at => documents[at]))
     if (count.uncounted != "") {
       const window = relayMoney.mostInputTokens(model)
       if (window == null) {
-        fail Refusal { status: 402, words: `This input carries a document, which a provider bills by the page; ${count.uncounted}, and Mercury has no context window on record for ${model} to hold it against. No model call was started.` }
+        fail Refusal { status: OVER_LIMIT, words: `This input carries a document, which a provider bills by the page; ${count.uncounted}, and Mercury has no context window on record for ${model} to hold it against. No model call was started.` }
       }
       return relayMoney.quoteCall(model, bodyBytes, { tokens: window, bytes: 0, wholeWindow: count.uncounted }, call.request.maxOutput)
     }
@@ -705,10 +729,14 @@ function keyOf(model: string, group: string[]): string {
 }
 
 function overBudgetWords(id: int, relay: Relay, quote: relayMoney.CallQuote, counting: bool): string {
+  const purse = relay.policy.purse
+  if (purse != null) {
+    return groupLimitWords(relay, purseSpentUsd(purse), relayMoney.leastUsd(quote))
+  }
   const waiting = relayWaiting(id)
   const document = quote.document
   const held = counting ? ", before its document is counted," : document == null ? "" : document.wholeWindow == null ? `, with its document held at ${document.tokens} tokens by the provider\u{2019}s count,` : `, held as the model\u{2019}s whole ${document.tokens}-token window because it carries a document and ${document.wholeWindow},`
-  return `This input${held} and at least ${quote.floorTokens} tokens of reply are estimated at $${money(relayMoney.leastUsd(quote))}; $${money(waiting.spentUsd)} is spent and $${money(waiting.heldUsd)} is held for other calls, against a $${dollars(relay.policy.maxUsd ?? 0.0)} model budget. No model call was started.${relay.policy.purse == null ? " Start it again with a larger --model-budget." : ""}`
+  return `This input${held} and at least ${quote.floorTokens} tokens of reply are estimated at $${money(relayMoney.leastUsd(quote))}; $${money(waiting.spentUsd)} is spent and $${money(waiting.heldUsd)} is held for other calls, against a $${dollars(relay.policy.maxUsd ?? 0.0)} model budget. No model call was started. Start it again with a larger --model-budget.`
 }
 
 function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote): relayMoney.Hold uses files, shell, screen, clock, random fails Refusal {
@@ -720,7 +748,7 @@ function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote):
         return hold
       }
       if (relayMoney.leastUsd(quote) > roomLeft(id) || !holdsElsewhere(id)) {
-        fail Refusal { status: 402, words: overBudgetWords(id, relay, quote, false) }
+        fail Refusal { status: OVER_LIMIT, words: overBudgetWords(id, relay, quote, false) }
       }
       if (!waited) {
         waited = true
@@ -735,7 +763,7 @@ function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote):
       toldWaiting(id)
     }
   }
-  fail Refusal { status: 402, words: overBudgetWords(id, relay, quote, false) }
+  fail Refusal { status: OVER_LIMIT, words: overBudgetWords(id, relay, quote, false) }
 }
 
 function strikeFor(target: route.Target): relayStrike.CredentialStrike uses secrets, files, shell {
