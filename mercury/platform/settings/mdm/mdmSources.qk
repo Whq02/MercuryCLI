@@ -1,6 +1,5 @@
 const MACOS_PREFERENCE_DOMAIN = "com.mercury.harness"
-const WINDOWS_REGISTRY_KEY_PATH_HKLM = "HKLM\\SOFTWARE\\Policies\\Mercury"
-const WINDOWS_REGISTRY_KEY_PATH_HKCU = "HKCU\\SOFTWARE\\Policies\\Mercury"
+const WINDOWS_REGISTRY_KEY = "SOFTWARE\\Policies\\Mercury"
 const WINDOWS_REGISTRY_VALUE_NAME = "Settings"
 const PLUTIL_PATH = "/usr/bin/plutil"
 const MDM_SUBPROCESS_TIMEOUT_MS = 5000

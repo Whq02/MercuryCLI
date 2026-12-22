@@ -6,7 +6,7 @@ type Runs = { model: string, login: string, next: json.Value }
 type Offered = { logins: json.Value[], accounts: accounts.KeptAccounts }
 
 let held: Offered | null = null
-let heldAt = 0
+let heldSince: clock.Mark | null = null
 
 function ofLocalEngines(family: string): bool {
   return family == LOCAL_ENGINES
@@ -127,13 +127,14 @@ function keepLoginsOfThisHome(daemonDir: string, now: int) uses files, screen, s
   }
 }
 
-door function heldFor(now: int, freshMs: int): Offered | null {
-  return held != null && now - heldAt < freshMs ? held : null
+door function heldFor(freshMs: int): Offered | null {
+  const since = heldSince
+  return since != null && clock.mark() - since < freshMs ? held : null
 }
 
-door function keep(offered: Offered, now: int) {
+door function keep(offered: Offered) {
   held = offered
-  heldAt = now
+  heldSince = clock.mark()
 }
 
 function offeredFor(profile: directory.Profile, runs: Runs[], now: int): Offered uses files, screen, shell, clock, random, secrets {
@@ -141,8 +142,8 @@ function offeredFor(profile: directory.Profile, runs: Runs[], now: int): Offered
     const remote = loginsKeptIn(profile.daemonDir)
     return { logins: phoneUsage.loginsNow(withLocalModelsInUse(remote, runs), now), accounts: accounts.accountsKeptIn(profile.daemonDir) }
   }
-  const offered = heldFor(now, 30000) ?? offeredByThisHome(profile.daemonDir, now)
-  keep(offered, now)
+  const offered = heldFor(30000) ?? offeredByThisHome(profile.daemonDir, now)
+  keep(offered)
   const accountsKept = accounts.accountsKeptIn(profile.daemonDir)
   return { logins: phoneUsage.loginsNow(withLocalModelsInUse(offered.logins, runs), now), accounts: accountsKept.size > 0 ? accountsKept : offered.accounts }
 }

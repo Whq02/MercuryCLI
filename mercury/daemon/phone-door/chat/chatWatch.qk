@@ -14,7 +14,7 @@ type Watcher = { from: int, device: string, start: chatLog.WindowStart, pages: P
 
 type Sight = { full: json.Value, devices: string[], blind: int[] }
 
-type OpenChat = { id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog, watchers: Map<int, Watcher>, tail: seatProjections.SessionTailV1 | null, partials: int, transcriptStat: chatLog.Stat | null, tailStat: chatLog.Stat | null, nextLook: int, draining: bool, firstRead: bool }
+type OpenChat = { id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog, watchers: Map<int, Watcher>, tail: seatProjections.SessionTailV1 | null, partials: int, transcriptStat: chatLog.Stat | null, tailStat: chatLog.Stat | null, nextLook: clock.Mark | null, draining: bool, firstRead: bool }
 
 type Spoke = { held: chatLog.LineFate | null, from: int, to: int }
 
@@ -250,7 +250,7 @@ function opened(held: OpenChat | null, at: string, id: string, name: ChatName, t
   }
   const known = chatKnown.of(id)
   const log = chatLog.openChatLog(id, name.session, transcript, record.joined(record.joined(record.joined(at, "chat"), "asks"), `${id}.jsonl`), daemonDir, whole, chatKnown.sinceOf(), known)
-  let chat: OpenChat = { id, name, daemonDir, log, watchers: held?.watchers ?? new Map(), tail: null, partials: 0, transcriptStat: null, tailStat: null, nextLook: 0, draining: false, firstRead: false }
+  let chat: OpenChat = { id, name, daemonDir, log, watchers: held?.watchers ?? new Map(), tail: null, partials: 0, transcriptStat: null, tailStat: null, nextLook: null, draining: false, firstRead: false }
   refreshed(chat, now)
   return chat
 }
@@ -350,7 +350,7 @@ door function changed(sessionId: string) {
   if (ended) return
   for (const [id, open] of chats) {
     if (open.name.session == sessionId && open.watchers.size > 0) {
-      chats.set(id, { ...open, nextLook: 0 })
+      chats.set(id, { ...open, nextLook: null })
     }
   }
 }
@@ -365,12 +365,14 @@ door function pump(from: int): bool uses files, shell, clock, random {
     return false
   }
   let open: OpenChat = held
-  const now = clock.now()
-  if (now < open.nextLook && !open.draining) return false
-  if (now >= open.nextLook) {
-    let active = open.nextLook == 0
+  const now = clock.mark()
+  const next = open.nextLook
+  const looks = next == null || now >= next
+  if (!looks && !open.draining) return false
+  if (looks) {
+    let active = next == null
     if (!chatLog.sameStat(chatLog.statOf(open.log.transcript), open.transcriptStat)) {
-      refreshed(open, now)
+      refreshed(open, clock.now())
       active = true
     }
     if (open.daemonDir != "") {

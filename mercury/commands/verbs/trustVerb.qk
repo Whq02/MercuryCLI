@@ -63,7 +63,7 @@ function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
   if (changes.length == 0 && approvable.length == 0) {
     projectConsent.flushProjectConsent()
     const at = projectConsent.lastProjectApproval(cwd)
-    screen.print(at == null ? "Project settings are the ones you approved." : `Project settings are the ones you approved on ${(dates.format(at) ?? "").slice(0, 10)}.`)
+    screen.print(at == null ? "Project settings are the ones you approved." : `Project settings are the ones you approved on ${localtime.day(localtime.load(), at)}.`)
     for (const link of links) {
       screen.print(linkLine(cwd, link, "never read"))
     }

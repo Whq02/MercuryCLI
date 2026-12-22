@@ -19,6 +19,7 @@ type Facts = {
   reading: bool,
   limits: promptsPanelRows.RecordLimits,
   zone: localtime.Zone,
+  now: int,
   folder: string,
   session: string,
   board: boardChat.ChatRow[],
@@ -130,8 +131,13 @@ function factsOf(f: Facts, row: Row): widgetsComponents.KVRow[] {
     case "saved":
       const written = isoMs(row.draft.createdAt)
       const edited = isoMs(row.draft.updatedAt)
-      return [kv("saved", `#${row.n} of ${f.saved.length}`, ""), kv("written", promptsPanelRows.clockSecondsOf(zone, written), ""), kv("edited", row.draft.updatedAt == row.draft.createdAt ? "\u{2014}" : promptsPanelRows.clockSecondsOf(zone, edited), "")]
+      return [kv("saved", `#${row.n} of ${f.saved.length}`, ""), kv("written", savedClock(f, written), ""), kv("edited", row.draft.updatedAt == row.draft.createdAt ? "\u{2014}" : savedClock(f, edited), "")]
   }
+}
+
+function savedClock(f: Facts, ms: int): string {
+  const day = localtime.day(f.zone, ms)
+  return ms < 0 || day == localtime.day(f.zone, f.now) ? promptsPanelRows.clockSecondsOf(f.zone, ms) : `${day} ${localtime.hourMinute(f.zone, ms)}`
 }
 
 function isoMs(text: string): int {

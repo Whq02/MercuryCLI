@@ -68,3 +68,31 @@ door function signed(at: int): int uses shell {
   const n = system.word(at, 4)
   return n >= 0x80000000 ? n - 0x100000000 : n
 }
+
+const REGISTRY_ROOTS: Map<string, int> = { machine: -2147483646, user: -2147483647 }
+const TEXT_AS_WRITTEN = 0x10000006
+const MORE_DATA = 234
+
+door function registryText(root: "machine" | "user", key: string, name: string): string | null uses shell {
+  const read = symbol("advapi32.dll", "RegGetValueW") catch {
+    return null
+  }
+  const path = wide(key)
+  const value = wide(name)
+  const size = system.memory(4)
+  let text: string | null = null
+  let code = MORE_DATA
+  let room = 1024
+  while (code == MORE_DATA) {
+    const buffer = system.memory(room)
+    system.setWord(size, 4, room)
+    code = system.call(read, "ppppppp>i", [REGISTRY_ROOTS[root], path, value, TEXT_AS_WRITTEN, 0, buffer, size])
+    room = system.word(size, 4)
+    text = code == 0 ? unicode(buffer, room / 2) : null
+    system.release(buffer)
+  }
+  for (const at of [path, value, size]) {
+    system.release(at)
+  }
+  return text
+}

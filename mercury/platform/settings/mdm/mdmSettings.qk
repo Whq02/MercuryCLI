@@ -4,35 +4,8 @@ type Tiers = { mdm: MdmTierResult, hkcu: MdmTierResult }
 
 let tiersCache: Tiers | null = null
 
-let registryPresence: bool | null = null
-
 function emptyTier(): MdmTierResult {
   return { settings: { kind: "map", map: new Map() }, errors: [] }
-}
-
-function registryValueOf(stdout: string): string | null {
-  for (const raw of stdout.split("\n")) {
-    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
-    if (!line.startsWith(" ") && !line.startsWith("\t")) {
-      continue
-    }
-    const words = line.trim()
-    const name = mdmSources.WINDOWS_REGISTRY_VALUE_NAME
-    if (words.length <= name.length || words.slice(0, name.length).toLowerCase() != name.toLowerCase()) {
-      continue
-    }
-    const rest = words.slice(name.length).trimStart()
-    const upper = rest.toUpperCase()
-    const kind = upper.startsWith("REG_EXPAND_SZ") ? "REG_EXPAND_SZ" : upper.startsWith("REG_SZ") ? "REG_SZ" : ""
-    if (kind == "" || rest.length == kind.length || (rest[kind.length] != " " && rest[kind.length] != "\t")) {
-      continue
-    }
-    const payload = rest.slice(kind.length).trimStart().trimEnd()
-    if (payload != "") {
-      return payload
-    }
-  }
-  return null
 }
 
 function parseCommandOutputAsSettings(stdout: string, sourcePath: string): MdmTierResult uses files, shell {
@@ -82,31 +55,17 @@ function plistStdout(path: string): string | null uses shell {
   }
 }
 
-function registryStdout(key: string): string | null uses shell {
-  try {
-    const out = shell.run(["reg", "query", key, "/v", mdmSources.WINDOWS_REGISTRY_VALUE_NAME], { timeout: mdmSources.MDM_SUBPROCESS_TIMEOUT_MS, env: shell.environ() })
-    return out.code == 0 ? out.stdout : null
-  } catch {
-    return null
-  }
+function registryTier(root: "machine" | "user", hive: string): MdmTierResult uses files, shell {
+  const text = windowNative.registryText(root, mdmSources.WINDOWS_REGISTRY_KEY, mdmSources.WINDOWS_REGISTRY_VALUE_NAME)
+  return text == null ? emptyTier() : parseCommandOutputAsSettings(text, `${hive}\\${mdmSources.WINDOWS_REGISTRY_KEY}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`)
 }
 
-function windowsTiers(hklmStdout: string | null, hkcuStdout: string | null): Tiers uses files, shell {
-  const machineValue = hklmStdout == null ? null : registryValueOf(hklmStdout)
-  if (machineValue != null) {
-    const tier = parseCommandOutputAsSettings(machineValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKLM}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`)
-    if (keyCount(tier) > 0) {
-      return { mdm: tier, hkcu: emptyTier() }
-    }
+function windowsTiers(): Tiers uses files, shell {
+  const machine = registryTier("machine", "HKLM")
+  if (keyCount(machine) > 0) {
+    return { mdm: machine, hkcu: emptyTier() }
   }
-  if (managedFileSettingsExist()) {
-    return { mdm: emptyTier(), hkcu: emptyTier() }
-  }
-  const userValue = hkcuStdout == null ? null : registryValueOf(hkcuStdout)
-  if (userValue == null) {
-    return { mdm: emptyTier(), hkcu: emptyTier() }
-  }
-  return { mdm: emptyTier(), hkcu: parseCommandOutputAsSettings(userValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKCU}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`) }
+  return { mdm: emptyTier(), hkcu: managedFileSettingsExist() ? emptyTier() : registryTier("user", "HKCU") }
 }
 
 function readTiers(): Tiers uses files, shell {
@@ -133,18 +92,7 @@ function readTiers(): Tiers uses files, shell {
   if (system != "windows") {
     return { mdm: emptyTier(), hkcu: emptyTier() }
   }
-  const machine = registryStdout(mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKLM)
-  const user = registryStdout(mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKCU)
-  notePresence(machine != null || user != null)
-  return windowsTiers(machine, user)
-}
-
-door function notePresence(present: bool) {
-  registryPresence = present
-}
-
-door function presence(): bool | null {
-  return registryPresence
+  return windowsTiers()
 }
 
 door function cachedTiers(): Tiers | null {
@@ -177,35 +125,4 @@ function refreshMdmSettings(): Tiers uses files, shell {
   const tiers = readTiers()
   keepTiers(tiers)
   return tiers
-}
-
-function recordProbe() uses files, shell, clock {
-  const present = presence()
-  if (present == null) {
-    return
-  }
-  probeMemo.recordMdmProbeOutcome(present)
-}
-
-function loadInBackground(): int uses files, shell, clock {
-  const tiers = refreshMdmSettings()
-  recordProbe()
-  if (keyCount(tiers.mdm) > 0 || keyCount(tiers.hkcu) > 0) {
-    changeDetector.notifyChange("policySettings")
-  }
-  return 0
-}
-
-function loadMdmSettingsAtBoot() uses files, shell, clock {
-  if (cachedTiers() != null || probeMemo.mdmBootAwaitsRawRead()) {
-    ensureMdmSettingsLoaded()
-    recordProbe()
-    return
-  }
-  keepTiers({ mdm: emptyTier(), hkcu: emptyTier() })
-  keepBackgroundLoad()
-}
-
-door function keepBackgroundLoad() uses files, shell, clock {
-  jobs.kept(spawn loadInBackground())
 }

@@ -177,8 +177,6 @@ const BRAND_KEY = "machdep.cpu.brand_string"
 const BRAND_BYTES = 256
 const CPU_KEY = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"
 const CPU_NAME_VALUE = "ProcessorNameString"
-const HKEY_LOCAL_MACHINE = -2147483646
-const RRF_RT_REG_SZ = 2
 
 door function macCpuName(): string | null uses shell {
   const key = system.memory(BRAND_KEY.length + 1)
@@ -198,25 +196,6 @@ door function macCpuName(): string | null uses shell {
   }
 }
 
-door function windowsCpuName(): string | null uses shell {
-  const key = windowsJobs.wide(CPU_KEY)
-  const value = windowsJobs.wide(CPU_NAME_VALUE)
-  const buffer = system.memory(BRAND_BYTES * 2)
-  const size = system.memory(4)
-  try {
-    system.setWord(size, 4, BRAND_BYTES * 2)
-    const read = system.call(windowsJobs.fn("advapi32.dll", "RegGetValueW"), "ppppppp>i", [HKEY_LOCAL_MACHINE, key.at, value.at, RRF_RT_REG_SZ, 0, buffer, size]) catch {
-      return null
-    }
-    return read == 0 ? windowsJobs.unitsAt(buffer, max(0, system.word(size, 4) / 2 - 1)) : null
-  } finally {
-    system.release(key.at)
-    system.release(value.at)
-    system.release(buffer)
-    system.release(size)
-  }
-}
-
 function cpuModelName(): string | null uses files, shell {
   const system = files.system()
   if (system == "linux") {
@@ -231,7 +210,7 @@ function cpuModelName(): string | null uses files, shell {
     }
     return null
   }
-  const said = (system == "macos" ? macCpuName() : windowsCpuName())?.trim() ?? ""
+  const said = (system == "macos" ? macCpuName() : windowNative.registryText("machine", CPU_KEY, CPU_NAME_VALUE))?.trim() ?? ""
   return said != "" ? said : null
 }
 
