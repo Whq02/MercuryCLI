@@ -309,7 +309,7 @@ function failed(mut state: Stream, fault: dialog.Fault): dialog.Event {
 
 function finish(state: Stream): dialog.Reply {
   const limited = LIMIT_ENDINGS.includes(state.stop)
-  let reply: dialog.Reply = { parts: [], stop: limited ? wirecore.OUTPUT_LIMIT : wirecore.TURN_END, usage: state.usage, fault: state.fault }
+  let reply: dialog.Reply = { parts: [], stop: state.stop == "" ? "" : limited ? wirecore.OUTPUT_LIMIT : wirecore.TURN_END, usage: state.usage, fault: state.fault }
   if (reply.fault == null && !state.done) {
     reply.fault = wirefault.transport("cut_off")
   }
