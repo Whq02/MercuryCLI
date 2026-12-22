@@ -41,11 +41,13 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (unread != "") {
     return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: unread, retryMs: -1, error: "authentication_failed" } }
   }
+  let unlisted: string | null = null
   if (target.family == "anthropic") {
-    const refusal = homeLaneAdmission.homeLaneAdmissionRefusal(request.model) ?? catalogueAdmission.anthropicCatalogueRefusal(request.model)
+    const refusal = homeLaneAdmission.homeLaneAdmissionRefusal(request.model)
     if (refusal != null) {
       return problem("bad_request", `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refusal}`)
     }
+    unlisted = show ? catalogueAdmission.anthropicUnlistedNote(request.model) : null
     const now = clock.now()
     if (catalogueAdmission.anthropicListWanted(now)) {
       contextWindowWarmup.sourceBehind("anthropic", now)
@@ -83,13 +85,16 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     target = nousOauth.nousTarget(target)
   }
   let noted = admitted.notes ?? []
+  if (unlisted != null) {
+    noted.push(unlisted)
+  }
   let conversation = ""
   let prior4xx: string | null = null
   if (target.family == "openai") {
     conversation = resumeTrim.conversation4xxKey(request)
     request = { ...request, history: resumeTrim.applyPrunedToolResults(request.history, resumeTrim.storedReplacements(conversation)) }
     prior4xx = resumeTrim.priorTurn4xxCodeOf(request.history, conversation)
-    const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", clock.now())
+    const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", clock.now(), show)
     if (prepared.refusal != "") {
       return problem("bad_request", prepared.refusal)
     }

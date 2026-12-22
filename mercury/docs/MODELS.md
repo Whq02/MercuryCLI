@@ -38,6 +38,8 @@ You can also type the model: `/model opus`, `/model Opus 5.6` or `/model claude-
 
 If no model has the name you typed, the window opens and shows the nearest names: `'opsu' names no listed model (nearest: Opus 5   Opus 5.6   Opus 5.5); pick a row below`.
 
+If you type a model id that the provider's list does not name, such as a model that the provider released today, Mercury sends it. A note tells you one time: `Claude subscription model list does not name 'claude-opus-5-7' — it is sent for the provider to decide.`
+
 ## Change the default model
 
 The model you choose with `/model` also becomes the default for new chats. To change the default without a chat, open `Default Model` on the home screen. To delete the saved default, type `/model default`.
@@ -187,7 +189,8 @@ Mercury never uses a different provider in place of the one you chose. It stops 
 | `choose a model` | Open `/model` and choose a row. |
 | `names no listed model` | Use one of the nearest names, or read the names in `mercury models`. |
 | `not served by the connected OpenAI API key` | Choose a different row, or sign in to an account that has the model. |
-| `is not offered by the OpenAI API key (env) live catalogue` | Your account does not have this model. The message then gives the models that you can use. |
+| `model list does not name` | This is a note, not a refusal. Mercury sends the model id that you typed, and the provider's answer tells you if your account can use it. |
+| `is not offered by` | This account or endpoint does not have the model. The message then gives the models that you can use. |
 | `Prompt is too long` | Type `/compact` or `/clear`, or choose a model with a larger window. |
 | `has no configured endpoint in compatProvider` | Correct the name after `compat/`, or add it to your settings. |
 | `no local server lists this model` | Start the local server, then open `/model` again. |

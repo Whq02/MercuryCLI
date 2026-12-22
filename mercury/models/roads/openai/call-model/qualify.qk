@@ -1,6 +1,6 @@
 type QualificationOutcome = { kind: "ok" | "degraded" | "refused", modelId: string, candidate?: openaiCatalogue.GptCandidate, note: string, message: string }
 
-function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.OpenaiAccount, now: int): QualificationOutcome uses files, shell, clock, network, secrets {
+function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.OpenaiAccount, now: int, shown: bool): QualificationOutcome uses files, shell, clock, network, secrets {
   const sourceKind = account.kind
   openaiCatalogue.refreshOpenaiCatalogue(sourceKind, false, now)
   const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(sourceKind)
@@ -35,17 +35,16 @@ function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.Ope
       message: ""
     }
   }
-  const qualified = openaiCatalogue.qualifiedGptCandidates(sourceKind).map(c => c.canonicalId)
-  if (reason == "not-in-live-catalogue") {
-    return { kind: "refused", modelId: requestedId, note: "", message: catalogueAdmission.modelNotOfferedByCatalogue(requestedId, account.label, qualified) }
+  if (reason == "not-in-live-catalogue" || reason == "unparseable-id") {
+    const note = shown ? catalogueAdmission.unlistedNote(account.label, requestedId) : null
+    return { kind: "degraded", modelId: requestedId, note: note == null ? "" : `${note} It runs on the provider's default reasoning effort.`, message: "" }
   }
+  const qualified = openaiCatalogue.qualifiedGptCandidates(sourceKind).map(c => c.canonicalId)
   const catalogueHint = qualified.length > 0 ? ` The catalogue offers: ${qualified.join(", ")}.` : ""
   const reasonText = reason == "hidden-or-retired"
     ? `is hidden/retired in the live catalogue (${detail})`
     : reason == "other-endpoint"
       ? `is an OpenAI ${detail} model, which answers on its own endpoint and not as a session's model`
-      : reason == "unparseable-id"
-        ? "is not a parseable GPT model id"
-        : `is not accepted by the live catalogue (${reason})`
+      : `is not accepted by the live catalogue (${reason})`
   return { kind: "refused", modelId: requestedId, note: "", message: `model '${requestedId}' ${reasonText}.${catalogueHint}` }
 }

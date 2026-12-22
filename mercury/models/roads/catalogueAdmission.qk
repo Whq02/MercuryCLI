@@ -5,6 +5,21 @@ function modelNotOfferedByCatalogue(modelId: string, accountLabel: string, offer
   return `model '${modelId}' is not offered by the ${accountLabel} live catalogue.${alias}${hint}`
 }
 
+ring(256) let told: string[] = []
+
+door function firstNote(note: string): bool {
+  if (told.includes(note)) {
+    return false
+  }
+  told.push(note)
+  return true
+}
+
+function unlistedNote(label: string, model: string): string | null {
+  const note = `${label} model list does not name '${model}' \u{2014} it is sent for the provider to decide.`
+  return firstNote(note) ? note : null
+}
+
 function activeAnthropicDoor(credentialLabel: string | null): anthropicCatalogue.AnthropicDoor | null {
   if (credentialLabel == null) {
     return null
@@ -44,7 +59,7 @@ function requestDoor(): anthropicCatalogue.AnthropicDoor | null uses files, shel
   return activeAnthropicDoor(providerUsage.familyPresence("anthropic").credentialLabel ?? null)
 }
 
-function anthropicCatalogueRefusal(model: string): string | null uses files, shell, secrets, network, clock {
+function anthropicUnlistedNote(model: string): string | null uses files, shell, secrets, network, clock {
   const door = requestDoor()
   if (door == null) {
     return null
@@ -63,7 +78,7 @@ function anthropicCatalogueRefusal(model: string): string | null uses files, she
   if (read == null || read.lastError != null || catalogueKeep.due(read.fetchedAtMs, now) || read.models.length == 0 || offers(read, key)) {
     return null
   }
-  return modelNotOfferedByCatalogue(model.trim(), read.label, read.models.map(row => row.id))
+  return unlistedNote(read.label, model.trim())
 }
 
 function anthropicListWanted(now: int): bool uses files, shell, secrets {
