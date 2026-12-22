@@ -91,7 +91,8 @@ function pick(target: route.Target, selector: string, allowed: bool, mut kept: t
       const words = `${e.what} at ${e.at}`
       chat.noticed("warning", words)
       runnerRows.noticed("error", words, "", clock.now())
-      if (!transcriptsWriter.keep(kept.record, transcriptsWriter.ended(began.turn, 1, [], -1, -1))) {
+      const said: dialog.Turn = { role: "assistant", parts: [dialog.text(apiErrorRows.ownFaultLine(e.what, e.at))], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "unknown" }
+      if (!transcriptsWriter.keep(kept.record, transcriptsWriter.ended(began.turn, 1, [said], -1, -1))) {
         return null
       }
       kept.status = 1

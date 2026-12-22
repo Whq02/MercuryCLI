@@ -64,7 +64,7 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
       ...locked
     ]
   }
-  if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR) {
+  if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR || text.startsWith(apiErrorRows.OWN_FAULT_HEAD)) {
     return errored(theme, text, width)
   }
   if (text == apiErrorRows.API_TIMEOUT_ERROR_MESSAGE) {

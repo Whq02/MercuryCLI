@@ -63,6 +63,12 @@ function outputCeilingErrorLine(sentCap: int | null, setting: bool): string {
   return setting ? `${head} To configure this behavior, set the MERCURY_MAX_OUTPUT_TOKENS environment variable.` : head
 }
 
+const OWN_FAULT_HEAD = "A fault in Mercury stopped this turn: "
+
+function ownFaultLine(what: string, at: string): string {
+  return `${OWN_FAULT_HEAD}${what} at ${at}. Send the prompt again. /bug makes a report of the fault.`
+}
+
 function noWordsErrorLine(): string {
   return `${PREFIX}: the provider's reply held no words from the model \u{2014} the turn ends here with no answer.`
 }
