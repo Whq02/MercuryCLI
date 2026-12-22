@@ -67,6 +67,7 @@ type ConcourseDispatchResult = {
 const UNCONFIRMED_WORDS = "The runner has not confirmed this message."
 const DISPATCH_LEDGER = "the dispatch ledger"
 const WAITING_FOR_RUNNER = "session-restarting"
+const ENDED_BEFORE_SENT = "not sent \u{2014} you stopped or archived the session while this message waited for it"
 
 function concourseDispatchesPath(): string uses files, shell {
   return `${controlSocket.daemonDir()}/concourse-dispatches.json`
@@ -160,6 +161,28 @@ function withdrawConcourseDispatch(clientMessageId: string, target: string | nul
     stagedImages.dropStagedImages(imageStore.cacheHome(), clientMessageId, pictures)
   }
   return withdrawn
+}
+
+function withdrawHeldLines(sessionId: string): int uses files, shell, clock fails storeLock.LockBusy {
+  let withdrawn: ConcourseDispatchRecordV1[] = []
+  updateDispatches("", held => {
+    let dispatches = held
+    for (const rec of dispatches.values()) {
+      if (rec.sessionId != sessionId || rec.heldReason == null || rec.deliveredAt != null) {
+        continue
+      }
+      dispatches.set(rec.clientMessageId, failedWith(rec, ENDED_BEFORE_SENT))
+      withdrawn.push(rec)
+    }
+    return dispatches
+  })
+  for (const rec of withdrawn) {
+    const pictures = heldImages(rec)
+    if (pictures.length > 0) {
+      stagedImages.dropStagedImages(imageStore.cacheHome(), rec.clientMessageId, pictures)
+    }
+  }
+  return withdrawn.length
 }
 
 function forgetUndelivered(clientMessageId: string) uses files, shell, clock fails storeLock.LockBusy {

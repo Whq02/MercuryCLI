@@ -2,12 +2,21 @@ function chord(system: string): string {
   return keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)
 }
 
-function stoppedNote(system: string): contracts.ControlNote {
-  return { state: "applied", reason: `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` }
+const STOPPED = "stopped \u{2014} "
+
+function stoppedNote(system: string, unsent: int): contracts.ControlNote {
+  return { state: "applied", reason: `${STOPPED}${unsentWords(unsent)}${chord(system)} archives it (the chat stands parked)` }
 }
 
-function awaitsStamp(note: contracts.ControlNote, system: string): bool {
-  return note.state == "applied" && note.reason != stoppedNote(system).reason
+function unsentWords(unsent: int): string {
+  if (unsent == 0) {
+    return ""
+  }
+  return unsent == 1 ? "the message that waited for it was not sent \u{2014} " : `the ${unsent} messages that waited for it were not sent \u{2014} `
+}
+
+function awaitsStamp(note: contracts.ControlNote): bool {
+  return note.state == "applied" && !(note.reason ?? "").startsWith(STOPPED)
 }
 
 function field(reply: protocol.DaemonReply, key: string): string | null {
@@ -43,7 +52,9 @@ function restFocusedSlotAfterRelease(sessionId: string, rows: contracts.Concours
   focusedConnector.releaseFocusedSessionConnector()
 }
 
-function stopSession(sessionId: string, system: string): contracts.ControlNote uses files, shell, network, clock, random, screen, secrets {
+type Stopped = { note: contracts.ControlNote, unsent: int }
+
+function stopSession(sessionId: string, system: string): Stopped uses files, shell, network, clock, random, screen, secrets {
   if (!ensureDaemon.ensureOwnedDaemon()) {
     const rec = liveRecordOf(sessionId)
     const pid = rec?.pid
@@ -51,25 +62,26 @@ function stopSession(sessionId: string, system: string): contracts.ControlNote u
     if (rec != null && !runnerAlive) {
       const out = catch stop.stopConcourseSession(sessionId, "operator", null)
       if (!out.ok) {
-        return { state: "failed", reason: "the daemon was unreachable", next: `${chord(system)} retries` }
+        return { note: { state: "failed", reason: "the daemon was unreachable", next: `${chord(system)} retries` }, unsent: 0 }
       }
       const done = out.value
-      return match (done.outcome) {
-        "refused" => { state: "refused", reason: done.detail ?? done.reason },
-        "applied" => done.acknowledged ? { state: "applied", reason: `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` } : { state: "applied", reason: `stop sent \u{2014} ${done.runnerId} ends its turn; the row reads stopped once it is gone` },
-        _ => { state: "applied", reason: `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` }
+      if (done.outcome == "refused") {
+        return { note: { state: "refused", reason: done.detail ?? done.reason }, unsent: 0 }
       }
+      const unsent = concourseDispatch.withdrawHeldLines(sessionId) catch { 0 }
+      return { note: done.outcome == "applied" && !done.acknowledged ? { state: "applied", reason: `stop sent \u{2014} ${done.runnerId} ends its turn; the row reads stopped once it is gone` } : stoppedNote(system, unsent), unsent }
     }
-    return { state: "failed", reason: "the daemon that hosts sessions is not reachable and the runner is alive", next: `${chord(system)} retries once the daemon is back` }
+    return { note: { state: "failed", reason: "the daemon that hosts sessions is not reachable and the runner is alive", next: `${chord(system)} retries once the daemon is back` }, unsent: 0 }
   }
   const reply = rowControls.requestControl("stop", sessionId, { op: "concourseControl", action: "stop", sessionId, by: "operator" })
   const outcome = field(reply, "outcome") ?? "applied"
   const detail = field(reply, "detail")
   if (!reply.ok || outcome == "refused") {
-    return { state: "refused", reason: reply.ok ? detail ?? "stop refused" : reply.error != "" ? reply.error : `stop refused (${reply.code})` }
+    return { note: { state: "refused", reason: reply.ok ? detail ?? "stop refused" : reply.error != "" ? reply.error : `stop refused (${reply.code})` }, unsent: 0 }
   }
+  const unsent = protocol.number(reply.fields, "unsent") ?? 0
   const acknowledged = outcome == "applied" && detail != null && detail.startsWith("stopped ")
-  return { state: "applied", reason: acknowledged || outcome == "noop" || detail == null ? `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` : detail }
+  return { note: acknowledged || outcome == "noop" || detail == null ? stoppedNote(system, unsent) : { state: "applied", reason: detail }, unsent }
 }
 
 function archiveSession(sessionId: string, rows: contracts.ConcourseRowV1[], system: string, now: int): contracts.ControlNote uses files, shell, network, clock, random, screen, secrets {
@@ -83,7 +95,7 @@ function archiveSession(sessionId: string, rows: contracts.ConcourseRowV1[], sys
   }
   const released = liveRecordOf(sessionId) == null
   if (!released) {
-    return { state: "applied", reason: `archived \u{2014} ${chord(system)} again in 5 s deletes it` }
+    return { state: "applied", reason: `archived \u{2014} ${unsentWords(protocol.number(reply.fields, "unsent") ?? 0)}${chord(system)} again in 5 s deletes it` }
   }
   const markWritten = clearedMarkWritten(sessionId, now)
   restFocusedSlotAfterRelease(sessionId, rows)

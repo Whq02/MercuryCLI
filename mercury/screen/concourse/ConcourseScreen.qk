@@ -70,7 +70,7 @@ type Board = {
   sessionPick: SessionPicker.SessionPick | null,
   prune: PruneCard.Stage | null,
   raised: PopupGutter.PopupGeometry | null,
-  stopAwaiting: string[],
+  stopAwaiting: Map<string, int>,
   splitFold: SessionMirror.Fold | null,
   gitPrompt: PermissionPrompt.State,
   broadcastArmed: bool,
@@ -269,20 +269,22 @@ function rebuild(mut b: Board, now: int) uses files, shell, clock, random, scree
 function stampStops(mut b: Board) uses clock {
   for (const group of b.snapshot.groups) {
     for (const row of group.rows) {
-      if (row.state == "stopped" && b.stopAwaiting.includes(row.sessionId)) {
-        b.stopAwaiting = b.stopAwaiting.filter(id => id != row.sessionId)
-        noteControl(b, "strip:composer", sessionControls.stoppedNote(b.system))
+      const unsent = b.stopAwaiting.get(row.sessionId)
+      if (row.state != "stopped" || unsent == null) {
+        continue
       }
+      b.stopAwaiting.delete(row.sessionId)
+      noteControl(b, "strip:composer", sessionControls.stoppedNote(b.system, unsent))
     }
   }
 }
 
 function stopRow(mut b: Board, sessionId: string) uses files, shell, network, clock, random, screen, secrets {
-  const note = sessionControls.stopSession(sessionId, b.system)
-  if (sessionControls.awaitsStamp(note, b.system) && !b.stopAwaiting.includes(sessionId)) {
-    b.stopAwaiting.push(sessionId)
+  const stopped = sessionControls.stopSession(sessionId, b.system)
+  if (sessionControls.awaitsStamp(stopped.note)) {
+    b.stopAwaiting.set(sessionId, max(stopped.unsent, b.stopAwaiting.get(sessionId) ?? 0))
   }
-  noteControl(b, "strip:composer", note)
+  noteControl(b, "strip:composer", stopped.note)
 }
 
 function boardGroups(b: Board): contracts.GroupV1[] {
@@ -2515,7 +2517,7 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, preview
     defaultPick: null,
     sessionPick: null,
     raised: null,
-    stopAwaiting: [],
+    stopAwaiting: new Map(),
     splitFold: null,
     gitPrompt: PermissionPrompt.start(),
     broadcastArmed: false,

@@ -53,6 +53,14 @@ function dropSelfWakesAtFlip(sessionId: string, by: string, why: saturn.SaturnSe
   }
 }
 
+function withoutHeldLines(result: ControlResult, sessionId: string): ControlResult uses files, shell, clock fails storeLock.LockBusy {
+  if (result.outcome == "refused") {
+    return result
+  }
+  const unsent = concourseDispatch.withdrawHeldLines(sessionId)
+  return unsent == 0 ? result : { ...result, more: { unsent } }
+}
+
 function parked(action: string, sessionId: string, by: string, reason: string, rec: concourseRecord.ConcourseWorkerRecordV1): ControlResult uses files, shell, screen, network, clock, random, secrets {
   if (!park.parkingThisRunner(rec) && rec.pid != null && !concourseRecord.isNewbornRecord(rec) && !concourseRecord.turnInFlightOf(rec) && workerIdentity.workerPidAlive(rec) && rec.attachedAt == null) {
     const retired = park.retireConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, false)
@@ -203,7 +211,9 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return { outcome: "applied", detail: "" }
   }
   if (action == sessionVerbs.daemonAction("park")) {
-    return parked(action, sessionId, by, protocol.text(raw, "reason"), rec)
+    const reason = protocol.text(raw, "reason")
+    const result = parked(action, sessionId, by, reason, rec)
+    return reason == concourseRecord.ARCHIVE_REASON ? withoutHeldLines(result, sessionId) : result
   }
   if (action == sessionVerbs.daemonAction("setTitle")) {
     const titled = concourseFocus.setConcourseSessionTitle(sessionId, protocol.text(raw, "title").slice(0, 200), protocol.text(raw, "titleSource") == "minted" ? "minted" : "operator")
@@ -264,10 +274,10 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     const out = stop.stopConcourseSession(sessionId, by, null)
     if (out.outcome == "applied") {
       dropSelfWakesAtFlip(sessionId, by, "stopped")
-      return { outcome: "applied", detail: out.acknowledged ? `stopped ${out.runnerId}` : "stop sent \u{2014} the row reads stopped once its turn has ended" }
+      return withoutHeldLines({ outcome: "applied", detail: out.acknowledged ? `stopped ${out.runnerId}` : "stop sent \u{2014} the row reads stopped once its turn has ended" }, sessionId)
     }
     if (out.outcome == "noop") {
-      return { outcome: "noop", detail: out.reason }
+      return withoutHeldLines({ outcome: "noop", detail: out.reason }, sessionId)
     }
     return { outcome: "refused", detail: out.reason }
   }
@@ -394,7 +404,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   }
   if (action == sessionVerbs.daemonAction("archiveIdle")) {
     const out = archive.archiveIdleSession(rec, by)
-    return { outcome: out.outcome, detail: out.detail }
+    return withoutHeldLines({ outcome: out.outcome, detail: out.detail }, sessionId)
   }
   if (action == sessionVerbs.daemonAction("attach")) {
     const out = revive.attachYieldConcourseSession(sessionId, by)
