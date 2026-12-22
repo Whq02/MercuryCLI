@@ -441,7 +441,7 @@ function show(t: schema.Tree, mut p: schema.Piece, ty: int) {
   } else if (typekey.primitive(ty)) {
     ilist.heap(p)
     ilist.swap(p)
-    ilist.call(p, shape == typekey.INT ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : typekey.real(shape) ? "rt_real.text" : "rt_text.quote", 2)
+    ilist.call(p, shape == typekey.INT || typekey.moment(shape) ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : typekey.real(shape) ? "rt_real.text" : "rt_text.quote", 2)
   } else {
     p.shows.push(name)
     ilist.call(p, SHOW + name, 1)
