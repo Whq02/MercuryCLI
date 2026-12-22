@@ -178,9 +178,11 @@ function normalizeExcludePattern(raw: string): string uses files, shell {
 
 function globMatches(patterns: string[], path: string): bool uses files {
   const caseless = fsOperations.style() == "windows"
+  const absolute = caseless ? path.toLowerCase() : path
+  const belowAnyRoot = `\u{0}${absolute}`
   for (const pattern of patterns) {
     const compiled = glob.compile(caseless ? pattern.toLowerCase() : pattern, { braces: true, dot: true })
-    if (compiled.error == "" && glob.matches(compiled, caseless ? path.toLowerCase() : path, 0, false)) {
+    if (compiled.error == "" && (glob.matches(compiled, absolute, 0, false) || glob.matches(compiled, belowAnyRoot, 0, false))) {
       return true
     }
   }
