@@ -262,8 +262,8 @@ door function refit(notice: string | null) uses files, shell, clock, random, scr
   held.facts = known
   const ask = held.ask
   const again = ask == null ? null : modelNameRoad.askOf(ask.typed, modelNameRoad.matchReachableModelName(ask.typed, "ask"))
-  const place = placeOf(fresh.models, ask)
-  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, known), current: fresh.current, pendingNext, headings: fresh.headings, topGroup: leadOf(fresh.models, ask) ?? fresh.topGroup, engine: engine?.picker, gpt: fresh.gpt, notice: notice ?? (ask == null ? held.props.notice : again?.notice), initialFilter: place.filter, startsAt: place.startsAt }
+  const place = placeOf(fresh.models, again ?? ask)
+  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, known), current: fresh.current, pendingNext, headings: fresh.headings, topGroup: leadOf(fresh.models, again ?? ask) ?? fresh.topGroup, engine: engine?.picker, gpt: fresh.gpt, notice: notice ?? (ask == null ? held.props.notice : again?.notice), initialFilter: place.filter, startsAt: place.startsAt }
   held.state = MercuryModelPicker.refreshed(held.state, held.props, after, held.slot)
   held.props = after
   held.options = fresh.options
