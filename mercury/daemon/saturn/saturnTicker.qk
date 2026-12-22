@@ -30,14 +30,19 @@ type Releasable = { releasable: saturn.HeldFireV1[], rearms: Rearm[] }
 
 type Lists = { heldList: saturn.HeldFireV1[], scheduleList: saturn.SaturnScheduleV1[] }
 
+type ClockLook = { now: int, mark: clock.Mark }
+
 const DEFAULT_SATURN_CATCHUP_WINDOW_MS = 21600000
 const SATURN_TICK_MS = 30000
+const CLOCK_STEP_MS = 60000
+const CLOCK_SETTLED_MS = 600000
 const NEWLINES = regex.compile("[\\r\\n]+", "")
 
 let lastTick: clock.Mark | null = null
 let nextDueAt: int | null = null
 let storeStamp = ""
 let pendingFires = -1
+let clockSince: ClockLook | null = null
 growing with scheduledSessions let loopChains: Map<string, loopFire.LoopFireChainStateV1> = new Map()
 
 function saturnCatchupWindowMs(): int uses shell {
@@ -402,6 +407,9 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
     if (action.kind == "birth" && action.birth.presence == "screen-present" && !ports.screenOpen()) {
       continue
     }
+    if (lateMs > windowMs && schedule.when.kind == "at" && !clockSettled()) {
+      continue
+    }
     if (lateMs > windowMs) {
       const marked = saturn.markSaturnFired(sessionId, schedule.id, now)
       report.missed += 1
@@ -656,6 +664,9 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
     if (action.birth.presence == "screen-present" && !ports.screenOpen()) {
       continue
     }
+    if (lateMs > windowMs && schedule.when.kind == "at" && !clockSettled()) {
+      continue
+    }
     if (lateMs > windowMs) {
       saturnBoxSchedules.markBoxScheduleFired(schedule.id, now)
       const spent = saturnBoxSchedules.spendBoxOneShot(schedule.id)
@@ -767,6 +778,17 @@ door function dueForTick(now: int, stamp: string): bool {
 door function tickSettled(pending: int, dueAt: int | null) {
   pendingFires = pending
   nextDueAt = dueAt
+}
+
+door function clockSettled(): bool uses clock {
+  const now = clock.now()
+  const mark = clock.mark()
+  const since = clockSince
+  if (since != null && math.abs(now - since.now - (mark - since.mark)) < CLOCK_STEP_MS) {
+    return mark - since.mark >= CLOCK_SETTLED_MS
+  }
+  clockSince = { now, mark }
+  return false
 }
 
 door function replan() {
