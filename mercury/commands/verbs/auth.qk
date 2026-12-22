@@ -246,6 +246,11 @@ function listAction(_operands: string[], given: Map<string, string[]>): int uses
   return 0
 }
 
+function selectedEndpoint(normalized: string): string | null {
+  if (normalized == "openai-compat") return "default"
+  return normalized.startsWith("compat/") ? normalized.slice(7) : null
+}
+
 function familyStatus(raw: string, asJson: bool): int uses files, shell, screen, secrets {
   const normalized = normalizeTerminalAuthFamily(raw)
   if (normalized == null) {
@@ -253,9 +258,8 @@ function familyStatus(raw: string, asJson: bool): int uses files, shell, screen,
     return 1
   }
   modelRegistry.buildProviderSnapshot()
-  const compat = normalized.startsWith("compat/")
-  const target = compat ? "openai-compat" : normalized
-  const endpoint = compat ? normalized.slice(7) : null
+  const endpoint = selectedEndpoint(normalized)
+  const target = endpoint == null ? normalized : "openai-compat"
   const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.startsWith(`openai-compat:${endpoint}:`)))
   const signedIn = familySlots.some(slot => slot.signedIn)
   const refused = signedIn ? refusalWordsOf(endpoint == null ? target : `compat-${endpoint}`) : null
@@ -401,9 +405,8 @@ function logoutAction(operands: string[], _given: Map<string, string[]>): int us
     return 1
   }
   modelRegistry.buildProviderSnapshot()
-  const compat = normalized.startsWith("compat/")
-  const target = compat ? "openai-compat" : normalized
-  const endpoint = compat ? normalized.slice(7) : null
+  const endpoint = selectedEndpoint(normalized)
+  const target = endpoint == null ? normalized : "openai-compat"
   const familySlots = signedInRows().filter(slot => slot.family == target && (endpoint == null || slot.id.startsWith(`openai-compat:${endpoint}:`)))
   const removable = familySlots.filter(slot => (slot.signedIn || slot.expired == true) && !slot.envPinned)
   if (removable.length == 0) {
