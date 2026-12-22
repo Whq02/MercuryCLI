@@ -169,7 +169,7 @@ function fetchSlackChannels(query: string): string[] uses files, network, shell,
   let args: Map<string, json.Value> = new Map()
   args.set("query", { kind: "string", string: query })
   args.set("limit", { kind: "int", int: QUERY_LIMIT })
-  const raw = mcpClient.callTool(client.name, "slack_search_channels", { kind: "map", map: args }, "", null, "", CALL_TIMEOUT_MS) catch (e: mcpClient.Failed) {
+  const raw = mcpClient.callTool(client.name, "slack_search_channels", { kind: "map", map: args }, "", null, "", null, CALL_TIMEOUT_MS) catch (e: mcpClient.Failed) {
     debugLog.logForDebugging(`slack channel search failed: ${e.message}`, "warn")
     return []
   }

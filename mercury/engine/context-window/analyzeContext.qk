@@ -55,7 +55,7 @@ type ContextData = {
   apiUsage: ApiUsage | null
 }
 
-type Counter = { down: bool }
+type Counter = { own: route.Target, down: bool }
 
 type Ask = { messages: tokenEstimation.CountMessages | null, tools: dialog.Tool[], system: dialog.TextBlockParam[], fallback: bool }
 
@@ -69,12 +69,8 @@ function fraction(part: int, whole: int): float {
   return top / bottom
 }
 
-function countingApplies(): bool uses files, shell, secrets {
-  return routeLaw.declaredRouteOf(engineModel.getEngineModel()) == "anthropic"
-}
-
 function noteCounterAnsweredNothing(mut counter: Counter): int | null uses files, shell, clock, random, screen, secrets {
-  if (countingApplies() && !counter.down) {
+  if (tokenEstimation.firstPartyCountApplies(counter.own) && !counter.down) {
     counter.down = true
     debugLog.logForDebugging("analyzeContext: the token counter answered nothing on a route that serves it \u{2014} the rest of this analysis asks no more", "warn")
   }
@@ -93,17 +89,17 @@ function requestAsk(history: dialog.Turn[], tools: dialog.Tool[], system: dialog
   return { messages: tokenEstimation.ofTurns(history), tools, system, fallback: false }
 }
 
-function askedOnce(ask: Ask): int | null uses files, shell, network, clock, random, secrets, screen {
+function askedOnce(own: route.Target, ask: Ask): int | null uses files, shell, network, clock, random, secrets, screen {
   const messages = ask.messages
   if (messages == null) {
     return null
   }
-  const count = tokenEstimation.countMessagesWithAPI(messages, ask.tools, ask.system)
+  const count = tokenEstimation.countMessagesWithAPI(own, messages, ask.tools, ask.system)
   if (count != null || !ask.fallback) {
     return count
   }
   debugLog.logForDebugging("analyzeContext: message token API returned nothing; trying secondary counter", "debug")
-  const fallback = tokenEstimation.countTokensViaHaikuFallback(messages, ask.tools)
+  const fallback = tokenEstimation.countTokensViaHaikuFallback(own, messages, ask.tools)
   if (fallback == null) {
     debugLog.logForDebugging("analyzeContext: secondary token counter returned nothing", "debug")
   }
@@ -115,7 +111,7 @@ function countAll(mut counter: Counter, asks: Ask[]): (int | null)[] uses files,
   while (counts.length < asks.length && !counter.down) {
     let flights: Job<int | null fails files.Denied | files.NotFound | shell.NotStarted>[] = []
     for (let i = counts.length; i < asks.length && flights.length < COUNT_FLIGHTS; i += 1) {
-      flights.push(spawn askedOnce(asks[i]))
+      flights.push(spawn askedOnce(counter.own, asks[i]))
     }
     for (const flight of flights) {
       const count: int | null = await flight catch (e: Fault) {
@@ -424,8 +420,8 @@ function servedContextWindow(model: string, now: int): int | null uses shell, ne
   return (application == "none" || application == "server-start") && window != null && window.source == "served" && window.tokens > 0 ? window.tokens : null
 }
 
-function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, effectiveSystemPrompt: string[], systemContext: string[][], theme: themeTheme.Theme, terminalWidth: int, originalHistory: dialog.Turn[] | null): ContextData uses files, shell, network, clock, random, secrets, screen {
-  let counter: Counter = { down: false }
+function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request: dialog.Request, effectiveSystemPrompt: string[], systemContext: string[][], theme: themeTheme.Theme, terminalWidth: int, originalHistory: dialog.Turn[] | null): ContextData uses files, shell, network, clock, random, secrets, screen {
+  let counter: Counter = { own, down: false }
   const model = request.model
   const tools = request.tools
   const local = routeLaw.declaredRouteOf(model) == "local"

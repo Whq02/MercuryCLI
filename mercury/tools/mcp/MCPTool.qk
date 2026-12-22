@@ -58,7 +58,7 @@ function call(server: string, toolName: string, schema: json.Value, given: json.
     }
   }
   try {
-    const result = mcpClient.callTool(transport, toolName, restored, use.id, schema, use.seat)
+    const result = mcpClient.callTool(transport, toolName, restored, use.id, schema, use.seat, use.target)
     return answered(use, result)
   } catch (e: mcpClient.Failed) {
     fail tools.Refused { why: e.message }

@@ -9,16 +9,13 @@ type Counted = { tokens: int | null, fault: dialog.Fault | null }
 
 type ProbeCall = { model: string, effort: string | null }
 
-function firstPartyCountApplies(): bool uses files, shell, secrets {
-  return routeLaw.declaredRouteOf(engineModel.getEngineModel()) == "anthropic"
+function firstPartyCountApplies(own: route.Target | null): bool {
+  return own?.family == "anthropic"
 }
 
-function countProbeCall(): ProbeCall uses files, shell, secrets, screen, network, clock, random {
-  const seat = utilityModel.utilityCallFor(null, false).model
-  const model = engineModel.normalizeModelStringForAPI(routeLaw.declaredRouteOf(seat) == "anthropic" ? seat : engineModel.getDefaultSonnetModel())
-  const effort = utilityModel.utilityCallFor(model, false).effortValue
-  const target = callModelRouter.declaredRouteOf(model)
-  return { model, effort: effort != null && target != null && modelEffort.modelSupportsEffort(target) ? effort : null }
+function countProbeCall(own: route.Target): ProbeCall uses files, shell, secrets, screen, network, clock, random {
+  const model = engineModel.normalizeModelStringForAPI(own.model)
+  return { model, effort: modelEffort.modelSupportsEffort(own) ? utilityModel.utilityCallFor(model, true).effortValue : null }
 }
 
 function refusalWords(fault: dialog.Fault): string {
@@ -181,11 +178,11 @@ door function countedNow(key: string, count: int) {
   countedBodies.set(key, count)
 }
 
-function countMessagesWithAPI(messages: CountMessages, tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
-  if (!firstPartyCountApplies()) {
+function countMessagesWithAPI(own: route.Target | null, messages: CountMessages, tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
+  if (own == null || !firstPartyCountApplies(own)) {
     return null
   }
-  const model = engineModel.normalizeModelStringForAPI(engineModel.getEngineModel())
+  const model = engineModel.normalizeModelStringForAPI(own.model)
   const road = signin.road("anthropic", "")
   let body = `{"model":${json.stringify(model)},"messages":${messages.wire},"tools":${toolsJson(model, tools)}`
   if (system.length > 0) {
@@ -207,32 +204,28 @@ function countMessagesWithAPI(messages: CountMessages, tools: dialog.Tool[], sys
   return count
 }
 
-function countMessagesTokensWithAPI(history: dialog.Turn[], tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
+function countMessagesTokensWithAPI(own: route.Target | null, history: dialog.Turn[], tools: dialog.Tool[], system: dialog.TextBlockParam[]): int | null uses files, shell, network, clock, random, secrets, screen {
   const messages = ofTurns(history)
-  return messages == null ? null : countMessagesWithAPI(messages, tools, system)
+  return messages == null ? null : countMessagesWithAPI(own, messages, tools, system)
 }
 
-function countTokensWithAPI(content: string): int | null uses files, shell, network, clock, random, secrets, screen {
+function countTokensWithAPI(own: route.Target | null, content: string): int | null uses files, shell, network, clock, random, secrets, screen {
   if (content == "") {
     return 0
   }
-  return countMessagesWithAPI(ofText(content), [], [])
+  return countMessagesWithAPI(own, ofText(content), [], [])
 }
 
-function countTokensViaHaikuFallback(messages: CountMessages, tools: dialog.Tool[]): int | null uses files, shell, network, clock, random, secrets, screen {
-  if (!firstPartyCountApplies()) {
+function countTokensViaHaikuFallback(own: route.Target | null, messages: CountMessages, tools: dialog.Tool[]): int | null uses files, shell, network, clock, random, secrets, screen {
+  if (own == null || !firstPartyCountApplies(own)) {
     return null
   }
-  const probe = countProbeCall()
-  const target = callModelRouter.declaredRouteOf(probe.model)
-  if (target == null) {
-    return null
-  }
+  const probe = countProbeCall(own)
   const history: dialog.Turn[] = messages.turns.length == 0 ? [{ role: "user", parts: [dialog.text("hi")] }] : messages.turns
   const request: dialog.Request = { model: probe.model, systemPrompt: [], history, tools, maxOutput: messages.thinking ? 2048 : 1, effort: probe.effort ?? "", querySource: COUNT_SOURCE, maxRetries: 0, thinking: messages.thinking ? `{"type":"enabled","budget_tokens":${THINKING_BUDGET_TOKENS}}` : "" }
   let ladder: busyRetry.BusyRetryLadder = { ...busyRetry.openBusyRetryLadder(clock.now()), budgetMs: COUNT_RETRY_BUDGET_MS }
   while (true) {
-    const reply = withRetry.receive(target, request, false)
+    const reply = withRetry.receive(own, request, false)
     const fault = reply.fault
     if (fault == null) {
       return dialog.inputTokens(reply.usage)
