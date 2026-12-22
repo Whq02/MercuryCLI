@@ -130,15 +130,15 @@ function PopupGutter(under: string[], popup: string[], geometry: PopupGeometry):
   const box = closed(popup, geometry.rows)
   laidAt({ ...geometry, rows: box.length })
   const gutter = " ".repeat(POPUP_GUTTER)
-  const left = max(0, geometry.left - POPUP_GUTTER)
+  const lead = min(POPUP_GUTTER, geometry.left)
   let out = under
   for (let i = -POPUP_GUTTER; i < box.length + POPUP_GUTTER; i += 1) {
     const at = geometry.top + i
     if (at < 0 || at >= out.length) {
       continue
     }
-    const body = i >= 0 && i < box.length ? `${gutter}${compositor.fit(box[i], geometry.width)}${gutter}` : " ".repeat(geometry.width + 2 * POPUP_GUTTER)
-    out[at] = compositor.fit(out[at], left) + body + wrap.drop(out[at], geometry.left + geometry.width + POPUP_GUTTER)
+    const body = i >= 0 && i < box.length ? compositor.fit(box[i], geometry.width) : " ".repeat(geometry.width)
+    out[at] = compositor.fit(out[at], geometry.left - lead) + " ".repeat(lead) + body + gutter + wrap.drop(out[at], geometry.left + geometry.width + POPUP_GUTTER)
   }
   return out
 }
