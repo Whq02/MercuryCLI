@@ -90,11 +90,11 @@ function matchBlock(candidates: (string | null)[]): BlockMatch | null uses files
   return null
 }
 
-function blockReason(found: BlockMatch, surface: "board" | "shell"): string {
+function blockReason(found: BlockMatch): string {
   if (found.by == "policy") {
     return `blocked by policy (${found.entry}) \u{2014} ask your administrator`
   }
-  return `blocked (${found.entry}) \u{2014} ${surface == "shell" ? `mercury extensions unfence ${found.entry}` : "b unblocks"}`
+  return `blocked (${found.entry}) \u{2014} ${chat.screened() ? "b unblocks" : `mercury extensions unfence ${found.entry}`}`
 }
 
 function block(entry: string): string uses files, shell {

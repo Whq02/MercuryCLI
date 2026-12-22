@@ -1,5 +1,7 @@
 const README_TEMPLATE = "# {{SOURCE_NAME}}\n\nA source of Mercury extensions.\n\n## What this source offers\n\n{{EXTENSION_LINES}}\n\n## Add it\n\n```sh\nmercury extensions add {{SOURCE_URL}}\n```\n\nThen open `/extensions` in Mercury (or run `mercury extensions list --source {{SOURCE_NAME}}`)\nto see what it offers, press `i` on an extension to read exactly what it will run on your\nmachine and what it adds to the model's reach, and approve it. Nothing runs until you approve.\n\n## What each extension needs\n\n{{NEEDS_LINES}}\n\n## Updates\n\nRefresh the source (`u` on its row, or `mercury extensions refresh {{SOURCE_NAME}}`) to learn of a\nnewer version; `U` on the extension's row (or `mercury extensions update <name>@{{SOURCE_NAME}}`)\napplies it. Mercury never updates on its own.\n\n## Maintained by\n\n{{MAINTAINER}}\n\n## Licence\n\n{{LICENSE}}\n"
 
+const IN_A_CHAT = "an open chat takes it with r in /extensions"
+
 const GROUP: subcommands.Group = {
   name: "extensions",
   words: "Install extensions, or show your extensions",
@@ -123,9 +125,9 @@ function stateCell(entry: extensionRoster.RosterEntry, health: string | null): s
     case "pending":
       return `\u{280b} reload${itemGap.GAP}${entry.pending == "on" ? "turned on" : entry.pending == "off" ? "turned off" : entry.version}${itemGap.GAP}r reloads`
     case "off":
-      return `\u{2824} off${entry.shadowedBy != null ? `${itemGap.GAP}shadowed by project` : entry.changedSinceApproval ? `${itemGap.GAP}changed \u{2014} re-approve` : !entry.approved ? `${itemGap.GAP}not approved${itemGap.GAP}i approves` : entry.untrustedFolder ? `${itemGap.GAP}folder not trusted` : ""}`
+      return `\u{2824} off${entry.shadowedBy != null ? `${itemGap.GAP}shadowed by project` : entry.changedSinceApproval ? `${itemGap.GAP}changed \u{2014} re-approve` : !entry.approved ? `${itemGap.GAP}not approved` : entry.untrustedFolder ? `${itemGap.GAP}folder not trusted` : ""}`
     case "found":
-      return `\u{25c7} found${itemGap.GAP}${entry.home == "proposal" ? `proposed${itemGap.GAP}i fetches` : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}${itemGap.GAP}i installs`}`
+      return `\u{25c7} found${itemGap.GAP}${entry.home == "proposal" ? "proposed" : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}`}`
     case "blocked":
       return `\u{281b} blocked${itemGap.GAP}${entry.blockedBy == "policy" ? "blocked by policy" : "unfence lifts it"}`
   }
@@ -136,6 +138,12 @@ function noteFor(entry: extensionRoster.RosterEntry): string {
   let notes: string[] = []
   if (extensionRoster.trustStateOf(entry) == "off" && entry.shadowedBy == null && !entry.changedSinceApproval && entry.approved && entry.untrustedFolder) {
     notes.push("start Mercury here once to trust it")
+  }
+  const proposal = entry.proposal
+  if (proposal != null) {
+    notes.push(`mercury extensions add ${proposal.source}`)
+  } else if (["off", "found"].includes(extensionRoster.trustStateOf(entry)) && !entry.approved) {
+    notes.push(`mercury extensions trust ${entry.id}`)
   }
   const available = entry.availableVersion
   if (available != null) {
@@ -235,12 +243,12 @@ function listVerb(json: bool) : int uses files, shell, screen, clock, random, se
 }
 
 function enableVerb(id: string, project: bool, on: bool): int uses files, shell, screen, clock, random {
-  const reason = extensionInstall.setSwitch(id, on, project ? "project" : "everywhere", on ? "shell" : "board")
+  const reason = extensionInstall.setSwitch(id, on, project ? "project" : "everywhere")
   if (reason != "") {
     screen.error(reason)
     return 1
   }
-  screen.print(`${id} ${on ? "on" : "off"} (${project ? "this project" : "everywhere"}) \u{2014} r reloads`)
+  screen.print(`${id} ${on ? "on" : "off"} (${project ? "this project" : "everywhere"}) \u{2014} ${IN_A_CHAT}`)
   if (on) {
     const found = extensionRoster.findEntry(extensionRoster.computeRoster(filesCwd.getOriginalCwd(), processState.getSessionExtensions()).entries, id)
     const about = found != null && found.manifest != null ? extensionManifest.textOf(found.manifest, "description") : ""
@@ -490,7 +498,7 @@ function installVerb(target: string, yes: bool, project: bool): int uses files, 
     screen.error(error)
     return 1
   }
-  screen.print(`${installed.id} ${version} approved and on (${project ? "this project" : "everywhere"}) \u{2014} the running session picks it up on r`)
+  screen.print(`${installed.id} ${version} approved and on (${project ? "this project" : "everywhere"}) \u{2014} ${IN_A_CHAT}`)
   return 0
 }
 
@@ -531,7 +539,7 @@ function approveVerb(target: string, yes: bool, project: bool): int uses files, 
         screen.error(applied.reason)
         return 1
       }
-      screen.print(`${entry.id} ${entry.version} \u{2192} ${pendingVersion} approved \u{2014} r reloads`)
+      screen.print(`${entry.id} ${entry.version} \u{2192} ${pendingVersion} approved \u{2014} ${IN_A_CHAT}`)
       return 0
     }
   }
@@ -544,7 +552,7 @@ function approveVerb(target: string, yes: bool, project: bool): int uses files, 
     screen.error(error)
     return 1
   }
-  screen.print(`${entry.id} ${entry.version} approved and on (${project ? "this project" : "everywhere"}) \u{2014} r reloads`)
+  screen.print(`${entry.id} ${entry.version} approved and on (${project ? "this project" : "everywhere"}) \u{2014} ${IN_A_CHAT}`)
   return 0
 }
 
@@ -559,7 +567,7 @@ function updateVerb(target: string | null, all: bool, yes: bool, previous: bool)
       screen.error(swapped.reason)
       return 1
     }
-    screen.print(`${target} swapped back to ${swapped.to} \u{2014} r reloads`)
+    screen.print(`${target} swapped back to ${swapped.to} \u{2014} ${IN_A_CHAT}`)
     return 0
   }
   const ids = all ? extensionRecords.installedOrEmpty().keys().filter(id => !id.endsWith("@mercury") && !id.endsWith("@project")) : target != null ? [target] : []
@@ -582,7 +590,7 @@ function updateVerb(target: string | null, all: bool, yes: bool, previous: bool)
       continue
     }
     if (outcome.outcome == "carried") {
-      screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} (approval carried over) \u{2014} r reloads`)
+      screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} (approval carried over) \u{2014} ${IN_A_CHAT}`)
       continue
     }
     const pending = extensionRecords.sub(outcome.record, "pendingUpdate") ?? new Map()
@@ -607,7 +615,7 @@ function updateVerb(target: string | null, all: bool, yes: bool, previous: bool)
       exit = 1
       continue
     }
-    screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} approved \u{2014} r reloads`)
+    screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} approved \u{2014} ${IN_A_CHAT}`)
   }
   return exit
 }
@@ -630,7 +638,7 @@ function uninstallVerb(id: string, keepData: bool, yes: bool): int uses files, s
   for (const step of outcome.steps) {
     screen.print(`  ${step}`)
   }
-  screen.print(`${id} uninstalled \u{2014} r reloads`)
+  screen.print(`${id} uninstalled \u{2014} ${IN_A_CHAT}`)
   return 0
 }
 

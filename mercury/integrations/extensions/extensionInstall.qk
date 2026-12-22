@@ -47,7 +47,7 @@ function sameNameEnabledElsewhere(id: string, name: string): string | null uses 
   return null
 }
 
-function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surface: "board" | "shell"): string uses files, shell, clock, random, screen {
+function setSwitch(id: string, on: bool, scope: "everywhere" | "project"): string uses files, shell, clock, random, screen {
   const parsed = extensionManifest.parseExtensionId(id)
   if (parsed == null) {
     return `not an extension id: ${id}`
@@ -55,7 +55,7 @@ function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surfac
   if (on) {
     const blocked = extensionBlocklist.matchBlock([id, parsed.label])
     if (blocked != null) {
-      return extensionBlocklist.blockReason(blocked, surface)
+      return extensionBlocklist.blockReason(blocked)
     }
     const record = extensionRecords.installedOrEmpty().get(id)
     if (parsed.label != "mercury") {
@@ -63,7 +63,7 @@ function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surfac
         return `${id} is not installed`
       }
       if (!approvedHash(record)) {
-        return `not approved${itemGap.GAP}i approves`
+        return `not approved \u{2014} mercury extensions trust ${id}`
       }
     }
     if (parsed.label != "project" && parsed.label != "session" && parsed.label != "mercury") {
@@ -155,7 +155,7 @@ function installFromSource(label: string, name: string, progress: (line: string)
   const id = extensionManifest.extensionId(name, label)
   const blocked = extensionBlocklist.matchBlock([id, label, extensionRecords.text(source, "where")])
   if (blocked != null) {
-    return refusedInstall(extensionBlocklist.blockReason(blocked, "board"))
+    return refusedInstall(extensionBlocklist.blockReason(blocked))
   }
   const read = extensionSources.readSourceCatalogue(label, source)
   const catalogue = read.catalogue
@@ -187,7 +187,7 @@ function installFromSource(label: string, name: string, progress: (line: string)
   if (git != null) {
     const entryBlocked = extensionBlocklist.matchBlock([git])
     if (entryBlocked != null) {
-      return refusedInstall(extensionBlocklist.blockReason(entryBlocked, "board"))
+      return refusedInstall(extensionBlocklist.blockReason(entryBlocked))
     }
     progress(`cloning ${git}\u{2026}`)
     const cloned = extensionSources.cloneRepository(git, entry.ref, staging)
@@ -267,7 +267,7 @@ function approve(id: string, scope: "everywhere" | "project", given: string | nu
   }
   const blocked = extensionBlocklist.matchBlock([id, parsed.label])
   if (blocked != null) {
-    return extensionBlocklist.blockReason(blocked, "board")
+    return extensionBlocklist.blockReason(blocked)
   }
   const existing = extensionRecords.installedOrEmpty().get(id)
   const root = existing != null ? extensionRecords.textOr(existing, "path") : given
@@ -314,7 +314,7 @@ function approve(id: string, scope: "everywhere" | "project", given: string | nu
     return error
   }
   extensionRecords.logAct(`approved: ${id} ${version} ${hash}`)
-  return setSwitch(id, true, scope, "board")
+  return setSwitch(id, true, scope)
 }
 
 type Preview = { version: string, label: string, dataBytes: int, dataDir: string }
@@ -536,7 +536,7 @@ function update(id: string, progress: (line: string) => void uses screen): Updat
     return refusedUpdate("a bundled extension updates with Mercury")
   }
   if (parsed.label == "project" || parsed.label == "session") {
-    return refusedUpdate("an in-place extension has no update \u{2014} the folder is the version; r reloads it")
+    return refusedUpdate("an in-place extension has no update \u{2014} the folder is the version")
   }
   const record = extensionRecords.installedOrEmpty().get(id)
   if (record == null) {
@@ -551,7 +551,7 @@ function update(id: string, progress: (line: string) => void uses screen): Updat
   }
   const blocked = extensionBlocklist.matchBlock([id, label, extensionRecords.text(source, "where")])
   if (blocked != null) {
-    return refusedUpdate(extensionBlocklist.blockReason(blocked, "board"))
+    return refusedUpdate(extensionBlocklist.blockReason(blocked))
   }
   const read = extensionSources.readSourceCatalogue(label, source)
   const catalogue = read.catalogue

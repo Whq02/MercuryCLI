@@ -362,7 +362,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
   const where = input.where
   const blocked = extensionBlocklist.matchBlock([raw, where, label])
   if (blocked != null) {
-    return failed("blocklist", extensionBlocklist.blockReason(blocked, "board"))
+    return failed("blocklist", extensionBlocklist.blockReason(blocked))
   }
   if (label != null) {
     if (!regex.test(extensionManifest.NAME_PATTERN, label)) {
@@ -404,7 +404,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
     if (input.kind != "folder") {
       folders.remove(staging) catch {}
     }
-    return failed("blocklist", extensionBlocklist.blockReason(blockedLabel, "board"))
+    return failed("blocklist", extensionBlocklist.blockReason(blockedLabel))
   }
   if (sourcesRead.data.has(chosen)) {
     if (input.kind != "folder") {
@@ -554,7 +554,7 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
   const where = extensionRecords.textOr(record, "where")
   const blocked = extensionBlocklist.matchBlock([label, where])
   if (blocked != null) {
-    return { ok: false, label, catalogue: null, updates: [], delisted: [], reason: extensionBlocklist.blockReason(blocked, "board") }
+    return { ok: false, label, catalogue: null, updates: [], delisted: [], reason: extensionBlocklist.blockReason(blocked) }
   }
   const kind = extensionRecords.textOr(record, "kind")
   let root = where

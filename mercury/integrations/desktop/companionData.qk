@@ -123,7 +123,7 @@ function companionStaysWords(on: bool, where: string): string {
 }
 
 function switchCompanion(id: string, on: bool): CompanionSwitched uses files, shell, network, clock, random, screen, secrets {
-  const reason = extensionInstall.setSwitch(id, on, "everywhere", "board")
+  const reason = extensionInstall.setSwitch(id, on, "everywhere")
   if (reason != "") {
     return { state: "refused", reason }
   }
