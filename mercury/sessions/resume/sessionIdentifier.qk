@@ -27,18 +27,13 @@ function resolveSessionIdPrefix(word: string, dirs: string[]): string | null use
   return matches.length == 1 ? matches[0] : null
 }
 
-function resolveSessionIdentifier(resumeIdentifier: string, extraDirs: string[]): ParsedSessionIdentifier | null uses files, shell, random {
+function resolveSessionIdentifier(resumeIdentifier: string, dirs: string[]): ParsedSessionIdentifier | null uses files, random {
   if (resumeIdentifier.toLowerCase().endsWith(".jsonl")) {
     return { sessionId: transcriptMessages.mint(), jsonlFile: resumeIdentifier, isJsonlFile: true }
   }
   const valid = sessionStoragePortable.validateUuid(resumeIdentifier)
   if (valid != null) {
     return { sessionId: valid, jsonlFile: null, isJsonlFile: false }
-  }
-  let dirs = extraDirs.slice(0)
-  const active = transcriptsPaths.activeProjectDir()
-  if (active != null) {
-    dirs.push(active)
   }
   const resolved = resolveSessionIdPrefix(resumeIdentifier, dirs)
   return resolved == null ? null : { sessionId: resolved, jsonlFile: null, isJsonlFile: false }

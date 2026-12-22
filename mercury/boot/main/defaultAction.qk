@@ -106,7 +106,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       prompt = prompt == null || prompt == "" ? collected : runMode ? `${prompt}\n\n<stdin>\n${collected}${collected.endsWith("\n") ? "" : "\n"}</stdin>` : `${prompt}\n${collected}`
     }
   }
-  let resumed = resumedRecord(opts, runMode, headless)
+  let resumed = resumedRecord(opts, runMode, headless, sessionSetup.foldersOf(filesCwd.getOriginalCwd(), worktreeAsk))
   if (resumed.refusal != "") {
     sessionDoors.refuse(runMode ? opts : new Map(), resumed.refusal, "load")
     return resumed.status
@@ -303,13 +303,16 @@ function note(kind: "info" | "warn", text: string) {
 
 type Resumed = { record: string, refusal: string, status: int, chooser: string | null }
 
-function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: bool): Resumed uses files, shell, clock, random {
+function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: bool, folders: string[]): Resumed uses files, shell, clock, random {
   if (commandLine.on(opts, "continue")) {
-    const last = sessionListings.sessionToContinue(queries.sessionsHeldByWindows(), clock.now())
-    if (last == null) {
-      return { record: "", refusal: "No conversation found to continue", status: 1, chooser: null }
+    for (const folder of folders) {
+      const last = sessionListings.sessionToContinue(folder, queries.sessionsHeldByWindows(), clock.now())
+      if (last == null) {
+        continue
+      }
+      return { record: last.path, refusal: "", status: 0, chooser: null }
     }
-    return { record: last.path, refusal: "", status: 0, chooser: null }
+    return { record: "", refusal: "No conversation found to continue", status: 1, chooser: null }
   }
   if (opts.has("pr") && headless) {
     return { record: "", refusal: `--pr opens the session picker, which needs a terminal: name the session with ${product.binaryName()} run --resume`, status: 2 }
@@ -321,8 +324,9 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
     return { record: "", refusal: "", status: 0, chooser: opts.has("pr") ? "" : null }
   }
   const given = commandLine.text(opts, "resume") ?? ""
+  const stores = folders.map(folder => sessionStoragePortable.getProjectDir(folder) ?? "").filter(dir => dir != "")
   if (runMode || headless) {
-    const parsed = sessionIdentifier.resolveSessionIdentifier(given, [])
+    const parsed = sessionIdentifier.resolveSessionIdentifier(given, stores)
     if (parsed == null) {
       return { record: "", refusal: `${product.binaryName()} run --resume needs a session id (a UUID) or a .jsonl transcript path: ${json.stringify(given)} is neither`, status: 2 }
     }
@@ -334,13 +338,12 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
       }
     }
     const record = file != null ? file : sessionListings.findSessionRecord(parsed.sessionId)
-    if (record == null || (file == null && paths.dirname(gitRoot.style(), record) != transcriptsPaths.activeProjectDir())) {
+    if (record == null || (file == null && !stores.includes(paths.dirname(gitRoot.style(), record)))) {
       return { record: "", refusal: file != null ? `No conversation could be loaded from: ${given}` : resumeMiss.resumeMissMessage(parsed.sessionId, null), status: 1 }
     }
     return { record, refusal: "", status: 0 }
   }
-  const active = transcriptsPaths.activeProjectDir()
-  const direct = sessionStoragePortable.validateUuid(given) ?? sessionIdentifier.resolveSessionIdPrefix(given, active == null ? [] : [active])
+  const direct = sessionStoragePortable.validateUuid(given) ?? sessionIdentifier.resolveSessionIdPrefix(given, stores)
   if (direct == null) {
     const matches = sessionListings.searchSessionsByTitle(given, false, clock.now())
     if (matches.length == 1) {
@@ -349,7 +352,7 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
     return { record: "", refusal: "", status: 0, chooser: given }
   }
   const record = sessionListings.findSessionRecord(direct)
-  if (record == null || paths.dirname(gitRoot.style(), record) != active) {
+  if (record == null || !stores.includes(paths.dirname(gitRoot.style(), record))) {
     return { record: "", refusal: resumeMiss.resumeMissMessage(direct, null), status: 1, chooser: null }
   }
   return { record, refusal: "", status: 0 }

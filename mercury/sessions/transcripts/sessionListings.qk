@@ -12,8 +12,8 @@ function listProjectSessions(projectDir: string, nowMs: int): ProjectSession[] u
   return out
 }
 
-function sessionToContinue(held: string[], nowMs: int): ProjectSession | null uses files, shell, clock {
-  const dir = transcriptsPaths.activeProjectDir()
+function sessionToContinue(folder: string, held: string[], nowMs: int): ProjectSession | null uses files, shell, clock {
+  const dir = sessionStoragePortable.getProjectDir(folder)
   if (dir == null) {
     return null
   }
@@ -28,7 +28,7 @@ function sessionToContinue(held: string[], nowMs: int): ProjectSession | null us
   if (used == null) {
     return head
   }
-  for (const id of ledger.heldAfter(processState.getOriginalCwd(), head.sessionId, used, nowMs)) {
+  for (const id of ledger.heldAfter(folder, head.sessionId, used, nowMs)) {
     const later = pool.find(listing => listing.sessionId == id)
     if (later == null) {
       continue

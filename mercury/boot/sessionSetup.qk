@@ -35,6 +35,17 @@ function refuseMultiplex(ask: WorktreeAsk): Refusal | null uses files, shell {
   return null
 }
 
+function slugOf(ask: WorktreeAsk): string | null {
+  const prNumber = ask.prNumber
+  return prNumber != null ? `pr-${prNumber}` : ask.name
+}
+
+function foldersOf(cwd: string, ask: WorktreeAsk): string[] uses files, shell {
+  const slug = slugOf(ask)
+  const root = slug == null ? null : git.findCanonicalGitRoot(cwd)
+  return slug == null || root == null || root == "" ? [cwd] : [worktree.worktreePathForSlug(root, slug), cwd]
+}
+
 function enterSessionWorktree(cwd: string, ask: WorktreeAsk, quietStdout: bool = false): Entered uses files, shell, clock, random, screen, secrets {
   if (!git.getIsGit(cwd)) {
     return { cwd, refusal: `Cannot create a worktree: ${cwd} is not a git repository.` }
@@ -47,8 +58,7 @@ function enterSessionWorktree(cwd: string, ask: WorktreeAsk, quietStdout: bool =
     harnessGround.applyHarnessGround(root)
   }
   const prNumber = ask.prNumber
-  const named = ask.name
-  const slug = prNumber != null ? `pr-${prNumber}` : named != null ? named : plans.getPlanSlug()
+  const slug = slugOf(ask) ?? plans.getPlanSlug()
   const tmuxName = ask.tmux ? worktree.generateTmuxSessionName(root, worktree.worktreeBranchName(slug)) : null
   let made: session.WorktreeSession | null = null
   try {
