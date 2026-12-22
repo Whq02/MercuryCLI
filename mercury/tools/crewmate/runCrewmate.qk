@@ -200,6 +200,9 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
   request.history.push(opened)
   makeRequest.opened(session, request.history)
   crew.spoken(session.crew, request.history)
+  if (crew.begun(name)) {
+    crew.writeSeatMeta(name, true, "running")
+  }
   chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))
   let status = answered(name, first.on.target, request, session)
   while (status == 0) {

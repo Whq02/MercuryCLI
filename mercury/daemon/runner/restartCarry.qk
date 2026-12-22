@@ -111,14 +111,18 @@ function heldCompletions(pending: Queued[]): Map<string, Queued> {
 const CREWMATE_RELAUNCH_NOTE = "The session's runner restarted while you were working, and you were relaunched from your transcript. Continue from where your transcript ends — the work before the restart stands on disk; do not redo it. Read your own diff (git diff) and read a file again before you edit it: the restart emptied the record of what you had read, so an edit without a fresh read is refused."
 
 function relaunch(record: string, meta: crew.SeatMeta, allowed: bool): bool uses files, shell, screen, network, clock, random, secrets {
-  if (meta.worktreePath != "") {
-    const folder = files.stat(meta.worktreePath) catch { return false }
+  const place = meta.folder ?? meta.worktreePath
+  if (place != "") {
+    const folder = files.stat(place) catch { return false }
     if (folder.kind != "folder") return false
   }
   const name = resumeCrewmateCall.restoreSeat(record, meta, allowed)
   if (name == null) return false
-  crew.resumedBy(name, meta.toolUseId)
-  const error = crew.resume(name, CREWMATE_RELAUNCH_NOTE, "main")
+  const owed = meta.unbegun
+  if (owed == null) {
+    crew.resumedBy(name, meta.toolUseId)
+  }
+  const error = crew.resume(name, owed == null ? CREWMATE_RELAUNCH_NOTE : "", owed?.from ?? "main")
   if (error != "") runnerRows.noticed("warning", error, "", clock.now())
   return error == ""
 }
