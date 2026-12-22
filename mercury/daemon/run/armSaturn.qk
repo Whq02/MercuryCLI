@@ -35,13 +35,25 @@ function deliver(d: saturnTicker.SaturnDeliveryV1): saturnTicker.SaturnEffect us
     priority: "later",
     origin: origin == null ? null : wirecore.parse(json.stringify(origin))
   })
-  const error = result.error
-  return error == null ? { ok: result.ok } : { ok: result.ok, detail: error }
+  if (result.ok || (result.unconfirmed == true && result.state == "failed")) {
+    return { ok: true }
+  }
+  forgotten(d.clientMessageId)
+  return { ok: false, detail: result.error }
+}
+
+function forgotten(clientMessageId: string) uses files, shell, clock {
+  concourseDispatch.forgetUndelivered(clientMessageId) catch {
+    return
+  }
 }
 
 function birthDispatch(req: saturnBirth.BirthDispatchRequest): saturnBirth.BirthDispatchAnswer uses files, shell, screen, network, clock, random, secrets {
-  const launch = { ...launchOf(req.workspaceDir, req.by), modelKey: req.modelKey, effort: req.effort, title: req.title }
+  const launch = { ...launchOf(req.workspaceDir, req.by), modelKey: req.modelKey, effort: req.effort, title: req.title, birthKey: req.clientMessageId }
   const r = sent(requestOf(req.clientMessageId, systemNotice.wake(req.prompt), launch))
+  if (!r.ok && r.heldReason == null) {
+    forgotten(req.clientMessageId)
+  }
   let answer: saturnBirth.BirthDispatchAnswer = { ok: r.ok }
   const sessionId = r.sessionId
   if (sessionId != null) {
@@ -51,22 +63,11 @@ function birthDispatch(req: saturnBirth.BirthDispatchRequest): saturnBirth.Birth
   if (error != null) {
     answer.error = error
   }
-  const held = r.heldReason
-  if (held != null) {
-    answer.heldReason = held
-  }
   return answer
 }
 
-function birthWithdraw(clientMessageId: string): bool uses files, shell, screen, network, clock, random, secrets {
-  const withdrawn = concourseDispatch.withdrawConcourseDispatch(clientMessageId) catch {
-    return false
-  }
-  return withdrawn
-}
-
 function birthAdmit(req: saturnBirth.BirthAdmitRequest): saturnBirth.BirthAdmitAnswer uses files, shell, screen, network, clock, random, secrets {
-  const launch = { ...launchOf(req.workspaceDir, null), modelKey: req.modelKey, effort: req.effort, title: req.title, bornBlank: req.bornBlank }
+  const launch = { ...launchOf(req.workspaceDir, null), modelKey: req.modelKey, effort: req.effort, title: req.title, bornBlank: true, birthKey: req.birthKey }
   try {
     const r = admit.admit(launch)
     if (r.ok) {
@@ -89,13 +90,6 @@ function birthDoors(): saturnBirth.SaturnBirthDoorsV1 {
         return birthDispatch(req)
       } catch {
         return { ok: false, error: UNREACHED }
-      }
-    },
-    withdraw: id => {
-      try {
-        return birthWithdraw(id)
-      } catch {
-        return false
       }
     },
     admit: req => {

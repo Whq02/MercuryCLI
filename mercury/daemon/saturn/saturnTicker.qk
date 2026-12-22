@@ -207,9 +207,13 @@ function soonestDue(mut report: SaturnTickReportV1, dueAt: int) {
 
 door function resolvedFire(sessionId: string, prompt: string, workspaceId: string): string uses files, shell {
   let chain = loopChains.get(sessionId) ?? loopFire.freshLoopFireChainState()
-  const resolved = loopFire.resolveLoopFireForWorkspace(prompt, workspaceId, chain)
+  return loopFire.resolveLoopFireForWorkspace(prompt, workspaceId, chain)
+}
+
+door function fireArrived(sessionId: string, prompt: string, workspaceId: string) uses files, shell {
+  let chain = loopChains.get(sessionId) ?? loopFire.freshLoopFireChainState()
+  loopFire.resolveLoopFireForWorkspace(prompt, workspaceId, chain)
   loopChains.set(sessionId, chain)
-  return resolved
 }
 
 function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorkerRecordV1, envelope: saturn.SaturnFireEnvelopeV1, parked: bool, by: string, firedAtMs: int, facts: SaturnFireFactsV1): SaturnEffect uses files, shell, screen, network, clock, random, secrets {
@@ -225,7 +229,7 @@ function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.Concour
     return { ok: false, detail: "malformed envelope: fire without a prompt" }
   }
   const resolved = resolvedFire(rec.sessionId, prompt, rec.workspaceId)
-  return ports.deliver({
+  const effect = ports.deliver({
     sessionId: rec.sessionId,
     workspaceId: rec.workspaceId,
     prompt: resolved,
@@ -234,6 +238,10 @@ function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.Concour
     parked,
     origin: saturnFireOrigin(envelope, firedAtMs, facts)
   })
+  if (effect.ok) {
+    fireArrived(rec.sessionId, prompt, rec.workspaceId)
+  }
+  return effect
 }
 
 function sessionScheduleListsOf(rec: concourseRecord.ConcourseWorkerRecordV1, mut report: SaturnTickReportV1) : Lists uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
@@ -363,8 +371,10 @@ function replayHeld(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWo
       }
       saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fired late — held since ${dates.iso(h.heldAt)} (${h.reason})${reasonClause(heldSchedule)}`, d)
     } else {
-      saturn.holdSaturnFire(sessionId, h)
-      report.held += 1
+      saturn.holdSaturnFire(sessionId, { ...h, detail: outcome.detail ?? h.detail })
+      if (outcome.detail != h.detail) {
+        report.held += 1
+      }
     }
   }
 }
@@ -493,66 +503,51 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
       holdDue(rec, { scheduleId: schedule.id, dueAt, reason: "parked-queued", envelope: envelopeOf(schedule, dueAt), heldAt: now }, heldLine("parked-queued", 1, null), d, report, heldNowCount)
       continue
     }
-    const marked = saturn.markSaturnFired(sessionId, schedule.id, now)
-    if (marked == "missing") {
+    if (!saturn.scheduleStands(sessionId, schedule.id)) {
       continue
     }
     const effect = replayEnvelope(ports, rec, envelopeOf(schedule, dueAt), parked, by, now, { schedule, heldAt: null, heldReason: null })
-    settleSessionFire(rec, schedule, by, dueAt, now, lateMs, resolved.movedFromFamily, resolved.fireModelKey, fireAccount, marked, effect, report)
-  }
-}
-
-function settleSessionFire(rec: concourseRecord.ConcourseWorkerRecordV1, schedule: saturn.SaturnScheduleV1, by: string, dueAt: int, now: int, lateMs: int, movedFromFamily: string | null, fireModelKey: string, fireAccount: saturn.ScheduleAccountV1, marked: saturn.MarkFired, effect: SaturnEffect, mut report: SaturnTickReportV1) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
-  const home = saturn.homeOf(rec)
-  if (effect.ok) {
-    report.fired += 1
-    const movedClause = movedFromFamily != null ? ` — fired on ${fireAccount.family}: the session's model moved after scheduling (was ${movedFromFamily})` : ""
-    if (movedFromFamily != null && marked == "marked") {
-      saturn.refreshSaturnScheduleAccount(rec.sessionId, schedule.id, fireAccount, schedule.action.kind == "fire" ? fireModelKey : null)
-    }
-    let d = details()
-    d.set("outcome", jsonvalue.text(lateMs > 60000 ? "fired-late" : "fired"))
-    d.set("scheduleId", jsonvalue.text(schedule.id))
-    d.set("dueAt", saturn.num(dueAt))
-    d.set("firedAt", saturn.num(now))
-    d.set("lateMs", saturn.num(lateMs))
-    d.set("kind", jsonvalue.text(schedule.action.kind))
-    const note = schedule.note
-    if (note != null) {
-      d.set("note", jsonvalue.text(note))
-    }
-    if (movedFromFamily != null) {
-      d.set("firedOnFamily", jsonvalue.text(fireAccount.family))
-      d.set("movedFromFamily", jsonvalue.text(movedFromFamily))
-    }
-    const born = effect.sessionId
-    if (born != null) {
-      d.set("bornSessionId", jsonvalue.text(born))
-    }
-    const head = lateMs > 60000 ? `fired ~${saturn.roundDiv(lateMs, 60000)}m late (${saturn.describeWhen(schedule.when)})` : `fired (${saturn.describeWhen(schedule.when)})`
-    saturn.rowSaturnTickReceipt(home, by, "schedule-fire", head + reasonClause(schedule) + movedClause, d)
-    return
-  }
-  const detail = effect.detail
-  if (schedule.action.kind == "birth") {
-    const held = saturn.holdSaturnFire(rec.sessionId, { scheduleId: schedule.id, dueAt, reason: "admission-refused", envelope: envelopeOf(schedule, dueAt), heldAt: now, detail })
-    if (held == "held") {
-      report.held += 1
+    if (!effect.ok) {
+      const detail = effect.detail ?? "no detail"
       let d = details()
       d.set("reason", jsonvalue.text("admission-refused"))
       d.set("scheduleId", jsonvalue.text(schedule.id))
       d.set("dueAt", saturn.num(dueAt))
-      d.set("detail", detail == null ? null : jsonvalue.text(detail))
-      saturn.rowSaturnTickReceipt(home, by, "schedule-held", `held: the admission refused — ${detail ?? "no detail"}`, d)
+      d.set("detail", jsonvalue.text(detail))
+      holdDue(rec, { scheduleId: schedule.id, dueAt, reason: "admission-refused", envelope: envelopeOf(schedule, dueAt), heldAt: now, detail }, `held: ${action.kind == "birth" ? "the admission refused" : "not delivered"} — ${detail}`, d, report, heldNowCount)
+      continue
     }
-    return
+    const marked = saturn.markSaturnFired(sessionId, schedule.id, now)
+    settleSessionFire(rec, schedule, by, dueAt, now, lateMs, resolved.movedFromFamily, resolved.fireModelKey, fireAccount, marked, effect.sessionId, report)
+  }
+}
+
+function settleSessionFire(rec: concourseRecord.ConcourseWorkerRecordV1, schedule: saturn.SaturnScheduleV1, by: string, dueAt: int, now: int, lateMs: int, movedFromFamily: string | null, fireModelKey: string, fireAccount: saturn.ScheduleAccountV1, marked: saturn.MarkFired, born: string | null, mut report: SaturnTickReportV1) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  report.fired += 1
+  const movedClause = movedFromFamily != null ? ` — fired on ${fireAccount.family}: the session's model moved after scheduling (was ${movedFromFamily})` : ""
+  if (movedFromFamily != null && marked == "marked") {
+    saturn.refreshSaturnScheduleAccount(rec.sessionId, schedule.id, fireAccount, schedule.action.kind == "fire" ? fireModelKey : null)
   }
   let d = details()
-  d.set("outcome", jsonvalue.text("failed"))
+  d.set("outcome", jsonvalue.text(lateMs > 60000 ? "fired-late" : "fired"))
   d.set("scheduleId", jsonvalue.text(schedule.id))
   d.set("dueAt", saturn.num(dueAt))
-  d.set("detail", detail == null ? null : jsonvalue.text(detail))
-  saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fire failed — ${detail ?? "no detail"}`, d)
+  d.set("firedAt", saturn.num(now))
+  d.set("lateMs", saturn.num(lateMs))
+  d.set("kind", jsonvalue.text(schedule.action.kind))
+  const note = schedule.note
+  if (note != null) {
+    d.set("note", jsonvalue.text(note))
+  }
+  if (movedFromFamily != null) {
+    d.set("firedOnFamily", jsonvalue.text(fireAccount.family))
+    d.set("movedFromFamily", jsonvalue.text(movedFromFamily))
+  }
+  if (born != null) {
+    d.set("bornSessionId", jsonvalue.text(born))
+  }
+  const head = lateMs > 60000 ? `fired ~${saturn.roundDiv(lateMs, 60000)}m late (${saturn.describeWhen(schedule.when)})` : `fired (${saturn.describeWhen(schedule.when)})`
+  saturn.rowSaturnTickReceipt(saturn.homeOf(rec), by, "schedule-fire", head + reasonClause(schedule) + movedClause, d)
 }
 
 function boxRearmOf(rearms: Rearm[], key: string): saturn.ScheduleAccountV1 | null {
@@ -623,13 +618,12 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
         continue
       }
       const by = `saturn:box:${h.scheduleId}`
-      saturnBoxSchedules.markBoxScheduleFired(h.scheduleId, now)
       const landed = ports.birth(spec, { scheduleId: h.scheduleId, dueAt: h.dueAt, by, owner: "box" })
       if (landed.ok) {
         report.replayed += 1
-        saturnBoxSchedules.spendBoxOneShot(h.scheduleId)
+        saturnBoxSchedules.boxScheduleRan(h.scheduleId, now)
         screen.error(`[saturn] box birth ${h.scheduleId} landed late (held since ${dates.iso(h.heldAt)}) as ${landed.sessionId ?? "?"}`)
-      } else if (saturnBoxSchedules.holdBoxFire({ ...h, reason: "admission-refused", detail: landed.detail ?? h.detail }, box.schedules.some(s => s.id == h.scheduleId)) == "held") {
+      } else if (saturnBoxSchedules.holdBoxFire({ ...h, reason: "admission-refused", detail: landed.detail ?? h.detail }, box.schedules.some(s => s.id == h.scheduleId)) == "held" && landed.detail != h.detail) {
         report.held += 1
       }
     }
@@ -643,7 +637,7 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
       continue
     }
     if (schedule.when.kind == "at" && schedule.lastFiredAt != null) {
-      saturnBoxSchedules.spendBoxOneShot(schedule.id)
+      saturnBoxSchedules.boxScheduleRan(schedule.id, now)
       continue
     }
     const first = saturn.saturnStandingOf(schedule, null).nextFireMs
@@ -668,8 +662,7 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
       continue
     }
     if (lateMs > windowMs) {
-      saturnBoxSchedules.markBoxScheduleFired(schedule.id, now)
-      const spent = saturnBoxSchedules.spendBoxOneShot(schedule.id)
+      const spent = saturnBoxSchedules.boxScheduleRan(schedule.id, now)
       report.missed += 1
       screen.error(`[saturn] box schedule ${schedule.id} missed — ~${saturn.roundDiv(lateMs, 60000)}m late, beyond the ${saturn.roundDiv(windowMs, 60000)}m window; not fired${spent == "spent" ? " (one-shot spent)" : " (re-armed forward)"}`)
       continue
@@ -701,14 +694,13 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
       }
       continue
     }
-    const marked = saturnBoxSchedules.markBoxScheduleFired(schedule.id, now)
-    if (marked == "missing") {
+    if (!saturnBoxSchedules.readBoxSchedules(false).schedules.some(s => s.id == schedule.id)) {
       continue
     }
     const landed = ports.birth(action.birth, { scheduleId: schedule.id, dueAt, by, owner: "box" })
     if (landed.ok) {
       report.fired += 1
-      const spent = saturnBoxSchedules.spendBoxOneShot(schedule.id)
+      const spent = saturnBoxSchedules.boxScheduleRan(schedule.id, now)
       const moved = resolvedBox.movedFromFamily
       if (moved != null && spent == "kept") {
         saturnBoxSchedules.refreshBoxScheduleAccount(schedule.id, boxAccount)

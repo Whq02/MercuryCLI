@@ -1,5 +1,5 @@
 const DETAIL_W = 38
-const LONGEST_WHEN = 39
+const LONGEST_WHEN = 60
 const SATURN_WORKSPACE_CUSTOM_ROW = "custom path\u{2026}"
 const SATURN_OPENING_NONE_ROW = "born-waiting \u{2014} no mission"
 const SATURN_OPENING_AUDIT_ROW = "audit"

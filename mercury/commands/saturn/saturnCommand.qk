@@ -1,5 +1,6 @@
 const VIEW = "saturn"
 const ORDER = "saturn "
+const SHORT_VALUE = 16
 
 type FormPrompt = { field: string, draft: string }
 
@@ -163,7 +164,7 @@ function paragraphs(lines: string[]): string[] {
 }
 
 function entryRow(entry: splashCore.BootMenuEntry, selected: bool, width: int, t: mercuryTokens.Tokens): string {
-  const value = entry.valueLabel
+  const value = wrap.clip(entry.valueLabel, max(SHORT_VALUE, width - 4 - wrap.width(entry.label)), "\u{2026}")
   const valueW = value == "" ? 0 : wrap.width(value) + 2
   const room = max(1, width - 2 - valueW)
   const label = wrap.clip(entry.label, room, "\u{2026}")

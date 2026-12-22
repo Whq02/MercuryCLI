@@ -162,6 +162,16 @@ function withdrawConcourseDispatch(clientMessageId: string, target: string | nul
   return withdrawn
 }
 
+function forgetUndelivered(clientMessageId: string) uses files, shell, clock fails storeLock.LockBusy {
+  updateDispatches(clientMessageId, held => {
+    let dispatches = held
+    if (dispatches.get(clientMessageId)?.deliveredAt == null) {
+      dispatches.delete(clientMessageId)
+    }
+    return dispatches
+  })
+}
+
 function failWorkingDispatchesForRunner(runnerId: string, reason: string): int uses files, shell, clock fails storeLock.LockBusy {
   let moved = 0
   updateDispatches("", held => {
@@ -275,7 +285,7 @@ function inputBlocksOf(raw: json.Value): json.Value[] {
 
 function buildConcoursePromptRow(prompt: string, req: ConcourseDispatchRequest | null, identity: string, groundNote: string): json.Value uses random fails NotYet {
   let row: Map<string, json.Value> = new Map()
-  const id = identity.length == 36 ? identity : oauthLifecycle.uuid(random.bytes(16))
+  const id = identity.length == 36 ? identity : identity == "" ? oauthLifecycle.uuid(random.bytes(16)) : oauthLifecycle.uuid(hash.sha256Digest(identity).slice(0, 16))
   const origin = req?.origin
   const mode = req?.mode
   const agentId = req?.agentId
@@ -362,6 +372,7 @@ function deliverDispatch(start: ConcourseDispatchRecordV1, runnerId: string, row
   if (ack.pending) {
     return { ...answered(start, false), unconfirmed: true, error: UNCONFIRMED_WORDS }
   }
+  const taken = ack.accepted || ack.reason == wireMethods.DUPLICATE_ROW
   const now = clock.now()
   let settled = start
   updateDispatches(start.clientMessageId, held => {
@@ -370,14 +381,14 @@ function deliverDispatch(start: ConcourseDispatchRecordV1, runnerId: string, row
     if (current == null || current.state != "starting" || current.stateRevision != start.stateRevision) {
       return dispatches
     }
-    const moved = ack.accepted ? advanced(current, "working") : advanced(current, "failed")
+    const moved = taken ? advanced(current, "working") : advanced(current, "failed")
     if (moved != null) {
-      settled = ack.accepted ? { ...moved, deliveredAt: now } : { ...moved, reason: ack.reason }
+      settled = taken ? { ...moved, deliveredAt: now } : { ...moved, reason: ack.reason }
       dispatches.set(start.clientMessageId, settled)
     }
     return dispatches
   })
-  if (ack.accepted) {
+  if (taken) {
     return answered(settled, true)
   }
   return { ...answered(settled, false), error: ack.reason }

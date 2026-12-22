@@ -4,9 +4,7 @@ type BoxWriteOutcome =
   | { kind: "ok", id: string }
   | { kind: "no", reason: string }
 
-type BoxMark = "marked" | "missing"
-
-type BoxSpend = "spent" | "kept" | "missing"
+type BoxRan = "spent" | "kept" | "missing"
 
 type BoxRemove = "removed" | "missing"
 
@@ -183,9 +181,9 @@ function publishBox(file: SaturnBoxFileV1) uses files, shell {
   files.write(saturnBoxSchedulesPath(), json.stringify(file))
 }
 
-function markBoxScheduleFired(scheduleId: string, firedAt: int): BoxMark uses files, shell, clock, screen {
+function boxScheduleRan(scheduleId: string, firedAt: int): BoxRan uses files, shell, clock, screen {
   const lock = boxLocked()
-  const outcome = catch markBoxScheduleFiredLocked(scheduleId, firedAt)
+  const outcome = catch boxScheduleRanLocked(scheduleId, firedAt)
   boxUnlocked(lock)
   if (!outcome.ok) {
     fail outcome.failure
@@ -193,21 +191,16 @@ function markBoxScheduleFired(scheduleId: string, firedAt: int): BoxMark uses fi
   return outcome.value
 }
 
-function markBoxScheduleFiredLocked(scheduleId: string, firedAt: int): BoxMark uses files, shell, screen {
+function boxScheduleRanLocked(scheduleId: string, firedAt: int): BoxRan uses files, shell, screen {
   let file = readBoxSchedules(true)
-  let found = false
-  file.schedules = file.schedules.map(s => {
-    if (s.id != scheduleId) {
-      return s
-    }
-    found = true
-    return { ...s, lastFiredAt: firedAt }
-  })
-  if (!found) {
+  const ran = file.schedules.find(s => s.id == scheduleId)
+  if (ran == null) {
     return "missing"
   }
+  const once = ran.when.kind == "at"
+  file.schedules = once ? file.schedules.filter(s => s.id != scheduleId) : file.schedules.map(s => s.id == scheduleId ? { ...s, lastFiredAt: firedAt } : s)
   publishBox(file)
-  return "marked"
+  return once ? "spent" : "kept"
 }
 
 function stampBoxSchedulesBefore(now: int) uses files, shell, clock, screen {
@@ -226,32 +219,6 @@ function stampBoxSchedulesBeforeLocked(now: int) uses files, shell, screen {
   let file = readBoxSchedules(true)
   file.schedules = file.schedules.map(schedule => saturn.stampedBefore(schedule, now) ?? schedule)
   publishBox(file)
-}
-
-function spendBoxOneShot(scheduleId: string): BoxSpend uses files, shell, clock, screen {
-  const lock = boxLocked()
-  const outcome = catch spendBoxOneShotLocked(scheduleId)
-  boxUnlocked(lock)
-  if (!outcome.ok) {
-    fail outcome.failure
-  }
-  return outcome.value
-}
-
-function spendBoxOneShotLocked(scheduleId: string): BoxSpend uses files, shell, screen {
-  let file = readBoxSchedules(true)
-  for (const s of file.schedules) {
-    if (s.id != scheduleId) {
-      continue
-    }
-    if (s.when.kind != "at") {
-      return "kept"
-    }
-    file.schedules = file.schedules.filter(other => other.id != scheduleId)
-    publishBox(file)
-    return "spent"
-  }
-  return "missing"
 }
 
 function holdBoxFire(held: saturn.HeldFireV1, requireSchedule: bool): saturn.HoldOutcome uses files, shell, clock, screen {

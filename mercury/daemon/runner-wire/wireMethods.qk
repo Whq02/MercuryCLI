@@ -126,6 +126,8 @@ type ElicitationCompleteParams = { server: string, elicitation_id: string }
 
 type QueueAck = { accepted: bool, reason?: string }
 
+const DUPLICATE_ROW = "duplicate"
+
 function methodOf(name: string): sessionVerbs.RunnerFaceSpec | null {
   for (const row of sessionVerbs.SESSION_VERBS) {
     const face = row.runner

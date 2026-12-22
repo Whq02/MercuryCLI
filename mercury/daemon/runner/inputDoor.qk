@@ -74,7 +74,7 @@ function accepted(ok: bool): json.Value {
     runnerQuiescence.invalidate()
     return { kind: "map", map: { accepted: { kind: "bool", bool: true } } }
   }
-  return { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: { kind: "string", string: "duplicate" } } }
+  return { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: { kind: "string", string: wireMethods.DUPLICATE_ROW } } }
 }
 
 function shownBlocks(parts: dialog.Part[]): messageQueueTypes.QueueBlock[] {

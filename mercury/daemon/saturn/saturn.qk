@@ -582,6 +582,10 @@ function applyConcourseScheduleOp(sessionId: string, req: ScheduleOpRequestV1, b
   return out
 }
 
+function scheduleStands(sessionId: string, scheduleId: string): bool uses files, shell {
+  return concourseStore.readSessionWorkers().values().some(rec => rec.sessionId == sessionId && rec.endedAt == null && (rec.schedules ?? []).some(s => s.id == scheduleId))
+}
+
 function markSaturnFired(sessionId: string, scheduleId: string, firedAt: int): MarkFired uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
   let out: MarkFired = "missing"
   concourseStore.updateConcourseWorkers(workers => {
@@ -791,7 +795,7 @@ function saturnStandingOf(schedule: SaturnScheduleV1, heldFires: HeldFireV1[] | 
     if (refused != null || h.reason != "admission-refused" || detail == null || detail == "") {
       continue
     }
-    refused = detail
+    refused = `${h.envelope.kind == "birth" ? "refused" : "not delivered"}${itemGap.GAP}${detail}`
   }
   if (schedule.paused == true) {
     return { nextFireMs: null, held, paused: true }
@@ -836,7 +840,7 @@ function saturnStandingFireWords(standing: SaturnStandingV1, nowMs: int): string
 function saturnStandingWords(standing: SaturnStandingV1, nowMs: int): string {
   const refused = standing.refused
   if (refused != null) {
-    return standing.held > 1 ? `refused${itemGap.GAP}${refused}${itemGap.GAP}${standing.held} held` : `refused${itemGap.GAP}${refused}`
+    return standing.held > 1 ? `${refused}${itemGap.GAP}${standing.held} held` : refused
   }
   const fire = saturnStandingFireWords(standing, nowMs)
   return standing.held > 0 ? `${fire}${itemGap.GAP}${standing.held} held` : fire
