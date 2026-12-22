@@ -150,7 +150,7 @@ door function sourceBehind(lane: string, now: int): int uses files, shell, clock
   return held(lane, jobs.kept(spawn refreshSource(lane, now)))
 }
 
-door function discoveryBehind(force: bool, now: int): int uses shell, network, clock, files, random, screen {
+door function discoveryBehind(force: bool, now: int): int uses shell, network, clock, files, random, screen, secrets {
   const running = joined("local")
   if (running >= 0) {
     return running
@@ -175,7 +175,7 @@ door function windowBehind(key: string, record: localDiscovery.LocalModelRecord,
   return held(key, jobs.kept(spawn settleLocalWindow(record, estTokens, setting, now)))
 }
 
-function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses files, shell, network, clock, random, screen {
+function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses files, shell, network, clock, random, screen, secrets {
   let record = localCatalogue.localRecordFor(model)
   if (record == null) {
     settledWithin(discoveryBehind(false, now), LOCAL_WINDOW_WAIT_MS)

@@ -39,11 +39,13 @@ type LocalModelRecord = {
 
 type LocalServerRecord = { kind: compatWire.LocalServerKind, root: string, baseUrl: string, label: string, version?: string, models: LocalModelRecord[] }
 
-type LocalDiscoverySnapshot = { servers: LocalServerRecord[], probedAtMs: int, targetCount: int }
+type LockedServer = { root: string, wish: localApiKey.KeyWish }
+
+type LocalDiscoverySnapshot = { servers: LocalServerRecord[], locked: LockedServer[], probedAtMs: int, targetCount: int }
 
 type ProbeTarget = { kind: compatWire.LocalServerKind, root: string }
 
-type Asked = { ok: bool, body: json.Value }
+type Asked = { status: int, ok: bool, body: json.Value }
 
 type OllamaServed = { tokens: int, bytes?: int }
 
@@ -161,10 +163,20 @@ function askJson(url: string, method: string, body: string): Asked | null uses n
 }
 
 function askJsonWithin(url: string, method: string, body: string, timeoutMs: int): Asked | null uses network {
-  return askJsonKeyed(url, method, body, timeoutMs, null)
+  const known = localApiKey.heldKeyFor(url)
+  const first = askJsonOnce(url, method, body, timeoutMs, known)
+  if (first == null || first.status != 401 && first.status != 403) {
+    if (known != null && first != null && first.ok) {
+      localApiKey.wished(url, "asks")
+    }
+    return first
+  }
+  localApiKey.wished(url, known == null ? "asks" : "refuses")
+  const key = known == null ? localApiKey.heldKeyFor(url) : null
+  return key == null ? first : askJsonOnce(url, method, body, timeoutMs, key)
 }
 
-function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int, key: string | null): Asked | null uses network {
+function askJsonOnce(url: string, method: string, body: string, timeoutMs: int, key: string | null): Asked | null uses network {
   let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   if (body != "") {
     headers.set("content-type", "application/json")
@@ -191,13 +203,13 @@ function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int,
   if (status == 0) {
     return null
   }
-  return { ok: status >= 200 && status <= 299, body: wirecore.parse(parts.join("")) }
+  return { status, ok: status >= 200 && status <= 299, body: wirecore.parse(parts.join("")) }
 }
 
 function askedElsewhere(url: string, method: string, headers: Map<string, string>, body: string, timeoutMs: int): Asked | null uses network {
   try {
     const reply = network.request({ method, url, headers, body: body == "" ? null : body, timeoutMs })
-    return { ok: reply.status >= 200 && reply.status <= 299, body: wirecore.parse(reply.body) }
+    return { status: reply.status, ok: reply.status >= 200 && reply.status <= 299, body: wirecore.parse(reply.body) }
   } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
     return null
   }
@@ -707,7 +719,7 @@ function probeTarget(target: ProbeTarget): LocalServerRecord | null uses network
   }
 }
 
-function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, network, clock, files, random, screen {
+function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, network, clock, files, random, screen, secrets {
   return discoverOver(servingTargets(), (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim() != "", now)
 }
 
@@ -733,7 +745,8 @@ function answeringRoots(roots: string[]): Set<string> uses files, shell, network
   return answering
 }
 
-function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDiscoverySnapshot uses files, shell, network, clock, random, screen {
+function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDiscoverySnapshot uses files, shell, network, clock, random, screen, secrets {
+  localApiKey.readGivenKey()
   const second = !pinned && targets.some(t => t.kind == "llamacpp" && t.root == LLAMACPP_DEFAULT_ROOT)
   let roots = targets.map(t => t.root)
   if (second) {
@@ -763,7 +776,19 @@ function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDisc
     }
     servers.push(found)
   }
-  return { servers, probedAtMs: now, targetCount }
+  return { servers, locked: lockedServers(answering), probedAtMs: now, targetCount }
+}
+
+function lockedServers(answering: Set<string>): LockedServer[] {
+  let locked: LockedServer[] = []
+  for (const root of answering) {
+    const wish = localApiKey.wishOf(root)
+    if (wish == null || (wish == "asks" && localApiKey.heldKeyFor(root) != null)) {
+      continue
+    }
+    locked.push({ root, wish })
+  }
+  return locked
 }
 
 door function fresh(force: bool, now: int): bool {
@@ -773,10 +798,10 @@ door function fresh(force: bool, now: int): bool {
 door function settled(snapshot: LocalDiscoverySnapshot): bool {
   const before = cached
   cached = snapshot
-  return before == null || before.targetCount != snapshot.targetCount || before.servers != snapshot.servers
+  return before == null || before.targetCount != snapshot.targetCount || before.servers != snapshot.servers || before.locked != snapshot.locked
 }
 
-function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network, clock, files, random, screen {
+function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network, clock, files, random, screen, secrets {
   if (fresh(force, now)) {
     return false
   }
@@ -787,7 +812,7 @@ function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network,
   return false
 }
 
-function refreshLocalDiscoveryAlso(also: ProbeTarget[], now: int): bool uses shell, network, clock, files, random, screen {
+function refreshLocalDiscoveryAlso(also: ProbeTarget[], now: int): bool uses shell, network, clock, files, random, screen, secrets {
   let targets = servingTargets()
   const before = targets.length
   for (const target of also) {

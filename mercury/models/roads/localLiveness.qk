@@ -270,17 +270,17 @@ function localSizeGbFromTags(body: json.Value, wireModel: string): float | null 
   return null
 }
 
-function probeHeaders(): Map<string, string> uses files, shell, clock, random, screen, secrets {
+function probeHeaders(url: string): Map<string, string> uses files, shell, clock, random, screen, secrets {
   let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
-  const key = localApiKey.resolveLocalApiKey()
+  const key = localApiKey.keyFor(url)
   if (key != null) {
-    headers.set("authorization", `Bearer ${key.key}`)
+    headers.set("authorization", `Bearer ${key}`)
   }
   return headers
 }
 
 function probeAnswer(url: string, timeoutMs: int): ProbeAnswer | null uses files, shell, network, clock, random, screen, secrets {
-  const answer = fetchDeadline.fetchWithProviderDeadline("local", timeoutMs, "GET", url, probeHeaders(), "")
+  const answer = fetchDeadline.fetchWithProviderDeadline("local", timeoutMs, "GET", url, probeHeaders(url), "")
   return answer.status == 0 ? null : { status: answer.status, body: wirecore.parse(answer.body) }
 }
 
@@ -357,9 +357,10 @@ function localCapLine(model: string, elapsedMs: int, phase: string): string {
 
 function localLiveness(law: LocalStreamLaw, model: string, idleMs: int): driver.Liveness uses files, shell, clock, random, screen, secrets {
   const serverWords = law.serverWords
+  const probeUrl = localLivenessProbeUrl(law.server, law.baseUrl)
   return {
-    probeUrl: localLivenessProbeUrl(law.server, law.baseUrl),
-    headers: probeHeaders(),
+    probeUrl,
+    headers: probeHeaders(probeUrl),
     promiseMs: law.promiseMs,
     extendMs: localPromiseExtensionMs(law.promiseMs),
     recheckMs: LOCAL_LIVENESS_RECHECK_MS,

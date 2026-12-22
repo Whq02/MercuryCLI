@@ -25,11 +25,11 @@ door function lostLineSeen(atMs: int): bool {
   return true
 }
 
-door function useChatBootStart(): int uses files, shell, network, clock, random, screen {
+door function useChatBootStart(): int uses files, shell, network, clock, random, screen, secrets {
   return jobs.kept(spawn discovering())
 }
 
-function discovering(): int uses files, shell, network, clock, random, screen {
+function discovering(): int uses files, shell, network, clock, random, screen, secrets {
   localDiscovery.refreshLocalDiscovery(false, clock.now())
   agyModel.refreshAgyModelOptions()
   return 0

@@ -1,6 +1,6 @@
 failure ServerAddressRefused { message: string }
 
-type RememberedServer = { root: string, kind: compatWire.LocalServerKind, cwd?: string, name?: string, typed?: bool, startNeed?: localFitEvaluate.LocalStartNeed }
+type RememberedServer = { root: string, kind: compatWire.LocalServerKind, cwd?: string, name?: string, typed?: bool, keyed?: bool, startNeed?: localFitEvaluate.LocalStartNeed }
 
 type ServerTarget = { kind: compatWire.LocalServerKind, root: string }
 
@@ -83,6 +83,9 @@ function entryOf(row: json.Value): RememberedServer | null {
   if (typed) {
     entry.typed = true
   }
+  if (catalogueBody.flag(row, "keyed") == true) {
+    entry.keyed = true
+  }
   const need = startNeedOf(row.map.get("startNeed"))
   if (need != null) {
     entry.startNeed = need
@@ -117,7 +120,7 @@ function readForWrite(): RememberedServer[] uses files, shell, clock, random, sc
 }
 
 function rowOf(row: RememberedServer): json.Value {
-  if (row.kind == "llamacpp" && row.cwd == null && row.typed == null) {
+  if (row.kind == "llamacpp" && row.cwd == null && row.typed == null && row.keyed == null) {
     return { kind: "string", string: row.root }
   }
   let m: Map<string, json.Value> = new Map()
@@ -131,6 +134,9 @@ function rowOf(row: RememberedServer): json.Value {
   }
   if (row.typed == true) {
     m.set("typed", { kind: "bool", bool: true })
+  }
+  if (row.keyed == true) {
+    m.set("keyed", { kind: "bool", bool: true })
   }
   const need = row.startNeed
   if (need != null) {
@@ -228,7 +234,23 @@ function rememberServerAddress(root: string, kind: compatWire.LocalServerKind) u
   if (!typedRoot(root)) {
     fail ServerAddressRefused { message: "Type an address such as http://192.168.1.20:8080: http or https, a host and a port, nothing after it." }
   }
-  let rows = readForWrite().filter(row => row.root != root)
-  rows.push({ root, kind, typed: true })
+  const before = readForWrite()
+  let rows = before.filter(row => row.root != root)
+  rows.push({ root, kind, typed: true, keyed: before.find(row => row.root == root)?.keyed })
+  write(rows)
+}
+
+function keyedServerRoots(): string[] uses files, shell, clock, random, screen {
+  return rememberedServers().filter(row => row.keyed == true).map(row => row.root)
+}
+
+function giveServerKey(root: string) uses files, shell, clock, random, screen fails files.Denied, durablePublish.DurablePublishError {
+  let rows = readForWrite()
+  const at = rows.findIndex(row => row.root == root)
+  if (at < 0) {
+    rows.push({ root, kind: "openai-compatible", typed: true, keyed: true })
+  } else {
+    rows[at] = { ...rows[at], keyed: true }
+  }
   write(rows)
 }

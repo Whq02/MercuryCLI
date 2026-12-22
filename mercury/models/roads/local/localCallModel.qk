@@ -1,7 +1,7 @@
 const MERCURY_ENGINE_OUTPUT_CEILING = 32768
 const ANSWER_MS = 1000
 const CREDENTIAL_HINT = "the local server is not reachable."
-const AUTH_REMEDY = "the server rejected the request credential \u{2014} set MERCURY_LOCAL_API_KEY to the key the server was started with (its --api-key), or start it keyless."
+const AUTH_REMEDY = "the server asks for a key \u{2014} set MERCURY_LOCAL_API_KEY to the key it was started with (its --api-key), and send that key from its row in /localsetup or with MERCURY_LOCAL_BASE_URL."
 
 function localModelAcceptsEffort(record: localDiscovery.LocalModelRecord): bool {
   if (record.server == "ollama" || record.server == "lmstudio" || record.server == "mercury") {
@@ -46,6 +46,10 @@ function undiscoveredLocalHint(modelId: string, ended: bool): string {
     return `${shared}; /model re-probes on open.`
   }
   const snapshot = localDiscovery.getCachedLocalDiscovery()
+  const locked = snapshot?.locked.at(0)
+  if (locked != null) {
+    return locked.wish == "asks" ? `${locked.root} asks for a key \u{2014} its row in /localsetup sends it the key in MERCURY_LOCAL_API_KEY; MERCURY_LOCAL_BASE_URL does the same in a script.` : `${locked.root} does not accept the key in MERCURY_LOCAL_API_KEY \u{2014} set it to the key this server was started with (its --api-key).`
+  }
   const ollama = snapshot == null ? null : snapshot.servers.find(server => server.kind == "ollama")
   if (ollama != null) {
     return `no local server lists this model \u{2014} ${ollama.label} answers but has not pulled '${wire}': ollama pull ${wire} (or ${localAccounts.LOCAL_PULL_RECOMMENDATION}); /model lists what is pulled and re-probes on open.`
@@ -305,7 +309,7 @@ function admit(target: route.Target, request: dialog.Request, now: int, show: bo
   if (record.server == "mercury" || (record.server == "llamacpp" && record.preservesReasoning == true)) {
     words.push("replay")
   }
-  const key = localApiKey.resolveLocalApiKey()
+  const key = localApiKey.keyFor(record.baseUrl)
   return { refusal: "", kind: "", target: { family: "local", wire: ollama ? "ollamachat" : "completions", host: at.host, port: at.port, path: at.path, model: record.instanceId ?? record.id, auth: key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: record.server } }
 }
 
@@ -387,8 +391,8 @@ function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.R
   return json.stringify(extras)
 }
 
-function credential(): string | null uses files, shell, clock, random, screen, secrets {
-  return localApiKey.resolveLocalApiKey()?.key
+function credential(target: route.Target): string | null uses files, shell, clock, random, screen, secrets {
+  return localApiKey.keyFor(`${target.plain == false ? "https" : "http"}://${target.host}:${target.port}`)
 }
 
 function remedy(): compatChatCallModel.Remedy {

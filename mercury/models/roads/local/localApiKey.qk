@@ -1,5 +1,12 @@
 type LocalKey = { key: string, source: "env" | "stored" }
 
+type GivenKey = { key: string, addresses: string[] }
+
+type KeyWish = "asks" | "refuses"
+
+let given: GivenKey | null = null
+cache(64) let wishes: Map<string, KeyWish> = new Map()
+
 door function envKey(): string | null uses secrets {
   const value = (secrets.env("MERCURY_LOCAL_API_KEY") ?? "").trim()
   return value == "" ? null : value
@@ -16,6 +23,43 @@ function resolveLocalApiKey(): LocalKey | null uses files, shell, clock, random,
   }
   const stored = providerSecrets.readStoredLocalApiKey()
   return stored == null ? null : { key: stored, source: "stored" }
+}
+
+function addressOf(url: string): string {
+  const at = route.address(url)
+  return at == null ? "" : `${at.plain ? "http" : "https"}://${at.host}:${at.port}`
+}
+
+function givenAddresses(): string[] uses files, shell, clock, random, screen {
+  const named = (flagRegistry.flagEnv("MERCURY_LOCAL_BASE_URL") ?? "").trim()
+  return [named, ...ggufServers.keyedServerRoots()].map(url => addressOf(url)).filter(address => address != "")
+}
+
+door function hold(next: GivenKey | null) {
+  given = next
+}
+
+door function wished(url: string, wish: KeyWish) {
+  wishes.set(addressOf(url), wish)
+}
+
+door function wishOf(url: string): KeyWish | null {
+  return wishes.get(addressOf(url))
+}
+
+door function heldKeyFor(url: string): string | null {
+  const address = addressOf(url)
+  return given != null && wishes.has(address) && given.addresses.includes(address) ? given.key : null
+}
+
+function readGivenKey() uses files, shell, clock, random, screen, secrets {
+  const own = resolveLocalApiKey()
+  hold(own == null ? null : { key: own.key, addresses: givenAddresses() })
+}
+
+function keyFor(url: string): string | null uses files, shell, clock, random, screen, secrets {
+  readGivenKey()
+  return heldKeyFor(url)
 }
 
 function localKeySource(): "env" | "stored" | null uses files, shell, secrets {

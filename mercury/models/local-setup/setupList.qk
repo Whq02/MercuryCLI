@@ -6,6 +6,7 @@ type SetupAct =
   | { kind: "folder" }
   | { kind: "address" }
   | { kind: "forget", root: string }
+  | { kind: "key", root: string }
   | { kind: "repo", repo: string }
   | { kind: "search" }
   | { kind: "none", words: string }
@@ -127,7 +128,7 @@ function failedModel(recipe: recipes.HostRecipe, words: string): ggufModels.Gguf
   return { recipe, words, error: words }
 }
 
-function readSetupRunning(): SetupGroupRead uses files, shell, network, clock, random, screen {
+function readSetupRunning(): SetupGroupRead uses files, shell, network, clock, random, screen, secrets {
   localDiscovery.refreshLocalDiscovery(true, clock.now())
   const servers = localDiscovery.getCachedLocalDiscovery()?.servers ?? []
   const all = localDiscovery.cachedLocalModels()
@@ -146,9 +147,19 @@ function readSetupRunning(): SetupGroupRead uses files, shell, network, clock, r
       rows.push({ selects: [...sessionIds(model.id, server.kind), ...sessionIds(named, server.kind)], id: `running:${server.root}:${model.id}`, group: "running", name: model.displayName ?? named, size: weights != null ? hostBank.bytesWords(weights) : "", state, ctx: window != null ? `${ggufFit.ggufWindowWords(window)} ctx` : "", enter: "manage", dim: false, tag: `${model.id}${itemGap.GAP}${state}`, act: { kind: "gguf", pick } })
     }
   }
+  for (const server of localDiscovery.getCachedLocalDiscovery()?.locked ?? []) {
+    rows.push(lockedRow("running", server))
+  }
   const serving = servers.filter(server => server.models.length > 0)
   const status = serving.length == 0 ? "nothing is serving" : `${serving.length} ${plural(serving.length, "server", "servers")}${itemGap.GAP}${serving.map(server => `${localCatalogue.localServerName(server.kind)} on ${hostOf(server.root)}`).join(", ")}`
   return { heading: { group: "running", status }, rows }
+}
+
+function lockedRow(group: SetupGroup, server: localDiscovery.LockedServer): SetupRow uses files, shell, secrets {
+  const held = localApiKey.localKeySource() != null
+  const state = !held ? "asks for a key" : server.wish == "asks" ? "asks for a key \u{2014} \u{21b5} sends it yours" : "does not accept your key"
+  const act: SetupAct = held && server.wish == "asks" ? { kind: "key", root: server.root } : { kind: "none", words: `${server.root}: set MERCURY_LOCAL_API_KEY to the key of this server, then start Mercury again` }
+  return { id: `${group}:key:${server.root}`, group, name: hostOf(server.root), size: "", state, ctx: "", enter: act.kind == "key" ? "send the key" : SETUP_WHY_WORDS, dim: act.kind != "key", tag: `${server.root}${itemGap.GAP}${state}`, act }
 }
 
 function sizedInBank(recipe: recipes.HostRecipe, directory: string, folder: string, setup: SetupMachine): ggufModels.GgufModel uses files, shell, network, clock, random, screen {
@@ -301,7 +312,7 @@ function searchSetupHub(query: string, setup: SetupMachine): SetupGroupRead uses
   return { heading: { group: "hub", status: `${rows.length} ${plural(rows.length, "repository", "repositories")} for "${text}"` }, rows: rows.length > 0 ? rows : [searched] }
 }
 
-function readSetupOllama(setup: SetupMachine): SetupGroupRead uses files, shell, network, clock, random, screen {
+function readSetupOllama(setup: SetupMachine): SetupGroupRead uses files, shell, network, clock, random, screen, secrets {
   const measured = `fits measured against ${localServerMemory.gibWords(setup.machine.limitBytes)}, ${setup.machine.source}`
   if (!setup.ollama) {
     return { heading: { group: "ollama", status: "not installed \u{2014} \u{21b5} installs it", act: { value: "ollama", words: "installs it" } }, rows: [] }
@@ -318,13 +329,18 @@ function readSetupOllama(setup: SetupMachine): SetupGroupRead uses files, shell,
   return { heading: { group: "ollama", status, act: { value: "ollama", words: server == null ? "starts it" : "sets one up" } }, rows }
 }
 
-function readSetupAddresses(): SetupGroupRead uses files, shell, network, clock, random, screen {
+function readSetupAddresses(): SetupGroupRead uses files, shell, network, clock, random, screen, secrets {
   const typed = ggufServers.rememberedServers().filter(row => row.typed == true)
   localDiscovery.refreshLocalDiscovery(false, clock.now())
   const servers = localDiscovery.getCachedLocalDiscovery()?.servers ?? []
   let rows: SetupRow[] = []
   for (const row of typed) {
     const server = servers.find(known => known.root == row.root)
+    const locked = server != null ? null : localDiscovery.getCachedLocalDiscovery()?.locked.find(known => known.root == row.root)
+    if (locked != null) {
+      rows.push(lockedRow("address", locked))
+      continue
+    }
     const state = server != null ? `${localCatalogue.localServerName(row.kind)}${itemGap.GAP}${server.models.length} ${plural(server.models.length, "model", "models")}` : "not answering \u{2014} \u{21b5} forgets it"
     const act: SetupAct = server != null ? { kind: "none", words: `${row.root} is listed under RUNNING HERE` } : { kind: "forget", root: row.root }
     rows.push({ id: `address:${row.root}`, group: "address", name: hostOf(row.root), size: "", state, ctx: "", enter: server != null ? "" : "forget", dim: server == null, tag: `${row.root}${itemGap.GAP}${state}`, act })
@@ -344,17 +360,20 @@ function connectSetupAddress(text: string): string uses files, shell, network, c
     root = root.slice(0, root.length - 3)
   }
   const server = localDiscovery.probeTarget({ kind: "openai-compatible", root })
-  if (server == null) {
+  if (server == null && localApiKey.wishOf(root) == null) {
     fail setupTypes.SetupFailed { message: `Nothing answered at ${root}: check the address and that its server is up, then type it again.` }
   }
   try {
-    ggufServers.rememberServerAddress(root, server.kind)
+    ggufServers.rememberServerAddress(root, server?.kind ?? "openai-compatible")
   } catch (e: ggufServers.ServerAddressRefused) {
     fail setupTypes.SetupFailed { message: e.message }
   } catch (e: files.Denied) {
     fail setupTypes.SetupFailed { message: `${e.path} could not be written` }
   } catch (e: durablePublish.DurablePublishError) {
     fail setupTypes.SetupFailed { message: e.message }
+  }
+  if (server == null) {
+    return `${root} asks for a key${itemGap.GAP}remembered${itemGap.GAP}its row sends the key`
   }
   return `${localCatalogue.localServerName(server.kind)} at ${root}${itemGap.GAP}${server.models.length} ${plural(server.models.length, "model", "models")}${itemGap.GAP}remembered`
 }

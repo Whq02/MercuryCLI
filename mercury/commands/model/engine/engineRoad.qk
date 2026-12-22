@@ -120,7 +120,7 @@ function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.A
   return "done"
 }
 
-function switchToEngine(served: localEngineContracts.EngineServed): SwitchOutcome uses files, shell, network, clock, random, screen {
+function switchToEngine(served: localEngineContracts.EngineServed): SwitchOutcome uses files, shell, network, clock, random, screen, secrets {
   const root = `http://${engineFacts.servedAddress(served.port)}`
   const noSession = !focusedConnector.hasFocusedSession()
   const result = setupChoose.pickLocalModel(served.name, root, "mercury", noSession ? saveDefault : switchSession, clock.now(), alsoFor(root))
@@ -155,7 +155,7 @@ function pulled(row: localEngineContracts.EngineModelRow): bool uses files, shel
   return true
 }
 
-function started(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen {
+function started(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen, secrets {
   const key = row.repo
   const name = row.shortName
   setAct(key, { kind: "starting", name, port: 0, seconds: 0 })
@@ -211,7 +211,7 @@ function started(row: localEngineContracts.EngineModelRow, window: int) uses fil
   setNotice(parts.length > 0 ? parts.join(itemGap.GAP) : null)
 }
 
-function serveEngineRow(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen {
+function serveEngineRow(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen, secrets {
   const key = row.repo
   const running = engineRoadActs().get(key)
   if (running != null && (running.kind == "pulling" || running.kind == "starting")) {
@@ -224,7 +224,7 @@ function serveEngineRow(row: localEngineContracts.EngineModelRow, window: int) u
   released(key)
 }
 
-function stopEngineRow(repo: string, served: localEngineContracts.EngineServed[]): string uses files, shell, network, clock, random, screen fails engineServe.EngineStopFailed {
+function stopEngineRow(repo: string, served: localEngineContracts.EngineServed[]): string uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed {
   const act = engineRoadActs().get(repo)
   if (act != null && act.kind == "pulling") {
     stopAsked(repo)
@@ -267,7 +267,7 @@ function installLlamaCppThen(plan: engineInstall.LlamaCppInstallPlan): bool uses
   return true
 }
 
-function onEngineAct(act: engineRows.EngineAct, read: Reader) uses files, shell, network, clock, random, screen fails engineServe.EngineStopFailed {
+function onEngineAct(act: engineRows.EngineAct, read: Reader) uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed {
   const facts = read(false)
   const plan = facts.install
   switch (act.kind) {

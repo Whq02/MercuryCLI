@@ -1,34 +1,13 @@
-type Health = { status: int, body: json.Value }
-
 type EngineLoading = { root: string, name: string, where: string, model: string, budgetMs: int, sinceMs: int }
 
 const ENGINE_LOAD_POLL_MS = 1000
 
-function health(root: string): Health | null uses files, shell, network, clock, random, screen, secrets {
+function health(root: string): localDiscovery.Asked | null uses network {
   const url = `${root}/health`
-  const port = localDiscovery.loopbackPort(url)
-  if (port == null) {
-    return null
-  }
-  let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
-  const key = localApiKey.resolveLocalApiKey()
-  if (key != null) {
-    headers.set("authorization", `Bearer ${key.key}`)
-  }
-  let c = localFetch.request(port, "GET", "/health", fetchDeadline.withFetchDefaults(headers), "", localDiscovery.LOCAL_PROBE_TIMEOUT_MS)
-  let parts: string[] = []
-  while (!c.done) {
-    const piece = loophttp.next(c)
-    if (piece.length > 0) {
-      parts.push(String.fromCharCode(...piece))
-    }
-  }
-  loophttp.close(c)
-  const status = c.http.code
-  return status == 0 ? null : { status, body: wirecore.parse(parts.join("")) }
+  return localDiscovery.loopbackPort(url) == null ? null : localDiscovery.askJson(url, "GET", "")
 }
 
-function loadingName(answer: Health | null): string | null {
+function loadingName(answer: localDiscovery.Asked | null): string | null {
   if (answer == null || answer.status != 503 || answer.body == null || answer.body.kind != "map") {
     return null
   }

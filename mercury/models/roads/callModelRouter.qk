@@ -193,7 +193,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
       headers.set("x-grok-model-override", target.model)
     }
   } else if (target.family == "openai-compat" || target.family == "local" || target.family == "qwen") {
-    const key = typed ?? (target.family == "local" ? localCallModel.credential() : target.family == "qwen" ? qwenCallModel.credential() : compatCallModel.credential(target))
+    const key = typed ?? (target.family == "local" ? localCallModel.credential(target) : target.family == "qwen" ? qwenCallModel.credential() : compatCallModel.credential(target))
     if (key != null) {
       sentOn = spendCredential.keyId(key)
       headers.set("authorization", `Bearer ${key}`)

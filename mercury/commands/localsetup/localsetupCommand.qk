@@ -9,6 +9,7 @@ type Action =
   | { kind: "checklist", epoch: int, pick: ggufRoad.GgufPick }
   | { kind: "ollama" }
   | { kind: "forget", root: string }
+  | { kind: "key", root: string }
   | { kind: "submit", act: "folder" | "address", text: string }
 
 type Submitted = { refused: string | null, line: string | null }
@@ -115,14 +116,10 @@ function working() uses files, shell, network, clock, random, screen, secrets {
         ollamaRoad()
       },
       { kind: "forget", root } => {
-        try {
-          ggufServers.forgetGgufServer(root)
-        } catch (e: files.Denied) {
-          said(`${e.path} could not be written`)
-        } catch (e: durablePublish.DurablePublishError) {
-          said(e.message)
-        }
-        SetupList.opened(queryNow())
+        kept(() => ggufServers.forgetGgufServer(root))
+      },
+      { kind: "key", root } => {
+        kept(() => ggufServers.giveServerKey(root))
       },
       { kind: "submit", act, text } => {
         submit(act, text)
@@ -131,6 +128,17 @@ function working() uses files, shell, network, clock, random, screen, secrets {
     chat.repaint(clock.now())
   }
   SetupList.closed()
+}
+
+function kept(change: () => void uses files, shell, clock, random, screen fails files.Denied | durablePublish.DurablePublishError) uses files, shell, network, clock, random, screen, secrets {
+  try {
+    change()
+  } catch (e: files.Denied) {
+    said(`${e.path} could not be written`)
+  } catch (e: durablePublish.DurablePublishError) {
+    said(e.message)
+  }
+  SetupList.opened(queryNow())
 }
 
 function submit(act: "folder" | "address", text: string) uses files, shell, network, clock, random, screen {
@@ -185,6 +193,10 @@ function picked(choice: SetupList.SetupListPick) {
     { kind: "forget", root } => {
       entered({ kind: "list" })
       asked({ kind: "forget", root })
+    },
+    { kind: "key", root } => {
+      entered({ kind: "list" })
+      asked({ kind: "key", root })
     },
     { kind: "none", words } => {
       said(words)

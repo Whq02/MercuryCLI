@@ -253,7 +253,7 @@ function conversationServedBy(history: dialog.Turn[], model: string): bool {
   return history.some(turn => turn.role == "assistant" && turn.model == model)
 }
 
-function resolveRecord(model: string): localDiscovery.LocalModelRecord | null uses shell, network, clock, files, random, screen {
+function resolveRecord(model: string): localDiscovery.LocalModelRecord | null uses shell, network, clock, files, random, screen, secrets {
   if (!localCatalogue.isLocalModelId(model)) {
     return null
   }
@@ -425,9 +425,8 @@ function tick(key: string) uses files, shell, screen, network, clock, random, se
   if (knobs == null) {
     return
   }
-  const apiKey = localApiKey.resolveLocalApiKey()?.key
   const root = serverRootOf(record)
-  const ps = localDiscovery.answerOf(localDiscovery.askJsonKeyed(`${root}/api/ps`, "GET", "", localDiscovery.LOCAL_PROBE_TIMEOUT_MS, apiKey))
+  const ps = localDiscovery.answerOf(localDiscovery.askJson(`${root}/api/ps`, "GET", ""))
   const entry = wirecore.list(ps, "models").find(each => localDiscovery.field(each, "model") == record.id || localDiscovery.field(each, "name") == record.id)
   const window = record.contextWindow
   const verdict = keepAliveTouchDue(entry, knobs, clock.now(), window != null && window.source == "served" ? window.tokens : null)
@@ -435,7 +434,7 @@ function tick(key: string) uses files, shell, screen, network, clock, random, se
     return
   }
   const body = `{"model":${json.stringify(record.id)},"keep_alive":"${LOCAL_KEEP_ALIVE_HOLD}","options":{${knobs.numCtx == null ? "" : `"num_ctx":${knobs.numCtx},`}"num_batch":${knobs.numBatch}}}`
-  const answer = localDiscovery.askJsonKeyed(`${root}/api/generate`, "POST", body, LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS, apiKey)
+  const answer = localDiscovery.askJsonWithin(`${root}/api/generate`, "POST", body, LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS)
   if (answer == null || !answer.ok) {
     log(`keep-alive touch of ${record.id} got no answer`)
     return
