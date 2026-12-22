@@ -153,6 +153,8 @@ function stampStopped(rec: ConcourseWorkerRecordV1, by: string, retired: Retired
     parkRequestedAt: null,
     parkRequestedBy: null,
     parkRequestedReason: null,
+    pausedAt: null,
+    pausedBy: null,
     crash: null
   }
 }
