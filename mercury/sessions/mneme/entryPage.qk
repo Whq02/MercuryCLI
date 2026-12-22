@@ -105,7 +105,9 @@ function composeEntryPage(entries: ledger.Entry[], sessionId: string, zone: loca
   const last = ledger.lastThatAsked(entries, sessionId)
   const journalEntry = journal.journalOnEntryPage() ? journal.lastJournalEntry(projectKey) : null
   if (last != null) {
-    for (const line of lastSession.lastSessionLines(last, lastSession.lastSessionFacts(last.sessionId), (iso: string): string => stampLocalIso(zone, iso), last.sessionId == left)) {
+    const facts = lastSession.lastSessionFacts(last.sessionId)
+    const told = mnemePaths.isMnemeEnabled() ? facts : { ...facts, title: null, request: null }
+    for (const line of lastSession.lastSessionLines(last, told, (iso: string): string => stampLocalIso(zone, iso), last.sessionId == left)) {
       lines.push(line)
     }
     const note = ledger.noteGivenBy(last)
