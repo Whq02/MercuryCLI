@@ -40,6 +40,7 @@ type Face = {
   updateLine: string | null,
   updateAt: int,
   toolsLeft: int,
+  listRead: int,
   warnSeq: int,
   warnInitial: bool,
   overChat: bool,
@@ -54,14 +55,54 @@ function birthReceipt(f: Face): string {
   return latest != null && (latest.seq > f.warnSeq || f.warnInitial) ? latest.receipt.text : ""
 }
 
-function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {
+function chipsOf(cwd: string, listOver: bool): splashCore.Chips uses files, shell, secrets {
   const dir = bootCardFacts.projectDisplayName(cwd)
   const chosen = engineModel.getUserSpecifiedModelSetting()
   if (chosen != null) {
     return { model: chooseAModel.isChooseAModel(chosen) ? "none chosen" : engineModel.renderModelChip(engineModel.parseUserSpecifiedModel(chosen)), dir }
   }
   const decision = computedDefault.computedDefault()
-  return { model: decision.source == "keyless" ? decision.row : engineModel.renderModelChip(engineModel.getDefaultEngineModel()), dir }
+  if (decision.source != "keyless") {
+    return { model: engineModel.renderModelChip(engineModel.getDefaultEngineModel()), dir }
+  }
+  return { model: decision.considered.length == 0 ? decision.row : !listOver && computedDefault.defaultListUnread() ? "reading the model list" : "none chosen", dir }
+}
+
+function defaultList(): int uses files, screen, shell, network, clock, random, secrets {
+  computedDefault.readComputedDefaultCatalogue()
+  return 0
+}
+
+door function defaultListBegun(): int uses files, screen, shell, network, clock, random, secrets {
+  return jobs.kept(spawn defaultList())
+}
+
+door function defaultListOver(token: int): bool {
+  return jobs.ended(token)
+}
+
+function keptLists() uses files, shell, clock, random, screen, secrets {
+  if (computedDefault.defaultListUnread()) {
+    catalogueKeep.loadKept()
+    computedDefault.resetComputedDefaultMemo()
+  }
+}
+
+function chipsDue(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
+  keptLists()
+  if (f.listRead <= 0) {
+    f.listRead = computedDefault.defaultListUnread() ? defaultListBegun() : 0
+  }
+  f.chips = chipsOf(processState.getOriginalCwd(), false)
+}
+
+function chipsRead(mut f: Face) uses files, shell, screen, clock, secrets {
+  if (f.listRead <= 0 || !defaultListOver(f.listRead)) {
+    return
+  }
+  f.listRead = -1
+  f.chips = chipsOf(processState.getOriginalCwd(), true)
+  paint(f, clock.now())
 }
 
 function compactOf(columns: int, rows: int): bool {
@@ -311,7 +352,7 @@ function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: ke
     return
   }
   f.picker = null
-  f.chips = chipsOf(processState.getOriginalCwd())
+  chipsDue(f)
   if (picker.signInAsked) {
     f.loginsFamily = picker.signIn ?? ""
     f.logins = true
@@ -420,7 +461,7 @@ function visitLogins(mut f: Face) uses files, shell, screen, network, clock, ran
   f.previous = compositor.start()
   f.reader = keys.start(chat.PASTE)
   f.facts = bootCardFacts.scanBootFaceFacts(processState.getOriginalCwd(), processState.getSessionId(), clock.now())
-  f.chips = chipsOf(processState.getOriginalCwd())
+  chipsDue(f)
   f.began = clock.now()
 }
 
@@ -475,12 +516,13 @@ type Home = {
   motion: bool
 }
 
-function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets, clock {
+function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets, clock, random, screen {
+  keptLists()
   terminalProfile.fitTerminal()
   const motion = motionGovernor.readMotion()
   return {
     facts: bootCardFacts.scanBootFaceFacts(cwd, host, now),
-    chips: chipsOf(cwd),
+    chips: chipsOf(cwd, false),
     liveCount: queries.countLiveConcourseWorkers(),
     modelDefaultDoor: sessionDefaultsKey.sessionDefaultsKeyOn(),
     motion: !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
@@ -532,6 +574,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     updateLine: quietUpdateNotice.takeFaceUpdateNotice(),
     updateAt: now,
     toolsLeft: 0,
+    listRead: 0,
     warnSeq: seatReceipts.latestWarningSnapshot()?.seq ?? 0,
     warnInitial: seatReceipts.recentWarningReceipt() != null || seatReceipts.hasQueuedWarningReceipt(),
     pickerZones: [],
@@ -628,6 +671,9 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     Chat.warmOpening(resume.transcriptPath ?? "", resume.dir, "", "")
   }
   ConcourseScreen.warm(f.overChat)
+  if (f.landing == null) {
+    chipsDue(f)
+  }
   if (f.concourse) {
     visits(f)
   }
@@ -642,9 +688,10 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       f.toolsLeft = left
       paint(f, now)
     }
+    chipsRead(f)
     const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" || DefaultPicker.reads(f.picker) ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
+    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" || f.listRead > 0 || DefaultPicker.reads(f.picker) ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     ownedDaemon.pokeChanges()
     const read = screen.keys(drawPace.listening(wait))
     const heard = drawPace.heard(read)

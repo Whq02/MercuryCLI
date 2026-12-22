@@ -2601,7 +2601,7 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses files, shell, s
   return true
 }
 
-door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell, secrets, clock {
+door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell, secrets, clock, random, screen {
   if (previous != 0) {
     jobs.cancel(previous)
   }

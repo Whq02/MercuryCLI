@@ -275,6 +275,10 @@ function readDefaultCatalogue() uses files, screen, shell, network, clock, rando
   }
 }
 
+function defaultListUnread(): bool uses files, shell, secrets {
+  return engineModel.getUserSpecifiedModelSetting() == null && computedDefault().considered.at(0)?.verdict.unfetched == true
+}
+
 const MEMO_TTL_MS = 2000
 
 type Memo = { at: int, epoch: int, catalogue: int, decision: ComputedDefault }
