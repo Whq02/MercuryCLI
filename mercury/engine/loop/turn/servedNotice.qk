@@ -18,6 +18,9 @@ function noted(target: route.Target, mut request: dialog.Request, session: chat.
   for (const line of refusedTools.takeUntold(request.seat ?? "")) {
     told(request, session, line)
   }
+  if (oauthLifecycle.takeWriteBackNotice()) {
+    told(request, session, "Mercury 2.0 kept your new Claude sign-in but could not update the 1.1 Keychain entry.")
+  }
   const departed = servedModel.departure(target, reply)
   if (departed == null || departed.blocked || !servedModel.firstTold(session.crew.name, departed)) {
     return

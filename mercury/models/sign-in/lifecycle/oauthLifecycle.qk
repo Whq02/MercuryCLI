@@ -17,6 +17,7 @@ let expiresAt = 0
 let refreshedAt = 0
 let account = ""
 let refreshDead = false
+let writeBackNotice = ""
 
 door function heldAccount(): string {
   return account
@@ -326,11 +327,19 @@ door function shared(home: string, seen: string, token: string, access: string |
     const fresh = secureStorage.get(REFRESH) ?? ""
     if (theirStore.write(home, record, theirStore.withPair(record, { accessToken: secureStorage.get(ACCESS) ?? "", refreshToken: fresh, expiresAt: expiry() }))) {
       secureStorage.set(SHARED, fresh)
+    } else if (record.keychain && writeBackNotice == "") {
+      writeBackNotice = "pending"
     }
     return ""
   } finally {
     theirStore.unlock(dir)
   }
+}
+
+door function takeWriteBackNotice(): bool {
+  if (writeBackNotice != "pending") return false
+  writeBackNotice = "shown"
+  return true
 }
 
 function strangers(home: string): bool uses files, shell {
