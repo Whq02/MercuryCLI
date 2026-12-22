@@ -76,6 +76,8 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   if (named != null) {
     processState.setEngineModelOverride(named == "default" ? engineModel.getDefaultEngineModelSetting() : named)
+  } else {
+    startModel.standing(headless)
   }
   if (runMode && named != null && named != "default") {
     const model = engineModel.parseUserSpecifiedModel(named)

@@ -21,21 +21,54 @@ function rowTarget(value: string): string {
   return engineModel.normalizeModelStringForAPI(engineModel.parseUserSpecifiedModelRaw(engineModel.normalizeModelStringForAPI(value)))
 }
 
-function resolveCatalogueSpelling(bare: string): string | null {
-  const catalogue = modelOptions.getModelOptions()
-  const want = foldModelSpelling(engineModel.normalizeModelStringForAPI(bare))
-  if (want.length == 0) {
-    return null
-  }
+function spelled(rows: FoldableRow[], want: string): string[] {
   let hits: string[] = []
-  for (const row of foldableRows(catalogue)) {
+  for (const row of rows) {
     const target = rowTarget(row.value)
     const named = foldModelSpelling(engineModel.normalizeModelStringForAPI(row.value)) == want || (!idSpaces.isCarrierShapedId(row.value) && foldModelSpelling(engineModel.normalizeModelStringForAPI(row.label)) == want)
     if (named && !hits.includes(target)) {
       hits.push(target)
     }
   }
+  return hits
+}
+
+function resolveCatalogueSpelling(bare: string): string | null {
+  const want = foldModelSpelling(engineModel.normalizeModelStringForAPI(bare))
+  if (want.length == 0) {
+    return null
+  }
+  const hits = spelled(foldableRows(modelOptions.getModelOptions()), want)
   return hits.length == 1 ? hits[0] : null
+}
+
+function knownRows(): FoldableRow[] {
+  let rows: FoldableRow[] = []
+  for (const keys of builtInModelTable.FAMILY_GENERATIONS.values()) {
+    for (const key of keys) {
+      const id = builtInModelTable.firstPartyOf(key)
+      rows.push({ value: id, label: engineModel.getMarketingNameForModel(id) ?? id })
+    }
+  }
+  for (const pin of gptPins.GPT_DISPLAY_PINS) {
+    rows.push({ value: pin.id, label: pin.displayName })
+  }
+  for (const word of bareFamilyWords.BARE_FAMILY_WORDS) {
+    for (const row of bareFamilyWords.knownRows(word)) {
+      rows.push({ value: row.id, label: row.displayName })
+    }
+  }
+  return rows
+}
+
+function knownSpelling(bare: string): string | null {
+  const want = foldModelSpelling(engineModel.normalizeModelStringForAPI(bare))
+  const hits = want.length == 0 ? [] : spelled(knownRows(), want)
+  return hits.length == 1 ? hits[0] : null
+}
+
+function isSpelling(bare: string): bool {
+  return route.pick(bare) == null || (!idSpaces.isCarrierShapedId(bare) && (bare != bare.toLowerCase() || bare.includes(" ")))
 }
 
 function catalogueSpellingExamples(limit: int): string[] {

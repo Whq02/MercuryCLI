@@ -39,6 +39,20 @@ function refusalOf(model: string): string uses files, shell, secrets, clock, ran
   return family == "" ? "" : callModelRouter.words({ kind: "signin", model: opened.selector, effort: "", login: family })
 }
 
+function standing(headless: bool) uses files, shell, network, clock, random, screen, secrets {
+  const typed = settings.text("engine", "model").trim()
+  if (!headless || typed == "" || engineModel.pinnedModelSetting() != null || engineModel.parseStandingModel(typed) != typed) {
+    return
+  }
+  const word = bareFamilyWords.BARE_FAMILY_WORDS.find(item => item.word == typed.toLowerCase())
+  const known = idSpaces.recognizeModelId(typed)
+  if (word == null && known.kind != "unrecognised" && !modelSpellingFold.isSpelling(typed)) {
+    return
+  }
+  mercuryModel.facts()
+  modelNameRoad.readLists(word != null ? [word.route] : known.kind == "declared" ? [known.route] : catalogueOnDemand.unreadFamilies(), modelNameRoad.LISTS_WAIT_MS, clock.now())
+}
+
 function namesNone(model: string, selector: string): string uses shell {
   const matched = modelNameRoad.matchReachableModelName(model, "ask")
   return matched == null ? callModelRouter.words({ kind: "model", model: selector, effort: "", login: "" }) : modelNameRoad.modelNameHeadlessRefusal(matched, "--model")

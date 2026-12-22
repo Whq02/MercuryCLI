@@ -139,22 +139,38 @@ function getDefaultEngineModel(): string uses files, shell, secrets {
   return parseUserSpecifiedModel(getDefaultEngineModelSetting())
 }
 
-function getUserSpecifiedModelSetting(): string | null uses files, shell {
+function pinnedModelSetting(): string | null uses shell {
   const override = processState.getEngineModelOverride()
   if (override != null) {
     return override
   }
   const envModel = flagRegistry.flagEnv("MERCURY_MODEL")
-  if (envModel != null && envModel != "") {
-    return envModel
+  return envModel != null && envModel != "" ? envModel : null
+}
+
+function getUserSpecifiedModelSetting(): string | null uses files, shell {
+  const pinned = pinnedModelSetting()
+  if (pinned != null) {
+    return pinned
   }
   const saved = settings.text("engine", "model")
   return saved == "" ? null : saved
 }
 
 function getEngineModel(): string uses files, shell, secrets {
-  const setting = getUserSpecifiedModelSetting()
-  return setting == null ? getDefaultEngineModel() : parseUserSpecifiedModel(setting)
+  const pinned = pinnedModelSetting()
+  if (pinned != null) {
+    return parseUserSpecifiedModel(pinned)
+  }
+  const saved = settings.text("engine", "model")
+  return saved == "" ? getDefaultEngineModel() : parseStandingModel(saved)
+}
+
+function parseStandingModel(saved: string): string {
+  const parsed = parseUserSpecifiedModel(saved)
+  const bare = normalizeModelStringForAPI(parsed).trim()
+  const known = parsed == saved.trim() && modelSpellingFold.isSpelling(bare) ? modelSpellingFold.knownSpelling(bare) : null
+  return known == null ? parsed : `${known}${hasContext1mSuffix(parsed) ? CONTEXT_SUFFIX : ""}`
 }
 
 function parseUserSpecifiedModel(input: string): string {
@@ -179,7 +195,7 @@ function parseUserSpecifiedModelCore(input: string, catalogueFold: bool): string
   if (familyRow != null) {
     return `${familyRow}${reattach}`
   }
-  if (catalogueFold && route.pick(bare) == null) {
+  if (catalogueFold && modelSpellingFold.isSpelling(bare)) {
     const resolved = modelSpellingFold.resolveCatalogueSpelling(bare)
     if (resolved != null) {
       return `${resolved}${reattach}`
