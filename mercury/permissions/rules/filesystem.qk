@@ -59,6 +59,7 @@ const DANGEROUS_DIRECTORIES = [".git", ".husky", ".vscode", ".idea", ".mercury"]
 const ENV_FILE_TEMPLATE_WORDS = ["example", "sample", "template"]
 const ENV_FILE_WILDCARD = "__wildcard__"
 const MERCURY_CONFIG_DIRECTORIES = ["hooks", "agents", "skills", "extensions"]
+const WORKTREE_FOLDERS = ["worktrees", "daemon/worktrees"]
 const MERCURY_WORKING_FOLDERS = ["verify", "test-runs", "ide-transactions", "reviews", "health", "engine", "cache-clock"]
 const MERCURY_CONFIG_FILES = ["mcp.json", "dap-adapters.json", "wards.json", "gates.json", "launch.json", "keybindings.json", "engine-suites.json", "worktree-setup.json", "agent-overrides.json"]
 const INSTRUCTION_FILES = ["mercury.md", "mercury.local.md", "agents.md"]
@@ -445,7 +446,7 @@ function isProductConfigPath(expandedPath: string, instructionEstate: bool, work
       for (const dir of [joinWithSep(start, home), mercuryHome(), profiles.firstProfileHome()]) {
         bases = bases.concat(protectedPaths.protectedPathForms(dir, cwd()))
       }
-      if (bases.some(base => expandedPath == base || (expandedPath.startsWith(`${base}/`) && !(worktreesApart && expandedPath.startsWith(`${base}/worktrees/`))))) {
+      if (bases.some(base => expandedPath == base || (expandedPath.startsWith(`${base}/`) && !(worktreesApart && WORKTREE_FOLDERS.some(folder => expandedPath.startsWith(`${base}/${folder}/`)))))) {
         return true
       }
     }
