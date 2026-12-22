@@ -55,6 +55,7 @@ function projectionsWatches(): watchRoot.WatchedRoot[] uses files, shell {
 
 let projectionsSeen = 0
 let watchFor = 0
+let openingFor = 0
 
 door function seenProjections(): int {
   return projectionsSeen
@@ -93,13 +94,29 @@ function projectionMoves(mine: int, w: watchRoot.WatchedRoot): int uses files, s
   return 0
 }
 
-door function watchProjections(mine: int) uses files, shell, clock {
-  const watches = projectionsWatches()
-  if (watches.length > 0) {
+function opening(mine: int): int uses files, shell, clock {
+  projectionsOpened(mine, projectionsWatches())
+  return 0
+}
+
+door function projectionsOpened(mine: int, watches: watchRoot.WatchedRoot[]) uses files, shell, clock {
+  if (openingFor == mine) {
+    openingFor = 0
+  }
+  if (watches.length > 0 && following(mine)) {
     watchFor = mine
+    projectionsMoved()
+    chat.mirrorDue()
   }
   for (const w of watches) {
     jobs.kept(spawn projectionMoves(mine, w))
+  }
+}
+
+door function watchProjections(mine: int) uses files, shell, clock {
+  if (openingFor != mine) {
+    openingFor = mine
+    jobs.kept(spawn opening(mine))
   }
 }
 

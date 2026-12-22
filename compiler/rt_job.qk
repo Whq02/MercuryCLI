@@ -126,6 +126,7 @@ const CONNECT_INPUT = -1
 const SYNC_INPUT = -2
 const RESOLVE_INPUT = -3
 const PARTS_INPUT = -4
+const WATCH_INPUT = -5
 const PARTS_TASKS = READ_BYTES
 const PARTS_FROM = PARTS_TASKS + 8
 const PARTS_TO = PARTS_FROM + 8
@@ -1212,6 +1213,8 @@ function work(data: block): int {
   const path = load(data + FILE_INPUT)
   if (path == SYNC_INPUT) {
     store(data + OUTCOME, rt_fileops.sync(load(data + PRIVATE_HEAP), load(data + NOTE_PATH)))
+  } else if (path == WATCH_INPUT) {
+    store(data + OUTCOME, rt_os.watchRegister(load(data + PRIVATE_HEAP), load(data + NOTE_PATH)) ? 1 : 0)
   } else if (path == RESOLVE_INPUT) {
     const heap = load(data + PRIVATE_HEAP)
     const end = load(data + CONNECT_END)
@@ -1516,6 +1519,21 @@ function syncFile(h: block, state: block, operation: int, path: text): bool {
   return true
 }
 
+function startWatch(h: block, state: block, operation: int, path: text, recursive: int, pair: int): bool {
+  const made = rt_fileops.watchMade(h, path, recursive)
+  if (made < 0) { return false }
+  const heap = rt_arena.begin()
+  const data = rt_heap.alloc(heap, READ_BYTES)
+  store(data + FILE_INPUT, WATCH_INPUT)
+  store(data + NOTE_PATH, made)
+  store(data + LINE_TEXT, recursive)
+  const handle = startWorker(h, state, data, heap)
+  store(data + READ_HANDLE, handle)
+  park(h, state, WORK, handle < 0 ? -1 : handle, layout.NO_DEADLINE, operation, path, pair)
+  store(load(load(state + CURRENT) + PARK) + FENCE, data)
+  return true
+}
+
 function readFile(h: block, state: int, operation: int, path: text): bool {
   const heap = rt_arena.begin()
   store(heap + layout.COUNTED, 1)
@@ -1540,6 +1558,13 @@ function delivered(h: block, data: block, deliver: bool): int {
     rt_heap.free(heap, load(data + NOTE_PATH))
     rt_arena.discard(heap)
     return result
+  }
+  if (load(data + FILE_INPUT) == WATCH_INPUT) {
+    const made = load(data + NOTE_PATH)
+    const recursive = load(data + LINE_TEXT)
+    const live = load(data + OUTCOME) == 1
+    rt_arena.discard(heap)
+    return deliver ? rt_fileops.watchReady(h, made, recursive, live) : rt_os.watchClose(h, made)
   }
   if (load(data + FILE_INPUT) == CONNECT_INPUT) {
     const socket = load(data + OUTCOME)
@@ -1587,6 +1612,10 @@ function parks(h: block, operation: int, a: int, b: int): bool {
       return publish(h, state, operation, a, b)
     case 80:
       return syncFile(h, state, operation, a)
+    case 95:
+      return rt_os.watchWaits() && startWatch(h, state, operation, a, load(b), b)
+    case 106:
+      return rt_os.watchWaits() && startWatch(h, state, operation, a, rt_fileops.ENTRY_WATCH, b)
     case 7, 105:
       return startNetwork(h, state, operation, a, b)
     case 9: {
@@ -1729,7 +1758,7 @@ function resumed(h: block, record: block): int {
     }
     case 2, 16, 50, 108, 109:
       return rt_door.spent(h, word, b, finishPublish(h, record, true))
-    case 7, 80, 105: {
+    case 7, 80, 95, 105, 106: {
       const data = load(record + FENCE)
       const handle = load(record + HANDLE)
       if (left <= 0 && handle >= 0 && rt_os.arrived(h, record + SCRATCH, handle, 0) == 0) {
@@ -2102,7 +2131,7 @@ function cancel(h: block, task: block): int {
           const operation = load(record + CALL) & layout.OPERATION
           if (operation == 1) {
             cancelRead(h, state, record)
-          } else if (operation == 7 || operation == 105 || operation == 80) {
+          } else if (operation == 7 || operation == 80 || operation == 95 || operation == 105 || operation == 106) {
             store(load(record + FENCE) + READ_STOP, 1)
             dropInput(state, record)
           } else {

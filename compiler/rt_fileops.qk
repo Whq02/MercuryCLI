@@ -84,13 +84,22 @@ function changed(packed: string): Change[] {
 }
 
 function watch(h: block, path: text, recursive: int): int {
+  const state = watchMade(h, path, recursive)
+  return state < 0 ? state : watchReady(h, state, recursive, rt_os.watchRegister(h, state))
+}
+
+function watchMade(h: block, path: text, recursive: int): int {
   if (!plain(path)) {
     return -2
   }
   if (!rt_ospath.abroad(h, path, false)) {
     return rt_files.REFUSED
   }
-  const state = rt_os.watchOpen(h, path + layout.TEXT, recursive)
+  return rt_os.watchMade(h, path + layout.TEXT, recursive)
+}
+
+function watchReady(h: block, made: block, recursive: int, live: bool): int {
+  const state = rt_os.watchReady(h, made, recursive, live)
   return state < 0 ? state : rt_handles.open(h, state + WATCHER)
 }
 

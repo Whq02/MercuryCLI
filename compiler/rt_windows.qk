@@ -3306,7 +3306,7 @@ const READ_CHANGES = 142
 const OVERLAPPED_RESULT = 143
 const CANCEL_IO = 144
 
-function watchOpen(h: block, path: block, recursive: int): int {
+function watchMade(h: block, path: block, recursive: int): int {
   const name = pathName(h, path)
   const dir = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 1, 7, 0, 3, 0x42000000, 0))
   if (dir < 0) {
@@ -3379,6 +3379,18 @@ function watchRead(h: block, state: block, limit: number): int {
   const packed = rt_text.from(h, load(state + 72), load(state + 80))
   store(state + 80, 0)
   return packed
+}
+
+function watchWaits(): bool {
+  return false
+}
+
+function watchRegister(h: block, state: block): bool {
+  return true
+}
+
+function watchReady(h: block, state: block, recursive: int, live: bool): int {
+  return state
 }
 
 function watchWait(state: block): int {

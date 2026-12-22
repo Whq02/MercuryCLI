@@ -2216,7 +2216,9 @@ function room(h: block, process: int, ms: number): int {
 const STREAM_ROOT = 192
 const STREAM_CF = 1216
 const STREAM_FS = 1224
-const STREAM_BYTES = 1232
+const STREAM_START = 1232
+const STREAM_FOLDER = 1240
+const STREAM_BYTES = 1248
 const STREAM_HEAD = 96
 const STREAM_TAIL = 104
 const STREAM_LOST = 112
@@ -2343,15 +2345,15 @@ function watchDispose(h: block, state: block) {
   rt_heap.free(h, state)
 }
 
-function watchStream(h: block, state: block, root: int): bool {
+function watchStream(h: block, state: block, root: int): int {
   const path = state + STREAM_ROOT
-  if (syscall(92, root, 50, path, 0, 0, 0) != 0) { return false }
+  if (syscall(92, root, 50, path, 0, 0, 0) != 0) { return 0 }
   store(state + 24, rt_bytes.strlen(path))
   const cf = library(h, literal("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation") + layout.TEXT)
   const fs = library(h, literal("/System/Library/Frameworks/CoreServices.framework/CoreServices") + layout.TEXT)
   store(state + STREAM_CF, cf)
   store(state + STREAM_FS, fs)
-  if (cf == 0 || fs == 0) { return false }
+  if (cf == 0 || fs == 0) { return 0 }
   const makeString = symbol(h, cf, literal("CFStringCreateWithCString") + layout.TEXT)
   const makeArray = symbol(h, cf, literal("CFArrayCreate") + layout.TEXT)
   const release = symbol(h, cf, literal("CFRelease") + layout.TEXT)
@@ -2364,20 +2366,20 @@ function watchStream(h: block, state: block, root: int): bool {
   store(state + 72, symbol(h, fs, literal("FSEventStreamStop") + layout.TEXT))
   store(state + 80, symbol(h, fs, literal("FSEventStreamInvalidate") + layout.TEXT))
   store(state + 88, symbol(h, fs, literal("FSEventStreamRelease") + layout.TEXT))
-  if (makeString == 0 || makeArray == 0 || release == 0 || create == 0 || bind == 0 || start == 0 || makeQueue == 0) { return false }
+  if (makeString == 0 || makeArray == 0 || release == 0 || create == 0 || bind == 0 || start == 0 || makeQueue == 0) { return 0 }
   for (let at = 56; at <= 88; at += 8) {
-    if (load(state + at) == 0) { return false }
+    if (load(state + at) == 0) { return 0 }
   }
   const change = state + STREAM_SIGNAL
   store(change, 1)
   store(change + 8, 0xfff6 | 0x21 << 16)
-  if (syscall(363, load(state), change, 1, 0, 0, 0) < 0) { return false }
+  if (syscall(363, load(state), change, 1, 0, 0, 0) < 0) { return 0 }
   store(change + 8, 0xfff6 | 0x1000000 << 32)
   const queue = rt_native.direct(h, makeQueue, literal("quicksilver.watch") + layout.TEXT, 0, 0)
-  if (queue == 0) { return false }
+  if (queue == 0) { return 0 }
   store(state + 40, queue)
   const name = rt_native.direct(h, makeString, 0, path, 0x08000100)
-  if (name == 0) { return false }
+  if (name == 0) { return 0 }
   const block = rt_heap.alloc(h, rt_native.STACK)
   store(block, name)
   const names = rt_native.direct4(h, makeArray, 0, block, 1, 0)
@@ -2397,10 +2399,10 @@ function watchStream(h: block, state: block, root: int): bool {
   }
   rt_heap.free(h, block)
   rt_native.direct(h, release, name, 0, 0)
-  if (stream == 0) { return false }
+  if (stream == 0) { return 0 }
   store(state + 32, stream)
   rt_native.direct(h, bind, stream, queue, 0)
-  return (rt_native.direct(h, start, stream, 0, 0) & 255) != 0
+  return start
 }
 
 function watchReceive(h: block, state: block, limit: number): int {
@@ -2412,7 +2414,7 @@ function watchReceive(h: block, state: block, limit: number): int {
   return got <= 0 ? rt_text.make(h, 0) : watchBatches(h, state, true)
 }
 
-function watchOpen(h: block, path: block, recursive: int): int {
+function watchMade(h: block, path: block, recursive: int): int {
   const cell = stackBytes(16)
   if (syscall(194, 8, cell, 0, 0, 0, 0) == 0 && load(cell) < 10240) {
     store(cell, load(cell + 8) < 10240 ? load(cell + 8) : 10240)
@@ -2427,10 +2429,28 @@ function watchOpen(h: block, path: block, recursive: int): int {
     close(root)
     return queue
   }
-  const streamed = rt_heap.alloc(h, STREAM_BYTES)
-  store(streamed, queue)
-  store(streamed + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
-  if (watchStream(h, streamed, root)) {
+  const state = rt_heap.alloc(h, STREAM_BYTES)
+  store(state, queue)
+  store(state + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
+  store(state + STREAM_FOLDER, root)
+  store(state + STREAM_START, watchStream(h, state, root))
+  return state
+}
+
+function watchWaits(): bool {
+  return true
+}
+
+function watchRegister(h: block, state: block): bool {
+  const start = load(state + STREAM_START)
+  return start != 0 && (rt_native.direct(h, start, load(state + 32), 0, 0) & 255) != 0
+}
+
+function watchReady(h: block, streamed: block, recursive: int, live: bool): int {
+  const queue = load(streamed)
+  const root = load(streamed + STREAM_FOLDER)
+  store(streamed + STREAM_FOLDER, -1)
+  if (live) {
     close(root)
     return streamed
   }
@@ -2692,9 +2712,10 @@ function watchWait(state: block): int {
 function watchClose(h: block, state: block): int {
   if (load(state + 16) == 0) {
     const queue = load(state)
+    const root = load(state + STREAM_FOLDER)
     watchDispose(h, state)
     close(queue)
-    return 0
+    return root < 0 ? 0 : close(root)
   }
   const table = load(state + 16)
   for (let fd = 0; fd < load(state + 24); fd += 1) {
