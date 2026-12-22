@@ -106,10 +106,12 @@ function usage(h: block, pid: handle): int {
   let packed = 0
   if (stat != 0) {
     const resident = labelled(status, literal("VmRSS:"), 0)
+    const files = labelled(status, literal("RssFile:"), 0)
+    const swapped = labelled(status, literal("VmSwap:"), 0)
     const peak = labelled(status, literal("VmHWM:"), 0)
     packed = rt_text.make(h, 32)
     store(packed + layout.TEXT, resident < 0 ? 0 : resident * 1024)
-    store(packed + layout.TEXT + 8, resident < 0 ? 0 : resident * 1024)
+    store(packed + layout.TEXT + 8, (resident < 0 ? 0 : resident - (files < 0 ? 0 : files) + (swapped < 0 ? 0 : swapped)) * 1024)
     store(packed + layout.TEXT + 16, peak < 0 ? 0 : peak * 1024)
     store(packed + layout.TEXT + 24, booted(h) * 1000 + ticks(stat) * 10)
     rt_heap.free(h, stat)

@@ -49,6 +49,6 @@ A negative memory limit stops the program with code `70` and the message `memory
 The function `shell.usage(pid)` uses `shell`. It gives `{ resident, footprint, peak, started }` for a process. It gives `null` if the process ended. On macOS and Windows, it also gives `null` if the process is for a different user.
 
 - `resident` is the resident memory in bytes.
-- `footprint` is the memory in bytes that the system charges to the process. This is the physical footprint on macOS, the resident memory on Linux, and the commit charge on Windows.
+- `footprint` is the memory in bytes that the system charges to the process. This is the physical footprint on macOS and the commit charge on Windows. On Linux, this is the resident memory without the pages of files, plus the memory in swap.
 - `peak` is the largest number of bytes that the process held.
 - `started` is the start time in milliseconds since 1970.
