@@ -2,6 +2,7 @@ const BLOB_MIN_BYTES = 64 * 1024
 const SHARD = regex.compile("^[0-9a-f]{2}$", "")
 const DIGEST = regex.compile("^[0-9a-f]{64}$", "")
 const CUT = regex.compile("^(?:\\.download-\\d+|\\.staging-.+-\\d+-\\d+|\\.displaced-(.+)-\\d+-\\d+|(?:current|previous)\\.txt\\.tmp\\.\\d+)$", "")
+const CUT_COMMAND = regex.compile("^(?:(mercury\\.exe)\\.replaced-\\d+-\\d+|mercury\\.exe\\.trial-\\d+-\\d+\\.exe)$", "")
 const CUT_BLOB = ".new-"
 const CUT_BLOB_AGE_MS = 3600000
 
@@ -28,14 +29,15 @@ function shared(source: string, target: string, digest: string, ticket: string):
     folders.make(shard)
     if (folders.exists(blob)) {
       const held = files.lstat(blob)
-      if (held.kind != "file" || held.size != input.size || (held.mode & 0o777) != 0o555 || files.digest(blob) != digest) {
+      if (held.kind != "file" || held.size != input.size || files.digest(blob) != digest) {
         return false
       }
+      files.chmod(blob, 0o555)
     } else {
       try {
         files.copy(source, fresh)
-        files.chmod(fresh, 0o555)
         files.sync(fresh)
+        files.chmod(fresh, 0o555)
         files.rename(fresh, blob)
       } finally {
         files.remove(fresh) catch {}
@@ -48,20 +50,27 @@ function shared(source: string, target: string, digest: string, ticket: string):
   }
 }
 
-function sweepCut(versionsDir: string) uses files {
-  const entries = files.list(versionsDir) catch {
+function sweepCut(roots: installLayout.LayoutRoots) uses files {
+  sweepFolder(roots.versionsDir, CUT)
+  if (roots.isWindows) {
+    sweepFolder(roots.binDir, CUT_COMMAND)
+  }
+}
+
+function sweepFolder(folder: string, cut: regex.Regex) uses files {
+  const entries = files.list(folder) catch {
     return
   }
   const style = filesPath.style()
   for (const entry of entries) {
-    const found = regex.find(CUT, entry.name, 0)
+    const found = regex.find(cut, entry.name, 0)
     if (found == null) {
       continue
     }
-    const path = paths.join(style, versionsDir, entry.name)
-    const version = regex.group(found, entry.name, 1)
-    if (version != null && !folders.exists(paths.join(style, versionsDir, version))) {
-      files.rename(path, paths.join(style, versionsDir, version)) catch {}
+    const path = paths.join(style, folder, entry.name)
+    const displaced = regex.group(found, entry.name, 1)
+    if (displaced != null && !folders.exists(paths.join(style, folder, displaced))) {
+      files.rename(path, paths.join(style, folder, displaced)) catch {}
       continue
     }
     folders.remove(path) catch {}

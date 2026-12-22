@@ -38,6 +38,8 @@ const NO_FOLLOW = 0x100
 const KIND_ONLY = 1
 const BATCH = 7912
 const DETAILS = 7936
+const HARDWARE_FACTS = 16
+const ARM_CIPHERS = 0x18
 
 function reserve(size: number): int {
   const pages = syscall(MAP_PAGES, 0, size, READ_WRITE, ANONYMOUS, NO_FILE, 0)
@@ -142,6 +144,21 @@ function named(stat: text): block {
 
 function ticks(stat: text): int {
   return numbered(named(stat), stat + layout.TEXT + load(stat + layout.LENGTH), 20)
+}
+
+function armCiphers(h: block): int {
+  const text = pseudo(h, literal("/proc/self/auxv"))
+  if (text == 0) {
+    return 0
+  }
+  let facts = 0
+  for (let at = 0; at + 16 <= load(text + layout.LENGTH); at += 16) {
+    if (load(text + layout.TEXT + at) == HARDWARE_FACTS) {
+      facts = load(text + layout.TEXT + at + 8)
+    }
+  }
+  rt_heap.free(h, text)
+  return (facts & ARM_CIPHERS) == ARM_CIPHERS ? 1 : 0
 }
 
 function pseudo(h: block, path: text): int {

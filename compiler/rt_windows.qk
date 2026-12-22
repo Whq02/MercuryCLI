@@ -41,6 +41,7 @@ const GET_FILE_ATTRIBUTES = 56
 const MOVE_FILE = 58
 const SET_FILE_INFORMATION = 194
 const RENAME_INFO_EX = 22
+const BASIC_INFO = 0
 const RENAME_TRIES = 6
 const DELETE_FILE = 59
 const FIND_FIRST_FILE = 64
@@ -1990,7 +1991,23 @@ function remove(h: block, path: block): int {
   if (attributes == 0xffffffff) {
     return answered(0)
   }
-  return answered(syscall((attributes & 0x10) != 0 ? REMOVE_DIRECTORY : DELETE_FILE, name, 0, 0, 0, 0, 0))
+  const removal = (attributes & 0x10) != 0 ? REMOVE_DIRECTORY : DELETE_FILE
+  if ((attributes & 1) == 0) {
+    return answered(syscall(removal, name, 0, 0, 0, 0, 0))
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0x100, 7, 0, 3, 0x2200000, 0))
+  syscall(SET_FILE_ATTRIBUTES, name, attributes - 1, 0, 0, 0, 0)
+  const done = answered(syscall(removal, name, 0, 0, 0, 0, 0))
+  if (fd >= 0) {
+    const facts = stackBytes(40)
+    for (let at = 0; at < 32; at += 8) {
+      store(facts + at, 0)
+    }
+    store(facts + 32, attributes)
+    syscall(SET_FILE_INFORMATION, fd, BASIC_INFO, facts, 40, 0, 0)
+    close(fd)
+  }
+  return done
 }
 
 function rename(h: block, from: block, to: block): int {
@@ -3248,7 +3265,14 @@ function sync(h: block, path: block): int {
   if ((marks & 0x10) != 0) {
     return 0
   }
+  const kept = marks & 1
+  if (kept != 0) {
+    syscall(SET_FILE_ATTRIBUTES, name, marks - 1, 0, 0, 0, 0)
+  }
   const fd = moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 7, 0, 3, 0, 0))
+  if (kept != 0) {
+    syscall(SET_FILE_ATTRIBUTES, name, marks, 0, 0, 0, 0)
+  }
   if (fd < 0) {
     return fd
   }

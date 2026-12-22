@@ -112,7 +112,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gcmWin" : "rt_vector.gcm")
       runtime(p, "rt_native", "cipher", 9)
     case builtin.CIPHERS:
-      if (t.target.name.endsWith("-arm64")) {
+      if (t.target.name == "linux-arm64") {
+        ilist.heap(p)
+        runtime(p, "rt_os", "armCiphers", 1)
+      } else if (t.target.name.endsWith("-arm64")) {
         ilist.number(p, t.target.name == "macos-arm64" ? 1 : 0)
       } else {
         ilist.heap(p)
