@@ -553,7 +553,8 @@ function close(mut t: schema.Tree) {
   if (split) {
     t.tokens[t.cursor] = t.tokens[t.cursor] >> 24 << 24 | (lex.GE)
   } else if (text == ">>" || text == ">=") {
-    t.tokens[t.cursor] = t.tokens[t.cursor] >> 24 << 24 | (syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.generated(t, text.slice(1, text.length)))
+    const rest = syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.generated(t, text.slice(1, text.length))
+    t.tokens[t.cursor] = t.tokens[t.cursor] >> 24 << 24 | rest
   } else {
     syntax.want(t, lex.GT)
   }

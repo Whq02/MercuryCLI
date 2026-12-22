@@ -65,7 +65,8 @@ function revisit(tree: schema.Tree, mut table: schema.Table, retry: int[], float
     if (first == words.length || (words[first] >> 24) != tok || (words[first] & 16777215) != lex.LC) { continue }
     t.error = ""
     lexer.body(t, unit, first)
-    t.nodes[fn].kids[3] = stmtparse.routine(t)
+    const again = stmtparse.routine(t)
+    t.nodes[fn].kids[3] = again
     if (t.error != "") { continue }
     for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
       if (t.changing.has(t.nodes[param].tok)) { t.nodes[param].tag = tag.MUT_PARAM }

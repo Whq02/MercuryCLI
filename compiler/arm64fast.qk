@@ -104,7 +104,8 @@ function sized(s: arm64.Stack, item: int): bool {
 }
 
 function read(mut a: schema.Code, mut s: arm64.Stack) {
-  const size = arm64.amount(s, arm64.take(a, s, 0))
+  const unit = arm64.take(a, s, 0)
+  const size = arm64.amount(s, unit)
   const index = arm64.take(a, s, 0)
   const list = arm64.take(a, s, arm64.mask(index))
   arm64.flags(a, s, arm64.mask(index) | arm64.mask(list))
@@ -127,7 +128,8 @@ function read(mut a: schema.Code, mut s: arm64.Stack) {
 
 function poke(mut a: schema.Code, mut s: arm64.Stack) {
   const item = arm64.take(a, s, 0)
-  const size = arm64.amount(s, arm64.take(a, s, arm64.mask(item)))
+  const unit = arm64.take(a, s, arm64.mask(item))
+  const size = arm64.amount(s, unit)
   const index = arm64.take(a, s, arm64.mask(item))
   const place = arm64.take(a, s, arm64.mask(item) | arm64.mask(index))
   arm64.flags(a, s, arm64.mask(item) | arm64.mask(index) | arm64.mask(place))
@@ -158,7 +160,8 @@ function scale(size: int): int {
 }
 
 function viewRead(mut a: schema.Code, mut s: arm64.Stack) {
-  const size = arm64.amount(s, arm64.take(a, s, 0))
+  const unit = arm64.take(a, s, 0)
+  const size = arm64.amount(s, unit)
   const index = arm64.take(a, s, 0)
   arm64.take(a, s, arm64.mask(index))
   arm64.flags(a, s, arm64.mask(index))
@@ -176,7 +179,8 @@ function viewRead(mut a: schema.Code, mut s: arm64.Stack) {
 
 function viewPoke(mut a: schema.Code, mut s: arm64.Stack) {
   const item = arm64.take(a, s, 0)
-  const size = arm64.amount(s, arm64.take(a, s, arm64.mask(item)))
+  const unit = arm64.take(a, s, arm64.mask(item))
+  const size = arm64.amount(s, unit)
   const index = arm64.take(a, s, arm64.mask(item))
   arm64.take(a, s, arm64.mask(item) | arm64.mask(index))
   arm64.flags(a, s, arm64.mask(item) | arm64.mask(index))

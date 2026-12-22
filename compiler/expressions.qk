@@ -64,7 +64,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.RECORD_LIT:
       const spelled = t.nodes[id].text
       const root = spelled.indexOf(".") < 0 ? spelled : spelled.slice(0, spelled.indexOf("."))
-      if (spelled != "" && scopes.local(t, s, lexer.intern(t, root)) >= 0 && !b.symbols.has(typekey.qualifiedName(t, b, s.module, spelled))) {
+      const word = spelled == "" ? -1 : lexer.intern(t, root)
+      if (scopes.local(t, s, word) >= 0 && !b.symbols.has(typekey.qualifiedName(t, b, s.module, spelled))) {
         diag.reject(t, b, id, `write a type here: ${spelled} is not one`)
       } else {
         const named = spelled == "" ? expected : typekey.qualify(t, b, id, s.module, spelled)
@@ -771,7 +772,8 @@ function named(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   let labels: string[] = []
   for (const key of syntax.members(t.types[t.nodes[decl].ty])) {
-    const each = records.only(t, b, typekey.id(t, b, key))
+    const ty = typekey.id(t, b, key)
+    const each = records.only(t, b, ty)
     if (each < 0 || records.find(t, t.nodes[each].kids, "kind") >= 0) {
       return 0
     }

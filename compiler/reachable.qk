@@ -62,7 +62,8 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     if (piece != null) {
       const to = forwarded(piece)
       if (to != "") {
-        w.onward[n] = number(w, to, false)
+        const on = number(w, to, false)
+        w.onward[n] = on
         w.forwards += 1
       }
       w.spot[n] = w.linked.length
