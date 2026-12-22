@@ -1,5 +1,8 @@
 const OWN_SOURCES: settingSources.SettingSource[] = ["userSettings", "projectSettings", "localSettings"]
 
+const LISTED_TRIES = 10
+const LISTED_WAIT_MS = 100
+
 cache(64) let told: Map<string, json.Value> = new Map()
 cache(8) let answered: Map<string, string> = new Map()
 
@@ -109,12 +112,27 @@ function handedTo(sessionId: string | null): string | null uses files, shell {
   return handed.size == 0 ? null : ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: handed })
 }
 
-function take(flag: string | null) uses files, shell, screen {
+function listedAsRunner(): bool uses files, shell, network, clock {
+  for (let i = 0; i < LISTED_TRIES; i += 1) {
+    const reply = controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: 2000 })
+    const jobs = reply.fields.get("jobs")
+    if (!reply.ok || jobs == null || jobs.kind != "list") {
+      return false
+    }
+    if (jobs.list.some(job => wirecore.number(job, "pid") == shell.self())) {
+      return true
+    }
+    clock.sleep(LISTED_WAIT_MS)
+  }
+  return false
+}
+
+function take(flag: string | null) uses files, shell, screen, network, clock {
   if (flag == null) {
     return
   }
   const handed = wirecore.parse(screen.readLine() ?? "")
-  if (handed == null || handed.kind != "map") {
+  if (handed == null || handed.kind != "map" || !listedAsRunner()) {
     return
   }
   const managed = managedPath.getManagedFilePath()
