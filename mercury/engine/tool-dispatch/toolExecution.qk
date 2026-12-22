@@ -188,6 +188,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   let result = dialog.result(part.id, prompts.interrupted(part.name), true)
   const showing = showsSourceRows(named.name)
   if (showing) seenLines.openShownRows(seat, part.id)
+  const learning = keychainKeys.learning(clock.awake())
   const call = spawn tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
   try {
     result = await call
@@ -199,6 +200,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   if (result.kind == "result" && !result.failed && result.effect?.outcome == "failed") {
     result = { ...result, failed: true }
   }
+  keychainKeys.learned(learning)
   result = veiled(result)
   if (invocationTrace.isInvocationTraceEnabled()) {
     invocationTrace.emitInvocationTrace(manifest.deriveCapabilityDescriptor(toolSearchCall.capabilityToolOf(named, model)), { durationMs: clock.now() - started, ok: result.kind == "result" && !result.failed })

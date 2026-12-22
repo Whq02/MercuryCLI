@@ -21,12 +21,19 @@ function keychainPlace(name: string): Place | null uses files, shell {
   return null
 }
 
-function keychainHeld(name: string): string | null uses files, shell {
+function keychainHeld(name: string): string | null uses files, shell, secrets {
   const place = keychainPlace(name)
   if (place == null) {
     return null
   }
-  return place.field == "" ? macOsKeychainStorage.readKeychainServiceSync(place.service) : macOsKeychainStorage.read()?.get(place.field) ?? null
+  if (place.field != "") {
+    return macOsKeychainStorage.read()?.get(place.field) ?? null
+  }
+  const value = macOsKeychainStorage.readKeychainServiceSync(place.service)
+  if (value != null) {
+    storedKeys.guarded(name, value)
+  }
+  return value
 }
 
 door function get(name: string): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
@@ -39,6 +46,7 @@ door function set(name: string, value: string) uses secrets, files, shell fails 
     secrets.set(name, value)
     return
   }
+  secrets.guard(name, value)
   if (place.field == "") {
     macOsKeychainStorage.deleteKeychainService(place.service)
     if (macOsKeychainStorage.writeKeychainService(place.service, value)) {

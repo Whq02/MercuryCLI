@@ -232,12 +232,16 @@ function credentialsService(): string uses files, shell {
   return macOsKeychainHelpers.getMacOsKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
 }
 
-function storedData(service: string): Map<string, string> | null uses files, shell {
+function storedData(service: string): Map<string, string> | null uses files, shell, secrets {
   const raw = readKeychainServiceSync(service)
-  return raw == null ? null : parsedData(raw)
+  const data = raw == null ? null : parsedData(raw)
+  for (const [name, value] of data ?? new Map()) {
+    storedKeys.guarded(name, value)
+  }
+  return data
 }
 
-function read(): Map<string, string> | null uses files, shell {
+function read(): Map<string, string> | null uses files, shell, secrets {
   const data = storedData(credentialsService())
   if (data != null) {
     return data
