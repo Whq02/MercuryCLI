@@ -4,6 +4,7 @@ const INDEX_VERSION = 3
 const INDEX_BUILDING_WORDS = "index building\u{2026}"
 const VECTOR_SCALE: float = 100000
 const BUILD_CHUNK = 4
+const KEEP_AFTER_MS = 1000
 
 type EmbeddingIndexRow = { key: string, h: string, v: float[] }
 
@@ -29,6 +30,8 @@ type Cached = { path: string, stamp: string, file: EmbeddingIndexFile | null }
 
 let fileCache: Cached | null = null
 let building: string[] = []
+let asked: Set<string> = new Set()
+let keepers: Set<string> = new Set()
 
 door function cachedFile(path: string, stamp: string): Cached | null {
   const held = fileCache
@@ -39,12 +42,10 @@ door function cache(next: Cached) {
   fileCache = next
 }
 
-door function startBuilding(path: string): bool {
-  if (building.includes(path)) {
-    return false
+door function startBuilding(path: string) {
+  if (!building.includes(path)) {
+    building.push(path)
   }
-  building.push(path)
-  return true
 }
 
 door function endBuilding(path: string) {
@@ -326,8 +327,9 @@ function embedIndexFreshness(index: EmbeddingIndexFile | null, facts: IndexedFac
 
 function rebuildEmbedIndex(dir: string, facts: IndexedFact[]): RebuildOutcome uses files, shell, clock, random {
   const path = indexPath(dir)
-  if (!startBuilding(path)) {
-    return { built: false, rows: 0, ms: 0, reason: INDEX_BUILDING_WORDS }
+  const usable = readEmbedIndex(dir)?.model == indexModelName()
+  if (!usable) {
+    startBuilding(path)
   }
   const outcome = rebuildNow(dir, facts)
   endBuilding(path)
@@ -366,6 +368,7 @@ function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses file
     for (let i = 0; i < chunk.length; i += 1) {
       rows.push({ key: chunk[i].key, h: chunk[i].h, v: roundVector(i < vectors.length ? vectors[i] : []) })
     }
+    clock.sleep(0)
   }
   if (rows.some(row => row.v.length != load.dimension)) {
     return { built: false, rows: 0, ms: clock.awake() - t0, reason: "the engine answered a vector of the wrong size" }
@@ -389,36 +392,29 @@ function ensureEmbedIndex(dir: string, given: IndexedFact[] | null = null): Ensu
   return { built: outcome.built, reused: false, rows: outcome.rows, ms: outcome.ms, reason: outcome.reason }
 }
 
-function appendFactToEmbedIndex(dir: string, fact: IndexedFact): bool uses files, shell, clock, random {
-  const index = readEmbedIndex(dir)
-  if (index == null) {
-    return ensureEmbedIndex(dir).built
-  }
-  const load = loadEmbedIndexEngine()
-  if (load == null || index.model != load.model) {
-    return false
-  }
-  const vectors = embedTexts(load, [fact.text], false) catch {
-    return false
-  }
-  const v = roundVector(vectors.length > 0 ? vectors[0] : [])
-  if (v.length != index.dimension) {
-    return false
-  }
-  const current = readEmbedIndex(dir) ?? index
-  let rows = current.rows.filter(row => row.key != fact.key)
-  rows.push({ key: fact.key, h: textDigest(fact.text), v })
-  rows.sort(byKey)
-  const file: EmbeddingIndexFile = { version: INDEX_VERSION, model: current.model, dimension: current.dimension, rows }
-  return publishIndex(dir, file)
-}
-
-door function appendFactInBackground(dir: string, fact: IndexedFact) uses files, shell, clock, random {
-  jobs.kept(spawn appendFactToEmbedIndex(dir, fact))
-}
-
 door function ensureEmbedIndexInBackground(dir: string) uses files, shell, clock, random {
-  jobs.kept(spawn ensureEmbedIndex(dir, null))
+  const path = indexPath(dir)
+  asked.add(path)
+  if (keepers.has(path)) {
+    return
+  }
+  keepers.add(path)
+  jobs.kept(spawn keepEmbedIndex(dir, path))
+}
+
+door function askedAgain(path: string): bool {
+  if (asked.delete(path)) {
+    return true
+  }
+  keepers.delete(path)
+  return false
+}
+
+function keepEmbedIndex(dir: string, path: string) uses files, shell, clock, random {
+  while (askedAgain(path)) {
+    clock.sleep(KEEP_AFTER_MS)
+    ensureEmbedIndex(dir)
+  }
 }
 
 function recallRankingWords(): string uses files, shell {

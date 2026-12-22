@@ -1,5 +1,7 @@
 door function linear(x: int, out: int, matrix: ggufBert.Pair, rows: int, inputs: int, outputs: int, scratch: int) uses files, shell {
-  f32.matmul(x, ggufBert.matrix(matrix, inputs * outputs, scratch), out, rows, outputs, inputs)
+  if (matrix.quant != 8 || !system.gemmQ8(x, matrix.weight, out, rows, outputs, inputs, scratch)) {
+    f32.matmul(x, ggufBert.matrix(matrix, inputs * outputs, scratch), out, rows, outputs, inputs)
+  }
   if (matrix.bias != 0) {
     f32.bias(out, matrix.bias, rows, outputs)
   }
@@ -122,7 +124,7 @@ door function encode(model: ggufBert.Model, texts: string[], query: bool): float
   }
   normalize(x, model.embedding, total, m)
   const gpu = bertCompute.encode(model, x, inputs, total)
-  const scratch = gpu ? 0 : system.memory(4 * d * max(3 * d, wide))
+  const scratch = gpu ? 0 : system.memory(max(4 * d * max(3 * d, wide), 2 * total * max(d, wide)))
   for (let depth = 0; !gpu && depth < model.layers.length; depth += 1) {
     const layer = model.layers[depth]
     const firstOnly = depth + 1 == model.layers.length && m.pool == 2

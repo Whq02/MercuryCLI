@@ -187,7 +187,9 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
     noteRetainedId(text, id)
     outcomes.push({ index, status: "stored", id, reason: "" })
     lineage.noteRetained(id, pin)
-    mnemeIndex.appendFactInBackground(dir, { key: id, text: row.text })
+  }
+  if (outcomes.some(outcome => outcome.status == "stored")) {
+    mnemeIndex.ensureEmbedIndexInBackground(dir)
   }
   return outcomes
 }

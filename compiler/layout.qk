@@ -288,6 +288,7 @@ function direct(): string[] {
     "0 system.expandQ5(int, int, int): void call rt_vector.expandQ5",
     "0 system.expandQ8(int, int, int): void call rt_vector.expandQ8",
     "0 system.gemvQ5(int, int, int, int, int): void call rt_vector.gemvQ5",
+    "0 system.gemmQ8(int, int, int, int, int, int, int): bool call rt_vector.gemmQ8",
     "0 system.dotQ5(int, int, int): float call rt_vector.dotQ5",
     "0 system.dotQ8(int, int, int): float call rt_vector.dotQ8",
     "0 system.dot(int, int, int): float call rt_vector.dot32",
