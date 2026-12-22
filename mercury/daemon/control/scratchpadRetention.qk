@@ -164,24 +164,12 @@ function scratchpadFootprint(dir: string, entryBudget: int, stopAt: (seen: Scrat
   return seen
 }
 
-function removeIdleScratchpad(dir: string): bool uses files, shell {
-  if (!scratchpad.isSessionScratchpad(dir)) {
-    return false
-  }
-  folders.remove(dir) catch {}
-  files.lstat(dir) catch {
-    scratchpad.forgetSweptScratchpad(dir)
-    return true
-  }
-  return false
-}
-
 function sweepIdleScratchpads(): ScratchpadSweepReceipt uses files, shell {
   const census = readScratchpadCensus(true)
   let swept: string[] = []
   let kept: string[] = []
   for (const dir of census.idle) {
-    if (removeIdleScratchpad(dir)) {
+    if (scratchpad.sweepScratchpadDir(dir, 0)) {
       swept.push(dir)
     } else {
       kept.push(dir)

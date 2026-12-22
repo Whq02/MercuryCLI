@@ -102,7 +102,7 @@ function settleConcourseWorker(runnerId: string): bool uses files, shell, clock,
   }
   reapSettledWorktree(rec)
   seatProjections.retireSeatProjections(rec.sessionId)
-  scratchpad.sweepScratchpadDir(filesystem.scratchpadDirFor(rec.worktreePath ?? rec.workspaceId, rec.sessionId))
+  scratchpad.sweepScratchpadDir(filesystem.scratchpadDirFor(rec.worktreePath ?? rec.workspaceId, rec.sessionId), rec.pid ?? 0)
   return true
 }
 
