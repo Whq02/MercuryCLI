@@ -101,7 +101,8 @@ function runnersGroup(now: int): llmHost.LlmHostListGroup uses files, shell {
     const target = presentation.resolveTarget(record, boxes)
     const kindWord = presentation.inferRunnerKind(record, relay != null)
     const kind = kindWord != "" ? kindWord : "runner"
-    const elapsed = max(0, now - (presentation.parsedMs(record.startedAt) ?? now))
+    const until = standing == "ended" ? presentation.parsedMs(record.endedAt ?? record.startedAt) ?? now : now
+    const elapsed = max(0, until - (presentation.parsedMs(record.startedAt) ?? until))
     const hourly = record.vendor == "box" ? null : record.pricePerHour
     const compute = hourly == null ? 0.0 : hourly * Math.min(0.0 + (record.providerSeconds ?? 0), elapsed / 1000.0) / 3600.0
     if (standing != "ended" && hourly != null) {
