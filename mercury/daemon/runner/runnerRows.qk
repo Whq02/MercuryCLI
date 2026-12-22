@@ -395,7 +395,7 @@ door function answerGoesOn() {
 function lastText(parts: dialog.Part[]): string {
   let said = ""
   for (const part of parts) {
-    if (part.kind == "text") {
+    if (part.kind == "text" && part.roadNote != true) {
       said = part.text == prompts.NO_CONTENT_MESSAGE ? "" : part.text
     }
   }

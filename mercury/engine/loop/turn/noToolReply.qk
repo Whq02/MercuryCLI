@@ -5,7 +5,7 @@ const ANNOUNCED_STEP_NUDGE_LIMIT = 1
 const ANNOUNCED_STEP_NOTICE = "The reply announced a next step and ended the turn with no tool call \u{2014} asked the model once to take it or to give its final answer"
 const ANNOUNCED_STEP_AGAIN_NOTICE = "The reply announced a next step again and ended the turn with no tool call \u{2014} the model was already asked once; the turn ends here"
 
-type Settled = { kind: "end" | "again", status: int }
+type Settled = { kind: "end" | "again", status: int, failure?: string, detail?: string[] }
 
 type ReasoningOnlyTurn = { maxTokens: bool }
 
@@ -19,11 +19,29 @@ function runLeftAlone(seat: string): bool {
 function replyTextOf(parts: dialog.Part[]): string {
   let said: string[] = []
   for (const part of parts) {
-    if (part.kind == "text") {
+    if (part.kind == "text" && part.roadNote != true) {
       said.push(part.text)
     }
   }
   return said.join("")
+}
+
+function roadNotesOf(parts: dialog.Part[]): string[] {
+  let notes: string[] = []
+  for (const part of parts) {
+    if (part.kind == "text" && part.roadNote == true) {
+      notes.push(part.text)
+    }
+  }
+  return notes
+}
+
+function endedOnRoadNote(reply: dialog.Reply): bool {
+  if (reply.stop != "end_turn" || reply.parts.some(part => part.kind == "call")) {
+    return false
+  }
+  const said = replyTextOf(reply.parts)
+  return roadNotesOf(reply.parts).length > 0 && (said.trim() == "" || said == prompts.NO_CONTENT_MESSAGE)
 }
 
 function endedWithoutWords(reply: dialog.Reply): bool {
@@ -182,6 +200,10 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       return AGAIN
     }
     noted(request, session, "warning", emptyReply.emptyReplyEndedLine(state.emptyReplyRecoveryCount))
+  }
+
+  if (refused.length == 0 && endedOnRoadNote(reply)) {
+    return { kind: "end", status: 1, failure: apiErrorRows.noWordsErrorLine(), detail: roadNotesOf(reply.parts) }
   }
 
   if (refused.length > 0) {

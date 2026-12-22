@@ -63,6 +63,10 @@ function outputCeilingErrorLine(sentCap: int | null, setting: bool): string {
   return setting ? `${head} To configure this behavior, set the MERCURY_MAX_OUTPUT_TOKENS environment variable.` : head
 }
 
+function noWordsErrorLine(): string {
+  return `${PREFIX}: the provider's reply held no words from the model \u{2014} the turn ends here with no answer.`
+}
+
 function malformedStreamFrameText(frameType: string, missingField: string): string {
   return `the model stream returned a '${frameType}' frame without its '${missingField}' body \u{2014} the endpoint did not answer in the Anthropic stream shape this lane decodes, so the frame cannot be read`
 }

@@ -340,7 +340,7 @@ function partialResultOf(history: dialog.Turn[]): string {
     if (history[i].role != "assistant") {
       continue
     }
-    const said = history[i].parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join("\n")
+    const said = history[i].parts.filter(part => part.kind == "text" && part.roadNote != true).map(part => dialog.textOf(part)).join("\n")
     if (said.trim() != "" && !apiErrorPrefix.startsWithApiErrorPrefix(said)) {
       return said
     }

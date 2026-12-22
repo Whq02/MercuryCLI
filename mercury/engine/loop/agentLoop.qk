@@ -246,6 +246,15 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused, target.wire)
         if (settled.kind == "end") {
+          const failure = settled.failure
+          if (failure != null) {
+            turn.error = project.outcomeError(failure, "model", settled.detail ?? [])
+            turnSettle.reportFailure(session.crew, failure, turn.error)
+            request.history.push({ role: "assistant", parts: [dialog.text(failure)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "unknown" })
+            crew.spoken(session.crew, request.history)
+            ended.reason = "model_error"
+            return 1
+          }
           if (settled.status == 0 && reply.stop == "max_tokens" && session.crew.name == crew.LEAD) {
             turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(noToolReply.sentOutputCap(request, target.wire), target.wire == "anthropic"), "output_limit")
             runnerPorts.recordFailure(turn.error)
