@@ -38,6 +38,7 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
     return "done"
   }
   terminalProfile.fitTerminal()
+  useMercuryTokens.loadTheme()
   const cwd = filesCwd.getOriginalCwd()
   const trustedBefore = trust.checkHasTrustDialogAccepted()
   const pathTrusted = trust.isPathTrusted(cwd)
@@ -181,7 +182,7 @@ function paintCard(card: string[], previous: compositor.Frame): compositor.Frame
   if (chordShown(clock.now()) && rows > 0) {
     lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
-  const depth = colorize.depth()
+  const depth = colorize.paintDepth(colorize.depth())
   const next = compositor.frame(lines, columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
   const changed = terminalBidiFrame.drawn(previous, next)
   if (changed != "") {

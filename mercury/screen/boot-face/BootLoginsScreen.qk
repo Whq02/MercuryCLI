@@ -550,7 +550,7 @@ type Close = "stay" | "at-once" | "after-receipt"
 function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, dirTail: string, close: Close = "stay"): Left uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
   const tokens = useMercuryTokens.tokens()
-  const depth = colorize.depth()
+  const depth = colorize.paintDepth(colorize.depth())
   loginFamilyRows.refreshEndpoints()
   let l: Logins = {
     core,

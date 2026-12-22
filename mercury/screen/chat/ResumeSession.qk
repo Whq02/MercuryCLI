@@ -217,7 +217,7 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   const now = clock.now()
-  const depth = colorize.depth()
+  const depth = colorize.paintDepth(colorize.depth())
   const cwd = processState.getOriginalCwd()
   let r: Resume = {
     browser: null,

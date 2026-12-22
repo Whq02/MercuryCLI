@@ -179,7 +179,7 @@ function paint(mut r: Room, now: clock.Awake) uses files, shell, screen {
 function SessionWaitingRoom(dispatchId: string, title: string, project: string, system: string, newlineShift: bool, motion: motionGovernor.Motion): Left uses files, shell, screen, clock {
   const now = clock.awake()
   const tokens = useMercuryTokens.tokens()
-  const depth = colorize.depth()
+  const depth = colorize.paintDepth(colorize.depth())
   let r: Room = {
     dispatchId,
     title,

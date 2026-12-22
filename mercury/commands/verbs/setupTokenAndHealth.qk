@@ -55,7 +55,7 @@ function showCard(depth: string): int uses files, clock, shell, screen, random, 
   let card: Card = { cursor: 0, open: "", offset: 0 }
   let reader = keys.start(1048576)
   let previous = compositor.start()
-  const depth = colorize.depth()
+  const depth = colorize.paintDepth(colorize.depth())
   while (true) {
     const columns = screen.columns()
     const rows = screen.rows()
@@ -106,6 +106,7 @@ function healthHandler(depth: string): int uses files, clock, shell, screen, ran
     return cert.verdict == "fault" ? 3 : 0
   }
   terminalProfile.fitTerminal()
+  useMercuryTokens.loadTheme()
   screen.write(compositor.enter())
   const code = showCard(depth)
   screen.write(compositor.leave())
