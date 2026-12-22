@@ -143,6 +143,11 @@ function closed(name: string, args: string, text: string, display: "user" | "sys
   return "done"
 }
 
+function abridged(name: string, args: string, text: string, forModel: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: true, asWritten: true, modelText: stdoutWrapped(forModel) }, text, chatting)
+  return "done"
+}
+
 function unbuilt(command: commands.Command): Answer uses screen {
   chat.note(unknownCommandLine(command.name, commands.builtinCommands()))
   return "done"

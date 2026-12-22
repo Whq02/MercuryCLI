@@ -2,14 +2,20 @@ function section(version: string, notes: string[]): string {
   return [`Version ${version}:`, ...notes.map(note => `\u{2022} ${note}`)].join("\n")
 }
 
-function notesText(): string uses shell {
-  const notes = releaseNotes.getAllReleaseNotes()
-  if (notes.length == 0) {
-    return "No bundled release notes in this build. See docs/README.md in the repository, or run `git log --oneline` for the change history."
+type Notes = { text: string, forModel: string }
+
+function alike(text: string): Notes {
+  return { text, forModel: text }
+}
+
+function notes(): Notes uses shell {
+  const releases = releaseNotes.getAllReleaseNotes()
+  if (releases.length == 0) {
+    return alike("No bundled release notes in this build. See docs/README.md in the repository, or run `git log --oneline` for the change history.")
   }
-  const newestFirst = notes.slice().reverse()
+  const newestFirst = releases.slice().reverse()
   if (processState.getIsNonInteractiveSession() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
-    return newestFirst.map(entry => section(entry[0], entry[1])).join("\n\n")
+    return alike(newestFirst.map(entry => section(entry[0], entry[1])).join("\n\n"))
   }
   let shownAt = 0
   for (let i = 0; i < newestFirst.length; i += 1) {
@@ -19,22 +25,21 @@ function notesText(): string uses shell {
     }
   }
   const shown = newestFirst[shownAt]
-  let blocks = [section(shown[0], shown[1])]
+  const newest = section(shown[0], shown[1])
   let earlier: [string, string[]][] = []
   for (let i = 0; i < newestFirst.length; i += 1) {
     if (i != shownAt) {
       earlier.push(newestFirst[i])
     }
   }
-  if (earlier.length > 0) {
-    blocks.push(releaseNotes.earlierReleasesLine(earlier.length))
-    for (const entry of earlier) {
-      blocks.push(section(entry[0], entry[1]))
-    }
+  if (earlier.length == 0) {
+    return alike(newest)
   }
-  return blocks.join("\n\n")
+  const seen = `${newest}\n\n${releaseNotes.earlierReleasesLine(earlier.length)}`
+  return { text: [seen, ...earlier.map(entry => section(entry[0], entry[1]))].join("\n\n"), forModel: seen }
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
-  return processSlashCommand.closed("update-notes", args, notesText(), "user", false, chatting)
+  const said = notes()
+  return processSlashCommand.abridged("update-notes", args, said.text, said.forModel, chatting)
 }

@@ -652,7 +652,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       tail.source = noticed.source
     case "command":
       let chain = chainOf(tail, now)
-      for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten, note.id, note.virtual ?? false)) {
+      for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten, note.modelText ?? null, note.id, note.virtual ?? false)) {
         out.push(encoded(tail, entry, now))
       }
       tail.parent = chain.parent
