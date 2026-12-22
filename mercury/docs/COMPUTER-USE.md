@@ -17,13 +17,12 @@ On Windows and Linux, your answer puts the terminal in front. Then the first act
 
 ## Stop it at once
 
-Move your mouse or press a key on your keyboard. Mercury stops, and the turn is over. The chat says `the interrupt ended Computer — the turn is over`.
+Click `Stop` on the [message bar](#the-message-bar-computer-pilot), or press `esc` or `ctrl+c` in the terminal of Mercury. Mercury stops, and the turn is over. The chat says `the interrupt ended Computer — the turn is over`.
 
-- `esc` or `ctrl+c` in the terminal does the same.
-- On macOS and Windows, you can also click `Stop` on the [message bar](#the-message-bar-computer-pilot).
+- On Linux there is no message bar. Go to the terminal and press `esc`.
+- Your own mouse and keys do not stop Mercury. Your click or key goes into the window that Mercury uses.
 - Mercury releases each key and button that it held. It does not undo the acts before the stop.
-- 30 seconds after its last act, Mercury gives the mouse and the keyboard back to you. After that, they do not stop the turn.
-- Your answer to a question of Mercury does not stop the turn.
+- 30 seconds after its last act, Mercury releases the screen. Then a different chat can use it.
 
 To continue, send a message, for example `continue`.
 
@@ -112,7 +111,7 @@ If you see the message again, run `mercury daemon stop`. Then start Mercury agai
 
 ## The message bar (Computer Pilot)
 
-On macOS and Windows, Computer Pilot is a small message bar at the side of the screen. It is there while Mercury uses the screen, and it shows the last lines of the chat. With it you can write to Mercury or stop it from each application. Mercury cannot see it or click it. Your keys and clicks in it do not stop Mercury.
+On macOS and Windows, Computer Pilot is a small message bar at the side of the screen. It is there while Mercury uses the screen, and it shows the last lines of the chat. With it you can write to Mercury or stop it from each application. Mercury cannot see it or click it.
 
 - `Stop` ends the turn. `Off` removes the message bar, and the turn continues.
 - To write, click the message bar, type and press Enter. A key also opens it: `Option` two times on macOS, or the left `Ctrl` two times on Windows.
