@@ -25,7 +25,7 @@ type OpenaiLiveModel = {
   inputModalities?: string[]
 }
 
-type OpenaiCatalogueSnapshot = { sourceKind: OpenaiAccountSourceKind, models: OpenaiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+type OpenaiCatalogueSnapshot = { sourceKind: OpenaiAccountSourceKind, models: OpenaiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, account?: string }
 
 type Listed = { models: OpenaiLiveModel[], error: string }
 
@@ -50,6 +50,18 @@ function resolveOpenaiAccount(): OpenaiAccount | null {
     return null
   }
   return slot.kind == "subscription" ? { kind: "chatgpt-subscription", label: `ChatGPT ${slot.kindLabel}` } : { kind: "api-key", label: `OpenAI API key (${slot.envPinned ? "env" : "stored"})` }
+}
+
+function accountMark(sourceKind: OpenaiAccountSourceKind): string uses files, shell {
+  let named = ""
+  if (sourceKind == "chatgpt-subscription") {
+    const file = openaiAccounts.readAuthFile()
+    named = file.accountId ?? file.email ?? ""
+  } else {
+    const slot = accountSlots.activeSlot("openai")
+    named = slot != null && slot.kind == "api-key" ? (slot.keyFingerprint ?? "") : ""
+  }
+  return named == "" ? "" : credentialIdentity.credentialFingerprint(named)
 }
 
 function whole(v: json.Value, key: string): int | null {
@@ -226,16 +238,17 @@ door function forget() {
 }
 
 function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool uses files, shell, clock, network, secrets {
+  const loaded = loadedKept(sourceKind)
   if (!due(sourceKind, force, now)) {
-    return readElsewhereSince(sourceKind)
+    return readElsewhereSince(sourceKind) || loaded
   }
-  return acceptRead(sourceKind, modelsFrom(listed(sourceKind, now)), now)
+  return acceptRead(sourceKind, modelsFrom(listed(sourceKind, now)), now) || loaded
 }
 
 function acceptRead(sourceKind: OpenaiAccountSourceKind, read: Listed, now: int): bool uses files, shell, clock {
   const changed = settled(sourceKind, read, now)
   if (read.error == "") {
-    const shot: OpenaiCatalogueSnapshot = { sourceKind, models: read.models, fetchedAtMs: now }
+    const shot: OpenaiCatalogueSnapshot = { sourceKind, models: read.models, fetchedAtMs: now, account: accountMark(sourceKind) }
     catalogueKeep.keep(`openai-${sourceKind}`, json.stringify(shot))
   }
   if (changed) {
@@ -246,15 +259,28 @@ function acceptRead(sourceKind: OpenaiAccountSourceKind, read: Listed, now: int)
 
 function keptCatalogue(sourceKind: OpenaiAccountSourceKind): OpenaiCatalogueSnapshot | null uses files, shell {
   const text = catalogueKeep.kept(`openai-${sourceKind}`)
-  if (text == null) {
+  const mark = accountMark(sourceKind)
+  if (text == null || mark == "") {
     return null
   }
   try {
     const shot: OpenaiCatalogueSnapshot = json.parse(text)
-    return shot
+    return shot.account == mark ? shot : null
   } catch {
     return null
   }
+}
+
+function loadedKept(sourceKind: OpenaiAccountSourceKind): bool uses files, shell {
+  if (getCachedOpenaiCatalogue(sourceKind) != null) {
+    return false
+  }
+  const shot = keptCatalogue(sourceKind)
+  if (shot == null) {
+    return false
+  }
+  primeOpenaiCatalogue(shot)
+  return getCachedOpenaiCatalogue(sourceKind) != null
 }
 
 function readElsewhereSince(sourceKind: OpenaiAccountSourceKind): bool uses files, shell {
@@ -272,11 +298,7 @@ function readElsewhereSince(sourceKind: OpenaiAccountSourceKind): bool uses file
 
 function primed() uses files, shell {
   for (const kind of KINDS) {
-    const shot = getCachedOpenaiCatalogue(kind) == null ? keptCatalogue(kind) : null
-    if (shot == null) {
-      continue
-    }
-    primeOpenaiCatalogue(shot)
+    loadedKept(kind)
   }
 }
 
