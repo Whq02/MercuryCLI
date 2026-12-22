@@ -6,7 +6,7 @@ type Machine = { id: string, name: string }
 type ListedMachine = { id: string, name: string, door: string, reachable: bool }
 
 growing with knownMachines let known: Map<string, Machine> = new Map()
-let missedUntil: Map<string, int> = new Map()
+let missedUntil: Map<string, clock.Mark> = new Map()
 let loadedFrom = ""
 
 function machineOf(value: json.Value): Machine | null {
@@ -55,11 +55,11 @@ door function remember(key: string, one: Machine): bool {
   return true
 }
 
-door function missed(key: string, until: int) {
-  if (until <= 0) {
+door function missed(key: string, forMs: int) {
+  if (forMs <= 0) {
     missedUntil.delete(key)
   } else {
-    missedUntil.set(key, until)
+    missedUntil.set(key, clock.mark() + forMs)
   }
 }
 
@@ -67,9 +67,11 @@ door function stillMissed(key: string): bool {
   return missedUntil.has(key)
 }
 
-door function forgetMissed(present: string[], now: int) {
+door function forgetMissed(present: string[]) {
+  const now = clock.mark()
   for (const key of missedUntil.keys()) {
-    if ((missedUntil.get(key) ?? 0) <= now || !present.includes(key)) {
+    const until = missedUntil.get(key)
+    if (until == null || until <= now || !present.includes(key)) {
       missedUntil.delete(key)
     }
   }
@@ -114,11 +116,11 @@ function askMachine(peer: siblings.SiblingDoor): Machine | null uses network {
 
 function contact(folder: string, owner: string, peer: siblings.SiblingDoor, key: string, local: string): Machine | null uses files, shell, clock, network {
   const answer = askMachine(peer)
-  siblings.answeredWithin(owner, peer, answer != null, clock.now())
+  siblings.answeredWithin(owner, peer, answer != null)
   const previous = knownOf(key)
   if (answer == null || answer.id == local) {
     if (previous != null) {
-      missed(key, clock.now() + MISSED_DOOR_MS)
+      missed(key, MISSED_DOOR_MS)
     }
     return null
   }
@@ -142,7 +144,7 @@ function listedMachine(folder: string, owner: string, peer: siblings.SiblingDoor
   const previous = knownOf(key)
   let answer: Machine | null = null
   if (peer.online) {
-    const wait = siblings.patienceFor(owner, peer, previous != null, clock.now())
+    const wait = siblings.patienceFor(owner, peer, previous != null)
     if (wait == 0) {
       return null
     }
@@ -165,7 +167,7 @@ function machineList(folder: string, local: ListedMachine, asked: requests.Asked
   }
   const owner = reach.loginDigest(phone.login ?? "")
   const others = siblings.siblingDoors(443, owner).filter(peer => peer.id != phone.id)
-  forgetMissed(others.map(peer => `${owner}:${peer.id}`), clock.now())
+  forgetMissed(others.map(peer => `${owner}:${peer.id}`))
   let jobs: Job<ListedMachine | null fails shell.NotStarted>[] = []
   for (const peer of others) {
     jobs.push(spawn listedMachine(folder, owner, peer, local.id))

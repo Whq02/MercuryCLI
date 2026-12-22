@@ -1,6 +1,6 @@
 type PortKeeper = { by: "nobody" | "another program" | "a program not named" | "this version" | "the version before" | "a daemon of the family", profile: int }
 
-type Look = { port: int, pid: int, keeper: PortKeeper, home: string, askedAt: int }
+type Look = { port: int, pid: int, keeper: PortKeeper, home: string, asked: clock.Mark }
 
 type Answered = { keeper: PortKeeper, open: bool }
 
@@ -81,12 +81,12 @@ function whoKeepsThePort(port: int): PortKeeper uses files, shell, network, cloc
   const before = last != null && last.port == port && shell.alive(last.pid) ? last : null
   if (before != null) {
     if (before.home == "" && !profiles.familyHomes().some(member => daemonPidIn(member.home) == before.pid)) return before.keeper
-    if (before.keeper.by == "a daemon of the family" && clock.now() - before.askedAt < UNANSWERED_KEPT_MS) return before.keeper
+    if (before.keeper.by == "a daemon of the family" && clock.mark() - before.asked < UNANSWERED_KEPT_MS) return before.keeper
     const member = before.home == "" ? null : profiles.familyHomes().find(row => row.home == before.home) ?? null
     if (member != null) {
       const again = answerOf(member)
       if (again.open || again.keeper.by == "a daemon of the family") {
-        lookKept({ port, pid: before.pid, keeper: again.keeper, home: before.home, askedAt: clock.now() })
+        lookKept({ port, pid: before.pid, keeper: again.keeper, home: before.home, asked: clock.mark() })
         return again.keeper
       }
     }
@@ -104,11 +104,11 @@ function whoKeepsThePort(port: int): PortKeeper uses files, shell, network, cloc
     if (member.offTheList) continue
     if (daemonPidIn(member.home) == pid) {
       const answered = answerOf(member)
-      lookKept({ port, pid, keeper: answered.keeper, home: member.home, askedAt: clock.now() })
+      lookKept({ port, pid, keeper: answered.keeper, home: member.home, asked: clock.mark() })
       return answered.keeper
     }
   }
-  lookKept({ port, pid, keeper: { by: "another program", profile: 0 }, home: "", askedAt: clock.now() })
+  lookKept({ port, pid, keeper: { by: "another program", profile: 0 }, home: "", asked: clock.mark() })
   return { by: "another program", profile: 0 }
 }
 

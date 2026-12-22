@@ -568,7 +568,7 @@ function adopt(who: Identity, vouched: Standing): Phone uses files, shell, rando
 
 function vouchJob(sibling: siblings.SiblingDoor, node: string, owner: string): siblingPairing.Vouch | null uses files, shell, clock, random, network {
   const vouch = siblingPairing.vouchOf(sibling, node, clock.now())
-  siblings.answeredWithin(owner, sibling, vouch != null, clock.now())
+  siblings.answeredWithin(owner, sibling, vouch != null)
   heardUnpaired(node, vouch)
   return vouch
 }
@@ -596,7 +596,7 @@ function bySiblings(who: Identity, peer: string): Phone | null uses files, shell
       found = pairedNode(who) ?? adopt(who, stands)
     }
     if (found == null && !met.has(all[i].id)) {
-      siblings.answeredWithin(login, all[i], vouch != null, clock.now())
+      siblings.answeredWithin(login, all[i], vouch != null)
     }
   }
   return found

@@ -11,9 +11,9 @@ type Answer = { refused: string, elsewhere: bool, door: json.Value, result: json
 let said = ""
 let unopenedWhy = ""
 let ended = false
-let loginsKeptAt = 0
+let loginsLastKept: clock.Mark | null = null
 let loginsWanted = false
-let siblingsLookedAt = 0
+let siblingsLooked: clock.Mark | null = null
 let recordSeen = ""
 let opening = false
 let standingFor = 0
@@ -58,23 +58,26 @@ door function wantLogins() {
   loginsWanted = !ended
 }
 
-door function loginsDue(now: int): bool {
-  if (!loginsWanted || now - loginsKeptAt < LOGINS_KEPT_EVERY_MS) {
+door function loginsDue(): bool {
+  const last = loginsLastKept
+  if (!loginsWanted || (last != null && clock.mark() - last < LOGINS_KEPT_EVERY_MS)) {
     return false
   }
   loginsWanted = false
   return true
 }
 
-door function loginsKept(now: int) {
-  loginsKeptAt = now
+door function loginsKept() {
+  loginsLastKept = clock.mark()
 }
 
-door function siblingsDue(now: int): bool {
-  if (now - siblingsLookedAt < LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS) {
+door function siblingsDue(): bool {
+  const last = siblingsLooked
+  const now = clock.mark()
+  if (last != null && now - last < LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS) {
     return false
   }
-  siblingsLookedAt = now
+  siblingsLooked = now
   return true
 }
 
@@ -741,11 +744,11 @@ function beat(now: int) uses files, shell, screen, network, clock, random, secre
     settle(false)
   }
   standbyAnswered()
-  if (!door.isOpen() && hold.anySibling() && siblingsDue(now)) {
+  if (!door.isOpen() && hold.anySibling() && siblingsDue()) {
     hold.look()
   }
-  if (loginsDue(now) && record.agreedOn(folder())) {
-    loginsKept(now)
+  if (loginsDue() && record.agreedOn(folder())) {
+    loginsKept()
     logins.keepLoginsOfThisHome(controlSocket.daemonDir(), now)
   }
 }

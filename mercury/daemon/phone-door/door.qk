@@ -25,8 +25,8 @@ let origin = ""
 let paired = 0
 let judging = 0
 let waiting = 0
-let openedAt = 0
-let lastHoldsLook = 0
+let openSince: clock.Mark | null = null
+let lastHoldsLook: clock.Mark | null = null
 let serving: Map<int, int> = new Map()
 let connections: Map<int, int> = new Map()
 let finished: int[] = []
@@ -34,7 +34,7 @@ let served = 0
 let checkingVoice = false
 let lost = ""
 
-door function begin(at: string, recordId: string, machineName: string, listening: int, onPort: int, now: int) {
+door function begin(at: string, recordId: string, machineName: string, listening: int, onPort: int) {
   running = true
   ending = false
   folder = at
@@ -46,8 +46,8 @@ door function begin(at: string, recordId: string, machineName: string, listening
   paired = 0
   judging = 0
   waiting = 0
-  openedAt = now
-  lastHoldsLook = now
+  openSince = clock.mark()
+  lastHoldsLook = openSince
   serving = new Map()
   finished = []
   checkingVoice = false
@@ -176,8 +176,10 @@ door function judged() {
   judging -= 1
 }
 
-door function holdsDue(now: int): bool {
-  if (now - lastHoldsLook >= HOLDS_LOOK_MS) {
+door function holdsDue(): bool {
+  const now = clock.mark()
+  const last = lastHoldsLook
+  if (last == null || now - last >= HOLDS_LOOK_MS) {
     lastHoldsLook = now
     return true
   }
@@ -262,14 +264,14 @@ function accepting(listening: int): int uses files, shell, screen, network, cloc
 function beat(): int uses files, shell, screen, network, clock, random, secrets {
   while (isOpen()) {
     const now = clock.now()
-    if (now - openedSince() >= FIRST_DIRECTORY_WITHIN_MS || chatWatch.ready()) {
+    if (openForMs() >= FIRST_DIRECTORY_WITHIN_MS || chatWatch.ready()) {
       machine.firstDirectory()
     }
     directory.beat(now)
-    if (reach.idleDue(now)) {
+    if (reach.idleDue()) {
       reach.glance()
     }
-    if (holdsDue(now)) {
+    if (holdsDue()) {
       hold.look()
     }
     pace.beat(DOOR_BEAT_MS, "the phone door's beat while it is open")
@@ -277,8 +279,9 @@ function beat(): int uses files, shell, screen, network, clock, random, secrets 
   return 0
 }
 
-door function openedSince(): int {
-  return openedAt
+door function openForMs(): int {
+  const since = openSince
+  return since == null ? 0 : clock.mark() - since
 }
 
 function judgedConnection(fd: int, doorPort: int): requests.Admitted | null uses files, shell, screen, network, clock, random, secrets {
@@ -416,7 +419,7 @@ function opened(held: record.HeldDoorLock, recordId: string, doorPort: int, app:
   } catch (e: network.Untrusted) {
     return { kind: "failed", why: `listen ${e.reason} ${e.host}:${doorPort}` }
   }
-  begin(at, recordId, machines.machineName(), listening, doorPort, clock.now())
+  begin(at, recordId, machines.machineName(), listening, doorPort)
   requests.serving(originOf(), app)
   machine.opened()
   pairing.begin(at)

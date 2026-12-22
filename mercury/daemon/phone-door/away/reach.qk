@@ -36,7 +36,7 @@ let enabled = false
 let ended = true
 let last: phoneDoorGlance.PhoneGlance | null = null
 let busy = false
-let idleAt = 0
+let idle: clock.Mark | null = null
 let folder = ""
 let localOrigin = ""
 let servePort = 443
@@ -394,7 +394,7 @@ door function begin(at: string, origin: string, port: int) {
   ended = false
   last = null
   busy = false
-  idleAt = 0
+  idle = null
 }
 
 door function seed(saved: Owned | null) {
@@ -405,7 +405,7 @@ door function seed(saved: Owned | null) {
 
 door function finish() {
   ended = true
-  idleAt = 0
+  idle = null
 }
 
 door function current(): Serve | null {
@@ -443,14 +443,15 @@ door function note(changes: { transport?: string, localId?: string, owner?: stri
   enabled = changes.enabled ?? false
 }
 
-door function settled(glance: phoneDoorGlance.PhoneGlance, now: int) {
+door function settled(glance: phoneDoorGlance.PhoneGlance) {
   last = glance
-  idleAt = !ended && enabled ? now + phoneDoorGlance.PHONE_IDLE_MS : 0
+  idle = !ended && enabled ? clock.mark() + phoneDoorGlance.PHONE_IDLE_MS : null
 }
 
-door function idleDue(now: int): bool {
-  if (idleAt > 0 && now >= idleAt) {
-    idleAt = 0
+door function idleDue(): bool {
+  const due = idle
+  if (due != null && clock.mark() >= due) {
+    idle = null
     return true
   }
   return false
@@ -594,7 +595,7 @@ function request(action: "on" | "off" | "look"): Status uses files, shell, clock
     if (state.state != "on") switchTo(null)
   }
   if (action == "off" && savedIn(at) == null) note({ clearOwner: true })
-  settled({ at: clock.now(), reach: reachAtGlance(state) }, clock.now())
+  settled({ at: clock.now(), reach: reachAtGlance(state) })
   give()
   return state
 }

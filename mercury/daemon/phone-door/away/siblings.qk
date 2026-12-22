@@ -6,32 +6,32 @@ const TAIL = regex.compile("^[a-z0-9-]+\\.([a-z0-9-]+\\.ts\\.net)\\.?$", "")
 
 type SiblingDoor = { id: string, origin: string, online: bool }
 
-let missedUntil: Map<string, int> = new Map()
+let missedUntil: Map<string, clock.Mark> = new Map()
 
-door function patienceFor(owner: string, peer: SiblingDoor, known: bool, now: int): int {
+door function patienceFor(owner: string, peer: SiblingDoor, known: bool): int {
   if (known) {
     return DOOR_ANSWER_MS
   }
   const key = `${owner}:${peer.id}`
-  const until = missedUntil.get(key) ?? 0
-  if (now < until) {
+  const until = missedUntil.get(key)
+  if (until != null && clock.mark() < until) {
     return 0
   }
   missedUntil.delete(key)
   return FIRST_ANSWER_MS
 }
 
-door function answeredWithin(owner: string, peer: SiblingDoor, answered: bool, now: int) {
+door function answeredWithin(owner: string, peer: SiblingDoor, answered: bool) {
   const key = `${owner}:${peer.id}`
   if (answered) {
     missedUntil.delete(key)
   } else {
-    missedUntil.set(key, now + RECENT_MISS_MS)
+    missedUntil.set(key, clock.mark() + RECENT_MISS_MS)
   }
 }
 
 door function heard(current: Map<string, int>) {
-  let next: Map<string, int> = new Map()
+  let next: Map<string, clock.Mark> = new Map()
   for (const key of current.keys()) {
     const until = missedUntil.get(key)
     if (until == null) {

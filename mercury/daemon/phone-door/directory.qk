@@ -21,15 +21,14 @@ let mutes = false
 let body = ""
 let rev = 0
 let revsThrough = 0
-let soonAt = 0
-let floorAt = 0
+let soon: clock.Mark | null = null
 let sent: Map<string, Listed> = new Map()
 let seenAsks: string[] = []
-let lastLook = 0
+let lastLook: clock.Mark | null = null
 let asksWatched: Map<string, int> = new Map()
 let asksUnwatched = false
 
-door function started(floor: int, through: int, now: int) {
+door function started(floor: int, through: int) {
   running = true
   attendedNow = false
   primed = false
@@ -37,8 +36,7 @@ door function started(floor: int, through: int, now: int) {
   body = ""
   rev = floor
   revsThrough = through
-  soonAt = now
-  floorAt = 0
+  soon = clock.mark()
   sent = new Map()
   seenAsks = []
 }
@@ -46,7 +44,7 @@ door function started(floor: int, through: int, now: int) {
 door function stop() uses files {
   running = false
   attendedNow = false
-  soonAt = 0
+  soon = null
   for (const watch of asksWatched.values()) {
     files.unwatch(watch)
   }
@@ -90,15 +88,15 @@ door function workspaceOf(folder: string): { profile: int, workspace: string } |
 }
 
 door function chatChanged() {
-  if (attendedNow && soonAt == 0) {
-    soonAt = 1
+  if (attendedNow && soon == null) {
+    soon = clock.mark() + LOOKS_AFTER_MS
   }
 }
 
 door function mutesChanged() {
   mutes = true
   if (running) {
-    soonAt = 1
+    soon = clock.mark() + LOOKS_AFTER_MS
   }
 }
 
@@ -112,23 +110,23 @@ door function attended(phones: int) {
   }
   if (!attendedNow) {
     attendedNow = true
-    soonAt = 1
+    soon = clock.mark() + LOOKS_AFTER_MS
   }
 }
 
-door function due(now: int): bool {
+door function due(): bool {
   if (!running) {
     return false
   }
-  if (soonAt == 1) {
-    soonAt = now + LOOKS_AFTER_MS
-  }
-  if (soonAt > 0 && now >= soonAt) {
-    soonAt = 0
+  const now = clock.mark()
+  const asked = soon
+  if (asked != null && now >= asked) {
+    soon = null
     lastLook = now
     return true
   }
-  if ((attendedNow || asksUnwatched) && now - lastLook >= LOOKS_ANYWAY_EVERY_MS) {
+  const last = lastLook
+  if ((attendedNow || asksUnwatched) && (last == null || now - last >= LOOKS_ANYWAY_EVERY_MS)) {
     lastLook = now
     return true
   }
@@ -166,8 +164,8 @@ door function heardAsks() uses files {
       lost.push(dir)
       continue
     }
-    if (heard.length > 0 && running && soonAt == 0) {
-      soonAt = 1
+    if (heard.length > 0 && running && soon == null) {
+      soon = clock.mark() + LOOKS_AFTER_MS
     }
   }
   for (const dir of lost) {
@@ -589,13 +587,13 @@ function look(now: int) uses files, shell, screen, network, clock, random, secre
 
 function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
   heardAsks()
-  if (due(now)) {
+  if (due()) {
     look(now)
   }
 }
 
 function start(held: record.HeldDoorLock, now: int) uses files, shell, screen, network, clock, random, secrets {
   const floor = record.revsReservedIn(held.folder)
-  started(floor, record.reserveRevs(held, max(now, floor)), now)
+  started(floor, record.reserveRevs(held, max(now, floor)))
   settle(now)
 }
