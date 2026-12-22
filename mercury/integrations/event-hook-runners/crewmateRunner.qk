@@ -63,7 +63,7 @@ function runCrewmateHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
     "Use the read tools you have to check what the brief asks, in as few steps as possible.",
     `When done, answer through the ${verdict} tool with one object of the hook answer shape; an empty object means you have nothing to say.`,
   ]
-  structuredOutput.registerStructuredOutputGuard(seat)
+  structuredOutput.registerStructuredOutputGuard(seat, false)
   const id = uuid.randomUUID()
   const token = start(id, {
     seat,

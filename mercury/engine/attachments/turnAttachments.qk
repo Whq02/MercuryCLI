@@ -311,6 +311,9 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getTotalCostUSD()))
     collected = collected.concat(sessionNotices.getUsageLimitNoticeAttachment(request.model, request.history))
     collected = collected.concat(missionStatus(request.history, input != null))
+    if (input != null) {
+      collected = collected.concat(structuredOutputCall.formReminder(request.model))
+    }
   }
   let temporary: contextCapsule.Raw[] = []
   if (collected.some(temporaryNotice) && factsCapabilities.modelSupportsMidConversationSystem(request.model)) {

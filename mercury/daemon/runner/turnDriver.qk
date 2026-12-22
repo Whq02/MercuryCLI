@@ -141,7 +141,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
     const schema = next.kind == "input" && next.input.mode == "prompt" ? next.schema ?? runnerPorts.state().schema : null
     if (schema != null) {
       structuredOutputCall.beginTurn(schema)
-      structuredOutput.registerStructuredOutputGuard(processState.getSessionId())
+      structuredOutput.registerStructuredOutputGuard(processState.getSessionId(), structuredOutputCall.inForm(runnerPorts.state().selector))
     }
     runTurn(next, consumed)
     if (schema != null) {

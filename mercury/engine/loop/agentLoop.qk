@@ -120,7 +120,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         structuredResult.settleFinalTurn(request.seat ?? "", { forced: false, why: structuredResult.FINAL_TURN_CLOSING })
       }
       const sent = closing ? { ...asking, toolChoiceNone: true } : ask == "forced" ? { ...asking, toolChoice: structuredResult.TOOL } : asking
-      const received = session.crew.name == crew.LEAD ? withRetry.ask(target, sent) : withRetry.receive(target, sent, false)
+      const received = session.crew.name == crew.LEAD ? withRetry.ask(target, structuredOutputCall.asked(sent)) : withRetry.receive(target, sent, false)
       thinkingRound.settled(target, request, received)
       modelSeat.giveBack(permit)
       if (prepared.receipt != null && !requestImages.leftOutMarked(request.history)) {

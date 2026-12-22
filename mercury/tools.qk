@@ -63,7 +63,7 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
     if (enabled) {
       if (t.name == StructuredOutputTool.TOOL.name) {
         const schema = structuredOutputCall.turnSchema()
-        if (seat == "" && schema != null) pool.push({ ...t, schema: json.stringify(schema) })
+        if (seat == "" && schema != null && !structuredOutputCall.inForm(model)) pool.push({ ...t, schema: json.stringify(schema) })
       } else {
         pool.push(t)
       }

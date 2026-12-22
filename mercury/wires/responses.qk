@@ -306,7 +306,9 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     }
     const format = r.outputFormat ?? ""
     if (format != "") {
-      out.push(`,"text":{"format":{"type":"json_schema","name":"mercury_structured_output","schema":${json.stringify(structuredOutputDialect.toOpenaiStrictSchema(wirecore.at(wirecore.parse(format), "schema")))}}}`)
+      const schema = wirecore.at(wirecore.parse(format), "schema")
+      const form = toolSchemaDialect.toOpenaiStrictToolSchema(schema)
+      out.push(`,"text":{"format":{"type":"json_schema","name":"mercury_structured_output","strict":${form.strict},"schema":${json.stringify(form.strict ? form.schema : schema)}}}`)
     }
   } else if (r.maxOutput > 0) {
     out.push(',"max_output_tokens":' + String(r.maxOutput))
