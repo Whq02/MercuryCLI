@@ -66,9 +66,9 @@ function keepHostNotices(notices: commandQueue.QueuedCommand[], now: int) uses f
 }
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
-  let watch: hostNotices.NoticeWatch = { directory: null, sessionId: "", nextLook: 0 }
+  let watch: hostNotices.NoticeWatch = { sessionId: "", nextLook: 0 }
   const status = driveLoop(p, watch)
-  hostNotices.stopHostNotices(watch)
+  hostNotices.stopHostNotices()
   return status
 }
 

@@ -6,7 +6,10 @@ type Queued = { path: string, words: string }
 
 let queued: Queued[] = []
 ring(256) let damaged: string[] = []
-type NoticeWatch = { directory: watchRoot.WatchedRoot | null, sessionId: string, nextLook: int }
+type NoticeWatch = { sessionId: string, nextLook: int }
+
+let directory: watchRoot.WatchedRoot | null = null
+let opening = false
 
 door function queuedNotices(): Queued[] {
   return queued
@@ -109,34 +112,43 @@ function deliverHostNotices(sessionId: string, now: int) uses files, shell, cloc
   keepQueued(still)
 }
 
-function stopHostNotices(watch: NoticeWatch) uses files {
-  const dir = watch.directory
-  if (dir == null) {
-    return
-  }
+door function stopHostNotices() uses files {
+  const dir = directory
+  directory = null
+  if (dir == null) return
   watchRoot.stopWatch(dir)
 }
 
+door function directoryMoved(): bool uses files, clock {
+  const dir = directory
+  if (dir == null) return false
+  const read = watchRoot.readWatch(dir, 0)
+  if (read.gone) directory = null
+  return read.gone || read.changes.length > 0
+}
+
+door function openDirectory(path: string) uses files {
+  if (directory != null || opening) return
+  opening = true
+  jobs.kept(spawn openedDirectory(path))
+}
+
+function openedDirectory(path: string): int uses files {
+  const found = catch watchRoot.watchDirectory(path, false)
+  keepDirectory(found.ok ? found.value : null)
+  return 0
+}
+
+door function keepDirectory(found: watchRoot.WatchedRoot | null) {
+  directory = found
+  opening = false
+}
+
 function watchHostNotices(mut watch: NoticeWatch, sessionId: string, now: int) uses files, shell, clock, random, screen {
-  let due = sessionId != watch.sessionId || now >= watch.nextLook
-  const dir = watch.directory
-  if (dir != null) {
-    const read = watchRoot.readWatch(dir, 0)
-    if (read.gone) {
-      watch.directory = null
-    }
-    due = due || read.gone || read.changes.length > 0
-  }
-  if (!due) {
+  if (!directoryMoved() && sessionId == watch.sessionId && now < watch.nextLook) {
     return
   }
-  if (watch.directory == null) {
-    const path = hostStore.ensureDirectory(noticesDirectory())
-    const opened = catch watchRoot.watchDirectory(path, false)
-    if (opened.ok) {
-      watch.directory = opened.value
-    }
-  }
+  openDirectory(hostStore.ensureDirectory(noticesDirectory()))
   watch.sessionId = sessionId
   watch.nextLook = now + LOOK_EVERY_MS
   deliverHostNotices(sessionId, now)
