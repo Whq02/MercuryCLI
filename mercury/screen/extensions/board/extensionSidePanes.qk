@@ -60,7 +60,7 @@ function extensionPaneLines(entry: extensionRoster.RosterEntry, health: extensio
   const approval = record == null ? null : extensionRecords.sub(record, "approval")
   if (approval != null) {
     lines.push(line("approved", `${extensionRecords.textOr(approval, "at").slice(0, 10)}${itemGap.GAP}${extensionRecords.textOr(approval, "version")}`, null))
-  } else if (entry.home != "bundled") {
+  } else if (entry.home != "bundled" && entry.home != "session") {
     lines.push(line("approved", `not yet${itemGap.GAP}i approves`, null))
   }
   lines.push(line("switch", extensionRowWords.switchWords(entry), null))

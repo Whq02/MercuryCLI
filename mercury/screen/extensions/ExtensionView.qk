@@ -257,6 +257,8 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
     out.push(...fact("approved", color.paint(`${extensionRecords.textOr(approval, "at").slice(0, 10)} for ${extensionRecords.textOr(approval, "version")}${itemGap.GAP}switch: ${extensionRowWords.switchWords(entry)}`, t.textPrimary) + (entry.changedSinceApproval ? color.paint(`${itemGap.GAP}changed \u{2014} re-approve`, t.warning) : ""), inner, t))
   } else if (bundled) {
     out.push(...fact("approved", color.paint("installing Mercury is the approval", t.textPrimary), inner, t))
+  } else if (entry.home == "session") {
+    out.push(...fact("approved", color.paint("for this session, with --extension", t.textPrimary), inner, t))
   } else {
     out.push(...fact("approved", color.paint(`not approved${itemGap.GAP}i approves on the board`, t.textMuted), inner, t))
   }

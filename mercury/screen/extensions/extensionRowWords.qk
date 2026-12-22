@@ -139,6 +139,9 @@ function sourceStateWord(state: string): StateWord {
 }
 
 function switchWords(entry: extensionRoster.RosterEntry): string {
+  if (entry.home == "session") {
+    return "this session"
+  }
   const now = extensionRoster.switchNow(entry)
   return now == "everywhere" ? "everywhere" : now == "project" ? "this project" : "off"
 }
