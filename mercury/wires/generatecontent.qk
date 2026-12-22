@@ -1,4 +1,5 @@
-const WHOLE_ENDINGS = ["STOP", "MAX_TOKENS", "FINISH_REASON_UNSPECIFIED"]
+const LIMIT_ENDINGS = ["MAX_TOKENS", "CONTINUATION"]
+const FILTER_ENDINGS = ["SAFETY", "RECITATION", "LANGUAGE", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "ESCALATION", "PUP_LIMITED_DISABLED", "MODEL_ARMOR", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]
 const BROKEN_ENDINGS = ["MALFORMED_FUNCTION_CALL", "MALFORMED_RESPONSE", "UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS", "MISSING_THOUGHT_SIGNATURE", "OTHER"]
 
 type Block = { kind: string, id: string, name: string, seal: string, native: string, pieces: string[] }
@@ -233,7 +234,8 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (reason != "") {
     state.stop = reason
     state.done = true
-    out.push(candidates.length > 0 && WHOLE_ENDINGS.includes(reason) ? wirecore.event("stop", -1, "", "", reason) : failed(state, stoppedBy(reason, candidate)))
+    const stopped = candidate == null || FILTER_ENDINGS.includes(reason) || BROKEN_ENDINGS.includes(reason)
+    out.push(stopped ? failed(state, stoppedBy(reason, candidate)) : wirecore.event("stop", -1, "", "", reason))
   }
   return out
 }
@@ -306,11 +308,15 @@ function failed(mut state: Stream, fault: dialog.Fault): dialog.Event {
 }
 
 function finish(state: Stream): dialog.Reply {
-  let reply: dialog.Reply = { parts: [], stop: wirecore.stopWord(state.stop, "MAX_TOKENS"), usage: state.usage, fault: state.fault }
+  const limited = LIMIT_ENDINGS.includes(state.stop)
+  let reply: dialog.Reply = { parts: [], stop: limited ? wirecore.OUTPUT_LIMIT : wirecore.TURN_END, usage: state.usage, fault: state.fault }
   if (reply.fault == null && !state.done) {
     reply.fault = wirefault.transport("cut_off")
   }
   const sound = reply.fault == null
+  if (sound && !limited && state.stop != "STOP") {
+    reply.endedWith = state.stop
+  }
   for (const block of state.blocks) {
     const words = block.pieces.join("")
     const signed = block.seal == "" ? "" : `,"thoughtSignature":${wirecore.quote(block.seal)}`
@@ -320,7 +326,7 @@ function finish(state: Stream): dialog.Reply {
       }
       reply.parts.push({ kind: "text", id: block.id, text: words })
     } else if (block.kind == "call") {
-      if (sound && state.stop == "STOP") {
+      if (sound && !limited) {
         reply.parts.push(dialog.thinking(block.id, block.native))
         reply.parts.push(dialog.call(block.id, block.name, words))
       }

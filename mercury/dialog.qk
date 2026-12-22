@@ -258,6 +258,7 @@ type Reply = {
   recoveryDetail?: string,
   parts: Part[],
   stop: string,
+  endedWith?: string,
   usage: Usage,
   fault: Fault | null,
   served?: string,

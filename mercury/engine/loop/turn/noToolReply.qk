@@ -276,6 +276,13 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     noted(request, session, "warning", ANNOUNCED_STEP_AGAIN_NOTICE)
   }
 
+  const own = reply.endedWith
+  if (own != null) {
+    const words = `The provider ended this reply with ${own}, a word that Mercury does not know. The reply stands as it came.`
+    noted(request, session, "recovery", words)
+    runnerRows.noticed("warning", words, "", clock.now())
+  }
+
   const settled = stopHooks.handleStopHooks(request.history, request.tools, said, state.stopHookActive, turnId, seat)
   for (const note of settled.notes) {
     noted(request, session, note.level, note.text)
