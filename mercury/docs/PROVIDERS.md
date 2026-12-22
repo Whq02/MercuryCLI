@@ -64,7 +64,7 @@ In PowerShell, write `$env:GROQ_API_KEY = "your-key"`. The page `PROVIDER-LIST.m
 
 When a window finds `ANTHROPIC_API_KEY` for the first time, it asks `Use this key? Anthropic then charges you for each request.` The answer `No, ignore it` is selected. With that answer, Mercury does not use the key.
 
-To change the answer later, open `/config` and type `custom`. Press Enter to select the row `Use custom API key`. Press `→` for `on`. Then press Enter to save. If the chat has no model, type `/model` and select one. Before you answer the question, `mercury run` uses the key.
+To change the answer later, open `/config` and type `custom api`. Press Enter to select the row `Use custom API key`. Press `→` for `on`. Then press Enter to save. Before you answer the question, `mercury run` uses the key.
 
 Each chat uses the variables of the terminal in which you opened it. A chat that is open does not see a variable that you set later. Close its window. Set the variable.
 

@@ -207,22 +207,34 @@ function keySavedReceipt(): string uses files, shell, secrets {
   return shadow != null ? `${receipt}\n${shadow}` : receipt
 }
 
+function modelShown(seat: string, signedIn: bool) uses files, shell, screen, network, random, clock, secrets {
+  let facts = daemonConnector.modelFacts(seat)
+  if (signedIn && chooseAModel.isChooseAModel(facts.effective) && facts.pendingSwitch == null) {
+    const choice = computedDefault.computedDefault()
+    if (choice.provider != null) {
+      const result = dials.setModel(seat, engineModel.parseUserSpecifiedModel(choice.setting), null, null, clock.now())
+      if (result.state == "refused") {
+        chat.note(result.detail)
+      }
+      facts = daemonConnector.modelFacts(seat)
+    }
+  }
+  chat.switched(facts.effective, facts.effort ?? "", providerUsage.activeSourceUsage(facts.effective))
+}
+
+function keyAnswered() uses files, shell, screen, network, random, clock, secrets {
+  const seat = focusedConnector.focusedSessionId()
+  if (seat != "") {
+    modelShown(seat, true)
+  }
+  useAuthWallHold.afterDoor("logins")
+}
+
 function closed(mut chatting: chat.Chatting, receipt: string) uses files, shell, screen, network, random, clock, secrets {
   mouseHandedBack()
   const seat = focusedConnector.focusedSessionId()
   if (seat != "") {
-    let facts = daemonConnector.modelFacts(seat)
-    if (receipt != "" && chooseAModel.isChooseAModel(facts.effective) && facts.pendingSwitch == null) {
-      const choice = computedDefault.computedDefault()
-      if (choice.provider != null) {
-        const result = dials.setModel(seat, engineModel.parseUserSpecifiedModel(choice.setting), null, null, clock.now())
-        if (result.state == "refused") {
-          chat.note(result.detail)
-        }
-        facts = daemonConnector.modelFacts(seat)
-      }
-    }
-    chat.switched(facts.effective, facts.effort ?? "", providerUsage.activeSourceUsage(facts.effective))
+    modelShown(seat, receipt != "")
   } else {
     const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
     chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))

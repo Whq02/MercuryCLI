@@ -69,7 +69,8 @@ function effect(write: Write) uses files, shell, screen, memory, clock, random {
   }
 }
 
-function applied(writes: Write[]): string uses files, shell, screen, memory, clock, random {
+function applied(writes: Write[]): string uses files, shell, screen, memory, clock, random, network, secrets {
+  let failure = ""
   for (const write of writes) {
     const error = write.source == "global" ? globalConfig.updateGlobalConfig(config => {
       let next = config
@@ -77,9 +78,15 @@ function applied(writes: Write[]): string uses files, shell, screen, memory, clo
       return next
     }) : write.source == "localSettings" ? settings.updateSettingsByOperator("localSettings", settings.patchAt(write.path, write.value)) : settings.updateSettingsAt(write.path, write.value)
     if (error != "") {
-      return writeFailed(error)
+      failure = writeFailed(error)
+      break
     }
     effect(write)
   }
-  return ""
+  if (writes.some(write => write.path.at(0) == "customApiKeyResponses")) {
+    credentialsAuth.noteEnvironmentApiKeyChoice()
+    signInLedger.noteCredentialChange()
+    useApiKeyVerification.startReverify(false)
+  }
+  return failure
 }

@@ -35,7 +35,7 @@ type ConfigState = {
 
 type Pressed = { close: bool, order: bool, verbose: bool, run: string }
 
-type Drained = { writes: useConfigWrites.Write[], receipt: string, closed: bool }
+type Drained = { writes: useConfigWrites.Write[], receipt: string, closed: bool, keyAnswered: bool }
 
 let view: ConfigState | null = null
 
@@ -288,9 +288,9 @@ door function ripe(now: int): bool {
 
 door function drained(): Drained {
   if (view == null) {
-    return { writes: [], receipt: "", closed: true }
+    return { writes: [], receipt: "", closed: true, keyAnswered: false }
   }
-  const out: Drained = { writes: view.writes, receipt: view.receipt, closed: view.closing }
+  const out: Drained = { writes: view.writes, receipt: view.receipt, closed: view.closing, keyAnswered: view.closing && view.changes.has("customApiKey") }
   view.writes = []
   view.receipt = ""
   if (view.closing) {
@@ -301,7 +301,7 @@ door function drained(): Drained {
 
 door function abandoned(): Drained {
   if (view == null) {
-    return { writes: [], receipt: "", closed: true }
+    return { writes: [], receipt: "", closed: true, keyAnswered: false }
   }
   let s = view
   if (s.windowHeld) {
@@ -309,7 +309,7 @@ door function abandoned(): Drained {
     s.writes.push({ path: ["autoCompactWindow"], value: usePendingWindow.heldValue(rested), prune: false, source: "global" })
   }
   view = null
-  return { writes: s.writes, receipt: "", closed: true }
+  return { writes: s.writes, receipt: "", closed: true, keyAnswered: false }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed uses files, shell {
@@ -341,19 +341,19 @@ function clicked(mut state: AppStateStore.AppState, rest: string) uses files, sh
   }
 }
 
-function settled(found: Drained) uses files, shell, screen, memory, clock, random {
+function settled(found: Drained) uses files, shell, screen, memory, clock, random, network, secrets {
   const failure = useConfigWrites.applied(found.writes)
   if (failure != "") {
     chat.note(failure)
-  }
-  if (found.receipt == "") {
-    return
   }
   const lines = found.receipt.split("\n").filter(line => line.trim() != "")
   if (lines.length == 1) {
     chat.note(lines[0])
   } else if (lines.length > 1) {
     chat.show(`${found.receipt}\n`)
+  }
+  if (found.keyAnswered) {
+    loginCommand.keyAnswered()
   }
 }
 
@@ -375,7 +375,7 @@ function obey(): processSlashCommand.Answer uses files, shell, screen, memory, c
   return "done"
 }
 
-door function watch(): int uses files, shell, screen, clock, memory, random, network {
+door function watch(): int uses files, shell, screen, clock, memory, random, network, secrets {
   return jobs.kept(spawn watching())
 }
 
@@ -390,7 +390,7 @@ door function serverRead(truth: localServerTruth.LocalServerTruth, now: int) use
   view.server = LocalServer.withTruth(view.server, truth, now)
 }
 
-function watching(): int uses files, shell, screen, clock, memory, random, network {
+function watching(): int uses files, shell, screen, clock, memory, random, network, secrets {
   if (serverStale()) {
     serverRead(localServerTruth.refreshLocalServerTruth(false, clock.now()), clock.now())
     chat.repaint(clock.now())
