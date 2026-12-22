@@ -35,6 +35,8 @@ type Scanner = {
   search: int,
   slots: int,
   needle: string,
+  core: string,
+  inset: int,
   heads: string[],
   fold: bool,
   lead: bool,
@@ -64,6 +66,7 @@ const ROW = 256
 const LIMIT = 2048
 const SPACE = 4096
 const ROOM = 1048576
+const RARE = "9999999991299999999999999999999907367873335733244556666766346356856454576487555558544676989555945132203331642211261102344374649989999999999999999999999999999999999999999999999999999999999999999999999999999999789999999999999989899999999999999999999999999999"
 
 function start(re: regex.Regex): Scanner {
   return configured(re, false)
@@ -107,6 +110,8 @@ function configured(re: regex.Regex, crlf: bool): Scanner {
     search: 0,
     slots: re.back.slots,
     needle: "",
+    core: "",
+    inset: 0,
     heads: [],
     fold: false,
     lead: false,
@@ -184,7 +189,10 @@ function arm(mut s: Scanner, p: regexprog.Program) {
   s.targets = p.targets
   s.start = p.start
   s.search = p.search
+  const span = p.fold ? [0, needle.length - 1] : rarest(needle)
   s.needle = needle
+  s.core = needle.slice(span[0], span[1] + 1)
+  s.inset = span[0]
   s.heads = heads
   s.fold = p.fold
   s.lead = p.lead || heads.length > 0
@@ -594,7 +602,14 @@ function locate(mut re: Scanner, text: string, from: int): int {
     return best
   }
   if (!re.fold) {
-    return text.indexOf(re.needle, from)
+    let at = from + re.inset
+    while (true) {
+      const hit = text.indexOf(re.core, at)
+      if (hit < 0 || re.core.length == re.needle.length || text.startsWith(re.needle, hit - re.inset)) {
+        return hit < 0 ? -1 : hit - re.inset
+      }
+      at = hit + 1
+    }
   }
   const needle = re.needle
   const shift = re.shift
@@ -891,7 +906,7 @@ function needs(re: Scanner): string {
     return ""
   }
   if (re.needle != "" && !re.fold) {
-    return "e" + re.needle
+    return "e" + re.core
   }
   const lanes = opening(re)
   let least = STEPS
@@ -1024,6 +1039,32 @@ function literal(p: regexprog.Program, first: int): string {
     }
   }
   return parts.join("")
+}
+
+function rarest(needle: string): int[] {
+  const last = needle.length - 1
+  let span = [0, last]
+  if (last < 2) {
+    return span
+  }
+  let most = rare(needle, 0) + rare(needle, last) + 2
+  if (most > 4) {
+    return span
+  }
+  for (let a = 0; a + 2 <= last; a += 1) {
+    for (let b = last; b >= a + 2; b -= 1) {
+      const sum = rare(needle, a) + rare(needle, b)
+      if (sum > most) {
+        most = sum
+        span = [a, b]
+      }
+    }
+  }
+  return span
+}
+
+function rare(needle: string, at: int): int {
+  return RARE.charCodeAt(needle.charCodeAt(at)) - 48
 }
 
 function shifts(needle: string): string {
