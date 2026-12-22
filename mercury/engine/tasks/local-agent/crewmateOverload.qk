@@ -17,7 +17,7 @@ function nextOverloadProbeDelayMs(elapsed: int, afterDeath: bool): int | null {
 }
 
 function isOverloadAnswerText(text: string): bool {
-  return text.includes("\"type\":\"overloaded_error\"") || text.startsWith("API Error: 529") || text.includes("API overload errors (529)") || text.includes("(HTTP 529, overloaded)")
+  return text.includes("\"type\":\"overloaded_error\"") || text.startsWith("API Error: 529") || text.includes("(HTTP 529, overloaded)")
 }
 
 function who(model: string, status: int | null): string {

@@ -214,7 +214,8 @@ function received(target: route.Target, request: dialog.Request, show: bool, mut
     }
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
     const row = apiErrorRows.getAssistantMessageFromError(fault, request.model, runtimePosture.noScreen(), clock.now())
-    reply.fault = { ...fault, message: row.content, failover: row.failover, error: row.error, imageSidePx: requestImages.statedManyImageLimit(row.errorDetails ?? fault.said ?? fault.message) }
+    const spent = fault.busy
+    reply.fault = { ...fault, message: spent == null ? row.content : openaiCallModel.busyPrefix(routeLaw.providerDisplayName(target.family), row.content, spent.waits, spent.busyMs), failover: row.failover, error: row.error, imageSidePx: requestImages.statedManyImageLimit(row.errorDetails ?? fault.said ?? fault.message) }
     return reply
   }
   if (fault != null && compatChatCallModel.onLane(target)) {
@@ -583,6 +584,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     }
     const policy = retryRoad.policy(target, fault, clock.now())
     if (policy.disposition == "billing") {
+      if (target.family == "openai") {
+        reply.fault = openaiRefused(fault, request.model, road.kind == "chatgpt", typed != null, null)
+      }
       return reply
     }
     const budgetBegan = waitBegan ?? clock.awake()
@@ -747,13 +751,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         }
         return reply
       }
-      const subscription = road.kind == "chatgpt"
-      const label = prepareTurn.sourceOf(subscription, typed != null).label
-      const line = (fault.status ?? 0) == 429 ? usageLimitWords(fault, label, request.model, subscription ? "chatgpt-subscription" : "api-key") : openaiCallModel.refusalWords(fault, label, subscription)
-      const stayed = busy
-      fault.message = stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix("OpenAI", line, stayed.waitsMs.length, now - stayed.startedAtMs) : line
-      fault.error = openaiFaults.openaiFaultToTypedError(fault)
-      reply.fault = fault
+      reply.fault = openaiRefused(fault, request.model, road.kind == "chatgpt", typed != null, busy)
       return reply
     }
     const overloaded = policy.busy
@@ -771,9 +769,8 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       busy = ladder
       if (step == null) {
         if (consecutive529Errors >= MAX_CONSECUTIVE_529_ERRORS) {
-          fault.wire = null
           fault.retryable = false
-          fault.message = prompts.REPEATED_529_ERROR_MESSAGE
+          fault.busy = { waits: ladder.waitsMs.length, busyMs: clock.now() - ladder.startedAtMs }
           reply.fault = fault
           return reply
         }
@@ -821,6 +818,13 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
 }
 
 const USAGE_LIMIT_OPTIONS = ` Options: retry now${itemGap.GAP}pick another model via /model${itemGap.GAP}switch the OpenAI source explicitly (s on the OpenAI row in /logins).`
+
+function openaiRefused(fault: dialog.Fault, model: string, subscription: bool, typed: bool, stayed: busyRetry.BusyRetryLadder | null): dialog.Fault uses files, screen, shell, network, clock, random, secrets {
+  const label = prepareTurn.sourceOf(subscription, typed).label
+  const line = (fault.status ?? 0) == 429 ? usageLimitWords(fault, label, model, subscription ? "chatgpt-subscription" : "api-key") : openaiCallModel.refusalWords(fault, label, subscription)
+  const message = stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix("OpenAI", line, stayed.waitsMs.length, clock.now() - stayed.startedAtMs) : line
+  return { ...fault, message, error: openaiFaults.openaiFaultToTypedError(fault) }
+}
 
 function usageLimitWords(fault: dialog.Fault, label: string, model: string, source: string): string uses files, screen, shell, network, clock, random, secrets {
   const now = clock.now()
