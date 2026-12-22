@@ -87,6 +87,22 @@ function shellQuoted(text: string): string uses files {
   return `'${text.split("'").join("'\\''")}'`
 }
 
+function socketOf(profileDir: string): string uses files {
+  return files.readlink(`${profileDir}/SingletonSocket`) catch {
+    return ""
+  }
+}
+
+function removeSocket(socket: string) uses files {
+  if (socket == "") {
+    return
+  }
+  const folder = paths.dirname("posix", socket)
+  files.remove(socket) catch {}
+  files.remove(`${folder}/SingletonCookie`) catch {}
+  files.remove(folder) catch {}
+}
+
 function removeTempProfile(mut w: sessionShapes.World, h: int) uses files, shell
   requires h >= 0 && h < w.holds.length
 {
@@ -138,6 +154,13 @@ function childGone(w: sessionShapes.World, h: int): bool uses shell
 }
 
 function closeChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random, secrets {
+  const socket = socketOf(w.holds[h].profileDir ?? w.holds[h].tempDir)
+  const outcome = finishChild(w, h)
+  removeSocket(socket)
+  return outcome
+}
+
+function finishChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random, secrets {
   if (childGone(w, h)) {
     endChild(w, h)
     return "gone"

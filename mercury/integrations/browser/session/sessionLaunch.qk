@@ -84,6 +84,7 @@ function readyProfileDir(w: sessionShapes.World, profileDir: string, downloads: 
   if (browserActor.profileHeldElsewhere(w.owner, profileDir)) {
     return
   }
+  owners.removeSocket(owners.socketOf(profileDir))
   for (const lock of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
     browserTransfers.removeQuietly(`${profileDir}${sep}${lock}`)
   }
