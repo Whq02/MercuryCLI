@@ -13,6 +13,7 @@ const MAC_FOLDER = 0x1100100
 const MAC_FILE = 0x1000104
 const MAC_READ = 0x1000100
 const MAC_WRITE = 0x1000105
+const MAC_THROUGH = 0x1020105
 const MAC_ADD = 0x1000309
 const MAC_LOOK = 470
 const MAC_LISTING = 344
@@ -42,6 +43,8 @@ const LINUX_DOT = 0x80800
 const LINUX_LOOK = 0x100
 const LINUX_LISTING = 0x3d00d9
 const LINUX_WRITE = 0xa8801
+const LINUX_THROUGH = 0xa8901
+const LINUX_CONTROL = 0x190048
 const LINUX_ADD = 0xa8441
 const LINUX_NEW = 0xa80c1
 const LINUX_EMPTY = 0x1000
@@ -1049,6 +1052,20 @@ function seen(h: block, linux: number, path: block, follow: bool): int {
   const buffer = rt_heap.scratch(h, STAT)
   const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : metadata(LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
+}
+
+function through(h: block, linux: number, path: block): int {
+  const there = seen(h, linux, path, false)
+  const kind = there < 0 ? FILE : mark(linux, there)
+  if (kind != 1 && kind != 2 && kind != 6 && kind != 12) {
+    return rt_files.ORDINARY
+  }
+  const fd = spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, linux == 0 ? -2 : LINUX_HERE, path, linux == 0 ? MAC_THROUGH : LINUX_THROUGH, 0, 0))
+  const flags = fd < 0 ? fd : retry(linux == 0 ? MAC_CONTROL : LINUX_CONTROL, fd, 3, 0, 0, 0)
+  if (flags >= 0) {
+    retry(linux == 0 ? MAC_CONTROL : LINUX_CONTROL, fd, 4, flags & (linux == 0 ? -5 : -0x801), 0, 0)
+  }
+  return fd
 }
 
 function append(h: block, linux: number, root: text, relative: text, text: text): int {

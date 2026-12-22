@@ -856,6 +856,10 @@ function measured(h: block, fd: handle, size: slot): bool {
   return true
 }
 
+function through(h: block, path: text): int {
+  return rt_files.ORDINARY
+}
+
 function abroad(h: block, path: text, whole: bool): bool {
   const block = rt_heap.scratch(h, BLOCK)
   const dir = parent(h, block, path, whole ? load(path + layout.LENGTH) : base(path))

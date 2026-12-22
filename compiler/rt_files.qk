@@ -5,6 +5,7 @@ const BUSY_WAIT_MS = 5000
 const TAKEN = -17
 const MOVED = -4
 const AGAIN = -4096
+const ORDINARY = -4098
 const TASK = 48
 const SHARE = 16
 const WIDEST = 12
@@ -588,6 +589,10 @@ function laid(h: block, fd: handle, list: block, size: number): int {
 
 function publish(h: block, path: text, bits: number, from: block, size: number, form: number): int {
   const raw = path + layout.TEXT
+  const through = rt_ospath.through(h, path)
+  if (through != ORDINARY) {
+    return through < 0 ? through : shut(through, poured(h, through, from, size, form))
+  }
   let cut = load(path + layout.LENGTH)
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
     cut -= 1
@@ -607,7 +612,7 @@ function publish(h: block, path: text, bits: number, from: block, size: number, 
   if (fd < 0) {
     return fd
   }
-  const sent = form == 1 ? pack(h, fd, from, size) : form == 2 ? laid(h, fd, from, size) : rt_stream.send(fd, from, size)
+  const sent = poured(h, fd, from, size, form)
   const made = sent < 0 ? sent : rt_os.mode(fd, bits)
   const sealed = made < 0 || form != 0 ? made : rt_os.jobSync(fd)
   const closed = rt_os.close(fd)
@@ -616,6 +621,10 @@ function publish(h: block, path: text, bits: number, from: block, size: number, 
     rt_os.remove(h, temp)
   }
   return failed
+}
+
+function poured(h: block, fd: handle, from: block, size: number, form: number): int {
+  return form == 1 ? pack(h, fd, from, size) : form == 2 ? laid(h, fd, from, size) : rt_stream.send(fd, from, size)
 }
 
 function pack(h: block, fd: handle, words: block, count: number): int {
