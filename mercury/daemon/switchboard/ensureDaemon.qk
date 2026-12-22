@@ -134,7 +134,7 @@ function readStartLockMeta(path: string): StartLockMeta | null uses files {
 
 function planeHold(): PlaneHold uses files, shell {
   const record = controlSocket.readDaemonState()
-  if (record != null && ownerWatch.isProcessAlive(record.pid)) {
+  if (record != null && planeRecords.recordedDaemonLives(record)) {
     return { state: record.state == "stopping" ? "stopping" : "held", pid: record.pid, logOffset: null }
   }
   const holder = planeRecords.lockHeldByLivePidSync()
@@ -145,8 +145,8 @@ function planeHold(): PlaneHold uses files, shell {
   const meta = readStartLockMeta(sPath)
   if (meta != null) {
     const daemonPid = meta.daemonPid
-    const daemonAlive = daemonPid != null && daemonPid > 0 && ownerWatch.isProcessAlive(daemonPid)
-    if (ownerWatch.isProcessAlive(meta.pid) || daemonAlive) {
+    const daemonAlive = daemonPid != null && ownerWatch.isProcessAlive(daemonPid) && concourseWindowHold.startedBy(daemonPid, meta.startedAt ?? 0)
+    if (planeRecords.lockTaken(sPath) || daemonAlive) {
       return { state: "held", pid: daemonPid ?? meta.pid, logOffset: meta.logOffset }
     }
     daemonHome.removed(sPath)
@@ -285,7 +285,7 @@ function startedUnderLock(sPath: string, ownerName: string, allowRetry: bool, li
   }
   const existingRecord = controlSocket.readDaemonState()
   const existingDaemonLock = planeRecords.lockHeldByLivePidSync()
-  if ((existingRecord != null && ownerWatch.isProcessAlive(existingRecord.pid)) || existingDaemonLock != null) {
+  if ((existingRecord != null && planeRecords.recordedDaemonLives(existingRecord)) || existingDaemonLock != null) {
     daemonHome.removed(sPath)
     const waited = awaitUsableOrGone(limitMs)
     return waited.outcome == "usable" ? usableNow(waited.pid) : otherStartTimedOut(waited, existingDaemonLock ?? existingRecord?.pid, limitMs)

@@ -85,13 +85,12 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock, random 
     return code
   }
   if (stale != null) {
-    const verdict = verbs.daemonRecordIdentity(stale.startToken, ownerWatch.getProcessStartToken(stale.pid))
-    if (verdict == "not-recorded-process") {
+    if (!planeRecords.recordedDaemonLives(stale)) {
       controlSocket.clearDeadDaemonRecords()
       screen.error(`[daemon] no running daemon to stop \u{2014} swept the stale record of pid ${stale.pid} (the pid was recycled: its live process is not the recorded daemon)`)
       return code
     }
-    screen.error(verdict == "same-process" ? `[daemon] control socket unreachable but pid ${stale.pid} is alive and IS the recorded daemon \u{2014} it may still be binding; retry in a moment, or end that process by hand` : `[daemon] control socket unreachable and pid ${stale.pid}'s identity could not be read \u{2014} retry in a moment`)
+    screen.error(`[daemon] control socket unreachable but pid ${stale.pid} is alive and IS the recorded daemon \u{2014} it may still be binding; retry in a moment, or end that process by hand`)
     return 1
   }
   const lockPath = controlSocket.daemonLockPath()

@@ -14,15 +14,11 @@ function reconcileDaemonRecords(): DaemonRecordsReconcile uses files, shell, net
   const lockPath = controlSocket.daemonLockPath()
   const keyPath = controlSocket.controlKeyPath()
   const sup = controlSocket.readDaemonState()
-  let recordPidRecycled = false
-  if (sup != null && ownerWatch.isProcessAlive(sup.pid)) {
-    if (verbs.daemonRecordIdentity(sup.startToken, ownerWatch.getProcessStartToken(sup.pid)) != "not-recorded-process") {
-      return { state: "live", cleaned: [], deadPid: null, reason: `daemon pid ${sup.pid} alive` }
-    }
-    recordPidRecycled = true
+  if (sup != null && planeRecords.recordedDaemonLives(sup)) {
+    return { state: "live", cleaned: [], deadPid: null, reason: `daemon pid ${sup.pid} alive` }
   }
   const lockHolder = planeRecords.lockHeldByLivePidSync()
-  if (lockHolder != null && !(recordPidRecycled && sup != null && lockHolder == sup.pid)) {
+  if (lockHolder != null) {
     return { state: "live", cleaned: [], deadPid: null, reason: `daemon.lock held by live pid ${lockHolder}` }
   }
   const supExists = there(supPath)
@@ -48,7 +44,7 @@ function reconcileDaemonRecords(): DaemonRecordsReconcile uses files, shell, net
     cleaned.push("control.key")
   }
   const deadPid = sup?.pid
-  const reason = deadPid == null ? "no live daemon and control socket silent" : recordPidRecycled ? `daemon pid ${deadPid} recycled by another process (start-token mismatch) and control socket silent` : `daemon pid ${deadPid} not running and control socket silent`
+  const reason = deadPid == null ? "no live daemon and control socket silent" : shell.alive(deadPid) ? `daemon pid ${deadPid} belongs to another process now and control socket silent` : `daemon pid ${deadPid} not running and control socket silent`
   debugLog.logForDebugging(`[daemon-records] reconciled stale daemon records (${reason}): removed ${cleaned.join(", ")}`, "debug")
   return { state: "reconciled", cleaned, deadPid, reason }
 }
