@@ -29,13 +29,14 @@ function missing(source: string, target: string, since: int, mut fresh: Set<stri
   let kept = 0
   for (const name of names) {
     const old = projectCarry.joined(source, name)
-    if (existing && files.lstat(old).modified <= since) continue
+    const oldStat = files.lstat(old)
+    if (existing && oldStat.modified <= since) continue
     const here = projectCarry.joined(target, name)
     const prior = projectCarry.inspect(here)
     if (prior == null) {
       fresh.add(name)
-    } else if (name.endsWith(".md")) {
-      if (prior.kind != "file" || prior.links != 1 || files.digest(old) != files.digest(here)) kept += 1
+    } else if (name.endsWith(".md") || name == "memory/library/current.jsonl") {
+      if (oldStat.kind != "file" || oldStat.links != 1 || prior.kind != "file" || prior.links != 1 || oldStat.size != prior.size || files.digest(old) != files.digest(here)) kept += 1
     }
   }
   return kept
