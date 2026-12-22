@@ -414,19 +414,11 @@ function continuationWaitMs(fault: dialog.Fault, headers: Map<string, string> | 
 function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], fault: dialog.Fault, headers: Map<string, string> | null): string uses files, shell, screen, network, clock {
   const faultText = fault.message
   const said = noToolReply.replyTextOf(partial)
-<<<<<<< Updated upstream
   const began = state.recoveryBegan ?? clock.awake()
   state.recoveryBegan = began
-  const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : said.trim().length > 0 ? 0 : state.streamFaultNoProgressCount + 1
-  const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, clock.awake() - began, recoveryBudget.recoveryBudgetMs())
-=======
-  const now = clock.now()
-  const startedAt = state.recoveryStartedAtMs ?? now
-  state.recoveryStartedAtMs = startedAt
   const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : noToolReply.continuationAdded(state.lastStreamFaultReply, said) ? 0 : state.streamFaultNoProgressCount + 1
-  const waitMs = continuationWaitMs(fault, headers, state.streamFaultRecoveryCount + 1, now)
-  const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt) + waitMs, recoveryBudget.recoveryBudgetMs())
->>>>>>> Stashed changes
+  const waitMs = continuationWaitMs(fault, headers, state.streamFaultRecoveryCount + 1, clock.now())
+  const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, clock.awake() - began + waitMs, recoveryBudget.recoveryBudgetMs())
   if (decision.kind == "continue") {
     const cut = request.history.length - 1
     request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"}${itemGap.GAP}context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
