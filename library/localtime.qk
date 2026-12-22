@@ -24,29 +24,30 @@ const FIRST_MS = 1577836800000
 const NATION = 16
 const ISO_LETTERS = 4
 
-type Held = { mark: string, zone: Zone }
+type Held = { tz: string | null, looked: int, mark: string, zone: Zone }
 
-let held: Held | null = null
-let looked = 0
+const ZONES_HELD = 8
+
+let held: Held[] = []
 
 function utc(): Zone {
   return { times: [], offsets: [], first: 0, rule: null, names: [], firstName: "UTC", name: "UTC" }
 }
 
-door function load(): Zone uses files, shell {
-  const kept = held
-  if (kept != null && clock.ticks() - looked < LOOK_NS) {
+function load(): Zone uses files, shell {
+  return under(shell.env("TZ"))
+}
+
+door function under(tz: string | null): Zone uses files, shell {
+  const kept = held.find(each => each.tz == tz)
+  const looked = clock.ticks()
+  if (kept != null && looked - kept.looked < LOOK_NS) {
     return kept.zone
   }
-  looked = clock.ticks()
-  const given = shell.env("TZ")
-  const windows = given == null && files.system() == "windows"
-  const mark = windows ? windowsZone() : marked(given)
-  if (kept != null && kept.mark == mark) {
-    return kept.zone
-  }
-  const zone = windows ? fromWindows(mark) : machine(given)
-  held = { mark, zone }
+  const windows = tz == null && files.system() == "windows"
+  const mark = windows ? windowsZone() : marked(tz)
+  const zone = kept != null && kept.mark == mark ? kept.zone : windows ? fromWindows(mark) : machine(tz)
+  held = [{ tz, looked, mark, zone }, ...held.filter(each => each.tz != tz)].slice(0, ZONES_HELD)
   return zone
 }
 

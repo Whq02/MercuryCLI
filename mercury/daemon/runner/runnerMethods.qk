@@ -39,7 +39,7 @@ function credentialsChanged() uses files, shell {
   crewAccountChange.noteCrewAccountChange()
 }
 
-function windowEnvironmentArrived(params: json.Value) uses files {
+function windowEnvironmentArrived(params: json.Value) uses files, shell {
   const env = windowEnvironments.parsed(wirecore.at(params, "environment"))
   if (env == null) {
     return
@@ -56,6 +56,7 @@ function windowEnvironmentArrived(params: json.Value) uses files {
     startable.set(name, value)
   }
   hostEnv.windowTaken(startable)
+  shell.setenv("TZ", hostEnv.windowVar("TZ"))
 }
 
 function titleArrived(title: string) uses files, shell, screen, clock, random {

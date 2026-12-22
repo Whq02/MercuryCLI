@@ -203,10 +203,6 @@ function midnight(z: localtime.Zone, year: int, month: int, day: int, otherwise:
   return found == null ? otherwise : found.at
 }
 
-function computeNextCronRun(fields: CronFields, from: int): int | null uses files, shell {
-  return nextRun(localtime.load(), fields, from)
-}
-
 function nextRun(z: localtime.Zone, fields: CronFields, from: int): int | null {
   const hourFixed = fields.hour.length < 24
   let previousOffset = utcOffsetMs(z, from)

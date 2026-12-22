@@ -91,11 +91,11 @@ function no(reason: string): WhenSpellingCompile {
   return { kind: "no", reason }
 }
 
-function every(cronText: string, spelling: string): WhenSpellingCompile {
+function every(cronText: string, spelling: string): WhenSpellingCompile uses shell {
   if (cron.parseCronExpression(cronText) == null) {
     return no(`'${spelling}' compiled to an expression the cron parser refuses ('${cronText}')`)
   }
-  return ok({ kind: "every", cron: cronText, spelling })
+  return ok({ kind: "every", cron: cronText, zone: shell.env("TZ"), spelling })
 }
 
 function parseDelayMs(s: string): int | null {
@@ -142,7 +142,7 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
     if (!cron.cronHasCalendarDate(fields)) {
       return no(`'${spelling}' matches no calendar date — check the day and month`)
     }
-    return ok({ kind: "every", cron: regex.replace(SPACES, spelling, " "), spelling })
+    return every(regex.replace(SPACES, spelling, " "), spelling)
   }
 
   const inArm = regex.find(IN_ARM, s, 0)

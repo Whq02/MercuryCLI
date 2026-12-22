@@ -170,7 +170,7 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
     if (fields == null) {
       return refused(cronResult.cronNoDate(expr))
     }
-    const next = cron.computeNextCronRun(fields, now)
+    const next = cron.nextRun(localtime.load(), fields, now)
     if (next == null) {
       return refused(cronResult.cronNoDate(expr))
     }
@@ -182,6 +182,10 @@ function resolveCreateTime(input: WhenInput, now: int): CreateTime uses files, s
       let when: Map<string, json.Value> = new Map()
       when.set("kind", { kind: "string", string: "every" })
       when.set("cron", { kind: "string", string: expr })
+      const zone = shell.env("TZ")
+      if (zone != null) {
+        when.set("zone", { kind: "string", string: zone })
+      }
       when.set("spelling", { kind: "string", string: humanSchedule })
       return { refusal: "", when: { kind: "map", map: when }, recurring: true, humanSchedule }
     }

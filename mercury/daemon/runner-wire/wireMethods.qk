@@ -96,7 +96,7 @@ type ScheduleEditParams = { edit: json.Value }
 
 type Preflight = { state: string, expires_at?: int, before_fire?: bool, retry_at?: int }
 
-type ScheduleEditResult = { outcome: "applied" | "noop" | "refused", detail?: string, schedule_id?: string, next_fire_ms?: int, time_zone?: string, family?: string, preflight?: Preflight }
+type ScheduleEditResult = { outcome: "applied" | "noop" | "refused", detail?: string, schedule_id?: string, next_fire_ms?: int, family?: string, preflight?: Preflight }
 
 type ScheduleRosterParams = { schedules: json.Value }
 

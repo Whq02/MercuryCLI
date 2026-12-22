@@ -114,8 +114,7 @@ function cronCreateCall(args: Map<string, json.Value>): createAnswer.CreateOutpu
   }
   const id = answer.schedule_id ?? ""
   const nextFireMs = answer.next_fire_ms
-  const timeZone = answer.time_zone ?? ""
-  if (!secretRefusal.saturnIdValid(id) || nextFireMs == null || timeZone == "") {
+  if (!secretRefusal.saturnIdValid(id) || nextFireMs == null) {
     fail cronResult.refused(cronResult.cronUnconfirmed(cronResultWords.WHY_3, resolved.humanSchedule))
   }
   const nextFireUtc = dates.format(nextFireMs)
@@ -128,6 +127,6 @@ function cronCreateCall(args: Map<string, json.Value>): createAnswer.CreateOutpu
   return {
     submitted: true, humanSchedule: resolved.humanSchedule, recurring: resolved.recurring, note: cronResult.cronScheduledNote(resolved.recurring, id),
     title, state: "scheduled", id, cron: resolved.recurring ? expr : null, nextFireMs, nextFireLocal: createTime.createLocalTime(nextFireMs),
-    nextFireUtc, timeZone, warnings: createAnswer.scheduleWarnings(answer, resolved.recurring)
+    nextFireUtc, timeZone: cron.timeZone(clock.now()), warnings: createAnswer.scheduleWarnings(answer, resolved.recurring)
   }
 }

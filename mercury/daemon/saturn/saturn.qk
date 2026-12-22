@@ -18,7 +18,7 @@ type ScheduleAccountVerdictV1 =
 
 type SaturnWhenV1 =
   | { kind: "at", atMs: int, spelling?: string }
-  | { kind: "every", cron: string, spelling?: string }
+  | { kind: "every", cron: string, zone?: string, spelling?: string }
 
 type SaturnBirthSpecV1 = {
   workspaceDir: string,
@@ -189,7 +189,7 @@ function validateWhen(raw: json.Value): WhenCheck {
     if (!cron.cronHasCalendarDate(fields)) {
       return { kind: "no", reason: "when.cron matches no calendar date; check the day and month" }
     }
-    return { kind: "ok", when: { kind: "every", cron: cronText, spelling } }
+    return { kind: "ok", when: { kind: "every", cron: cronText, zone: jsonvalue.textOf(member(raw, "zone")), spelling } }
   }
   return { kind: "no", reason: "when.kind must be 'at' or 'every'" }
 }
@@ -341,7 +341,7 @@ function saturnNextFireMs(when: SaturnWhenV1, fromMs: int): int | null uses file
   if (fields == null) {
     return null
   }
-  return cron.computeNextCronRun(fields, fromMs)
+  return cron.nextRun(localtime.under(when.zone), fields, fromMs)
 }
 
 function latestDueMs(when: SaturnWhenV1, first: int, now: int, windowMs: int): int uses files, shell {
@@ -749,10 +749,11 @@ function saturnFactsOf(rec: concourseRecord.ConcourseWorkerRecordV1): SaturnFact
     let rows: SaturnFactsRowV1[] = []
     for (const s of schedules) {
       const title = s.title
+      const nextFireMs = saturnStandingOf(s, rec.heldFires).nextFireMs
       rows.push({
         id: s.id,
-        when: describeWhen(s.when),
-        nextFireMs: saturnStandingOf(s, rec.heldFires).nextFireMs,
+        when: whenHere(s.when, nextFireMs ?? s.createdAt),
+        nextFireMs,
         kind: s.action.kind,
         paused: s.paused == true ? true : null,
         title: title != null && title != "" ? title : null
@@ -870,6 +871,11 @@ function saturnWakeGlanceWords(glance: SaturnWakeGlanceV1, nowMs: int): GlanceWo
     verb = "no next fire"
   }
   return { name, verb }
+}
+
+function whenHere(when: SaturnWhenV1, at: int): string uses files, shell {
+  const words = describeWhen(when)
+  return when.kind == "at" || when.zone == shell.env("TZ") ? words : `${words} ${localtime.title(localtime.under(when.zone), at)}`
 }
 
 function describeWhen(when: SaturnWhenV1): string {

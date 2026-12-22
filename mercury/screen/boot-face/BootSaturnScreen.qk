@@ -60,7 +60,8 @@ function sortForBoard(rows: SaturnScreenRowV1[]): SaturnScreenRowV1[] {
 
 function boxFactsRow(s: saturn.SaturnScheduleV1, held: saturn.HeldFireV1[]): saturn.SaturnFactsRowV1 uses files, shell {
   const title = s.title
-  return { id: s.id, when: saturn.describeWhen(s.when), nextFireMs: saturn.saturnStandingOf(s, held).nextFireMs, kind: s.action.kind, paused: s.paused == true ? true : null, title: title != null && title != "" ? title : null }
+  const nextFireMs = saturn.saturnStandingOf(s, held).nextFireMs
+  return { id: s.id, when: saturn.whenHere(s.when, nextFireMs ?? s.createdAt), nextFireMs, kind: s.action.kind, paused: s.paused == true ? true : null, title: title != null && title != "" ? title : null }
 }
 
 function collectSaturnScreenFacts(): SaturnScreenFactsV1 uses files, shell, screen {
