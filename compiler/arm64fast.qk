@@ -352,6 +352,7 @@ function reads(top: int[], left: int): int {
 }
 
 function note(mut a: schema.Code, mut s: arm64.Stack, code: int): int {
+  arm64.linked(a, s, 0)
   const mark = (code & KIND) < UNIQUE ? a.rows.length : 0
   for (let k = 0; k < s.sites.length; k += 1) {
     if (s.sites[k] == code && s.marks[k] == mark) { return s.spots[k] }
@@ -380,18 +381,15 @@ function trampolines(mut a: schema.Code, s: arm64.Stack, mut codes: int[]) {
     const code = s.sites[k]
     if ((code & KIND) < UNIQUE) {
       assembly.place(a, s.spots[k])
-      if (s.marks[k] >= 3 && a.rows[s.marks[k] - 2] >= 0) {
-        a.rows.push(a.size + a.stage.length)
-        a.rows.push(a.rows[s.marks[k] - 2])
-        a.rows.push(a.rows[s.marks[k] - 1])
-      }
-      arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+      dwarf.again(a, s.marks[k])
+      arm64.fixup(a, assembly.BRANCH26, shared(a, code), a.frame == 0 ? 0x14000000 : 0x94000000)
     }
     codes.push(code)
   }
 }
 
 function stubs(mut a: schema.Code, codes: int[]) {
+  a.frame = 0
   let made: Map<int, bool> = new Map()
   for (const code of codes) {
     if (!made.has(code)) {
@@ -421,6 +419,7 @@ function stub(mut a: schema.Code, code: int) {
     if (kind == READ) {
       arm64.move(a, 2, at)
     }
+    dwarf.frame(a, 0, 16)
     arm64.call(a, kind == GET ? "rt_list.get" : kind == SPOT ? "rt_list.spot" : kind == READ ? "wasm.read" : "rt_search.code")
     arm64.word(a, 0xd4200000)
     return
@@ -452,6 +451,7 @@ function stub(mut a: schema.Code, code: int) {
       arm64.word(a, 0xaa1103e3)
     }
     arm64.move(a, 2, size)
+    dwarf.frame(a, ((saved.length + 1) >> 1) * 16, 16)
     arm64.call(a, kind == VREAD ? "wasm.read" : "wasm.poke")
     arm64.word(a, 0xaa0003f1)
     arm64.view(a, l, k)
@@ -470,6 +470,7 @@ function stub(mut a: schema.Code, code: int) {
     arm64.word(a, 0xaa1003e0)
     arm64.word(a, 0xaa1103e1)
     arm64.move(a, 2, at)
+    dwarf.frame(a, ((saved.length + 1) >> 1) * 16, 16)
     arm64.call(a, "wasm.poke")
     for (let k = ((saved.length + 1) >> 1) * 2 - 2; k >= 0; k -= 2) { cell(a, saved, k, 0xa8c103e0, 0xf84107e0) }
     arm64.pop(a, 30)
@@ -485,6 +486,7 @@ function stub(mut a: schema.Code, code: int) {
     arm64.word(a, at != 0 ? 0x91000001 | (at << 13) | (l << 5) : 0xaa0003e1 | (l << 16))
     arm64.word(a, 0xaa1c03e0)
   }
+  dwarf.frame(a, ((saved.length + 1) >> 1) * 16, 16)
   arm64.call(a, kind == PUSH ? "rt_list.add" : kind == OWN ? "rt_share.own" : kind == LOSE ? "rt_share.lose" : "rt_share.unique")
   const moved = kind != PUSH && kind != LOSE && (keep & 1) != 0
   if (moved) { arm64.word(a, 0xaa0003f0) }

@@ -20,7 +20,7 @@ const VIEW_LENGTH = 10
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int, shifted: int, through: bool, to: int[], gone: int[] }
+type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], sites: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int, shifted: int, through: bool, to: int[], gone: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -204,6 +204,13 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     out(a, 0x1c3d231)
   } else if (f.name == "rt_fault.sp" && f.argc == 0) {
     out(a, 0x1c3d231e08948)
+  } else if (f.name == "rt_fault.here" && f.argc == 1) {
+    move(a, 0x18b, RAX, RSP, 8)
+    move(a, 0x18b, RCX, RSP, 0)
+    move(a, 0x189, RCX, RAX, 0)
+    move(a, 0x18d, RCX, RSP, 8)
+    move(a, 0x189, RCX, RAX, 8)
+    out(a, 0x10008c2d231c031)
   } else if (f.name == "rt_fault.arm" && f.argc == 1) {
     move(a, 0x18b, RAX, RSP, 8)
     move(a, 0x18b, RCX, RSP, 0)
@@ -308,7 +315,7 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [], joins: [], pins: 0, homes: [], entry: [], view: -1, shifted: -1, through: true, to: thread(f), gone: a.debug ? [] : dead(f) }
+  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], sites: [], jumps: [], targets: [], marks: [], hops: [], lands: [], joins: [], pins: 0, homes: [], entry: [], view: -1, shifted: -1, through: true, to: thread(f), gone: a.debug ? [] : dead(f) }
   for (let k = 0; k < f.labels; k += 1) {
     s.depths.push(-1)
   }
@@ -384,6 +391,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     }
   }
   a.saved = 8 * kept(s).length
+  a.frame = dwarf.lines(f) ? -1 : 8 * (f.slots - f.argc + (a.debug ? 1 : 0)) + a.saved
   if (!f.name.startsWith("rt_")) {
     const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1)) + a.saved
     if (!stackUse.frame(a, f.name, need)) { return s }
@@ -544,6 +552,7 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
           out(a, 0x19f894d)
           imm(a, layout.SITE, 4)
         }
+        dwarf.frame(a, a.depth + a.frame, 8)
         x64call.direct(a, text)
         a.depth -= 8 * n
         result(s)
@@ -599,6 +608,7 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
       out(a, 0x1c07e0f48662404)
     } else {
       move(a, 0x18b, RAX, RSP, 8 * (n - 1))
+      dwarf.frame(a, a.depth + a.frame, 8)
       out(a, 0x1d0ff)
     }
     stack(a, op > 0 ? 16 : 8)

@@ -327,6 +327,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   for (let k = 0; k < named.length; k += 1) { a.homes.push(s.homes[k] == -1 ? (home(s, k) >> 5) << 3 : dwarfvalues.NOWHERE) }
   for (let k = 0; k < p.labels; k += 1) { s.modes.push(0) }
   derive(a, s)
+  a.frame = dwarf.lines(p) ? -1 : s.frame
   for (let i = 0; i < p.ops.length; i += 1) {
     const op = p.ops[i]
     const code = op & 127
@@ -349,7 +350,12 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
             word(a, 0x10000010)
             word(a, 0xf9000000 | ((layout.SITE >> 3) << 10) | (28 << 5) | 16)
           }
-          call(a, name)
+          if (a.frame == 0) {
+            fixup(a, assembly.BRANCH26, assembly.named(a, name), 0x14000000)
+          } else {
+            linked(a, s, n)
+            call(a, name)
+          }
           hold(s, VALUE)
           derive(a, s)
         }
@@ -798,6 +804,7 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
     case "invoke":
       pass(a, s, n - 1)
       fetch(a, 16, 31, n > 9 ? n - 1 : 0)
+      linked(a, s, n - 1)
       word(a, 0xd63f0200)
       word(a, 0x910043ff)
       s.depth -= 1
@@ -1272,6 +1279,11 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   }
 }
 
+function linked(mut a: schema.Code, s: Stack, args: int) {
+  const link = a.debug ? 8 : 0
+  dwarf.frame(a, 16 * (s.depth + (args > 8 ? args : 0)) + link, s.frame - link)
+}
+
 function call(mut a: schema.Code, name: string) {
   fixup(a, assembly.BRANCH26, assembly.named(a, name), 0x94000000)
 }
@@ -1469,6 +1481,8 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   } else if (p.name == "rt_fault.sp" && p.argc == 0) {
     word(a, 0x910003e0)
     word(a, 0xd65f03c0)
+  } else if (p.name == "rt_fault.here" && p.argc == 1) {
+    for (const w of [0x910003e1, 0xa900041e, 0xd2800000, 0xd65f03c0]) { word(a, w) }
   } else if (p.name == "rt_fault.arm" && p.argc == 1) {
     for (let k = 0; k < 6; k += 1) { word(a, 0xa9000000 | (2 * k) << 15 | (20 + 2 * k) << 10 | (19 + 2 * k)) }
     for (const w of [0x910003e1, 0xf9000000 | 12 << 10 | 1, 0xd2800000, 0xd65f03c0]) { word(a, w) }

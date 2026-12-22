@@ -62,7 +62,7 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   }
   let words: int[] = []
   bytebuf.pad(words, (front + 3) >> 2)
-  return { frameBytes: new Map(), trace: relink.trace(false, 0), words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, saved: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
+  return { frameBytes: new Map(), trace: relink.trace(false, 0), words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, saved: 0, frame: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {

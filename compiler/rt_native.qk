@@ -128,7 +128,7 @@ function made(h: block, fn: int, shape: text, args: block, given: int): block {
   }
   if (bad || taken != count || read != more) {
     rt_heap.free(h, block)
-    return rt_fault.raise(h, literal("system.call: the shape and the arguments given do not agree"), 0, rt_fault.sp())
+    return rt_fault.raise(h, literal("system.call: the shape and the arguments given do not agree"))
   }
   call(fn, block)
   return block

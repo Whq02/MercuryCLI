@@ -66,6 +66,34 @@ function row(mut a: schema.Code, p: schema.Piece, word: int) {
   a.rows.push(ilist.value(p, word))
 }
 
+function lines(p: schema.Piece): bool {
+  for (const op of p.ops) {
+    if ((op & 127) == opcode.LINE) { return true }
+  }
+  return false
+}
+
+function frame(mut a: schema.Code, back: int, up: int) {
+  if (a.frame < 0) { return }
+  const step = up > 0 && back >= 0 && back < 0x7ffff8 ? ((up >> 3) - 1) << 20 | (back >> 3) + 1 : 0
+  const last = a.rows.length
+  if (last > 0 && a.rows[last - 2] == -1 && a.rows[last - 1] == step) { return }
+  a.rows.push(a.size + a.stage.length)
+  a.rows.push(-1)
+  a.rows.push(step)
+}
+
+function again(mut a: schema.Code, mark: int) {
+  if (mark < 3) { return }
+  const file = a.rows[mark - 2]
+  const line = a.rows[mark - 1]
+  const last = a.rows.length
+  if (a.rows[last - 2] == file && a.rows[last - 1] == line) { return }
+  a.rows.push(a.size + a.stage.length)
+  a.rows.push(file)
+  a.rows.push(line)
+}
+
 function step(mut a: schema.Code, kind: int, register: int, amount: int) {
   if (a.debug) {
     for (const v of [a.size + a.stage.length, kind, register, amount]) {
@@ -76,7 +104,9 @@ function step(mut a: schema.Code, kind: int, register: int, amount: int) {
 
 function routine(mut a: schema.Code, name: string, start: int, first: int, opened: int, locals: dwarfvalues.Local[], homes: int[]) {
   if (a.debug) {
-    a.routines.push({ name: name, start: start, end: a.size + a.stage.length, first: first, last: a.rows.length, opened: opened, closed: a.steps.length, locals: locals, homes: homes })
+    let last = a.rows.length
+    while (last > first && a.rows[last - 2] < 0) { last -= 3 }
+    a.routines.push({ name: name, start: start, end: a.size + a.stage.length, first: first, last: last, opened: opened, closed: a.steps.length, locals: locals, homes: homes })
   }
 }
 

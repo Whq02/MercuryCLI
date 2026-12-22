@@ -58,6 +58,7 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
       x64.hop(a, s, fixed)
       s.stubs.push(key(text, [x64.cell(x64.REG, x64.HEAP), r]))
       s.slows.push(gone)
+      s.sites.push(0)
       x64.mark(a, s, gone + 1)
       x64.release(s, r)
     }
@@ -125,7 +126,7 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
     x64.release(s, i)
     s.cells.push(spot && constant ? { kind: x64.SUM, n: t, k: 8 * i.n } : p)
   }
-  s.slows.push(slow)
+  later(a, s, slow)
   x64.mark(a, s, slow + 1)
   return true
 }
@@ -145,7 +146,7 @@ function viewed(mut a: schema.Code, mut s: x64.Stack, store: bool, args: x64.Cel
   a.stage.push(((i & 7) << 3) | (x64.VIEW_DATA & 7))
   a.stage.push(0)
   s.stubs.push(`!@${store ? "wasm.poke" : "wasm.read"}:${args[0].n}:${i}:${size}:${v}`)
-  s.slows.push(slow)
+  later(a, s, slow)
   x64.mark(a, s, slow + 1)
   x64.release(s, x64.cell(x64.REG, i))
   if (store) {
@@ -201,7 +202,7 @@ function memory(mut a: schema.Code, mut s: x64.Stack, store: bool, text: string)
   a.stage.push(0)
   x64.release(s, x64.cell(x64.REG, t))
   s.stubs.push(key(text, store ? [x64.cell(x64.REG, where), x64.cell(x64.REG, i), args[2], x64.cell(x64.REG, v)] : [x64.cell(x64.REG, where), x64.cell(x64.REG, i), args[2]]))
-  s.slows.push(slow)
+  later(a, s, slow)
   x64.mark(a, s, slow + 1)
   x64.release(s, x64.cell(x64.REG, i))
   if (store) {
@@ -223,8 +224,15 @@ function key(name: string, cells: x64.Cell[]): string {
   return text
 }
 
+function later(mut a: schema.Code, mut s: x64.Stack, slow: int) {
+  dwarf.frame(a, a.depth + a.frame, 8)
+  s.slows.push(slow)
+  s.sites.push(a.rows.length)
+}
+
 function stubs(mut a: schema.Code, mut s: x64.Stack) {
   for (let k = 0; k < s.stubs.length; k += 1) {
+    dwarf.again(a, s.sites[k])
     x64.mark(a, s, s.slows[k])
     direct(a, s.stubs[k])
     x64.branch(a, s, -1, s.slows[k] + 1)
@@ -232,7 +240,9 @@ function stubs(mut a: schema.Code, mut s: x64.Stack) {
 }
 
 function shared(mut a: schema.Code, specs: string[]) {
+  a.frame = 0
   for (const spec of specs) {
+    a.depth = 0
     const label = assembly.named(a, spec)
     if (a.labels[label] == -1 && spec.startsWith("!@")) {
       const parts = spec.split(":")
@@ -254,6 +264,7 @@ function shared(mut a: schema.Code, specs: string[]) {
         if (store) {
           lay(a, x64.cell(x64.REG, v))
         }
+        dwarf.frame(a, a.depth, 8)
         direct(a, store ? "wasm.poke" : "wasm.read")
         if (!store) {
           x64.fill(a, v, x64.cell(x64.REG, x64.RAX))
@@ -280,6 +291,7 @@ function shared(mut a: schema.Code, specs: string[]) {
       for (const c of cells) {
         lay(a, pushable(a, c))
       }
+      dwarf.frame(a, a.depth, 8)
       direct(a, name)
       x64.fill(a, to, x64.cell(x64.REG, x64.RAX))
       a.stage.push(0xc3)

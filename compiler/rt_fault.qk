@@ -30,6 +30,10 @@ function sp(): int {
   return 0
 }
 
+function here(buf: slot): int {
+  return buf - buf
+}
+
 function stack(h: block, size: number): block {
   const bytes = size > 0 && size < layout.STACK_BYTES ? size : layout.STACK_BYTES
   store(h + layout.STACK_LOW, load(h + layout.FLOOR) - bytes + layout.FAULT_STACK)
@@ -37,7 +41,7 @@ function stack(h: block, size: number): block {
 }
 
 function overflow(): int {
-  return raise(heap(), literal("stack overflow"), 0, sp())
+  return raise(heap(), literal("stack overflow"))
 }
 
 function caught(): int {
@@ -100,7 +104,7 @@ function accessed(kind: int): text {
 
 function struck(h: block, line: block, size: number, pc: block, sp: block): int {
   if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0 || load(h + layout.WORKER) != 0) {
-    return raise(h, rt_text.from(h, line, size), pc, sp)
+    return stopped(h, rt_text.from(h, line, size), pc, sp)
   }
   return written(h, line, size, pc, sp, literal(" at "))
 }
@@ -188,7 +192,11 @@ function nested(h: block, what: text, status: number): int {
   return rt_os.quit(status)
 }
 
-function raise(h: block, what: text, pc: block, sp: block): int {
+function raise(h: block, what: text): int {
+  return stopped(h, what, 0, 0)
+}
+
+function stopped(h: block, what: text, pc: block, sp: block): int {
   entered(h, what, 70)
   return throwing(h, what, place(h, pc, sp))
 }
@@ -214,7 +222,7 @@ function exhaust(h: block): int {
   } else if (load(h + rt_arena.TEAM) <= 0 && load(h + layout.WORKER) == 0) {
     return rt_fail.deplete(h)
   }
-  return throwing(h, literal("out of memory"), place(h, 0, sp()))
+  return throwing(h, literal("out of memory"), place(h, 0, 0))
 }
 
 function thrown(h: block, what: text, at: text): int {
@@ -307,7 +315,10 @@ function place(h: block, pc: block, sp: block): text {
 }
 
 function sought(h: block, pc: block, sp: block, found: int): bool {
-  if (pc != 0 && spot(h, pc, found)) {
+  if (pc == 0) {
+    return walked(h, found)
+  }
+  if (spot(h, pc, found)) {
     return true
   }
   const floor = load(h + layout.FLOOR)
@@ -317,6 +328,27 @@ function sought(h: block, pc: block, sp: block, found: int): bool {
       return true
     }
     at += 8
+  }
+  return false
+}
+
+function walked(h: block, found: slot): bool {
+  const cell = stackBytes(16)
+  here(cell)
+  const floor = load(h + layout.FLOOR)
+  let at = load(cell)
+  let base = load(cell + 8)
+  while (base < floor) {
+    if (spot(h, at - 4, found)) {
+      return true
+    }
+    const step = load(found + 16)
+    if (step == 0) {
+      return false
+    }
+    const back = base + ((step & 0xfffff) - 1) * 8
+    at = load(back)
+    base = back + ((step >> 20) + 1) * 8
   }
   return false
 }
@@ -340,6 +372,7 @@ function spot(h: block, pc: block, found: block): bool {
   const table = literal("@places")
   const size = load(table + layout.LENGTH)
   const text = table + layout.TEXT
+  store(found + 16, 0)
   if (size < 16) {
     return false
   }
@@ -378,6 +411,7 @@ function spot(h: block, pc: block, found: block): bool {
     foundLine = line
   }
   if (foundFile == 0) {
+    store(found + 16, foundLine)
     return false
   }
   store(cell, names)

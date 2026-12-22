@@ -14,7 +14,7 @@ function bounds(index: number, length: number): int {
   const h = heap()
   const first = rt_text.joined(h, literal("index out of range: index "), rt_num.text(h, index))
   const what = rt_text.joined(h, rt_text.joined(h, first, literal(", length ")), rt_num.text(h, length))
-  return rt_fault.raise(h, what, 0, rt_fault.sp())
+  return rt_fault.raise(h, what)
 }
 
 function depleted(): int {
@@ -33,7 +33,7 @@ function stop(reason: int): int {
   if (reason == 4) {
     return rt_fault.exhausted(heap())
   }
-  return rt_fault.raise(heap(), why(reason), 0, rt_fault.sp())
+  return rt_fault.raise(heap(), why(reason))
 }
 
 function why(reason: int): text {
@@ -67,12 +67,12 @@ function why(reason: int): text {
 }
 
 function unwritten(): int {
-  return rt_fault.raise(heap(), literal("cannot write standard output"), 0, rt_fault.sp())
+  return rt_fault.raise(heap(), literal("cannot write standard output"))
 }
 
 function unread(text: text): int {
   const h = heap()
-  return rt_fault.raise(h, rt_text.joined(h, literal("not a number: "), rt_text.quote(h, text)), 0, rt_fault.sp())
+  return rt_fault.raise(h, rt_text.joined(h, literal("not a number: "), rt_text.quote(h, text)))
 }
 
 function unset(value: int, name: text): int {
@@ -80,7 +80,7 @@ function unset(value: int, name: text): int {
     return value
   }
   const h = heap()
-  return rt_fault.raise(h, rt_text.join(h, literal("not set: "), name), 0, rt_fault.sp())
+  return rt_fault.raise(h, rt_text.join(h, literal("not set: "), name))
 }
 
 function some(value: int): int {

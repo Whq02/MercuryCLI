@@ -184,7 +184,7 @@ function frame(h: block, code: number, words: number, parent: int): int {
   const bytes = layout.JOB_FRAME + words * 8
   const depth = (parent == 0 ? 0 : load(parent - 16)) + bytes
   if (depth > layout.STACK_BYTES) {
-    return rt_fault.raise(h, literal("stack overflow"), 0, rt_fault.sp())
+    return rt_fault.raise(h, literal("stack overflow"))
   }
   const total = bytes + 8
   const capacity = total <= rt_heap.SMALL ? total : rt_heap.rounded(total)
@@ -1294,7 +1294,7 @@ function fallen(h: block, words: int, result: int, deliver: bool): int {
   if (!deliver) {
     return rt_heap.freed(h, words, result)
   }
-  return rt_fault.thrown(h, words, rt_fault.place(h, 0, rt_fault.sp()))
+  return rt_fault.thrown(h, words, rt_fault.place(h, 0, 0))
 }
 
 function publishes(call: int): bool {
@@ -2446,7 +2446,7 @@ function seal(h: block, value: int, heap: int, failed: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   if (load(state + INNER) != 0) {
-    return rt_fault.raise(h, literal("a door function returned while a job it spawned still ran: await the job before the return"), 0, rt_fault.sp())
+    return rt_fault.raise(h, literal("a door function returned while a job it spawned still ran: await the job before the return"))
   }
   const data = rt_codec.start(h, failed)
   rt_codec.put(h, data, value, heap)

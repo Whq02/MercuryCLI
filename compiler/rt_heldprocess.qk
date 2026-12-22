@@ -458,7 +458,7 @@ function asked(h: block): int {
 }
 
 function here(h: block): int {
-  return rt_fault.place(h, 0, rt_fault.sp())
+  return rt_fault.place(h, 0, 0)
 }
 
 function detach(h: block, command: text, options: block): int {

@@ -3,7 +3,7 @@ function key(): string {
 }
 
 function close(mut a: schema.Code, rows: int) {
-  if (!a.debug && a.rows.length > rows) {
+  if (a.rows.length > rows && a.rows[a.rows.length - 2] >= 0) {
     a.rows.push(a.size + a.stage.length)
     a.rows.push(-1)
     a.rows.push(0)

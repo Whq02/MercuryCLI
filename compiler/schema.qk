@@ -216,6 +216,7 @@ type Code = {
   local: int,
   depth: int,
   saved: int,
+  frame: int,
   debug: bool,
   rows: int[],
   steps: int[],
