@@ -57,7 +57,7 @@ type ReadOut = { result: CloudReadResult, publish: bool }
 
 type Flushed = { woke: bool, rearmMs: int }
 
-type Live = { opTimes: int[], timer: int }
+type Live = { opTimes: clock.Mark[], timer: int }
 
 let serials = 0
 let generations = 0
@@ -81,12 +81,13 @@ door function isShut(handle: int): bool {
   return !lives.has(handle)
 }
 
-door function withinOpRate(handle: int, now: int): bool {
+door function withinOpRate(handle: int): bool {
   const live = lives.get(handle)
   if (live == null) {
     return false
   }
-  let times = live.opTimes.filter(at => at > now - CLOUD_OPS_WINDOW_MS)
+  const now = clock.mark()
+  let times = live.opTimes.filter(at => now - at < CLOUD_OPS_WINDOW_MS)
   const within = times.length < CLOUD_OPS_PER_SECOND
   if (within) {
     times.push(now)
@@ -434,7 +435,7 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
       if (delivery.mode == "mention-held" && delivery.state == "pending") {
         const event = boardStore.eventById(b, delivery.event)
         if (event != null && event.agent == asked.agent) {
-          heldDelay = max(0, row.nextWakeAt - now)
+          heldDelay = holdLeft(row, now)
         }
       }
     }
@@ -499,15 +500,20 @@ function closing(mut b: boardStore.Board, agent: string, lease: string): bool {
   return true
 }
 
+function holdLeft(row: boardStore.CloudSeat, now: int): int {
+  const left = row.nextWakeAt - now
+  return left > 0 && left <= CLOUD_WAKE_INTERVAL_MS ? left : 0
+}
+
 function flushing(mut b: boardStore.Board, agent: string, lease: string, now: int): Flushed {
   if (!leaseMatches(b, agent, lease)) {
     return { woke: false, rearmMs: -1 }
   }
   let cloud = boardStore.cloudOf(b)
   const seated = seatAt(cloud, agent)
-  const nextWakeAt = cloud.seats[seated].nextWakeAt
-  if (now < nextWakeAt) {
-    return { woke: false, rearmMs: nextWakeAt - now }
+  const left = holdLeft(cloud.seats[seated], now)
+  if (left > 0) {
+    return { woke: false, rearmMs: left }
   }
   const heldWakes = cloud.heldWakes.filter(one => one.cloudAgent == agent).sorted((x, y) => x.seq - y.seq)
   cloud.heldWakes = cloud.heldWakes.filter(one => one.cloudAgent != agent)
@@ -663,7 +669,7 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
     boardStore.leadNotice(b, `notice:${ids.notice}`, `${own.name} has used its 200 posts for this run; its later posts are refused. It is still running.`)
     return { result: refusedPost(RUN_LIMIT_REFUSAL), publish: true, wakeDelay: -1 }
   }
-  cloud.postTimes = cloud.postTimes.filter(one => one.agent != agent || one.at > now - CLOUD_WINDOW_MS)
+  cloud.postTimes = cloud.postTimes.filter(one => one.agent != agent || (one.at > now - CLOUD_WINDOW_MS && one.at <= now))
   const recent = cloud.postTimes.filter(one => one.agent == agent).map(one => one.at).sorted((x, y) => x - y)
   if (recent.length >= CLOUD_WINDOW_POSTS) {
     const resumeAt = recent[0] + CLOUD_WINDOW_MS
@@ -720,7 +726,8 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
       addOnce(wakeTargets, one.agent)
     }
   }
-  const holdWake = wakeTargets.length > 0 && now < row.nextWakeAt
+  const held = holdLeft(row, now)
+  const holdWake = wakeTargets.length > 0 && held > 0
   cloud.seats[seated] = { ...row, postsRun: row.postsRun + 1, nextWakeAt: wakeTargets.length > 0 && !holdWake ? now + CLOUD_WAKE_INTERVAL_MS : row.nextWakeAt }
   for (const recipient of deliverySet) {
     const mode = wakeTargets.includes(recipient) ? (holdWake ? "mention-held" : "mention-wake-body") : resolved.includes(recipient) ? "mention-body" : "thread-body"
@@ -736,7 +743,7 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
     }
   }
   b.cloud = cloud
-  return { result: { ok: true, reason: "", eventId: ids.event, thread: threadId, replay: false }, publish: true, wakeDelay: holdWake ? row.nextWakeAt - now : -1 }
+  return { result: { ok: true, reason: "", eventId: ids.event, thread: threadId, replay: false }, publish: true, wakeDelay: holdWake ? held : -1 }
 }
 
 function readEventView(event: boardStore.Event): CloudBoardEvent {
@@ -879,7 +886,7 @@ function post(door: CloudDoor, raw: string | null): CloudPostResult uses files, 
     return refusedPost(CLOUD_DOOR_STOPPED)
   }
   const now = clock.now()
-  if (!withinOpRate(door.handle, now)) {
+  if (!withinOpRate(door.handle)) {
     return refusedPost(RATE_LIMIT_POST)
   }
   const parsed = parsedPost(raw) catch (e: Unfit) {
@@ -900,7 +907,7 @@ function read(door: CloudDoor, raw: string | null): CloudReadResult uses files, 
     timerStopped(door.handle)
     return refusedRead(CLOUD_DOOR_STOPPED)
   }
-  if (!withinOpRate(door.handle, clock.now())) {
+  if (!withinOpRate(door.handle)) {
     return refusedRead(RATE_LIMIT_READ)
   }
   const ackIds = parsedRead(raw) catch (e: Unfit) {
