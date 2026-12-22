@@ -9,10 +9,19 @@ function assistantError(target: route.Target, fault: dialog.Fault): string {
   return fault.kind == "auth" && fault.status != null ? "authentication_failed" : "unknown"
 }
 
+function noModelToRun(message: string): string uses files, shell, secrets {
+  const signedIn = message == chooseAModel.CHOOSE_A_MODEL_DOOR ? computedDefault.recentSignIns() : []
+  if (signedIn.length == 0) {
+    return `no model to run: \`${product.binaryName()} auth login\` signs in, or --model local/<name> runs a local model`
+  }
+  const names = signedIn.map(credential => routeLaw.providerDisplayName(credential.family)).join(", ")
+  return `no model to run: Mercury could not read a model list (${names}). Try again, or name a model with --model`
+}
+
 function modelFailure(target: route.Target, fault: dialog.Fault, typed: string): json.Value uses files, shell, secrets {
   let message = fault.message == "" ? "The model call failed" : fault.message
   if (message == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE || message == chooseAModel.CHOOSE_A_MODEL_DOOR) {
-    message = processState.getIsSessionOneShotHeadless() ? `no model to run: \`${product.binaryName()} auth login\` signs in, or --model local/<name> runs a local model` : `${message}, ${localAccounts.localRoadBesideSignIn()}`
+    message = processState.getIsSessionOneShotHeadless() ? noModelToRun(message) : `${message}, ${localAccounts.localRoadBesideSignIn()}`
   }
   const wire = fault.wire
   let detail: string[] = []
