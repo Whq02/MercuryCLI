@@ -102,8 +102,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part {
     return dialog.result(use.id, prompts.toolUseError(settled.issues), true)
   }
   if (required != null) recordResult(settled.value)
-  if (crew.agentNamed(use.seat)?.bare == true) {
-    crew.halt(use.seat)
-  }
   return { kind: "result", id: use.id, text: prompts.STRUCTURED_OUTPUT_PROVIDED, failed: false, toolUseResult: settled.value }
 }

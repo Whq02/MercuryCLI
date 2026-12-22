@@ -335,16 +335,19 @@ function reportStands(history: dialog.Turn[]): bool {
   return false
 }
 
-function yielded(parts: dialog.Part[], results: dialog.Part[]): bool {
-  const calls = parts.filter(part => part.kind == "call")
-  if (calls.length != 1 || calls[0].kind != "call" || dialog.nameOf(calls[0]) != TOOL) {
-    return false
-  }
-  const id = dialog.idOf(calls[0])
-  return results.some(result => result.kind == "result" && result.id == id && !result.failed)
+function accepted(call: dialog.Part, results: dialog.Part[]): bool {
+  return call.kind == "call" && dialog.nameOf(call) == TOOL && results.some(result => result.kind == "result" && result.id == dialog.idOf(call) && !result.failed)
 }
 
-function settles(history: dialog.Turn[], parts: dialog.Part[], results: dialog.Part[], contract: structuredOutputContract.StructuredContract): bool {
+function yielded(parts: dialog.Part[], results: dialog.Part[]): bool {
+  const calls = parts.filter(part => part.kind == "call")
+  return calls.length == 1 && accepted(calls[0], results)
+}
+
+function settles(history: dialog.Turn[], parts: dialog.Part[], results: dialog.Part[], contract: structuredOutputContract.StructuredContract, endsWithAnswer: bool): bool {
+  if (endsWithAnswer) {
+    return parts.some(part => accepted(part, results))
+  }
   if (!yielded(parts, results)) {
     return false
   }
@@ -357,7 +360,7 @@ function settles(history: dialog.Turn[], parts: dialog.Part[], results: dialog.P
   if (contract.source != "built-in") {
     return false
   }
-  const accepted = results.find(result => result.kind == "result" && !result.failed)
-  const declared = accepted == null || accepted.kind != "result" ? null : outcomeOf(accepted.toolUseResult ?? null)
+  const taken = results.find(result => result.kind == "result" && !result.failed)
+  const declared = taken == null || taken.kind != "result" ? null : outcomeOf(taken.toolUseResult ?? null)
   return declared != null && declared.summary.trim() != ""
 }
