@@ -239,6 +239,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (seat == "") idleRefresh.cancel(true)
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
+      const hookEnds = toolHooks.stopsTurn(results)
       if (results.length == 0) {
         if (halted) {
           return cut(request, session)
@@ -273,7 +274,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       results = results.concat(toolHooks.taken(request.seat ?? ""))
       const cut = halted || crew.halted(request.seat ?? "")
       const posts = attachmentDrain.noticeParts(board, clock.now())
-      if (cut) {
+      if (cut || hookEnds) {
         results = results.concat(posts)
       } else {
         results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), awaitingReply))
@@ -281,7 +282,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (seat == "") {
         request.tools = refreshedTools(request)
       }
-      if (!cut) {
+      if (!cut && !hookEnds) {
         results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null, posts))
       }
       if (guarded.endTurn) {
@@ -311,7 +312,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         chat.noticed(guarded.rowLevel, guarded.row)
         if (guarded.rowLevel == "warning") runnerRows.noticed("warning", guarded.row, "", clock.now())
       }
-      if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
+      if (!cut && !hookEnds && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
         results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
@@ -333,6 +334,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
           runnerRows.noticed("warning", turnCut.interruptedToolsLine(reply.parts.filter(part => part.kind == "call").map(part => dialog.nameOf(part))), "", clock.now())
         }
         return 130
+      }
+      if (hookEnds) {
+        return 0
       }
       const late = session.crew.name == crew.LEAD ? budgetGuard.overdue(clock.now()) : null
       if (late != null) {
