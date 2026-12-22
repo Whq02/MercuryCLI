@@ -278,10 +278,14 @@ function paidWords(door: DoorPod, record: hostStore.HostRecord | null, now: int,
   return llmhostWords.hostPaidPodWords({ id: pod.id, name: pod.name, status: pod.status, cost: pod.cost, startedAt: pod.startedAt, createdAt: pod.createdAt, vendor: door.vendor, stateWords: door.stateWords?.words, spentUsd: door.spent?.usd, spentThrough: door.spent?.through }, record?.step, record?.startedAt, now, zone)
 }
 
+function hostedRecipe(record: hostStore.HostRecord | null, facts: DoorListFacts): recipes.HostRecipe | null {
+  return record == null ? null : facts.recipes.find(entry => entry.id == record.recipe) ?? record.recipeRow
+}
+
 function machineRow(door: DoorPod, facts: DoorListFacts): llmHost.LlmHostListRow {
   const pod = door.pod
   const record = facts.records.find(entry => entry.id == pod.id)
-  const recipe = record == null ? null : facts.recipes.find(entry => entry.id == record.recipe) ?? record.recipeRow
+  const recipe = hostedRecipe(record, facts)
   const started = catch dates.parse(record?.startedAt ?? pod.startedAt ?? pod.createdAt)
   const age = started.ok ? ` ${elapsed(max(0, facts.now - started.value))}` : ""
   const job = record?.jobState
@@ -330,7 +334,16 @@ function runningGroup(facts: DoorListFacts): llmHost.LlmHostListGroup | null {
     rate += door.pod.cost
     spent += door.spent?.usd ?? hostCosts.hostSpendSoFar([{ status: door.pod.status, cost: door.pod.cost, startedAt: door.pod.startedAt, createdAt: door.pod.createdAt }], facts.now)
   }
-  let status = [pods.length > 0 ? plural(pods.length, "model", "models") : "nothing running", ...unread.map(label => `${label} unread`)]
+  const models = pods.filter(door => hostedRecipe(facts.records.find(entry => entry.id == door.pod.id), facts) != null).length
+  const machines = pods.length - models
+  let status: string[] = pods.length == 0 ? ["nothing running"] : []
+  if (models > 0) {
+    status.push(plural(models, "model", "models"))
+  }
+  if (machines > 0) {
+    status.push(plural(machines, "machine", "machines"))
+  }
+  status.push(...unread.map(label => `${label} unread`))
   if (billing.length > 0) {
     status.push(`${hourly(rate)} now`)
     status.push(`~$${spendSpelling.fixed(spent, 2)} so far + storage`)

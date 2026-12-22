@@ -110,7 +110,7 @@ type Before = { result: hookFire.HookFireResult, guarded: bool, judged: string[]
 
 function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): Before uses files, shell, clock, random, screen, network, secrets {
   const scope = hookFire.scopeOf(seat)
-  const settings = hooksConfigSnapshot.hooksSnapshot()
+  const settings = hooksConfigSnapshot.hooksSnapshotForCall()
   for (const line of unreadHookSettings(scope, settings)) {
     chat.told(seat, line)
   }
