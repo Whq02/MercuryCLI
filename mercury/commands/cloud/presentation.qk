@@ -6,7 +6,7 @@ brings the result back. Runners are off until you run: mercury cloud mode ask
   mode [off|ask|auto]       Show or set whether runners can start.
   ci --target T -- COMMAND  Run COMMAND there on this commit with your tracked
                             changes. Mercury prints its output and exits with
-                            its exit code.
+                            0 if COMMAND passed, or with 1 if it failed.
   ci                        In a session with a CI approval from /cloud, run the
                             saved CI of the project on that machine. Mercury
                             prints the result of each part.
