@@ -68,7 +68,8 @@ const CLEARED = 80
 const NEAR = 88
 const NEAR_DEVICE = 96
 const NEAR_INODE = 104
-const BLOCK = 112
+const HOUSE = 112
+const BLOCK = 120
 const KNOWN = 256
 const OWNER = 0x180
 const PLAIN = 0x1a4
@@ -454,7 +455,11 @@ function outside(h: block, linux: number, fd: handle): bool {
 
 function house(h: block): int {
   const dir = rt_posixstore.root(h)
-  return dir > 0 ? rt_heap.noted(h, dir) : dir
+  if (dir > 0) {
+    return rt_heap.noted(h, dir)
+  }
+  const lent = load(guard(h) + HOUSE)
+  return lent != 0 ? lent : dir
 }
 
 function account(h: block, linux: number): int {
@@ -1062,11 +1067,17 @@ function special(h: block, linux: number, path: block): int {
 
 function lend(from: block, to: block) {
   store(to + rt_secrets.STORE, load(from + rt_secrets.STORE))
+  const block = guard(to)
+  const key = rt_heap.scratch(to, 8)
+  store(key, 0x454d4f48)
+  const home = rt_posixstore.lookup(from, key, 4, false)
+  if (home != 0 && load8(home + 5) == 47) {
+    store(block + HOUSE, rt_posixstore.under(to, home + 5, rt_bytes.strlen(home + 5)))
+  }
   const kept = load(from + layout.WORKSPACE)
   if (kept == 0) {
     return
   }
-  const block = guard(to)
   store(block + VAULT, load(kept + VAULT))
   store(block + VAULT_DEVICE, load(kept + VAULT_DEVICE))
   store(block + VAULT_INODE, load(kept + VAULT_INODE))
