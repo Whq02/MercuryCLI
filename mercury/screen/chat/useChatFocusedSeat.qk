@@ -264,6 +264,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       if (CostThresholdDialog.costThresholdDue()) {
         chat.surface(CostThresholdDialog.opened())
       }
+      chat.noticesDue()
     } else if (boardStamp != "" && boardStamp != previousBoard) {
       chat.repaint(now)
     }

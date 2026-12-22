@@ -51,7 +51,7 @@ function watchingLines(mine: int): int uses files, shell, screen, clock, random,
     let changed = paint(DAEMON_VERSION_KEY, version, line => versionNotice(line), now)
     const wait = ensureDaemon.currentDaemonStartWait()
     changed = paint(DAEMON_START_WAIT_KEY, wait == null ? null : wait.line, line => ({ key: DAEMON_START_WAIT_KEY, text: line, priority: "immediate", timeoutMs: notificationQueue.STANDS }), now) || changed
-    changed = paint(TRANSCRIPT_STORE_KEY, transcriptStoreSentence(), sentence => ({ key: TRANSCRIPT_STORE_KEY, text: sentence == "" ? "the session transcript store is failing to write" : sentence, priority: "high", timeoutMs: 3600000 }), now) || changed
+    changed = paint(TRANSCRIPT_STORE_KEY, transcriptStoreSentence(), sentence => ({ key: TRANSCRIPT_STORE_KEY, text: sentence, priority: "high", timeoutMs: 3600000 }), now) || changed
     changed = noRunnerLine(now) || changed
     changed = lostLine(now) || changed
     if (changed) {

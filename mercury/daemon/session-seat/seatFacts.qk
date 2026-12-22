@@ -148,7 +148,7 @@ door function land(short: string, claim: int, sessionId: string, given: Map<stri
   try {
     seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(sessionId, null), text)
   } catch (e: NotFound | Denied) {
-    unwritten.set(short, { words: `${e}`, text })
+    unwritten.set(short, { words: diskRoom.words(e.kind == "Denied" ? e.code : "ENOENT"), text })
     if (owed) {
       return { written: false, said: "" }
     }

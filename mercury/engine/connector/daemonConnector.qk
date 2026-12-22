@@ -947,7 +947,7 @@ door function unwrittenSaid(sessionId: string, words: string, now: int) {
   let seat = found
   seat.unwrittenSaid = words
   let transcriptPart = seat.transcript
-  daemonTranscript.addDisplayRow(transcriptPart, { kind: "seat_receipt", content: `\u{25b2} the session's facts were not written: ${words}`, level: "warning", previous: "", applied: "", atMs: now })
+  daemonTranscript.addDisplayRow(transcriptPart, { kind: "seat_receipt", content: `\u{25b2} Mercury cannot save this session: ${words}. The agent continues, and Mercury saves the session when it can write again.`, level: "warning", previous: "", applied: "", atMs: now })
   seat.transcript = transcriptPart
   paintSeat(seat)
   seat.version += 1

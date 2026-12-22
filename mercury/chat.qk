@@ -1115,7 +1115,6 @@ door function mirrorDue() {
     jobs.wake(mirrorTicket)
     mirrorTicket = 0
   }
-  noticesDue()
 }
 
 let noticeTickets: int[] = []
