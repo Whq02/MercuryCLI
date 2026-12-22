@@ -162,7 +162,7 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road, domain: P
 type Routed = { stream: driver.Stream, sentOn: string | null }
 
 door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): Routed uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
-  request = { ...request, systemPrompt: request.systemPrompt.map(text => storedKeys.withoutKeys(text)), history: storedKeys.historyWithoutKeys(request.history) }
+  request = { ...request, systemPrompt: request.systemPrompt.map(text => storedKeys.withoutKeys(text)), history: storedKeys.historyWithoutKeys(request.history, modelEffort.isTurnOwningQuerySource(request.querySource ?? "main_thread")) }
   if (request.history.some(turn => turn.parts.some(part => part.kind == "document"))) {
     request = { ...request, pdfSupported: target.family != "local" && factsCapabilities.modelSupportsPDF(request.model) }
   }

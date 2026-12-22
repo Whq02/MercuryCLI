@@ -231,7 +231,7 @@ function assembleAttachments(request: dialog.Request, held: HeldReads, preserved
   for (const part of userContext.getUserContextAttachment(standing, turnAttachments.firstTurnUserContext({ ...request, history: standing }, null, clock.now()), true)) {
     attached.push(transcriptMessages.rowed(part, transcriptMessages.mint()))
   }
-  return attached
+  return attached.map(part => storedKeys.textWithoutKeys(part))
 }
 
 function pruneReadFileState(seat: string, attached: dialog.Part[], kept: dialog.Turn[]) uses files, shell {

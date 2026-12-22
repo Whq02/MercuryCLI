@@ -4,11 +4,12 @@ const EVENT_PLACEHOLDER = regex.compile("\\$EVENT(?!\\w)", "g")
 
 let replies: Map<string, dialog.Reply> = new Map()
 
-function hookBrief(text: string, payloadJson: string): string {
+function hookBrief(text: string, payloadJson: string): string uses secrets {
+  const facts = storedKeys.withoutKeys(payloadJson)
   if (regex.test(EVENT_PLACEHOLDER, text)) {
-    return regex.replace(EVENT_PLACEHOLDER, text, payloadJson.replaceAll("$", "$$"))
+    return regex.replace(EVENT_PLACEHOLDER, text, facts.replaceAll("$", "$$"))
   }
-  return `${text}\n\nEVENT: ${payloadJson}`
+  return `${text}\n\nEVENT: ${facts}`
 }
 
 function hookAnswerJsonSchema(schema: string): string {

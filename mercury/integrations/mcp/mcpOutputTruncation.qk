@@ -30,7 +30,7 @@ function mcpContentNeedsTruncation(own: route.Target | null, content: mcpContent
       { kind: "image", media, data } => parts.push({ kind: "image", media, data })
     }
   }
-  const count = tokenEstimation.countMessagesTokensWithAPI(own, [{ role: "user", parts }], [], [])
+  const count = tokenEstimation.countMessagesTokensWithAPI(own, storedKeys.historyWithoutKeys([{ role: "user", parts }], false), [], [])
   return (count ?? estimate) > maxTokens
 }
 

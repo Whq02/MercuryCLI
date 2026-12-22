@@ -431,7 +431,7 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
   const served = local ? servedContextWindow(model, clock.now()) : null
   const contextWindow = served ?? factsCapabilities.getContextWindowForModel(model)
   const pruned = pruneToolResults.pruneMessages(history, true, pruneToolResults.timeBased(), clock.now())
-  const prunedMessages = storedKeys.historyWithoutKeys(pruned == null ? history : pruned.messages)
+  const prunedMessages = storedKeys.historyWithoutKeys(pruned == null ? history : pruned.messages, true)
   const countedMessages = apiPlan.requestConversationPlan(prunedMessages)
   const requestSystem = requestSystemOf(history, model, request.systemPrompt)
   const sections = systemSections(effectiveSystemPrompt, systemContext)

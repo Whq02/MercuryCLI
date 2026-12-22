@@ -2306,6 +2306,10 @@ function repay(h: block, address: int): int {
   return drop == 0 ? 0 : rt_native.direct(h, drop, address, 0, 0)
 }
 
+function sealed(h: block, dir: text, name: text): int {
+  return shield(h) < 0 ? rt_secrets.DENIED : rt_winstore.secret(h, rt_secrets.READ, dir, name, 0)
+}
+
 function secret(h: block, op: int, dir: text, name: text, value: int): int {
   if (shield(h) < 0) {
     return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED

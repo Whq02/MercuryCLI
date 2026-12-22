@@ -279,7 +279,7 @@ door function jevSystemOne(state: Map<string, string>, questions: Question[], ro
   headers.set("user-agent", `mercury/${product.MERCURY_VERSION}`)
   headers.set("authorization", `Bearer ${key.trim()}`)
   const signIn = road == "openrouter" ? signInRefusal.captureSignInRequest("openrouter", key.trim()) : null
-  const answered = fetchDeadline.fetchWithProviderDeadline(provider, jevContract.JEV_TIMEOUT_MS, "POST", jevSystemOneUrl(road), headers, jevWireRequest(state, questions, road))
+  const answered = fetchDeadline.fetchWithProviderDeadline(provider, jevContract.JEV_TIMEOUT_MS, "POST", jevSystemOneUrl(road), headers, storedKeys.withoutKeys(jevWireRequest(state, questions, road)))
   if (answered.status == 0) {
     const breach = fetchDeadline.deadlineBreachLine(provider, jevContract.JEV_TIMEOUT_MS)
     return failed({ kind: "provider-down", detail: answered.error == breach ? breach : scrub(`no connection \u{2014} ${answered.error == "" ? "fetch failed" : answered.error}`) })
