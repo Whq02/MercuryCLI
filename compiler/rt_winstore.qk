@@ -19,6 +19,8 @@ const FIND_NEXT_FILE = 65
 const FIND_CLOSE = 66
 const GET_ENVIRONMENT_VARIABLE = 91
 const SET_ENVIRONMENT_VARIABLE = 92
+const ENVIRONMENT_STRINGS = 126
+const FREE_ENVIRONMENT_STRINGS = 127
 const READ_SECURITY = 102
 const QUERY_TOKEN = 104
 const LONGEST_NAME = 64
@@ -116,14 +118,42 @@ function variable(h: block, name: text, take: bool): text {
   if (!take) {
     return text
   }
+  if (text != 0) {
+    remember(h, spelling(h, name), text)
+  }
   let gone = false
   while (!gone) {
     gone = (syscall(GET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff) == 0 || (syscall(SET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff) == 0
   }
-  if (text != 0) {
-    remember(h, name, text)
-  }
   return text
+}
+
+function spelling(h: block, name: text): text {
+  const size = load(name + layout.LENGTH)
+  const own = copyText(h, name)
+  const block = syscall(ENVIRONMENT_STRINGS, 0, 0, 0, 0, 0, 0)
+  let at = 0
+  while (block != 0 && unit(block, at) != 0) {
+    let i = 0
+    while (i < size && fold(unit(block, at + i)) == load8(name + layout.TEXT + i)) {
+      i += 1
+    }
+    for (let k = 0; i == size && unit(block, at + size) == 61 && k < size; k += 1) {
+      store8(own + layout.TEXT + k, unit(block, at + k))
+    }
+    while (unit(block, at) != 0) {
+      at += 1
+    }
+    at += 1
+  }
+  if (block != 0) {
+    syscall(FREE_ENVIRONMENT_STRINGS, block, 0, 0, 0, 0, 0)
+  }
+  return own
+}
+
+function fold(c: int): int {
+  return c >= 65 && c <= 90 ? c + 32 : c
 }
 
 function names(h: block): list {
@@ -187,11 +217,20 @@ function censusPath(h: block, into: block, room: number): int {
 function kept(h: block, name: text): text {
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
-    if (rt_text.compare(rt_list.get(list, i), name) == 0) {
+    if (spells(rt_list.get(list, i), name)) {
       return copyText(h, rt_list.get(list, i + 1))
     }
   }
   return 0
+}
+
+function spells(written: text, name: text): bool {
+  const size = load(name + layout.LENGTH)
+  let i = 0
+  while (i < size && load(written + layout.LENGTH) == size && fold(load8(written + layout.TEXT + i)) == load8(name + layout.TEXT + i)) {
+    i += 1
+  }
+  return i == size
 }
 
 function copyText(h: block, text: text): text {
@@ -202,7 +241,7 @@ function remember(h: block, name: text, text: text): int {
   if (load(h + layout.ENVIRONMENT) == 0) {
     store(h + layout.ENVIRONMENT, rt_list.make(h, 1, 2))
   }
-  rt_list.push(h, load(h + layout.ENVIRONMENT), copyText(h, name))
+  rt_list.push(h, load(h + layout.ENVIRONMENT), name)
   return rt_list.push(h, load(h + layout.ENVIRONMENT), copyText(h, text))
 }
 

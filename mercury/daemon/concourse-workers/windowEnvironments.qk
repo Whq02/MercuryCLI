@@ -58,15 +58,22 @@ function runnerEnvironment(sessionId: string | null): Map<string, string> | null
   return env != null && hasOtherAccounts(env) ? env : null
 }
 
-function parsed(value: json.Value): Map<string, string> | null {
+function parsed(value: json.Value): Map<string, string> | null uses files {
   if (value == null || value.kind != "map") {
     return null
   }
+  const windows = files.system() == "windows"
   let env: Map<string, string> = new Map()
+  let names: string[] = []
   for (const [name, each] of value.map) {
     if (each == null || each.kind != "string") {
       return null
     }
+    const key = windows ? name.toUpperCase() : name
+    if (name == "" || name.includes("=") || name.includes("\0") || each.string.includes("\0") || names.includes(key)) {
+      continue
+    }
+    names.push(key)
     env.set(name, each.string)
   }
   return env

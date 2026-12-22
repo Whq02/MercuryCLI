@@ -2,7 +2,7 @@ failure NotYet { asked: string }
 
 const TTY_PATH = regex.compile("^/dev/[A-Za-z0-9/_]+$", "")
 
-function controlRefusal(action: string, raw: Map<string, json.Value>): string | null {
+function controlRefusal(action: string, raw: Map<string, json.Value>): string | null uses files {
   for (const [key, named] of [["model", "the model id"], ["words", "the typed model"], ["replacedDefault", "the replaced default"]]) {
     const value = protocol.text(raw, key)
     if (value.length > runnerArgv.RUNNER_ARGV_TOKEN_MAX) {

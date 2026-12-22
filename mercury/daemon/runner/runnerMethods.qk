@@ -44,19 +44,8 @@ function windowEnvironmentArrived(params: json.Value) uses files, shell, secrets
   if (env == null) {
     return
   }
-  const windows = files.system() == "windows"
-  let startable: Map<string, string> = new Map()
-  let names: string[] = []
-  for (const [name, value] of env) {
-    const key = windows ? name.toUpperCase() : name
-    if (name == "" || name.includes("=") || name.includes("\0") || value.includes("\0") || names.includes(key)) {
-      continue
-    }
-    names.push(key)
-    startable.set(name, value)
-  }
-  hostEnv.windowTaken(startable)
-  storedKeys.guardKeysOf(startable)
+  hostEnv.windowTaken(env)
+  storedKeys.guardKeysOf(env)
   shell.setenv("TZ", hostEnv.windowVar("TZ"))
 }
 
