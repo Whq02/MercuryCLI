@@ -313,6 +313,15 @@ export function holdInterrupt(onInterrupt: () => void): () => void {
   }
 }
 
+let shutdownHold: (() => Promise<void>) | undefined
+
+export function holdShutdown(first: () => Promise<void>): () => void {
+  shutdownHold = first
+  return () => {
+    if (shutdownHold === first) shutdownHold = undefined
+  }
+}
+
 function isDaemonSubcommand(): boolean {
   return process.argv[2] === 'daemon'
 }
@@ -488,6 +497,7 @@ export async function gracefulShutdown(
   if (shutdownInProgress) return
   shutdownInProgress = true
   leaveWatchesToProcessEnd()
+  await shutdownHold?.().catch(passedOver)
   await loadRestorationOnTty('gracefulShutdown: restoration module import failed: ')
   failsafeTimer = startTimeout(
     () => restoreThenForceExit(exitCode),

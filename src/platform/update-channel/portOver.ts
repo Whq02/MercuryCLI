@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline'
 import { hostEnv } from '../environment/hostEnv.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { registerCleanup } from '../processes/cleanupRegistry.js'
+import { holdShutdown } from '../processes/gracefulShutdown.js'
 import { endProcessGroupOnly, win32TaskkillCommand } from '../processes/processGroup.js'
 import { shellBinarySpec } from '../host-os/spawn.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
@@ -388,14 +389,15 @@ export async function portOver(sink: PortOverSink, opts: { allowUnsigned?: boole
     const check = await checkNewLine()
     return check.state === 'this-line' ? { state: 'this-line', road, version: check.version } : { state: 'not-yet', road, note: staysForNow() }
   }
-  const arrived = await archiveRoad(road, sink, opts.allowUnsigned === true)
-  if (arrived.state !== 'ported') return arrived
-  const outcome: PortOverOutcome & { state: 'ported' } = { ...arrived.outcome, held: arrived.settled.held, chats: arrived.settled.chats, word: arrived.settled.moves ? currentProfileWord() : 'mercury' }
+  return archiveRoad(road, sink, opts.allowUnsigned === true)
+}
+
+async function leaveOldLine(outcome: PortOverOutcome & { state: 'ported' }, homes: readonly string[], sink: PortOverSink): Promise<void> {
   try {
     const door = keptDoorPort()
-    const leaving = await daemonsOf(arrived.settled.homes)
+    const leaving = await daemonsOf(homes)
     if (leaving.length > 0) sink.step(`ending the background daemon of Mercury ${MACRO.VERSION}`, 'closed')
-    const stayed = await endDaemons(arrived.settled.homes, leaving)
+    const stayed = await endDaemons(homes, leaving)
     if (stayed.length > 0) {
       outcome.unfinished.push(`the background daemon of Mercury ${MACRO.VERSION} did not end (process ${stayed.join(', ')})${door === null ? '' : ` and may still hold the phone's door on port ${door}`}`)
     } else if (door !== null && !(await listensAt(door))) {
@@ -405,7 +407,6 @@ export async function portOver(sink: PortOverSink, opts: { allowUnsigned?: boole
   } catch (error) {
     outcome.unfinished.push(`the background daemon of Mercury ${MACRO.VERSION} was not ended (${errorMessage(error)})`)
   }
-  return outcome
 }
 
 async function handProfileOver(road: PortOverRoad, command: string, sink: PortOverSink): Promise<PortOverOutcome> {
@@ -698,9 +699,7 @@ export function backOnThisLine(roots: LayoutRoots): string[] {
   return aside
 }
 
-type Arrived = { state: 'ported'; outcome: { state: 'ported'; road: PortOverRoad; from: string; to: string; command: string; unfinished: string[] }; settled: Settled }
-
-async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSink, allowUnsigned: boolean): Promise<Exclude<PortOverOutcome, { state: 'ported' }> | Arrived> {
+async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSink, allowUnsigned: boolean): Promise<PortOverOutcome> {
   const from = MACRO.VERSION
   const refused = (stage: string, reason: string, remedy: string, holds = `Mercury ${from} stays as it was`): PortOverOutcome & { state: 'refused' } => ({ state: 'refused', road, stage, reason, remedy, holds })
   const roots = resolveLayoutRoots()
@@ -725,14 +724,15 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
   const ceilings = updateCeilings()
   const staging = join(roots.versionsDir, `.port-over-${process.pid}`)
   const command = newStableCommand(roots.isWindows)
-  const move: { at: string; installer: ChildProcess | null; installing: Promise<Ran> | null; settled: Settled | null } = { at: 'staging', installer: null, installing: null, settled: null }
+  const move: { at: string; installer: ChildProcess | null; installing: Promise<Ran> | null; settled: Promise<Settled> | null } = { at: 'staging', installer: null, installing: null, settled: null }
+  const over = Promise.withResolvers<void>()
   const arrive = async (): Promise<{ answered: string; settled: Settled } | null> => {
     const answered = existsSync(command) ? await versionAnswer(command) : null
     if (answered === null || (parsePrivateVersion(answered)?.major ?? 0) < NEW_LINE_MAJOR) return null
-    move.settled ??= await settle(roots, command, answered)
-    return { answered, settled: move.settled }
+    move.settled ??= settle(roots, command, answered)
+    return { answered, settled: await move.settled }
   }
-  const cutShort = registerCleanup(async () => {
+  const installerGoesOn = async (): Promise<boolean> => {
     let there = move.installer === null ? null : await arrive()
     const goesOn = there !== null
     if (!goesOn) {
@@ -740,8 +740,16 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
       there = await arrive()
     }
     if (there !== null) await Promise.all(there.settled.homes.map(home => daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: DAEMONS_END_WITHIN_MS, daemonDir: join(home, 'daemon') }).catch(passedOver)))
-    if (goesOn) await move.installing
+    return goesOn
+  }
+  const cutShort = registerCleanup(async () => {
+    if (await installerGoesOn()) await move.installing
     rmSync(staging, { recursive: true, force: true })
+  })
+  const endsItself = holdShutdown(async () => {
+    if (move.at !== 'install') return
+    await installerGoesOn().catch(passedOver)
+    await over.promise
   })
   try {
     rmSync(staging, { recursive: true, force: true })
@@ -827,12 +835,16 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
       const itsWords = !exited ? '' : sink.failed !== undefined ? '; its own words are above' : last === '' ? '' : ` and said: ${last}`
       return refused('install', why === null ? `${command} does not answer as the new Mercury` : `its \`mercury install\` ${why}${itsWords}`, `${holds}; \`mercury update\` tries again`, holds)
     }
-    return { state: 'ported', outcome: { state: 'ported', road, from, to: there.answered, command, unfinished: why === null ? [] : [`its \`mercury install\` ${why}: \`mercury update\` finishes the install`] }, settled: there.settled }
+    const outcome: PortOverOutcome & { state: 'ported' } = { state: 'ported', road, from, to: there.answered, command, unfinished: why === null ? [] : [`its \`mercury install\` ${why}: \`mercury update\` finishes the install`], held: there.settled.held, chats: there.settled.chats, word: there.settled.moves ? currentProfileWord() : 'mercury' }
+    await leaveOldLine(outcome, there.settled.homes, sink)
+    return outcome
   } catch (error) {
     const holds = await oldLineNow(roots)
     return refused(move.at, errorMessage(error), `${holds}; \`mercury update\` tries again`, holds)
   } finally {
+    endsItself()
     cutShort()
     rmSync(staging, { recursive: true, force: true })
+    over.resolve()
   }
 }

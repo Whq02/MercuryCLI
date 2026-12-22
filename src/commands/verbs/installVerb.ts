@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { foreignInstallerOf, nixInstallRoot, resolveInstallProvenance } from 'src/platform/update-channel/installProvenance.js'
 import { installerRoadWords } from 'src/platform/update-channel/installerUpgrade.js'
 import { formatUninstallReport, resolveLayoutRoots, uninstallLayout } from 'src/platform/update-channel/installLayout.js'
-import { describePathTarget, removeBinDirFromPath, type PathEntryOutcome, type PathRemovalOutcome } from 'src/platform/update-channel/installPath.js'
+import { describePathTarget, planBinDirOnPath, removeBinDirFromPath, type PathEntryOutcome, type PathRemovalOutcome } from 'src/platform/update-channel/installPath.js'
 import { listProfiles, profileCommands } from 'src/platform/profiles/profiles.js'
 import { describeInstall, pathEntryIo, performInstall, type Progress } from 'src/platform/update-channel/updateService.js'
 import { backOnThisLine, endDaemonOfNewMercury } from 'src/platform/update-channel/portOver.js'
@@ -129,6 +129,7 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
   })
   const { daemonEnded } = told
   const setAside = result.state === 'installed' && (result.shim.state === 'written' || result.shim.state === 'current') ? backOnThisLine(roots) : []
+  if (result.state === 'installed' && setAside.length > 0 && result.path.state === 'on-path') result.path = planBinDirOnPath(roots, pathEntryIo())
   if (options.json) return result.state === 'installed' ? emitJson({ mode: 'install', ...result, setAside, daemonEnded }) : failJson({ mode: 'install', ...result })
   if (result.state === 'dry-run') return cliError('install produced an unexpected dry-run result')
   if (result.state === 'installed') {
