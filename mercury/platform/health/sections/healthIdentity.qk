@@ -143,13 +143,16 @@ function refusedModels(): healthReport.CheckResult uses files, shell, clock {
     return { status: "info", evidence: "no model refused on any door in this session" }
   }
   const now = clock.now()
-  let status: "warn" | "info" = "info"
+  let gated = false
+  let offered = false
   let evidence: string[] = []
   let words: string[] = []
   let fixes: string[] = []
   for (const refusal of refusals) {
-    if (modelRefusal.modelRefusalHealthStatus(refusal, now) == "warn") {
-      status = "warn"
+    if (modelRefusal.gates(refusal, now)) {
+      gated = true
+    } else {
+      offered = true
     }
     const kind = refusal.kind == "contract-floor" ? "minimum client version" : refusal.kind == "tier" ? "subscription tier" : "not served"
     evidence.push(`${engineModel.renderModelName(refusal.id)}${itemGap.GAP}${refusal.door}${itemGap.GAP}${kind}${itemGap.GAP}seen ${healthCertCore.formatAge(now - refusal.seenAtMs)}`)
@@ -159,8 +162,10 @@ function refusedModels(): healthReport.CheckResult uses files, shell, clock {
       fixes.push(fix)
     }
   }
-  const detail = `${words.join("\n")}${status == "info" ? "\nRefused model ids older than an hour are kept for reference only." : ""}`
-  if (status == "warn" && healthFix.healthFixEnabled()) {
+  const status: healthCertCore.HealthStatus = gated ? "warn" : "info"
+  const detail = `${words.join("\n")}${offered ? "\nOne hour after \"not served\", you can select the model again in /model." : ""}`
+  if (healthFix.healthFixEnabled()) {
+    fixes.push(`To forget the refusals now, run ${product.binaryName()} health --fix --only model-refusals.`)
     return {
       status, evidence: evidence.join("\n"), detail, fix: fixes.join("\n"),
       remedy: {

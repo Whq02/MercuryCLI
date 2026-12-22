@@ -95,12 +95,13 @@ door function stated(): Custom {
 
 function standingRefusals(): string[][] uses files, shell, secrets {
   const door = modelRefusal.activeModelRefusalDoor()
+  const now = modelRefusal.time()
   let rows: string[][] = []
   if (door == null) {
     return rows
   }
   for (const row of modelRefusal.standingModelRefusals()) {
-    if (row.door == door && !rows.some(kept => kept[0] == row.id)) {
+    if (row.door == door && modelRefusal.gates(row, now) && !rows.some(kept => kept[0] == row.id)) {
       rows.push([row.id, row.words])
     }
   }
