@@ -48,6 +48,18 @@ function signInOf(id: string): SignIn | null {
   return null
 }
 
+function signInEnvNames(): string[] {
+  let names: string[] = []
+  for (const signIn of SIGN_INS) {
+    for (const name of signIn.env ?? []) {
+      if (!names.includes(name)) {
+        names.push(name)
+      }
+    }
+  }
+  return names
+}
+
 function signInSharedEnvNames(): string[] {
   let names: string[] = []
   for (const signIn of SIGN_INS) {

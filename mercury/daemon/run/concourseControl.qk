@@ -193,7 +193,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     if (env == null) {
       return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
     }
-    windowEnvironments.keep(sessionId, by, env)
+    windowEnvironments.kept(sessionId, by, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
     windowEnvironments.handOn(rec.runnerId, sessionId)
     return { outcome: "applied", detail: "" }
   }

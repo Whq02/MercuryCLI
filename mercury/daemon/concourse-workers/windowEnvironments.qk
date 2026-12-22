@@ -1,49 +1,6 @@
 type Held = { by: string, env: Map<string, string> }
 
-const ADDRESSES = ["ANTHROPIC_BASE_URL", "DASHSCOPE_BASE_URL", "HF_ENDPOINT", "OLLAMA_HOST", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
-
 let held: Map<string, Held> = new Map()
-
-function ofThisWindow(): Map<string, string> uses files, shell {
-  return envStamps.scrubSessionEnvStamps(hostEnv.windowOwn()).env
-}
-
-function sent(env: Map<string, string>): json.Value {
-  let vars: Map<string, json.Value> = new Map()
-  for (const [name, value] of env) {
-    vars.set(name, jsonvalue.text(value))
-  }
-  return { kind: "map", map: vars }
-}
-
-function accountNames(): string[] {
-  let names = credentialEnvSpellings.allProviderCredentialEnvVars().concat(keyHost.keyHostEnvNames(), ADDRESSES)
-  for (const signIn of signInList.SIGN_INS) {
-    names.push(...(signIn.env ?? []), ...(signIn.sharedEnv ?? []), ...(signIn.plainEnv ?? []))
-  }
-  return names
-}
-
-function accountsOf(env: Map<string, string>): string {
-  const names = accountNames()
-  let found: string[] = []
-  for (const [name, value] of env) {
-    const upper = name.toUpperCase()
-    if (value != "" && (names.includes(upper) || upper.startsWith("MERCURY_") && ["_KEY", "_TOKEN", "_URL", "_REGION"].some(end => upper.endsWith(end)))) {
-      found.push(`${upper}=${value}`)
-    }
-  }
-  return found.sorted().join("\0")
-}
-
-function hasOtherAccounts(env: Map<string, string>): bool uses files, shell {
-  return accountsOf(env) != accountsOf(ofThisWindow())
-}
-
-function runnerEnvironment(sessionId: string | null): Map<string, string> | null uses files, shell {
-  const env = sessionId == null ? null : heldFor(sessionId)
-  return env != null && hasOtherAccounts(env) ? env : null
-}
 
 function parsed(value: json.Value): Map<string, string> | null {
   if (value == null || value.kind != "map") {
@@ -70,10 +27,6 @@ door function kept(sessionId: string, by: string, env: Map<string, string>, live
   held = next
 }
 
-function keep(sessionId: string, by: string, env: Map<string, string>) uses files, shell {
-  kept(sessionId, by, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
-}
-
 door function heldFor(sessionId: string): Map<string, string> | null {
   return held.get(sessionId)?.env
 }
@@ -91,7 +44,11 @@ function handOn(short: string, sessionId: string) {
   if (env == null) {
     return
   }
-  runnerConnection.notify(short, sessionVerbs.runnerName("windowEnvironment"), { kind: "map", map: { session_id: jsonvalue.text(sessionId), environment: sent(env) } })
+  let vars: Map<string, json.Value> = new Map()
+  for (const [name, value] of env) {
+    vars.set(name, jsonvalue.text(value))
+  }
+  runnerConnection.notify(short, sessionVerbs.runnerName("windowEnvironment"), { kind: "map", map: { session_id: jsonvalue.text(sessionId), environment: { kind: "map", map: vars } } })
 }
 
 function handOnTo(short: string) uses files, shell {

@@ -388,12 +388,16 @@ door function postSeatNotice(action: SeatAction, sessionId: string) uses files, 
 }
 
 function sendWindowEnvironment(sessionId: string) uses files, shell, network, clock, random, screen {
+  let vars: Map<string, json.Value> = new Map()
+  for (const [name, value] of envStamps.scrubSessionEnvStamps(hostEnv.windowOwn()).env) {
+    vars.set(name, jsonvalue.text(value))
+  }
   let frame: Map<string, json.Value> = new Map()
   frame.set("op", sessionVerbs.daemonOp("windowEnvironment"))
   frame.set("action", sessionVerbs.daemonAction("windowEnvironment"))
   frame.set("sessionId", sessionId)
   frame.set("by", `operator:${shell.self()}`)
-  frame.set("environment", windowEnvironments.sent(windowEnvironments.ofThisWindow()))
+  frame.set("environment", { kind: "map", map: vars })
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
   if (!reply.ok) {
     debugLog.logForDebugging(`[engine-connector] the window's environment did not reach ${sessionId}: ${controlCarrier.errorOr(reply, "no reply")}`, "debug")

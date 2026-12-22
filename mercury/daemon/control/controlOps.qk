@@ -373,8 +373,7 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     bypassConsent: protocol.flag(raw, "bypassConsent"),
     resumedAtRest: resumeSessionId != null && !bornBlank,
     by: named(raw, "by"),
-    vacatingSessionId: named(raw, "vacatingSessionId"),
-    environment: windowEnvironments.parsed(raw.get("environment"))
+    vacatingSessionId: named(raw, "vacatingSessionId")
   }
   const until = clock.now() + waitForSeatMs
   let r: admit.ConcourseAdmitResult = { ok: false }
