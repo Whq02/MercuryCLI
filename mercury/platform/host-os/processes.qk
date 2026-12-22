@@ -107,17 +107,40 @@ function processUserSource(): ProcessUserSource uses files {
   return windows() ? "table" : "uid"
 }
 
+let coresCounted = 0
+
+door function keptCores(): int {
+  return coresCounted
+}
+
+door function keepCores(cores: int) {
+  coresCounted = cores
+}
+
 function logicalCores(): int uses files, shell {
+  const kept = keptCores()
+  if (kept > 0) {
+    return kept
+  }
+  const cores = countedCores()
+  if (cores == null) {
+    return 1
+  }
+  keepCores(cores)
+  return cores
+}
+
+function countedCores(): int | null uses files, shell {
   const system = files.system()
-  const command = system == "macos" ? "/usr/sbin/sysctl -n hw.ncpu" : system == "linux" ? "getconf _NPROCESSORS_ONLN" : ""
-  if (command == "") {
+  const command = system == "macos" ? ["/usr/sbin/sysctl", "-n", "hw.ncpu"] : system == "linux" ? ["getconf", "_NPROCESSORS_ONLN"] : []
+  if (command.length == 0) {
     return int(shell.env("NUMBER_OF_PROCESSORS") ?? "") ?? 1
   }
   try {
     const answer = shell.run(command, { timeout: 2000, env: shell.environ() })
-    return answer.code == 0 ? int(answer.stdout.trim()) ?? 1 : 1
+    return answer.code == 0 ? int(answer.stdout.trim()) : null
   } catch (e: shell.NotStarted | shell.TimedOut) {
-    return 1
+    return null
   }
 }
 

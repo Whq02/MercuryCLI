@@ -68,7 +68,7 @@ door function probed(key: string, candidates: string[], fallback: Availability, 
     return fallback
   }
   const held = last(key)
-  if (held != null && clock.ticks() - held.at < PROBE_TTL_MS * 1000000) {
+  if (held != null && ((!settle && held.row.available) || clock.ticks() - held.at < PROBE_TTL_MS * 1000000)) {
     return held.row
   }
   if (!settle) {
