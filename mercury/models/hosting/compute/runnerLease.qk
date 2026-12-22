@@ -366,7 +366,7 @@ function releaseRecord(record: RunnerRecord, reason: Reason): string | null uses
     if (record.vendor == "vast" && e.kind == "ComputeFailed") {
       fail e
     }
-    fail computeTransport.ComputeFailed { message: `Runner ${record.id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor == "box" ? record.target?.host ?? record.id : record.resourceId ?? record.id} before renting again: ${said}` }
+    fail computeTransport.ComputeFailed { message: `Runner ${record.id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor == "box" ? record.target?.host ?? record.id : record.resourceId ?? record.id} before renting again: ${said}${record.kind == "machine" && record.vendor != "box" ? ` ${rental.TRIES_AGAIN}` : ""}` }
   }
 }
 
@@ -375,6 +375,13 @@ function releaseRunnerRecord(id: string, reason: Reason) uses files, shell, netw
   if (record.status != "released") {
     releaseRecord(record, reason)
   }
+}
+
+function released(id: string): bool uses files, shell {
+  const record = readRunnerRecord(id) catch {
+    return true
+  }
+  return record.status == "released"
 }
 
 function savedRunnerBox(name: string): hostSsh.SshTarget uses files, shell fails computeTransport.ComputeFailed {

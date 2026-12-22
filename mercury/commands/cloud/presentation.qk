@@ -1,7 +1,8 @@
 const CLOUD_HELP_TEXT = `Usage: mercury cloud <command>
 
 Run a command or an agent on a Linux machine that you rent or own. Mercury
-brings the result back. Runners are off until you run: mercury cloud mode ask
+brings the result back. Mercury asks before it starts a runner. This command
+stops all new runners: mercury cloud mode off
 
   mode [off|ask|auto]       Show or set whether runners can start.
   ci --target T -- COMMAND  Run COMMAND there on this commit with your tracked

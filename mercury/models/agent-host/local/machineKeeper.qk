@@ -45,14 +45,15 @@ function runKeeper(argv: string[]): int uses files, shell, network, clock, rando
       now
     }
     const orphan = goneAt != 0 && now - goneAt >= OWNER_GONE_FOR_MS
-    if (now >= until || orphan) {
+    const over = now >= until
+    if (over || orphan || record.status == "unconfirmed") {
       endFrom = endFrom == 0 ? now : endFrom
       if (triedAt == 0 || now - triedAt >= AGAIN_EVERY_MS) {
         triedAt = now
-        runnerLease.releaseRunnerRecord(lease, orphan ? "cancelled" : "deadline") catch {
+        runnerLease.releaseRunnerRecord(lease, orphan ? "cancelled" : over ? "deadline" : "completed") catch {
         }
       }
-      if (now - endFrom >= GIVE_UP_MS) {
+      if (orphan && now - endFrom >= GIVE_UP_MS) {
         return 1
       }
     }
