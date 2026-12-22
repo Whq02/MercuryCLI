@@ -88,7 +88,8 @@ function respelled(base: string | null, pin: string, windows: bool): string uses
   const tail = beyond(paths.basename(style, plain), paths.basename(style, base), windows)
   if (tail == null || tail != "" && !allowed(tail)) return pin
   const named = base + tail
-  if (plain == paths.normalize(style, named)) return named
+  const spelling = windows ? pin.replaceAll("\\", "/") : pin
+  if (plain == paths.normalize(style, named) && !spelling.split("/").includes("..")) return named
   const given = files.stat(pin) catch { return pin }
   const wanted = files.stat(named) catch { return pin }
   return projectCarry.sameNode(given, wanted) ? named : pin
@@ -160,8 +161,8 @@ function prepare(given: string[]): int | null uses files, shell, screen, secrets
     shell.setenv("MERCURY_HOME", null)
   }
   if (pin != asked) shell.setenv("QUICKSILVER_CONFIG_DIR", pin)
-  const reread = own != null || native != asked || native == "" && selected != named
-  if (reread && (suffix(primary, pin, windows) ?? "") != "" && !theirStore.explicitStore()) {
+  const bound = settings.homeOf(primary, asked, old, previous, windows) ?? primary
+  if (pin != bound && !theirStore.explicitStore()) {
     const ran = shell.run([shell.program(), ...given], { inherit: true, env: shell.environ() }) catch {
       screen.error("Mercury could not start this profile.")
       return 1
