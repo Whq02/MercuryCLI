@@ -239,6 +239,24 @@ function stillHosted(door: DoorRecord): bool uses shell, network {
   return (host != null && shell.alive(host.pid)) || doorPlace.listensAt(doorPlace.doorPortOf(door))
 }
 
+function keepOff(theirs: string, ours: string): bool uses files, shell, clock, random fails projectCarry.Unverified {
+  if (!runningCarry.ownFolder(theirs) || !runningCarry.ownFolder(ours)) return false
+  if (runningCarry.ownFile(doorRecordPath(theirs)) == null || runningCarry.ownFile(doorRecordPath(ours)) == null) return false
+  const old = readDoorRecord(theirs) catch { fail projectCarry.Unverified }
+  if (old == null || old.on) return false
+  const held = familyDoorLock(ours)
+  if (held == null) fail projectCarry.Unverified
+  try {
+    const current = readDoorRecord(ours) catch { fail projectCarry.Unverified }
+    if (current == null || !current.on) return false
+    if (!profileCarry.current() || runningCarry.ownFile(doorRecordPath(ours)) == null) fail projectCarry.Unverified
+    writeDoorRecord(held, { on: "off-requested" }) catch { fail projectCarry.Unverified }
+    return true
+  } finally {
+    releaseDoorLock(held)
+  }
+}
+
 function takenOver(theirs: string, ours: string) uses files, shell, network, clock, random {
   if (folders.exists(doorRecordPath(ours)) || !folders.exists(doorRecordPath(theirs))) return
   const held = familyDoorLock(ours)
