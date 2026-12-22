@@ -228,8 +228,8 @@ function rowsOf(h: Held, servers: connectorTypes.McpRosterEntryV1[]): Row[] {
       }
       if (server.name != membership.MERCURY_ORGAN_NAME) {
         rows.push({ server, action: server.type == "disabled" ? "enable" : "disable" })
+        rows.push({ server, action: "reconnect" })
       }
-      rows.push({ server, action: "reconnect" })
     }
   }
   return rows
