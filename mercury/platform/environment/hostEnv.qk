@@ -34,12 +34,12 @@ door function windowVar(name: string): string | null uses shell {
 
 door function windowOwn(): Map<string, string> uses shell {
   let env = shell.environ()
-  for (const name of shell.secrets()) {
-    const value = started.get(name)
-    if (value == null) {
-      continue
+  const windows = files.system() == "windows"
+  const secrets = shell.secrets().map(name => windows ? name.toUpperCase() : name)
+  for (const [name, value] of started) {
+    if (secrets.includes(windows ? name.toUpperCase() : name)) {
+      env.set(name, value)
     }
-    env.set(name, value)
   }
   return env
 }

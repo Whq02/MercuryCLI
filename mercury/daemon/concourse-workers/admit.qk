@@ -20,6 +20,7 @@ type ConcourseAdmitRequest = {
   kit: sessionKit.SessionKitV1 | null,
   bypassConsent: bool,
   by: string | null,
+  environment: Map<string, string> | null,
 }
 
 type ConcourseAdmitResult = {
@@ -143,7 +144,9 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   const retained = req.modelKey == null && resumeSessionId != null ? admitModel.resumeModelChoiceOf(resumeSessionId, req.workspaceDir) : null
   const retainedModelKey = retained?.modelKey
-  const admission = workerModels.validateWorkerModelChoice(req.modelKey ?? retainedModelKey, "session", !sessionKind.isOperatorAsker(req.by) ? "agent" : req.modelKey == null ? "kept" : "person")
+  const environment = req.environment
+  const otherAccounts = environment != null && windowEnvironments.hasOtherAccounts(environment)
+  const admission = workerModels.validateWorkerModelChoice(req.modelKey ?? retainedModelKey, "session", otherAccounts ? "other-accounts" : !sessionKind.isOperatorAsker(req.by) ? "agent" : req.modelKey == null ? "kept" : "person")
   const entry = admission.entry
   if (!admission.ok || entry == null) {
     const error = `${modelRefusalWords(admission)} (got ${json.stringify(req.modelKey ?? retainedModelKey ?? "(unset \u{2192} registry default)")}${retainedModelKey != null && req.modelKey == null ? " \u{2014} the model this session ran on; pick another from the model picker, or name one" : ""})`
@@ -186,7 +189,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     const others = liveWorkers.filter(r => r.runnerId != standing.runnerId).map(claimOf)
     const reactivated = reactivate.reactivateConcourseSession(standing, {
       modelKey, modelSignOuts, modelDisplayName: entry.displayName, keyless, effort, permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped, runnerArgv: req.runnerArgv, bypassConsent: req.bypassConsent,
-      kit: carriedKit, by: "operator", kind, restartReason: null, atRest: req.resumedAtRest
+      kit: carriedKit, by: "operator", kind, restartReason: null, atRest: req.resumedAtRest, environment
     }, others)
     const said = reactivated.note
     return reactivated.ok && retainedNote != "" ? { ...reactivated, note: said == null ? retainedNote : `${retainedNote} \u{2014} ${said}` } : reactivated
@@ -223,7 +226,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       retainedNote = retainedNote == "" ? gitNote : `${retainedNote} \u{2014} ${gitNote}`
     }
   }
-  if (kind == "oculus" && !keyless && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && options.length == 0) {
+  if (kind == "oculus" && !keyless && !otherAccounts && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && options.length == 0) {
     const claimSessionId = given ?? oauthLifecycle.uuid(random.bytes(16))
     carryBuildNotices(records, workspaceId, vacating, claimSessionId)
     const claimEffort = effort ?? "high"
@@ -314,6 +317,9 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     permissionModeTyped: kept == null ? req.permissionModeTyped : kept.permissionModeTyped == true, bypassConsent: req.bypassConsent, runnerArgv: argv, warm: false, kit, restartReason: null, kind
   })
   carryBuildNotices(records, workspaceId, vacating, sessionId)
+  if (environment != null) {
+    windowEnvironments.keep(sessionId, req.by ?? "", environment)
+  }
   const reg = rosterSpawn.registerLongLived(runnerId, built)
   if (!reg.ok) {
     return refused("spawn-failed", reg.error ?? "registerLongLived refused")

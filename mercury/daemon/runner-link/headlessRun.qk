@@ -38,7 +38,7 @@ type RunnerChildSpec = {
   partialRows: bool,
 }
 
-type RunnerInvocation = { program: string, argv: string[], env: Map<string, string>, capabilities: wireMethods.Capabilities }
+type RunnerInvocation = { program: string, argv: string[], env: Map<string, string>, secrets: string[], capabilities: wireMethods.Capabilities }
 
 type RunnerChild = { child: int, pid: int, argv: string[], env: Map<string, string>, capabilities: wireMethods.Capabilities }
 
@@ -125,8 +125,9 @@ function buildRunnerInvocation(spec: RunnerChildSpec, respawn: bool): RunnerInvo
   argv = argv.concat(["--host-brief-add", spec.appendSystemPrompt])
   argv = argv.concat(respawn ? spec.respawnExtraArgv ?? spec.extraArgv : spec.extraArgv)
   argv = argv.concat(sessionPinArgv(spec.sessionPin))
+  const window = windowEnvironments.runnerEnvironment(spec.session)
   let env: Map<string, string> = new Map()
-  for (const [name, value] of hostEnv.hostEnv("own")) {
+  for (const [name, value] of window ?? hostEnv.hostEnv("own")) {
     if (!spec.stripEnv.includes(name)) {
       env.set(name, value)
     }
@@ -145,7 +146,7 @@ function buildRunnerInvocation(spec: RunnerChildSpec, respawn: bool): RunnerInvo
   }
   env.set(spec.role, "1")
   envStamps.stampSpawnReceipt(env, [...spec.extraEnv.keys(), "MERCURY_MODEL", "MERCURY_EFFORT_LEVEL", spec.role])
-  return { program: shell.program(), argv, env, capabilities: daemonCapabilities(spec) }
+  return { program: shell.program(), argv, env, secrets: window == null ? shell.secrets().filter(name => !spec.stripEnv.includes(name)) : [], capabilities: daemonCapabilities(spec) }
 }
 
 door function selfStart(): string[] uses shell, secrets {
@@ -158,7 +159,7 @@ function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild use
   invocation.env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
   invocation.env.set(SPAWNED_BY_ENV, `daemon-${spec.role.toLowerCase()}:${spec.agentId}#${shell.self()}`)
   envStamps.stampSpawnReceipt(invocation.env, [WORKER_PARENT_PID_ENV, SPAWNED_BY_ENV])
-  const child = shell.start(selfStart().concat(invocation.argv), { cwd: spec.cwd, env: invocation.env, secrets: shell.secrets().filter(name => !spec.stripEnv.includes(name)) })
+  const child = shell.start(selfStart().concat(invocation.argv), { cwd: spec.cwd, env: invocation.env, secrets: invocation.secrets })
   return { child, pid: shell.pid(child), argv: invocation.argv, env: invocation.env, capabilities: invocation.capabilities }
 }
 
