@@ -12,24 +12,25 @@ function takeOver() uses files, shell, network, clock, random, screen, secrets {
     return
   }
   const theirs = paths.join(filesPath.style(), user, ".mercury")
-  settingsAndSignIns(theirs, ours)
-  chats(theirs, ours)
-}
-
-function chats(theirs: string, ours: string) uses files, shell, clock, random, screen {
   try {
-    const expected = projectCarry.homes(theirs, ours)
-    if (expected != null) {
-      const refused = projectCarry.takeOver(theirs, ours, expected)
-      if (refused != null) screen.error(refused)
+    const expected = projectCarry.legacyHomes(theirs, ours)
+    if (expected == null) {
+      if (projectCarry.kind(theirs) != "") screen.error("Mercury could not safely copy your 1.1 profile.")
       return
     }
-    const old = projectCarry.kind(theirs)
-    if (old != "" && (old == "link" || projectCarry.kind(ours) == "link")) {
-      screen.error("Mercury did not copy your 1.1 chats because one of the profile folders is a link.")
+    if (!projectCarry.sameLegacyHomes(theirs, ours, expected)) {
+      screen.error(projectCarry.CHANGED)
+      return
     }
-  } catch (e: files.Denied) {
-    screen.error(projectCarry.refusal(e.code))
+    settingsAndSignIns(theirs, ours)
+    if (expected.link != null) {
+      screen.error("Mercury left your chats and memory in 1.1 because its folder is a link.")
+      return
+    }
+    const refused = projectCarry.takeOver(theirs, ours, expected.pair)
+    if (refused != null) screen.error(refused)
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(projectCarry.refusal(e.kind == "Denied" ? e.code : ""))
   }
 }
 
