@@ -64,6 +64,7 @@ function anthropicUnlistedNote(model: string): string | null uses files, shell, 
   if (door == null) {
     return null
   }
+  anthropicCatalogue.primedDoor(door)
   const held = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
   if (held == null || held.models.length == 0) {
     return null
