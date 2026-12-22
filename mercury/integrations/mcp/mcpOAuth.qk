@@ -602,9 +602,9 @@ function awaited(pending: Pending): int uses files, shell, network, clock, rando
     return 1
   }
   let slot = signInResultSlot.open({ roadKind: "mcp-oauth", look: signInPageLook.signInPageLook(), providerName: p.serverName, hostBadge: hostBadge(p.config.url), keyExchange: false, callbackPath: CALLBACK_PATH, checksState: true, expectedState: p.state })
-  const until = clock.now() + FLOW_TIMEOUT_MS
+  const until = clock.awake() + FLOW_TIMEOUT_MS
   while (true) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0) {
       signInResultSlot.release(slot)
       signInResultSlot.lingered(slot, listener.fd)

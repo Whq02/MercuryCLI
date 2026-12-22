@@ -1,4 +1,4 @@
-type LifecycleBudget = { deadlineMs: int, removalsLeft: int }
+type LifecycleBudget = { until: clock.Awake, removalsLeft: int }
 
 type LifecycleFailure = { path: string, code: string }
 
@@ -69,7 +69,7 @@ function contained(root: string, p: string): bool uses files {
 }
 
 function overBudget(budget: LifecycleBudget): bool uses clock {
-  return clock.now() >= budget.deadlineMs || budget.removalsLeft <= 0
+  return clock.awake() >= budget.until || budget.removalsLeft <= 0
 }
 
 function listDir(dir: string): Listed[] uses files {
@@ -355,8 +355,8 @@ function collectIdleScratchpads(mut budget: LifecycleBudget): LifecycleClassRece
       return receipt
     }
     receipt.visited += 1
-    const deadline = budget.deadlineMs
-    const seen = scratchpadRetention.scratchpadFootprint(dir, scratchpadRetention.SCRATCHPAD_WALK_ENTRIES, read => read.newestMs > cutoff || clock.now() >= deadline)
+    const until = budget.until
+    const seen = scratchpadRetention.scratchpadFootprint(dir, scratchpadRetention.SCRATCHPAD_WALK_ENTRIES, read => read.newestMs > cutoff || clock.awake() >= until)
     if (!seen.whole || seen.newestMs > cutoff || !scratchpad.isSessionScratchpad(dir)) {
       receipt.retained += 1
       continue
@@ -455,7 +455,7 @@ door function getLifecycleHealth(): LifecycleHealth | null {
 }
 
 function runLifecyclePass(budgetMs: int | null): LifecyclePassReceipt uses files, shell, clock, random, screen {
-  let budget: LifecycleBudget = { deadlineMs: clock.now() + (budgetMs ?? DEFAULT_PASS_BUDGET_MS), removalsLeft: DEFAULT_MAX_REMOVALS }
+  let budget: LifecycleBudget = { until: clock.awake() + (budgetMs ?? DEFAULT_PASS_BUDGET_MS), removalsLeft: DEFAULT_MAX_REMOVALS }
   let cursor = readCursor()
   if (cursor.classIndex >= LIFECYCLE_MANIFEST.length) {
     cursor.classIndex = 0

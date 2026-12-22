@@ -1,6 +1,6 @@
 type Arm = { folder: string, every: bool, names: string[], watched: watchRoot.WatchedRoot }
 
-type Pending = { path: string, change: string, size: int, stableSince: int, due: int }
+type Pending = { path: string, change: string, size: int, stableSince: clock.Awake, due: clock.Awake }
 
 const STABILITY_THRESHOLD_MS = 500
 
@@ -224,7 +224,7 @@ function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, 
   while (initializedNow() && generationNow() == seen) {
     let limit = pending.length > 0 ? POLL_INTERVAL_MS : STALE_MS
     for (const p of pending) {
-      limit = Math.min(limit, Math.max(0, p.due - clock.now()))
+      limit = Math.min(limit, Math.max(0, p.due - clock.awake()))
     }
     const read = watchRoot.readWatch(arm.watched, limit) catch {
       watchRoot.stopWatch(arm.watched)
@@ -258,7 +258,7 @@ function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, 
         }
         continue
       }
-      const now = clock.now()
+      const now = clock.awake()
       if (at >= 0) {
         pending[at].size = size
         pending[at].stableSince = now
@@ -271,7 +271,7 @@ function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, 
     }
     let waiting: Pending[] = []
     for (const p of pending) {
-      const now = clock.now()
+      const now = clock.awake()
       if (now < p.due) {
         waiting.push(p)
         continue

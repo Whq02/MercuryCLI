@@ -2,7 +2,7 @@ type WinFound = { automation: int, window: int, element: int }
 
 type WinRect = { left: int, top: int, right: int, bottom: int }
 
-type WinWalk = { walker: int, cache: int, started: int, maxDepth: int, maxCount: int, depthTruncates: bool, elements: desktopDriver.DesktopTreeElement[], truncated: bool, timedOut: bool, unanswered: bool, webSurface: bool }
+type WinWalk = { walker: int, cache: int, started: clock.Awake, maxDepth: int, maxCount: int, depthTruncates: bool, elements: desktopDriver.DesktopTreeElement[], truncated: bool, timedOut: bool, unanswered: bool, webSurface: bool }
 
 failure WinFault { note: string }
 
@@ -893,7 +893,7 @@ door function visit(walk: WinWalk, root: int, depth: int): WinWalk uses shell, c
   while (stack.length > 0) {
     const element = stack.pop() ?? 0
     const level = depths.pop() ?? 0
-    const late = clock.now() - state.started > TREE_BUDGET_MS
+    const late = clock.awake() - state.started > TREE_BUDGET_MS
     if (state.elements.length >= state.maxCount || late) {
       state.truncated = true
       state.timedOut = state.timedOut || late
@@ -1028,7 +1028,7 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
   if (walker == 0) {
     fail WinFault { note: "UI Automation refused a tree walker" }
   }
-  const started = clock.now()
+  const started = clock.awake()
   const front = system.call(fn(USER32, "GetForegroundWindow"), ">p", [])
   const handle = front != 0 && ownerOf(front) == pid ? front : 0
   const window = handle == 0 ? 0 : outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [handle, cache])
@@ -1099,7 +1099,7 @@ door function pidUnder(x: float, y: float): int | null uses shell fails system.M
   return owner == 0 ? null : owner
 }
 
-door function wheelIntoView(pid: int, window: int, element: int, started: int): nativeHost.ScrollRead uses shell, clock fails system.Missing {
+door function wheelIntoView(pid: int, window: int, element: int, started: clock.Awake): nativeHost.ScrollRead uses shell, clock fails system.Missing {
   const viewport = elementFrame(window)
   if (viewport == null) {
     return { scrolled: false, road: null, frame: elementFrame(element), reason: `${nativeHost.WHEEL_FAILED}: the window's frame is unavailable` }
@@ -1115,7 +1115,7 @@ door function wheelIntoView(pid: int, window: int, element: int, started: int): 
     if (hidden.x == 0 && hidden.y == 0) {
       return { scrolled: true, road: nativeHost.ROAD_WHEEL, frame, reason: at == null ? null : nativeHost.wheelWords(at.x, at.y) }
     }
-    if (clock.now() - started > TREE_BUDGET_MS) {
+    if (clock.awake() - started > TREE_BUDGET_MS) {
       break
     }
     const x = Math.min(Math.max(current.x + current.width / 2.0, viewport.x + 2.0), viewport.x + viewport.width - 2.0)
@@ -1138,7 +1138,7 @@ door function wheelIntoView(pid: int, window: int, element: int, started: int): 
 
 door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement, wheel: bool): nativeHost.ScrollRead uses shell, clock fails system.Missing | WinFault {
   enterDpi()
-  const started = clock.now()
+  const started = clock.awake()
   const found = uniqueElement(pid, wanted)
   const pattern = patternAs(found.element, ELEMENT_CURRENT_PATTERN_AS, UIA_SCROLL_ITEM_PATTERN, IID_SCROLL_ITEM_PATTERN)
   let answer: nativeHost.ScrollRead = { scrolled: false, road: null, frame: null, reason: null }

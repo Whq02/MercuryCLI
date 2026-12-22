@@ -626,14 +626,14 @@ function transportLabelOf(config: mcpServerRecords.ServerConfig): string {
 }
 
 function connectToServer(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
-  const started = clock.now()
+  const began = clock.awake()
   connectTransport(name, config)
   const conn = connection(name)
   if (conn == null || mercuryServerConfig.isMercuryServer(name)) {
     return
   }
   if (conn.type == "connected") {
-    errorLog.logMCPDebug(name, `Connected in ${clock.now() - started}ms via ${transportLabelOf(config)}`)
+    errorLog.logMCPDebug(name, `Connected in ${clock.awake() - began}ms via ${transportLabelOf(config)}`)
     errorLog.logMCPDebug(name, `protocol ${conn.version != "" ? conn.version : "unknown"} (${conn.era != "" ? conn.era : "unknown"} era)`)
     return
   }

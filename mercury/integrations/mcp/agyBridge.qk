@@ -208,7 +208,7 @@ function answerCall(id: int, name: string, rawArgs: json.Value): json.Value uses
   const call = callOpened(id)
   const part = dialog.call(`agy-${uuid.randomUUID()}`, lentTool.name, json.stringify(rawArgs ?? obj([])))
   const token = invoked(turn.seat, part, turn)
-  const until = clock.now() + AGY_CALL_LIMIT_MS
+  const until = clock.awake() + AGY_CALL_LIMIT_MS
   while (!invocationEnded(token)) {
     const aborted = callAborted(id, call)
     if (aborted != "") {
@@ -219,7 +219,7 @@ function answerCall(id: int, name: string, rawArgs: json.Value): json.Value uses
       callClosed(id, call)
       return failure(TURN_ENDED_WORDS)
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       callClosed(id, call)
       return failure(LIMIT_WORDS)
     }

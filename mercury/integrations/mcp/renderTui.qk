@@ -161,10 +161,10 @@ function capture(program: string, root: string, home: string, scenario: string, 
   const child = shell.start([program], { pty: { cols, rows }, env, cwd: root }) catch (e: shell.NotStarted) {
     fail Failed { message: `spawn ${program} failed (code ${e.code})` }
   }
-  const started = clock.now()
-  let last = -1
+  const began = clock.awake()
+  let last: clock.Awake | null = null
   let shown = ""
-  while (clock.now() - started < CEILING_MS) {
+  while (clock.awake() - began < CEILING_MS) {
     try {
       const seen = shell.read(child, READ_MS)
       if (seen.stdout != "") {
@@ -172,7 +172,7 @@ function capture(program: string, root: string, home: string, scenario: string, 
         const now = renderTuiGrid.text(grid)
         if (now != shown) {
           shown = now
-          last = clock.now()
+          last = clock.awake()
         }
       } else if (seen.code != -1) {
         break
@@ -181,15 +181,16 @@ function capture(program: string, root: string, home: string, scenario: string, 
     } catch (e: shell.Closed) {
       break
     }
-    if (last >= 0 && clock.now() - last >= QUIET_MS) {
-      if (sends.length == 0) {
-        break
-      }
-      shell.write(child, sends.shift() ?? "") catch (e: shell.Closed) {
-        break
-      }
-      last = clock.now()
+    if (last == null || clock.awake() - last < QUIET_MS) {
+      continue
     }
+    if (sends.length == 0) {
+      break
+    }
+    shell.write(child, sends.shift() ?? "") catch (e: shell.Closed) {
+      break
+    }
+    last = clock.awake()
   }
   shell.stop(child)
   shell.run([program, "daemon", "stop"], { env, cwd: root, timeout: DAEMON_STOP_MS }) catch {}

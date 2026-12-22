@@ -2,7 +2,7 @@ type DesktopDriverLoad = { state: "ok", driver: desktopDriver.DesktopDriver } | 
 
 type DesktopHealthFacts = { ready: bool, line: string, detail: string, fix: string | null }
 
-type WebAsk = { at: int, asks: int, page: bool }
+type WebAsk = { at: clock.Awake, asks: int, page: bool }
 
 type Answered = { state: "ok", head: nativeHost.HostHead, value: string } | { state: "error", error: desktopDriver.DesktopError }
 
@@ -948,7 +948,7 @@ function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: 
   const requestKey = `${app.identity}:${pid}`
   const asked = webAskOf(requestKey)
   const observation = limits.observation == true
-  const requestWeb = !observation && app.webEngine == true && (asked == null || (!asked.page && asked.asks < WEB_ASKS && clock.now() - asked.at >= WEB_PENDING_MS))
+  const requestWeb = !observation && app.webEngine == true && (asked == null || (!asked.page && asked.asks < WEB_ASKS && clock.awake() - asked.at >= WEB_PENDING_MS))
   const scope = limits.scope ?? "app"
   let ask = hostAsk("tree")
   ask.pid = pid
@@ -964,7 +964,7 @@ function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: 
     return { state: "error", error: reply.error }
   }
   if (requestWeb) {
-    keepWebAsk(requestKey, { at: clock.now(), asks: (asked == null ? 0 : asked.asks) + 1, page: false })
+    keepWebAsk(requestKey, { at: clock.awake(), asks: (asked == null ? 0 : asked.asks) + 1, page: false })
   }
   const raw = json.parse<nativeHost.HostTree | null>(reply.value) catch {
     return { state: "error", error: unreadable("tree") }
@@ -985,7 +985,7 @@ function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: 
     keepWebAsk(requestKey, { ...request, page: false })
   }
   const latest = webAskOf(requestKey)
-  const webContent = stated == "absent" && clock.now() - (latest == null ? 0 : latest.at) < WEB_PENDING_MS ? "pending" : stated
+  const webContent = stated == "absent" && latest != null && clock.awake() - latest.at < WEB_PENDING_MS ? "pending" : stated
   const rawWindow = raw.windowId
   const windowKey = raw.scope == "window" && rawWindow != null && rawWindow != "" ? `${requestKey}:${rawWindow}` : null
   if (webContent == "available" && (raw.scope == "window" || raw.scope == "app")) {
