@@ -3,14 +3,14 @@ type LocalShellTaskState = {
   launch: shellExec.Launch, confined: bool, outputFile: string, markFile: string,
   status: string, backgrounded: bool, listed: bool, notified: bool,
   startTime: int, endTime: int, code: int,
-  timeout: int, capAt: int, stop: string, killedBy: string, pid: int,
+  timeout: int, capAt: clock.Awake | null, stop: string, killedBy: string, pid: int,
   verifyCwd: string, verificationStart: verificationState.VerificationStart | null,
   recorded?: bool, delivered?: bool
 }
 
 type LiveView = { recent: string, all: string, lines: int, bytes: int, incomplete: bool, tail: string }
 
-type Glance = { status: string, backgrounded: bool, code: int, killedBy: string, stop: string, capAt: int, notified: bool }
+type Glance = { status: string, backgrounded: bool, code: int, killedBy: string, stop: string, capAt: clock.Awake | null, notified: bool }
 
 let tasks: Map<string, LocalShellTaskState> = new Map()
 let views: Map<string, LiveView> = new Map()
@@ -128,7 +128,7 @@ door function settle(id: string, code: int, killedBy: string, now: int): Glance 
   return { status, backgrounded: task.backgrounded, code, killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
 }
 
-door function background(id: string, capAt: int): bool {
+door function background(id: string, capMs: int): bool {
   const task = tasks.get(id)
   if (task == null || (task.status != "running" && task.status != "starting")) {
     return false
@@ -139,7 +139,7 @@ door function background(id: string, capAt: int): bool {
   if (!task.backgrounded && task.seat == "" && !processBashCommand.isOperatorCall(task.toolUseId)) {
     runnerRows.shellTaskStarted(id, task.toolUseId, task.description, task.startTime)
   }
-  tasks.set(id, { ...task, backgrounded: true, listed: true, capAt })
+  tasks.set(id, { ...task, backgrounded: true, listed: true, capAt: capMs == 0 ? null : clock.awake() + capMs })
   runnerRows.factsMoved()
   return true
 }

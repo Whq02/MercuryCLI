@@ -4,11 +4,11 @@ const INLINE_FULL_READ_CEILING_BYTES = 65536
 const WINDOW_HEAD_READ_BYTES = 8192
 const WINDOW_TAIL_READ_BYTES = 16384
 
-type Watch = { size: int, quietSince: int, told: bool }
+type Watch = { size: int, quietSince: clock.Awake, told: bool }
 
 type OutputExcerpt = { output: string, totalBytes: int }
 
-function armStallWatchdog(now: int): Watch {
+function armStallWatchdog(now: clock.Awake): Watch {
   return { size: 0, quietSince: now, told: false }
 }
 
@@ -87,8 +87,8 @@ function recordLaunch(id: string, kind: taskLaunchLedger.TaskLaunchKind, persist
   taskLaunchLedger.recordTaskLaunch(processState.getSessionId(), { v: 0, taskId: id, kind, toolUseId: task.toolUseId, description: task.description, command: task.command, persistent, outputPath: kind == "monitor" ? null : task.outputFile, pid: task.pid > 0 ? task.pid : null, startToken: null, armedAt: task.startTime })
 }
 
-function backgroundTask(id: string, capAt: int): bool uses files, shell, clock, random, screen {
-  if (!shellTaskState.background(id, capAt)) {
+function backgroundTask(id: string, capMs: int): bool uses files, shell, clock, random, screen {
+  if (!shellTaskState.background(id, capMs)) {
     return false
   }
   recordLaunch(id, "shell", false)
@@ -181,7 +181,7 @@ function wordByte(c: int): bool {
   return c >= 48 && c <= 57 || c >= 97 && c <= 122 || c == 95
 }
 
-function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: int): Watch uses files, clock {
+function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: clock.Awake): Watch uses files, clock {
   if (watch.told) {
     return watch
   }

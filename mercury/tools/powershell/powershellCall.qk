@@ -185,7 +185,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat: use.seat, toolUseId: use.id,
     launch: prepared.launch, confined: false, outputFile: output, markFile: prepared.built.cwdFilePath,
     status: "starting", backgrounded: false, listed: processBashCommand.isOperatorCall(use.id), notified: false, startTime: clock.now(), endTime: 0, code: 0,
-    timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0,
+    timeout: p.effective, capAt: null, stop: "", killedBy: "", pid: 0,
     verifyCwd: prepared.folder, verificationStart: verificationState.captureVerificationStart(input.command, prepared.folder, resolveOwner.processOwnerForLane(use.seat))
   })
   shellProcess.begin(id)
@@ -210,19 +210,19 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
 }
 
 function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
-  const launched = clock.now()
-  let last: shellCall.Beat = { at: 0, lines: -1, bytes: -1 }
+  const launched = clock.awake()
+  let last: shellCall.Beat = { at: null, lines: -1, bytes: -1 }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
       return finished(toolUseId, p)
     }
-    const now = clock.now()
+    const now = clock.awake()
     const elapsed = now - launched
     if (p.effective > 0 && elapsed >= p.effective) {
       if (!p.auto) {
         shellTaskState.stopping(p.id, "timeout")
-      } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
+      } else if (shellTask.backgroundTask(p.id, shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         let out = blankOut()
         out.backgroundTaskId = p.id
         out.timeoutAutoBackgroundedAfterMs = p.effective

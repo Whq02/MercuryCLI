@@ -87,7 +87,7 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
     id, command, description, seat, toolUseId,
     launch, confined, outputFile, markFile,
     status: "starting", backgrounded: true, listed: true, notified: false, startTime: now, endTime: 0, code: 0,
-    timeout: 0, capAt: 0, stop: "", killedBy: "", pid: 0,
+    timeout: 0, capAt: null, stop: "", killedBy: "", pid: 0,
     verifyCwd: "", verificationStart: null
   })
   taskExecution.projectShellTask(id, "monitor_mcp")

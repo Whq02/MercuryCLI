@@ -6,13 +6,13 @@ const PROGRESS_BEAT_MS = 1000
 
 type Plan = {
   id: string, command: string, output: string, folder: string, effective: int, requested: bool, clamp: resultText.Pair, auto: bool, lifetime: string,
-  stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool, model: string,
+  stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: clock.Awake, seat: string, windows: bool, model: string,
   prepared: shellExec.Prepared, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
 }
 
 type Seen = { stdout: string, isTail: bool }
 
-type Beat = { at: int, lines: int, bytes: int }
+type Beat = { at: clock.Awake | null, lines: int, bytes: int }
 
 function quote(text: string): string {
   return `'${text.split("'").join("'\\''")}'`
@@ -46,11 +46,12 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const launch = prepared.launch
   const markFile = prepared.built.cwdFilePath
   const scrubbed = prepared.scrubbed
+  const startTime = clock.now()
   const p: Plan = {
     id, command: input.command, output, folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, clamp,
     auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(),
     stopOffered: offered.includes("TaskStop"), serviceOffered: offered.includes("Service"), sleepOffered: offered.includes("Sleep"),
-    launched: clock.now(), seat, windows, model, prepared,
+    launched: clock.awake(), seat, windows, model, prepared,
     budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed,
     web: webContent.shellWebContentNotice(input.command)
   }
@@ -58,12 +59,12 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
     kind: "bash",
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat, toolUseId,
     launch, confined, outputFile: output, markFile,
-    status: "starting", backgrounded: false, listed: processBashCommand.isOperatorCall(toolUseId), notified: false, startTime: p.launched, endTime: 0, code: 0,
-    timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0,
+    status: "starting", backgrounded: false, listed: processBashCommand.isOperatorCall(toolUseId), notified: false, startTime, endTime: 0, code: 0,
+    timeout: p.effective, capAt: null, stop: "", killedBy: "", pid: 0,
     verifyCwd: folder, verificationStart: verificationState.captureVerificationStart(input.command, folder, resolveOwner.processOwnerForLane(seat))
   })
   if (processBashCommand.isOperatorCall(toolUseId)) {
-    runnerRows.shellTaskStarted(id, toolUseId, input.description == "" ? input.command : input.description, p.launched)
+    runnerRows.shellTaskStarted(id, toolUseId, input.description == "" ? input.command : input.description, startTime)
   }
   shellProcess.begin(id)
   if (input.run_in_background) {
@@ -123,20 +124,21 @@ function listedAfterQuiet(task: string, seat: string, elapsed: int) {
   }
 }
 
-function untilBeat(launched: int, last: Beat, now: int): int {
-  const due = last.at == 0 ? launched + QUIET_WINDOW_MS : last.at + PROGRESS_BEAT_MS
+function untilBeat(launched: clock.Awake, last: Beat, now: clock.Awake): int {
+  const beat = last.at
+  const due = beat == null ? launched + QUIET_WINDOW_MS : beat + PROGRESS_BEAT_MS
   return due > now ? due - now : 25
 }
 
-function progressed(toolUseId: string, task: string, seat: string, launched: int, effective: int, requested: bool, source: "shell" | "powershell", now: int, mut last: Beat) {
+function progressed(toolUseId: string, task: string, seat: string, launched: clock.Awake, effective: int, requested: bool, source: "shell" | "powershell", now: clock.Awake, mut last: Beat) uses clock {
   if (seat != "" || now - launched < QUIET_WINDOW_MS || !runnerRows.isArmed()) {
     return
   }
-  const first = last.at == 0
-  const view = first ? null : shellTaskState.viewOf(task)
+  const beat = last.at
+  const view = beat == null ? null : shellTaskState.viewOf(task)
   const lines = view == null ? 0 : view.lines
   const bytes = view == null ? 0 : view.bytes
-  if (!first && now - last.at < PROGRESS_BEAT_MS) {
+  if (beat != null && now - beat < PROGRESS_BEAT_MS) {
     return
   }
   last = { at: now, lines, bytes }
@@ -144,22 +146,22 @@ function progressed(toolUseId: string, task: string, seat: string, launched: int
   const seconds = elapsed / 1000
   const recent = view == null ? "" : view.recent
   const output = elapsed >= SOFT_TIMEOUT_MS ? `[still running after ${seconds}s${requested ? `, timing out at ${textFormat.formatTimeLimit(effective)}` : ""}]\n${recent}` : recent
-  runnerRows.toolUpdate(toolUseId, source, output, seconds, lines, view != null && view.incomplete ? bytes : source == "powershell" ? 0 : null, effective, now)
+  runnerRows.toolUpdate(toolUseId, source, output, seconds, lines, view != null && view.incomplete ? bytes : source == "powershell" ? 0 : null, effective, clock.now())
 }
 
 function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
-  let last: Beat = { at: 0, lines: -1, bytes: -1 }
+  let last: Beat = { at: null, lines: -1, bytes: -1 }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
       return finished(toolUseId, p)
     }
-    const now = clock.now()
+    const now = clock.awake()
     const elapsed = now - p.launched
     if (p.effective > 0 && elapsed >= p.effective) {
       if (!p.auto) {
         shellTaskState.stopping(p.id, "timeout")
-      } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
+      } else if (shellTask.backgroundTask(p.id, shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         const seen = readOutputSoFar(p.output, p.budget.effective)
         return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p, resultBlock.noNotices())
       }

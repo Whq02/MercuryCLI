@@ -52,8 +52,9 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   shellTaskState.running(id, shell.pid(child), child)
   let code = -1
   let killedBy = ""
-  let checked = clock.now()
-  let watch = shellTask.armStallWatchdog(clock.now())
+  const began = clock.awake()
+  let checked = began
+  let watch = shellTask.armStallWatchdog(began)
   let sampled = 0
   while (code == -1) {
     const requested = shellTaskState.glance(id)
@@ -63,7 +64,7 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
       code = killedBy == "timeout" ? 143 : 137
       break
     }
-    const elapsed = clock.now() - task.startTime
+    const elapsed = clock.awake() - began
     const waitMs = elapsed < 100 ? 2 : elapsed < 2000 ? 6 : elapsed < 60000 ? 26 : 101
     try {
       if (launch.kind == "program" || launch.pump) {
@@ -74,10 +75,11 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
         code = shell.wait(child, waitMs).code
       }
     } catch (e: shell.TimedOut) {
-      const now = clock.now()
+      const now = clock.awake()
       const state = shellTaskState.glance(id)
+      const capAt = state?.capAt
       let stop = state == null ? "operator" : state.stop
-      if (stop == "" && state != null && state.capAt > 0 && now >= state.capAt) {
+      if (stop == "" && capAt != null && now >= capAt) {
         stop = "hardcap"
       }
       if (stop == "" && now - checked >= SIZE_WATCHDOG_INTERVAL_MS) {
