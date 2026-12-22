@@ -1,6 +1,10 @@
 type Hooked = { switchToken: int, shortcutToken: int, version: int }
 
+const PUMP_MS = 16
+
 let hooked: Hooked | null = null
+
+let handing = 0
 
 door function hookedNow(): Hooked | null {
   return hooked
@@ -8,6 +12,19 @@ door function hookedNow(): Hooked | null {
 
 door function keepHooked(next: Hooked | null) {
   hooked = next
+}
+
+door function handingNow(): int {
+  return handing
+}
+
+door function handingEnds() {
+  handing += 1
+}
+
+door function handsOver(old: int): int uses files, shell, network, clock, random, screen, secrets {
+  handing += 1
+  return jobs.kept(spawn handed(handing, old))
 }
 
 function useComputerPilot() uses files, shell, network, clock, random, screen, secrets {
@@ -37,19 +54,40 @@ function left() uses files, shell, network, clock, random, screen {
   companionData.unsubscribeCompanionSwitch(h.switchToken)
   companionData.unsubscribeCompanionShortcut(h.shortcutToken)
   keepHooked(null)
+  handingEnds()
   computerPilot.dropHost()
   computerPilot.keepPilot(null)
   desktopClaim.servePilot("", false)
 }
 
-function handOver() uses files, shell, network, clock, random, screen {
+function handed(turn: int, old: int): int uses files, shell, network, clock, random, screen, secrets {
+  const view = pilotSignal.open(desktopClaim.desktopClaimPath() + ".point", false)
+  while (view != null && handingNow() == turn && pilotSignal.standing(view) == old && desktopClaim.desktopClaimFileSnapshot().phase == "driving") {
+    companionHost.companionPump()
+    pace.beat(PUMP_MS, "the lines of the bar that still stands are read until the next bar stands")
+  }
+  pilotSignal.close(view)
+  if (handingNow() == turn) {
+    companionHost.disposeCompanionHost()
+  }
+  return 0
+}
+
+function handOver() uses files, shell, network, clock, random, screen, secrets {
   const p = computerPilot.pilotNow()
   if (p == null) {
     return
   }
-  computerPilot.dropHost()
+  const view = p.open ? pilotSignal.open(desktopClaim.desktopClaimPath() + ".point", false) : null
+  const old = view == null ? 0 : pilotSignal.standing(view)
+  pilotSignal.close(view)
   computerPilot.keepPilot({ id: p.id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
   desktopClaim.servePilot("", false)
+  if (old == 0) {
+    companionHost.disposeCompanionHost()
+    return
+  }
+  handsOver(old)
 }
 
 function tick() uses files, shell, network, clock, random, screen, secrets {
@@ -59,6 +97,7 @@ function tick() uses files, shell, network, clock, random, screen, secrets {
   }
   const session = focusedConnector.focusedSessionId()
   if (session != p.session) {
+    handingEnds()
     computerPilot.dropHost()
     computerPilot.keepPilot({ id: p.id, session, held: false, driving: false, open: false, pointsSeen: [], version: -1 })
   }

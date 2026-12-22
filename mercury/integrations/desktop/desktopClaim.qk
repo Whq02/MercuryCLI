@@ -201,6 +201,9 @@ function standPilot() uses files, shell, network, clock, random, screen, secrets
   if (lateFor(claim)) {
     return
   }
+  if (windowPilot() == null) {
+    claimPilot.stand()
+  }
   const end = clock.awake() + PILOT_FIRST_MS
   while (!pilotSignal.barUp() && !desktopTransport.interrupted()) {
     const served = windowPilot()

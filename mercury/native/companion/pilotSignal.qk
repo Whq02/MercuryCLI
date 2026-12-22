@@ -153,6 +153,10 @@ door function stands(view: View): bool uses shell {
   return system.word(view.address + 2, 1) != 0 && shell.alive(system.word(view.address + BAR, 8))
 }
 
+door function standing(view: View): int uses shell {
+  return stands(view) ? system.word(view.address + BAR, 8) : 0
+}
+
 door function camera(view: View, active: bool) uses shell {
   system.setWord(view.address + 3, 1, active ? 1 : 0)
 }

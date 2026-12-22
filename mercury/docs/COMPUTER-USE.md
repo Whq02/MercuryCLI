@@ -20,6 +20,7 @@ On Windows and Linux, your answer puts the terminal in front. Then the first act
 Click `Stop` on the [message bar](#the-message-bar-computer-pilot), or press `esc` or `ctrl+c` in the terminal of Mercury. Mercury stops, and the turn is over. The chat says `the interrupt ended Computer — the turn is over`.
 
 - On Linux there is no message bar. Go to the terminal and press `esc`.
+- If Voice Control or Switch Control clicks for you, `Stop` on the message bar does not stop Mercury. Press `esc` in the terminal of Mercury.
 - Your own mouse and keys do not stop Mercury. Your click or key goes into the window that Mercury uses.
 - Mercury releases each key and button that it held. It does not undo the acts before the stop.
 - 30 seconds after its last act, Mercury releases the screen. Then a different chat can use it.
