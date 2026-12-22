@@ -207,7 +207,7 @@ function invokeNamed(t: tool.Tool, part: dialog.Part, seat: string, allowed: boo
       return refused
     }
     const path = t.name == namesRead.READ_TOOL_NAME ? offeredInput.backfilledPath(checked.value, seen) : null
-    return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, path, given, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
+    return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, (given, said) => offeredCall(t, part, seen, path, given, said, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
   } catch (e: json.BadJson) {
     return dialog.result(part.id, prompts.unreadable(e.at), true)
   }
@@ -229,20 +229,23 @@ function observable(name: string, input: json.Value, seat: string): json.Value u
   return { kind: "map", map: filled }
 }
 
-function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, path: offeredInput.BackfilledPath | null, given: json.Value, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, path: offeredInput.BackfilledPath | null, given: json.Value, said: toolHooks.HookPermissionOutcome | null, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   const reading = offeredInput.readOfferedInput(t, asked, given)
   if (reading.behavior == "deny") {
     return dialog.result(part.id, prompts.toolUseError(reading.message), true)
   }
-  if (offeredInput.isChangedInput(given, asked)) {
+  const rewritten = offeredInput.isChangedInput(given, asked)
+  if (rewritten) {
     const refused = guardRefusal(part, reading.input, use.seat, use.offered, use.history)
     if (refused != null) {
       return refused
     }
   }
-  return called(t, reading.input, path, use, keeps, changed)
+  const interaction = t.requiresUserInteraction
+  const owed = said != null && said.behavior == "allow" && !rewritten && interaction != null && interaction(reading.input)
+  return called(t, reading.input, path, owed ? null : said, use, keeps, changed)
 }
 
 function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets
@@ -258,14 +261,14 @@ function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offere
   return judgement.refused ? dialog.result(part.id, cut(prompts.toolUseError(judgement.reason)), true) : null
 }
 
-function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPath | null, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPath | null, said: toolHooks.HookPermissionOutcome | null, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const review = crew.reviewOf(use.seat)
   const reviewed = review == null ? "" : reviewerPolicy.reviewerRefusal(t, given, review.receipt, use.seat)
   const refusal = reviewed
   if (refusal != "") {
     return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
   }
-  const decision = review != null && reviewerPolicy.sandboxed(t, given, use.seat) ? reviewerPolicy.unasked(toolExecution.permissionWithoutPrompt(t, given, use), given) : toolExecution.canUseTool(t, given, use)
+  const decision = review != null && said?.behavior != "ask" && reviewerPolicy.sandboxed(t, given, use.seat) ? reviewerPolicy.unasked(toolExecution.permissionWithoutPrompt(t, given, use), given) : toolExecution.canUseTool(t, given, use, said)
   const leased = decision.behavior == "deny" ? null : leaseDoor.denialForTool(t.name, given, use.seat)
   if (leased != null) {
     return dialog.result(use.id, cut(prompts.toolUseError(leased.message)), true)

@@ -1,6 +1,6 @@
 const DECIDERS = ["rule", "mode", "hook", "operator", "safety", "other"]
 
-type HookPermissionOutcome = { behavior: "allow" | "ask" | "deny", message: string }
+type HookPermissionOutcome = { behavior: "allow" | "ask" | "deny", message: string, names: string }
 
 ring(256) let notifiedUnread: string[] = []
 
@@ -102,13 +102,13 @@ function hookPermissionOutcomeOf(result: hookFire.HookFireResult, tool: string):
   const answer = result.answer
   const block = answer.block
   if (block != null) {
-    return { behavior: "deny", message: block }
+    return { behavior: "deny", message: block, names }
   }
   if (answer.permission == "allow") {
-    return { behavior: "allow", message: "" }
+    return { behavior: "allow", message: "", names }
   }
   if (answer.permission == "ask") {
-    return { behavior: "ask", message: prompts.hookAskedPermission(names, tool) }
+    return { behavior: "ask", message: prompts.hookAskedPermission(names, tool), names }
   }
   return null
 }
@@ -218,7 +218,7 @@ function shown(seat: string, result: hookFire.HookFireResult) uses screen {
   }
 }
 
-function around(part: dialog.Part, input: json.Value, seat: string, mode: string, call: (given: json.Value) => dialog.Part uses files, shell, screen, network, clock, random, secrets): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function around(part: dialog.Part, input: json.Value, seat: string, mode: string, call: (given: json.Value, said: HookPermissionOutcome | null) => dialog.Part uses files, shell, screen, network, clock, random, secrets): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   const before = beforeToolHooks(part.name, part.id, input, seat, mode)
@@ -233,7 +233,7 @@ function around(part: dialog.Part, input: json.Value, seat: string, mode: string
     given = { kind: "map", map: replaced }
   }
   const started = clock.now()
-  const result = call(given)
+  const result = call(given, outcome)
   const after = afterToolHooks(part.name, part.id, given, result, clock.now() - started, seat, mode)
   shown(seat, after)
   const rows = hookRowsOf(before).concat(hookRowsOf(after))

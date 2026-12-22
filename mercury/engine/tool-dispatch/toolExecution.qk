@@ -226,8 +226,8 @@ function followShownMode() uses files, shell, clock, random, screen {
   runtimePosture.noteOperatorMode(shown)
 }
 
-function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const decided = decidedCall(t, given, use) catch {
+function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null = null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const decided = askedCall(t, given, use, permissionAfterHooks(t, given, use, said)) catch {
     return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
   }
   noteDecision(t, given, use, decided)
@@ -243,8 +243,18 @@ function permissionGranting(t: tool.Tool, given: json.Value, use: tool.Use, gran
   return decisionDoor.hasPermissionsToUseTool(call, () => ({ ...crewmatePermissionPosture.withAllowedCommandRules(skillTurn.permissionContext(use.seat), granted), invocationHistory: use.history }))
 }
 
-function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  return askedCall(t, given, use, permissionWithoutPrompt(t, given, use))
+function permissionAfterHooks(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  if (said == null) {
+    return permissionWithoutPrompt(t, given, use)
+  }
+  if (said.behavior == "allow" && decisionDoor.checkRuleBasedPermissions(tool.permissionView(t, use.model, use.seat), given, () => ({ ...skillTurn.permissionContext(use.seat), invocationHistory: use.history })) == null) {
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "hook", hookName: said.names, reason: "" } }
+  }
+  const standing = permissionWithoutPrompt(t, given, use)
+  if (said.behavior != "ask" || standing.behavior != "allow" || permissionMode.modeBypassesPermissions(skillTurn.permissionContext(use.seat).mode)) {
+    return standing
+  }
+  return { behavior: "ask", message: said.message, decisionReason: { type: "hook", hookName: said.names, reason: said.message } }
 }
 
 function canUseToolDecided(t: tool.Tool, given: json.Value, use: tool.Use, forced: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
