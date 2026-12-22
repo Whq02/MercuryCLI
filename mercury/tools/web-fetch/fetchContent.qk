@@ -15,16 +15,16 @@ type FetchedContent = {
 
 type Got = { redirect: fetchTransport.Fetched | null, page: FetchedContent }
 
-type Cached = { page: FetchedContent, at: int }
+type Cached = { page: FetchedContent, at: clock.Mark }
 
 let urlCache: Map<string, Cached> = new Map()
 
-door function cached(key: string, now: int): FetchedContent | null {
+door function cached(key: string): FetchedContent | null {
   const held = urlCache.get(key)
   if (held == null) {
     return null
   }
-  if (now - held.at > URL_CACHE_TTL_MS) {
+  if (clock.mark() - held.at > URL_CACHE_TTL_MS) {
     urlCache.delete(key)
     return null
   }
@@ -33,9 +33,9 @@ door function cached(key: string, now: int): FetchedContent | null {
   return held.page
 }
 
-door function remember(key: string, page: FetchedContent, now: int) {
+door function remember(key: string, page: FetchedContent) {
   urlCache.delete(key)
-  urlCache.set(key, { page, at: now })
+  urlCache.set(key, { page, at: clock.mark() })
   let size = 0
   for (const held of urlCache.values()) {
     size += held.page.content.length > 1 ? held.page.content.length : 1
@@ -187,7 +187,7 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
     fail fetchTransport.Egress { message: webFetchResultWords.INVALID_URL }
   }
   const key = cacheKey(url)
-  const hit = cached(key, clock.now())
+  const hit = cached(key)
   if (hit != null) {
     return { redirect: null, page: hit }
   }
@@ -198,7 +198,7 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
   }
   const structured = structuredHosts.tryStructuredFetch(fetchUrl)
   if (structured != null) {
-    remember(key, structured, clock.now())
+    remember(key, structured)
     return { redirect: null, page: structured }
   }
   const response = fetchTransport.fetchPage(fetchUrl, false, 0)
@@ -210,7 +210,7 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
   const contentType = pdf ? "application/pdf" : fetchTransport.header(response.headers, "content-type").toLowerCase()
   if (mcpOutputStorage.isBinaryContentType(contentType)) {
     const page = binary(raw, contentType, response)
-    remember(key, page, clock.now())
+    remember(key, page)
     return { redirect: null, page }
   }
   const decoded = decodeText(raw, contentType)
@@ -228,7 +228,7 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
       const rendered = chromiumRead.read(response.url, use, webFetchResultWords.CHROMIUM_RENDER, 1)
       const shown = rendered.page
       if (shown != null) {
-        remember(key, shown, clock.now())
+        remember(key, shown)
         return { redirect: null, page: shown }
       }
       const page = webUrl.parse(response.url)
@@ -245,7 +245,7 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
   }
   const page: FetchedContent = { bytes: raw.length, code: response.status, codeText: response.statusText, content, contentType, notice, persistedPath: "", persistedSize: 0 }
   if (cacheable) {
-    remember(key, page, clock.now())
+    remember(key, page)
   }
   return { redirect: null, page }
 }

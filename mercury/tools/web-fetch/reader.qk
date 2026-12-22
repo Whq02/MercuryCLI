@@ -40,7 +40,7 @@ function readHostedPage(url: webUrl.Url): ReaderResult uses shell, network, cloc
       return { content: "", read: false, notice: fetchErrors.egress(READER_KEY) }
     }
     if (status == 403 || status == 429 || status == 503) {
-      const waitMs = fetchPacing.refuse(READER_KEY, response.headers.get("retry-after") ?? "", clock.now())
+      const waitMs = fetchPacing.refuse(READER_KEY, response.headers.get("retry-after") ?? "")
       return { content: "", read: false, notice: fetchResultText.readerRefused(status, (waitMs + 999) / 1000) }
     }
     return { content: "", read: false, notice: webFetchResultWords.READER_COULD_NOT_RETURN }

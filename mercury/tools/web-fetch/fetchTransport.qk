@@ -15,27 +15,27 @@ type Fetched = {
   redirectUrl: string
 }
 
-type Robots = { rules: string, at: int }
+type Robots = { rules: string, at: clock.Mark }
 
 failure Egress { message: resultText.Pair }
 
 let robotsCache: Map<string, Robots> = new Map()
 
-door function robotsHeld(origin: string, now: int): string | null {
+door function robotsHeld(origin: string): string | null {
   const held = robotsCache.get(origin)
-  if (held == null || now - held.at > ROBOTS_TTL_MS) {
+  if (held == null || clock.mark() - held.at > ROBOTS_TTL_MS) {
     robotsCache.delete(origin)
     return null
   }
   return held.rules
 }
 
-door function robotsKeep(origin: string, rules: string, now: int) {
+door function robotsKeep(origin: string, rules: string) {
   if (robotsCache.size >= ROBOTS_MAX && !robotsCache.has(origin)) {
     const oldest = robotsCache.keys()[0]
     robotsCache.delete(oldest)
   }
-  robotsCache.set(origin, { rules, at: now })
+  robotsCache.set(origin, { rules, at: clock.mark() })
 }
 
 function readerDecision(url: webUrl.Url): resultText.Pair {
@@ -88,7 +88,7 @@ function looksLikePage(text: string): bool {
 
 function checkRobots(url: webUrl.Url, until: int) uses files, shell, network, clock, random fails fetchErrors.FetchRefused | Egress {
   const origin = webUrl.origin(url)
-  let rules = robotsHeld(origin, clock.now())
+  let rules = robotsHeld(origin)
   if (rules == null) {
     let response: Fetched = blank()
     try {
@@ -108,7 +108,7 @@ function checkRobots(url: webUrl.Url, until: int) uses files, shell, network, cl
       }
       rules = text
     }
-    robotsKeep(origin, rules, clock.now())
+    robotsKeep(origin, rules)
   }
   if (!robots.robotsAllows(rules, url)) {
     fail fetchErrors.FetchRefused { code: 403, message: webFetchResultWords.ROBOTS_DISALLOWS }
@@ -141,7 +141,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
     fail fetchErrors.FetchRefused { code: 508, message: fetchResultText.webFetchTooManyRedirects(readerDecision(url)) }
   }
   const key = hostKey(url)
-  const left = fetchPacing.remaining(key, clock.now())
+  const left = fetchPacing.remaining(key)
   if (left > 0) {
     fail fetchErrors.FetchRefused { code: 429, message: cooling(url, left) }
   }
@@ -178,7 +178,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
     cause = fetchErrors.networkFailureClass(e.code)
   }
   if (cause != "") {
-    const delay = fetchPacing.refuse(key, "", clock.now())
+    const delay = fetchPacing.refuse(key, "")
     fail fetchErrors.FetchRefused { code: 0, message: fetchResultText.webFetchCouldNotFetch(robots, cause, readerDecision(url), seconds(delay)) }
   }
   const status = response.status
@@ -189,7 +189,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
     fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchPaywalled(readerDecision(url)) }
   }
   if (status == 403 || status == 406 || status == 429 || status >= 500) {
-    const delay = fetchPacing.refuse(key, header(response.headers, "retry-after"), clock.now())
+    const delay = fetchPacing.refuse(key, header(response.headers, "retry-after"))
     fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchBackoff(status, seconds(delay), readerDecision(url)) }
   }
   if ((status < 200 || status >= 300) && !REDIRECT_STATUSES.includes(status) && !(robots && (status == 404 || status == 410))) {

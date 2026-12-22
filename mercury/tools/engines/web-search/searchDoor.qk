@@ -88,7 +88,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
     doorKeys.push(d.kind)
   }
   const request: searchContract.SearchRequest = { ...input, cacheScope: json.stringify([use.seat, use.model, doorKeys.join("|"), webResultText.lines(plan.closed).join("|")]) }
-  const cached = searchPacing.takeCachedSearch(request, clock.now())
+  const cached = searchPacing.takeCachedSearch(request)
   if (cached != null) {
     const id = searchPacing.nextSearchGroupId(cached.via)
     return { run: { via: cached.via, tier: cached.tier, hits: cached.hits, sequence: [{ kind: "hits", toolUseId: id, hits: cached.hits }], queries: cached.queries, notes: [...(cached.notes ?? []), searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(cached.via))], cached: true }, failure: webResultText.raw("") }
@@ -115,7 +115,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
           keptNotes.push(note)
         }
       }
-      searchPacing.rememberSearch(request, { via: success.via, tier: success.tier, hits, queries, notes: keptNotes }, clock.now())
+      searchPacing.rememberSearch(request, { via: success.via, tier: success.tier, hits, queries, notes: keptNotes })
       const id = searchPacing.nextSearchGroupId(success.via)
       let notes = success.notes ?? []
       for (let i = 0; i < failures.length; i += 1) {

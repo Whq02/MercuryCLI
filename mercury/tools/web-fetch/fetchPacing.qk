@@ -1,54 +1,55 @@
-type Pace = { next: int, until: int, refusals: int, lastRefusal: int }
+type Pace = { next: clock.Mark | null, until: clock.Mark | null, refusals: int, lastRefusal: clock.Mark | null }
 
 growing with searchServices let paces: Map<string, Pace> = new Map()
 
 door function held(key: string): Pace {
-  return paces.get(key) ?? { next: 0, until: 0, refusals: 0, lastRefusal: 0 }
+  return paces.get(key) ?? { next: null, until: null, refusals: 0, lastRefusal: null }
 }
 
 door function put(key: string, pace: Pace) {
   paces.set(key, pace)
 }
 
-function remaining(key: string, now: int): int {
-  const pace = held(key)
-  return pace.until > now ? pace.until - now : 0
+function left(end: clock.Mark | null): int uses clock {
+  return end == null ? 0 : max(0, end - clock.mark())
 }
 
-function refuse(key: string, retryAfter: string, now: int): int uses random {
+function remaining(key: string): int uses clock {
+  return left(held(key).until)
+}
+
+function refuse(key: string, retryAfter: string): int uses clock, random {
+  const now = clock.mark()
   let pace = held(key)
-  pace.refusals = now - pace.lastRefusal > 1200000 ? 1 : pace.refusals + 1
+  const last = pace.lastRefusal
+  pace.refusals = last == null || now - last > searchPacing.STREAK_DECAY_MS ? 1 : pace.refusals + 1
   pace.lastRefusal = now
-  const asked = webdate.retryAfter(retryAfter == "" ? null : retryAfter, now) ?? 0
-  const cool = searchPacing.coolDownWindowMs(pace.refusals)
-  const wait = asked > cool ? asked : cool
-  pace.until = pace.until > now + wait ? pace.until : now + wait
+  const asked = webdate.retryAfter(retryAfter == "" ? null : retryAfter, clock.now()) ?? 0
+  const wait = max(max(asked, searchPacing.coolDownWindowMs(pace.refusals)), left(pace.until))
+  pace.until = now + wait
   put(key, pace)
-  return remaining(key, now)
+  return wait
 }
 
 function answered(key: string) {
   let pace = held(key)
   pace.refusals = 0
-  pace.until = 0
+  pace.until = null
   put(key, pace)
 }
 
 function turn(key: string, intervalMs: int): int uses clock {
-  const now = clock.now()
+  const early = remaining(key)
+  if (early > 0) {
+    return early
+  }
+  clock.sleep(left(held(key).next))
+  const late = remaining(key)
+  if (late > 0) {
+    return late
+  }
   let pace = held(key)
-  if (pace.until > now) {
-    return pace.until - now
-  }
-  if (pace.next > now) {
-    clock.sleep(pace.next - now)
-  }
-  const after = clock.now()
-  pace = held(key)
-  if (pace.until > after) {
-    return pace.until - after
-  }
-  pace.next = after + intervalMs
+  pace.next = clock.mark() + intervalMs
   put(key, pace)
   return 0
 }

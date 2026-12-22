@@ -15,9 +15,9 @@ function coolDownWindowMs(refusals: int): int uses random {
 const STREAK_DECAY_MS = 1200000
 const SEARCH_CACHE_TTL_MS = 600000
 
-type CoolDown = { until: int, refusals: int, lastRefusalAt: int }
+type CoolDown = { until: clock.Mark, refusals: int, lastRefusalAt: clock.Mark }
 
-type CachedSearch = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], landedAt: int, notes: resultText.Pair[] | null }
+type CachedSearch = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], landedAt: clock.Mark, notes: resultText.Pair[] | null }
 
 type SearchAnswer = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], notes: resultText.Pair[] | null }
 
@@ -26,9 +26,8 @@ type SearchRatePolicy = { intervalMs: int, coolDownWaitMs?: int, windowMs?: int,
 let coolDowns: Map<string, CoolDown> = new Map()
 cache(64) let cache: Map<string, CachedSearch> = new Map()
 let groupSeq = 0
-growing with searchServices let requestTimes: Map<string, int[]> = new Map()
-growing with searchServices let nextRequestAt: Map<string, int> = new Map()
-cache(128) let attempts: Map<string, int> = new Map()
+growing with searchServices let requestTimes: Map<string, clock.Mark[]> = new Map()
+growing with searchServices let nextRequestAt: Map<string, clock.Mark> = new Map()
 ring(256) let searchNotices: string[] = []
 
 door function coolDownOf(door: string): CoolDown | null {
@@ -43,22 +42,22 @@ door function putCoolDown(door: string, entry: CoolDown | null) {
   }
 }
 
-door function cachedEntry(key: string, now: int): CachedSearch | null {
+door function cachedEntry(key: string): CachedSearch | null {
   const entry = cache.get(key)
   if (entry == null) {
     return null
   }
   cache.delete(key)
-  if (now - entry.landedAt > SEARCH_CACHE_TTL_MS) {
+  if (clock.mark() - entry.landedAt > SEARCH_CACHE_TTL_MS) {
     return null
   }
   cache.set(key, entry)
   return entry
 }
 
-door function putCachedEntry(key: string, entry: CachedSearch) {
+door function putCachedEntry(key: string, answer: SearchAnswer) {
   cache.delete(key)
-  cache.set(key, entry)
+  cache.set(key, { ...answer, landedAt: clock.mark() })
 }
 
 door function nextGroup(): int {
@@ -66,15 +65,16 @@ door function nextGroup(): int {
   return groupSeq
 }
 
-door function reserveSlot(door: string, intervalMs: int, now: int): int {
-  const next = nextRequestAt.get(door) ?? 0
-  const at = next > now ? next : now
-  nextRequestAt.set(door, at + intervalMs)
-  return at
+door function reserveSlot(door: string, intervalMs: int): int {
+  const now = clock.mark()
+  const pause = max(0, (nextRequestAt.get(door) ?? now) - now)
+  nextRequestAt.set(door, now + pause + intervalMs)
+  return pause
 }
 
-door function windowWait(door: string, windowMs: int, maxRequests: int, now: int): int {
-  let times: int[] = []
+door function windowWait(door: string, windowMs: int, maxRequests: int): int {
+  const now = clock.mark()
+  let times: clock.Mark[] = []
   for (const at of requestTimes.get(door) ?? []) {
     if (now - at < windowMs) {
       times.push(at)
@@ -89,15 +89,6 @@ door function windowWait(door: string, windowMs: int, maxRequests: int, now: int
   return 0
 }
 
-door function attemptAt(key: string): int | null {
-  return attempts.get(key)
-}
-
-door function putAttempt(key: string, now: int) {
-  attempts.delete(key)
-  attempts.set(key, now)
-}
-
 door function noticeTaken(key: string): bool {
   if (searchNotices.includes(key)) {
     return true
@@ -106,16 +97,13 @@ door function noticeTaken(key: string): bool {
   return false
 }
 
-function coolDownRemainingMs(door: string, now: int): int {
+function coolDownRemainingMs(door: string): int uses clock {
   const entry = coolDownOf(door)
-  if (entry == null) {
-    return 0
-  }
-  return entry.until - now > 0 ? entry.until - now : 0
+  return entry == null ? 0 : max(0, entry.until - clock.mark())
 }
 
 function noteRateLimited(door: string, minimumMs: int): int uses clock, random {
-  const now = clock.now()
+  const now = clock.mark()
   const prior = coolDownOf(door)
   const refusals = prior != null && now - prior.lastRefusalAt <= STREAK_DECAY_MS ? prior.refusals + 1 : 1
   let window = coolDownWindowMs(refusals)
@@ -161,12 +149,12 @@ function searchCacheKey(request: searchContract.SearchRequest): string {
   return json.stringify([json.stringify(request.query.trim()), json.stringify(sortedDomains(request.allowedDomains ?? [])), json.stringify(sortedDomains(request.blockedDomains ?? [])), most == null ? "null" : `${most}`, scope == null ? "null" : json.stringify(scope)])
 }
 
-function takeCachedSearch(request: searchContract.SearchRequest, now: int): CachedSearch | null {
-  return cachedEntry(searchCacheKey(request), now)
+function takeCachedSearch(request: searchContract.SearchRequest): CachedSearch | null {
+  return cachedEntry(searchCacheKey(request))
 }
 
-function rememberSearch(request: searchContract.SearchRequest, answer: SearchAnswer, now: int) {
-  putCachedEntry(searchCacheKey(request), { via: answer.via, tier: answer.tier, hits: answer.hits, queries: answer.queries, landedAt: now, notes: answer.notes })
+function rememberSearch(request: searchContract.SearchRequest, answer: SearchAnswer) {
+  putCachedEntry(searchCacheKey(request), answer)
 }
 
 function cachedAnswerNote(doorLabel: string): resultText.Pair {
@@ -178,30 +166,24 @@ function nextSearchGroupId(via: metaWebSearch.SearchBackendId): string {
 }
 
 function searchTurn(door: string, policy: SearchRatePolicy): int uses clock {
-  let checkedAt = clock.now()
-  const waitLimit = checkedAt + (policy.coolDownWaitMs ?? 0)
-  let waitMs = coolDownRemainingMs(door, checkedAt)
-  while (waitMs > 0 && checkedAt + waitMs <= waitLimit) {
+  const waitLimit = clock.mark() + (policy.coolDownWaitMs ?? 0)
+  let waitMs = coolDownRemainingMs(door)
+  while (waitMs > 0 && clock.mark() + waitMs <= waitLimit) {
     clock.sleep(waitMs)
-    checkedAt = clock.now()
-    waitMs = coolDownRemainingMs(door, checkedAt)
+    waitMs = coolDownRemainingMs(door)
   }
   if (waitMs > 0) {
     return waitMs
   }
-  const slot = reserveSlot(door, policy.intervalMs, clock.now())
-  const pause = slot - clock.now()
-  if (pause > 0) {
-    clock.sleep(pause)
-  }
-  waitMs = coolDownRemainingMs(door, clock.now())
+  clock.sleep(reserveSlot(door, policy.intervalMs))
+  waitMs = coolDownRemainingMs(door)
   if (waitMs > 0) {
     return waitMs
   }
   const windowMs = policy.windowMs
   const maxRequests = policy.maxRequests
   if (windowMs != null && maxRequests != null && windowMs > 0 && maxRequests > 0) {
-    return windowWait(door, windowMs, maxRequests, clock.now())
+    return windowWait(door, windowMs, maxRequests)
   }
   return 0
 }
@@ -232,16 +214,6 @@ function httpDateWaitMs(text: string, now: int): int {
     return 0
   }
   return at > now ? at - now : 0
-}
-
-function reserveSearchAttempt(door: string, words: string, now: int, intervalMs: int): int {
-  const key = json.stringify([door, words.trim()])
-  const last = attemptAt(key)
-  if (last != null && last + intervalMs - now > 0) {
-    return last + intervalMs - now
-  }
-  putAttempt(key, now)
-  return 0
 }
 
 function takeSearchNotice(key: string, text: resultText.Pair): resultText.Pair | null {

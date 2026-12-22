@@ -30,7 +30,7 @@ function gotPage(url: string, use: tool.Use): fetchContent.Got uses files, shell
     if (page == null) {
       fail fetchErrors.FetchRefused { code: e.code, message: rendered.note.today == "" ? e.message : webResultText.join([e.message, rendered.note], " ") }
     }
-    fetchContent.remember(fetchContent.cacheKey(url), page, clock.now())
+    fetchContent.remember(fetchContent.cacheKey(url), page)
     return { redirect: null, page }
   }
 }

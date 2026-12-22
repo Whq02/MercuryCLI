@@ -346,7 +346,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
       const left = (parseInt(reset) ?? 0) - clock.now() / 1000
       retry = `${left > 1 ? left : 1}`
     }
-    const delay = fetchPacing.refuse(key, retry, clock.now())
+    const delay = fetchPacing.refuse(key, retry)
     fail fetchErrors.FetchRefused { code: status, message: fetchResultText.structuredLimited(label(source), status, (delay + 999) / 1000) }
   }
   if (status == 404 && mode != "optional") {
@@ -364,7 +364,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
     }
     fail fetchErrors.FetchRefused { code: 413, message: fetchResultText.structuredOversize(label(source), MAX_API_BYTES) }
   }
-  if (fetchPacing.remaining(key, clock.now()) == 0) {
+  if (fetchPacing.remaining(key) == 0) {
     fetchPacing.answered(key)
   }
   const phrase = metadataProxy.statusPhrase(status)
@@ -962,7 +962,7 @@ function stripTags(html: string): string {
 function backoff(body: Map<string, json.Value>) uses clock, random {
   const value = num(at(body, "backoff"))
   if (value != "" && value != "0" && !value.startsWith("-")) {
-    fetchPacing.refuse("structured:stackoverflow", value, clock.now())
+    fetchPacing.refuse("structured:stackoverflow", value)
   }
 }
 
