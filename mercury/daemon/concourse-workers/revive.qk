@@ -40,8 +40,8 @@ function migrateTranscriptHomeToLaw(rec: concourseRecord.ConcourseWorkerRecordV1
   if (folders.exists(lawPath) || !folders.exists(legacyPath)) {
     return
   }
+  ledger.ensured(lawHome)
   try {
-    files.mkdir(lawHome)
     files.rename(legacyPath, lawPath)
   } catch (e: FileError) {
     screen.error(`[daemon] session ${rec.sessionId}: its transcript was not moved from the worktree's project folder to the workspace's, so a resume does not find its history: ${e}`)
@@ -203,6 +203,7 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
     return { outcome: "noop", runnerId: rec.runnerId, pid: null, reason: "already-live", detail: "" }
   }
   const now = clock.now()
+  migrateTranscriptHomeToLaw(rec)
   const transcript = concourseTranscriptPath(rec)
   const blank = concourseRecord.isNewbornRecord(rec)
   if (!blank && (transcript == null || !folders.exists(transcript))) {
