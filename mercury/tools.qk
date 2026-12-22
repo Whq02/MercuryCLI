@@ -184,6 +184,7 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
 function invokeNamed(t: tool.Tool, part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
+  wireProcess.settingsTaken() catch {}
   try {
     const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
     if (checked.problem != "") {
