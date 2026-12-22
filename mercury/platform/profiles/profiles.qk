@@ -13,7 +13,12 @@ function join(dir: string, name: string): string {
   return dir.endsWith("/") ? dir + name : `${dir}/${name}`
 }
 
+const LOOK_TICKS = 1000000000
+
+type Look = { at: int, print: string }
+
 cache(16) let storedJsons: Map<string, json.Value> = new Map()
+cache(16) let looks: Map<string, Look> = new Map()
 
 door function keptJson(print: string): json.Value {
   return storedJsons.get(print) ?? null
@@ -23,11 +28,35 @@ door function keepJson(print: string, value: json.Value) {
   storedJsons.set(print, value)
 }
 
+door function lookedAt(path: string): string | null {
+  const look = looks.get(path)
+  return look != null && clock.ticks() - look.at < LOOK_TICKS ? look.print : null
+}
+
+door function keepLook(path: string, print: string) {
+  looks.set(path, { at: clock.ticks(), print })
+}
+
+door function forgetLook(path: string) {
+  looks.delete(path)
+}
+
+function printOf(path: string): string uses files {
+  const looked = lookedAt(path)
+  if (looked != null) {
+    return looked
+  }
+  const facts = catch files.stat(path)
+  const print = facts.ok ? `${path}\u{0}${facts.value.device}:${facts.value.inode}:${facts.value.size}:${facts.value.modified}:${facts.value.changed}` : ""
+  keepLook(path, print)
+  return print
+}
+
 function storedJson(path: string): json.Value uses files {
-  const facts = files.stat(path) catch {
+  const print = printOf(path)
+  if (print == "") {
     return null
   }
-  const print = `${path}\u{0}${facts.device}:${facts.inode}:${facts.size}:${facts.modified}:${facts.changed}`
   const kept = keptJson(print)
   if (kept != null) {
     return kept
@@ -218,6 +247,7 @@ function mark(home: string, claim: Claim) uses files, shell, clock, random {
   marker.set("id", claim.id)
   fileStore.publishAtomicSync(join(home, HOME_MARKER), `${json.stringify(entryCodec.value(marker))}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
   }
+  forgetLook(join(home, HOME_MARKER))
 }
 
 function family(): Family uses files, shell, clock, random fails ProfileRefused {
@@ -245,6 +275,7 @@ function save(first: string, labels: Label[]) uses files, shell, clock, random f
   if (labels.length == 0) {
     files.remove(path) catch {
     }
+    forgetLook(path)
     return
   }
   let rows: json.Value[] = []
@@ -262,6 +293,7 @@ function save(first: string, labels: Label[]) uses files, shell, clock, random f
   fileStore.publishAtomicSync(path, `${json.stringify(entryCodec.value(record), null, 2)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
     fail ProfileRefused { reason: e.message }
   }
+  forgetLook(path)
 }
 
 type CommandFile = { path: string, pin: string, marker: string, text: string }
