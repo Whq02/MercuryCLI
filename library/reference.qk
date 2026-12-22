@@ -109,7 +109,8 @@ function once(host: schema.Target, left: string[], watched: bool): int uses file
     declared(path, files.read(path), host, tree)
   }
   let texts: Span[] = []
-  examples(pages, host, watched ? left : null, texts, found)
+  let worded: int[] = []
+  examples(pages, host, watched ? left : null, texts, worded, found)
   let stems: Map<string, string> = new Map()
   for (const path of shelves) {
     stems.set(inputs.stem(path), path)
@@ -127,7 +128,7 @@ function once(host: schema.Target, left: string[], watched: bool): int uses file
   }
   for (let i = 0; i < texts.length; i += 1) {
     if (!answer.given.includes(i)) {
-      found.push(`${texts[i].file}:${texts[i].line}: no text of the tree reads: ${texts[i].text}`)
+      found.push(`${texts[i].file}:${texts[i].line}: ${worded.includes(i) ? "does not read" : "no text of the tree reads"}: ${texts[i].text}`)
     }
   }
   for (const line of found.concat(edited(host))) {
@@ -709,7 +710,7 @@ function spellings(tree: Tree, spelled: Map<string, bool>, written: string, mut 
   }
 }
 
-function examples(pages: Page[], host: schema.Target, left: string[] | null, mut texts: Span[], mut found: string[]) uses files, clock, screen fails NotFound | Denied {
+function examples(pages: Page[], host: schema.Target, left: string[] | null, mut texts: Span[], mut worded: int[], mut found: string[]) uses files, clock, screen fails NotFound | Denied {
   const runtime = files.catalog()
   let at = 0
   for (const each of pages) {
@@ -746,9 +747,13 @@ function examples(pages: Page[], host: schema.Target, left: string[] | null, mut
         continue
       }
       const code = shaped(span.text, host)
-      if (STARTS.includes(parts[0]) && !code) {
+      const words = prose(span.text)
+      if (STARTS.includes(parts[0]) && !code && !words) {
         found.push(`${span.file}:${span.line}: does not read: ${span.text}`)
-      } else if (!code && !PROGRAMS.includes(parts[0]) && prose(span.text) && !pages.some(page => page.heads.includes(span.text))) {
+      } else if (!code && !PROGRAMS.includes(parts[0]) && words && !pages.some(page => page.heads.includes(span.text))) {
+        if (STARTS.includes(parts[0])) {
+          worded.push(texts.length)
+        }
         texts.push(span)
       }
     }
