@@ -27,8 +27,6 @@ const EARLY_FAST_CHECKS = ["instruction-profile", "provider-slots", "iface-voice
 
 const QUIT_FIRST_WORDS = "quit every Mercury window and its background process (sign out and back in on Windows if unsure)"
 
-const USER_ROOT_NAMES = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", "Projects", "Developer", "Code", "src", "dev", "repos", "workspace"]
-
 function browserReadinessCheck(): CheckSpec {
   return { id: "iface-browser", label: "Browser", depth: "fast", probe: "configuration", run: () => browserReadiness() }
 }
@@ -335,25 +333,17 @@ function isDirectory(path: string): bool uses files {
 
 function homeRepositoryCheck(): CheckResult uses files, shell {
   const home = homeDirectory()
-  const style = filesPath.style()
-  let candidates: string[] = [home]
-  try {
-    for (const entry of files.list(home)) {
-      const lower = entry.name.toLowerCase()
-      if (USER_ROOT_NAMES.some(name => name.toLowerCase() == lower) || lower.startsWith("onedrive")) {
-        candidates.push(paths.join(style, home, entry.name))
-      }
-    }
-  } catch {
-  }
+  const root = gitRoot.findGitRoot(healthStateRoot())
+  const kind = root == null ? null : projectBoundary.nonProjectRootKindOf(root)
   let repositories: string[] = []
-  for (const dir of candidates) {
-    if (isDirectory(paths.join(style, dir, ".git"))) {
-      repositories.push(dir)
-    }
+  if (kind == "home" || isDirectory(paths.join(filesPath.style(), home, ".git"))) {
+    repositories.push(home)
+  }
+  if (root != null && kind != null && kind != "home") {
+    repositories.push(root)
   }
   if (repositories.length == 0) {
-    return { status: "ok", evidence: `no git repository at ${home} or its user folders`, probe: "functional" }
+    return { status: "ok", evidence: `no git repository at ${home} or at a user folder above this project`, probe: "functional" }
   }
   let evidence: string[] = []
   for (const dir of repositories) {
