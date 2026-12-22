@@ -20,15 +20,16 @@ type Question = { id: json.Value, hover: bool, path: string, spot: Spot }
 
 type Image = { size: int, modified: int }
 
-type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: int, waiting: Question[], asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, Sent> | null }
+type Server = { target: schema.Target, program: string, root: string, ending: bool, code: int, docs: Map<string, Document>, order: string[], due: Set<string>, touched: clock.Awake, waiting: Question[], asks: string[], shown: Set<string>, child: int, image: Image, inbox: string, said: string, asked: string, sent: Map<string, Sent> | null, began: clock.Awake, fallen: string }
 
 const CAPABILITIES = `{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"definitionProvider":true,"hoverProvider":true,"semanticTokensProvider":{"legend":${colours.legend()},"full":true}},"serverInfo":{"name":"quickls"}}`
 const QUIET = 150
 const POLL = 15
 const IDLE = 3600000
+const ENDLESS = 300000
 
 function serve(target: schema.Target): int uses files, screen, shell, clock {
-  let s: Server = { target, program: shell.program(), root: "", ending: false, code: -1, docs: new Map(), order: [], due: new Set(), touched: 0, waiting: [], asks: [], shown: new Set(), child: -1, image: { size: 0, modified: 0 }, inbox: "", said: "", asked: "", sent: null }
+  let s: Server = { target, program: shell.program(), root: "", ending: false, code: -1, docs: new Map(), order: [], due: new Set(), touched: clock.awake(), waiting: [], asks: [], shown: new Set(), child: -1, image: { size: 0, modified: 0 }, inbox: "", said: "", asked: "", sent: null, began: clock.awake(), fallen: "" }
   let input = ""
   while (s.code < 0) {
     const got = frames.next(input)
@@ -38,14 +39,20 @@ function serve(target: schema.Target): int uses files, screen, shell, clock {
       handle(s, body)
       continue
     }
-    if (s.due.size > 0 && (s.waiting.length > 0 || clock.ticks() - s.touched >= QUIET * 1000000)) {
+    const calm = s.waiting.length > 0 || clock.awake() - s.touched >= QUIET
+    if (calm) {
       settle(s)
     }
     explain(s)
-    if (s.asks.length > 0 && s.sent == null && s.due.size == 0) {
+    if (calm && s.asks.length > 0 && s.sent == null) {
       ask(s)
     }
-    const more = screen.keys(s.sent != null ? POLL : s.due.size > 0 ? QUIET : IDLE)
+    if (s.sent != null && clock.awake() - s.began >= ENDLESS) {
+      s.said = `the check did not end in ${ENDLESS / 60000} minutes`
+      s.fallen = s.asked
+      ended(s)
+    }
+    const more = screen.keys(s.sent != null ? POLL : s.due.size + s.asks.length > 0 ? QUIET : IDLE)
     if (more == null) {
       s.code = s.ending ? 0 : 1
       break
@@ -113,14 +120,17 @@ function take(mut s: Server, m: json.Value) uses files, screen, clock fails json
       const uri: string = params.textDocument.uri
       write(s, uri, edited(s.docs.get(local(uri))?.text ?? "", changes), params.textDocument.version)
     }
-    case "textDocument/didSave", "workspace/didChangeWatchedFiles":
+    case "textDocument/didSave", "workspace/didChangeWatchedFiles": {
       s.asks = s.order
+      s.touched = clock.awake()
+    }
     case "textDocument/didClose": {
       const path = local(params.textDocument.uri)
       s.docs.delete(path)
       s.due.delete(path)
       s.order = s.order.filter(each => each != path)
       s.asks = s.order
+      s.touched = clock.awake()
     }
     case "textDocument/definition", "textDocument/hover": {
       const spot: Spot = params.position
@@ -142,7 +152,7 @@ function write(mut s: Server, uri: string, text: string, version: int | null) us
   s.docs.set(path, { uri, text, version: version ?? (held?.version ?? 0) + 1, told: min(held?.told ?? 0, version ?? 0), table: held?.table ?? null, painting: held?.painting ?? null })
   s.order = [path, ...s.order.filter(each => each != path)]
   s.due.add(path)
-  s.touched = clock.ticks()
+  s.touched = clock.awake()
 }
 
 function settle(mut s: Server) uses files, screen {
@@ -158,7 +168,7 @@ function settle(mut s: Server) uses files, screen {
   s.due = new Set()
 }
 
-function ask(mut s: Server) uses files, screen, shell {
+function ask(mut s: Server) uses files, screen, shell, clock {
   const path = s.asks[0]
   s.asks = s.asks.slice(1)
   const facts = files.stat(s.program) catch {
@@ -186,6 +196,7 @@ function ask(mut s: Server) uses files, screen, shell {
   const request: checker.Request = { root: s.root, path, texts, shown: s.shown.keys(), tables: s.order.filter(each => s.docs.get(each)?.table?.text != texts.get(each)) }
   s.asked = path
   s.sent = sent
+  s.began = clock.awake()
   shell.write(s.child, frames.of(json.stringify(request))) catch {
     ended(s)
   }
@@ -227,7 +238,14 @@ function ended(mut s: Server) uses screen, shell {
   shell.stop(s.child)
   s.child = -1
   s.sent = null
-  note(s, s.asked, `quickls stopped as it checked this file: ${s.said.trim()}`)
+  const said = `quickls stopped as it checked this file: ${s.said.trim() == "" ? "its checker process ended" : s.said.trim()}`
+  if (s.fallen == s.asked) {
+    note(s, s.asked, said)
+    return
+  }
+  s.fallen = s.asked
+  s.asks = [s.asked, ...s.asks.filter(each => each != s.asked)]
+  send(json.stringify({ jsonrpc: "2.0", method: "window/logMessage", params: { type: 2, message: `${s.asked}: ${said}. It starts again.` } }))
 }
 
 function note(mut s: Server, path: string, message: string) uses screen {
@@ -237,6 +255,7 @@ function note(mut s: Server, path: string, message: string) uses screen {
 function tell(mut s: Server, answer: checker.Answer) uses files, screen {
   const sent = s.sent ?? new Map()
   s.sent = null
+  s.fallen = ""
   if (s.order.every(path => sent.get(path)?.text == s.docs.get(path)?.text)) {
     s.asks = s.asks.filter(path => !answer.told.some(each => each.path == path))
   }
