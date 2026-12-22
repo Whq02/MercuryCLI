@@ -987,6 +987,12 @@ function pair(h: block): int {
   return parent | child << 32
 }
 
+function feed(h: block, at: block): int {
+  const both = pair(h)
+  store(at, both < 0 ? -1 : both & 0xffffffff)
+  return both < 0 ? both : both >> 32
+}
+
 function terminal(h: block, cols: number, rows: number): int {
   const name = stackBytes(136)
   store(name, 0x6d74702f7665642f)

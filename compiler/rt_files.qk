@@ -10,6 +10,8 @@ const SPECIAL = -4099
 const TASK = 24
 const SHARE = 16
 const WIDEST = 48
+const TURNS = 16
+const STEPS = 500
 const LISTING = -1
 const ABSENT = -4100
 const WINDOW = 0x40000
@@ -248,7 +250,7 @@ function many(h: block, paths: text, most: number, sieve: block): list {
   const guard = most == LISTING ? 0 : rt_ospath.guarded(h)
   const slots = rt_heap.alloc(h, WIDEST * rt_job.PARTS_BYTES)
   const width = spread(h, slots, tasks, count, most, guard, sieve)
-  const packed = bundle(h, tasks, count, most)
+  const packed = bundle(h, tasks, count, most, sieve)
   for (let j = 0; j < width; j += 1) {
     rt_arena.discard(load(slots + j * rt_job.PARTS_BYTES + rt_job.PRIVATE_HEAP))
   }
@@ -268,7 +270,7 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
     const group = rt_heap.alloc(h, 24)
     const cores = rt_os.matrixCores(h, group)
     rt_heap.free(h, group)
-    width = cores * 4 < WIDEST ? cores * 4 : WIDEST
+    width = cores < WIDEST ? cores : WIDEST
     if (width > count / SHARE) {
       width = count / SHARE
     }
@@ -276,17 +278,29 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
       width = 1
     }
   }
+  const steps = width * TURNS < STEPS ? width * TURNS : STEPS
+  const each = count / steps + 1
+  const hand = width > 1 ? handed(h, count, each) : -1
+  if (hand < 0) {
+    width = 1
+  }
   for (let j = 0; j < width; j += 1) {
     const data = slots + j * rt_job.PARTS_BYTES
     store(data + rt_job.FILE_INPUT, rt_job.PARTS_INPUT)
     store(data + rt_job.PRIVATE_HEAP, rt_arena.begin(h))
     store(data + rt_job.PARTS_TASKS, tasks)
-    store(data + rt_job.PARTS_FROM, j * count / width)
-    store(data + rt_job.PARTS_TO, (j + 1) * count / width)
+    store(data + rt_job.PARTS_COUNT, count)
+    store(data + rt_job.PARTS_EACH, each)
+    store(data + rt_job.PARTS_HAND, hand)
+    store(data + rt_job.PARTS_SPENT, 0)
+    store(data + rt_job.PARTS_SLOTS, slots)
+    store(data + rt_job.PARTS_WIDTH, width)
     store(data + rt_job.PARTS_MOST, most)
-    store(data + rt_job.PARTS_BUDGET, BUDGET / width)
     store(data + rt_job.PARTS_GUARD, guard)
     store(data + rt_job.PARTS_SIEVE, sieve)
+  }
+  for (let j = 0; j < width; j += 1) {
+    const data = slots + j * rt_job.PARTS_BYTES
     const handle = width > 1 ? rt_os.startSync(h, data, entry) : -1
     store(data + rt_job.PARTS_HANDLE, handle)
     if (handle < 0) {
@@ -300,7 +314,39 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
       rt_os.finishSync(h, data, handle)
     }
   }
+  if (hand >= 0) {
+    rt_os.close(hand)
+  }
   return width
+}
+
+function handed(h: block, count: number, each: number): int {
+  const reader = stackBytes(8)
+  const writer = rt_os.feed(h, reader)
+  if (writer < 0) {
+    return -1
+  }
+  const turns = (count + each - 1) / each
+  const line = rt_heap.alloc(h, turns * 8)
+  for (let k = 0; k < turns; k += 1) {
+    store(line + k * 8, k * each)
+  }
+  const sent = rt_os.write(writer, line, turns * 8)
+  rt_heap.free(h, line)
+  rt_os.close(writer)
+  if (sent != turns * 8) {
+    rt_os.close(load(reader))
+    return -1
+  }
+  return load(reader)
+}
+
+function carried(slots: block, readers: number): int {
+  let total = 0
+  for (let j = 0; j < readers; j += 1) {
+    total += load(slots + j * rt_job.PARTS_BYTES + rt_job.PARTS_SPENT)
+  }
+  return total
 }
 
 function contained(data: block) {
@@ -316,36 +362,53 @@ function contained(data: block) {
 function share(data: block): int {
   const heap = load(data + rt_job.PRIVATE_HEAP)
   const tasks = load(data + rt_job.PARTS_TASKS)
+  const count = load(data + rt_job.PARTS_COUNT)
+  const each = load(data + rt_job.PARTS_EACH)
+  const hand = load(data + rt_job.PARTS_HAND)
+  const slots = load(data + rt_job.PARTS_SLOTS)
+  const readers = load(data + rt_job.PARTS_WIDTH)
   const most = load(data + rt_job.PARTS_MOST)
-  const budget = load(data + rt_job.PARTS_BUDGET)
   const guard = load(data + rt_job.PARTS_GUARD)
   store(data + rt_job.PARTS_BUFFER, load(data + rt_job.PARTS_SIEVE) == 0 ? 0 : rt_heap.alloc(heap, WINDOW))
-  let spent = 0
+  const turn = stackBytes(8)
   let folder = 0
   let width = -1
   let dir = -1
-  for (let k = load(data + rt_job.PARTS_FROM); k < load(data + rt_job.PARTS_TO) && spent < budget; k += 1) {
-    const task = tasks + k * TASK
-    const name = load(task)
-    const size = load(task + 8)
-    if (most == LISTING) {
-      store(task + 16, rt_fileops.listUnsorted(heap, rt_heap.noted(heap, rt_text.from(heap, name, size))))
-    } else {
-      let cut = size
-      while (cut > 0 && load8(name + cut - 1) != 47) {
-        cut -= 1
+  while (carried(slots, readers) < BUDGET) {
+    let from = 0
+    if (hand >= 0) {
+      if (rt_os.read(hand, turn, 8) != 8) {
+        break
       }
-      if (cut != width || rt_bytes.compare(folder, name, cut) != 0) {
-        leave(dir)
-        dir = cut < size ? rt_ospath.shelf(heap, name, cut) : -1
-        folder = name
-        width = cut
-      }
-      store(task + 16, dir < 0 ? AGAIN : rt_ospath.fetch(heap, dir, name, cut, most, guard, data))
+      from = load(turn)
     }
-    const text = load(task + 16)
-    spent += text < 0 ? 0 : load(text + layout.LENGTH)
-    rt_heap.drained(heap, 0)
+    const to = hand < 0 || from + each > count ? count : from + each
+    for (let k = from; k < to && carried(slots, readers) < BUDGET; k += 1) {
+      const task = tasks + k * TASK
+      const name = load(task)
+      const size = load(task + 8)
+      if (most == LISTING) {
+        store(task + 16, rt_fileops.listUnsorted(heap, rt_heap.noted(heap, rt_text.from(heap, name, size))))
+      } else {
+        let cut = size
+        while (cut > 0 && load8(name + cut - 1) != 47) {
+          cut -= 1
+        }
+        if (cut != width || rt_bytes.compare(folder, name, cut) != 0) {
+          leave(dir)
+          dir = cut < size ? rt_ospath.shelf(heap, name, cut) : -1
+          folder = name
+          width = cut
+        }
+        store(task + 16, dir < 0 ? AGAIN : rt_ospath.fetch(heap, dir, name, cut, most, guard, data))
+      }
+      const text = load(task + 16)
+      store(data + rt_job.PARTS_SPENT, load(data + rt_job.PARTS_SPENT) + (text < 0 ? 0 : load(text + layout.LENGTH)))
+      rt_heap.drained(heap, 0)
+    }
+    if (hand < 0) {
+      break
+    }
   }
   leave(dir)
   rt_ospath.releaseIdle(heap)
@@ -358,9 +421,25 @@ function leave(dir: int) {
   }
 }
 
-function bundle(h: block, tasks: block, count: number, most: number): list {
+function alone(h: block, path: text, most: number, seat: block): int {
+  if (seat == 0) {
+    return part(h, path, 0, most)
+  }
+  const size = rt_heap.scratch(h, 8)
+  store(size, -1)
+  const fd = rt_fileops.plain(path) ? rt_ospath.reading(h, path, size) : -2
+  if (fd < 0) {
+    return fd
+  }
+  const text = sought(h, fd, most, load(size), seat)
+  rt_os.close(fd)
+  return text
+}
+
+function bundle(h: block, tasks: block, count: number, most: number, sieve: block): list {
   const list = rt_list.make(h, 1, count)
   const items = load(list + layout.DATA)
+  let seat = 0
   let total = 0
   for (let k = 0; k < count; k += 1) {
     const task = tasks + k * TASK
@@ -368,14 +447,23 @@ function bundle(h: block, tasks: block, count: number, most: number): list {
     if (total > BUDGET) {
       text = 0
     } else if (text == AGAIN) {
+      if (sieve != 0 && seat == 0) {
+        seat = rt_heap.alloc(h, rt_job.PARTS_BYTES)
+        store(seat + rt_job.PARTS_SIEVE, sieve)
+        store(seat + rt_job.PARTS_BUFFER, rt_heap.alloc(h, WINDOW))
+      }
       const path = rt_text.from(h, load(task), load(task + 8))
-      text = rt_heap.freed(h, path, most == LISTING ? rt_fileops.listUnsorted(h, path) : part(h, path, 0, most))
-      text = text >= 0 ? text : 0
+      text = rt_heap.freed(h, path, most == LISTING ? rt_fileops.listUnsorted(h, path) : alone(h, path, most, seat))
+      text = text >= 0 ? text : text == ABSENT ? rt_text.make(h, 0) : 0
     } else {
       text = text >= 0 ? rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH)) : text == ABSENT ? rt_text.make(h, 0) : 0
     }
     store(items + k * 8, text)
     total += text == 0 ? 0 : load(text + layout.LENGTH)
+  }
+  if (seat != 0) {
+    rt_heap.free(h, load(seat + rt_job.PARTS_BUFFER))
+    rt_heap.free(h, seat)
   }
   store(list + layout.LENGTH, count)
   return list

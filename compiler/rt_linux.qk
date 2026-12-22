@@ -1567,6 +1567,10 @@ function pipe(h: block, at: slot, ours: number): int {
   return made < 0 ? made : high((load(ends) >> (32 - ours)) & 0xffffffff)
 }
 
+function feed(h: block, at: block): int {
+  return pipe(h, at, 0)
+}
+
 function input(h: block, process: block, ptr: block, size: number): int {
   const fd = load(process + 40)
   if (fd < 0) {

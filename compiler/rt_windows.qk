@@ -1592,6 +1592,15 @@ function pipe(reader: block, writer: block, security: int, kept: block): bool {
   return (syscall(CREATE_PIPE, reader, writer, security, 65536, 0, 0) & 0xffffffff) != 0 && (syscall(SET_HANDLE_INFORMATION, load(kept), 1, 0, 0, 0, 0) & 0xffffffff) != 0
 }
 
+function feed(h: block, at: block): int {
+  const writer = stackBytes(8)
+  if (!pipe(at, writer, 0, at)) {
+    store(at, -1)
+    return -1
+  }
+  return load(writer)
+}
+
 function shut(at: slot) {
   if (load(at) != -1 && load(at) != 0) {
     close(load(at))
