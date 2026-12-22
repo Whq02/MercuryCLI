@@ -517,6 +517,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     s.head = s.head || reading.head
     s.heard = s.heard || step.events.length > 0
     s.events += step.events.length
+    streamCutForensics.heard(s.tally, step.events)
     if (step.done) {
       s.done = true
       const fault = step.fault
@@ -631,6 +632,10 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   return out
 }
 
+function answering(s: Stream): bool {
+  return s.tally.last != "" || s.anthropic.blocks.length > 0 || s.responses.items.length > 0
+}
+
 function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault uses clock, network {
   let parts: string[] = [String.fromCharCode(...first.body)]
   let done = first.done
@@ -703,6 +708,7 @@ function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses cl
     out = [...out, ...duowire.feed(d, { event: "message", data: message, id: "" })]
     s.duowire = d
   }
+  streamCutForensics.heard(s.tally, out)
   s.socket = socket
   const live = s.duoLive
   if (s.duowire.approval) {

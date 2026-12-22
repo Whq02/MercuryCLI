@@ -306,8 +306,6 @@ function status(s: State, seat: seatLive.SeatStatusV1, factsTurnFloorAtMs: int |
     quietMs = max(0, now - max(lastEvent, floor ?? lastEvent))
   }
   const firstByte = entryCodec.str(waitField(wait, "kind")) == "first-byte"
-  const promised = entryCodec.yes(waitField(wait, "promise"))
-  const since = waitInt(wait, "sinceMs")
   const watchdogMs: int | null = firstByte ? waitInt(wait, "budgetMs") : streamIdleTimeoutMs
   let phaseMs: int | null = null
   let toolBudgetMs: int | null = null
@@ -334,9 +332,5 @@ function status(s: State, seat: seatLive.SeatStatusV1, factsTurnFloorAtMs: int |
     }
   }
   const stuck = live.inFlight && !s.interrupting && live.phase != "tool" && quietMs != null && watchdogMs != null && quietMs >= streamIdleBudget.streamIdleWarningMsOf(watchdogMs)
-  let out: seatLive.SeatStatusV1 = { ...seat, interrupting: s.interrupting, hardStopping: s.hardStopping, wait, quietMs, watchdogMs, phaseMs, toolBudgetMs, stuck }
-  if (firstByte && promised && since != null) {
-    out.waitAgeMs = max(0, now - since)
-  }
-  return out
+  return { ...seat, interrupting: s.interrupting, hardStopping: s.hardStopping, wait, quietMs, watchdogMs, phaseMs, toolBudgetMs, stuck }
 }

@@ -17,7 +17,6 @@ type SeatStatusV1 = {
   interrupting: bool,
   hardStopping: bool,
   wait: json.Value,
-  waitAgeMs?: int,
   quietMs: int | null,
   watchdogMs: int | null,
   phaseMs: int | null,

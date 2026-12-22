@@ -15,7 +15,7 @@ function observe(mut state: Clock, s: driver.Stream, events: int) uses clock {
   const now = clock.mark()
   const date = clock.now()
   const live = s.liveness
-  if (state.first && s.fault == null && (s.done || s.head && live == null || s.heard || s.firstByteAt != null)) {
+  if (state.first && s.fault == null && (s.done || (live == null ? driver.answering(s) : s.heard || s.firstByteAt != null))) {
     state.first = false
     runnerRows.waited(date)
     hostAskLiveness.promised(0)
@@ -44,7 +44,7 @@ function observe(mut state: Clock, s: driver.Stream, events: int) uses clock {
     state.quietSince = null
     state.answered = false
   }
-  if (s.done || !s.head || state.first || s.idleMs <= 0) return
+  if (s.done || !s.head || state.first && live != null || s.idleMs <= 0) return
   const watch = s.silence
   const fenceAt = watch?.fenceAt
   const since = watch != null ? watch.since : later(state.lastChunk, later(s.tally.headersAt, s.tally.lastByteAt))

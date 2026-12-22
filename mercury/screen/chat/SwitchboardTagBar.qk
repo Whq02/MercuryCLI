@@ -104,19 +104,16 @@ function waitingStatusWords(live: seatLive.SessionLiveV1): string {
   return (counts != null ? workCounts.workWaitingWords(counts) : null) ?? crewFacts.crewWaitingWords(live.agentsWaiting) ?? "waiting on crewmates"
 }
 
-function requestWaitStatusLine(wait: streamIdleBudget.RequestWait, s: seatLive.SeatStatusV1): string {
+function requestWaitStatusLine(wait: streamIdleBudget.RequestWait, s: seatLive.SeatStatusV1, now: int): string {
   if (wait.kind == "silence") {
     return streamIdleBudget.requestWaitLine(wait, false, 0)
   }
-  const quiet = s.quietMs
+  const quiet = s.quietMs ?? 0
   const ownClock = wait.kind == "first-byte" && wait.checkedMs != null
-  const late = wait.kind == "first-byte" && wait.promise != true && quiet != null && quiet > wait.budgetMs ? " \u{2014} the budget is up; the lane reissues or aborts now" : ""
-  const age = s.waitAgeMs
-  if (wait.kind == "first-byte" && !ownClock && age != null) {
-    return `${streamIdleBudget.requestWaitLine(wait, false, age)}${age >= 10000 ? `${itemGap.GAP}${statusDuration(age)} so far` : ""}${late}`
-  }
-  const waited = !ownClock && quiet != null && quiet >= 10000 ? `${itemGap.GAP}${statusDuration(quiet)} so far` : ""
-  return `${streamIdleBudget.requestWaitLine(wait, false, quiet ?? 0)}${waited}${late}`
+  const late = wait.kind == "first-byte" && wait.promise != true && quiet > wait.budgetMs ? " \u{2014} the budget is up; the lane reissues or aborts now" : ""
+  const age = wait.kind == "first-byte" ? now - wait.sinceMs : quiet
+  const waited = !ownClock && age >= 10000 ? `${itemGap.GAP}${statusDuration(age)} so far` : ""
+  return `${streamIdleBudget.requestWaitLine(wait, false, quiet)}${waited}${late}`
 }
 
 function seatStatusLine(seat: AppStateStore.Seat, crew: string, now: int): string {
@@ -135,7 +132,7 @@ function seatStatusLine(seat: AppStateStore.Seat, crew: string, now: int): strin
   if (live.inFlight) {
     const wait = streamIdleBudget.decodeRequestWait(s.wait)
     if (wait != null) {
-      return requestWaitStatusLine(wait, s)
+      return requestWaitStatusLine(wait, s, now)
     }
     if (live.phase == "waiting") {
       return waitingStatusWords(live)
