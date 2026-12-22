@@ -1,5 +1,9 @@
 const GAP = "   "
 
+function oneLine(text: string): string {
+  return text.split(GAP).map(item => item.split("\n").join(" ").split("\t").join(" ").split(" ").filter(part => part != "").join(" ")).filter(item => item != "").join(GAP)
+}
+
 function join(items: string[]): string {
   return items.join(GAP)
 }

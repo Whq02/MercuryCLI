@@ -112,16 +112,12 @@ function rateWords(record: hostStore.HostRecord): string {
   return `$${spendSpelling.fixed(record.price, 2)}/hr`
 }
 
-function plain(text: string): string {
-  return text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(part => part != "").join(" ")
-}
-
 function noteIdleUnread(record: hostStore.HostRecord, error: string) uses files, shell, clock, random {
   if (readFailing(record.id)) {
     return
   }
   const episode = nextEpisode(record.id)
-  hostNotices.hostNotice(record, `idle-unread-${episode}`, `${record.name}${itemGap.GAP}${machineWords(record)} is still running and bills ${rateWords(record)} because its last use could not be read (${plain(error)})${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
+  hostNotices.hostNotice(record, `idle-unread-${episode}`, `${record.name}${itemGap.GAP}${machineWords(record)} is still running and bills ${rateWords(record)} because its last use could not be read (${itemGap.oneLine(error)})${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
 }
 
 function hostIdleReason(record: hostStore.HostRecord): string {
@@ -174,9 +170,9 @@ function releaseIdleRental(record: hostStore.HostRecord) uses files, shell, netw
   try {
     endRental(record, reason, machine, read)
   } catch (e: hostRetry.HostTerminationUnconfirmed) {
-    idleEndFailed(record, `${reason}${itemGap.GAP}${plain(e.message)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
+    idleEndFailed(record, `${reason}${itemGap.GAP}${itemGap.oneLine(e.message)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
   } catch (e: hostVendors.VendorFailure | llmHost.HostRefused) {
-    idleEndFailed(record, `${reason}${itemGap.GAP}Mercury could not verify ${machine} termination: ${plain(e.message)}${itemGap.GAP}check your account; it may still bill ${rate}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
+    idleEndFailed(record, `${reason}${itemGap.GAP}Mercury could not verify ${machine} termination: ${itemGap.oneLine(e.message)}${itemGap.GAP}check your account; it may still bill ${rate}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
   }
 }
 

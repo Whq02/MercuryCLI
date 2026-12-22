@@ -116,10 +116,6 @@ function clean(id: string, text: string): string {
   return out
 }
 
-function plain(text: string): string {
-  return text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(part => part != "").join(" ")
-}
-
 function noteStep(ctx: JobCtx, step: string) uses files, shell, clock, random {
   const record: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
     null
@@ -462,7 +458,7 @@ function reconnect(ctx: JobCtx, s: Serving, record: hostStore.HostRecord, given:
     if (jobStopped(ctx.id)) {
       fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
-    why = plain(clean(ctx.id, opened.failure.message)).slice(0, 200)
+    why = itemGap.oneLine(clean(ctx.id, opened.failure.message)).slice(0, 200)
     if (attempt >= RECONNECTS) {
       fail HostLinkLost { message: hostReliability.hostLinkLossWords(hostReliability.noteHostLink(rental, { outcome: "lost", attempt, why }, clock.now()), clock.now()), engineLog: engineLogOf(ctx.id) }
     }
@@ -603,7 +599,7 @@ function serve(ctx: JobCtx, s: Serving) uses files, shell, network, clock, rando
       if ((current != null && hostTune.hostRetuneLive(current)) || current?.advancedAt != observed?.advancedAt) {
         continue
       }
-      reconnect(ctx, s, record, plain(clean(id, answer.failure.message)).slice(0, 200))
+      reconnect(ctx, s, record, itemGap.oneLine(clean(id, answer.failure.message)).slice(0, 200))
       continue
     }
     const after = readRecord(id)
@@ -1268,7 +1264,7 @@ function setupStopped(ctx: JobCtx, message: string, missing: bool, key: string |
     hostVolumes.writeKeptVolume({ ...volume, state: "failed", error: clean(ctx.id, message), preparingPod: null }) catch {
     }
   }
-  const detail = plain(clean(ctx.id, message))
+  const detail = itemGap.oneLine(clean(ctx.id, message))
   const partial = volume?.partialBytes
   const disk = volume != null && volume.state != "gone" ? `weights disk ${volume.id} is kept${partial == null ? "" : ` with ${hostVolumes.gigabytes(partial)} downloaded`} and bills ${hostVolumes.keptDiskPrice(volume)}` : volumeId != null ? "weights disk billing is not verified; check your account" : ""
   if (missing) {
@@ -1335,7 +1331,7 @@ function bankJob(ctx: JobCtx, recipe: recipes.HostRecipe | null) uses files, she
   if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
     return
   }
-  const detail = plain(clean(ctx.id, said)).slice(0, 400)
+  const detail = itemGap.oneLine(clean(ctx.id, said)).slice(0, 400)
   const words = `${initial.name}${itemGap.GAP}${verifying ? `verification failed: ${detail}${itemGap.GAP}b banks the weights again` : `banking failed: ${detail}${itemGap.GAP}what was downloaded stays in the folder; b resumes`}${itemGap.GAP}/llmhost \u{2192} Bank`
   const folder = initial.bankFolder
   if (recipe != null && folder != null) {

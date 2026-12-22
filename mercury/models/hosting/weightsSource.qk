@@ -106,7 +106,7 @@ function scrubbed(text: string, token: string): string {
 }
 
 function flat(text: string): string {
-  return text.split("\n").join(" ").split(" ").filter(part => part != "").join(" ").slice(0, 240)
+  return itemGap.oneLine(text).slice(0, 240)
 }
 
 function removeToken(target: hostSsh.SshTarget, tokenPath: string): string | null uses files, shell {
