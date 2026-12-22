@@ -39,7 +39,7 @@ let armed: string[] = []
 function stamp(path: string): string uses files {
   try {
     const seen = files.stat(path)
-    return seen.kind == "file" ? `${seen.modified}:${seen.size}` : ""
+    return seen.kind == "file" ? `${seen.modified}:${seen.size}:${seen.changed}` : ""
   } catch {
     return ""
   }
