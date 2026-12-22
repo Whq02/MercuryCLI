@@ -185,6 +185,14 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (p.name == "rt_arena.clear" && p.argc == 2) {
     for (const zeroing of [0xd53b00f0, 0xf100121f, 0x54000261, 0xf240141f, 0x540000a0, 0xeb01001f, 0x540001e2, 0xf800841f, 0x17fffffb, 0xd1040030, 0xeb10001f, 0x54000148, 0xd50b7420, 0x91010011, 0xd50b7431, 0x91020011, 0xd50b7431, 0x91030011, 0xd50b7431, 0x91040000, 0x17fffff6]) { word(a, zeroing) }
   }
+  if (p.name == "rt_arena.claim" && p.argc == 2) {
+    for (const step of [0xc85ffc10, 0x8b010211, 0xc802fc11, 0x35ffffa2, 0xaa1003e0, 0xd65f03c0]) { word(a, step) }
+    return
+  }
+  if (p.name == "rt_arena.place" && p.argc == 2) {
+    for (const step of [0xc89ffc01, 0xd2800020, 0xd65f03c0]) { word(a, step) }
+    return
+  }
   if (p.name.startsWith("rt_fault.") || p.name == "rt_os.unwound" || p.name == "rt_os.strayed") { fault(a, p, target) }
   if (p.name.startsWith("rt_native.")) { native(a, p, target) }
   if (p.name == "rt_segment.tick" && p.argc == 0) {

@@ -1567,10 +1567,6 @@ function pipe(h: block, at: slot, ours: number): int {
   return made < 0 ? made : high((load(ends) >> (32 - ours)) & 0xffffffff)
 }
 
-function fed(h: block, cell: block, fd: handle): bool {
-  return arrived(h, cell, fd, 0) != 0
-}
-
 function feed(h: block, at: block): int {
   return pipe(h, at, 0)
 }

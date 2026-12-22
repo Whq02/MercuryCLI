@@ -130,8 +130,8 @@ const WATCH_INPUT = -5
 const PARTS_TASKS = READ_BYTES
 const PARTS_COUNT = PARTS_TASKS + 8
 const PARTS_EACH = PARTS_COUNT + 8
-const PARTS_HAND = PARTS_EACH + 8
-const PARTS_SPENT = PARTS_HAND + 8
+const PARTS_TURNS = PARTS_EACH + 8
+const PARTS_SPENT = PARTS_TURNS + 8
 const PARTS_SLOTS = PARTS_SPENT + 8
 const PARTS_WIDTH = PARTS_SLOTS + 8
 const PARTS_MOST = PARTS_WIDTH + 8
@@ -1148,6 +1148,7 @@ function idle(h: block, state: block): int {
     const left = rt_clock.remaining(h, soonest)
     let wait = left < 0 ? 0 : left < layout.NO_DEADLINE ? left : layout.NO_DEADLINE
     if (wait > 0) {
+      rt_arena.dismiss(h)
       rt_ospath.releaseIdle(h)
       if (rt_heap.trimIdle(h) != 0) { wait = 0 }
       if (load(h + layout.CENSUS) != rt_segment.OFF) { rt_segment.tally(h) }
@@ -1802,6 +1803,7 @@ function aside(h: block): bool {
 function slice(h: block, ms: number): int {
   rt_journal.spilled(h)
   if (load(h + STATE) == 0) {
+    rt_arena.dismiss(h)
     return rt_heap.trimIdle(h) != 0 ? 0 : ms
   }
   if (!aside(h)) {

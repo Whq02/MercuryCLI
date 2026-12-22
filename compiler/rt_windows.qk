@@ -1594,10 +1594,6 @@ function pipe(reader: block, writer: block, security: int, kept: block): bool {
   return (syscall(CREATE_PIPE, reader, writer, security, 65536, 0, 0) & 0xffffffff) != 0 && (syscall(SET_HANDLE_INFORMATION, load(kept), 1, 0, 0, 0, 0) & 0xffffffff) != 0
 }
 
-function fed(h: block, cell: slot, fd: handle): bool {
-  return (syscall(PEEK_NAMED_PIPE, fd, 0, 0, 0, cell, 0) & 0xffffffff) != 0 && (load(cell) & 0xffffffff) != 0
-}
-
 function feed(h: block, at: block): int {
   const writer = stackBytes(8)
   if (!pipe(at, writer, 0, at)) {

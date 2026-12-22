@@ -248,11 +248,13 @@ function many(h: block, paths: text, most: number, sieve: block): list {
     name += length + 1
   }
   const guard = most == LISTING ? 0 : rt_ospath.guarded(h)
-  const slots = rt_heap.alloc(h, WIDEST * rt_job.PARTS_BYTES)
+  const slots = rt_heap.alloc(h, WIDEST * rt_job.PARTS_BYTES + 8)
   const width = spread(h, slots, tasks, count, most, guard, sieve)
   const packed = bundle(h, tasks, count, most, sieve, width == 0)
   for (let j = 0; j < width; j += 1) {
-    rt_arena.discard(load(slots + j * rt_job.PARTS_BYTES + rt_job.PRIVATE_HEAP))
+    if (load(slots + j * rt_job.PARTS_BYTES + rt_job.PARTS_HANDLE) != 0) {
+      rt_arena.discard(load(slots + j * rt_job.PARTS_BYTES + rt_job.PRIVATE_HEAP))
+    }
   }
   if (guard != 0) {
     rt_heap.free(h, guard)
@@ -264,12 +266,13 @@ function many(h: block, paths: text, most: number, sieve: block): list {
 
 function spread(h: block, slots: block, tasks: block, count: number, most: number, guard: block, sieve: block): int {
   const state = load(h + rt_job.STATE)
+  const crew = count < 2 * SHARE || load(h + rt_arena.TEAM) != 0 ? 0 : load(h + rt_heap.CREW)
   const entry = state == 0 || count < 2 * SHARE ? 0 : load(state + rt_job.SYNC_ENTRY)
+  const turns = slots + WIDEST * rt_job.PARTS_BYTES
   let width = 1
-  if (entry != 0) {
-    const group = rt_heap.alloc(h, 24)
-    const cores = rt_os.matrixCores(h, group)
-    rt_heap.free(h, group)
+  if ((crew != 0 || entry != 0) && rt_arena.place(turns, 0) != 0) {
+    const group = stackBytes(24)
+    const cores = crew != 0 ? load(crew + rt_arena.CORES) : rt_os.matrixCores(h, group)
     width = cores < WIDEST ? cores : WIDEST
     if (width > count / SHARE) {
       width = count / SHARE
@@ -277,28 +280,35 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
     if (width < 1) {
       width = 1
     }
+    if (crew != 0) {
+      width = rt_arena.gathered(h, crew, width - 1) + 1
+    }
   }
   const steps = width * TURNS < STEPS ? width * TURNS : STEPS
   const each = count / steps + 1
-  const hand = width > 1 ? handed(h, count, each) : -1
   for (let j = 0; j == 0 || j < width; j += 1) {
     const data = slots + j * rt_job.PARTS_BYTES
     store(data + rt_job.FILE_INPUT, rt_job.PARTS_INPUT)
-    store(data + rt_job.PRIVATE_HEAP, hand < 0 ? h : rt_arena.begin(h))
+    store(data + rt_job.PRIVATE_HEAP, width == 1 || crew != 0 ? h : rt_arena.begin(h))
     store(data + rt_job.PARTS_TASKS, tasks)
     store(data + rt_job.PARTS_COUNT, count)
     store(data + rt_job.PARTS_EACH, each)
-    store(data + rt_job.PARTS_HAND, hand)
+    store(data + rt_job.PARTS_TURNS, turns)
+    store(data + rt_job.PARTS_HANDLE, 0)
     store(data + rt_job.PARTS_SPENT, 0)
     store(data + rt_job.PARTS_SLOTS, slots)
-    store(data + rt_job.PARTS_WIDTH, hand < 0 ? 1 : width)
+    store(data + rt_job.PARTS_WIDTH, width)
     store(data + rt_job.PARTS_MOST, most)
     store(data + rt_job.PARTS_GUARD, guard)
     store(data + rt_job.PARTS_SIEVE, sieve)
   }
-  if (hand < 0) {
+  if (width == 1) {
     here(h, slots)
     return 0
+  }
+  if (crew != 0) {
+    rt_arena.divided(h, crew, slots, width)
+    return width
   }
   for (let j = 0; j < width; j += 1) {
     const data = slots + j * rt_job.PARTS_BYTES
@@ -315,8 +325,12 @@ function spread(h: block, slots: block, tasks: block, count: number, most: numbe
       rt_os.finishSync(h, data, handle)
     }
   }
-  rt_os.close(hand)
   return width
+}
+
+function took(h: block, data: block) {
+  store(data + rt_job.PRIVATE_HEAP, h)
+  contained(data)
 }
 
 function here(h: block, data: block) {
@@ -328,27 +342,6 @@ function here(h: block, data: block) {
   if (load(data + rt_job.PARTS_BUFFER) != 0) {
     rt_heap.free(h, load(data + rt_job.PARTS_BUFFER))
   }
-}
-
-function handed(h: block, count: number, each: number): int {
-  const reader = stackBytes(8)
-  const writer = rt_os.feed(h, reader)
-  if (writer < 0) {
-    return -1
-  }
-  const turns = (count + each - 1) / each
-  const line = rt_heap.alloc(h, turns * 8)
-  for (let k = 0; k < turns; k += 1) {
-    store(line + k * 8, k * each)
-  }
-  const sent = rt_os.write(writer, line, turns * 8)
-  rt_heap.free(h, line)
-  rt_os.close(writer)
-  if (sent != turns * 8) {
-    rt_os.close(load(reader))
-    return -1
-  }
-  return load(reader)
 }
 
 function carried(slots: block, readers: number): int {
@@ -374,25 +367,21 @@ function share(data: block): int {
   const tasks = load(data + rt_job.PARTS_TASKS)
   const count = load(data + rt_job.PARTS_COUNT)
   const each = load(data + rt_job.PARTS_EACH)
-  const hand = load(data + rt_job.PARTS_HAND)
+  const turns = load(data + rt_job.PARTS_TURNS)
   const slots = load(data + rt_job.PARTS_SLOTS)
   const readers = load(data + rt_job.PARTS_WIDTH)
   const most = load(data + rt_job.PARTS_MOST)
   const guard = load(data + rt_job.PARTS_GUARD)
   store(data + rt_job.PARTS_BUFFER, load(data + rt_job.PARTS_SIEVE) == 0 ? 0 : rt_heap.alloc(heap, WINDOW))
-  const turn = stackBytes(8)
   let folder = 0
   let width = -1
   let dir = -1
   while (carried(slots, readers) < BUDGET) {
-    let from = 0
-    if (hand >= 0) {
-      if (rt_os.read(hand, turn, 8) != 8) {
-        break
-      }
-      from = load(turn)
+    const from = rt_arena.claim(turns, each)
+    if (from >= count) {
+      break
     }
-    const to = hand < 0 || from + each > count ? count : from + each
+    const to = from + each > count ? count : from + each
     for (let k = from; k < to && carried(slots, readers) < BUDGET; k += 1) {
       const task = tasks + k * TASK
       const name = load(task)
@@ -415,9 +404,6 @@ function share(data: block): int {
       const text = load(task + 16)
       store(data + rt_job.PARTS_SPENT, load(data + rt_job.PARTS_SPENT) + (text < 0 ? 0 : load(text + layout.LENGTH)))
       rt_heap.drained(heap, 0)
-    }
-    if (hand < 0) {
-      break
     }
   }
   leave(dir)
