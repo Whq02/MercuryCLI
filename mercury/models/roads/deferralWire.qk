@@ -92,12 +92,12 @@ function deferralWireFormFor(model: string): DeferralWireVerdict uses files, she
     return { form: "gemini-native", why: "first-party-contract" }
   }
   if (capability == "text-append" && !textAppendAccepted(family, model)) {
-    return { form: "text", why: "model-without-dynamic-tools" }
+    return { form: family == "local" ? "text-door" : "text", why: "model-without-dynamic-tools" }
   }
   if (family == "openai-compat") {
     const engine = compatEngineOf(model)
     if (engine?.dialect == "llamacpp") {
-      return { form: "text", why: "model-without-dynamic-tools" }
+      return { form: "text-door", why: "model-without-dynamic-tools" }
     }
     if (engine != null && (engine.hostPodId != null || SELF_HOSTED_DIALECTS.includes(engine.dialect ?? ""))) {
       return { form: "text-append", why: "self-hosted-engine" }

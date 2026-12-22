@@ -405,14 +405,15 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   for (const name of deferredNames) deferredSet.add(name)
   let roster = ordered.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME || enabled).map(tool => ({ ...tool, deferred: enabled && deferredSet.has(tool.name) }))
   let admissionDeclarations: dialog.ToolDeclaration[] = []
-  if (enabled && (wire.form == "text" || lateOnly || wire.form == "text-append")) {
+  const declares = wire.form == "text-append" || wire.form == "text-door"
+  if (enabled && (wire.form == "text" || lateOnly || declares)) {
     const carried = boundaryAdmittedNames(messages)
     const pool = roster
     const rides = (name: string): bool => {
       const tool = pool.find(t => t.name == name)
       return tool != null && (deferredNames.includes(name) || (carried.includes(name) && tool.deferred == true))
     }
-    const tail = wire.form == "text-append" ? carried : [...admittedNames, ...carried]
+    const tail = declares ? carried : [...admittedNames, ...carried]
     let appended: string[] = []
     let kept = pool.filter(tool => !rides(tool.name)).map(tool => ({ ...tool, deferred: false }))
     for (const name of tail) {
@@ -423,8 +424,11 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
       appended.push(name)
       kept.push({ ...tool, deferred: false })
     }
-    if (wire.form == "text-append") {
+    if (declares) {
       admissionDeclarations = admissionDeclarationsOf(messages, pool, deferredNames, kept.map(tool => tool.name))
+    }
+    if (wire.form == "text-door") {
+      kept.push(completions.LOADED_TOOL)
     }
     roster = kept
   } else if (enabled && serverSearch) {

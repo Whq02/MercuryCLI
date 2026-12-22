@@ -2,7 +2,7 @@ const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
 const FAILED = "the provider reported an error during the reply"
 
-type Call = { id: string, name: string, pieces: string[], extraContent?: string }
+type Call = { id: string, name: string, pieces: string[], extraContent?: string, door?: bool }
 
 type Detail = { kind: string, index: string, id: string, order: string[], texts: Map<string, string>, raws: Map<string, string> }
 
@@ -11,6 +11,8 @@ type Stream = { text: string[], thinking: string[], field: string, calls: Call[]
 const GROWING_FIELDS = ["text", "summary", "data"]
 const PROVIDER_TERMINATIONS = ["content_filter", "insufficient_system_resource", "network_error"]
 const SYSTEM_DECLARES = ["deepseek", "moonshot"]
+const LOADED_TOOL: dialog.Tool = { name: prompts.LOADED_TOOL_NAME, description: prompts.LOADED_TOOL_DESCRIPTION, schema: prompts.LOADED_TOOL_SCHEMA }
+const DOOR_NAME = regex.compile("^\\s*\\{\\s*\"name\"\\s*:\\s*\"([^\"\\\\]+)\"", "")
 const THINK_OPEN = "<think>"
 const THINK_CLOSE = "</think>"
 
@@ -36,12 +38,12 @@ function appendTool(tool: dialog.Tool, mut out: string[]) {
   out.push("}}")
 }
 
-function declaredText(tools: dialog.Tool[]): string {
-  return prompts.declaredTools(tools.map(tool => {
+function toolLines(tools: dialog.Tool[]): string[] {
+  return tools.map(tool => {
     let line: string[] = []
     appendTool(tool, line)
     return line.join("")
-  }))
+  })
 }
 
 function appendDeclared(tools: dialog.Tool[], family: string, mut out: string[]) {
@@ -51,7 +53,7 @@ function appendDeclared(tools: dialog.Tool[], family: string, mut out: string[])
     appendTools(tools, out)
   } else {
     out.push("\"content\":")
-    json.quote(declaredText(tools), out)
+    json.quote(prompts.declaredTools(toolLines(tools)), out)
   }
   out.push("}")
 }
@@ -64,8 +66,11 @@ function admissionText(r: dialog.Request, references: string[], declared: dialog
   if ((r.deferral ?? "") == "") {
     return prompts.STRIPPED_ADMISSION_RECORD_TEXT
   }
+  if (r.deferral == "text-door") {
+    return prompts.loadedTools(references, toolLines(declared))
+  }
   const record = prompts.admissionRecordText(references, r.deferral == "text-append")
-  return declared.length == 0 ? record : `${record}\n\n${declaredText(declared)}`
+  return declared.length == 0 ? record : `${record}\n\n${prompts.declaredTools(toolLines(declared))}`
 }
 
 function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string fails dialog.Fault {
@@ -133,7 +138,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
         json.quote(mused.join(""), out)
       }
       if (calls > 0) {
-        called(turn.parts, family, out)
+        called(turn.parts, family, r.deferral == "text-door" ? r.tools.map(tool => tool.name) : null, out)
       }
       if (detailed.length > 0) {
         out.push(`,"reasoning_details":[${detailed.join(",")}]`)
@@ -319,7 +324,7 @@ function content(parts: dialog.Part[], idea: string, mut out: string[]) {
   out.push("]")
 }
 
-function called(parts: dialog.Part[], family: string, mut out: string[]) {
+function called(parts: dialog.Part[], family: string, listed: string[] | null, mut out: string[]) {
   out.push(",\"tool_calls\":[")
   let gap = ""
   for (const part of parts) {
@@ -328,10 +333,12 @@ function called(parts: dialog.Part[], family: string, mut out: string[]) {
         out.push(`${gap}{"id":`)
         json.quote(part.id, out)
         out.push(",\"type\":\"function\",\"function\":{\"name\":")
-        json.quote(part.name, out)
-        out.push(",\"arguments\":")
         const input = wirecore.parse(part.text == "" ? "{}" : part.text)
-        json.quote(part.providerText ?? (input == null ? part.text : json.stringify(input)), out)
+        const given = part.providerText ?? (input == null ? part.text : json.stringify(input))
+        const door = listed != null && input != null && !listed.includes(part.name)
+        json.quote(door ? LOADED_TOOL.name : part.name, out)
+        out.push(",\"arguments\":")
+        json.quote(door ? `{"name":${json.stringify(part.name)},"arguments":${given}}` : given, out)
       out.push("}")
       if (family == "orcarouter" && part.extraContent != null) {
         out.push(',"extra_content":')
@@ -651,8 +658,11 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value, fam
       return false
     }
     slot = state.calls.length
-    state.calls.push({ id: id, name: name, pieces: [] })
-    out.push(wirecore.event("call_start", slot, id, name, ""))
+    const door = name == LOADED_TOOL.name
+    state.calls.push({ id: id, name: door ? "" : name, pieces: [], door })
+    if (!door) {
+      out.push(wirecore.event("call_start", slot, id, name, ""))
+    }
   }
   if (at >= 0) {
     state.slots.set(at, slot)
@@ -661,9 +671,45 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value, fam
   if (extra != null) state.calls[slot].extraContent = extra
   if (fragment != "") {
     state.calls[slot].pieces.push(fragment)
-    out.push(wirecore.event("arguments", slot, state.calls[slot].id, state.calls[slot].name, fragment))
+    if (state.calls[slot].door != true) {
+      out.push(wirecore.event("arguments", slot, state.calls[slot].id, state.calls[slot].name, fragment))
+    } else if (state.calls[slot].name == "") {
+      doorNamed(state, out, slot, innerName(state.calls[slot].pieces.join("")))
+    }
   }
   return true
+}
+
+function innerName(raw: string): string {
+  const found = regex.find(DOOR_NAME, raw, 0)
+  return found == null ? "" : regex.group(found, raw, 1) ?? ""
+}
+
+function doorNamed(mut state: Stream, mut out: dialog.Event[], slot: int, name: string) {
+  if (name != "") {
+    state.calls[slot].name = name
+    out.push(wirecore.event("call_start", slot, state.calls[slot].id, name, ""))
+  }
+}
+
+function doorsOpened(mut state: Stream, mut out: dialog.Event[]) {
+  for (let slot = 0; slot < state.calls.length; slot += 1) {
+    if (state.calls[slot].door != true) {
+      continue
+    }
+    const asked = wirecore.parse(whole(state.calls[slot]))
+    const said = wirecore.at(asked, "arguments")
+    const given = said != null && said.kind == "string" ? wirecore.parse(said.string) : said
+    const name = wirecore.text(asked, "name")
+    if (state.calls[slot].name == "") {
+      doorNamed(state, out, slot, name == "" ? LOADED_TOOL.name : name)
+    }
+    state.calls[slot].door = false
+    if (name != "" && given != null && given.kind == "map") {
+      state.calls[slot].pieces = [json.stringify(given)]
+    }
+    out.push(wirecore.event("arguments", slot, state.calls[slot].id, state.calls[slot].name, whole(state.calls[slot])))
+  }
 }
 
 function closedArguments(raw: string): bool {
@@ -959,7 +1005,8 @@ function end(mut state: Stream, mut out: dialog.Event[]): dialog.Event[] {
   return out
 }
 
-function terminal(state: Stream, mut out: dialog.Event[], stated: bool) {
+function terminal(mut state: Stream, mut out: dialog.Event[], stated: bool) {
+  doorsOpened(state, out)
   if (callable(state.stop)) {
     for (let i = 0; i < state.calls.length; i += 1) {
       out.push(wirecore.event("call_stop", i, state.calls[i].id, state.calls[i].name, whole(state.calls[i])))

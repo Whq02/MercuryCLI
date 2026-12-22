@@ -470,6 +470,7 @@ function models(): string[] {
     "mercury/model-text/globWords.qk",
     "mercury/model-text/grepWords.qk",
     "mercury/model-text/readWords.qk",
+    "mercury/model-text/loadedToolWords.qk",
     "mercury/model-text/toolSearchWords.qk",
     "mercury/model-text/writeWords.qk"
   ]
