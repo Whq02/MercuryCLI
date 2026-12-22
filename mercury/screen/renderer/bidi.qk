@@ -1,4 +1,4 @@
-type BidiChar = { value: string, width: int, held: style.Style, link: string }
+type BidiChar = { value: string, width: int, held: style.Style, link: string, at: int }
 
 type Shaped = { cells: BidiChar[], caret: int }
 
