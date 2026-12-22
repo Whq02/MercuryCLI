@@ -1,6 +1,6 @@
 type Held = { by: string, env: Map<string, string> }
 
-const REACHES = ["_KEY", "_TOKEN", "_URL", "_PROXY", "_REGION", "_PROFILE"]
+const ADDRESSES = ["ANTHROPIC_BASE_URL", "DASHSCOPE_BASE_URL", "HF_ENDPOINT", "OLLAMA_HOST", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
 
 let held: Map<string, Held> = new Map()
 
@@ -16,12 +16,20 @@ function sent(env: Map<string, string>): json.Value {
   return { kind: "map", map: vars }
 }
 
+function accountNames(): string[] {
+  let names = credentialEnvSpellings.allProviderCredentialEnvVars().concat(keyHost.keyHostEnvNames(), ADDRESSES)
+  for (const signIn of signInList.SIGN_INS) {
+    names.push(...(signIn.env ?? []), ...(signIn.sharedEnv ?? []), ...(signIn.plainEnv ?? []))
+  }
+  return names
+}
+
 function accountsOf(env: Map<string, string>): string {
-  const listed = credentialEnvSpellings.allProviderCredentialEnvVars().concat(keyHost.keyHostEnvNames()).concat(signInList.signInEnvNames())
+  const names = accountNames()
   let found: string[] = []
   for (const [name, value] of env) {
     const upper = name.toUpperCase()
-    if (value != "" && (listed.includes(upper) || REACHES.some(end => upper.endsWith(end)))) {
+    if (value != "" && (names.includes(upper) || upper.startsWith("MERCURY_") && ["_KEY", "_TOKEN", "_URL", "_REGION"].some(end => upper.endsWith(end)))) {
       found.push(`${upper}=${value}`)
     }
   }
