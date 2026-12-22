@@ -59,7 +59,7 @@ function filterRows(rows: TreeRow[], filter: string): TreeRow[] {
   return out
 }
 
-function parseGitMarks(porcelainZ: string, topDir: string, base: string): Map<string, GitMark> {
+function parseGitMarks(porcelainZ: string, prefix: string): Map<string, GitMark> {
   let marks: Map<string, GitMark> = new Map()
   const tokens = porcelainZ.split("\0")
   let i = 0
@@ -74,7 +74,7 @@ function parseGitMarks(porcelainZ: string, topDir: string, base: string): Map<st
     if (status[0] == "R" || status[0] == "C") {
       i += 1
     }
-    const path = rebase(topDir, base, repoPath)
+    const path = rebase(prefix, repoPath)
     if (path == null || path == "") {
       continue
     }
@@ -83,10 +83,6 @@ function parseGitMarks(porcelainZ: string, topDir: string, base: string): Map<st
   return marks
 }
 
-function rebase(topDir: string, base: string, repoPath: string): string | null {
-  const rel = paths.relative("posix", base, paths.join("posix", topDir, repoPath))
-  if (rel == null || rel == "" || rel.startsWith("..")) {
-    return null
-  }
-  return rel
+function rebase(prefix: string, repoPath: string): string | null {
+  return paths.within("posix", prefix, repoPath) ? paths.relative("posix", prefix, repoPath) : null
 }
