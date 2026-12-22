@@ -137,6 +137,21 @@ function savedLocalKey(key: string): bool uses files, shell, secrets fails proje
   return providerSecrets.readStoredLocalApiKey() == key
 }
 
+function localAddressInEnvironment(theirs: string, ours: string): bool uses files, shell {
+  if ((flagRegistry.flagEnv("MERCURY_LOCAL_BASE_URL") ?? "").trim() != "") return true
+  for (const home of [theirs, ours]) {
+    const path = runningCarry.joined(home, "settings.json")
+    const kind = projectCarry.kind(path) catch { return true }
+    if (kind == "") continue
+    const text = runningCarry.ownFile(path)
+    if (text == null) return true
+    const parsed = wirecore.parse(text)
+    if (parsed == null || parsed.kind != "map") return true
+    if (settingsEnv.environmentValues(parsed).some(entry => entry.key.toUpperCase() == "MERCURY_LOCAL_BASE_URL" && entry.value.trim() != "")) return true
+  }
+  return false
+}
+
 function localServers(theirs: string, ours: string, key: string) uses files, shell, random, secrets fails projectCarry.Changed {
   const name = "gguf-servers.json"
   const from = runningCarry.joined(theirs, "local-setup")
@@ -153,7 +168,7 @@ function localServers(theirs: string, ours: string, key: string) uses files, she
   if (raw == null || !runningCarry.ownFolder(from)) return
   const rows = wirecore.parse(raw)
   if (rows == null || rows.kind != "list") return
-  const single = rows.list.filter(row => ggufServers.entryOf(row)?.typed == true).length == 1
+  const single = rows.list.filter(row => catalogueBody.flag(row, "typed") == true).length == 1 && !localAddressInEnvironment(theirs, ours)
   let saved: json.Value[] = []
   for (const row of rows.list) {
     const entry = ggufServers.entryOf(row)
@@ -163,7 +178,7 @@ function localServers(theirs: string, ours: string, key: string) uses files, she
     fields.set("kind", jsonvalue.text(entry.kind))
     fields.set("typed", { kind: "bool", bool: true })
     const keyed = wirecore.at(row, "keyed")
-    if (matched && (keyed == null ? single : keyed.kind == "bool" && keyed.bool)) {
+    if (matched && single && (keyed == null || (keyed.kind == "bool" && keyed.bool))) {
       fields.set("keyed", { kind: "bool", bool: true })
     }
     saved.push({ kind: "map", map: fields })
