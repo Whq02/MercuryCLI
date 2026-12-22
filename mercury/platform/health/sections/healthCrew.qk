@@ -433,7 +433,7 @@ function sessionScratch(): healthReport.CheckResult uses files, shell, clock {
   }
   const one = idle.length == 1
   const held = `${unread > 0 ? "at least " : ""}${textFormat.formatFileSize(bytes)}`
-  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : `${itemGap.GAP}removed ${retentionSweep.retentionWindowDays()} days of use after ${one ? "its" : "their"} last write`
+  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : `${itemGap.GAP}removed after ${retentionSweep.retentionWindowDays()} days on which you use Mercury, from the day of ${one ? "its" : "their"} last write`
   const large = unread == 0 ? "" : `${itemGap.GAP}${unread} too large to scan ${unread == 1 ? "stays" : "stay"} until removed here`
   const evidence = `${one ? "1 session that is not running holds" : `${idle.length} sessions that are not running hold`} ${held} of scratch${aged}${large}`
   if (bytes < 1073741824 && unread == 0) {
