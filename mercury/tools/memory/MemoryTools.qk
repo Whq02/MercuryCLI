@@ -228,7 +228,7 @@ function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   const rule = ruleCard.askedRuleOf(id, dir)
   let outcome: memoryVerbs.CorrectOutcome | null = null
   if (rule == null) {
-    const unasked = memoryPinIntent.correctAskRefusal(use.history, false)
+    const unasked = memoryPinIntent.correctAskRefusal(use.history, false, op)
     if (unasked != null) {
       return dialog.result(use.id, unasked, true)
     }
