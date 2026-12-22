@@ -3,7 +3,7 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
-type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int }, crewRunning?: bool }
+type Notice = { at: int, when?: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int }, crewRunning?: bool }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool, main?: bool }
@@ -62,6 +62,7 @@ type Walk = {
   placed: Map<string, int>,
   changed: Map<string, int>,
   called: int,
+  stood: int,
   thoughts: int,
   launchedAt: int
 }
@@ -199,7 +200,8 @@ function rows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   const hosted = focusedConnector.hasFocusedSession()
   const launchedAt = hosted || mirror ? state.swarmLaunchedAt : boardStore.launchedAt()
-  let list = transcriptRows(history, live, noticesOf(state), state.boardLines, state.crewmatePlate != null, state.verbose || state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror, state.messages.expanded)
+  const board = state.transcript.frozen >= 0 ? state.boardLines.filter(line => line.at <= state.transcript.openedAt) : state.boardLines
+  let list = transcriptRows(history, live, noticesOf(state), board, state.crewmatePlate != null, state.verbose || state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted, mirror, state.messages.expanded)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -366,11 +368,15 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   }
   const posts: crew.Line[] = follow && !focused ? [...byEvent.values()] : []
   let sent = 0
+  let keptFrom = 0
   if (follow && fold != null && history.length > 0 && systemMessages.isFoldBoundaryMessage(history[0])) {
     const foldedAt = history[0].at ?? 0
-    while (sent < posts.length && posts[sent].at < foldedAt) sent += 1
+    keptFrom = max(0, history.findIndex(turn => (turn.at ?? foldedAt) < foldedAt))
+    const from = keptFrom == 0 ? foldedAt : openedAt(history[keptFrom])
+    const delivered = deliveredPosts(history)
+    while (sent < posts.length && posts[sent].at < from && !delivered.has(posts[sent].eventId ?? "")) sent += 1
   }
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots, posted: new Set(), placed: new Map(), changed: new Map(), called: -1, thoughts: 0, launchedAt }
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots, posted: new Set(), placed: new Map(), changed: new Map(), called: -1, stood: 0, thoughts: 0, launchedAt }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
   let called: string[] = []
@@ -392,17 +398,17 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
     enlistAll(w, board ?? [], enlists)
     while (noticed < notices.length && notices[noticed].at <= at) {
-      const pending = notices[noticed].pending
-      if (pending != null) showThrough(w, posts, sent, pending.sentAt)
+      showBefore(w, posts, sent, notices[noticed])
       placeNotice(w, tally, notices[noticed], board)
       noticed += 1
     }
-    const boardWake = turn.role == "user" && turn.parts.some(part => part.kind == "text" && part.attachment == "queued_command" && part.fields != null && wirecore.list(part.fields, "boardEventIds").length > 0)
+    if (at >= keptFrom) showThrough(w, posts, sent, openedAt(turn))
+    const boardWake = wokenByBoard(turn)
     if (boardWake) {
       settle(w, tally)
       w.anchored = true
     }
-    if (turn.role == "user") showThrough(w, posts, sent, turn.at ?? 0)
+    if (turn.role == "assistant") w.stood = turn.at ?? w.stood
     const recoveryLine = turn.recoveryLine
     if (recoveryLine != null && turn.stop != "stream_cut") {
       w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
@@ -423,6 +429,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       let attached: Attached[] = []
       for (let index = 0; index < turn.parts.length; index += 1) {
         const part = turn.parts[index]
+        if (at >= keptFrom && part.kind == "text") showThrough(w, posts, sent, part.rowAt ?? turn.at ?? 0)
         if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
           if (mirror) {
             if (!settled) settle(w, tally)
@@ -467,7 +474,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
               settled = true
             }
             const from = w.rows.length
-            const when = transcriptMessages.sentAtOf(fields) ?? turn.at
+            const when = stamp(w, transcriptMessages.sentAtOf(fields) ?? turn.at, answers ? openedAt(turn) : null)
             if (queued != null && wirecore.text(fields, "commandMode") == "task-notification") {
               noticeText(w, board, systemNotice.task(queued), deliveredTime(fields, when))
             } else if (queued != null && userText(w, board, queued, false, when)) {
@@ -494,7 +501,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           settled = true
         }
         const drawn = w.rows.length
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false, operatorTurns.fromMain(turn))) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, stamp(w, part.rowAt ?? turn.at ?? null, null), part.id, part.system ?? false, operatorTurns.fromMain(turn))) {
           w.rows.push({ kind: "fold", text: part.text })
           if (at == 0 && fold != null) {
             const asked = fold.asked
@@ -576,15 +583,16 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
       }
     }
-    if (turn.role == "assistant" && !(at + 1 < history.length && bringsResults(history[at + 1]))) {
+    const next = at + 1 < history.length ? history[at + 1] : null
+    if (turn.role == "assistant" && !(next != null && bringsResults(next))) {
       enlistAll(w, board ?? [], enlists)
-      showThrough(w, posts, sent, turn.at ?? 0)
     }
-    if (recoveryLine == null || turn.stop != "stream_cut") {
-      continue
+    if (recoveryLine != null && turn.stop == "stream_cut") {
+      w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
     }
-    w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
+    if (endsTurn(turn) && (next == null || opensTurn(next))) settle(w, tally)
   }
+  if (live.blocks.some(block => block.kind == "text" || block.kind == "thinking")) showThrough(w, posts, sent, null)
   const liveAt: int | null = live.began > 0 ? live.began : null
   if (live.prompt >= 0) {
     w.turnPrompt = live.prompt
@@ -603,8 +611,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       enlistRound = block.round
     }
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
-      const pending = notices[noticed].pending
-      if (pending != null) showThrough(w, posts, sent, pending.sentAt)
+      showBefore(w, posts, sent, notices[noticed])
       placeNotice(w, tally, notices[noticed], board)
       noticed += 1
     }
@@ -617,6 +624,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else if (!calls.has(block.id)) {
       const result = results.get(block.id)
+      const started = streamToScreen.since(live, block.id)
+      if (started > 0) showThrough(w, posts, sent, started)
       const called = dialog.call(block.id, block.name, block.text)
       turnReceipt.countToolUse(tally, block.id, block.name)
       if (result != null) {
@@ -624,7 +633,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
       const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(liveCalls.filter(call => live.blocks.some(other => other.kind == "call" && other.id == dialog.idOf(call) && other.round == block.round)), results)
       if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == block.id)) {
-        w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), hook: live.hooks.get(block.id), withheld: false })
+        w.rows.push({ kind: "call", at: started > 0 ? started : liveAt, call: called, result, running: result == null && live.running.includes(block.id), started, hook: live.hooks.get(block.id), withheld: false })
       } else if (dialog.idOf(grouped[0].call) == block.id) {
         w.rows.push({ kind: "crewgroup", at: liveAt, members: grouped, withheld: false })
       }
@@ -643,9 +652,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     w.rows.push({ kind: "retry", status, retry })
   }
   for (let rest = noticed; rest < notices.length; rest += 1) {
-    const pending = notices[rest].pending
-    if (pending != null) showThrough(w, posts, sent, pending.sentAt)
-    if (notices[rest].system != null || pending != null) {
+    showBefore(w, posts, sent, notices[rest])
+    if (notices[rest].system != null || notices[rest].pending != null) {
       placeNotice(w, tally, notices[rest], board)
     } else {
       w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
@@ -814,7 +822,7 @@ function shownNotice(shown: daemonTranscript.Shown): Notice {
   } else if (row.kind == "away_summary") {
     subtype = "away_summary"
   }
-  return { at: shown.at, level, text: row.content, system: { subtype, previous: row.previous, applied: row.applied, recap: row.recap ?? null } }
+  return { at: shown.at, when: row.atMs, level, text: row.content, system: { subtype, previous: row.previous, applied: row.applied, recap: row.recap ?? null } }
 }
 
 function noticesOf(state: AppStateStore.AppState): Notice[] {
@@ -895,7 +903,7 @@ function parkedRow(mut w: Walk, origin: crew.Line, at: int | null): bool {
   if (origin.via != crew.VIA_REPLY || waiting == null) {
     return false
   }
-  w.rows.push({ kind: "crew", at: origin.at > 0 ? origin.at : at, name: origin.from, slot: w.slots.get(origin.from), words: boardChat.parkedWords(waiting), seat: "", blocker: false, fold: noticeRows.noticeLines(origin.text) })
+  w.rows.push({ kind: "crew", at: stamp(w, origin.at > 0 ? origin.at : at, at), name: origin.from, slot: w.slots.get(origin.from), words: boardChat.parkedWords(waiting), seat: "", blocker: false, fold: noticeRows.noticeLines(origin.text) })
   return true
 }
 
@@ -958,6 +966,44 @@ function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part
   return members.length >= 2 ? members : []
 }
 
+function wokenByBoard(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.some(part => part.kind == "text" && part.attachment == "queued_command" && part.fields != null && wirecore.list(part.fields, "boardEventIds").length > 0)
+}
+
+function opensTurn(turn: dialog.Turn): bool {
+  return turn.role == "user" && !bringsResults(turn) && (wokenByBoard(turn) || turnReceipt.isTurnBoundary(turn) || turn.parts.some(part => part.kind == "text" && part.attachment == "queued_command" && part.text.startsWith(text.TASK_NOTICE_OPENING)))
+}
+
+function deliveredPosts(history: dialog.Turn[]): Set<string> {
+  let ids: Set<string> = new Set()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind != "text" || part.attachment != "queued_command") continue
+      for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
+        if (id == null || id.kind != "string") continue
+        ids.add(id.string)
+      }
+    }
+  }
+  return ids
+}
+
+function openedAt(turn: dialog.Turn): int {
+  let at = turn.at ?? 0
+  const results = bringsResults(turn)
+  for (const part of turn.parts) {
+    const written = part.kind == "text" ? part.rowAt : null
+    if (written == null) continue
+    if (!results) return written
+    at = max(at, written)
+  }
+  return at
+}
+
+function endsTurn(turn: dialog.Turn): bool {
+  return turn.role == "assistant" && turn.stop != "stream_cut" && !turn.parts.some(part => part.kind == "call")
+}
+
 function bringsResults(turn: dialog.Turn): bool {
   return turn.role == "user" && turn.parts.some(part => part.kind == "result")
 }
@@ -1017,12 +1063,23 @@ function showThrough(mut w: Walk, posts: crew.Line[], mut sent: int, until: int 
   }
 }
 
+function showBefore(mut w: Walk, posts: crew.Line[], mut sent: int, notice: Notice) {
+  const when = notice.pending?.sentAt ?? notice.when
+  if (when == null) return
+  showThrough(w, posts, sent, when)
+}
+
+function stamp(w: Walk, at: int | null, until: int | null): int | null {
+  return at == null ? null : max(at, until == null ? w.stood : min(w.stood, until))
+}
+
 function showPost(mut w: Walk, line: crew.Line, at: int | null) {
   const id = line.eventId
   if (id != null) {
     if (w.posted.has(id)) return
     w.posted.add(id)
   }
+  w.stood = at ?? w.stood
   const words = line.to.length == 0 ? line.text : line.owner == true ? `@${line.to[0]} ${line.text}` : party.addressedWords(line.text, line.to)
   w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words, seat: "", blocker: line.kind == "blocker", owner: line.owner == true, cloud: line.cloud })
 }
@@ -1033,7 +1090,7 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
     if (origin.filtered == true) {
       continue
     }
-    const at: int | null = origin.at > 0 ? origin.at : delivered
+    const at = stamp(w, origin.at > 0 ? origin.at : delivered, delivered)
     if (parkedRow(w, origin, at)) {
       continue
     }

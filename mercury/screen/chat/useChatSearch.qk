@@ -12,7 +12,7 @@ type Search = {
   lit: string,
 }
 
-type Transcript = { frozen: int, before: int, search: Search, exporting: bool, status: string, statusAt: int }
+type Transcript = { frozen: int, openedAt: int, before: int, search: Search, exporting: bool, status: string, statusAt: int }
 
 type Layout = { tops: int[], total: int }
 
@@ -25,11 +25,11 @@ function idle(): Search {
 }
 
 function start(): Transcript {
-  return { frozen: -1, before: 0, search: idle(), exporting: false, status: "", statusAt: 0 }
+  return { frozen: -1, openedAt: 0, before: 0, search: idle(), exporting: false, status: "", statusAt: 0 }
 }
 
 function enter(mut state: AppStateStore.AppState) {
-  state.transcript = { ...start(), frozen: CrewmateTranscript.TranscriptSwap(state).history.length, before: state.messages.scroll }
+  state.transcript = { ...start(), frozen: CrewmateTranscript.TranscriptSwap(state).history.length, openedAt: state.now, before: state.messages.scroll }
   state.messages.expanded = true
 }
 
