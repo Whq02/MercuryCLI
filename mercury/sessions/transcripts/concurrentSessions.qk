@@ -110,6 +110,7 @@ function registerSession(kind: SessionKind): bool uses files, shell, clock, rand
     record.set("entrypoint", { kind: "string", string: entrypoint })
   }
   daemonHome.ensureDaemonHomeDir(sessionsDir())
+  retentionRule.noteDayOfUse()
   try {
     writeOwnRecord(record)
   } catch (e: NotFound | Denied) {

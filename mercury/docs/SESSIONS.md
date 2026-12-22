@@ -207,7 +207,7 @@ On macOS and Linux, `--multiplex` with `-w` also makes a tmux session in the wor
 
 Each chat is one file, `<id>.jsonl`, below `projects` in Mercury's home folder. On macOS and Linux, this is `~/.quicksilver/projects`. On Windows, it is `%LOCALAPPDATA%\Quicksilver\projects`.
 
-Mercury keeps the chats until you delete them. After 30 days it deletes the long outputs of tools and the file copies for `/rewind`. `records.retentionDays` in `settings.json` changes this number. With `0`, Mercury does not save new chats, and you cannot open them again.
+Mercury keeps the chats until you delete them. After 30 days it deletes the long outputs of tools and the file copies for `/rewind`. Only the days on which you use Mercury count. `records.retentionDays` in `settings.json` changes this number. With `0`, Mercury does not save new chats, and you cannot open them again.
 
 To make a file from a chat, type `/export notes.txt` in it. The file goes into the project folder. A name that ends with `.json` gives JSON. `/export` alone shows a card with the choices.
 

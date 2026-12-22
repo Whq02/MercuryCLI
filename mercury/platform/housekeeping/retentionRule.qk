@@ -1,0 +1,39 @@
+const DAY_MS = 86400000
+
+function daysOfUsePath(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), home, ".days-of-use")
+}
+
+function daysOfUse(): int[] uses files, shell {
+  const path = daysOfUsePath()
+  const text = path == null ? "" : files.read(path) catch {
+    ""
+  }
+  let days: int[] = []
+  for (const line of text.split("\n")) {
+    const day = parseInt(line)
+    if (day == null || day == days.at(-1)) {
+      continue
+    }
+    days.push(day)
+  }
+  return days
+}
+
+function noteDayOfUse() uses files, shell, clock {
+  const path = daysOfUsePath()
+  const today = clock.now() / DAY_MS
+  if (path == null || daysOfUse().at(-1) == today) {
+    return
+  }
+  files.append(path, `${today}\n`) catch { }
+}
+
+function cutoffMs(days: int): int uses files, shell, clock {
+  const used = daysOfUse()
+  if (used.length <= days) {
+    return 0
+  }
+  return used.slice(used.length - days - 1).reduce((earliest, day) => min(earliest, day * DAY_MS), clock.now() - days * DAY_MS)
+}

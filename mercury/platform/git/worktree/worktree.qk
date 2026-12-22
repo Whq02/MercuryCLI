@@ -18,7 +18,7 @@ const EPHEMERAL_SLUG_PATTERNS = [
   regex.compile("^bridge-[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*$", ""),
   regex.compile("^job-[a-zA-Z0-9._-]{1,55}-[0-9a-f]{8}$", ""),
 ]
-const EPHEMERAL_RETENTION_FLOOR_MS = 604800000
+const EPHEMERAL_RETENTION_DAYS = 7
 const PR_URL = regex.compile("^https?://[^/]+/[^/]+/[^/]+/pull/(\\d+)/?(?:[?#].*)?$", "")
 const PR_SHORT = regex.compile("^#(\\d+)$", "")
 const THROWAWAY_ADJECTIVES = ["quick", "calm", "brisk", "quiet", "bright", "spare"]
@@ -1383,7 +1383,7 @@ function cleanupStaleCrewmateWorktrees(cutoffMs: int): int uses files, shell, cl
   if (root == null || root == "") {
     return 0
   }
-  const effectiveCutoffMs = max(cutoffMs, clock.now() - EPHEMERAL_RETENTION_FLOOR_MS)
+  const effectiveCutoffMs = max(cutoffMs, retentionRule.cutoffMs(EPHEMERAL_RETENTION_DAYS))
   const home = worktreesHome(root)
   const janitor = collectJanitorCandidates(root, home)
   const active = session.getCurrentWorktreeSession()

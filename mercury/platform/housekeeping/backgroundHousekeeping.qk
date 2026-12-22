@@ -1,4 +1,4 @@
-const RECURRING_CLEANUP_INTERVAL_MS = 86400000
+const CLEANUP_CHECK_INTERVAL_MS = 3600000
 
 const SLOW_OPS_DELAY_MS = 600000
 
@@ -19,7 +19,8 @@ function isLastCleanupSentinelFresh(): bool uses files, shell, clock {
   const stat = files.stat(path) catch {
     return false
   }
-  return clock.now() - stat.modified / 1000000 < CLEANUP_SENTINEL_FRESH_WINDOW_MS
+  const age = clock.now() - stat.modified / 1000000
+  return age >= 0 && age < CLEANUP_SENTINEL_FRESH_WINDOW_MS
 }
 
 function stampSentinel() uses files, shell, clock {
@@ -76,6 +77,7 @@ function runLifecycleVerbOpportunity(verb: string) uses files, shell, clock, ran
 function cleanupLoop(): int uses files, shell, clock, random, screen {
   clock.sleep(STALE_CLEANUP_CATCHUP_DELAY_MS)
   while (true) {
+    retentionRule.noteDayOfUse()
     if (processState.getIsInteractive() && processState.getLastInteractionTime() > clock.now() - 60000) {
       clock.sleep(SLOW_OPS_DELAY_MS)
       continue
@@ -89,11 +91,11 @@ function cleanupLoop(): int uses files, shell, clock, random, screen {
       if (outcome == "cycle-complete") {
         stampSentinel()
       } else {
-        debugLog.logForDebugging("[housekeeping] cleanup cycle finished with failures \u{2014} sentinel withheld; retrying on the recurring cadence", "debug")
+        debugLog.logForDebugging("[housekeeping] cleanup cycle finished with failures \u{2014} sentinel withheld; retrying in an hour", "debug")
       }
     }
     resetCycle()
-    clock.sleep(RECURRING_CLEANUP_INTERVAL_MS)
+    clock.sleep(CLEANUP_CHECK_INTERVAL_MS)
   }
   return 0
 }

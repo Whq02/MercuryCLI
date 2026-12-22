@@ -433,7 +433,7 @@ function sessionScratch(): healthReport.CheckResult uses files, shell, clock {
   }
   const one = idle.length == 1
   const held = `${unread > 0 ? "at least " : ""}${textFormat.formatFileSize(bytes)}`
-  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : `${itemGap.GAP}removed ${retentionSweep.retentionWindowDays()} days after ${one ? "its" : "their"} last write`
+  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : `${itemGap.GAP}removed ${retentionSweep.retentionWindowDays()} days of use after ${one ? "its" : "their"} last write`
   const large = unread == 0 ? "" : `${itemGap.GAP}${unread} too large to scan ${unread == 1 ? "stays" : "stay"} until removed here`
   const evidence = `${one ? "1 session that is not running holds" : `${idle.length} sessions that are not running hold`} ${held} of scratch${aged}${large}`
   if (bytes < 1073741824 && unread == 0) {
@@ -468,7 +468,7 @@ function lifecycleCollection(): healthReport.CheckResult uses files, shell, cloc
   if (home != null) {
     try {
       const mtime = files.stat(paths.join(filesPath.style(), home, ".last-cleanup")).modified / 1000000
-      const hours = (clock.now() - mtime) / 3600000
+      const hours = max(0, clock.now() - mtime) / 3600000
       sentinelAge = hours < 48 ? `last complete sweep ${hours}h ago` : `last complete sweep ${hours / 24}d ago`
     } catch (e: files.NotFound) {
     } catch (e: files.Denied) {

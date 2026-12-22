@@ -18,11 +18,11 @@ type InstalledBuildFacts = { versions: string[] }
 
 failure Unlisted { path: string }
 
-const DAY_MS = 86400000
+const STAGE_RETENTION_DAYS = 1
 
-const SEMANTIC_RETENTION_MS = 2592000000
+const SEMANTIC_RETENTION_DAYS = 30
 
-const SKELETON_RETENTION_MS = 604800000
+const SKELETON_RETENTION_DAYS = 7
 
 const NEVER = 9007199254740991
 
@@ -160,6 +160,7 @@ function collectLockSidecars(mut budget: LifecycleBudget): LifecycleClassReceipt
 function collectTaskLists(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("task-lists")
   const root = join(home(), "tasks")
+  const cutoff = retentionRule.cutoffMs(SEMANTIC_RETENTION_DAYS)
   for (const list of listDir(root)) {
     if (overBudget(budget)) {
       return receipt
@@ -169,7 +170,7 @@ function collectTaskLists(mut budget: LifecycleBudget): LifecycleClassReceipt us
     }
     receipt.visited += 1
     const dir = join(root, list.name)
-    if (clock.now() - newestMtimeMs(dir, 1) <= SEMANTIC_RETENTION_MS) {
+    if (newestMtimeMs(dir, 1) >= cutoff) {
       receipt.retained += 1
       continue
     }
@@ -179,7 +180,7 @@ function collectTaskLists(mut budget: LifecycleBudget): LifecycleClassReceipt us
   return receipt
 }
 
-function sweepSkeletons(root: string, dir: string, depthLeft: int, mut receipt: LifecycleClassReceipt, mut budget: LifecycleBudget) uses files, clock {
+function sweepSkeletons(root: string, dir: string, depthLeft: int, cutoff: int, mut receipt: LifecycleClassReceipt, mut budget: LifecycleBudget) uses files, clock {
   if (overBudget(budget)) {
     return
   }
@@ -192,14 +193,14 @@ function sweepSkeletons(root: string, dir: string, depthLeft: int, mut receipt: 
     }
     const p = join(dir, entry.name)
     if (depthLeft > 0) {
-      sweepSkeletons(root, p, depthLeft - 1, receipt, budget)
+      sweepSkeletons(root, p, depthLeft - 1, cutoff, receipt, budget)
     }
     receipt.visited += 1
     const mtime = mtimeMs(p)
     if (mtime == NEVER) {
       continue
     }
-    if (clock.now() - mtime <= SKELETON_RETENTION_MS) {
+    if (mtime >= cutoff) {
       receipt.retained += 1
       continue
     }
@@ -224,7 +225,7 @@ function sweepSkeletons(root: string, dir: string, depthLeft: int, mut receipt: 
 function collectCrewSkeletons(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("crew-skeletons")
   const root = obligations.crewStoreRoot()
-  sweepSkeletons(root, root, 2, receipt, budget)
+  sweepSkeletons(root, root, 2, retentionRule.cutoffMs(SKELETON_RETENTION_DAYS), receipt, budget)
   receipt.done = true
   return receipt
 }
@@ -232,6 +233,7 @@ function collectCrewSkeletons(mut budget: LifecycleBudget): LifecycleClassReceip
 function collectShellSnapshots(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("shell-snapshots")
   const root = join(home(), "shell-snapshots")
+  const cutoff = retentionRule.cutoffMs(SEMANTIC_RETENTION_DAYS)
   for (const entry of listDir(root)) {
     if (overBudget(budget)) {
       return receipt
@@ -245,7 +247,7 @@ function collectShellSnapshots(mut budget: LifecycleBudget): LifecycleClassRecei
     if (mtime == NEVER) {
       continue
     }
-    if (clock.now() - mtime <= SEMANTIC_RETENTION_MS) {
+    if (mtime >= cutoff) {
       receipt.retained += 1
       continue
     }
@@ -298,6 +300,7 @@ function collectBundledExtensionFolders(mut budget: LifecycleBudget): LifecycleC
     return receipt
   }
   const versions = installedBuildFacts().versions
+  const cutoff = retentionRule.cutoffMs(STAGE_RETENTION_DAYS)
   for (const name of names) {
     const dir = join(root, name.name)
     for (const entry of listDir(dir)) {
@@ -314,7 +317,7 @@ function collectBundledExtensionFolders(mut budget: LifecycleBudget): LifecycleC
         if (mtime == NEVER) {
           continue
         }
-        if (clock.now() - mtime <= DAY_MS) {
+        if (mtime >= cutoff) {
           receipt.retained += 1
           continue
         }
