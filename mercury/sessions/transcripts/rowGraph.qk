@@ -364,6 +364,9 @@ function decorate(g: Graph, spine: Map<string, json.Value>[], mut seen: Map<stri
           }
         } else if (kind == "user" && !seen.has(uuidOf(child)) && hasToolResult(child) && !results.some(r => uuidOf(r) == uuidOf(child))) {
           results.push(child)
+          for (const id of g.children.get(uuidOf(child)) ?? []) {
+            pending.push(id)
+          }
         }
       }
     }
