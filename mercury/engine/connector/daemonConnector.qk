@@ -872,6 +872,7 @@ function returned(): int uses files, shell, network, clock, random, secrets, scr
   }
   for (const id of attachedSessionIds()) {
     announce(id)
+    daemonDelivery.sendAgain(id, clock.now())
   }
   return 0
 }
@@ -1438,7 +1439,7 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
     send.command = true
   }
   if (!meta) {
-    send.source = { text: input.text, mode, pastedContents: pastes }
+    send.source = { input, pastedContents: pastes }
   }
   let tailPart848 = seat.tail
   let sendsPart848 = seat.sends
@@ -1532,6 +1533,11 @@ door function sendUnconfirmed(id: string, clientMessageId: string, now: int) {
   recomputeSeat(seat, now)
   paintSeat(seat)
   seats.set(id, seat)
+}
+
+door function unconfirmedSends(id: string): daemonShared.SeatSend[] {
+  const seat = seats.get(id)
+  return seat == null ? [] : seat.sends.sends.filter(send => send.state == "unconfirmed")
 }
 
 door function sendOf(id: string, clientMessageId: string): daemonShared.SeatSend | null {

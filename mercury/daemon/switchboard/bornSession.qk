@@ -135,7 +135,7 @@ door function seatWaitLanded(): BirthOutcome | null uses files, shell, network, 
 function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, facts: bootBirthFacts.BootBirthFacts): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   const birthKey = oauthLifecycle.uuid(random.bytes(16))
   let reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, 0), { timeoutMs: 60000 })
-  if (!reply.ok && reply.code == "ENOCONN" && ensureDaemon.ensureOwnedDaemon()) {
+  if (!reply.ok && reply.code == "ENOCONN" && ensureDaemon.ensureOwnedDaemonWithOutcome(true).ok) {
     reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, 0), { timeoutMs: 60000 })
   }
   if (!reply.ok && protocol.text(reply.fields, "refusal") == "runtime-ceiling") {

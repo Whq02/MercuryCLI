@@ -157,7 +157,10 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool)
         receipt.live.push(rec.runnerId)
         continue
       }
-      if (rec.bornBlankAt != null && rec.lastDeliveryAt == null) {
+      const ownTree = artifactIdentity.runningBuildTree()
+      const before = rec.buildTree
+      const returns = afterDeath && (before == null || ownTree == null || before == ownTree) && concourseWindowHold.heldByAWindow(rec, windows, null, "")
+      if (rec.bornBlankAt != null && rec.lastDeliveryAt == null && !returns) {
         receipt.newbornsReleased.push(rec.runnerId)
         continue
       }
@@ -165,9 +168,7 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool)
       if (crash != null && !crash.respawning) {
         continue
       }
-      const ownTree = artifactIdentity.runningBuildTree()
-      const before = rec.buildTree
-      if (afterDeath && (before == null || ownTree == null || before == ownTree) && concourseWindowHold.heldByAWindow(rec, windows, null, "")) {
+      if (returns) {
         receipt.left.push(rec.sessionId)
         continue
       }

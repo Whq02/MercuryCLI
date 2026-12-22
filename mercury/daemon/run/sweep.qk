@@ -78,8 +78,22 @@ function runAgain(sessionId: string) uses files, shell, screen, network, clock, 
   }
 }
 
+function forgetUnrouted() uses files, shell, screen, clock {
+  for (const rec of concourseDispatch.readConcourseDispatches().values()) {
+    if (rec.state != "queued" || rec.deliveredAt != null || rec.heldReason != null || rec.workerId != null) {
+      continue
+    }
+    concourseDispatch.forgetUndelivered(rec.clientMessageId) catch (e: storeLock.LockBusy) {
+      daemonLogStamp.say(`[daemon] the message ${rec.clientMessageId} that the daemon before this one took and did not hand on stays in the list: ${e.words}`)
+    }
+  }
+}
+
 function bootReconcile(afterDeath: bool) uses files, shell, screen, network, clock, random, secrets {
   daemonRunState.atBootStep("the boot reconcile")
+  if (afterDeath) {
+    forgetUnrouted()
+  }
   const left = reconcile(true, afterDeath)
   for (const sessionId of left) {
     runAgain(sessionId)

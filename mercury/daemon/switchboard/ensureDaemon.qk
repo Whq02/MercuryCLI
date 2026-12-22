@@ -375,7 +375,10 @@ function ensureOwnedDaemonWithOutcome(allowRetry: bool): EnsureDaemonOutcome use
   while (!beginEnsuring()) {
     pace.beat(50, "another window is starting the daemon")
     if (!isEnsuring()) {
-      return lastEnsured()
+      const last = lastEnsured()
+      if (last.ok || !allowRetry) {
+        return last
+      }
     }
   }
   const outcome = ensureOwnedDaemonInner(allowRetry, DAEMON_START_LIMIT_MS, false)

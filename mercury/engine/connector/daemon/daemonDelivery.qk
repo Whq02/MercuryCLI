@@ -137,7 +137,10 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
     const content: json.Value[] = expanded != "" ? [textBlock(expanded)].concat(images) : images
     request.set("content", entryCodec.list(content))
   }
-  const reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
+  let reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok && reply.code == "ENOCONN" && reply.frameWritten != true && ensureDaemon.ensureOwnedDaemonWithOutcome(true).ok) {
+    reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
+  }
   const later = clock.now()
   if ((reply.ok && controlCarrier.said(reply, "state") == "starting") || (!reply.ok && (reply.code == "EUNCONFIRMED" || reply.frameWritten == true))) {
     daemonConnector.sendUnconfirmed(id, begun.clientMessageId, later)
@@ -152,6 +155,20 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
   const detail: string | null = reply.error != "" ? reply.error : null
   const held = controlCarrier.said(reply, "heldReason") != "" || reply.error.startsWith("session-paused")
   return settle(id, begun, draftKey, held ? "held" : "refused", detail, opts.notes, later)
+}
+
+function sendAgain(id: string, now: int) uses files, shell, network, clock, random, screen, secrets {
+  for (const send of daemonConnector.unconfirmedSends(id)) {
+    const source = send.source
+    if (source == null) {
+      continue
+    }
+    const opts: Options = { blocks: [], meta: null, named: send.draftKey == `line:${send.clientMessageId}` ? send.clientMessageId : null, notes: true, pastes: source.pastedContents }
+    if (draftKeyOf(source.input, opts) != send.draftKey) {
+      continue
+    }
+    deliver(id, source.input, opts, now)
+  }
 }
 
 function stillPending(id: string, clientMessageId: string): bool {
@@ -200,7 +217,10 @@ function withdrawSend(id: string, clientMessageId: string) : connectorTypes.With
   if (controlCarrier.yes(reply, "withdrawn")) {
     daemonConnector.withdrawLanded(id, clientMessageId, "withdrawn", clock.now())
     const source = send.source
-    return { withdrawn: true, text: source?.text ?? controlCarrier.saidOr(reply, "text", send.text), mode: source?.mode ?? send.mode, pastedContents: source?.pastedContents ?? new Map() }
+    if (source == null) {
+      return { withdrawn: true, text: controlCarrier.saidOr(reply, "text", send.text), mode: send.mode, pastedContents: new Map() }
+    }
+    return { withdrawn: true, text: source.input.text, mode: source.input.mode, pastedContents: source.pastedContents }
   }
   const reason = controlCarrier.said(reply, "reason")
   if (reason != "taken" && reason != "unknown") {
@@ -216,5 +236,5 @@ function withdrawSend(id: string, clientMessageId: string) : connectorTypes.With
     return { withdrawn: false, reason: "unknown", detail: UNCONFIRMED_LINE }
   }
   daemonConnector.withdrawLanded(id, clientMessageId, "unknown", clock.now())
-  return { withdrawn: false, reason: "unknown", detail: daemonConnector.lostLine(send.source?.text ?? send.text), retired: true }
+  return { withdrawn: false, reason: "unknown", detail: daemonConnector.lostLine(daemonShared.wordsOf(send)), retired: true }
 }

@@ -95,7 +95,7 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
     const input = operatorInput.recovered(entry, recovered)
     if (input == null) continue
     const at = entry.sentAt ?? facts.atMs
-    const source: daemonShared.SendSource = { text: input.text, mode: input.mode, pastedContents: new Map() }
+    const source: daemonShared.SendSource = { input, pastedContents: new Map() }
     echo(s, id, daemonShared.echoTurn(id, input, at, false), true)
     s.sends.push({ clientMessageId: id, text: input.text, mode: input.mode, sentAtMs: at, source, state: "queued", crossedRunner: true, runnerAtEnlist: generation })
     out.painted = true
@@ -208,7 +208,7 @@ function retireSendsLostWithRunner(mut s: State, queue: seatProjections.QueuedFa
   if (s.sends.length == 0) {
     s.textRetiredRowUuids = []
   }
-  s.lostLine = { text: lostWords(lost.map(send => send.source?.text ?? send.text)), atMs: now }
+  s.lostLine = { text: lostWords(lost.map(daemonShared.wordsOf)), atMs: now }
   return true
 }
 
@@ -380,7 +380,7 @@ function recallableSend(s: State): connectorTypes.RecallableSendV1 | null {
     if (!isUuidShape(send.clientMessageId)) {
       continue
     }
-    if (source.text == "" && source.pastedContents.size == 0) {
+    if (source.input.text == "" && source.pastedContents.size == 0) {
       continue
     }
     if (latest == null || send.sentAtMs >= latest.sentAtMs) {
@@ -390,7 +390,7 @@ function recallableSend(s: State): connectorTypes.RecallableSendV1 | null {
   if (latest == null) {
     return null
   }
-  return { clientMessageId: latest.clientMessageId, text: latest.source?.text ?? latest.text }
+  return { clientMessageId: latest.clientMessageId, text: daemonShared.wordsOf(latest) }
 }
 
 function markWithdrawing(mut s: State, clientMessageId: string, on: bool) {

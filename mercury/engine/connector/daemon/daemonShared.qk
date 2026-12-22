@@ -1,6 +1,6 @@
 type SendState = "pending" | "unconfirmed" | "delivered" | "queued" | "taken"
 
-type SendSource = { text: string, mode: string, pastedContents: Map<int, configSchema.PastedContent> }
+type SendSource = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> }
 
 type SeatSend = {
   clientMessageId: string,
@@ -15,6 +15,11 @@ type SeatSend = {
   source?: SendSource,
   withdrawing?: bool,
   command?: bool
+}
+
+function wordsOf(send: SeatSend): string {
+  const source = send.source
+  return source == null ? send.text : source.input.text
 }
 
 type DisplayRowV1 = { kind: "seat_receipt" | "model_transition" | "away_summary" | "command", content: string, level: string, previous: string, applied: string, atMs: int, said?: string, asWritten?: bool, recap?: ResumeRecapCard.AwayRecapMetadata, crewRunning?: bool }
