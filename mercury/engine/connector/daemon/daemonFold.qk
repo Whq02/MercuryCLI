@@ -25,6 +25,8 @@ function status(record: json.Value): foldStatus.FoldStatus | null {
   const stages = field(record, "stages")
   const names = stages != null && stages.kind == "list" ? stages.map(stage => entryCodec.str(stage)) : []
   const fill = field(record, "fill")
+  const retrying = intField(record, "retrying")
+  const of = intField(record, "of")
   return {
     trigger: entryCodec.str(field(record, "trigger")) == "manual" ? "manual" : "auto",
     startedAtMs,
@@ -34,6 +36,7 @@ function status(record: json.Value): foldStatus.FoldStatus | null {
     summaryTokens: intField(record, "summaryTokens") ?? 0,
     summaryCapTokens: intField(record, "summaryCapTokens") ?? 0,
     attempt: intField(record, "attempt") ?? 1,
+    wait: retrying == null || of == null ? null : { attempt: retrying, total: of },
     exit: EXITS.find(exit => exit == entryCodec.str(field(record, "exit"))) ?? null,
     endedAtMs: intField(record, "endedAtMs"),
     reason: entryCodec.str(field(record, "reason")) ?? ""

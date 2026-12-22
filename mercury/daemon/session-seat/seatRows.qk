@@ -88,6 +88,12 @@ function seatFoldOf(row: json.Value, startedAtMs: int, now: int): json.Value {
   fold.set("summaryTokens", jsonvalue.number(seatStream.number(row, "summary_tokens") ?? 0))
   fold.set("summaryCapTokens", jsonvalue.number(seatStream.number(row, "summary_cap_tokens") ?? 0))
   fold.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
+  const retrying = seatStream.number(row, "retrying")
+  const of = seatStream.number(row, "of")
+  if (retrying != null && of != null) {
+    fold.set("retrying", jsonvalue.number(retrying))
+    fold.set("of", jsonvalue.number(of))
+  }
   const exit = seatStream.text(row, "exit")
   if (exit != null) {
     fold.set("exit", jsonvalue.text(exit))

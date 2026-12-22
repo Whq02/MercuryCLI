@@ -9,6 +9,8 @@ type FoldTrigger = "manual" | "auto"
 
 type FoldExit = "landed" | "cancelled" | "failed"
 
+type FoldWait = { attempt: int, total: int }
+
 type FoldStatus = {
   trigger: FoldTrigger,
   startedAtMs: int,
@@ -18,6 +20,7 @@ type FoldStatus = {
   summaryTokens: int,
   summaryCapTokens: int,
   attempt: int,
+  wait: FoldWait | null,
   exit: FoldExit | null,
   endedAtMs: int | null,
   reason: string
@@ -28,6 +31,7 @@ type FoldProgressEvent =
   | { kind: "compact_start" }
   | { kind: "summary_progress", chars: int }
   | { kind: "retry", attempt: int }
+  | { kind: "wait", attempt: int, total: int }
   | { kind: "compact_end" }
 
 type FoldBarCell = "done" | "fill" | "pulse" | "empty"
@@ -44,7 +48,7 @@ function beginFoldStatus(trigger: FoldTrigger, startedAtMs: int, sessionMemory: 
   }
   stages.push("summarising")
   stages.push("restoring")
-  return { trigger, startedAtMs, stages, stage: null, fill: null, summaryTokens: 0, summaryCapTokens: contextFill.FOLD_MAX_OUTPUT_TOKENS, attempt: 1, exit: null, endedAtMs: null, reason: "" }
+  return { trigger, startedAtMs, stages, stage: null, fill: null, summaryTokens: 0, summaryCapTokens: contextFill.FOLD_MAX_OUTPUT_TOKENS, attempt: 1, wait: null, exit: null, endedAtMs: null, reason: "" }
 }
 
 function placeOf(status: FoldStatus, stage: FoldStage | null): int {
@@ -56,7 +60,7 @@ function advanceStage(status: FoldStatus, stage: FoldStage): FoldStatus {
   if (next == -1 || next <= placeOf(status, status.stage)) {
     return status
   }
-  return { ...status, stage, fill: null }
+  return { ...status, stage, fill: null, wait: null }
 }
 
 function foldStatusOnEvent(status: FoldStatus, event: FoldProgressEvent): FoldStatus {
@@ -80,10 +84,12 @@ function foldStatusOnEvent(status: FoldStatus, event: FoldProgressEvent): FoldSt
         fill = got >= cap ? 1.0 : got / cap
       }
       const advanced = advanceStage(status, "summarising")
-      return { ...advanced, fill, summaryTokens: tokens }
+      return { ...advanced, fill, summaryTokens: tokens, wait: null }
     }
     case "retry":
-      return { ...status, attempt: max(status.attempt, event.attempt) }
+      return { ...status, attempt: max(status.attempt, event.attempt), wait: null }
+    case "wait":
+      return { ...status, wait: { attempt: event.attempt, total: event.total } }
     case "compact_end":
       return status
   }

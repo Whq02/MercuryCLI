@@ -6,6 +6,10 @@ function FoldStatusRow(tok: mercuryTokens.Tokens, status: foldStatus.FoldStatus,
   if (!running && stage != null) {
     lead.push(stage)
   }
+  const wait = status.wait
+  if (running && wait != null) {
+    lead.push(liveCounterWords.retryWords(wait.attempt, wait.total))
+  }
   if (running && status.summaryTokens > 0) {
     lead.push(`\u{2193} ~${textFormat.formatTokens(status.summaryTokens)}`)
   }

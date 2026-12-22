@@ -57,6 +57,10 @@ function liveCounterPhaseOf(mode: streamToScreen.SpinnerMode): string {
   return "waiting"
 }
 
+function retryWords(attempt: int, total: int): string {
+  return `${RETRY_PHASE_WORD} ${attempt} of ${total}`
+}
+
 function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
   const thinking = max(0, l.thinking)
   const estimate = max(0, l.received - thinking) / LIVE_CHARS_PER_TOKEN + thinking / LIVE_CHARS_PER_TOKEN
@@ -71,7 +75,7 @@ function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
   }
   const retry = l.retry
   if (retry != null) {
-    return { count, clock: formatDuration(max(0, now - l.began)), phase: RETRY_PHASE_WORD, promise: `${RETRY_PHASE_WORD} ${retry.attempt} of ${retry.total}` }
+    return { count, clock: formatDuration(max(0, now - l.began)), phase: RETRY_PHASE_WORD, promise: retryWords(retry.attempt, retry.total) }
   }
   const waiting = liveCounterPhaseOf(l.mode) == "waiting" || (l.mode == "thinking" && l.first == 0 && total == 0)
   return { count, clock: formatDuration(max(0, now - l.began)), phase: waiting ? "waiting for the first token" : liveCounterPhaseOf(l.mode), promise: "" }

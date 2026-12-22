@@ -285,6 +285,11 @@ function compactionRow(scope: RowScope, fold: foldStatus.FoldStatus): json.Value
   fields.set("summary_tokens", jsonvalue.number(fold.summaryTokens))
   fields.set("summary_cap_tokens", jsonvalue.number(fold.summaryCapTokens))
   fields.set("attempt", jsonvalue.number(fold.attempt))
+  const wait = fold.wait
+  if (wait != null) {
+    fields.set("retrying", jsonvalue.number(wait.attempt))
+    fields.set("of", jsonvalue.number(wait.total))
+  }
   const exit = fold.exit
   if (exit != null) {
     fields.set("exit", jsonvalue.text(exit))

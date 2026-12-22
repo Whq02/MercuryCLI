@@ -491,6 +491,9 @@ function notice(original: dialog.Fault, waitMs: int, attempt: int, total: int, s
     fault.message = message
   }
   const event: dialog.Event = { kind: "retry", index: attempt, id: "", name: "", text: "", usage: null, fault, retry: { attempt, total, waitMs } }
+  if (request.querySource == "compact") {
+    foldStatusAndRestore.progress(request.seat ?? "", { kind: "wait", attempt, total })
+  }
   const relayed = request.relayCall
   if (relayed != null) {
     relayServer.forward(relayed, [event])
