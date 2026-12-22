@@ -187,7 +187,7 @@ function composerRowsOf(tok: mercuryTokens.Tokens, buffer: input.Input, geometry
   return field.map((row, i) => (i == 0 ? color.paint(label, tok.info) : glyphs.padTo("", label.length)) + row)
 }
 
-function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, model: DiffDialog.Model, now: DiffDialog.Seen, review: DiffDialog.Review, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, g: LiveGlyphs.Glyphs, model: DiffDialog.Model, now: DiffDialog.Seen, review: DiffDialog.Review, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const columns = columnsOf(geometry)
   const files = now.data.files
   const stats = now.data.stats
@@ -219,7 +219,7 @@ function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, mo
   const listWidth = wide ? max(28, innerWidth - summaryWidth - 2) : innerWidth
   if (files.length == 0) {
     const message = emptyMessageOf(now)
-    rows.push(now.data.error != "" ? color.paint(message, tok.failure) : ThemedText.dimColor(message))
+    rows.push(now.data.loading ? LiveGlyphs.WorkingGlyph(tok.info, true, g) + ThemedText.dimColor(" Reading the diff\u{2026}") : now.data.error != "" ? color.paint(message, tok.failure) : ThemedText.dimColor(message))
     for (let i = 1; i < budget; i += 1) {
       rows.push("")
     }
