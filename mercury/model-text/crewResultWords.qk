@@ -231,7 +231,7 @@ const CLOUD_TARGET: resultText.Pair = { today: "Target {target} is not in cloudR
 
 const CLOUD_NO_BUDGET: resultText.Pair = { today: "This cloud seat has no remaining model budget, so nothing was started.", text: "No model budget left for this cloud seat. No start." }
 
-const CLOUD_PRICE: resultText.Pair = { today: "Give max_calls for {model}: Mercury has no price for this model, so a dollar budget cannot limit it.", text: "Give max_calls for {model}. Mercury has no price for this model. A dollar budget cannot limit it." }
+const CLOUD_PRICE: resultText.Pair = { today: "Nothing was rented: Mercury has no price for {model} on this account, so it cannot keep its cost under the most that the user agrees to. Use another model for this crewmate, or start it without `cloud`.", text: "Nothing was rented. Mercury has no price for {model} on this account. It cannot keep the cost below a maximum in USD. Use a different model for this crewmate, or start it without `cloud`." }
 
 const CLOUD_WHERE: resultText.Pair = { today: "Mercury rents no machine from {target}. It rents from {list}; box:NAME is a machine of your own.", text: "Mercury does not rent machines from {target}. Providers: {list}. For a machine of the user, use box:NAME." }
 

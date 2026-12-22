@@ -28,20 +28,23 @@ const HOUR_MS = 3600000.0
 
 const BOX = "box:"
 
+const PLAN: providerUsage.ActiveUsageShape = "subscription-windows"
+
 function refusal(words: resultText.Pair): tools.Refused {
   return crewResult.refusal(words)
 }
 
-function accountOf(on: callModelRouter.Opened): Account uses files, shell, secrets {
+function accountOf(on: callModelRouter.Opened): Account uses files, shell, screen, clock, random, secrets {
   const family = on.target.family
-  if (family == "local") {
-    return { words: "a model on this computer", perCall: false }
+  if (family == "local" && (compatRefusals.loopbackHost(on.target.host) || hostCluster.privateIp(on.target.host))) {
+    return { words: "a model on your own server", perCall: false }
   }
+  const perCall = providerUsage.usageForProvider(family, on.target.model).shape != PLAN
   const slot = accountSlots.activeSlot(family)
-  if (slot == null || slot.keyFingerprint != null) {
-    return { words: `your ${routeLaw.providerDisplayName(family)} API key`, perCall: true }
+  if (slot == null || slot.kind == "api-key") {
+    return { words: `your ${routeLaw.providerDisplayName(family)} API key`, perCall }
   }
-  return { words: `your ${identityWords.familyAccountWord(family) ?? `${routeLaw.providerDisplayName(family)} account`}`, perCall: false }
+  return { words: `your ${identityWords.familyAccountWord(family) ?? `${routeLaw.providerDisplayName(family)} account`}`, perCall }
 }
 
 function headOf(repo: string): string uses files, shell fails tools.Refused {
