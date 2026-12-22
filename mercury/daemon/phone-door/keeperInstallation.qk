@@ -58,7 +58,7 @@ function managedRoot(root: string): string uses files, shell {
   return real(binary) == binary ? "release" : ""
 }
 
-function installed(build: Build, layout: string, roots: installLayout.LayoutRoots): bool uses files {
+function installed(build: Build, layout: string, roots: installLayout.LayoutRoots): bool uses files, shell {
   const s = filesPath.style()
   const dir = paths.dirname(s, build.script)
   const version = paths.basename(s, dir)
