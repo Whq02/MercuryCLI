@@ -63,6 +63,12 @@ const ALIASES: fallbackPins.Observation<Map<string, string>> = {
   }
 }
 
+const RETIRED_OPUS_IDS: fallbackPins.Observation<string[]> = {
+  source: "src/models/catalogue/engineModel.ts",
+  observedAt: "2026-12-22",
+  value: ["claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-0", "claude-opus-4-1"]
+}
+
 const DEPRECATION_TABLE: fallbackPins.Observation<deprecation.DeprecationEntry[]> = {
   source: "src/models/facts/deprecation.ts",
   observedAt: "2026-12-19",

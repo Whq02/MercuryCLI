@@ -709,7 +709,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
           continue
         }
       }
-      if (retryable && policy.busy) {
+      if (retryable && policy.busy && attempt <= (request.maxRetries ?? attempt)) {
         let ladder = busy ?? busyRetry.openForTurn(now)
         const step = busyRetry.nextBusyRetry(ladder, asked, now, spread())
         busy = ladder

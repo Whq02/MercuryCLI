@@ -107,7 +107,8 @@ function renderModelChip(model: string): string {
 const ALIASES: Map<string, string> = cataloguePins.ALIASES.value
 
 function aliasTarget(word: string): string | null {
-  return builtInModelTable.isFamily(word) ? builtInModelTable.firstPartyOf(builtInModelTable.headGenerationKey(word)) : ALIASES.get(word)
+  const family = cataloguePins.RETIRED_OPUS_IDS.value.includes(word) ? "opus" : word
+  return builtInModelTable.isFamily(family) ? builtInModelTable.firstPartyOf(builtInModelTable.headGenerationKey(family)) : ALIASES.get(word)
 }
 
 function declaredIds(): string[] {

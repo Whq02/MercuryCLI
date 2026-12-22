@@ -1,5 +1,5 @@
 const LIVE_LIST_FAMILIES = ["moonshot", "deepseek", "xai", "meta", "openai", "gemini", "mistral", "minimax", "cohere", "qwen"]
-const NOT_SERVED = regex.compile("\\b404\\b|not found|not served|does not exist", "i")
+const NOT_SERVED = regex.compile("\\b404\\b|not found|not served|does not exist|model is not supported", "i")
 
 function validateNonAnthropicModel(road: string, trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
   if (road != "openrouter") {
@@ -68,17 +68,21 @@ function validateModel(model: string): validateModelResult.ValidateModelResult u
   if (admission != null) {
     return validateModelResult.refused(admission)
   }
+  return askedOnce(trimmed)
+}
+
+function askedOnce(trimmed: string): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
   const opened = callModelRouter.open(trimmed, "") catch (e: callModelRouter.Refused) {
     return validateModelResult.refused(callModelRouter.words(e))
   }
-  const request: dialog.Request = { model: opened.target.model, systemPrompt: [], history: [{ role: "user", parts: [dialog.text("hi")] }], tools: [], maxOutput: 0, effort: "", querySource: "model_validation", enablePromptCaching: false, thinking: "" }
+  const request: dialog.Request = { model: opened.target.model, systemPrompt: [], history: [{ role: "user", parts: [dialog.text("hi")] }], tools: [], maxOutput: 0, effort: "", querySource: "model_validation", enablePromptCaching: false, thinking: "", maxRetries: 0 }
   const fault = withRetry.receive(opened.target, request, false).fault
   if (fault == null) {
     return validateModelResult.valid()
   }
   const said = fault.message.trim()
   if (regex.find(NOT_SERVED, said, 0) != null) {
-    return validateModelResult.refused(`Model not found \u{2014} ${trimmed} is not served to this account (${said}). The /model picker lists the live catalogues.`)
+    return validateModelResult.unserved(`Model not found \u{2014} ${trimmed} is not served to this account (${said}). The /model picker lists the live catalogues.`)
   }
   return validateModelResult.refused(`Unable to validate model: ${said}`)
 }

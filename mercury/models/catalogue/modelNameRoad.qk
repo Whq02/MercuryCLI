@@ -65,13 +65,14 @@ function settleModelName(typed: string, unlistedIds: "ask" | "pass", waitMs: int
     readLists(waitMs == 0 ? [] : [family], waitMs, now)
     return null
   }
-  const matched = matchReachableModelName(typed, unlistedIds)
+  const matched = matchReachableModelName(typed, "ask")
   if (matched == null || matched.kind != "none") {
     return matched
   }
   const road = listRoadOf(matched.typed)
   const id = road != "" && isIdShapedModelWord(matched.typed)
-  readLists(id ? [road] : waitMs == 0 ? [] : catalogueOnDemand.unreadFamilies(), waitMs, now)
+  const known = openaiCatalogue.pinnedGptCandidate(matched.typed) != null
+  readLists(id ? [road] : waitMs == 0 ? [] : catalogueOnDemand.unreadFamilies(), known ? 0 : waitMs, now)
   return matchReachableModelName(typed, id ? "pass" : unlistedIds)
 }
 

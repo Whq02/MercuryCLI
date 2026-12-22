@@ -44,15 +44,18 @@ function validateOpenaiModel(trimmed: string): validateModelResult.ValidateModel
   if (account == null) {
     return validateModelResult.refused("No OpenAI account \u{2014} /logins signs in a ChatGPT subscription, or set OPENAI_API_KEY.")
   }
-  const evaluated = openaiCatalogue.evaluateGptCandidate(engineModel.parseUserSpecifiedModel(trimmed).toLowerCase(), account.kind)
+  const id = engineModel.parseUserSpecifiedModel(trimmed).toLowerCase()
+  const evaluated = openaiCatalogue.evaluateGptCandidate(id, account.kind)
   const why = evaluated.why
   if (evaluated.candidate != null || why == null) {
     return validateModelResult.valid()
   }
   const detail = why.detail ?? ""
   switch (why.reason) {
-    case "catalogue-unavailable", "not-in-live-catalogue", "unparseable-id":
-      return validateModelResult.valid()
+    case "catalogue-unavailable":
+      return openaiCatalogue.pinnedGptCandidate(id) != null ? validateModelResult.valid() : validateModel.askedOnce(trimmed)
+    case "not-in-live-catalogue", "unparseable-id":
+      return validateModel.askedOnce(trimmed)
     case "hidden-or-retired":
       return validateModelResult.refused(`Model "${trimmed}" is hidden/retired in the live catalogue (${detail}).`)
     case "other-endpoint":

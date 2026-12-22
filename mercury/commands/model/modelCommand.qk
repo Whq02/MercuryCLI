@@ -157,6 +157,13 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
       refusal = `The 1M-context ${engineModel.renderModelName(asked)} model isn't available for this account. Run /model to pick a different model.`
     } else if (!modelAliases.isModelAlias(asked.toLowerCase())) {
       const verdict = validateModel.validateModel(asked)
+      const listed = verdict.unserved ? modelNameRoad.matchReachableModelName(trimmed, "ask") : null
+      if (listed != null && listed.kind == "match" && listed.id != asked) {
+        return call(listed.id, chatting)
+      }
+      if (listed != null && (listed.kind == "none" || listed.kind == "ambiguous") && mercuryModel.call(chatting, modelNameRoad.askOf(trimmed, listed))) {
+        return "done"
+      }
       refusal = verdict.valid ? "" : verdict.error != "" ? verdict.error : `Model ${trimmed} not found.`
     }
     if (refusal != "") {
