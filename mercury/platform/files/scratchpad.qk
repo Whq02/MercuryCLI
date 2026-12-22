@@ -38,11 +38,25 @@ function writeOwnerRecord(scratchpadDir: string) uses files, shell {
   }
 }
 
+function ownerGone(owner: ScratchpadOwner): bool uses shell {
+  return owner.pid <= 1 || !shell.alive(owner.pid)
+}
+
+function heldByAnother(scratchpadDir: string): bool uses files, shell {
+  const text = files.read(scratchpadOwnerRecord(scratchpadDir)) catch {
+    return false
+  }
+  const owner = json.parse<ScratchpadOwner>(text) catch {
+    return false
+  }
+  return owner.pid != shell.self() && !ownerGone(owner)
+}
+
 function ensureScratchpadDir(agentId: string | null): string uses files, shell, random {
   const dir = filesystem.getScratchpadDir(agentId)
   folders.make(dir) catch {}
   const session = agentId == null ? dir : filesystem.getScratchpadDir(null)
-  if (recorded() != session) {
+  if (recorded() != session && !heldByAnother(session)) {
     noteRecorded(session)
     writeOwnerRecord(session)
   }
@@ -50,16 +64,16 @@ function ensureScratchpadDir(agentId: string | null): string uses files, shell, 
 }
 
 function scratchpadSegments(dir: string): string[] | null uses files, shell {
-  const root = mercuryTempDir.getMercuryTempDir()
-  const sep = files.system() == "windows" ? "\\" : "/"
-  if (!dir.startsWith(`${root}${sep}`)) {
+  const style = filesPath.style()
+  const below = paths.relative(style, mercuryTempDir.getMercuryTempDir(), dir)
+  if (below == null) {
     return null
   }
-  const parts = dir.slice(root.length + 1).split(sep)
-  if (parts.length != 3 || parts[2] != SCRATCHPAD_SEGMENT || parts[0] == OWNERS_SEGMENT || parts.some(part => part == "" || part == "." || part == "..")) {
+  const names = paths.parse(style, below).names
+  if (names.length != 3 || names[0] == ".." || names[0] == OWNERS_SEGMENT || names[2] != SCRATCHPAD_SEGMENT) {
     return null
   }
-  return [parts[0], parts[1]]
+  return [names[0], names[1]]
 }
 
 function hasSessionScratchpadPath(dir: string): bool uses files, shell {
