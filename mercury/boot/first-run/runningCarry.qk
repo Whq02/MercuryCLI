@@ -1,0 +1,120 @@
+const RECEIPT = ".running-from-1.1"
+const DONE = "complete"
+const MOVE = "new-mercury.json"
+const LEFT = "Mercury could not copy every rented machine. Check your rentals in version 1.1. A machine can still cost you money."
+
+function joined(dir: string, name: string): string uses files {
+  return paths.join(filesPath.style(), dir, name)
+}
+
+function ownFile(path: string): string | null uses files, shell {
+  const before = files.lstat(path) catch { return null }
+  if (before.kind != "file" || before.links != 1 || before.owner != shell.uid()) return null
+  const text = files.read(path) catch { return null }
+  const after = files.lstat(path) catch { return null }
+  return projectCarry.unchanged(before, after) && profileCarry.current() ? text : null
+}
+
+function ownFolder(path: string): bool uses files, shell {
+  const dir = files.lstat(path) catch { return false }
+  return dir.kind == "folder" && dir.owner == shell.uid()
+}
+
+function prepare(path: string): bool uses files, shell {
+  const kind = projectCarry.kind(path) catch { return false }
+  if (kind == "") {
+    if (!profileCarry.current()) return false
+    files.mkdir(path) catch { return false }
+    files.chmod(path, 0o700) catch { return false }
+    files.sync(paths.dirname(filesPath.style(), path)) catch { return false }
+  }
+  return ownFolder(path)
+}
+
+function publish(dir: string, name: string, text: string): bool uses files, shell, random {
+  const path = joined(dir, name)
+  const temp = durablePublish.durableTempName(path)
+  files.writeNew(temp, text, 0o600) catch { return false }
+  try {
+    files.sync(temp)
+    if (!profileCarry.current() || !ownFolder(dir)) return false
+    files.link(temp, path)
+    files.remove(temp)
+    files.sync(dir)
+    return true
+  } catch {
+    if (profileCarry.current() && ownFolder(dir)) {
+      files.remove(temp) catch { }
+    }
+    return false
+  }
+}
+
+function moved(theirs: string): bool uses files, shell {
+  const base = profileCarry.legacyBase()
+  if (base == null || !ownFolder(base)) return false
+  const note = ownFile(joined(base, MOVE))
+  if (note != null && wirecore.text(wirecore.parse(note), "command").trim() != "") return true
+  if (theirs == base) return false
+  const selected = ownFile(joined(theirs, MOVE))
+  return selected != null && wirecore.text(wirecore.parse(selected), "command").trim() != ""
+}
+
+function paused(record: hostStore.HostRecord, at: int): hostStore.HostRecord {
+  const step = "paused after the move from version 1.1"
+  const words = `This machine still costs $${spendSpelling.fixed(record.price, 2)} an hour. Type /llmhost to use it or to end the rental.`
+  return { ...record, jobState: "paused", linkLost: true, step, error: words, advancedAt: at, steps: [...(record.steps ?? []), { step, at }] }
+}
+
+function copyMachines(theirs: string, ours: string) uses files, shell, clock, random, screen, secrets fails files.Denied | files.NotFound {
+  const oldHost = joined(theirs, "host")
+  const source = joined(oldHost, "pods")
+  if (projectCarry.kind(oldHost) == "") return
+  if (!ownFolder(oldHost)) fail files.Denied { path: oldHost, code: "EACCES" }
+  if (projectCarry.kind(source) == "") return
+  if (!ownFolder(source)) fail files.Denied { path: source, code: "EACCES" }
+  const entries = files.list(source)
+  const host = joined(ours, "host")
+  const pods = joined(host, "pods")
+  const keys = wirecore.parse(ownFile(joined(theirs, ".provider-secrets.json")) ?? "")
+  let complete = true
+  for (const entry of entries) {
+    if (entry.kind != "file" || !entry.name.endsWith(".json")) continue
+    if (!ownFolder(oldHost) || !ownFolder(source) || !profileCarry.current()) return
+    const file = joined(source, entry.name)
+    const raw = ownFile(file)
+    if (raw == null) {
+      complete = false
+      continue
+    }
+    const record = hostStore.parsed(raw)
+    if (record == null || !hostStore.idFits(record.id) || entry.name != record.id + ".json") continue
+    if (record.jobKind != null && record.jobKind != "setup") continue
+    if (!prepare(host) || !prepare(pods)) {
+      complete = false
+      break
+    }
+    if (projectCarry.kind(joined(pods, entry.name)) != "") continue
+    const live = record.status != "TERMINATED" && record.status != "EXITED" && (record.status == "RUNNING" || hostJobs.live(record) || record.jobState == "ready" || record.jobState == "paused")
+    if (live && !hostVendors.legacyKeyMatches(record.vendor ?? "runpod", keys, false)) {
+      complete = false
+      continue
+    }
+    const next = live ? paused(record, clock.now()) : record
+    if (!ownFolder(host) || !ownFolder(pods) || !profileCarry.current() || !publish(pods, entry.name, json.stringify(next) + "\n")) {
+      complete = false
+      continue
+    }
+    if (live) screen.error(next.error ?? "")
+  }
+  if (!complete || !publish(ours, RECEIPT, DONE)) screen.error(LEFT)
+}
+
+function takeOver(theirs: string, ours: string) uses files, shell, clock, random, screen, secrets {
+  try {
+    if (projectCarry.kind(joined(ours, RECEIPT)) != "" || !ownFolder(theirs) || !ownFolder(ours) || !moved(theirs)) return
+    copyMachines(theirs, ours)
+  } catch (e: files.NotFound | files.Denied) {
+    screen.error(LEFT)
+  }
+}

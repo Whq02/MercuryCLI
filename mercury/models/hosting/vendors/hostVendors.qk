@@ -84,6 +84,20 @@ function vendorKey(vendor: HostVendorId): string | null uses files, shell, secre
   return vendor == "huggingface" ? jobCredentials.currentKey() : storedKey(vendor)
 }
 
+function legacyKeyMatches(vendor: HostVendorId, keys: json.Value, save: bool): bool uses files, shell, secrets {
+  if (vendor == "huggingface") return false
+  const field = KEY_NAMES[vendor]
+  const given = wirecore.text(keys, field).trim()
+  if (given == "") return false
+  const key = vendor == "modal" ? hostVendor.joinModalToken(given, null).key : given
+  if (key == "") return false
+  const current = secureStorage.get(field) catch { return false }
+  if (current != null) return current == key
+  if (!save || !profileCarry.current()) return false
+  saveVendorKey(vendor, key) catch { return false }
+  return storedKey(vendor) == key
+}
+
 function saveVendorKey(vendor: HostVendorId, key: string | null) uses secrets, files, shell fails hostStore.HostFailed {
   if (vendor == "huggingface") {
     fail hostStore.HostFailed { message: "Hugging Face uses the existing /logins huggingface sign-in." }
