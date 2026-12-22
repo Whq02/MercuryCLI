@@ -416,7 +416,13 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
   }
   for (const wake of boardStore.wakes()) {
     const seat = crew.seatOf(wake.agent)
-    if (seat == "" || boardResumeRefusal(wake.agent, seat) != null || !boardStore.claim(wake)) {
+    if (seat == "") {
+      if (boardStore.claim(wake) && boardStore.holdWake(wake, "The crewmate is not loaded in this session.", null)) {
+        saved()
+      }
+      continue
+    }
+    if (boardResumeRefusal(wake.agent, seat) != null || !boardStore.claim(wake)) {
       continue
     }
     const agent = crew.agentNamed(seat)
