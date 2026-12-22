@@ -81,7 +81,7 @@ door function rowApplied(short: string, row: json.Value, now: int): seatRows.Aft
 
 door function seatRespawned(short: string, sessionId: string | null, now: int) uses files, shell, clock, random, screen {
   let seat = seats.get(short) ?? freshSeat(short, 0)
-  nextGeneration += 1
+  nextGeneration = Math.max(now, nextGeneration + 1)
   seatRows.respawned(seat, sessionId, nextGeneration, now)
   seats.set(short, seat)
 }

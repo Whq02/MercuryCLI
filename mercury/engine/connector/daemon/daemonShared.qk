@@ -22,7 +22,7 @@ function wordsOf(send: SeatSend): string {
   return source == null ? send.text : source.input.text
 }
 
-type DisplayRowV1 = { kind: "seat_receipt" | "model_transition" | "away_summary" | "command", content: string, level: string, previous: string, applied: string, atMs: int, said?: string, asWritten?: bool, recap?: ResumeRecapCard.AwayRecapMetadata, crewRunning?: bool }
+type DisplayRowV1 = { kind: "seat_receipt" | "model_transition" | "away_summary" | "command" | "cut_answer", content: string, level: string, previous: string, applied: string, atMs: int, said?: string, asWritten?: bool, recap?: ResumeRecapCard.AwayRecapMetadata, crewRunning?: bool, turn?: dialog.Turn }
 
 type EchoRow = { turn: dialog.Turn, queued: bool, heldFor: string }
 

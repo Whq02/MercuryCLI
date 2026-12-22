@@ -558,6 +558,9 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
     let tailPart361 = seat.tail
     daemonTail.retireTextRowsWithRunner(tailPart361)
     seat.tail = tailPart361
+    let transcriptPart361 = seat.transcript
+    daemonTranscript.dropCutAnswers(transcriptPart361)
+    seat.transcript = transcriptPart361
   }
   if (queued.demoted) {
     seat.completion.sendDemotedToQueued = true
@@ -849,6 +852,14 @@ door function verdictTaken(sessionId: string, probe: carrier.Verdict, now: int) 
     seat.work = workPart455
     followCrew(seat)
     recomputeSeat(seat, now)
+    let tailPart455 = seat.tail
+    const cuts = daemonTail.takenTextRows(tailPart455)
+    seat.tail = tailPart455
+    let transcriptPart455 = seat.transcript
+    for (const cut of cuts) {
+      daemonTranscript.addDisplayRow(transcriptPart455, { kind: "cut_answer", content: "", level: "info", previous: "", applied: "", atMs: cut.atMs, turn: cut.turn })
+    }
+    seat.transcript = transcriptPart455
     let carrierPart456 = seat.carrier
     const words = carrier.goneWords(carrierPart456, verdict, !returning && !returnFailed)
     seat.carrier = carrierPart456

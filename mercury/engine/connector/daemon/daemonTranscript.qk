@@ -367,6 +367,10 @@ function addDisplayRow(mut s: State, row: daemonShared.DisplayRowV1) {
   s.displayRows = [...kept, { row, anchor: s.history.length, parts: last != null && last.role == "user" ? last.parts.length : 0 }]
 }
 
+function dropCutAnswers(mut s: State) {
+  s.displayRows = s.displayRows.filter(d => d.row.kind != "cut_answer")
+}
+
 function followCrew(mut s: State, line: string | null): bool {
   if (!s.displayRows.some(d => d.row.crewRunning == true)) {
     return false
@@ -458,18 +462,23 @@ function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answ
     }
     while (i < s.displayRows.length && min(s.displayRows[i].anchor, s.history.length) == at) {
       const d = s.displayRows[i]
-      if (last != null && used >= 0 && d.parts > used && d.parts < last.parts.length) {
+      if (last != null && used >= 0 && d.parts > used) {
         rows.push({ ...last, parts: last.parts.slice(used, d.parts) })
         used = d.parts
       }
       if (d.row.kind == "command") {
         rows.push(commandTurn(d.row, i))
+      } else if (d.row.kind == "cut_answer") {
+        const cut = d.row.turn
+        if (cut != null && !s.rows.texts.has(cut.id ?? "")) {
+          rows.push(cut)
+        }
       } else {
         shown.push({ kind: "display", row: d.row, at: rows.length })
       }
       i += 1
     }
-    if (last == null || !(used >= 0)) {
+    if (last == null || used < 0 || used >= last.parts.length) {
       continue
     }
     rows.push({ ...last, parts: last.parts.slice(used) })

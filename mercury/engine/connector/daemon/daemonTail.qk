@@ -237,6 +237,12 @@ function retireTextRowsWithRunner(mut s: State): bool {
   return true
 }
 
+function takenTextRows(mut s: State): CommittedTextRow[] {
+  const rows = s.textRows
+  s.textRows = []
+  return rows
+}
+
 function releaseTail(mut s: State, rows: daemonTranscript.RowFacts, now: int) {
   const current = s.store.currentId
   const settled = s.store.settledId
