@@ -305,13 +305,28 @@ function planToolPayloadUnseeded(request: dialog.Request, model: string): ToolPl
   return planRoster(request, model, false)
 }
 
+function withoutRefused(key: string, model: string): RosterLatch | null {
+  const standing = latchAt(key)
+  if (standing == null) {
+    return null
+  }
+  const tools = refusedTools.offered(model, standing.tools)
+  if (tools.length == standing.tools.length) {
+    return standing
+  }
+  const names = tools.map(tool => tool.name)
+  const kept: RosterLatch = { ...standing, names, tools, deferred: standing.deferred.filter(name => names.includes(name)) }
+  latch(key, kept)
+  return kept
+}
+
 function planRoster(request: dialog.Request, asked: string, decides: bool): ToolPlan uses files, shell, clock, random, screen {
-  const tools = request.tools
+  const tools = refusedTools.offered(asked, request.tools)
   const messages = request.history
   const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
   const recordedKey = request.toolRosterKey
   const latchKey = recordedKey != null && recordedKey.startsWith(`${owner}|`) && conversationKeyModel(recordedKey) == asked ? recordedKey : conversationRosterKey(owner, messages, asked)
-  const standing = latchAt(latchKey)
+  const standing = withoutRefused(latchKey, asked)
   const seats = decides || standing != null
   const model = decides || standing == null ? asked : standing.model
   const fresh = deferralWire.formForRequest(request, model)

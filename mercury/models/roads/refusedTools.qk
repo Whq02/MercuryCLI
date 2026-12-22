@@ -1,0 +1,112 @@
+const SERVER_TOOL = "mcp__"
+const REFUSED_STATUSES = [400, 422]
+const SCHEMA_WORDS = regex.compile("\\bschema|\\bparameters\\b", "i")
+const TOOL_NAMES = regex.compile("mcp__[A-Za-z0-9_-]+", "")
+const TOOL_INDEX = regex.compile("\\btools(?:\\.|\\[)(\\d+)\\]?\\.(?:custom\\.|function\\.)?(?:input_schema|parameters|name|description)\\b", "")
+const DECLARATION_INDEX = regex.compile("\\bfunction_declarations\\[(\\d+)\\]", "")
+const ADDITION_INDEX = regex.compile("\\bmessages\\.\\d+\\.content\\.(\\d+)\\.[a-z_.]*tool", "")
+const SCHEMA_PATH = regex.compile("(?:^|[\\s'\"`.])((?:properties|items|prefixItems|anyOf|oneOf|allOf)(?:\\.[^\\s.,:;'\"`()]+)+)", "")
+const SERVER_REFUSALS_MOST = 8
+const PROVIDER_WORDS_MOST = 100
+
+cache(1024) let refused: Map<string, string> = new Map()
+cache(64) let untold: Map<string, string[]> = new Map()
+
+function keyOf(model: string, name: string): string {
+  return `${engineModel.parseUserSpecifiedModel(model)} ${name}`
+}
+
+door function refusedSchema(model: string, name: string): string | null {
+  return refused.size == 0 ? null : refused.get(keyOf(model, name))
+}
+
+door function takeOut(model: string, tool: dialog.Tool) {
+  refused.set(keyOf(model, tool.name), tool.schema)
+}
+
+door function tell(seat: string, line: string) {
+  untold.set(seat, [...(untold.get(seat) ?? []), line])
+}
+
+door function takeUntold(seat: string): string[] {
+  const lines = untold.get(seat) ?? []
+  untold.delete(seat)
+  return lines
+}
+
+function offered(model: string, tools: dialog.Tool[]): dialog.Tool[] {
+  return tools.filter(tool => refusedSchema(model, tool.name) != tool.schema)
+}
+
+function indexIn(pattern: regex.Regex, words: string): int | null {
+  const found = regex.find(pattern, words, 0)
+  return found == null ? null : parseInt(regex.group(found, words, 1) ?? "")
+}
+
+function holds(schema: json.Value, path: string): bool {
+  let node = schema
+  for (const step of path.split(".")) {
+    if (node != null && node.kind == "list") {
+      const index = parseInt(step)
+      node = index == null || index >= node.list.length ? null : node.list[index]
+    } else {
+      node = wirecore.at(node, step)
+    }
+    if (node == null) {
+      return false
+    }
+  }
+  return true
+}
+
+function namesRefused(request: dialog.Request, words: string): string[] uses files, shell, clock, random, screen {
+  const named = regex.test(SCHEMA_WORDS, words) ? regex.all(TOOL_NAMES, words).map(found => words.slice(found.start, found.end)) : []
+  if (named.length > 0) {
+    return named
+  }
+  const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
+  const index = indexIn(DECLARATION_INDEX, words) ?? indexIn(TOOL_INDEX, words)
+  if (index != null) {
+    return index < plan.tools.length ? [plan.tools[index].name] : []
+  }
+  const change = plan.toolSteps.at(-1)
+  const added = indexIn(ADDITION_INDEX, words)
+  if (change != null && added != null) {
+    const at = added - change.removals.length
+    return at >= 0 && at < change.additions.length ? [change.additions[at].name] : []
+  }
+  const path = regex.find(SCHEMA_PATH, words, 0)
+  if (path == null) {
+    return []
+  }
+  const steps = regex.group(path, words, 1) ?? ""
+  return toolEconomy.toolsOnTheWire(plan).filter(tool => holds(wirecore.parse(tool.schema), steps)).map(tool => tool.name).reverse()
+}
+
+function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell, clock, random, screen {
+  if (fault.inStream != true && !REFUSED_STATUSES.includes(fault.status ?? 0)) {
+    return false
+  }
+  const answer = fault.wire ?? fault.said ?? fault.message
+  const names = namesRefused(request, answer)
+  const name = names.find(each => each.startsWith(SERVER_TOOL))
+  const tool = offered(request.model, request.tools).find(each => each.name == name)
+  if (tool == null) {
+    return false
+  }
+  takeOut(request.model, tool)
+  const info = mcpToolNames.mcpInfoFromString(tool.name)
+  const server = info?.serverName ?? ""
+  const siblings = request.tools.filter(each => each.name.startsWith(mcpToolNames.getMcpPrefix(server)))
+  const whole = siblings.filter(each => refusedSchema(request.model, each.name) == each.schema).length >= SERVER_REFUSALS_MOST
+  if (whole) {
+    for (const each of siblings) {
+      takeOut(request.model, each)
+    }
+  }
+  const provider = routeLaw.providerDisplayName(target.family)
+  const words = apiErrorRows.extractProviderDetail(fault.status, answer)?.text ?? answer
+  const lost = whole ? `more than ${SERVER_REFUSALS_MOST - 1} tools of the MCP server ${server}. The chat goes on without this server.` : `the tool ${info?.toolName ?? tool.name} of the MCP server ${server}. The chat goes on without this tool.`
+  tell(request.seat ?? "", `${provider} refuses ${lost} ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
+  return true
+}

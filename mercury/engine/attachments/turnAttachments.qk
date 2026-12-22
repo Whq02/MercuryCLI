@@ -50,7 +50,7 @@ function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses 
   if (!toolSearch.isToolSearchToolAvailable(names)) {
     return []
   }
-  const offered = plan.form == "" ? plan.tools : request.tools
+  const offered = plan.form == "" ? plan.tools : refusedTools.offered(request.model, request.tools)
   const delta = toolSearch.getDeferredToolsDelta(offered, request.history, request.model, told(request.history, "deferred_tools_delta"), runtimePosture.isUnattendedRun(), request.seat ?? "")
   if (delta == null) {
     return []

@@ -95,7 +95,7 @@ function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell
     } catch (e: FileError | ShellError) {
     }
   }
-  return offered
+  return refusedTools.offered(model, offered)
 }
 
 function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses files, shell, clock {

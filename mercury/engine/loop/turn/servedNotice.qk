@@ -2,13 +2,8 @@ function attended(): bool {
   return !processState.getIsNonInteractiveSession() || runnerRows.sessionId() != ""
 }
 
-function noted(target: route.Target, mut request: dialog.Request, session: chat.Session, reply: dialog.Reply) uses files, shell, screen, clock {
-  const departed = servedModel.departure(target, reply)
-  if (departed == null || departed.blocked || !servedModel.firstTold(session.crew.name, departed)) {
-    return
-  }
+function told(mut request: dialog.Request, session: chat.Session, line: string) uses files, shell, screen, clock {
   const lead = session.crew.name == crew.LEAD
-  const line = servedModel.line(departed, lead && attended() ? servedModel.way() : "")
   noToolReply.noted(request, session, "warning", line)
   if (lead && !attended()) {
     chat.noticed("warning", line)
@@ -17,4 +12,15 @@ function noted(target: route.Target, mut request: dialog.Request, session: chat.
     chat.crewed(crew.worked(session.crew.name, line, false, clock.now(), null))
     crew.notify(systemNotice.report(`${session.crew.name}: ${line}`), clock.now())
   }
+}
+
+function noted(target: route.Target, mut request: dialog.Request, session: chat.Session, reply: dialog.Reply) uses files, shell, screen, clock {
+  for (const line of refusedTools.takeUntold(request.seat ?? "")) {
+    told(request, session, line)
+  }
+  const departed = servedModel.departure(target, reply)
+  if (departed == null || departed.blocked || !servedModel.firstTold(session.crew.name, departed)) {
+    return
+  }
+  told(request, session, servedModel.line(departed, session.crew.name == crew.LEAD && attended() ? servedModel.way() : ""))
 }

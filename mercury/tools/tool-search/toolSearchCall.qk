@@ -263,7 +263,10 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const queryValue = args.get("query")
   const query = queryValue != null && queryValue.kind == "string" ? queryValue.string : ""
-  const all = tools.records(use.offered, use.seat)
+  const all = tools.records(use.offered, use.seat).filter(t => {
+    const refused = refusedTools.refusedSchema(use.model, t.name)
+    return refused == null || refused != normalizeToolSchema.wireSchema(t, use.model)
+  })
   const form = deferralWire.deferralWireFormFor(use.model).form
   const native = form == "openai-native"
   let deferred: tool.Tool[] = []
