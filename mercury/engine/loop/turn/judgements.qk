@@ -39,6 +39,15 @@ function decidePauseTurnContinuation(continuations: int): StreamFaultDecision {
   return { kind: "surface" }
 }
 
+const OUTPUT_LIMIT_CONTINUATION_LIMIT = 8
+
+function decideOutputLimitContinuation(continuations: int): StreamFaultDecision {
+  if (continuations < OUTPUT_LIMIT_CONTINUATION_LIMIT) {
+    return { kind: "continue", attempt: continuations + 1 }
+  }
+  return { kind: "surface" }
+}
+
 const EMPTY_REPLY_RECOVERY_LIMIT = 1
 
 const REASONING_ONLY_RECOVERY_LIMIT = 1

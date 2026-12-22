@@ -1,5 +1,6 @@
 const OUTPUT_LIMIT_STOP_REPEAT = "the reply hit the output ceiling and the continuation repeated what already stood; the turn ends here"
 const OUTPUT_LIMIT_STOP_BUDGET = "the reply hit the output ceiling and the run's budget is spent; the turn ends here"
+const OUTPUT_LIMIT_STOP_MOST = `The reply reached the output limit again after ${judgements.OUTPUT_LIMIT_CONTINUATION_LIMIT} continuations. The turn ends here.`
 const ANNOUNCED_STEP_NUDGE_LIMIT = 1
 const ANNOUNCED_STEP_NOTICE = "The reply announced a next step and ended the turn with no tool call \u{2014} asked the model once to take it or to give its final answer"
 const ANNOUNCED_STEP_AGAIN_NOTICE = "The reply announced a next step again and ended the turn with no tool call \u{2014} the model was already asked once; the turn ends here"
@@ -151,6 +152,8 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       noted(request, session, "warning", OUTPUT_LIMIT_STOP_REPEAT)
     } else if (crew.halted(seat)) {
       noted(request, session, "warning", OUTPUT_LIMIT_STOP_BUDGET)
+    } else if (judgements.decideOutputLimitContinuation(state.maxOutputTokensRecoveryCount).kind == "surface") {
+      noted(request, session, "warning", OUTPUT_LIMIT_STOP_MOST)
     } else {
       pushed(request, session, [recovery(providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT)])
       if (seat == "") {
