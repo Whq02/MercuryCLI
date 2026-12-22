@@ -5,8 +5,8 @@ let recordUnreadSaid = ""
 let planeSeen = ""
 let installedSeen = ""
 let installedTreeSeen: string | null = null
-let nextLook = 0
-let nextFloor = 0
+let nextLook: clock.Mark | null = null
+let nextFloor: clock.Mark | null = null
 
 door function unreadSaid(): string {
   return recordUnreadSaid
@@ -37,13 +37,16 @@ door function installedTree(): string | null {
   return installedTreeSeen
 }
 
-door function looksDue(now: int): string {
+door function looksDue(): string {
+  const now = clock.mark()
+  const look = nextLook
+  const floor = nextFloor
   let due = ""
-  if (now >= nextLook) {
+  if (look == null || now >= look) {
     nextLook = now + PLANE_HEAL_COALESCE_MS
     due = "look"
   }
-  if (now >= nextFloor) {
+  if (floor == null || now >= floor) {
     nextFloor = now + PLANE_HEAL_FLOOR_MS
     due = "floor"
   }
@@ -188,14 +191,14 @@ function installedCheck() uses files, shell, screen, network, clock, random, sec
   daemonLogStamp.say(`[daemon] the installed build moved to ${tree} \u{2014} ${asked} live session(s) asked for their facts now`)
 }
 
-function armPlaneHeal(now: int) uses files, shell {
+function armPlaneHeal() uses files, shell {
   planeStamped(planeStamp())
   installedStamped(installedStamp(), handover.deployedRuntime()?.buildTree)
-  looksDue(now)
+  looksDue()
 }
 
-function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
-  const due = looksDue(now)
+function beat() uses files, shell, screen, network, clock, random, secrets {
+  const due = looksDue()
   if (due == "") {
     return
   }
