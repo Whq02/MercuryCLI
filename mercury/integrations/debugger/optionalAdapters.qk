@@ -173,25 +173,9 @@ door function packBin(): string uses files, shell {
   if (known != null) {
     return known
   }
-  const program = shell.program()
-  const found = packBinOf(program)
+  const found = paths.dirname(filesPath.style(), installPath.installedProgram())
   packDirectory = found
-  return found ?? paths.dirname(filesPath.style(), program)
-}
-
-function packBinOf(program: string): string | null uses files, shell {
-  if (files.system() != "windows") {
-    return paths.dirname(filesPath.style(), program)
-  }
-  const roots = installLayout.resolveLayoutRoots()
-  if (!installPath.sameFile(program, installLayout.nativePath(roots), true) || installLayout.readCurrentVersion(roots) != product.MERCURY_VERSION) {
-    return null
-  }
-  const digest = installLayout.digestAt(program)
-  if (digest == "" || digest != installLayout.digestAt(installLayout.commandPathOf(roots, product.MERCURY_VERSION))) {
-    return null
-  }
-  return installLayout.versionDir(roots, product.MERCURY_VERSION)
+  return found
 }
 
 function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files, shell {

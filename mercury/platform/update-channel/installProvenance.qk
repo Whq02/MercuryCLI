@@ -101,7 +101,7 @@ function readPointer(path: string): Pointer uses files {
 function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
   const s = filesPath.style()
   const strip = (p: string) => windowsPaths.stripExtendedLengthPrefix(p)
-  const invokedPath = strip(realpathSafe(strip(shell.program())))
+  const invokedPath = strip(realpathSafe(strip(installPath.installedProgram())))
   const entryDir = invokedPath != "" ? paths.dirname(s, invokedPath) : ""
   const versionsDir = strip(realpathSafe(strip(installLayout.resolveLayoutRoots().versionsDir)))
   let entryVersionDir: string | null = null

@@ -20,7 +20,7 @@ function cli(): string {
 }
 
 function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance uses files, shell {
-  const program = shell.program()
+  const program = installPath.installedProgram()
   const style = filesPath.style()
   const dir = paths.dirname(style, program)
   const source = sourceDeployment.activeRoot(program)

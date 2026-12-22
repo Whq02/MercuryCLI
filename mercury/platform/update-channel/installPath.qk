@@ -306,6 +306,16 @@ function sameFile(a: string, b: string, isWindows: bool): bool uses files {
   return isWindows ? x.toLowerCase() == y.toLowerCase() : x == y
 }
 
+function installedProgram(): string uses files, shell {
+  const program = shell.program()
+  const roots = installLayout.resolveLayoutRoots()
+  if (!roots.isWindows || !sameFile(program, installLayout.nativePath(roots), true)) {
+    return program
+  }
+  const installed = installLayout.commandPathOf(roots, product.MERCURY_VERSION)
+  return folders.exists(installed) ? installed : program
+}
+
 function commandOnPath(roots: installLayout.LayoutRoots): CommandOnPath uses files, shell {
   const raw = which.whichSync(product.binaryName(), "own")
   if (raw == null) {
