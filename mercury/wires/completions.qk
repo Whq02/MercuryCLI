@@ -11,6 +11,7 @@ type Stream = { text: string[], thinking: string[], field: string, ids: wirecore
 const GROWING_FIELDS = ["text", "summary", "data"]
 const PROVIDER_TERMINATIONS = ["content_filter", "insufficient_system_resource", "network_error"]
 const SYSTEM_DECLARES = ["deepseek", "moonshot"]
+const THOUGHT_OWED = ["deepseek", "moonshot"]
 const LOADED_TOOL: dialog.Tool = { name: prompts.LOADED_TOOL_NAME, description: prompts.LOADED_TOOL_DESCRIPTION, schema: prompts.LOADED_TOOL_SCHEMA }
 const DOOR_NAME = regex.compile("^\\s*\\{\\s*\"name\"\\s*:\\s*\"([^\"\\\\]+)\"", "")
 const THINK_OPEN = "<think>"
@@ -130,7 +131,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
       } else {
         json.quote(reasoned.length + mused.length > 0 ? "" : "(thinking)", out)
       }
-      if (reasoned.length > 0) {
+      if (reasoned.length > 0 || (calls > 0 && has(variant, "replay") && THOUGHT_OWED.includes(family))) {
         out.push(",\"reasoning_content\":")
         json.quote(reasoned.join(""), out)
       }
