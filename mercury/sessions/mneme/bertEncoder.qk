@@ -1,5 +1,7 @@
+const ACCELERATED = files.system() == "macos"
+
 door function linear(x: int, out: int, matrix: ggufBert.Pair, rows: int, inputs: int, outputs: int, scratch: int) uses files, shell {
-  if (matrix.quant != 8 || !system.gemmQ8(x, matrix.weight, out, rows, outputs, inputs, scratch)) {
+  if (ACCELERATED || matrix.quant != 8 || !system.gemmQ8(x, matrix.weight, out, rows, outputs, inputs, scratch)) {
     f32.matmul(x, ggufBert.matrix(matrix, inputs * outputs, scratch), out, rows, outputs, inputs)
   }
   if (matrix.bias != 0) {

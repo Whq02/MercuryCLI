@@ -1587,6 +1587,10 @@ function threadApi(h: block, group: block): bool {
   return true
 }
 
+function matrixSpan(): number {
+  return 1048576
+}
+
 function matrixCores(h: block, group: block): int {
   if (!threadApi(h, group)) { return 1 }
   const query = symbol(h, -2, literal("sysconf") + layout.TEXT)

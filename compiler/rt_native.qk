@@ -301,7 +301,7 @@ const PACKED_WIDEST = 4
 function gemmQ8(h: block, x: int, weights: number, out: block, rows: number, cols: number, depth: number, scratch: int, entry: block): int {
   if (rows <= 0 || cols <= 0 || depth <= 0 || depth % 32 != 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
-  const work = rows * cols * depth / 1048576
+  const work = rows * cols * depth / rt_os.matrixSpan()
   const cores = work > 1 ? rt_os.matrixCores(h, group) : 1
   const many = work < PACKED_WIDEST ? work : PACKED_WIDEST
   const count = cores <= 1 || many <= 1 ? 1 : cores < many ? cores : many

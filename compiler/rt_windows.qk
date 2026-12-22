@@ -2198,6 +2198,10 @@ const PROCESSORS = 173
 const CREATE_THREAD = 174
 const WORKER_STACK = 0x100000
 
+function matrixSpan(): number {
+  return 8388608
+}
+
 function matrixCores(h: block, group: block): int {
   return syscall(PROCESSORS, 0xffff, 0, 0, 0, 0, 0) & 0xffffffff
 }
