@@ -115,7 +115,7 @@ function skillCommand(skill: loadSkillsDir.Skill): Command {
     command.argNames = skill.argNames
   }
   const shown = skill.displayName ?? ""
-  if (shown != "") {
+  if (loadSkillsDir.slashNameProblem(shown) == null) {
     command.displayName = shown
   }
   if (skill.extensionName != "") {
