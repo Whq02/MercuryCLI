@@ -16,7 +16,7 @@ import { scrubSessionEnvStamps } from '../substrate/envStamps.js'
 import { errorMessage } from '../errors/errors.js'
 import { passedOver } from '../errors/passedOver.js'
 import { sleep } from '../async/sleep.js'
-import { startInterval, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
+import { startImmediate, startInterval, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
 import { currentProfileWord, holdProfileCommands, homesOnThisMachine, releaseProfileCommand } from '../profiles/profiles.js'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
@@ -806,6 +806,7 @@ async function archiveRoad(road: Exclude<PortOverRoad, 'nix'>, sink: PortOverSin
     if (extracted.state !== 'ok') return refused('unpack', extracted.note, 'nothing was installed; `mercury update` tries again')
     const launcher = join(unpacked, 'mercury', roots.isWindows ? 'mercury.cmd' : 'mercury')
     if (!existsSync(launcher)) return refused('unpack', `the archive has no launcher at mercury/${roots.isWindows ? 'mercury.cmd' : 'mercury'}`, 'nothing was installed')
+    await new Promise<void>(resolve => startImmediate(() => startImmediate(resolve)))
     if (isShuttingDown()) return refused('install', `Mercury ${from} was told to end before the installer started`, 'nothing was installed; `mercury update` tries again')
     move.at = 'install'
     sink.step(`installing Mercury ${pick.version}`, 'changing')
