@@ -2,12 +2,7 @@ type StoreDirectoryIdentity = { canonical: string, key: string, exists: bool }
 
 function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity uses files {
   const canonical = paths.normalize(gitRoot.style(), dir)
-  try {
-    files.list(canonical)
-    return { canonical, key: `path:${canonical}`, exists: true }
-  } catch (e: NotFound | Denied) {
-    return { canonical, key: `path:${canonical}`, exists: false }
-  }
+  return { canonical, key: `path:${canonical}`, exists: folders.folder(canonical) }
 }
 
 function projectDirectoryIdentity(dir: string, fold: (dir: string) => string uses files): StoreDirectoryIdentity uses files {

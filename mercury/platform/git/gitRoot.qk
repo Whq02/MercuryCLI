@@ -7,17 +7,10 @@ function style(): paths.Style uses files {
 }
 
 function kindOf(folder: string, name: string): string uses files {
-  try {
-    files.list(paths.join(style(), folder, name))
-    return "folder"
-  } catch (e: NotFound | Denied) {
-    try {
-      files.read(paths.join(style(), folder, name))
-      return "file"
-    } catch (f: NotFound | Denied) {
-      return ""
-    }
+  const kind = files.stat(paths.join(style(), folder, name)).kind catch {
+    return ""
   }
+  return kind == "folder" || kind == "file" ? kind : ""
 }
 
 door function remembered(startPath: string): RootMemo | null {
