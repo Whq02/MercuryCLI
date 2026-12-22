@@ -7,6 +7,7 @@ const MODELS: subcommands.Sub = {
 }
 
 function modelsCli(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  catalogueKeep.loadKept()
   const reference = modelsAdapter.liveModelsReference(engineModel.getEngineModel())
   if (!commandLine.on(given, "json")) {
     screen.print(modelsAdapter.liveModelsReferenceText(reference))
