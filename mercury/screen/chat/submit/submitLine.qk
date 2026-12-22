@@ -31,7 +31,8 @@ function runsInSession(text: string): bool uses files, shell {
 }
 
 function commanded(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  if (processBashCommand.written(line) || line == "/image" || line.startsWith("/image ") || line == "/speak" || line.startsWith("/speak ")) {
+  const attaches = line == "/image" || line.startsWith("/image ") || line == "/speak" || line.startsWith("/speak ")
+  if (processBashCommand.written(line) || attaches && !commands.areOff()) {
     return "raw"
   }
   return processSlashCommand.processSlashCommand(line, chatting)

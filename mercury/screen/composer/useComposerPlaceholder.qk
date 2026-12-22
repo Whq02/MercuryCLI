@@ -14,7 +14,7 @@ function useComposerPlaceholder(input: string, submitCount: int, viewingCrewmate
     return onboardingHint
   }
   if (submitCount < 2) {
-    return "Type a prompt, or / for commands"
+    return commands.areOff() ? "Type a prompt" : "Type a prompt, or / for commands"
   }
   return ""
 }

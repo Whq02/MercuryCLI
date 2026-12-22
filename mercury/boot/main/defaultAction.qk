@@ -199,6 +199,7 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
   if (screen.isTerminal()) {
     sessionSetup.recoverTerminalBackup()
   }
+  bootFlags.armSession(opts)
   const preview = commandLine.list(opts, "providerPreview")
   if (preview.length > 0) {
     processState.setSdkBetas(betas.filterAllowedSdkBetas(preview))

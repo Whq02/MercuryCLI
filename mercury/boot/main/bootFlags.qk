@@ -27,6 +27,12 @@ function refuseModelAndBriefClashes(opts: Map<string, string[]>): string {
   return ""
 }
 
+function armSession(opts: Map<string, string[]>) {
+  if (commandLine.text(opts, "commands") == "false") {
+    commands.turnOff()
+  }
+}
+
 function said(opts: Map<string, string[]>, key: string): bool {
   const value = commandLine.text(opts, key)
   return value != null && value != ""

@@ -4,10 +4,20 @@ type CommandScope = "session" | "agent"
 
 type CommandSeat = "session" | "screen"
 
-type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string, menuDescription?: string, promptWithArgs?: bool, sendsPrompt?: bool, runsHeadless?: bool, headlessVerbs?: string[], uiRouteAlias?: string }
+type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string, menuDescription?: string, promptWithArgs?: bool, sendsPrompt?: bool, runsHeadless?: bool, headlessVerbs?: string[], uiRouteAlias?: string }
+
+let off = false
+
+door function turnOff() {
+  off = true
+}
+
+door function areOff(): bool {
+  return off
+}
 
 function builtinCommands(): Command[] {
-  return commandList.COMMANDS.filter(command => command.waits == null)
+  return areOff() ? [] : commandList.COMMANDS
 }
 
 function isCommandEnabled(command: Command): bool uses files, shell {
@@ -169,7 +179,7 @@ function chatCommands(cwd: string): Command[] uses files, shell, secrets {
 }
 
 function menuCommands(cwd: string): Command[] uses files, shell, screen, secrets {
-  return chatCommands(cwd).map(command => keysetupCommand.shownHere(command))
+  return areOff() ? [] : chatCommands(cwd).map(command => keysetupCommand.shownHere(command))
 }
 
 function answersHeadless(command: Command, args: string): bool {
@@ -177,7 +187,7 @@ function answersHeadless(command: Command, args: string): bool {
 }
 
 function headlessCommands(cwd: string): Command[] uses files, shell {
-  return getCommands(cwd).filter(command => !command.isHidden && (command.type == "prompt" || (command.runsHeadless ?? false) || (command.headlessVerbs ?? []).length > 0 || (command.promptWithArgs ?? false)))
+  return areOff() ? [] : getCommands(cwd).filter(command => !command.isHidden && (command.type == "prompt" || (command.runsHeadless ?? false) || (command.headlessVerbs ?? []).length > 0 || (command.promptWithArgs ?? false)))
 }
 
 function requiresArgument(command: Command): bool {

@@ -22,6 +22,9 @@ function isExistingPath(name: string): bool uses files {
 }
 
 function unknownCommandLine(name: string, list: commands.Command[]): string {
+  if (commands.areOff()) {
+    return "Slash commands are off in this session (--no-commands)."
+  }
   const top = commandSuggestions.generateCommandSuggestions(`/${name}`, list.map(command => ({ ...command, description: "" })), [])
   const near = top.length > 0 ? top[0].name : name
   return `Unknown command: /${name}${near != name ? ` \u{2014} closest: /${near}` : ""}${itemGap.GAP}/help lists commands`
@@ -169,7 +172,7 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
   const list = commands.builtinCommands()
   const command = commands.findCommand(parsed.commandName, list)
   if (command == null) {
-    const skill = skillCall.findCommand(parsed.commandName, loadSkillsDir.skillCommands(filesCwd.getOriginalCwd()))
+    const skill = commands.areOff() ? null : skillCall.findCommand(parsed.commandName, loadSkillsDir.skillCommands(filesCwd.getOriginalCwd()))
     if (skill != null) {
       typedAs(parsed.commandName)
       chatting.status = 0

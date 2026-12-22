@@ -46,6 +46,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--concourse-on", words: "Use the Session Manager row of /config", hidden: true, moved: "/config's Session Manager row turns the Session Manager back on for this and every later boot" },
   { flags: "--config-layers <sources>", words: "The settings files that apply, with a comma between them: user, project, local" },
   { flags: "--extension <path>", words: "Load the extension in this folder for this session only. You can repeat this option", initial: "[]", repeats: true },
+  { flags: "--no-commands", words: "Disable all slash commands" },
   { flags: "-v, --version", words: "Print the version" },
   { flags: "-w, --worktree [name]", words: "Work in a separate git worktree" },
   { flags: "--multiplex", words: "With --worktree, open the worktree in a tmux session" },

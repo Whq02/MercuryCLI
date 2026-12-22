@@ -4,6 +4,7 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
   budgetGuard.armedBy(given, clock.now())
+  bootFlags.armSession(given)
   const named = commandLine.text(given, "model")
   const asked = named == "default" ? engineModel.getDefaultEngineModelSetting() : named ?? engineModel.getEngineModel()
   const effortWord = effortLadder.requestedLevel(commandLine.text(given, "effort") ?? "") ?? effortCommand.session()
