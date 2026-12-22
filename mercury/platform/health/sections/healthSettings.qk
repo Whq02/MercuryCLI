@@ -131,7 +131,8 @@ function contentWards(): healthReport.CheckResult uses files, shell {
     return { status: "off", evidence: "content wards off (/config)" }
   }
   const report = wardsGuard.loadProjectWardsWithReport(filesCwd.getCwd(""))
-  const evidence = `builtin ${wardRules.BUILTIN_WARDS.length}${itemGap.GAP}project ${report.rules.length} rule(s)${report.problems.length > 0 ? `${itemGap.GAP}${report.problems.length} problem(s): ${report.problems.slice(0, 3).join(" | ")}${report.problems.length > 3 ? "\u{2026}" : ""}` : ""}`
+  const names = wardRules.BUILTIN_WARDS.map(rule => rule.name)
+  const evidence = `builtin ${names.filter((name, at) => names.indexOf(name) == at).length}${itemGap.GAP}project ${report.rules.length} rule(s)${report.problems.length > 0 ? `${itemGap.GAP}${report.problems.length} problem(s): ${report.problems.slice(0, 3).join(" | ")}${report.problems.length > 3 ? "\u{2026}" : ""}` : ""}`
   if (report.problems.length > 0) {
     return { status: "warn", evidence, fix: "Fix the named entries in .mercury/wards.json \u{2014} a dropped rule guards nothing, and a salvaged one may not match what you meant. Grammar: [{name, teach, scope: edit|bash, patterns: [regex\u{2026}], flags?}]." }
   }
