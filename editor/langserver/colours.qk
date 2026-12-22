@@ -3,8 +3,8 @@ const MARKS = ["declaration", "readonly", "defaultLibrary"]
 const DECLARED = 1
 const FIXED = 2
 const OWN = 4
-const SOFT: Set<string> = new Set("of door fn type failure error uses needs _ match in is start job wait sealed cache ring growing with interface export async do throw finally requires ensures from record none".split(" "))
-const DOORS: Set<string> = new Set(["files", "network", "clock", "shell", "screen", "random", "secrets", "models", "memory", "system"])
+const SPELT: Set<string> = new Set(["sealed", "cache", "ring", "growing", "with", "interface", "export", "async", "do", "throw", "finally", "requires", "ensures", "from"])
+const OPERANDS: Set<string> = new Set(["typeof", "undefined"])
 const WRITTEN: Set<string> = new Set(["int", "float", "bool", "boolean", "string", "number", "duration", "void", "unknown", "any"])
 const TRIES = 12
 
@@ -103,10 +103,10 @@ function pieces(t: schema.Tree): Piece[] {
     }
     const known = names.known.get(at)
     const lost = gap < torn.length && at >= torn[gap]
-    if (kind == tokenkind.ID && lost && i > 0 && ((tokens[i - 1] & 16777215) == lex.CONST || (tokens[i - 1] & 16777215) == lex.LET)) {
+    const seen = kind != tokenkind.ID ? { kind: kind == tokenkind.NUMBER ? "number" : "string", mark: 0 } : known ?? plain(t, i, lost ? declared : null)
+    if (lost && (seen.mark & DECLARED) != 0) {
       declared.add(t.words[tokens[i] & 16777215])
     }
-    const seen = kind != tokenkind.ID ? { kind: kind == tokenkind.NUMBER ? "number" : "string", mark: 0 } : known ?? plain(t, i, lost ? declared : null)
     found.push({ at, end: end(text, at, tokens[i + 1] >> 27, kind), seen, sure: known != null || !lost })
   }
   return found
@@ -203,7 +203,7 @@ function names(t: schema.Tree): Names {
     if (called.has(at) && (seen.kind == "variable" || seen.kind == "property")) {
       known.set(at, { kind: "function", mark: 0 })
     } else if (seen.kind == "variable" && next == lex.DOT && free) {
-      known.set(at, { kind: "namespace", mark: DOORS.has(name) ? OWN : 0 })
+      known.set(at, { kind: "namespace", mark: t.doors.spaces.has(name) ? OWN : 0 })
     } else if (seen.kind != "property" && !free && (tokens[i - 1] & 16777215) == lex.FAIL) {
       known.set(at, { kind: "variable", mark: 0 })
     }
@@ -230,7 +230,7 @@ function role(node: schema.Node): Seen | null {
     case tag.TYPE_NAME: return { kind: node.text.includes(".") && !node.text.includes("<") ? "namespace" : "type", mark: 0 }
     case tag.GLOBAL, tag.CONST_DECL: return { kind: "variable", mark: DECLARED | FIXED }
     case tag.MEMORY, tag.LET_DECL, tag.FOR_OF: return { kind: node.text == "do" ? "keyword" : "variable", mark: DECLARED }
-    case tag.NAME: return { kind: node.text == "typeof" ? "keyword" : "variable", mark: loud ? FIXED : 0 }
+    case tag.NAME: return { kind: OPERANDS.has(node.text) ? "keyword" : "variable", mark: loud ? FIXED : 0 }
     case tag.MEMBER, tag.OPTIONAL_MEMBER: return { kind: loud ? "variable" : "property", mark: loud ? FIXED : 0 }
   }
   return null
@@ -246,11 +246,15 @@ function plain(t: schema.Tree, i: int, torn: Set<string> | null): Seen {
     return { kind: "variable", mark: 0 }
   }
   const field = after == lex.COLON || after == lex.QUESTION && (tokens[i + 2] & 16777215) == lex.COLON
-  if (before != lex.DOT && (id >= lex.IF && id <= lex.NONE || !field && (id == lex.ARENA || id == lex.MUT || SOFT.has(name) && torn?.has(name) != true))) {
+  const soft = id == lex.IN || id >= lex.ARENA && id <= lex.MATCH + 1 || id >= lex.START && id <= lex.WAIT || SPELT.has(name) || OPERANDS.has(name)
+  if (before != lex.DOT && (id >= lex.IF && id <= lex.NONE || soft && !field && torn?.has(name) != true)) {
     return { kind: "keyword", mark: 0 }
   }
+  if (torn != null && (before == lex.CONST || before == lex.LET)) {
+    return { kind: "variable", mark: DECLARED }
+  }
   if (field) {
-    return { kind: listed(t, i) ? "parameter" : "property", mark: 0 }
+    return listed(t, i) ? { kind: "parameter", mark: DECLARED } : { kind: "property", mark: 0 }
   }
   if (t.words[after] == "is") {
     return { kind: "parameter", mark: 0 }

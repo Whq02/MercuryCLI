@@ -242,8 +242,13 @@
       ]
     },
     "door": {
-      "name": "variable.language.door.quicksilver",
-      "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:files|network|clock|shell|screen|random|secrets|models|memory|system)(?=\\s*\\.\\s*[A-Za-z_])"
+      "patterns": [
+        {
+          "name": "variable.language.door.quicksilver",
+          "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)(?:files|network|clock|shell|screen|random|secrets|models|memory|system)(?=\\s*\\.\\s*[A-Za-z_])"
+        },
+        { "name": "variable.language.door.quicksilver", "match": "(?<!\\w)(?<![^.]\\.)(?<!^\\.)jobs(?=\\.(?:kept|taken|ended|wake|signal|cancel)\\()" }
+      ]
     },
     "call": {
       "patterns": [
