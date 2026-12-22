@@ -193,7 +193,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     if (env == null) {
       return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
     }
-    windowEnvironments.kept(sessionId, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
+    windowEnvironments.kept(sessionId, by, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
     windowEnvironments.handOn(rec.runnerId, sessionId)
     return { outcome: "applied", detail: "" }
   }
@@ -220,7 +220,8 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     }
     const out = focusing ? concourseFocus.focusConcourseSession(sessionId, by, raw.has("terminalApplication"), terminal) : concourseFocus.blurConcourseSession(sessionId, by)
     if (out.outcome == "applied") {
-      return { outcome: "applied", detail: `${action} ${out.runnerId}${focusing && out.cleared.length > 0 ? ` \u{2014} seat left ${out.cleared.join(", ")}` : ""}` }
+      const wanted = focusing && !windowEnvironments.isOf(sessionId, by)
+      return { outcome: "applied", detail: `${action} ${out.runnerId}${focusing && out.cleared.length > 0 ? ` \u{2014} seat left ${out.cleared.join(", ")}` : ""}`, more: { environmentWanted: wanted } }
     }
     return { outcome: out.outcome, detail: out.reason }
   }

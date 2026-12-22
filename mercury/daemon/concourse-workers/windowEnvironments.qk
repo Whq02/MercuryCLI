@@ -1,4 +1,6 @@
-let held: Map<string, Map<string, string>> = new Map()
+type Held = { by: string, env: Map<string, string> }
+
+let held: Map<string, Held> = new Map()
 
 function parsed(value: json.Value): Map<string, string> | null {
   if (value == null || value.kind != "map") {
@@ -14,19 +16,23 @@ function parsed(value: json.Value): Map<string, string> | null {
   return env
 }
 
-door function kept(sessionId: string, env: Map<string, string>, live: string[]) {
-  let next: Map<string, Map<string, string>> = new Map()
+door function kept(sessionId: string, by: string, env: Map<string, string>, live: string[]) {
+  let next: Map<string, Held> = new Map()
   for (const [id, carried] of held) {
     if (live.includes(id)) {
       next.set(id, carried)
     }
   }
-  next.set(sessionId, env)
+  next.set(sessionId, { by, env })
   held = next
 }
 
 door function heldFor(sessionId: string): Map<string, string> | null {
-  return held.get(sessionId)
+  return held.get(sessionId)?.env
+}
+
+door function isOf(sessionId: string, by: string): bool {
+  return held.get(sessionId)?.by == by
 }
 
 function handOn(short: string, sessionId: string) {

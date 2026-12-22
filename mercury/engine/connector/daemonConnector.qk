@@ -302,7 +302,7 @@ function focusTerminal(): json.Value uses files, shell, clock, random, screen {
   return json.parse(json.stringify(stamp)) catch { return null }
 }
 
-function seatVerb(action: "focus" | "blur", sessionId: string) uses files, shell, network, clock, random, screen from daemonConnector {
+function seatVerb(action: "focus" | "blur", sessionId: string): bool uses files, shell, network, clock, random, screen from daemonConnector {
   let frame: Map<string, json.Value> = new Map()
   frame.set("op", sessionVerbs.daemonOp("sessionControl"))
   frame.set("action", action)
@@ -315,6 +315,7 @@ function seatVerb(action: "focus" | "blur", sessionId: string) uses files, shell
   if (!reply.ok) {
     debugLog.logForDebugging(`[engine-connector] ${action} ${sessionId} not applied: ${controlCarrier.errorOr(reply, "no reply")}`, "debug")
   }
+  return controlCarrier.yes(reply, "environmentWanted")
 }
 
 function attach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
@@ -368,7 +369,9 @@ function sendSeatNotices(): int uses files, shell, network, clock, random, scree
       sendWindowEnvironment(notice.sessionId)
       requestSeatFacts(notice.sessionId)
     }
-    seatVerb(notice.action == "blur" ? "blur" : "focus", notice.sessionId)
+    if (seatVerb(notice.action == "blur" ? "blur" : "focus", notice.sessionId)) {
+      sendWindowEnvironment(notice.sessionId)
+    }
   }
   return 0
 }
