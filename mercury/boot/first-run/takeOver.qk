@@ -69,6 +69,7 @@ function settingsAndSignIns(theirs: string, ours: string, expected: projectCarry
     mcpOAuth.takenOver(shared.whole)
     extensionOptions.takenOver(shared.whole.get("extensionSecrets"))
   }
+  rules(paths.join(style, theirs, "rules"), paths.join(style, ours, "rules"))
   const claude = claudeSubscription(theirs, shared)
   chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
   googleSignIn(paths.join(style, theirs, ".gemini-auth.json"))
@@ -247,6 +248,25 @@ function managedConfig(theirs: string): string uses files, shell, secrets fails 
   let fields = config
   fields.delete("primaryApiKey")
   return json.stringify({ kind: "map", map: fields })
+}
+
+function rules(from: string, to: string) uses files {
+  const source = projectCarry.kind(from) catch { return }
+  if (source != "folder") return
+  const entries = files.list(from) catch { return }
+  files.mkdir(to) catch { return }
+  const style = filesPath.style()
+  for (const entry of entries) {
+    const old = paths.join(style, from, entry.name)
+    const target = paths.join(style, to, entry.name)
+    if (entry.kind == "folder") {
+      rules(old, target)
+    } else if (entry.kind == "file" && entry.name.endsWith(".md")) {
+      const file = files.lstat(old) catch { continue }
+      if (file.kind != "file" || file.links != 1) continue
+      files.copy(old, target) catch { }
+    }
+  }
 }
 
 function compatibleAddress(block: json.Value, name: string): string {

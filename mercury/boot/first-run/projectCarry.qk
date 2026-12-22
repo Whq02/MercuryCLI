@@ -142,8 +142,15 @@ function inputs(project: string): Input[] uses files fails files.NotFound | file
   return selected
 }
 
+function liveRecord(name: string): bool {
+  if (!name.endsWith(chatCarry.RECORD)) return false
+  if (bootCardFacts.isSessionFileName(name)) return true
+  const parts = name.split("/")
+  return parts.length == 3 && parts[1] == chatCarry.CREW && bootCardFacts.isSessionFileName(parts[0] + chatCarry.RECORD)
+}
+
 function appended(item: Input, now: files.Stat): bool {
-  return bootCardFacts.isSessionFileName(item.name) && sameNode(item.stat, now) && item.stat.links == now.links && item.stat.size < now.size
+  return liveRecord(item.name) && sameNode(item.stat, now) && item.stat.links == now.links && item.stat.size < now.size
 }
 
 function finishRow(path: string, latest: files.Stat) uses files fails files.Denied | files.NotFound | Changed | Unverified {
@@ -168,7 +175,7 @@ function copyFile(project: string, stage: string, item: Input) uses files fails 
   if (!unchanged(item.stat, opened) && !appended(item, opened)) fail Changed
   const copied = files.lstat(target)
   if (copied.kind != "file" || copied.links != 1 || sameNode(opened, copied)) fail Unverified
-  if (copied.size < opened.size || (copied.size > opened.size && !bootCardFacts.isSessionFileName(item.name))) fail Changed
+  if (copied.size < opened.size || (copied.size > opened.size && !liveRecord(item.name))) fail Changed
   files.chmod(target, 0o600)
   files.setTimes(target, opened.accessed, opened.modified)
   files.sync(target)
@@ -343,7 +350,8 @@ function copyProject(roots: Roots, first: Project, stage: string, hashed: Map<st
 }
 
 function size(bytes: int): string {
-  if (bytes < 1000000) return textFormat.formatFileSize(bytes)
+  if (bytes < 1000) return textFormat.formatFileSize(bytes)
+  if (bytes < 1000000) return `${(bytes / 1000.0).toFixed(2)} KB`
   if (bytes < 1000000000) return `${(bytes / 1000000.0).toFixed(2)} MB`
   return `${(bytes / 1000000000.0).toFixed(2)} GB`
 }
