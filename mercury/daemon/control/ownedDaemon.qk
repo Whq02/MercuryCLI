@@ -79,7 +79,7 @@ function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: b
   const history = historyOf(label)
   const verdict = decideOwnedSpawn(history, now)
   if (verdict == "capped" || (verdict == "cooldown" && !allowRetry)) {
-    const detail = verdict == "capped" ? `the daemon ended ${OWNED_SPAWN_SESSION_CAP} times in a row (read ${logPath})` : `daemon start cooling down (${(now - (history?.lastAt ?? 0) + 500) / 1000}s since the last start)`
+    const detail = verdict == "capped" ? `the daemon ended ${OWNED_SPAWN_SESSION_CAP} times in a row \u{2014} the window takes a prompt again ${OWNED_SPAWN_SERIES_MS / 60000} minutes after the last start, and Mercury keeps your words (read ${logPath})` : `daemon start cooling down (${(now - (history?.lastAt ?? 0) + 500) / 1000}s since the last start)`
     return { ok: false, pid: 0, logPath, logOffset: 0, refusal: verdict, detail }
   }
   noteSpawn(label, now)
