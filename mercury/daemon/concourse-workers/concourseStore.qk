@@ -77,6 +77,17 @@ function readSessionWorkers(): Map<string, concourseRecord.ConcourseWorkerRecord
   return snapshot.state == "known" ? snapshot.workers : new Map()
 }
 
+function sessionTitles(): Map<string, string> uses files, shell {
+  let titles: Map<string, string> = new Map()
+  for (const rec of readSessionWorkers().values()) {
+    const title = (rec.title ?? "").trim()
+    if (title != "" && (rec.endedAt == null || !titles.has(rec.sessionId))) {
+      titles.set(rec.sessionId, title)
+    }
+  }
+  return titles
+}
+
 function publishedText(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string {
   const file: ConcourseWorkerFileV1 = { version: 1, workers }
   return `${json.stringify(file)}\n`

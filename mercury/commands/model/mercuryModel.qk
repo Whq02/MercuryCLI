@@ -270,6 +270,7 @@ door function refit(notice: string | null) uses files, shell, clock, random, scr
 }
 
 function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: modelNameRoad.NameAsk | null): Held uses files, shell, screen, secrets, clock, random {
+  modelRefusal.noteTime(clock.now())
   facts()
   const hosted = hostedFacts(seat != null)
   const served = seat != null ? seat.model : hosted != null ? hosted.effective : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector

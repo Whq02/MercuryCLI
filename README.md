@@ -61,7 +61,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-`npm`, `bun`, `mise` and Homebrew install version 1.1.11. After that, start `mercury` and select `Yes` to move to 2.0.
+`npm`, `bun`, `mise` and Homebrew install Mercury 2.0.
 
 To run a Windows archive without installing it, extract it into a new folder and run `mercury\mercury.exe` from PowerShell or Command Prompt. The archive also holds `mercury.cmd`.
 

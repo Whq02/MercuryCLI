@@ -85,7 +85,7 @@ function countByStatus(checks: HealthCheck[]): Map<string, int> {
 }
 
 function isFixable(check: HealthCheck): bool {
-  return check.remedy != null && (check.status == "fail" || check.status == "warn" || check.status == "stale")
+  return check.remedy != null && ["fail", "warn", "stale", "info"].includes(check.status)
 }
 
 function remedyPermitted(remedy: HealthRemedy, yes: bool): bool {

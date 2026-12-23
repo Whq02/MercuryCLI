@@ -10,11 +10,13 @@ type Ranked = { entry: OlderChatFact, mtimeMs: int, lastUsedMs: int | null }
 
 type FactRead = { husk: bool, title: string | null, lastUsedMs: int | null }
 
-type TitleAndTail = { title: string | null, tailRaw: string | null }
+type Window = { husk: bool, endTitle: string, headTitle: string, prompt: string, lastUsedMs: int | null }
 
 const OLDER_FACT_CACHE_CAP = 2048
 
 const EVERY_ENTRY = 2147483647
+
+const READ_AHEAD = 32
 
 let olderFactCache: Map<string, OlderFact> = new Map()
 
@@ -74,11 +76,10 @@ function headBriefLabel(sessionId: string, workspaceId: string, maxChars: int, p
 
 function transcriptBriefLabel(transcript: string, maxChars: int, promptsOnly: bool): string | null uses files, shell {
   const lines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
-  if (lines == null) {
-    return null
-  }
-  const goal = missionCard.missionGoalBeside(transcript)
-  const raw = goal ?? sessionStoragePortable.extractFirstPromptFromHead(lines.join("\n"), promptsOnly)
+  return lines == null ? null : briefOf(missionCard.missionGoalBeside(transcript) ?? sessionStoragePortable.extractFirstPromptFromHead(lines.join("\n"), promptsOnly, commands.builtInCommandNames()), maxChars)
+}
+
+function briefOf(raw: string, maxChars: int): string | null {
   const flat = collapseSpace(raw).trim()
   if (flat.length == 0) {
     return null
@@ -86,35 +87,33 @@ function transcriptBriefLabel(transcript: string, maxChars: int, promptsOnly: bo
   return sanitizeLabel(utf8.count(flat) > maxChars ? `${utf8.slice(flat, 0, maxChars)}\u{2026}` : flat)
 }
 
-function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail uses files, shell {
-  let custom: string | null = null
-  const transcript = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
-  const tailLines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, false)
-  let tailRaw: string | null = null
-  let tailHit = ""
-  if (tailLines != null) {
-    const joined = tailLines.join("\n")
-    tailRaw = joined
-    tailHit = (sessionStoragePortable.extractLastJsonStringField(joined, "customTitle") ?? "").trim()
+function windowOf(builtIn: string[], c: Candidate): Window uses files {
+  if (bootCardFacts.isAuthFailureHusk(c.file, c.size)) {
+    return { husk: true, endTitle: "", headTitle: "", prompt: "", lastUsedMs: null }
   }
-  if (tailHit.length > 0) {
-    custom = tailHit
-  } else {
-    const headLines = transcriptWindowLines(transcript, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
-    const headHit = headLines == null ? "" : (sessionStoragePortable.extractLastJsonStringField(headLines.join("\n"), "customTitle") ?? "").trim()
-    if (headHit.length > 0) {
-      custom = headHit
-    }
+  const read = sessionStoragePortable.readHeadAndTail(c.file, c.size)
+  return {
+    husk: false,
+    endTitle: (sessionStoragePortable.extractLastJsonStringField(read.tail, "customTitle") ?? "").trim(),
+    headTitle: (sessionStoragePortable.extractLastJsonStringField(read.head, "customTitle") ?? "").trim(),
+    prompt: sessionStoragePortable.extractFirstPromptFromHead(read.head, true, builtIn),
+    lastUsedMs: sessionIndex.scanTailActivity(read.tail)
   }
-  const brief = transcriptBriefLabel(transcript, 48, true)
-  if (brief == null && custom == null) {
-    return { title: null, tailRaw }
-  }
-  return { title: sanitizeLabel(sessionNaming.sessionTitleOf(custom, workspaceId, brief)), tailRaw }
 }
 
-function transcriptTitleOf(sessionId: string, workspaceId: string): string | null uses files, shell {
-  return readTitleAndTail(sessionId, workspaceId).title
+function titleIn(window: Window, c: Candidate, workspaceId: string, titles: Map<string, string>): string | null uses files {
+  const custom = window.endTitle != "" ? window.endTitle : titles.get(c.sessionId) ?? window.headTitle
+  const brief = briefOf(missionCard.missionGoalBeside(c.file) ?? window.prompt, 48)
+  return custom == "" && brief == null ? null : sanitizeLabel(sessionNaming.sessionTitleOf(custom, workspaceId, brief))
+}
+
+function transcriptTitleOf(sessionId: string, workspaceId: string, titles: Map<string, string>): string | null uses files, shell {
+  const file = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
+  const size = files.stat(file).size catch {
+    return null
+  }
+  const c: Candidate = { sessionId, file, mtimeMs: 0, size, ageMs: 0 }
+  return titleIn(windowOf(commands.builtInCommandNames(), c), c, workspaceId, titles)
 }
 
 door function heldFact(file: string): OlderFact | null {
@@ -128,27 +127,15 @@ door function keepFact(file: string, fact: OlderFact) {
   olderFactCache.set(file, fact)
 }
 
-function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, nowMs: int): FactRead uses files, shell, clock {
-  const held = heldFact(file)
-  if (held != null && held.mtimeMs == mtimeMs && held.size == size) {
-    let lastUsedMs: int | null = null
-    if (!held.husk && held.title != null) {
-      lastUsedMs = sessionIndex.readSessionLastUsedMsCachedSync(file, mtimeMs, size, null, nowMs)
-    }
-    return { husk: held.husk, title: held.title, lastUsedMs }
-  }
-  const husk = bootCardFacts.isAuthFailureHusk(file, size)
-  let title: string | null = null
-  let lastUsedMs: int | null = null
-  if (!husk) {
-    const read = readTitleAndTail(bootCardFacts.sessionIdOf(file), projectDir)
-    title = read.title
-    if (title != null) {
-      lastUsedMs = sessionIndex.readSessionLastUsedMsCachedSync(file, mtimeMs, size, read.tailRaw, nowMs)
-    }
-  }
-  keepFact(file, { mtimeMs, size, husk, title })
-  return { husk, title, lastUsedMs }
+function standingFact(c: Candidate): OlderFact | null {
+  const held = heldFact(c.file)
+  return held != null && held.mtimeMs == c.mtimeMs && held.size == c.size ? held : null
+}
+
+function olderFactOf(projectDir: string, c: Candidate, window: Window, titles: Map<string, string>, nowMs: int): FactRead uses files, clock {
+  const title = window.husk ? null : titleIn(window, c, projectDir, titles)
+  keepFact(c.file, { mtimeMs: c.mtimeMs, size: c.size, husk: window.husk, title })
+  return { husk: window.husk, title, lastUsedMs: title == null ? null : sessionIndex.keptLastUsed(c.file, c.mtimeMs, c.size, window.lastUsedMs, nowMs) }
 }
 
 function chatsElsewhere(projectDir: string): bool uses files, shell {
@@ -200,23 +187,34 @@ function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowM
     }
   }
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  const titles = concourseStore.sessionTitles()
+  const builtIn = commands.builtInCommandNames()
   let total = 0
   let ranked: Ranked[] = []
-  for (let i = 0; i < candidates.length; i += 1) {
-    if (i % 8 == 0) clock.sleep(0)
-    const c = candidates[i]
-    if (excludedSessionIds.includes(c.sessionId)) {
-      continue
+  const counted = candidates.filter(c => !excludedSessionIds.includes(c.sessionId))
+  for (let from = 0; from < counted.length; from += READ_AHEAD) {
+    clock.sleep(0)
+    const next = counted.slice(from, from + READ_AHEAD)
+    const unread = next.filter(c => standingFact(c) == null)
+    let windows: Window[] = []
+    for (const c of unread) {
+      windows.push(arena windowOf(builtIn, c))
     }
-    const fact = olderFactOf(projectDir, c.file, c.mtimeMs, c.size, nowMs)
-    const title = fact.title
-    if (fact.husk || title == null) {
-      continue
-    }
-    total += 1
-    if (cap > 0) {
-      const ageMs = sessions != null ? c.ageMs : max(0, nowMs - (fact.lastUsedMs ?? c.mtimeMs))
-      ranked.push({ entry: { sessionId: c.sessionId, transcriptPath: c.file, ageMs, title }, mtimeMs: c.mtimeMs, lastUsedMs: fact.lastUsedMs })
+    let at = 0
+    for (const c of next) {
+      const fresh = at < unread.length && unread[at].file == c.file
+      const held = fresh ? null : standingFact(c)
+      const fact: FactRead = held == null ? olderFactOf(projectDir, c, fresh ? windows[at] : windowOf(builtIn, c), titles, nowMs) : { husk: held.husk, title: held.title, lastUsedMs: held.title == null ? null : sessionIndex.readSessionLastUsedMsCachedSync(c.file, c.mtimeMs, c.size, null, nowMs) }
+      at += fresh ? 1 : 0
+      const title = fact.title
+      if (title == null) {
+        continue
+      }
+      total += 1
+      if (cap > 0) {
+        const ageMs = sessions != null ? c.ageMs : max(0, nowMs - (fact.lastUsedMs ?? c.mtimeMs))
+        ranked.push({ entry: { sessionId: c.sessionId, transcriptPath: c.file, ageMs, title }, mtimeMs: c.mtimeMs, lastUsedMs: fact.lastUsedMs })
+      }
     }
   }
   ranked.sort((a, b) => sessionIndex.compareSessionRecency({ lastUsedMs: a.lastUsedMs, mtimeMs: a.mtimeMs, createdMs: 0, sessionId: a.entry.sessionId }, { lastUsedMs: b.lastUsedMs, mtimeMs: b.mtimeMs, createdMs: 0, sessionId: b.entry.sessionId }))

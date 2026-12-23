@@ -151,6 +151,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
 }
 
 function launched(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  modelRefusal.noteTime(clock.now())
   const relayStamps = relayArm.stampsOf(flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_FD"))
   lastGoodSettings.take(flagRegistry.takeFlag("MERCURY_SETTINGS_HANDED"))
   hostEnv.began(shell.environ())

@@ -294,7 +294,7 @@ function sliceHeadAtGrapheme(text: string, most: int): string {
   return text.slice(0, at)
 }
 
-function extractFirstPromptFromHead(head: string, promptsOnly: bool): string {
+function extractFirstPromptFromHead(head: string, promptsOnly: bool, builtIn: string[]): string {
   let commandNameFallback: string | null = null
   for (const line of head.split("\n")) {
     if (!line.includes("\"kind\":\"input\"") || line.includes("\"tool_result\"") || line.includes("\"kind\":\"tool-result\"")) {
@@ -321,7 +321,7 @@ function extractFirstPromptFromHead(head: string, promptsOnly: bool): string {
         const close = text.indexOf("</command-name>", open + 14)
         if (close >= 0) {
           const name = text.slice(open + 14, close)
-          if (commandNameFallback == null && !builtInCommands.isBuiltInCommandName(name.startsWith("/") ? name.slice(1) : name)) {
+          if (commandNameFallback == null && !builtIn.includes(name.startsWith("/") ? name.slice(1) : name)) {
             commandNameFallback = name
           }
           continue

@@ -14,6 +14,7 @@ type SessionLabelFacts = {
   isSidechain: bool,
   projectPath: string | null,
   customTitle: string | null,
+  endTitle: string | null,
   summary: string | null,
   tag: string | null,
   agentSetting: string | null,
@@ -23,6 +24,7 @@ type SessionLabelFacts = {
   endedOnError: bool | null,
   lastTimestamp: string | null,
   lastUsedAt: int | null,
+  lastUsedDeeper: bool,
   isAuthFailureHusk: bool
 }
 
@@ -135,7 +137,7 @@ function tagged(flat: string): bool {
   return (flat.startsWith("[Request interrupted by user") || flat.startsWith("[Request cut off")) && flat.indexOf("]") > 0
 }
 
-function sessionPromptFromWindow(chunk: string, builtIn: (name: string) => bool): string {
+function sessionPromptFromWindow(chunk: string, builtIn: string[]): string {
   let commandFallback = ""
   for (const line of chunk.split("\n")) {
     if (!(line.includes("\"kind\":\"input\"") || line.includes("\"kind\": \"input\"")) || line.includes("\"tool_result\"") || line.includes("\"isMeta\":true") || line.includes("\"isMeta\": true")) {
@@ -160,7 +162,7 @@ function sessionPromptFromWindow(chunk: string, builtIn: (name: string) => bool)
       const flat = flatPrompt(text)
       const command = between(flat, "<command-name>", "</command-name>")
       if (command != null && command != "") {
-        if (builtIn(command.startsWith("/") ? command.slice(1) : command)) {
+        if (builtIn.includes(command.startsWith("/") ? command.slice(1) : command)) {
           continue
         }
         if (commandFallback == "") {
@@ -279,14 +281,6 @@ function scanBackwardActivitySync(filePath: string): int | null uses files, cloc
   return found
 }
 
-function resolveLastUsedFromTailOrBackward(filePath: string, fileSize: int, tail: string): int | null uses files, clock {
-  const fromTail = scanTailActivity(tail)
-  if (fromTail == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || historyParts.historyHead(filePath).before > 0)) {
-    return scanBackwardActivitySync(filePath)
-  }
-  return fromTail
-}
-
 door function heldLastUsed(filePath: string): LastUsed | null {
   return lastUsedCache.get(filePath)
 }
@@ -303,8 +297,11 @@ function readSessionLastUsedMsCachedSync(filePath: string, mtimeMs: int, fileSiz
   if (held != null && held.mtimeMs == mtimeMs && held.size == fileSize) {
     return clampAcceptedMs(held.rawLastUsedMs, nowMs)
   }
-  const tail = preReadText ?? transcriptReader.readTranscriptTailSync(filePath, sessionStoragePortable.LITE_READ_BUF_SIZE)
-  const rawLastUsedMs = resolveLastUsedFromTailOrBackward(filePath, fileSize, tail)
+  return keptLastUsed(filePath, mtimeMs, fileSize, scanTailActivity(preReadText ?? transcriptReader.readTranscriptTailSync(filePath, sessionStoragePortable.LITE_READ_BUF_SIZE)), nowMs)
+}
+
+function keptLastUsed(filePath: string, mtimeMs: int, fileSize: int, fromTail: int | null, nowMs: int): int | null uses files, clock {
+  const rawLastUsedMs = fromTail == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || historyParts.historyHead(filePath).before > 0) ? scanBackwardActivitySync(filePath) : fromTail
   keepLastUsed(filePath, { mtimeMs, size: fileSize, rawLastUsedMs })
   return clampAcceptedMs(rawLastUsedMs, nowMs)
 }
@@ -344,7 +341,7 @@ function positiveInt(text: string): int | null {
   return digits > 0 && n > 0 ? n : null
 }
 
-function sessionLabelFacts(head: string, tail: string, builtIn: (name: string) => bool, nowMs: int): SessionLabelFacts {
+function sessionLabelFacts(head: string, tail: string, builtIn: string[], nowMs: int): SessionLabelFacts {
   const cwd = firstField(head, "cwd")
   let prNumber = positiveInt(sessionStoragePortable.extractLastJsonStringField(tail, "prNumber") ?? "")
   if (prNumber == null) {
@@ -355,12 +352,14 @@ function sessionLabelFacts(head: string, tail: string, builtIn: (name: string) =
   }
   const sidechain = firstField(head, "isSidechain")
   const prompt = sessionPromptFromWindow(head, builtIn)
+  const endTitle = sessionStoragePortable.extractLastJsonStringField(tail, "customTitle")
   return {
     firstPrompt: prompt != "" ? prompt : sessionStoragePortable.extractLastJsonStringField(tail, "lastPrompt") ?? "",
     gitBranch: sessionStoragePortable.extractLastJsonStringField(tail, "gitBranch") ?? sessionStoragePortable.extractJsonStringField(head, "gitBranch"),
     isSidechain: sidechain != null && sidechain.kind == "bool" && sidechain.bool,
     projectPath: cwd != null && cwd.kind == "string" && cwd.string != "" ? cwd.string : sessionStoragePortable.extractJsonStringField(head, "cwd"),
-    customTitle: sessionStoragePortable.extractLastJsonStringField(tail, "customTitle") ?? sessionStoragePortable.extractLastJsonStringField(head, "customTitle") ?? sessionStoragePortable.extractLastJsonStringField(tail, "aiTitle") ?? sessionStoragePortable.extractLastJsonStringField(head, "aiTitle"),
+    customTitle: endTitle ?? sessionStoragePortable.extractLastJsonStringField(head, "customTitle") ?? sessionStoragePortable.extractLastJsonStringField(tail, "aiTitle") ?? sessionStoragePortable.extractLastJsonStringField(head, "aiTitle"),
+    endTitle,
     summary: sessionStoragePortable.extractLastJsonStringField(tail, "summary"),
     tag: sessionStoragePortable.extractLastJsonStringField(tail, "tag"),
     agentSetting: sessionStoragePortable.extractJsonStringField(head, "agentSetting"),
@@ -370,11 +369,12 @@ function sessionLabelFacts(head: string, tail: string, builtIn: (name: string) =
     endedOnError: sessionStoragePortable.scanTailForEndedOnError(tail),
     lastTimestamp: sessionStoragePortable.extractLastJsonStringField(tail, "timestamp") ?? sessionStoragePortable.extractJsonStringField(head, "timestamp"),
     lastUsedAt: clampAcceptedMs(scanTailActivity(tail), nowMs),
+    lastUsedDeeper: false,
     isAuthFailureHusk: false
   }
 }
 
-function readSessionLabelFacts(filePath: string, fileSize: int, builtIn: (name: string) => bool, nowMs: int): SessionLabelFacts uses files, clock {
+function readSessionLabelFacts(filePath: string, fileSize: int, builtIn: string[], nowMs: int): SessionLabelFacts uses files {
   const window = sessionStoragePortable.readHeadAndTail(filePath, fileSize)
   const facts = sessionLabelFacts(window.head, window.tail, builtIn, nowMs)
   if (window.head == "") {
@@ -382,9 +382,9 @@ function readSessionLabelFacts(filePath: string, fileSize: int, builtIn: (name: 
   }
   const candidateHusk = fileSize <= sessionStoragePortable.LITE_READ_BUF_SIZE && isAuthFailureHuskText(window.head)
   const hasSealed = facts.lastUsedAt == null || candidateHusk ? historyParts.historyHead(filePath).before > 0 : false
-  let lastUsedAt = facts.lastUsedAt
-  if (lastUsedAt == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || hasSealed)) {
-    lastUsedAt = clampAcceptedMs(scanBackwardActivitySync(filePath), nowMs)
-  }
-  return { ...facts, lastUsedAt, isAuthFailureHusk: candidateHusk && !hasSealed }
+  return { ...facts, lastUsedDeeper: facts.lastUsedAt == null && (fileSize > sessionStoragePortable.LITE_READ_BUF_SIZE || hasSealed), isAuthFailureHusk: candidateHusk && !hasSealed }
+}
+
+function lastUsedOf(facts: SessionLabelFacts, filePath: string, nowMs: int): int | null uses files, clock {
+  return facts.lastUsedDeeper ? clampAcceptedMs(scanBackwardActivitySync(filePath), nowMs) : facts.lastUsedAt
 }

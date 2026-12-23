@@ -330,6 +330,7 @@ function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: 
       return rows
     }
   }
+  const titles = concourseStore.sessionTitles()
   for (const s of listed) {
     if (rows.length >= bootCardFacts.PARKED_CAP) {
       break
@@ -337,7 +338,7 @@ function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: 
     if (liveSessionIds.includes(s.sessionId) || cleared.includes(s.sessionId)) {
       continue
     }
-    const title = olderChats.transcriptTitleOf(s.sessionId, projectDir)
+    const title = olderChats.transcriptTitleOf(s.sessionId, projectDir, titles)
     if (title == null) {
       continue
     }

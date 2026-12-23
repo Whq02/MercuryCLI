@@ -18,6 +18,19 @@ type ModelRefusalRequest = { id: string, door: string, subscriber: bool, present
 
 type StoredFile = { path: string, row: ModelRefusal }
 
+type NotedTime = { nowMs: int, at: clock.Mark }
+
+let noted: NotedTime | null = null
+
+door function noteTime(nowMs: int) {
+  noted = { nowMs, at: clock.mark() }
+}
+
+door function time(): int {
+  const last = noted
+  return last == null ? 0 : last.nowMs + (clock.mark() - last.at)
+}
+
 function modelRefusalId(id: string): string {
   return engineModel.normalizeModelStringForAPI(id).trim().toLowerCase()
 }
@@ -211,11 +224,8 @@ function standingModelRefusals(): ModelRefusal[] uses files, shell {
   return rows
 }
 
-function modelRefusalHealthStatus(refusal: ModelRefusal, nowMs: int): "warn" | "info" {
-  if (refusal.kind != "not-served") {
-    return "warn"
-  }
-  return nowMs - refusal.seenAtMs <= MODEL_REFUSAL_NOTICE_MS ? "warn" : "info"
+function gates(refusal: ModelRefusal, nowMs: int): bool {
+  return refusal.kind != "not-served" || nowMs - refusal.seenAtMs <= MODEL_REFUSAL_NOTICE_MS
 }
 
 function forgetModelRefusals(): int uses files, shell {
